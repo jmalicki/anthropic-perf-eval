@@ -45,7 +45,7 @@ fn operands(op: &SsaOp, engine: Engine, opcode: Opcode) -> Option<[VReg; 2]> {
 
 // Splitting the old result into lanes would change what an op-level trace records.
 fn unobserved(op: &SsaOp) -> bool {
-    op.trace_id.is_none() && op.keep_live.as_ref().is_none_or(Vec::is_empty)
+    op.trace_id.is_none() && op.keep_live.as_ref().map_or(true, Vec::is_empty)
 }
 
 fn match_gather(
@@ -62,6 +62,11 @@ fn match_gather(
     if gather == other
         || !other.is_vector()
         || !unobserved(xor_op)
+        || [dest, other].into_iter().any(|v| {
+            graph.group_lanes(v).is_some_and(|lanes| {
+                lanes.len() != VLEN || lanes.iter().any(|lane| !lane.is_scalar())
+            })
+        })
         || graph.def_index(gather).is_some()
         || graph.is_kept_live(gather)
     {
@@ -345,6 +350,24 @@ mod tests {
         assert_eq!(report.n_sites(), 0);
         let (_, report) =
             apply_fused_load_window(raw_program(&spec), MemoryLayout::problem(8)).unwrap();
+        assert_eq!(report.n_sites(), 0);
+
+        let mut permuted = raw_program(&spec);
+        let tree_loads: Vec<_> = permuted
+            .ops
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, op)| {
+                op.opcode == Opcode::Load && op.mem_loc.is_some_and(|m| m.region == MemRegion::Tree)
+            })
+            .take(2)
+            .map(|(i, _)| i)
+            .collect();
+        let addr = permuted.ops[tree_loads[0]].srcs[0].clone();
+        permuted.ops[tree_loads[0]].srcs[0] = permuted.ops[tree_loads[1]].srcs[0].clone();
+        permuted.ops[tree_loads[1]].srcs[0] = addr;
+        let (_, report) = apply_fused_load_window(permuted, layout).unwrap();
         assert_eq!(report.n_sites(), 0);
 
         for trace in [false, true] {
