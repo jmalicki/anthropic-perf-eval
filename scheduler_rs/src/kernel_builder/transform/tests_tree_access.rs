@@ -25,7 +25,7 @@ fn context(batch_size: usize, merge: bool, bits: SelectBitSource) -> ProblemSpec
         merge_hash_stages: merge,
         index_form: IndexForm::Mirrored,
         select_bit_source: bits,
-        ..Default::default()
+        values_only: false, ..Default::default()
     }
 }
 

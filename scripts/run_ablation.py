@@ -179,7 +179,7 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
 def _parse_validation(stdout_output):
     """Parse validation result from stdout. Returns True if PASSED, False if FAILED, None if not run."""
     for line in stdout_output.split('\n'):
-        if 'PASSED - kernel produces correct output' in line or 'Validation: PASSED' in line:
+        if line.strip().startswith(('PASSED - kernel produces correct output', 'PASSED (values only) -')) or 'Validation: PASSED' in line:
             return True
         if 'FAILED - kernel produces incorrect output' in line or 'Validation: FAILED' in line:
             return False

@@ -30,6 +30,7 @@ class SSAKernelBuilder:
             n_nodes=n_nodes,
             batch_size=batch_size,
             rounds=rounds,
+            values_only=True,
             enable_valu_shift=False,
             verbose=False,
             use_cpsat=True,
