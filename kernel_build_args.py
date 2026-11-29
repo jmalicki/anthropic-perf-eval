@@ -240,7 +240,8 @@ EMISSION_DEFAULTS = {
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access",
-                   "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one"]
+                   "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
+                   "route-lanes-scratch-one", "route-lanes-bank-one"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -361,7 +362,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default. "
                             "memory-bank-select keeps qualifying vector selects under the conservative cost policy. "
                             "memory-bank-select-force-one materializes one qualifying site for experiments. "
-                            "Either mode must be the last transform.")
+                            "route-lanes-scratch-one writes one select's producer lanes directly into vector "
+                            "scratch. route-lanes-bank-one uses scalar stores into restored output words "
+                            "followed by a vector reload. "
+                            "Use any memory-bank-select or route-lanes mode as the last transform.")
     group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
                        help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
                             "required with that transform, an error without it)")

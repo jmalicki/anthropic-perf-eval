@@ -131,6 +131,12 @@ pub fn apply_transform_with(
             let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
             (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
         }
+        TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne => {
+            let nodes = n_nodes.ok_or("lane routing needs the tree size")?;
+            let batch = batch_size.ok_or("lane routing needs the batch size")?;
+            let bank = t == TransformKind::RouteLanesBankOne;
+            return crate::kernel_builder::transform::route_produced_lanes::apply(program, nodes, batch, bank, 1);
+        }
         TransformKind::MemoryBankSelect | TransformKind::MemoryBankSelectForceOne => {
             let nodes = n_nodes.ok_or("memory bank select needs the tree size")?;
             let batch = batch_size.ok_or("memory bank select needs the batch size")?;
@@ -201,9 +207,15 @@ impl Pass for TransformPass {
             return Ok("none".into());
         }
         if transforms[..transforms.len() - 1].iter().any(|t| {
-            matches!(t, TransformKind::MemoryBankSelect | TransformKind::MemoryBankSelectForceOne)
+            matches!(
+                t,
+                TransformKind::MemoryBankSelect
+                    | TransformKind::MemoryBankSelectForceOne
+                    | TransformKind::RouteLanesScratchOne
+                    | TransformKind::RouteLanesBankOne
+            )
         }) {
-            return Err("the memory bank select transform must run once, after all other transforms".into());
+            return Err("a memory bank select or lane routing transform must run once, after all other transforms".into());
         }
         let batch_size = ctx.config.compiler.transform_batch_size;
         let n_nodes = ctx.config.compiler.transform_n_nodes;
@@ -255,7 +267,13 @@ impl Pass for TransformPass {
                              --select-xor-pushdown already set?)"
                                 .into()
                         }
-                        (None, TransformKind::MemoryBankSelect | TransformKind::MemoryBankSelectForceOne) => String::new(),
+                        (
+                            None,
+                            TransformKind::MemoryBankSelect
+                            | TransformKind::MemoryBankSelectForceOne
+                            | TransformKind::RouteLanesScratchOne
+                            | TransformKind::RouteLanesBankOne,
+                        ) => String::new(),
                         (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {
                             " (no bit-driven access at depth 3 or more, or --select-bit-source path already set?)".into()

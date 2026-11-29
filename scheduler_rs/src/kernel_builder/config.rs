@@ -1048,6 +1048,10 @@ pub enum TransformKind {
     MemoryBankSelect,
     /// Materialize one legal vector select regardless of cost, for experiments.
     MemoryBankSelectForceOne,
+    /// Route one eligible select's producer lanes into a scratch vector group.
+    RouteLanesScratchOne,
+    /// Route one eligible select's producer lanes through a restored output slice.
+    RouteLanesBankOne,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1059,7 +1063,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 15] = [
+    pub const ALL: [TransformKind; 17] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1075,6 +1079,8 @@ impl TransformKind {
         TransformKind::CoalesceLoads,
         TransformKind::MemoryBankSelect,
         TransformKind::MemoryBankSelectForceOne,
+        TransformKind::RouteLanesScratchOne,
+        TransformKind::RouteLanesBankOne,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1110,6 +1116,8 @@ impl TransformKind {
             TransformKind::CoalesceLoads => "coalesce-loads",
             TransformKind::MemoryBankSelect => "memory-bank-select",
             TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
+            TransformKind::RouteLanesScratchOne => "route-lanes-scratch-one",
+            TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
         }
     }
 }
