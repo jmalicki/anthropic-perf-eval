@@ -1265,7 +1265,8 @@ impl KernelConfig {
     /// is not the first transform or is given twice; when the emitter is also told how to
     /// access the tree (`access_plan`, `cached_select`, `depth4_select_after_wrap_only`: the
     /// sites would be chosen twice); when the index is not mirrored (the branch bits of a
-    /// zero-based index chain are not matched); with the critical-path rewrites R16 to R18
+    /// zero-based index chain are not matched), or `mirror-index` is among the transforms (it
+    /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
         let count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::TreeAccess).count();
@@ -1294,6 +1295,11 @@ impl KernelConfig {
         if self.spec.index_form != IndexForm::Mirrored {
             return Err("--transform tree-access needs --index-form mirrored: the branch bits of a zero-based index \
                         chain are not matched yet, so it cannot follow --transform mirror-index either"
+                .into());
+        }
+        if self.compiler.transforms.contains(&TransformKind::MirrorIndex) {
+            return Err("--transform tree-access cannot be combined with --transform mirror-index: the index is \
+                        already mirrored by the emitter (--index-form mirrored), so mirror-index would rewrite nothing"
                 .into());
         }
         if self.spec.reassociate_gather_xor

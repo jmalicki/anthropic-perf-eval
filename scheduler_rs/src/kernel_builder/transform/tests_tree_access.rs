@@ -320,6 +320,9 @@ fn test_tree_access_transform_configuration_errors() {
     let zero_based = ProblemSpec { index_form: IndexForm::ZeroBased, ..spec.clone() };
     assert!(err(&zero_based, Some(&plan), &[TreeAccess]).contains("--index-form mirrored"));
     assert!(err(&zero_based, Some(&plan), &[TreeAccess, MirrorIndex]).contains("--index-form mirrored"));
+    // ... and with the mirrored index from the emitter, mirror-index would rewrite nothing.
+    assert!(err(&spec, Some(&plan), &[TreeAccess, MirrorIndex]).contains("cannot be combined with --transform mirror-index"));
+    assert!(err(&spec, Some(&plan), &[TreeAccess, HashMerge, MirrorIndex]).contains("cannot be combined"));
     // The critical-path rewrites are emitter options the alternatives are built without.
     for emitter in [
         ProblemSpec { reassociate_gather_xor: true, ..spec.clone() },

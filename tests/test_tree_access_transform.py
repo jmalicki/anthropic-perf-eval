@@ -187,6 +187,8 @@ def test_binding_rejects_tree_access_transform_misuse():
         # A zero-based index, also with mirror-index after it: the alternatives cannot be built.
         (dict(transform=["tree-access"], transform_plan=rows), "--index-form mirrored"),
         (dict(transform=["tree-access", "mirror-index"], transform_plan=rows), "--index-form mirrored"),
+        # ... and with the emitter's mirrored index, mirror-index would rewrite nothing.
+        (dict(mirrored, transform=["tree-access", "mirror-index"]), "cannot be combined with --transform mirror-index"),
         # The critical-path rewrites are emitter options the alternatives are built without.
         (dict(mirrored, reassociate_gather_xor=True), "R16 to R18"),
         (dict(mirrored, index_early_terms="final"), "R16 to R18"),
