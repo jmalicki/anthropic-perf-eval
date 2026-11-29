@@ -79,3 +79,61 @@ def test_memory_search_measures_only_supported_variants_and_retains_incumbent(mo
     assert winner["transform"] == ["memory-forward"]
     assert all(deep == 2 for deep, _ in seen)
     assert any(r["solver_status"] for r in trace["proposals"][1:])
+
+
+def test_cp_sat_proposes_mixed_early_prefixes_and_keeps_measured_winner(monkeypatch):
+    import kernel_build_args
+
+    monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", [memory.EARLY_RULE])
+    monkeypatch.setattr(kernel_build_args, "EMISSION_DEFAULTS",
+                        {"transform": None, memory.EARLY_GROUPS: None})
+    rows = [["gather"] * 32 for _ in range(16)]
+
+    def measure(_, opts, deep):
+        requested = opts.get(memory.EARLY_GROUPS) or [0] * 16
+        applied = [(r, g) for r in (7, 8, 9) for g in range(requested[r])]
+        return {"simulator_cycles": 91 if applied else 100, "demand": dict.fromkeys(CAPACITY, 20),
+                "early_branch_bit_sites": applied}
+
+    monkeypatch.setattr(memory, "measure", measure)
+    winner, trace = memory.search(rows, {"packet_groups": 2}, 1)
+    sample = trace["proposals"][1]
+    prefixes = winner[memory.EARLY_GROUPS]
+    assert winner["transform"] == [memory.EARLY_RULE]
+    assert len(prefixes) == 16 and any(0 < prefixes[r] < 32 for r in (7, 8, 9))
+    assert sample["origin"] == "cp_sat_mixed" and sample["solver_status"]
+    assert sample["predicted_cycles"] == 100 and sample["simulator_cycles"] == 91
+    assert sample["early_branch_bit_requested"] == sum(prefixes)
+    assert sample["early_branch_bit_applied"] == len(sample["early_branch_bit_sites"]) > 0
+    doc = plan_document(rows, 10, **winner)
+    assert memory.seed_memory_options(doc, kernel_build_args.EMISSION_DEFAULTS,
+                                      kernel_build_args.TRANSFORM_RULES) == {
+        "transform": [memory.EARLY_RULE], memory.EARLY_GROUPS: prefixes}
+    choices = memory.MemoryChoices(32, 2, (), False, 16)
+    assert choices.decode(choices.encode(winner)) == winner
+
+
+def test_cold_calibration_measures_each_policy_at_seed_coverage(monkeypatch):
+    import kernel_build_args
+
+    rules = ["memory-forward", "fused-load-window", "coalesce-loads", "memory-bank-select"]
+    monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", rules)
+    monkeypatch.setattr(kernel_build_args, "EMISSION_DEFAULTS", {"transform": None})
+    rows = [["gather"] * 32 for _ in range(16)]
+
+    def measure(_, opts, deep):
+        assert deep == 20
+        rule = opts.get("transform")
+        improved = rule == ["coalesce-loads"] and opts["raw_root_groups"] == 17
+        return {"simulator_cycles": 951 if improved else 953,
+                "demand": dict.fromkeys(CAPACITY, 20)}
+
+    monkeypatch.setattr(memory, "measure", measure)
+    winner, trace = memory.search(rows, {"packet_groups": 20, "raw_root_groups": 17}, 4, ("root",))
+    assert winner["transform"] == ["coalesce-loads"]
+    assert trace["best_cycles"] == 951
+    assert [sample["build_options"]["transform"] for sample in trace["proposals"][1:4]] == [
+        [rule] for rule in rules[:3]]
+    assert all(p["origin"] == "cp_sat_calibration" and p["build_options"]["raw_root_groups"] == 17
+               for p in trace["proposals"][1:4])
+    assert len(trace["proposals"]) == 5

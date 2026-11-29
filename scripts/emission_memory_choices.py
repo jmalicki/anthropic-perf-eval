@@ -112,7 +112,7 @@ class MemoryChoices:
             early = options.get(EARLY_GROUPS)
             if early is None:
                 early = [self.groups if EARLY_RULE in transforms else 0] * self.early_rounds
-            if len(early) != self.early_rounds:
+            if not isinstance(early, (tuple, list)) or len(early) != self.early_rounds:
                 raise ValueError("refine seed early branch-bit prefixes must match the round count")
             point += tuple(early)
         if len(shallow) != self.visits or any(type(v) is not int or not 0 <= v <= self.groups for v in point):
@@ -180,6 +180,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
         score = measure(rows, trial, point[0])
         if early_rounds:
             requested = point[memory.early_start:]
+            if any(requested) and "simulator_cycles" in score and "early_branch_bit_sites" not in score:
+                raise RuntimeError("the compiler did not report its early branch-bit sites")
             actual = score.get("early_branch_bit_sites", [])
             if len(set(map(tuple, actual))) != len(actual) or any(
                 not 0 <= r < early_rounds or not 0 <= g < requested[r] for r, g in actual
