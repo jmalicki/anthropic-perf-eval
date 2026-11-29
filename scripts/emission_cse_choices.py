@@ -30,7 +30,7 @@ def _observed_subset(row, ids):
     return tuple(sorted(selected))
 
 
-def propose(history):
+def propose(history, strategy="rank"):
     """Choose an unmeasured sharing mask in one exact measured configuration."""
     import numpy as np
     from ortools.sat.python import cp_model
@@ -85,8 +85,14 @@ def propose(history):
 
         enabled = model.NewBoolVar(f"cse_context_{len(alternatives)}")
         shared = [model.NewBoolVar(f"cse_{len(alternatives)}_{i}") for i in ids]
-        model.Add(sum(shared) >= enabled)
-        model.Add(sum(shared) <= (len(ids) - 1) * enabled)
+        sharing_count = sum(shared)
+        quarter = {"sparse": 1, "balanced": 2, "dense": 3}.get(strategy)
+        if quarter is None:
+            model.Add(sharing_count >= enabled)
+            model.Add(sharing_count <= (len(ids) - 1) * enabled)
+        else:
+            target = min(len(ids) - 1, max(1, (quarter * len(ids) + 2) // 4))
+            model.Add(sharing_count == target * enabled)
         for subset in seen:
             if subset and len(subset) != len(ids):
                 model.AddBoolOr([enabled.Not(), *(flag.Not() if i in subset else flag

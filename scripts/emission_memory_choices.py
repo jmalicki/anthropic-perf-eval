@@ -222,7 +222,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
             trial.update({CSE_CLASSES: None, CSE_SIGNATURE: None})
         return trial
 
-    def evaluate(point, trial, origin, prediction=None, status=None):
+    def evaluate(point, trial, origin, prediction=None, status=None, cse_strategy=None):
         score = measure(rows, trial, point[0])
         if early_rounds:
             requested = point[memory.early_start:memory.early_end]
@@ -257,6 +257,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
             if requested is not None and (set(requested) != set(selected) or
                                          trial.get(CSE_SIGNATURE) not in (None, signature)):
                 raise RuntimeError("the compiler applied a different pure CSE mask from the requested one")
+        if cse_strategy is not None:
+            score["pure_cse_proposal_strategy"] = cse_strategy
         history.append({"point": list(point), "origin": origin, "build_options": trial,
                         **score, "predicted_cycles": prediction, "solver_status": status})
         print(f"memory {point} ({origin}): {score.get('simulator_cycles', 'over scratch budget')}", flush=True)
@@ -277,13 +279,19 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                 evaluate(point, decode(point), "cp_sat_calibration", prediction, status)
                 remaining -= 1
             cse_after_discovery = False
+            cse_proposals = 0
             for n in range(remaining):
                 if cse_masks and (cse_after_discovery or n % 4 == bool(early_rounds) + memory.route_sites):
                     cse_after_discovery = False
-                    proposal = pool.apply(propose_cse, (history,))
+                    cse_strategy = ("balanced", "rank", "sparse", "dense")[cse_proposals % 4]
+                    proposal = pool.apply(propose_cse, (history, cse_strategy))
+                    if proposal is None and cse_strategy != "rank":
+                        cse_strategy = "rank"
+                        proposal = pool.apply(propose_cse, (history, cse_strategy))
                     if proposal is not None:
                         point, trial, prediction, status = proposal
-                        evaluate(point, trial, "cp_sat_cse_classes", prediction, status)
+                        evaluate(point, trial, "cp_sat_cse_classes", prediction, status, cse_strategy)
+                        cse_proposals += 1
                         continue
                     if not any(r.get("pure_cse_signature") for r in history):
                         # An all-share build may exceed scratch. Discover at
