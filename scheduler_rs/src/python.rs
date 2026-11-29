@@ -1104,7 +1104,8 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 /// prune_dead_index: zero-based form only; no multiply_add at depth 0, no initial index load,
 /// one shared zero vector in the wrap round. Output unchanged.
 /// values_only: observe the output values (default) and eliminate dead index stores.
-/// Set false to retain the final indices for full-output validation.
+/// Set false to retain the final indices for full-output validation. When omitted with the
+/// values-only transform, emission includes index stores so the requested rule can remove them.
 /// cached_select: node selection on the cached levels: "standard" (default), "bits" (select
 /// tree driven by the branch bits; leaf selects are multiply_adds, the rest SelectChoices),
 /// "bits-flow" (leaf selects are SelectChoices too) or "mobius" (2^d - 1 multiply_adds, no flow).
@@ -1151,7 +1152,7 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 /// (required with it, an error without it).
 #[pyfunction]
 #[pyo3(signature = (forest_height, n_nodes, batch_size, rounds, enable_valu_shift=true, verbose=true, use_cpsat=false, cpsat_time_limit=600.0, per_section_optimize_secs=None, output_json=None, tree_reduce_max_depth=3, const_choice="optimize", select_choice="optimize", valu_shift="optimize", *,
-    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=true, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, raw_root_groups=0, shallow_packet_groups=None, transform=None, transform_plan=None, reassociate_gather_xor=false, index_early_terms="none", select_xor_pushdown="none",
+    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, raw_root_groups=0, shallow_packet_groups=None, transform=None, transform_plan=None, reassociate_gather_xor=false, index_early_terms="none", select_xor_pushdown="none",
     cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None))]
 pub fn build_tick_tock_kernel_ssa<'py>(
     py: Python<'py>,
@@ -1173,7 +1174,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     merge_hash_stages: bool,
     index_form: &str,
     prune_dead_index: bool,
-    values_only: bool,
+    values_only: Option<bool>,
     cached_select: &str,
     select_bit_source: &str,
     depth4_select_rounds: &str,
@@ -1349,13 +1350,6 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             )))
         }
     };
-    if index_early_terms != crate::kernel_builder::config::IndexEarlyTerms::None
-        && index_form != crate::kernel_builder::config::IndexForm::Mirrored
-    {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "index_early_terms needs index_form = 'mirrored' (--index-form mirrored); otherwise it is ignored",
-        ));
-    }
     let cached_select = crate::kernel_builder::config::CachedSelect::from_str(cached_select)
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
     let select_bit_source =
@@ -1400,6 +1394,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         .map(|t| crate::kernel_builder::config::TransformKind::from_str(t))
         .collect::<Result<_, _>>()
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    let values_only = values_only.unwrap_or_else(|| {
+        !transforms.contains(&crate::kernel_builder::config::TransformKind::ValuesOnly)
+    });
     let transform_access_plan = match transform_plan {
         None => None,
         Some(rows) => {
