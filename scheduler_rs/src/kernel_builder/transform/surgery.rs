@@ -419,6 +419,17 @@ impl Surgery {
         }
     }
 
+    /// Scalar aliases for a vector. A vector with no definer can be assembled by defining
+    /// each of these lanes. The finished program checks that there is only one kind of write.
+    pub fn lanes_of(&mut self, vector: VReg) -> Vec<VReg> {
+        if let Some(lanes) = self.program.vector_group_lanes.get(&vector) {
+            return lanes.clone();
+        }
+        let lanes: Vec<_> = (0..crate::types::VLEN).map(|_| self.fresh(false)).collect();
+        self.program.vector_group_lanes.insert(vector, lanes.clone());
+        lanes
+    }
+
     /// Insert `op` right before original op `at` (after earlier insertions there).
     ///
     /// # Arguments

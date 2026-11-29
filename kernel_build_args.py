@@ -239,7 +239,8 @@ EMISSION_DEFAULTS = {
 # Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
-                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access"]
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access",
+                   "fused-load-window"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -355,7 +356,9 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "built next to each site, and the transform selects among them. It must be the first "
                             "transform, needs --index-form mirrored (so it cannot be combined with mirror-index), "
                             "and is an error with --emission-plan, --cached-select, --depth4-select-rounds, "
-                            "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default")
+                            "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. "
+                            "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
+                            "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
                        help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
                             "required with that transform, an error without it)")
