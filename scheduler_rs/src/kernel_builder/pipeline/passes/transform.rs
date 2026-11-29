@@ -34,7 +34,7 @@ use crate::kernel_builder::transform::{
     apply_values_only, HashMergeRule,
     MirrorIndexRule, PruneIndexRule, SelectBitsRule, ValuesOnlyRule,
 };
-use crate::kernel_builder::transform::{memory_forward::apply_memory_forward, MemoryLayout};
+use crate::kernel_builder::transform::{memory_forward::apply_memory_forward, fused_load_window::apply_fused_load_window, MemoryLayout};
 use crate::kernel_builder::SsaProgram;
 
 /// What one transform did.
@@ -131,6 +131,7 @@ pub fn apply_transform_with(
             let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
             (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
         }
+        TransformKind::FusedLoadWindow => rule_outcome(apply_fused_load_window(program, layout()?)?),
         TransformKind::TreeAccess => {
             return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
                         TransformPass, first, on a program from the kernel builder"
@@ -243,6 +244,7 @@ impl Pass for TransformPass {
                              --select-xor-pushdown already set?)"
                                 .into()
                         }
+                        (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {
                             " (no bit-driven access at depth 3 or more, or --select-bit-source path already set?)".into()
