@@ -1039,6 +1039,8 @@ pub enum TransformKind {
     /// transform, on a program that comes from the kernel builder
     /// (`KernelConfig::check_transforms`).
     TreeAccess,
+    /// Forward a preceding store of the same value width to an in-bounds load.
+    MemoryForward,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1050,7 +1052,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 11] = [
+    pub const ALL: [TransformKind; 12] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1062,6 +1064,7 @@ impl TransformKind {
         TransformKind::SelectXorPushdownFirstPass,
         TransformKind::SelectXorPushdownAll,
         TransformKind::TreeAccess,
+        TransformKind::MemoryForward,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1093,6 +1096,7 @@ impl TransformKind {
             TransformKind::SelectXorPushdownFirstPass => "select-xor-pushdown-first-pass",
             TransformKind::SelectXorPushdownAll => "select-xor-pushdown-all",
             TransformKind::TreeAccess => "tree-access",
+            TransformKind::MemoryForward => "memory-forward",
         }
     }
 }
