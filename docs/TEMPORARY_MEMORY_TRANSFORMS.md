@@ -98,3 +98,34 @@ uv run python -m verification.kernel_dataflow --kernel on.kernel.json --schedule
 ```
 
 Add `--values-only` to equivalence for the values-only pair. The 953 pair used the same command with height 10, rounds 16, batch 256 and `--values-only --emission-plan docs/emission_plans/values_tree_xor.json`, plus `--greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown none --select-bit-source path --packet-groups 32 --raw-root-groups 31 --shallow-packet-groups 2 32`. Run once with and once without the forced transform, then use `--temporal-memory --values-only` for equivalence and `sh scripts/check_upstream.sh --strict --kernel on.kernel.json` for the frozen check. The full-output bits case uses `--use-greedy --full-output --tree-reduce-max-depth 4 --cached-select bits --index-form mirrored`, with the same size and optional forced transform.
+
+## Shared-load coalescing on the same plan
+
+An independent opt-in `coalesce-loads` experiment at [commit 136dc1e](https://github.com/jmalicki/anthropic-perf-eval/commit/136dc1e4e1fcbf7114a224bbb3320dabe117a4ed) in [PR #116](https://github.com/jmalicki/anthropic-perf-eval/pull/116) replaces eligible consecutive scalar reads with a vector read from the existing source. It requires an in-bounds window and rejects intervening uncertain or overlapping stores and barriers; it needs no temporary backing. The local test base merged `origin/main` `8ee923c` with the preceding #116 work at `e511177`, and used the 953 plan from #113. Four windows were selected in each on build, removing 27 SSA loads and 51 SSA ALU operations after DCE.
+
+| Output contract | Simulator cycles off → on | Schedule cycles off → on | Peak live words off → on |
+|---|---:|---:|---:|
+| Values only | **953 → 951** | 951 → 949 | 1330 → 1306 |
+| Full output | **971 → 968** | 969 → 966 | 1429 → 1478 |
+
+The values-only issued ALU/VALU/load/store/flow counts were `11275/5656/1816/47/732` off and `11264/5651/1791/47/730` on, counting pause flow slots. The full-output counts were `11507/5761/1817/79/733` off and `11472/5759/1792/79/731` on. All four builds passed local numerical validation and symbolic machine replay on both layouts. Temporal canonical-versus-transformed equivalence at verifier `d684cbe` also proved both pairs on both layouts, including the applicable memory frame; the proofs were structural and needed no Z3 queries. All passed frozen upstream correctness and all eight strict speed thresholds; local full-output validation also compared indices. Four focused Rust tests and 71 Python packet/CLI tests passed. A small 4-round CP-SAT pair was optimal at 74 simulator cycles in both modes, with one retained memory edge each and 212 → 199 machine operations. These are single matched builds; the full-output scratch increase warrants checking other workloads and allocator settings before generalizing the win.
+
+Run from a checkout of that source, with the scheduler extension built and the [`values_tree_xor.json` plan from #113](https://github.com/jmalicki/anthropic-perf-eval/blob/41cdaa7/docs/emission_plans/values_tree_xor.json) available. The command block uses POSIX shell word splitting:
+
+```sh
+common='--use-greedy --forest-height 10 --batch-size 256 --rounds 16
+  --emission-plan docs/emission_plans/values_tree_xor.json
+  --greedy-barriers none --greedy-priority wavefront --greedy-split-shift
+  --pressure-inflation-threshold 0.95 --greedy-load-priority final-last
+  --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages
+  --index-form mirrored --greedy-justify 10 --greedy-flow-priority chain-first
+  --greedy-alu-priority native-first --reassociate-gather-xor --select-bit-source path'
+uv run python generate_ssa_kernel.py $common --values-only --output-json values-off.ssa.json --save-kernel values-off.kernel.json
+uv run python generate_ssa_kernel.py $common --values-only --transform coalesce-loads --output-json values-on.ssa.json --save-kernel values-on.kernel.json
+uv run python generate_ssa_kernel.py $common --full-output --index-early-terms final --output-json full-off.ssa.json --save-kernel full-off.kernel.json
+uv run python generate_ssa_kernel.py $common --full-output --index-early-terms final --transform coalesce-loads --output-json full-on.ssa.json --save-kernel full-on.kernel.json
+sh scripts/check_upstream.sh --strict --kernel values-on.kernel.json
+sh scripts/check_upstream.sh --strict --kernel full-on.kernel.json
+```
+
+The plan file supplies the 32 deep packet groups, shallow groups `[2, 32]`, and 31 raw-root groups. A next targeted layout experiment can investigate sharing a multi-level depth-5–7 layout and fusing extraction, with setup and dependencies charged to the same schedule.
