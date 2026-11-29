@@ -34,11 +34,13 @@ uv run python -m verification.ssa_equivalence sched.json rewritten.json
   the first of a value-number class, how many have a kernel op, and their vector-op
   equivalents (a scalar ALU op is 1/8). Proof: `R26-cse-pure-op`. Loads and stores are never
   merged.
-- **XOR pairs that cancel**: outer XORs `(x ^ k) ^ (y ^ k)` or `(x ^ B(c)) ^ B(t ^ c)`, the
-  inner vector XORs with no other reader (they disappear), broadcasts that die or must stay
-  for other readers, and new broadcasts the rewrite needs. Proof: `R27-xor-pair-cancel`.
-- **Capacity floor without them**: `scripts.schedule_report`'s floor with those ops taken
-  out, and which engine binds. A floor is for one emission, never a bound on the problem.
+- **XOR pairs that cancel**: outer XORs `(x ^ k) ^ (y ^ k)` or `(x ^ B(c)) ^ B(t ^ c)` and
+  the inner vector XORs with no other reader. Proof: `R27-xor-pair-cancel`.
+- **"the rewrite removes ..."**: the ops missing from the program `--rewrite` produces, and
+  the broadcasts it adds. These are exact counts, not estimates per site: an op that stays
+  live through a lane alias or another reader is not counted.
+- **Capacity floor without them**: `scripts.schedule_report`'s floor for that rewritten
+  program, and which engine binds. A floor is for one emission, never a bound on the problem.
 - The file written by `--rewrite` is input for `ssa_equivalence` only. Its schedule,
   addresses and lowered ops are those of the original program; do not schedule or report it.
 

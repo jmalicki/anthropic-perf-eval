@@ -18,8 +18,10 @@ counts are of ops that reach the kernel:
    vector XOR disappears when the outer XOR is its only reader; a broadcast disappears
    only when every reader is such a site, otherwise the rewrite needs a new broadcast.
 
-For each redundant op the script also says whether lowering emitted a kernel op for it,
-and it recomputes the capacity floor of `scripts.schedule_report` with the ops removed.
+For each redundant op the script also says whether lowering emitted a kernel op for it.
+The capacity floor of `scripts.schedule_report` is recomputed for the program `--rewrite`
+produces: the ops counted as removed are the ones missing from it, so an op that stays live
+for another reason (a lane alias, a reader CSE hands it) is not counted.
 
 Usage:
     uv run python -m scripts.cse_candidates sched.json [more.json ...] [--markdown] [--ids] [--json]
@@ -30,7 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 from scripts.inspect_schedule import Schedule
 from scripts.schedule_report import NON_SHIFTABLE_OPCODES, analyze, emission_floor
@@ -146,11 +148,12 @@ def cancelling_xors(sched: dict) -> list[dict]:
     broadcast and `("V", value number)` otherwise, so `x ^ B(c)` and `B(t ^ c)` share
     `("B", c)`: `(x ^ B(c)) ^ B(t ^ c) = x ^ B(t)`.
 
-    Returns per site the outer op, the inner vector XORs that no other op reads (they
-    disappear), the broadcast operands with their readers (one dies only if every reader is
-    a site), the scalar XOR behind each such broadcast with its readers (it dies only if
-    every reader is a broadcast that dies), and the scalars that need a broadcast the
-    program does not have.
+    Returns per site the outer op, the inner vector XORs that no other op reads, the
+    broadcast operands with their readers, the scalar XOR behind each such broadcast with
+    its readers, and the scalars that need a broadcast the program does not have. These
+    describe the site. What the rewrite actually removes is decided by `rewrite`, which
+    applies it and removes what is then unread (lane aliases included); `analyse` counts
+    from that.
     """
     ssa_ops = sched["ssa_ops"]
     _, vn_of_vreg = value_numbers(ssa_ops)
@@ -209,6 +212,14 @@ def cancelling_xors(sched: dict) -> list[dict]:
         if (kind_a == "leaf" and kind_b == "leaf") or not (ta & tb):
             continue
         inner = [(o, k, vid) for o, k, vid in ((op_a, kind_a, a_id), (op_b, kind_b, b_id)) if o is not None]
+        # Broadcast vectors this site already reads, by the value number of their scalar: the
+        # rewritten XOR keeps reading its own one rather than another group's.
+        own_broadcast: dict[int, int] = {}
+        for inner_op, kind, vid in ((op_a, kind_a, a_id), (op_b, kind_b, b_id)):
+            for leaf_vid in vreg_srcs(inner_op) if kind == "xor" else [vid] if kind == "leaf" else []:
+                leaf_op = by_dest.get(leaf_vid)
+                if leaf_op is not None and leaf_op["opcode"] == "vbroadcast":
+                    own_broadcast.setdefault(vn_of_vreg[leaf_op["srcs"][0]["VReg"]["id"]], leaf_vid)
         out.append(
             {
                 "op": op,
@@ -222,8 +233,11 @@ def cancelling_xors(sched: dict) -> list[dict]:
                     if k == "broadcast"
                 ],
                 "new_broadcasts": sorted(t[1] for t in (ta ^ tb) if t[0] == "B" and t[1] not in broadcast_of),
-                # What is left of the outer XOR: (kind, value number, a VReg holding it).
-                "residual": sorted((t[0], t[1], holder[t]) for t in (ta ^ tb)),
+                # What is left of the outer XOR: (kind, value number, a VReg holding it, and
+                # for a broadcast term the vector this site already reads, or -1).
+                "residual": sorted(
+                    (t[0], t[1], holder[t], own_broadcast.get(t[1], -1) if t[0] == "B" else -1) for t in (ta ^ tb)
+                ),
             }
         )
     return out
@@ -235,11 +249,11 @@ def rewrite(sched: dict, cse: bool = True, xor: bool = True) -> dict:
     Only `ssa_ops` changes (the schedule, addresses and lowered ops in the copy no longer
     describe it): redundant ops are dropped and their readers read the first op of the class
     (R26); the outer XOR of a cancelling pair reads what is left of its operands, with a new
-    vbroadcast where the program has none of that scalar (R27); pure ops left without a
-    reader are then removed. The result is input for `verification.ssa_equivalence`, which
+    vbroadcast where the program has none of that scalar (R27; a site whose operands do not
+    leave exactly two terms is left alone); pure ops left without a reader are then removed. The result is input for `verification.ssa_equivalence`, which
     proves it equal to the original program; it is not a schedulable build.
     """
-    out = json.loads(json.dumps(sched))
+    out = {**sched, "ssa_ops": json.loads(json.dumps(sched["ssa_ops"]))}
     ops = out["ssa_ops"]
     by_id = {op["id"]: op for op in ops}
 
@@ -266,8 +280,10 @@ def rewrite(sched: dict, cse: bool = True, xor: bool = True) -> dict:
             outer = by_id[site["op"]["id"]]
             position = ops.index(outer)
             srcs = []
-            for kind, vn, vid in site["residual"]:
-                if kind == "B" and vn in broadcast_dest:
+            for kind, vn, vid, own in site["residual"]:
+                if kind == "B" and own >= 0:
+                    vid = own
+                elif kind == "B" and vn in broadcast_dest:
                     vid = broadcast_dest[vn]
                 elif kind == "B":
                     new = {
@@ -333,6 +349,41 @@ def _floor(rep: dict, vector_removed: int = 0, non_shiftable_removed: int = 0, s
     }
 
 
+def removed_by_rewrite(sched: dict, schedule: Schedule, cse: bool, xor: bool) -> dict:
+    """What `rewrite` takes out of the program and what it adds, by diffing the two programs.
+
+    Counting from the rewritten program keeps the floors exact where an estimate per site
+    would not be: an op read through a lane alias, a site the rewrite leaves alone, or an
+    inner XOR that CSE hands another reader all stay, and are not counted. A removed op
+    counts only if lowering emitted a kernel op for it.
+    """
+    before = {op["id"]: op for op in sched["ssa_ops"]}
+    after = {op["id"]: op for op in rewrite(sched, cse=cse, xor=xor)["ssa_ops"]}
+    gone = [op for op_id, op in before.items() if op_id not in after and schedule.lowered_of.get(op_id)]
+    new = [op for op_id, op in after.items() if op_id not in before]
+
+    def count(ops: list[dict], test) -> int:
+        return sum(1 for op in ops if test(op))
+
+    def vector(op: dict) -> bool:
+        return op["engine"] == "valu"
+
+    def fixed(op: dict) -> bool:
+        return op["engine"] == "valu" and op["opcode"] in NON_SHIFTABLE_OPCODES
+
+    def scalar(op: dict) -> bool:
+        return op["engine"] == "alu"
+
+    return {
+        "vector_removed": count(gone, vector),
+        "scalar_removed": count(gone, scalar),
+        "vector_added": count(new, vector),
+        "net_vector": count(gone, vector) - count(new, vector),
+        "net_non_shiftable": count(gone, fixed) - count(new, fixed),
+        "net_scalar": count(gone, scalar) - count(new, scalar),
+    }
+
+
 def analyse(path: str) -> dict:
     """Everything the report prints for one scheduler JSON, as a plain dict."""
     with open(path) as fh:
@@ -347,7 +398,6 @@ def analyse(path: str) -> dict:
     }
 
     classes: dict[str, dict] = defaultdict(lambda: {"ops": 0, "lowered": 0, "equivalents": 0.0, "ids": []})
-    removed: Counter = Counter()
     for item in redundant_ops(sched):
         op = item["op"]
         row = classes[site_label(op)]
@@ -356,21 +406,17 @@ def analyse(path: str) -> dict:
         row["lowered"] += lowered
         row["equivalents"] += vector_equivalents(op) if lowered else 0.0
         row["ids"].append(op["id"])
-        if lowered:
-            removed[op["engine"]] += 1
-            removed["non_shiftable"] += op["engine"] == "valu" and op["opcode"] in NON_SHIFTABLE_OPCODES
     result["redundant"] = dict(sorted(classes.items()))
-    result["floor_without_redundant"] = _floor(rep, removed["valu"], removed["non_shiftable"], removed["alu"])
+
+    def floor_after(cse: bool, xor: bool) -> tuple[dict, dict]:
+        diff = removed_by_rewrite(sched, schedule, cse, xor)
+        return diff, _floor(rep, diff["net_vector"], diff["net_non_shiftable"], diff["net_scalar"])
+
+    result["redundant_totals"], result["floor_without_redundant"] = floor_after(cse=True, xor=False)
 
     xors: dict[str, dict] = defaultdict(lambda: {"sites": 0, "removable": 0, "ids": []})
-    sites = cancelling_xors(sched)
-    site_ids = {site["op"]["id"] for site in sites}
     seen_inner: set[int] = set()
-    new_broadcasts: set[int] = set()
-    dead_broadcasts: set[int] = set()
-    kept_broadcasts: set[int] = set()
-    scalar_sources: dict[int, tuple[int, list[int]]] = {}  # broadcast id -> (scalar XOR id, its readers)
-    for site in sites:
+    for site in cancelling_xors(sched):
         inner_labels = sorted(site_label(i) for i in site["inner"])
         row = xors[f"{site_label(site['op'])}  <-  " + "  and  ".join(inner_labels)]
         row["sites"] += 1
@@ -378,47 +424,9 @@ def analyse(path: str) -> dict:
         seen_inner.update(i["id"] for i in fresh)
         row["removable"] += len(fresh)
         row["ids"].append(site["op"]["id"])
-        new_broadcasts.update(site["new_broadcasts"])
-        for broadcast, its_readers in site["broadcasts"]:
-            (dead_broadcasts if set(its_readers) <= site_ids else kept_broadcasts).add(broadcast["id"])
-        for broadcast_id, scalar_op, scalar_readers in site["broadcast_sources"]:
-            scalar_sources[broadcast_id] = (scalar_op["id"], scalar_readers)
     result["cancelling_xors"] = dict(sorted(xors.items()))
-    # A dead broadcast takes its scalar XOR with it only when every reader of that scalar is
-    # a dead broadcast; each scalar XOR counts once. A new broadcast costs 1 vector op.
-    dead_scalars = {
-        scalar_id
-        for broadcast_id, (scalar_id, scalar_readers) in scalar_sources.items()
-        if broadcast_id in dead_broadcasts and set(scalar_readers) <= dead_broadcasts
-    }
-    net_vector = len(seen_inner) + len(dead_broadcasts) - len(new_broadcasts)
-    net_non_shiftable = len(dead_broadcasts) - len(new_broadcasts)
-    result["cancelling_xor_totals"] = {
-        "inner_xors_removed": len(seen_inner),
-        "new_broadcasts": len(new_broadcasts),
-        "dead_broadcasts": len(dead_broadcasts),
-        "dead_scalar_xors": len(dead_scalars),
-        "broadcasts_kept_for_other_readers": len(kept_broadcasts),
-        "net_vector_ops": net_vector,
-    }
-    result["floor_without_cancelling_xors"] = _floor(rep, net_vector, net_non_shiftable, len(dead_scalars))
-    # Not additive in general: a redundant op that is also an inner op of a site, or the
-    # scalar XOR behind a dead broadcast, is counted in both. The combined figure is
-    # therefore only reported when no op is in both sets.
-    overlap = ({i for site in sites for i in (o["id"] for o in site["inner"])} | dead_scalars) & {
-        item["op"]["id"] for item in redundant_ops(sched)
-    }
-    result["overlap_ops"] = len(overlap)
-    result["floor_without_both"] = (
-        None
-        if overlap
-        else _floor(
-            rep,
-            removed["valu"] + net_vector,
-            removed["non_shiftable"] + net_non_shiftable,
-            removed["alu"] + len(dead_scalars),
-        )
-    )
+    result["cancelling_xor_totals"], result["floor_without_cancelling_xors"] = floor_after(cse=False, xor=True)
+    result["both_totals"], result["floor_without_both"] = floor_after(cse=True, xor=True)
     return result
 
 
@@ -427,6 +435,13 @@ def _floor_text(floor: dict) -> str:
     return (
         f"{floor['cycles']} ({'+'.join(floor['binding'])} binds; {terms}; "
         f"{floor['vector_op_equivalents']:.3f} vector-op equivalents)"
+    )
+
+
+def _diff_text(diff: dict) -> str:
+    return (
+        f"the rewrite removes {diff['vector_removed']} vector ops and {diff['scalar_removed']} scalar ops "
+        f"and adds {diff['vector_added']} vector ops: net {diff['net_vector']} vector, {diff['net_scalar']} scalar"
     )
 
 
@@ -454,6 +469,7 @@ def render(result: dict, markdown: bool, show_ids: bool) -> list[str]:
     if not result["redundant"]:
         lines.append("  none")
     lines.append(f"  total: {total_ops} ops, {total_eq:.3f} vector-op equivalents")
+    lines.append("  " + _diff_text(result["redundant_totals"]))
     lines.append("  capacity floor without them: " + _floor_text(result["floor_without_redundant"]))
     lines += ["", "XOR pairs that cancel, (x ^ k) ^ (y ^ k) or (x ^ B(c)) ^ B(t ^ c):"]
     if markdown:
@@ -468,22 +484,10 @@ def render(result: dict, markdown: bool, show_ids: bool) -> list[str]:
             lines.append(f"      ids: {row['ids'][:12]}{' ...' if len(row['ids']) > 12 else ''}")
     if not result["cancelling_xors"]:
         lines.append("  none")
-    totals = result["cancelling_xor_totals"]
-    lines.append(
-        f"  total: {totals['inner_xors_removed']} inner XORs removed, {totals['new_broadcasts']} new broadcasts, "
-        f"{totals['dead_broadcasts']} broadcasts dead (with {totals['dead_scalar_xors']} scalar XORs), "
-        f"{totals['broadcasts_kept_for_other_readers']} kept for other readers: net {totals['net_vector_ops']} vector ops"
-    )
+    lines.append("  " + _diff_text(result["cancelling_xor_totals"]))
     lines.append("  capacity floor without them: " + _floor_text(result["floor_without_cancelling_xors"]))
-    lines.append("")
-    if result["floor_without_both"] is None:
-        lines.append(
-            f"Capacity floor without both: not additive here ({result['overlap_ops']} redundant ops are also "
-            "removed by a cancelling pair)"
-        )
-    else:
-        lines.append("Capacity floor without both: " + _floor_text(result["floor_without_both"]))
-    lines.append("")
+    lines += ["", "Both rewrites: " + _diff_text(result["both_totals"])]
+    lines += ["Capacity floor without both: " + _floor_text(result["floor_without_both"]), ""]
     return lines
 
 

@@ -1,7 +1,7 @@
 """scripts/cse_candidates.py on hand-made SSA programs: redundant pure ops (R26) and
 cancelling XOR pairs (R27) are found, counted and rewritten as documented."""
 
-from scripts.cse_candidates import cancelling_xors, redundant_ops, rewrite, value_numbers
+from scripts.cse_candidates import cancelling_xors, redundant_ops, removed_by_rewrite, rewrite, value_numbers
 
 
 def _v(vid, width="vector"):
@@ -112,6 +112,71 @@ def test_rewrite_only_one_kind():
     sched = _program(bit_driven=False)
     assert len(rewrite(sched, xor=False)["ssa_ops"]) == 15 - 2  # the redundant broadcast and XOR
     assert len(sched["ssa_ops"]) == 15  # the input is not modified
+
+
+class _AllLowered:
+    """Stands in for scripts.inspect_schedule.Schedule: every SSA op has a kernel op."""
+
+    class _Map(dict):
+        def get(self, key, default=None):
+            return [key]
+
+    lowered_of = _Map()
+
+
+def _removed(sched, cse=True, xor=True):
+    diff = removed_by_rewrite(sched, _AllLowered(), cse, xor)
+    return diff["net_vector"], diff["net_scalar"]
+
+
+def test_counts_follow_the_rewrite_for_a_site_it_leaves_alone():
+    # out = B(a ^ b) ^ B(a ^ b): everything cancels, nothing is left to read, and the
+    # rewrite does not touch such a site. Nothing is counted as removed.
+    ops = [
+        _op(0, "load", "load", "v1_s", [_v(0, "scalar")]),
+        _op(1, "load", "load", "v2_s", [_v(0, "scalar")]),
+        _op(2, "^", "alu", "v3_s", [_v(1, "scalar"), _v(2, "scalar")], [0, 1]),
+        _op(3, "vbroadcast", "valu", "v4_v", [_v(3, "scalar")], [2]),
+        _op(4, "^", "valu", "v5_v", [_v(4), _v(4)], [3]),
+        _op(5, "vstore", "store", None, [_v(0, "scalar"), _v(5)], [4]),
+    ]
+    sched = {"ssa_ops": ops, "vector_group_lanes": {}}
+    assert [s["op"]["id"] for s in cancelling_xors(sched)] == [4]
+    assert _removed(sched) == (0, 0)
+
+
+def test_counts_keep_a_scalar_xor_read_through_a_lane_alias():
+    # tc0 ^ C (v8) is also lane 0 of an assembled vector that is stored: the broadcast dies
+    # (and a new one of tc0 is added), the scalar XOR stays.
+    sched = _program(bit_driven=True)
+    sched["vector_group_lanes"] = {"50": [8, 61, 62, 63, 64, 65, 66, 67]}
+    sched["ssa_ops"].append(_op(22, "vstore", "store", None, [_v(0, "scalar"), _v(50)], []))
+    assert 7 in {op["id"] for op in rewrite(sched)["ssa_ops"]}
+    # Vector ops: 2 entry XORs, the broadcast, and B(C) (unread in this small program), less the new one.
+    assert _removed(sched, cse=False) == (2 + 1 + 1 - 1, 0)
+    # Without the alias the scalar XOR goes too.
+    assert _removed(_program(bit_driven=True), cse=False) == (2 + 1 + 1 - 1, 1)
+
+
+def test_counts_keep_an_inner_xor_that_cse_hands_another_reader():
+    # a = x ^ k, b = y ^ k, dup = y ^ k, out = a ^ b; out and dup are stored. The pair
+    # cancels (a and b unread afterwards) and dup is redundant, but CSE points dup's store
+    # at b, so b stays: 2 vector ops go, not 3.
+    ops = [
+        _op(0, "vload", "load", "v1_v", [_v(0, "scalar")]),  # x
+        _op(1, "vload", "load", "v2_v", [_v(0, "scalar")]),  # y
+        _op(2, "vload", "load", "v3_v", [_v(0, "scalar")]),  # k
+        _op(3, "^", "valu", "v4_v", [_v(1), _v(3)], [0, 2]),  # a
+        _op(4, "^", "valu", "v5_v", [_v(2), _v(3)], [1, 2]),  # b
+        _op(5, "^", "valu", "v6_v", [_v(2), _v(3)], [1, 2]),  # dup
+        _op(6, "^", "valu", "v7_v", [_v(4), _v(5)], [3, 4]),  # out
+        _op(7, "vstore", "store", None, [_v(0, "scalar"), _v(7)], [6]),
+        _op(8, "vstore", "store", None, [_v(0, "scalar"), _v(6)], [5]),
+    ]
+    sched = {"ssa_ops": ops, "vector_group_lanes": {}}
+    assert _removed(sched, cse=False) == (2, 0)
+    assert _removed(sched, xor=False) == (1, 0)
+    assert _removed(sched) == (2, 0)
 
 
 def test_aliased_lane_is_never_redundant():
