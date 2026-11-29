@@ -1039,6 +1039,10 @@ pub enum TransformKind {
     /// transform, on a program that comes from the kernel builder
     /// (`KernelConfig::check_transforms`).
     TreeAccess,
+    /// Consider a vector select backed by restored output memory under the conservative cost policy.
+    MemoryBankSelect,
+    /// Materialize one legal vector select regardless of cost, for experiments.
+    MemoryBankSelectForceOne,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1050,7 +1054,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 11] = [
+    pub const ALL: [TransformKind; 13] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1062,6 +1066,8 @@ impl TransformKind {
         TransformKind::SelectXorPushdownFirstPass,
         TransformKind::SelectXorPushdownAll,
         TransformKind::TreeAccess,
+        TransformKind::MemoryBankSelect,
+        TransformKind::MemoryBankSelectForceOne,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1093,6 +1099,8 @@ impl TransformKind {
             TransformKind::SelectXorPushdownFirstPass => "select-xor-pushdown-first-pass",
             TransformKind::SelectXorPushdownAll => "select-xor-pushdown-all",
             TransformKind::TreeAccess => "tree-access",
+            TransformKind::MemoryBankSelect => "memory-bank-select",
+            TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
         }
     }
 }

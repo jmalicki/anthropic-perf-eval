@@ -128,6 +128,13 @@ pub fn apply_transform_with(
             let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
             (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
         }
+        TransformKind::MemoryBankSelect | TransformKind::MemoryBankSelectForceOne => {
+            let nodes = n_nodes.ok_or("memory bank select needs the tree size")?;
+            let batch = batch_size.ok_or("memory bank select needs the batch size")?;
+            return crate::kernel_builder::transform::memory_bank_select::apply(
+                program, nodes, batch, t == TransformKind::MemoryBankSelectForceOne,
+            );
+        }
         TransformKind::TreeAccess => {
             return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
                         TransformPass, first, on a program from the kernel builder"
@@ -190,6 +197,11 @@ impl Pass for TransformPass {
         if transforms.is_empty() {
             return Ok("none".into());
         }
+        if transforms[..transforms.len() - 1].iter().any(|t| {
+            matches!(t, TransformKind::MemoryBankSelect | TransformKind::MemoryBankSelectForceOne)
+        }) {
+            return Err("the memory bank select transform must run once, after all other transforms".into());
+        }
         let batch_size = ctx.config.compiler.transform_batch_size;
         let n_nodes = ctx.config.compiler.transform_n_nodes;
         let mut summaries = Vec::new();
@@ -238,6 +250,7 @@ impl Pass for TransformPass {
                              --select-xor-pushdown already set?)"
                                 .into()
                         }
+                        (None, TransformKind::MemoryBankSelect | TransformKind::MemoryBankSelectForceOne) => String::new(),
                         (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {
                             " (no bit-driven access at depth 3 or more, or --select-bit-source path already set?)".into()

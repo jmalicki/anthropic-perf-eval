@@ -419,6 +419,17 @@ impl Surgery {
         }
     }
 
+    /// Return the scalar lanes of a vector, creating a read-group alias if needed.
+    pub fn vector_lanes(&mut self, vector: VReg) -> Vec<VReg> {
+        assert!(vector.is_vector());
+        if let Some(lanes) = self.program.vector_group_lanes.get(&vector) {
+            return lanes.clone();
+        }
+        let lanes: Vec<_> = (0..crate::types::VLEN).map(|_| self.fresh(false)).collect();
+        self.program.vector_group_lanes.insert(vector, lanes.clone());
+        lanes
+    }
+
     /// Insert `op` right before original op `at` (after earlier insertions there).
     ///
     /// # Arguments

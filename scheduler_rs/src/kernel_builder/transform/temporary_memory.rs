@@ -100,6 +100,19 @@ impl TemporaryMemory {
         })
     }
 
+    /// In-range starts of writes which could cover a full vector lease, in physical order.
+    pub(super) fn vector_lease_offsets(&self, word: i64, at: usize) -> Vec<i64> {
+        let first = self.accesses.partition_point(|a| a.index < at);
+        let mut offsets: Vec<_> = self.accesses[first..].iter().filter_map(|access| {
+            let address = access.address?;
+            (access.writes && access.width == VLEN as i64 && address.word == word
+                && self.layout.located(address, access.width)).then_some(address.offset)
+        }).collect();
+        offsets.sort_unstable();
+        offsets.dedup();
+        offsets
+    }
+
     /// Proposed first write occurs immediately before original op `active.start`, and the
     /// last temp access immediately before `active.end`. Equal boundaries put the entire
     /// temp use between two original ops. Reject if an original access could observe or
