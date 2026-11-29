@@ -203,10 +203,8 @@ def _non_negative_int(text: str) -> int:
     return value
 
 
-# =============================================================================
-# Emission options
-# =============================================================================
-# What ops the kernel contains (docs/EMISSION_ABLATION.md). Kept apart from the scheduler
+# ======================================================================# Emission options
+# ======================================================================# What ops the kernel contains (docs/EMISSION_ABLATION.md). Kept apart from the scheduler
 # options: this dict is the single list of them (name -> default) for the CLI, run_options,
 # the binding kwargs and the run header, and add_emission_args is their only argparse block.
 EMISSION_DEFAULTS = {
@@ -464,6 +462,10 @@ def emission_options(get) -> dict:
     ):
         raise ValueError("route_lane_site requires a terminal one-site lane routing transform")
     options["route_lane_site"] = route_site
+    if isinstance(plan, dict) and "pure-cse" in (options["transform"] or []):
+        for name in ("pure_cse_classes", "pure_cse_signature"):
+            if options[name] is None:
+                options[name] = plan.get(name)
     for name in ("packet_groups", "raw_root_groups"):
         count = get(name, None)
         if count is None:
