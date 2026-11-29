@@ -612,6 +612,9 @@ impl ProblemSpec {
     /// # Returns
     /// `Ok(())` when there is no plan or it is valid, else a message naming the first bad entry.
     pub fn check_access_plan(&self) -> Result<(), String> {
+        if self.raw_root_groups > self.n_groups() || (self.rounds == 0 && self.raw_root_groups > 0) {
+            return Err("raw_root_groups requires a round and must fit the batch group count".into());
+        }
         if !self.shallow_packet_groups.is_empty() {
             let visits = if self.rounds >= 5 && self.forest_height >= 4 {
                 1 + (self.rounds - 5) / self.tree_height()
@@ -642,8 +645,6 @@ impl ProblemSpec {
             if self.enable_partition_stores {
                 return Err("packet_groups is incompatible with partition stores".into());
             }
-        if self.raw_root_groups > self.n_groups() || (self.rounds == 0 && self.raw_root_groups > 0) {
-            return Err("raw_root_groups requires a round and must fit the batch group count".into());
         }
         let Some(plan) = &self.access_plan else {
             return Ok(());
