@@ -13,9 +13,10 @@ same-cycle write conflicts, and names the first place the kernel computes a valu
 program never does.
 
 Scalar stores and programs that reload written memory use separate functional memories
-for the SSA and bundle executions. With benchmark shape metadata, both layouts are checked
+for the SSA and bundle executions. With full-tree benchmark shape metadata, both layouts are checked
 under their header and zero-index assumptions. A scalar store may select between two
-fixed in-bounds words. Simultaneous writes with overlapping possible targets fail replay.
+fixed words. The portable replay supports writes through the output values on each layout.
+Simultaneous writes with overlapping possible targets fail replay.
 
 What it does not prove: that the SSA program equals the reference kernel (run --validate
 for that), and that select conditions lowered to multiply_add are 0/1 (those are checked
@@ -521,8 +522,15 @@ def check(kernel: dict | list, sched: dict) -> Report:
         headers = [()]
         if all(opts.get(k) is not None for k in ("forest_height", "batch_size", "rounds")):
             n_nodes = (1 << (opts["forest_height"] + 1)) - 1
-            headers = [(opts["rounds"], n_nodes, opts["batch_size"], opts["forest_height"],
-                        tree, tree + n_nodes, tree + n_nodes + opts["batch_size"]) for tree in (7, 8)]
+            batch_size = opts["batch_size"]
+            shape = (opts["rounds"], n_nodes, batch_size, opts["forest_height"])
+            upstream_indices = 7 + n_nodes
+            local_indices = 8 + n_nodes
+            local_values = local_indices + batch_size
+            headers = [
+                shape + (7, upstream_indices, upstream_indices + batch_size),
+                shape + (8, local_indices, local_values, local_values + batch_size),
+            ]
         for header in headers:
             try:
                 terms = AliasTerms()

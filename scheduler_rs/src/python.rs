@@ -1802,22 +1802,19 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             .map(|s| LivenessDetail::from_str(s))
             .unwrap_or(LivenessDetail::Full);
 
-        let run_options = run_options_json
+        let mut run_options: serde_json::Map<String, serde_json::Value> = run_options_json
             .as_ref()
             .and_then(|s| serde_json::from_str(s).ok())
-            .unwrap_or_else(|| {
-                // Physical memory replay needs the shape even for direct binding calls.
-                serde_json::json!({
-                    "forest_height": forest_height,
-                    "batch_size": batch_size,
-                    "rounds": rounds,
-                })
-            });
+            .unwrap_or_default();
+        // Physical memory replay needs the shape actually used by the build.
+        run_options.insert("forest_height".into(), forest_height.into());
+        run_options.insert("batch_size".into(), batch_size.into());
+        run_options.insert("rounds".into(), rounds.into());
         write_ssa_schedule_json(
             &result,
             &output_path,
             detail,
-            Some(run_options),
+            Some(serde_json::Value::Object(run_options)),
             git_sha,
             comment,
         )
