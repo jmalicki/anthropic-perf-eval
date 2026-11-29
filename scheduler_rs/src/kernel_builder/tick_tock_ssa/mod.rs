@@ -118,6 +118,7 @@ pub struct SsaScheduleResult {
     /// Per transform applied (`--transform`), in order: its name and the sites it rewrote. The
     /// caller decides from this, not from the request, whether e.g. the indices are still stored.
     pub transform_sites: Vec<(String, usize)>,
+    pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
 }
 
 /// SSA-based TickTock Kernel Builder.
@@ -694,6 +695,7 @@ pub fn export_partial_result_on_error(
         greedy_justify_summary: None,
         section_check_peak: ctx.section_check_peak,
         transform_sites: ctx.transform_sites.clone(),
+        pure_cse: ctx.pure_cse.clone(),
     };
 
     // Build error message for comment

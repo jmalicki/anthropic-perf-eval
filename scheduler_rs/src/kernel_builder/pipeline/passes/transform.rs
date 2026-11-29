@@ -33,7 +33,7 @@ use crate::kernel_builder::transform::{
     apply_values_only, HashMergeRule,
     MirrorIndexRule, PruneIndexRule, SelectBitsRule, ValuesOnlyRule,
 };
-use crate::kernel_builder::transform::MemoryLayout;
+use crate::kernel_builder::transform::{pure_cse::apply_pure_cse, MemoryLayout};
 use crate::kernel_builder::SsaProgram;
 
 /// What one transform did.
@@ -44,6 +44,11 @@ pub struct TransformOutcome {
     pub sites: usize,
     /// Why the program was left unchanged although sites matched, if it was.
     pub refused: Option<String>,
+}
+
+fn rule_outcome((p, r): (SsaProgram, crate::kernel_builder::transform::RuleReport)) -> (SsaProgram, TransformOutcome) {
+    let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
+    (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
 }
 
 /// Apply one transform to a program.
@@ -84,11 +89,11 @@ pub fn apply_transform_with(
             None => MemoryLayout::problem(b),
         })
     };
-    let rule_outcome = |(p, r): (SsaProgram, crate::kernel_builder::transform::RuleReport)| {
-        let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
-        (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
-    };
     Ok(match t {
+        TransformKind::PureCse => {
+            let (p, report, _) = apply_pure_cse(program, None, None)?;
+            rule_outcome((p, report))
+        }
         TransformKind::ReassociateGatherXor => rule_outcome(apply_gather_xor(program, &GatherXorRule, |_| true)?),
         TransformKind::IndexEarlyFinal => {
             rule_outcome(apply_index_early(program, &IndexEarlyRule { sites: IndexEarlySites::Final }, |_| true)?)
@@ -206,10 +211,21 @@ impl Pass for TransformPass {
             };
             let (program, outcome) = if t == TransformKind::TreeAccess {
                 apply_tree_access(program, ctx)?
+            } else if t == TransformKind::PureCse {
+                let (p, report, stats) = apply_pure_cse(
+                    program,
+                    ctx.config.compiler.pure_cse_classes.as_deref(),
+                    ctx.config.compiler.pure_cse_signature.as_deref(),
+                )?;
+                ctx.pure_cse = stats;
+                rule_outcome((p, report))
             } else {
                 apply_transform_with(program, t, batch_size, n_nodes)?
             };
-            if outcome.sites == 0 {
+            let discovering = t == TransformKind::PureCse
+                && ctx.config.compiler.pure_cse_classes.as_ref().is_some_and(Vec::is_empty)
+                && outcome.refused.is_none();
+            if outcome.sites == 0 && !discovering {
                 // Always shown: a requested rewrite that does nothing is usually a configuration
                 // mistake (the flag it stands for is also set, or, for prune-index, the mirrored
                 // index form, which has no zero-based update to prune).
@@ -238,6 +254,7 @@ impl Pass for TransformPass {
                              --select-xor-pushdown already set?)"
                                 .into()
                         }
+                        (None, TransformKind::PureCse) => " (no eligible duplicate pure expressions)".into(),
                         (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {
                             " (no bit-driven access at depth 3 or more, or --select-bit-source path already set?)".into()

@@ -233,13 +233,15 @@ EMISSION_DEFAULTS = {
     # The plan of `--transform tree-access`, in the forms of "emission_plan" (passed to the
     # binding expanded); None without that transform.
     "transform_plan": None,
+    "pure_cse_classes": None,
+    "pure_cse_signature": None,
 }
 
 
 # Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
-                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access"]
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access", "pure-cse"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -349,6 +351,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
                             "standard, where the flag is an error). These five assume nothing about the inputs. "
+                            "pure-cse: reuse earlier equal pure computations, which may extend scratch lifetimes. "
                             "tree-access: choose the tree access of every round and group as "
                             "--transform-plan says, giving the program --emission-plan emits for that plan: the "
                             "emitter writes the canonical program (gather at depths 1 to 4) with every alternative "
@@ -356,6 +359,11 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "transform, needs --index-form mirrored (so it cannot be combined with mirror-index), "
                             "and is an error with --emission-plan, --cached-select, --depth4-select-rounds, "
                             "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default")
+    group.add_argument("--pure-cse-classes", type=_non_negative_int, nargs="*",
+                       help="IDs of expression classes to share. Supply an empty list to discover "
+                            "classes while keeping the emitted program.")
+    group.add_argument("--pure-cse-signature",
+                       help="SSA signature from discovery, required with nonempty --pure-cse-classes.")
     group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
                        help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
                             "required with that transform, an error without it)")

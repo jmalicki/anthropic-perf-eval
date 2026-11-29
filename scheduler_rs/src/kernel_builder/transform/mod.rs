@@ -45,6 +45,7 @@ pub mod hash_merge;
 pub mod interp;
 pub mod mirror_index;
 pub mod prune_index;
+pub(crate) mod pure_cse;
 pub mod report;
 pub mod rule;
 pub mod select_bits;
