@@ -178,6 +178,22 @@ def test_greedy_model_objective_matches_its_formula():
                                                                           "per_group": {}}])
 
 
+def test_issue_demand_offsets_score_each_engine_and_keep_the_choice_floor():
+    ctx = es.Context(rounds=3, batch_size=32)
+    table = flat_table(ctx, load=9, const=2, const_alu=4, flow=1, select1=2, select2=3,
+                       vec_fixed=2, vec_shiftable=3, alu=5)
+    counts = table.coefficients["base"]
+    assert es.issue_demand(counts) == {"load": 15, "flow": 6, "compute": 45}
+    floor = es.choice_floor(counts)["cycles"]
+    for offsets, expected in (({"load": 10}, 13), ({"flow": 12}, 18), ({"compute": 700}, 13),
+                              ({"load": -15, "flow": -6, "compute": -45}, floor)):
+        plan = es.solve_plan_isolated(table, issue_offsets=offsets)
+        assert plan["objective"] == expected
+        assert plan["capped_cycles"] == floor
+    with pytest.raises(ValueError, match="cannot be combined"):
+        es.solve_plan(table, issue_offsets={}, greedy_model={})
+
+
 def test_fixed_root_and_encoding_iterators():
     ctx = es.Context(rounds=16, batch_size=8)
     result = es.solve_plan_isolated(flat_table(ctx, flow=1), encodings=iter(es.ENCODINGS),
@@ -185,6 +201,58 @@ def test_fixed_root_and_encoding_iterators():
     assert result["rows"][0] == ["mobius"]
     with pytest.raises(ValueError, match="not available"):
         es.solve_plan(flat_table(ctx, flow=1), fixed={5: "bits"})
+
+
+def test_plan_neighborhood_quantizes_deltas_and_accounts_for_restricted_encodings():
+    ctx = es.Context(rounds=3, batch_size=32, values_only=False)
+    center = {"1:gather": 2, "1:bits": 2, "2:gather": 3, "2:bits-flow": 1}
+    spec = dict(center=center, radius=2, quantum=2, max_changed_rounds=1)
+    table = flat_table(ctx, flow=1)
+    # Fixing round 1 removes its gather variable entirely. It consumes both
+    # available moves. Round 2 must preserve its non-quantum-aligned center.
+    res = es.solve_plan_isolated(table, fixed={1: "bits"}, neighborhood=spec)
+    key = es.plan_model_key(res["rows"], ctx)
+    assert key == {"1:bits": 4, "2:gather": 3, "2:bits-flow": 1}
+    for constraint in (dict(radius=1), dict(max_changed_rounds=0), dict(quantum=3)):
+        res = es.solve_plan_isolated(table, fixed={1: "bits"}, neighborhood=spec | constraint)
+        assert res["status"] == "infeasible"
+
+
+def test_plan_neighborhood_includes_new_encodings_and_limits_changed_rounds():
+    ctx = es.Context(rounds=3, batch_size=32, values_only=False)
+    table = flat_table(ctx, flow=1)
+    center = {"1:gather": 4, "2:gather": 4}
+    # A lower objective rewards each new bits group, in either round.
+    table.coefficients["base"]["flow"] = 20
+    for d in (1, 2):
+        table.coefficients[f"groups:{d}:bits"]["flow"] = -1
+    spec = dict(center=center, radius=3, quantum=2, max_changed_rounds=1)
+    res = es.solve_plan_isolated(table, neighborhood=spec)
+    assert sorted(row.count("bits") for row in res["rows"][1:]) == [0, 2]
+    res = es.solve_plan_isolated(table, fixed={1: "bits", 2: "bits"},
+                                 neighborhood=spec | {"radius": 8})
+    assert res["status"] == "infeasible"
+    res = es.solve_plan_isolated(table, neighborhood=spec | {"radius": 0}, nogoods=[center])
+    assert res["status"] == "infeasible"
+
+
+def test_values_only_neighborhood_charges_tail_pattern_swaps():
+    ctx = es.Context(rounds=3, batch_size=16)
+    assert ctx.values_only and not es.Context.from_record({}).values_only
+    rows = es.baseline_rows(ctx)
+    rows[1] = rows[2] = ["gather", "bits"]
+    center = es.plan_model_key(rows, ctx)
+    table = flat_table(ctx, flow=100)
+    # Identical round counts can pair the two gathers on the same group or
+    # opposite groups. Make the latter preferable, quantizing counts to pin them.
+    table.coefficients["tail:gs"]["flow"] = -5
+    spec = dict(center=center, radius=2, quantum=3, max_changed_rounds=1)
+    res = es.solve_plan_isolated(table, neighborhood=spec)
+    key = es.plan_model_key(res["rows"], ctx)
+    assert key == {k: v for k, v in center.items() if not k.startswith("tail:")} | {"tail:gs": 1, "tail:sg": 1}
+    for constraint in ({"radius": 1}, {"max_changed_rounds": 0}):
+        res = es.solve_plan_isolated(table, neighborhood=spec | constraint)
+        assert es.plan_model_key(res["rows"], ctx) == center
 
 
 def test_one_group_design_plans_are_valid():

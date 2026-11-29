@@ -76,6 +76,7 @@ CATEGORIES = (
 # uses); scheduler_rs/src/architecture.rs holds the same numbers for AnthropicPerfEval.
 from scripts.analyze_bound_gap import CAP  # noqa: E402
 VLEN = 8
+ISSUE_CAPACITY = {"load": CAP["load"], "flow": CAP["flow"], "compute": VLEN * CAP["valu"] + CAP["alu"]}
 # Utilisation caps are used as exact ratios; at most 6 decimal places keeps CP-SAT's coefficients
 # within 64 bits.
 MAX_CAP_DENOMINATOR = 10 ** 6
@@ -211,6 +212,16 @@ GREEDY_MODEL = {"a_floor": 32, "a_load": 19, "flow0": 900, "b_flow_x100": 75}
 # (index MAE 14.5, path 62.3). Reproduced by `scripts/greedy_model_fit.py --judge stall-0.98
 # --check`. Pass as `greedy_model=GREEDY_MODEL_STALL` to solve_plan to use it.
 GREEDY_MODEL_STALL = {"a_floor": 52, "a_load": 13, "flow0": 900, "b_flow_x100": 80}
+
+
+def issue_demand(cnt):
+    """Issue demand with selects on flow, constants on load, and compute in scalar slots.
+
+    Works on concrete counts and on the linear expressions in the stage-1 model.
+    """
+    return {"load": cnt["load"] + cnt["const"] + cnt["const_alu"],
+            "flow": cnt["flow"] + cnt["select1"] + cnt["select2"],
+            "compute": VLEN * (cnt["vec_fixed"] + cnt["vec_shiftable"]) + cnt["alu"]}
 
 
 def greedy_model_cycles(counts: Mapping[str, int], model: Mapping[str, int] | None = None) -> float:
@@ -771,12 +782,94 @@ def canonical_rows(rows: Sequence[Sequence[str]], ctx: Context) -> list[list[str
     return rows_from_counts(ctx, plan_group_counts(rows, ctx), plan_tail_pattern_counts(rows, ctx))
 
 
+def _tail_moves(model, ctx, center, pattern_counts):
+    """Couple the seed and candidate pattern histograms to count actual gather/select flips."""
+    if not pattern_counts:
+        return {}
+    groups = ctx.n_groups
+    tail = ctx.tail_rounds()
+    old = {p: center.get(f"tail:{p}", 0) for p in pattern_counts}
+    if sum(old.values()) != groups or any(
+            sum(v for p, v in old.items() if p[i] == "g") != center.get(f"{r}:gather", 0)
+            for i, r in enumerate(tail)):
+        raise ValueError("neighborhood center tail patterns must match its per-round gather counts")
+    transfers = {}
+    for start, size in old.items():
+        if size:
+            for end in pattern_counts:
+                transfers[start, end] = model.NewIntVar(0, size, f"tail_move_{start}_{end}")
+            model.Add(sum(transfers[start, end] for end in pattern_counts) == size)
+    for end, count in pattern_counts.items():
+        model.Add(sum(v for (a, b), v in transfers.items() if b == end) == count)
+    return {r: sum(v for (a, b), v in transfers.items() if a[i] != b[i]) for i, r in enumerate(tail)}
+
+
+def _add_neighborhood(model, ctx, counts, pattern_counts, spec):
+    """Constrain the round count changes and tail gather/select flips around the seed model key."""
+    rounds = ctx.choice_rounds()
+    groups = ctx.n_groups
+    center = spec.get("center")
+    if not isinstance(center, Mapping):
+        raise ValueError("neighborhood center must be a plan_model_key mapping")
+    keys = {f"{r}:{e}" for r in rounds for e in allowed_encodings(ctx.depth(r))}
+    keys.update(f"tail:{p}" for p in pattern_counts)
+    if set(center) - keys or any(type(v) is not int or not 0 <= v <= groups for v in center.values()):
+        raise ValueError("invalid round, encoding, or group count in neighborhood center")
+
+    radius = spec.get("radius")
+    quantum = spec.get("quantum")
+    limit = spec.get("max_changed_rounds")
+    if type(radius) is not int or radius < 0 or type(quantum) is not int or quantum < 1:
+        raise ValueError("neighborhood requires nonnegative integer radius and positive integer quantum")
+    if limit is not None and (type(limit) is not int or limit < 0):
+        raise ValueError("max_changed_rounds must be a nonnegative integer")
+
+    tail_moves = _tail_moves(model, ctx, center, pattern_counts)
+    distances, changed = [], []
+    for r in rounds:
+        encodings = allowed_encodings(ctx.depth(r))
+        if sum(center.get(f"{r}:{e}", 0) for e in encodings) != groups:
+            raise ValueError(f"neighborhood center counts in round {r} must sum to {groups}")
+        round_distances = []
+        for e in encodings:
+            old = center.get(f"{r}:{e}", 0)
+            count = counts.get((r, e))
+            if count is None:  # Fixed / restricted encoding: its new count is zero.
+                if old % quantum:
+                    model.AddBoolOr([])  # A move to zero violates the required quantum.
+                continue
+            if quantum > groups:
+                model.Add(count == old)
+            elif quantum > 1:
+                steps = model.NewIntVar(-(old // quantum), (groups - old) // quantum, f"steps_{r}_{e}")
+                model.Add(count == old + quantum * steps)
+            # Counts sum to the same group total in both plans, so increases sum
+            # to half L1. A missing encoding only decreases and contributes zero.
+            increase = model.NewIntVar(0, groups - old, f"increase_{r}_{e}")
+            model.AddMaxEquality(increase, [count - old, 0])
+            round_distances.append(increase)
+        distance = sum(round_distances)
+        if r in tail_moves:
+            combined = model.NewIntVar(0, groups, f"distance_{r}")
+            model.AddMaxEquality(combined, [distance, tail_moves[r]])
+            distance = combined
+        distances.append(distance)
+        if limit is not None and limit < len(rounds):
+            flag = model.NewBoolVar(f"changed_round_{r}")
+            model.Add(distance <= groups * flag)
+            changed.append(flag)
+    model.Add(sum(distances) <= min(radius, groups * len(rounds)))
+    if changed:
+        model.Add(sum(changed) <= limit)
+
+
 def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Mapping[int, str] | None = None,
                time_limit: float = 60.0, tie_break: bool = True, max_util: Mapping[str, float] | None = None,
                lateness: bool = True, nogoods: Sequence[Mapping] | None = None, incumbent: int | None = None,
                windows: Sequence[Mapping] | None = None, floor_incumbent: int | None = None,
                deterministic_time: float | None = None, greedy_model: Mapping[str, int] | None = None,
-               min_objective: int | None = None) -> dict:
+               min_objective: int | None = None, neighborhood: Mapping | None = None,
+               issue_offsets: Mapping[str, int] | None = None) -> dict:
     """Plan minimising choice_floor of the predicted counts (CP-SAT, exact, single worker so
     that the same inputs give the same plan).
 
@@ -822,12 +915,22 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
         min_objective: the objective must be at least this. The objective variable is an upper
             relaxation of the plan's score (T >= its floor), so this does not make the plan's
             own score at least `min_objective`: check the returned plan with `plan_score`.
+        neighborhood: count-space search around a `plan_model_key` center.
+            At most `radius` groups are reassigned across all choice rounds. Count changes
+            must be multiples of `quantum`, including changes from zero. Optional
+            `max_changed_rounds` limits how many rounds can differ. A values-only tail
+            round also charges gather/select flips of individual groups, including swaps
+            that preserve round counts. Each round charges the larger of the two distances.
+        issue_offsets: signed corrections to the nominal load, flow and compute demand
+            (`issue_demand`); omitted engines have zero correction. Minimise the largest
+            corrected demand divided by its capacity, with the capacity floor T as a
+            lower limit. Offsets measured on a different plan give a heuristic score.
 
     Returns:
         {"rows", "floor" (choice_floor of the plan), "capped_cycles" (T under max_util),
-        "objective" (T, or M with windows), "counts", "status", "tie_break", "solves" (per
+        "objective" (T or the selected model’s M), "counts", "status", "tie_break", "solves" (per
         CP-SAT solve: phase, status, wall and deterministic time, stopped_on_wall_clock)};
-        with nogoods or an incumbent, {"status": "infeasible", "solves"} when no plan is left.
+        with nogoods, a neighborhood or an incumbent, {"status": "infeasible", "solves"} when no plan is left.
     """
     ctx = table.context
     g = ctx.n_groups
@@ -840,6 +943,12 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
                              if 0 <= r < ctx.rounds else f"fixed: no round {r}")
     if greedy_model is not None and windows:
         raise ValueError("greedy_model and windows are not combined")
+
+    if issue_offsets is not None:
+        if windows or greedy_model is not None:
+            raise ValueError("issue_offsets cannot be combined with windows or greedy_model")
+        if set(issue_offsets) - ISSUE_CAPACITY.keys() or any(type(v) is not int for v in issue_offsets.values()):
+            raise ValueError("issue_offsets must map load, flow or compute to signed integer counts")
 
     # Imported only after the arguments are checked: in a process that has loaded scheduler_rs
     # this import crashes (see solve_plan_isolated), and a bad argument should fail cleanly.
@@ -897,6 +1006,8 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
         m.Add(sum(pattern_count.values()) == g)
         for i, r in enumerate(tail):
             m.Add(sum(pattern_count[p] for p in patterns if p[i] == "g") == n.get((r, "gather"), 0))
+    if neighborhood is not None:
+        _add_neighborhood(m, ctx, n, pattern_count, neighborhood)
     cnt = {c: sum(feat[name] * coef[c] for name, coef in table.coefficients.items() if coef[c]) for c in CATEGORIES}
 
     big = 10 * (sum(abs(v) for coef in table.coefficients.values() for v in coef.values()) * g + 1)
@@ -964,6 +1075,17 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
             m.AddBoolOr(differs)
 
     objective = t
+    if issue_offsets is not None:
+        # big bounds every nominal demand: its scale factor (10) exceeds
+        # the largest weight in issue_demand (VLEN). Allow offsets to dominate.
+        offset_bound = max((abs(v) for v in issue_offsets.values()), default=0)
+        upper = max(t_max, big + offset_bound)
+        if upper * max(ISSUE_CAPACITY.values()) >= 2**62:
+            raise ValueError("issue_offsets too large for the CP-SAT integer constraints")
+        objective = m.NewIntVar(1, upper, "M")
+        m.Add(objective >= t)
+        for engine, demand in issue_demand(cnt).items():
+            m.Add(ISSUE_CAPACITY[engine] * objective >= demand + issue_offsets.get(engine, 0))
     if greedy_model is not None:
         gm = dict(GREEDY_MODEL, **greedy_model)
         objective = m.NewIntVar(1, t_max + 10 ** 6, "M")
@@ -1027,7 +1149,7 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
 
     status = run("main")
     if status == cp_model.INFEASIBLE and (nogoods or incumbent is not None or floor_incumbent is not None
-                                          or min_objective is not None):
+                                          or min_objective is not None or neighborhood is not None):
         return {"status": "infeasible", "solves": solves}
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise RuntimeError(f"structure model: {solver.StatusName(status)}")
@@ -1039,7 +1161,7 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
     chosen = {key: solver.Value(var) for key, var in n.items()}
     pattern_values = {p: solver.Value(var) for p, var in pattern_count.items()}
     tie_break_status = "not run"
-    if (windows or greedy_model is not None) and tie_break:
+    if (windows or greedy_model is not None or issue_offsets is not None) and tie_break:
         # Among plans with the best M, the lowest floor T, then the usual tie-breaks.
         m.Add(objective == best_obj)
         m.Minimize(t)
@@ -1081,7 +1203,8 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
     # With min_objective, T can sit above the plan's own floor (T is only an upper relaxation
     # of the floor, and the bound pushes it up): the plan's score must be computed from the
     # plan (`plan_score`), not taken from the objective.
-    if proven and not caps and greedy_model is None and min_objective is None and (tie_break or not windows):
+    if (proven and not caps and greedy_model is None and min_objective is None
+            and (tie_break or (not windows and issue_offsets is None))):
         assert floor["cycles"] == best_t, (floor["cycles"], best_t)
     return {"rows": rows, "floor": floor, "capped_cycles": best_t, "counts": counts,
             "objective": best_obj, "status": "optimal" if proven else "feasible", "tie_break": tie_break_status,
@@ -1406,13 +1529,16 @@ def _print_counts(label, counts):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["refine"]:
+        from scripts import emission_refine
+        return emission_refine.main(argv[1:])
     if argv[:1] == ["loop"]:  # the stage 1 / stage 2 feedback loop lives in its own module
         from scripts import emission_loop
         return emission_loop.main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["calibrate", "check", "predict", "solve", "sweep", "measure", "table",
-                                        "scatter", "derive", "loop"],
-                    help="loop: closed loop with the shaped greedy (scripts/emission_loop.py; loop --help)")
+                                        "scatter", "derive", "loop", "refine"],
+                    help="loop: shaped greedy feedback; refine: measured CP-SAT neighborhoods on the path-bit benchmark")
     ap.add_argument("--rounds", type=int, default=16)
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--forest-height", type=int, default=10)

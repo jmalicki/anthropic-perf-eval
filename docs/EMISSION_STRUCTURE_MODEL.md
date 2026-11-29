@@ -1,5 +1,11 @@
 # Emission structure model: let a solver choose the kernel's structure
 
+The benchmark observes final values. Builds and CP-SAT plan searches use this
+contract by default. The current packet plan runs in **961 simulator cycles**.
+The [matched dead-store experiment](#eliminating-dead-final-index-stores)
+also measures the previous winner under both output contracts. Earlier full-output
+measurements in this document can be reproduced with `--full-output`.
+
 A small model decides how every group of 8 lanes fetches its tree node in every round
 (gather, or one of three ways to select among cached nodes). It is calibrated against the real
 emitter and predicts the op counts of every plan exactly. Its best plan has a capacity floor of
@@ -1002,4 +1008,126 @@ $L report --state artifacts/benders/rows.json --extra-state artifacts/benders/no
   --extra-state artifacts/benders/caps.json --extra-state artifacts/benders/capsu.json \
   --extra-state artifacts/benders/nogoodcap.json --caps flow=0.92               # 10.4
 uv run --extra verify python -m verification.window_rows_proof --count 2000 --coupled 400   # WR1, WR1c, WR2, WR3
+```
+
+## CP-SAT refinement with measured issue demand (November 29, 2026)
+
+Run from the project root with the scheduler extension installed:
+
+```sh
+python -m scripts.emission_structure refine --full-output --budget 40 --place --rewrites \
+  --out winner.json --trace proposals.json --save-kernel winner-kernel.json
+sh scripts/check_upstream.sh --strict --kernel winner-kernel.json
+```
+
+This experiment uses the full-output 16-round, 256-lane path-bit configuration and the
+scheduler settings in `scripts/justify_on_best_sweep.py`. The first stage derives the
+tree-access cost table from SSA and solves the existing count model with its 90% flow cap.
+Each subsequent solve searches around the fastest measured plan. The solver may change
+any one choice round per proposal, moving groups in increments of 8, 4, 2 or 1. A no-good
+cut excludes each previously proposed count vector. Scheduling uses the shaped greedy
+with ten justification passes.
+
+For each incumbent the optimizer counts the issued load slots, flow slots, and combined
+arithmetic slots (one vector slot equals eight scalar slots). It subtracts the model's
+nominal demands and adds the three differences to the next objective. This lets CP-SAT
+price a change relative to the work the scheduler actually issued. The corrections are
+estimates that can change when a candidate is built. The search accepts improvements
+by simulator cycles.
+
+| Stage, starting with no seed file | Best simulator cycles |
+|---|---:|
+| Global stage-one CP-SAT solve | 1,014 |
+| Count refinement, capacity-only control, 40 proposals | 1,008 |
+| Count refinement with issue feedback, proposal 2 | 1,004 |
+| Same run, proposal 21 | 1,002 |
+| CP-SAT placement at fixed counts | 1,001 |
+| CP-SAT choice of global emission rewrites | 995 |
+
+Placement measures single-group encoding changes in mixed rounds. CP-SAT uses these
+measurements to propose count-preserving exchanges, which are scheduled and scored.
+Rewrite search measures CP-SAT-selected single changes and uses their measured costs
+to rank combinations of gather-XOR reassociation, early index terms, and select-XOR
+pushdown. Turning off select-XOR pushdown improved the winning access plan. These
+sequential decisions leave joint search over access counts, placement and rewrites open.
+The count-stage budget excludes placement calibration and rewrite builds.
+
+The output plan records the full winning configuration in `build_options`. To rebuild
+with the Python API, pass the document as `emission_plan` and its `build_options` as
+keyword arguments to `build_kernel_with_args`. The trace records proposed plans, solve
+statuses and measured scores. The saved kernel runs directly under the strict upstream
+checker. Repeating with `--capacity-only` gives the count-objective control.
+
+## Choosing a two-level packet band
+
+The optimizer reached 969 schedule cycles and **971 simulator cycles** on the full
+16-round, 256-element benchmark. The access plan stores both values and indices.
+The following comparison holds scheduler settings and rewrite flags fixed.
+
+| Access plan | Packet groups | Simulator cycles | Peak live scratch |
+|---|---:|---:|---:|
+| Independently optimized ordinary access | 0 | 990 | 1,474 |
+| Winning tree mix with packets disabled | 0 | 1,041 | 1,431 |
+| Winning tree mix and packet coverage | 26 | 971 | 1,420 |
+
+The first solve stage chooses how many groups fetch levels 5 and 6 together. A
+positive choice pays once to pack 32 three-word subtrees into the input index
+buffer. Each selected lane uses one unaligned vector load for its parent and
+both children. The parent XOR runs during the transpose; the next round selects
+the child using the branch bit. Other groups gather normally. The scheduler
+orders all reads and writes to the reused index buffer. This historical build
+also restored the final indices. Memory dependencies constrain group
+admission while independent data chains keep their stagger priorities.
+
+With the 990-cycle tree mix as the seed, CP-SAT measured all 32 positive prefixes
+and made 48 joint proposals. Each joint solve selects a prefix and a shallow
+round encoding change. The search updates its estimate of engine demand and
+moves to the best measured positive plan while retaining the zero-packet incumbent.
+The winning proposal exchanged some shallow select work for gathers, spending
+the load slots freed by the packet band. The simulator scores each complete
+kernel; optimality of the complete kernel remains open.
+
+Reproduce the search with a current native scheduler build:
+
+```sh
+python -m scripts.emission_structure refine --full-output \
+  --seed-plan docs/emission_plans/no_packet_990.json --budget 0 \
+  --packet-budget 32 --joint-packet-budget 48 \
+  --out winner.json --trace trace.json --save-kernel winning-kernel.json
+sh scripts/check_upstream.sh --strict --kernel winning-kernel.json
+```
+
+For a single historical replay, pass `--full-output --seed-plan docs/emission_plans/packet26.json --budget 0`
+and omit both packet search budgets. Full-output reference checks passed on three
+seeds, along with strict upstream correctness and all eight speed tests.
+Memory-aware dataflow replay proves the scheduled kernel matches its emitted SSA
+under benchmark headers and zero initial indices on both simulator layouts.
+The separate canonical-SSA equivalence checker cannot certify programs that
+overwrite the index buffer and later read it.
+
+## Eliminating dead final index stores
+
+The declared benchmark output is the final value of every lane. Final stores to
+the index buffer can be dropped, and SSA dead-code elimination then removes the
+arithmetic used only by those stores. Packet setup still writes into that buffer
+because later loads consume its contents.
+
+| Output and packet coverage | Simulator cycles | Store slots | Peak live scratch words |
+|---|---:|---:|---:|
+| Values and indices, 26 groups (control) | 971 | 76 | 1,420 |
+| Values, same 26 groups | 962 | 44 | 1,355 |
+| Values, CP-SAT selected 23 groups | 961 | 44 | 1,323 |
+
+The matched 26-group comparison removes 32 final index stores, 408 scalar ALU
+instructions and 57 vector ALU instructions. All 32 value stores and 12 packet
+setup stores remain. With the same per-round access choices, all 33 prefix sizes
+were measured. Prefixes of 22, 23, 24, 28 and 29 groups tied at 961 cycles.
+
+Rebuild the saved CP-SAT plan and check it against the vendored upstream harness:
+
+```sh
+python -m scripts.emission_structure refine \
+  --seed-plan docs/emission_plans/values_packet.json --budget 0 \
+  --out replay.json --save-kernel values-packet-kernel.json
+sh scripts/check_upstream.sh --strict --kernel values-packet-kernel.json
 ```

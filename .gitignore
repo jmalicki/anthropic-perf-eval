@@ -74,6 +74,7 @@ greedy_policy_*.json
 *.json
 # Checked-in data used by the proofs and tests
 !verification/*.json
+!docs/emission_plans/values_packet.json
 
 # Investigation / root-cause output
 artifacts/
