@@ -127,8 +127,17 @@ pub(crate) const MAX_ROUTE_LANE_SITES: usize = 256;
 pub struct RouteReport {
     /// Pre-route op id, source round and source group, indexed by candidate ordinal.
     pub candidates: Vec<(usize, Option<usize>, Option<usize>)>,
+    pub requested: Option<usize>,
+    pub discover: bool,
     /// Ordinal of the route that was actually applied.
     pub selected: Option<usize>,
+    pub refused: Option<String>,
+}
+
+impl RouteReport {
+    pub(crate) fn selected_source(&self) -> Option<(usize, Option<usize>, Option<usize>)> {
+        self.selected.and_then(|site| self.candidates.get(site).copied())
+    }
 }
 
 /// The one-site pass's selection and reporting inputs.
@@ -170,8 +179,13 @@ pub(crate) fn apply_selected(
     selection: RouteSelection,
     limit: usize,
 ) -> Result<(SsaProgram, TransformOutcome, RouteReport), String> {
-    let mut report = RouteReport::default();
-    let unchanged = |program, reason: String, report| {
+    let mut report = RouteReport {
+        requested: selection.ordinal,
+        discover: selection.discover,
+        ..RouteReport::default()
+    };
+    let unchanged = |program, reason: String, mut report: RouteReport| {
+        report.refused = Some(reason.clone());
         let summary = format!("route produced lanes: {reason}");
         (
             program,

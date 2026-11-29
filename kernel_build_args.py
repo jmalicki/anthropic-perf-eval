@@ -377,7 +377,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "memory-bank-select-force-one materializes one qualifying site for experiments. "
                             "route-lanes-scratch-one writes one select's producer lanes directly into vector "
                             "scratch. route-lanes-bank-one uses scalar stores into restored output words "
-                            "followed by a vector reload. route-lanes-bank-sites reports legal sites without editing SSA. "
+                            "followed by a vector reload. route-lanes-bank-sites reports legal bank sites in "
+                            "the schedule JSON's route_lane_report without editing SSA. "
                             "Use any memory-bank-select or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")

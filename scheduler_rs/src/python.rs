@@ -1801,7 +1801,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     stats.set_item("route_lane_candidates", &route.candidates)?;
     stats.set_item("route_lane_requested", route_lane_site)?;
     stats.set_item("route_lane_selected", route.selected)?;
-    stats.set_item("route_lane_selected_source", route.selected.and_then(|site| route.candidates.get(site).copied()))?;
+    stats.set_item("route_lane_selected_source", route.selected_source())?;
     if let Some(cse) = &result.pure_cse {
         stats.set_item("pure_cse_candidates", &cse.candidates)?;
         stats.set_item("pure_cse_selected", &cse.selected)?;
