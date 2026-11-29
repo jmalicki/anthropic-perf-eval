@@ -441,6 +441,10 @@ impl Surgery {
         (vector, self.vector_lanes(vector))
     }
 
+    pub fn lanes_of(&mut self, vector: VReg) -> Vec<VReg> {
+        self.vector_lanes(vector)
+    }
+
     /// Insert `op` right before original op `at` (after earlier insertions there).
     ///
     /// # Arguments
