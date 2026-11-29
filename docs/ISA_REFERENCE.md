@@ -187,6 +187,8 @@ deriving constants immediately in cycle 0.
 
 ### Current Performance
 
+Superseded (2026-11): the 2,390 figure is from early 2026. For the current best figures see [CRITICAL_PATH.md](CRITICAL_PATH.md) (1,012 schedule / 1,014 simulator cycles at 16 rounds, greedy only).
+
 | Metric | Value |
 |--------|-------|
 | Baseline | 147,734 cycles |
@@ -195,6 +197,8 @@ deriving constants immediately in cycle 0.
 | Target | 1,487 cycles (100x) |
 
 ### Theoretical Analysis
+
+Scope (2026-11): this analysis assumes the early-2026 emission (its op counts per group and round, a gather in every round it lists). It is a floor for that emission, not a bound on the problem: the current best kernels emit fewer ops and loads and run below the minimum derived here. Current per-emission floors and bounds: [CRITICAL_PATH.md](CRITICAL_PATH.md) and [BOUND_GAP_ANALYSIS.md](BOUND_GAP_ANALYSIS.md).
 
 Per group (8 elements) per round:
 - 8 scalar loads (gather tree nodes): 4 cycles minimum

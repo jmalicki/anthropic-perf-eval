@@ -112,6 +112,8 @@ From `interleaved_unrolled_kernel.py`:
 
 ## Theoretical Minimum Analysis
 
+Scope (2026-11): the bounds below hold only for the emission this document assumes (13 gather rounds, both index and value loaded, the op counts in the table above). They are not bounds on the problem: later emissions gather in 8 rounds and load about 2,114 words, and the best kernel runs in 1,012 cycles, below the "loads alone" figure here. Current per-emission floors and bounds: [CRITICAL_PATH.md](CRITICAL_PATH.md), [EMISSION_ABLATION.md](EMISSION_ABLATION.md) and [BOUND_GAP_ANALYSIS.md](BOUND_GAP_ANALYSIS.md).
+
 ### Lower Bounds
 
 1. **Memory Bandwidth Bound:**
@@ -130,6 +132,8 @@ From `interleaved_unrolled_kernel.py`:
    - **Estimated minimum: ~1,500-2,000 cycles**
 
 ### Current Performance
+
+Superseded (2026-11): the 2,390 figure is from early 2026. For the current best figures see [CRITICAL_PATH.md](CRITICAL_PATH.md) (1,012 schedule / 1,014 simulator cycles at 16 rounds, greedy only).
 
 | Kernel | Cycles | Speedup | Status |
 |--------|--------|---------|--------|
