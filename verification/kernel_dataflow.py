@@ -12,6 +12,10 @@ catches wrong cycles, wrong bundles, premature address reuse, wrong operand addr
 same-cycle write conflicts, and names the first place the kernel computes a value the SSA
 program never does.
 
+SSA programs that read memory after writing it are replayed with functional memory
+on both the frozen and development layouts. Their proof assumes benchmark headers and
+zero initial indices. Stores must have known addresses under these assumptions.
+
 What it does not prove: that the SSA program equals the reference kernel (run --validate
 for that), and that select conditions lowered to multiply_add are 0/1 (those are checked
 structurally and listed if not recognisably boolean).
@@ -172,8 +176,9 @@ def _where(op: dict) -> str:
     return " ".join(parts)
 
 
-def ssa_values(sched: dict, terms: Terms) -> SsaValues:
+def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) -> SsaValues:
     """Build the term of every SSA value, lane by lane."""
+    read_word = memory.load if memory is not None else terms.mem
     ops = sched["ssa_ops"]
     out = SsaValues()
     def_op: dict[int, dict] = {}
@@ -211,6 +216,8 @@ def ssa_values(sched: dict, terms: Terms) -> SsaValues:
             group, k = lane_of[vid]
             result = [value(group)[k]]
         elif vid in def_op:
+            if memory is not None and def_op[vid]["opcode"] in ("load", "vload") and def_op[vid] is not op:
+                raise ValueError("memory-aware SSA replay requires load definitions before their uses")
             result = compute(def_op[vid])
             where = _where(def_op[vid])
             for k, tid in enumerate(result):
@@ -231,10 +238,10 @@ def ssa_values(sched: dict, terms: Terms) -> SsaValues:
         if opcode == "vbroadcast":
             return operand(srcs[0]) * VLEN
         if opcode == "load":
-            return [terms.mem(operand(srcs[0])[0])]
+            return [read_word(operand(srcs[0])[0])]
         if opcode == "vload":
             base = operand(srcs[0])[0]
-            return [terms.mem(terms.binop("+", base, terms.const(k))) for k in range(VLEN)]
+            return [read_word(terms.binop("+", base, terms.const(k))) for k in range(VLEN)]
         if opcode == "add_imm":
             return [terms.binop("+", operand(srcs[0])[0], operand(srcs[1])[0])]
         if opcode == "multiply_add":
@@ -256,9 +263,15 @@ def ssa_values(sched: dict, terms: Terms) -> SsaValues:
             base = operand(op["srcs"][0])[0]
             vals = operand(op["srcs"][1])
             for k in range(VLEN):
-                out.stores[terms.binop("+", base, terms.const(k))] = (vals[k], _where(op))
+                target = terms.binop("+", base, terms.const(k))
+                out.stores[target] = (vals[k], _where(op))
+                if memory is not None:
+                    memory.store(target, vals[k])
         elif op["opcode"] == "store":
-            out.stores[operand(op["srcs"][0])[0]] = (operand(op["srcs"][1])[0], _where(op))
+            target, val = (operand(src)[0] for src in op["srcs"])
+            out.stores[target] = (val, _where(op))
+            if memory is not None:
+                memory.store(target, val)
         elif op.get("dest"):
             value(int(op["dest"][1:].split("_")[0]))
     # Only the reserved zero VReg may be read without a definition.
@@ -288,12 +301,14 @@ class Report:
     ssa_values: int
     unproven_bool_conds: list[str]
 
+    memory_assumptions: str = ""
+
     @property
     def ok(self) -> bool:
         return not self.findings
 
 
-def _execute(terms: Terms, read, engine: str, slot: list) -> tuple[list[int], list[int], list[list[int]]] | None:
+def _execute(terms: Terms, read, engine: str, slot: list, read_word=None) -> tuple[list[int], list[int], list[list[int]]] | None:
     """Symbolically execute one slot against the pre-cycle state.
 
     Returns (written addresses, result terms, operand addresses per result), or None for
@@ -301,6 +316,7 @@ def _execute(terms: Terms, read, engine: str, slot: list) -> tuple[list[int], li
     Entry k of the third list holds, in operand order, the addresses read to produce
     result k, so a diagnostic can name the exact lane that went wrong.
     """
+    read_word = terms.mem if read_word is None else read_word
     name = slot[0]
     lanes = range(VLEN)
     if engine == "alu":
@@ -322,13 +338,13 @@ def _execute(terms: Terms, read, engine: str, slot: list) -> tuple[list[int], li
         if name == "const":
             return [d], [terms.const(slot[2])], [[]]
         if name == "load":
-            return [d], [terms.mem(read(slot[2]))], [[slot[2]]]
+            return [d], [read_word(read(slot[2]))], [[slot[2]]]
         if name == "load_offset":
-            return [d + slot[3]], [terms.mem(read(slot[2] + slot[3]))], [[slot[2] + slot[3]]]
+            return [d + slot[3]], [read_word(read(slot[2] + slot[3]))], [[slot[2] + slot[3]]]
         if name == "vload":
             base = read(slot[2])
             return ([d + k for k in lanes],
-                    [terms.mem(terms.binop("+", base, terms.const(k))) for k in lanes], [[slot[2]]] * VLEN)
+                    [read_word(terms.binop("+", base, terms.const(k))) for k in lanes], [[slot[2]]] * VLEN)
     if engine == "flow":
         if name in ("pause", "halt"):
             return None
@@ -402,6 +418,53 @@ def _near_miss(terms: Terms, ssa: SsaValues, tid: int) -> str:
     return ""
 
 
+class _WrittenMemory:
+    """Functional memory with fixed-address writes and possibly symbolic reads.
+
+    A dictionary suffices because every supported store has a known word address.
+    Sort affected words before making conditional reads so reordering disjoint
+    stores on the two replay paths produces exactly the same term.
+    """
+
+    def __init__(self, terms, header):
+        from verification.memory_alias import ValueSets
+
+        self.terms = terms
+        self.possible = ValueSets(terms)
+        self.words = {i: terms.const(value) for i, value in enumerate(header)}
+        if header:
+            self.words.update(dict.fromkeys(range(header[5], header[6]), terms.const(0)))
+
+    def store(self, address, value):
+        dest = self.terms.const_value(address)
+        if dest is None:
+            raise ValueError("memory-aware replay requires statically known store addresses")
+        self.words[dest] = value
+
+    def load(self, address):
+        dest = self.terms.const_value(address)
+        if dest is not None:
+            return self.words.get(dest, self.terms.mem(address))
+        result = self.terms.mem(address)
+        possible = self.possible.get(address)
+        candidates = self.words if possible is None else self.words.keys() & possible
+        for word in sorted(candidates):
+            result = self.terms.ite_eq(address, self.terms.const(word), self.words[word], result)
+        return result
+
+
+def _reads_after_store(sched):
+    stored = False
+    for op in sched["ssa_ops"]:
+        if op.get("cycle") is not None and op["cycle"] < 0:
+            continue
+        if op["opcode"] in ("store", "vstore"):
+            stored = True
+        elif stored and op["opcode"] in ("load", "vload"):
+            return True
+    return False
+
+
 def check(kernel: dict | list, sched: dict) -> Report:
     """Replay the kernel symbolically and compare with the SSA program.
 
@@ -414,8 +477,31 @@ def check(kernel: dict | list, sched: dict) -> Report:
     the kernel departs from the SSA program.
     """
     instrs = kernel["instrs"] if isinstance(kernel, dict) else kernel
-    terms = Terms()
-    ssa = ssa_values(sched, terms)
+    if _reads_after_store(sched):
+        from verification.memory_alias import AliasTerms
+
+        opts = sched.get("run_options") or {}
+        headers = [()]
+        if all(opts.get(k) is not None for k in ("forest_height", "batch_size", "rounds")):
+            n_nodes = (1 << (opts["forest_height"] + 1)) - 1
+            headers = [(opts["rounds"], n_nodes, opts["batch_size"], opts["forest_height"],
+                        tree, tree + n_nodes, tree + n_nodes + opts["batch_size"]) for tree in (7, 8)]
+        for header in headers:
+            try:
+                terms = AliasTerms()
+                report = _check(instrs, sched, terms, _WrittenMemory(terms, header), _WrittenMemory(terms, header))
+            except ValueError as exc:
+                return Report([Finding("unsupported-memory", 0, str(exc))], len(instrs), 0, 0, [])
+            if not report.ok:
+                return report
+        if headers != [()]:
+            report.memory_assumptions = "for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+        return report
+    return _check(instrs, sched, Terms())
+
+
+def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
+    ssa = ssa_values(sched, terms, ssa_memory)
     state = _Replay(terms, ssa)
 
     # Non-SSA terms computed by the kernel and not yet shown to be lowering temporaries
@@ -426,6 +512,7 @@ def check(kernel: dict | list, sched: dict) -> Report:
     n_ops = 0
 
     for cycle, bundle in enumerate(instrs):
+        memory_writes = {}
         writes: list[tuple[int, int, str, list]] = []
         for engine, slots in bundle.items():
             if engine == "debug":
@@ -437,9 +524,14 @@ def check(kernel: dict | list, sched: dict) -> Report:
                     base = state.read(addr)
                     for k in range(VLEN if slot[0] == "vstore" else 1):
                         target = terms.binop("+", base, terms.const(k)) if slot[0] == "vstore" else base
-                        kernel_stores[target] = (state.read(src + k), cycle, slot)
+                        val = state.read(src + k)
+                        kernel_stores[target] = (val, cycle, slot)
+                        if kernel_memory is not None:
+                            if target in memory_writes:
+                                findings.append(Finding("memory-write-conflict", cycle, "two stores to one word"))
+                            memory_writes[target] = val
                     continue
-                effect = _execute(terms, state.read, engine, slot)
+                effect = _execute(terms, state.read, engine, slot, kernel_memory.load if kernel_memory else None)
                 if effect is None:
                     continue
                 dests, results, operands = effect
@@ -451,6 +543,9 @@ def check(kernel: dict | list, sched: dict) -> Report:
                     elif tid not in foreign:
                         where = f" lane {lane}" if len(dests) > 1 else ""
                         foreign[tid] = (cycle, engine, slot, where, [state.describe(a) for a in operands[lane]])
+        if kernel_memory is not None:
+            for target, val in memory_writes.items():
+                kernel_memory.store(target, val)
         findings += state.commit(cycle, writes)
 
     for tid, (cycle, engine, slot, where, held) in foreign.items():
@@ -487,6 +582,8 @@ def check(kernel: dict | list, sched: dict) -> Report:
 
 def explain_cycle(kernel: dict | list, sched: dict, cycle: int) -> list[str]:
     """Describe what each operand of each slot in `cycle` held when the cycle began."""
+    if _reads_after_store(sched):
+        raise ValueError("cycle explanation does not model intermediate main-memory writes; use check()")
     instrs = kernel["instrs"] if isinstance(kernel, dict) else kernel
     terms = Terms()
     state = _Replay(terms, ssa_values(sched, terms))
@@ -529,7 +626,8 @@ def format_report(report: Report, limit: int = 5) -> str:
     head = (f"dataflow replay: {report.kernel_ops} kernel ops over {report.cycles} cycles "
             f"against {report.ssa_values} SSA values")
     if report.ok:
-        lines = [head, "  PROVED - every store matches the SSA program for all inputs"]
+        qualifier = report.memory_assumptions or "for all inputs"
+        lines = [head, f"  PROVED - final stored words match the SSA program {qualifier}"]
     else:
         lines = [head, f"  FAILED - {len(report.findings)} finding(s); earliest first:"]
         lines += [f"  [{f.kind}] {f.message}" for f in report.findings[:limit]]

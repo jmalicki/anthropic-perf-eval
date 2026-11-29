@@ -162,3 +162,32 @@ def test_plan_file_round_trip(tmp_path):
     assert kwargs["emission_plan"] == rows
     assert json.loads(kwargs["run_options_json"])["emission_plan"] == rows
     assert describe_plan(rows) == "r0 bits; r1 gather x1 + bits-flow x1; r2 mobius x1 + bits x1"
+
+
+def test_packet_count_plan_and_cli_precedence(tmp_path):
+    import argparse
+    from kernel_build_args import add_emission_args, emission_options
+
+    path = tmp_path / "plan.json"
+    plan = {"access": uniform_plan(16, lambda r, d: "bits" if d <= 3 else "gather"), "packet_groups": 11}
+    path.write_text(json.dumps(plan))
+    parser = argparse.ArgumentParser()
+    add_emission_args(parser)
+    for extra, expected in (([], 11), (["--packet-groups", "0"], 0), (["--packet-groups", "3"], 3)):
+        parsed = vars(parser.parse_args(["--emission-plan", str(path), *extra]))
+        assert emission_options(parsed.get)["packet_groups"] == expected
+    for invalid in (-1, True, 33, 1.5):
+        plan["packet_groups"] = invalid
+        with pytest.raises(ValueError, match="packet_groups"):
+            emission_options({"emission_plan": plan}.get)
+
+
+@pytest.mark.parametrize("change", [
+    dict(rounds=6), dict(forest_height=5), dict(n_nodes=126), dict(batch_size=96),
+    dict(batch_size=111), dict(packet_groups=33),
+])
+def test_packet_count_binding_rejects_unsupported_layout(change):
+    options = dict(forest_height=10, n_nodes=2047, batch_size=256, rounds=16, packet_groups=1)
+    options.update(change)
+    with pytest.raises(ValueError):
+        scheduler_rs.build_tick_tock_kernel_ssa(**options)
