@@ -59,6 +59,7 @@ def test_build_tick_tock_kernel_ssa_greedy():
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
         FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        values_only=False,
         enable_valu_shift=False,
         verbose=False,
         use_cpsat=False,
@@ -91,6 +92,7 @@ def test_4_round_submission_correctness():
         FOUR_ROUND_N_NODES,
         FOUR_ROUND_BATCH_SIZE,
         FOUR_ROUNDS,
+        values_only=False,
         enable_valu_shift=False,
         verbose=False,
         use_cpsat=False,
@@ -119,6 +121,7 @@ def test_ssa_1_round_batch_8_correctness():
         n_nodes,
         batch_size,
         rounds,
+        values_only=False,
         enable_valu_shift=False,
         verbose=False,
         use_cpsat=False,
@@ -146,6 +149,7 @@ def test_ssa_2_rounds_batch_16_correctness():
         n_nodes,
         batch_size,
         rounds,
+        values_only=False,
         enable_valu_shift=False,
         verbose=False,
         use_cpsat=False,
@@ -163,6 +167,7 @@ def test_scheduling_pressure_policy_throttled():
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
         FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        values_only=False,
         enable_valu_shift=False,
         verbose=False,
         use_cpsat=False,
@@ -180,6 +185,7 @@ def test_scheduling_pressure_policy_gated():
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
         FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        values_only=False,
         enable_valu_shift=False,
         verbose=False,
         use_cpsat=False,
@@ -197,6 +203,7 @@ def test_scheduling_pressure_policy_greedy():
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
         FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        values_only=False,
         enable_valu_shift=False,
         verbose=False,
         use_cpsat=False,
@@ -214,6 +221,7 @@ def test_greedy_barriers_none():
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
         FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        values_only=False,
         verbose=False,
         use_cpsat=False,
         greedy_barriers="none",
@@ -241,6 +249,7 @@ def test_greedy_priority_wavefront():
         mem = build_mem_image(forest, inp)
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
             FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+            values_only=False,
             verbose=False,
             use_cpsat=False,
             greedy_barriers="none",
@@ -273,6 +282,7 @@ def test_greedy_split_shift():
         mem = build_mem_image(forest, inp)
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
             FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+            values_only=False,
             verbose=False,
             use_cpsat=False,
             greedy_barriers="none",
@@ -301,6 +311,7 @@ def test_greedy_justify(capfd):
         capfd.readouterr()
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
             FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+            values_only=False,
             verbose=True,
             use_cpsat=False,
             greedy_barriers="none",
@@ -346,6 +357,7 @@ def test_greedy_justify_with_cpsat(tmp_path, capfd):
         capfd.readouterr()
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
             forest_height, n_nodes, batch_size, rounds,
+            values_only=False,
             verbose=True,
             use_cpsat=True,
             cpsat_time_limit=600.0,
@@ -395,6 +407,7 @@ def test_greedy_justify_is_skipped_with_forced_shifts(capfd):
     capfd.readouterr()
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
         forest_height, n_nodes, batch_size, rounds,
+        values_only=False,
         verbose=True,
         use_cpsat=True,
         cpsat_time_limit=600.0,
@@ -433,7 +446,7 @@ def test_greedy_justify_is_skipped_with_forced_shifts_greedy_only(capfd, tmp_pat
     free_path = tmp_path / "free.json"
     capfd.readouterr()
     scheduler_rs.build_tick_tock_kernel_ssa(
-        forest_height, n_nodes, batch_size, rounds, output_json=str(free_path), **common,
+        forest_height, n_nodes, batch_size, rounds, values_only=False, output_json=str(free_path), **common,
     )
     justify_lines = [line for line in "".join(capfd.readouterr()).splitlines() if "Greedy justify:" in line]
     assert justify_lines and not any("skipped" in line for line in justify_lines), justify_lines
@@ -448,7 +461,7 @@ def test_greedy_justify_is_skipped_with_forced_shifts_greedy_only(capfd, tmp_pat
 
     forced_path = tmp_path / "forced.json"
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        forest_height, n_nodes, batch_size, rounds, output_json=str(forced_path),
+        forest_height, n_nodes, batch_size, rounds, values_only=False, output_json=str(forced_path),
         forced_shifts=[forced], **common,
     )
     justify_lines = [line for line in "".join(capfd.readouterr()).splitlines() if "Greedy justify:" in line]
@@ -471,6 +484,7 @@ def test_cpsat_split_shift_hint():
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
         FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        values_only=False,
         verbose=False,
         use_cpsat=True,
         cpsat_time_limit=120.0,
@@ -494,6 +508,7 @@ def test_pressure_thresholds_and_headroom():
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
         FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        values_only=False,
         verbose=False,
         use_cpsat=False,
         pressure_soft_threshold=0.9,
@@ -534,6 +549,7 @@ def test_depth3_validates():
         n_nodes,
         batch_size,
         rounds,
+        values_only=False,
         enable_valu_shift=False,
         verbose=False,
         use_cpsat=False,
@@ -563,6 +579,7 @@ def test_depth4_validates():
         n_nodes,
         batch_size,
         rounds,
+        values_only=False,
         enable_valu_shift=False,
         verbose=False,
         use_cpsat=False,
@@ -583,7 +600,7 @@ def test_scratch_size_and_scratch_constraint(tmp_path):
         inp = Input.generate(forest, 16, 2)
         mem = build_mem_image(forest, inp)
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-            FOREST_HEIGHT, N_NODES, 16, 2, verbose=False, **extra)
+            FOREST_HEIGHT, N_NODES, 16, 2, values_only=False, verbose=False, **extra)
         assert not stats["budget_exceeded"], extra
         assert stats["max_addr"] < stats["scratch_size"], extra
         _run_kernel_and_assert_matches_reference(

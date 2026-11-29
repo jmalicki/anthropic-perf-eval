@@ -18,7 +18,7 @@ use crate::kernel_builder::SsaProgram;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 
 fn two_rounds() -> SsaProgram {
-    raw_program(&ProblemSpec { rounds: 2, ..Default::default() })
+    raw_program(&ProblemSpec { rounds: 2, values_only: false, ..Default::default() })
 }
 
 fn first_hash_site(p: &SsaProgram) -> super::hash_merge::HashMergeSite {

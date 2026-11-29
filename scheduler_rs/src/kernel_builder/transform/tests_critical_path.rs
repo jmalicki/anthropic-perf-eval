@@ -54,7 +54,7 @@ fn path_flow90_plan(spec: &ProblemSpec) -> Vec<Vec<AccessEncoding>> {
 /// The emission of the best kernels without the three rewrites: merged hash, mirrored index,
 /// the index-bit plan (`flow90.json`) or the path-bit plan with path bits.
 fn best(path: bool) -> ProblemSpec {
-    let m = ProblemSpec { rounds: 16, index_form: IndexForm::Mirrored, merge_hash_stages: true, ..Default::default() };
+    let m = ProblemSpec { rounds: 16, index_form: IndexForm::Mirrored, merge_hash_stages: true, values_only: false, ..Default::default() };
     if path {
         ProblemSpec { access_plan: Some(path_flow90_plan(&m)), select_bit_source: SelectBitSource::Path, ..m }
     } else {
@@ -63,7 +63,7 @@ fn best(path: bool) -> ProblemSpec {
 }
 
 fn mirrored(rounds: usize, cached: CachedSelect, depth: u32) -> ProblemSpec {
-    ProblemSpec { rounds, index_form: IndexForm::Mirrored, cached_select: cached, tree_reduce_max_depth: depth, ..Default::default() }
+    ProblemSpec { rounds, index_form: IndexForm::Mirrored, cached_select: cached, tree_reduce_max_depth: depth, values_only: false, ..Default::default() }
 }
 
 fn encoding(spec: &ProblemSpec, r: usize, g: usize) -> AccessEncoding {
@@ -202,14 +202,14 @@ fn check_all_orders(spec: &ProblemSpec, set: &[TransformKind], label: &str) {
 fn test_gather_xor_parity() {
     // The default emission gathers from depth 4; so do the others.
     for rounds in [6, 16] {
-        let d = ProblemSpec { rounds, ..Default::default() };
+        let d = ProblemSpec { rounds, values_only: false, ..Default::default() };
         check(&d, &[ReassociateGatherXor], &format!("{}r default", rounds));
         check(&ProblemSpec { merge_hash_stages: true, ..d.clone() }, &[ReassociateGatherXor], &format!("{}r merged", rounds));
         check(&mirrored(rounds, CachedSelect::Standard, 3), &[ReassociateGatherXor], &format!("{}r mirrored", rounds));
         check(&mirrored(rounds, CachedSelect::Bits, 3), &[ReassociateGatherXor], &format!("{}r mirrored bits", rounds));
     }
     // A plan that gathers at depth 1 already.
-    let low = ProblemSpec { rounds: 4, tree_reduce_max_depth: 2, ..Default::default() };
+    let low = ProblemSpec { rounds: 4, tree_reduce_max_depth: 2, values_only: false, ..Default::default() };
     assert!(expected_sites(&low, ReassociateGatherXor) > 0);
     check(&low, &[ReassociateGatherXor], "4r gather from depth 3 on");
 }
@@ -217,7 +217,7 @@ fn test_gather_xor_parity() {
 #[test]
 fn test_gather_xor_parity_is_exact_before_dce() {
     // Nothing dies and no constant is created: the raw programs are equal too.
-    let p = check(&ProblemSpec { rounds: 6, ..Default::default() }, &[ReassociateGatherXor], "6r default");
+    let p = check(&ProblemSpec { rounds: 6, values_only: false, ..Default::default() }, &[ReassociateGatherXor], "6r default");
     assert!(p.raw_exact);
 }
 
@@ -300,7 +300,7 @@ fn test_second_settings_together_in_any_order() {
 #[test]
 fn test_rules_find_nothing_where_the_flags_are_errors() {
     // No mirrored index: no update n' = 2n + bit under a SUB.
-    let zero_based = ProblemSpec { rounds: 16, cached_select: CachedSelect::Bits, ..Default::default() };
+    let zero_based = ProblemSpec { rounds: 16, cached_select: CachedSelect::Bits, values_only: false, ..Default::default() };
     for t in [IndexEarlyFinal, IndexEarlyFirstGather] {
         assert_eq!(apply(raw_program(&zero_based), &zero_based, t).1, 0);
     }
@@ -363,7 +363,7 @@ fn test_select_xor_leaves_standard_selection_alone() {
     // Standard selection XORs the deferred constant into the selected node (`sel ^ K`) and the
     // round XOR reads that. `sel ^ K` is an XOR of a SelectChoice only it reads, but its other
     // operand is a broadcast, not the round value: not a site (the flag is an error here).
-    let spec = ProblemSpec { rounds: 13, batch_size: 32, ..Default::default() };
+    let spec = ProblemSpec { rounds: 13, batch_size: 32, values_only: false, ..Default::default() };
     assert!(ProblemSpec { select_xor_pushdown: SelectXorPushdown::All, ..spec.clone() }.check_critical_path_options().is_err());
     let p = raw_program(&spec);
     let (found, rejected) = sites(&SelectXorRule { rounds: SelectXorRounds::All }, &p);
@@ -408,7 +408,7 @@ fn test_older_rules_after_these_give_the_same_program() {
     // R16 and R18 do not depend on the index form, so they can run before or after the rules
     // that change it; either order must give one program, with the outputs kept.
     let mine = [ReassociateGatherXor, SelectXorPushdownAll];
-    let base = ProblemSpec { rounds: 6, batch_size: 32, cached_select: CachedSelect::Bits, ..Default::default() };
+    let base = ProblemSpec { rounds: 6, batch_size: 32, cached_select: CachedSelect::Bits, values_only: false, ..Default::default() };
     for older in [vec![HashMerge, MirrorIndex, SelectBitsPath], vec![PruneIndex, HashMerge], vec![SelectBitsPath, MirrorIndex]] {
         let run = |order: Vec<TransformKind>| {
             let mut p = raw_program(&base);

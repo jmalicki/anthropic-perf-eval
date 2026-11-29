@@ -51,6 +51,7 @@ def build(tmp_path, name, rounds=16, batch_size=256, prove=False, **options):
     passed. Returns (instrs, sched, stats)."""
     path = tmp_path / f"sched_{name}.json"
     options.setdefault("use_greedy", True)
+    options.setdefault("values_only", False)
     kwargs = args_to_build_kwargs(None, output_json=str(path), use_git_sha=False,
                                   rounds=rounds, batch_size=batch_size, **options)
     kwargs["verbose"] = False
@@ -62,7 +63,7 @@ def build(tmp_path, name, rounds=16, batch_size=256, prove=False, **options):
     if prove:
         report = check({"instrs": instrs}, sched)
         assert report.ok, report.findings[:2]  # PROVED
-        assert validate_kernel(instrs, 10, batch_size, rounds, SEED)  # PASSED (values and indices)
+        assert validate_kernel(instrs, 10, batch_size, rounds, SEED, values_only=options["values_only"])  # PASSED (values and indices)
     return instrs, sched, stats
 
 

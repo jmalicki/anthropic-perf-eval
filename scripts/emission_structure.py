@@ -7,7 +7,7 @@ round to minimise the capacity floor, then emit and schedule the chosen plan.
     uv run python -m scripts.emission_structure solve --out plan.json # best plan for the floor
     uv run python -m scripts.emission_structure predict --plan plan.json
     uv run python -m scripts.emission_structure measure --plan plan.json --shaped --upstream
-    uv run python -m scripts.emission_structure derive                # table by instantiation == calibrated?
+    uv run python -m scripts.emission_structure derive --full-output  # native full-output derivation == calibrated?
 
 Design: docs/EMISSION_STRUCTURE_MODEL.md. In short:
 
@@ -20,7 +20,8 @@ Design: docs/EMISSION_STRUCTURE_MODEL.md. In short:
   in T cycles (vector ops may run as 8 scalar ops). It ignores dependencies, latency and scratch.
 * Cost model. Counts are linear in features of the plan (`plan_features`): how many groups
   use each bit-driven encoding at each depth, which per-level tables some group needs, and
-  which rounds and depths gather at all. The coefficients are not written by hand: `calibrate`
+  which rounds and depths gather at all, and each group's gather/select pattern over the
+  final rounds when only values are observed. The coefficients are not written by hand: `calibrate`
   builds probe plans with the real emitter and solves for them exactly, and `check` builds
   further random plans and asserts predicted == emitted counts.
 * Solve. A CP-SAT model over group counts per (round, encoding) minimises the floor exactly as
@@ -294,7 +295,12 @@ class Context:
     merge_hash_stages: bool = True
     index_form: str = "mirrored"
     select_bit_source: str = "index"
-    values_only: bool = False
+    values_only: bool = True
+
+    @classmethod
+    def from_record(cls, data: Mapping) -> "Context":
+        """A saved context predating the output flag measured values and indices."""
+        return cls(**({"values_only": False} | data))
 
     @property
     def n_groups(self) -> int:
@@ -460,7 +466,7 @@ class CostTable:
 
     @classmethod
     def from_json(cls, d: Mapping) -> "CostTable":
-        return cls(Context(**d["context"]), {k: dict(v) for k, v in d["coefficients"].items()},
+        return cls(Context.from_record(d["context"]), {k: dict(v) for k, v in d["coefficients"].items()},
                    d.get("calibration_plans", 0), d.get("checked_plans", 0), list(d.get("notes", [])))
 
 
@@ -1258,6 +1264,7 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
     row = {
         "name": name,
         "plan": describe_plan(rows),
+        "values_only": ctx.values_only,
         "predicted_floor": choice_floor(predicted)["cycles"],
         "emitted_floor": choice_floor(emitted)["cycles"],
         "counts_match": emitted == predicted,
@@ -1364,6 +1371,15 @@ def format_rows(rows: list[dict]) -> str:
 # ----------------------------------------------------------------------------
 # CLI
 # ----------------------------------------------------------------------------
+def add_output_arguments(parser, *, default=True):
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--values-only", dest="values_only", action="store_true",
+                       help="optimize the benchmark's observed output values")
+    modes.add_argument("--full-output", dest="values_only", action="store_false",
+                       help="also compute, store and check final indices")
+    parser.set_defaults(values_only=default)
+
+
 def _context_from_args(args) -> Context:
     return Context(rounds=args.rounds, batch_size=args.batch_size, forest_height=args.forest_height,
                    merge_hash_stages=not args.no_merge_hash_stages, index_form=args.index_form,
@@ -1403,7 +1419,9 @@ def main(argv=None):
     ap.add_argument("--no-merge-hash-stages", action="store_true", help="context: 11-op hash")
     ap.add_argument("--index-form", choices=["zero-based", "mirrored"], default="mirrored")
     ap.add_argument("--select-bit-source", choices=["index", "path"], default="index")
-    ap.add_argument("--values-only", action="store_true", help="context: CHANGES THE OUTPUT (indices not stored)")
+    add_output_arguments(ap, default=None)
+    ap.epilog = ("Planning and measurement default to --values-only. The native derive diagnostic "
+                 "supports --full-output only. Use calibrate for values-only tail costs.")
     ap.add_argument("--table", help="cost table JSON (default: artifacts/emission_structure/costs_<context>.json, "
                                     "calibrated on first use)")
     ap.add_argument("--plans", type=int, default=20, help="check: random plans to build")
@@ -1438,6 +1456,10 @@ def main(argv=None):
                     help="predict/solve: use a hand-adjusted table for an encoding the emitter does not have "
                          "yet (an estimate, never compared with an emission)")
     args = ap.parse_args(argv)
+    if args.values_only is None:
+        args.values_only = args.command != "derive"
+    if args.command == "derive" and args.values_only:
+        ap.error("derive supports --full-output only. Use calibrate to fit values-only tail costs.")
     ctx = _context_from_args(args)
     fixed = {}
     for item in args.fix:

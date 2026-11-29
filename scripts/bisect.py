@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--forest-height", type=int, nargs="+", default=[10], help="Forest height (default: 10)")
     parser.add_argument("--cpsat-time-limit", type=float, default=60.0, help="CP-SAT time limit per run (default: 60)")
     parser.add_argument("--seed", type=int, default=123, help="Random seed (default: 123)")
+    parser.add_argument("--full-output", action="store_true", help="Build and validate final indices as well as values")
     parser.add_argument("--use-greedy", action="store_true", help="Run greedy only (one run, no CP-SAT)")
     parser.add_argument("--skip-greedy-baseline", action="store_true", help="With --sweep-choice: run CP-SAT grid even if greedy baseline fails")
 
@@ -172,7 +173,7 @@ def main():
             return 1
 
     # Extra kwargs for depth-3 / CSE debugging
-    extra_kw = {}
+    extra_kw = {"values_only": not args.full_output}
     if args.tree_reduce_max_depth is not None:
         extra_kw["tree_reduce_max_depth"] = args.tree_reduce_max_depth
     if args.no_cse_groups:
@@ -250,6 +251,7 @@ def main():
     # ---- Shrink depth-3 mode (smallest repro for depth-3 validation bug) ----
     if args.shrink_depth3:
         depth3_kw = {
+            "values_only": not args.full_output,
             "tree_reduce_max_depth": 3,
             "no_cse_groups": True,
             "const_choice": "optimize",
@@ -292,7 +294,8 @@ def main():
         if failed:
             r, b = min(failed, key=lambda t: (t[0], t[1]))
             print(f"Smallest failing: rounds={r}, batch_size={b}")
-            print(f"  uv run generate_ssa_kernel.py --rounds {r} --batch-size {b} --tree-reduce-max-depth 3 --no-cse-groups --validate --save-kernel kernel_{r}r_{b}b_d3.json")
+            output_flag = " --full-output" if args.full_output else ""
+            print(f"  uv run generate_ssa_kernel.py --rounds {r} --batch-size {b}{output_flag} --tree-reduce-max-depth 3 --no-cse-groups --validate --save-kernel kernel_{r}r_{b}b_d3.json")
         else:
             print("No failures in grid. Try larger batch (e.g. 4r/256) or different choice options.")
         return 0 if not failed else 1
@@ -328,7 +331,7 @@ def main():
             **extra_kw,
         }
 
-        ok, _ = run_one(project_root, script, use_greedy=True, **{**base_kw, "use_greedy": True})
+        ok, _ = run_one(project_root, script, **{**base_kw, "use_greedy": True})
         if not ok:
             print("  Greedy failed at reference; cannot use as baseline.", file=sys.stderr)
             return 1

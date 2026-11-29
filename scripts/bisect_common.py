@@ -71,6 +71,7 @@ def run_one(
     valu_shift: str = "optimize",
     disable_constraints: Optional[list[str] | str] = None,
     validate: bool = True,
+    values_only: bool = True,
     quiet: bool = True,
     timeout_sec: Optional[float] = None,
     return_full_output: bool = False,
@@ -106,13 +107,14 @@ def run_one(
             batch_size=batch_size,
             rounds=rounds,
             use_greedy=use_greedy,
+            values_only=values_only,
             cpsat_time_limit=cpsat_time_limit,
             const_choice=const_choice,
             select_choice=select_choice,
             valu_shift=valu_shift,
             disable_cpsat_constraints=disable_str,
-            tree_reduce_max_depth=tree_reduce_max_depth,
             no_cse_groups=no_cse_groups,
+            **({"tree_reduce_max_depth": tree_reduce_max_depth} if tree_reduce_max_depth is not None else {}),
         )
     except Exception as e:
         snippet = str(e)
@@ -129,7 +131,7 @@ def run_one(
     from generate_ssa_kernel import validate_kernel
 
     random.seed(seed)
-    correct = validate_kernel(instrs, forest_height, batch_size, rounds, seed)
+    correct = validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only=values_only)
     snippet = "Validation failed" if not correct else ""
     if return_full_output:
         return correct, snippet, "", ""

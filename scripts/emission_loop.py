@@ -325,7 +325,7 @@ class RowTable:
 
     @classmethod
     def from_json(cls, d: Mapping) -> "RowTable":
-        return cls(es.Context(**d["context"]), {k: dict(v) for k, v in d["classes"].items()},
+        return cls(es.Context.from_record(d["context"]), {k: dict(v) for k, v in d["classes"].items()},
                    d.get("observed_plans", 0), d.get("max_axis", 256))
 
 
@@ -441,7 +441,7 @@ class Stage2:
         if state_path and os.path.exists(state_path):
             with open(state_path) as f:
                 state = json.load(f)
-            if es.Context(**state["context"]) != self.ctx:
+            if es.Context.from_record(state["context"]) != self.ctx:
                 raise ValueError(f"{state_path} is for another context")
             if greedy_extra is not None and state.get("greedy_extra", {}) != self.greedy_extra:
                 raise ValueError(f"{state_path} was built with greedy options {state.get('greedy_extra', {})}, "
@@ -1067,6 +1067,7 @@ def main(argv=None) -> int:
     ap.add_argument("--rounds", type=int, default=16)
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--forest-height", type=int, default=10)
+    es.add_output_arguments(ap, default=None)
     ap.add_argument("--select-bit-source", choices=["index", "path"], default="index")
     ap.add_argument("--load-tail", action="store_true",
                     help="add the load-tail greedy flags to the shaped ones: " +
@@ -1109,8 +1110,13 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.max_axis is not None and args.max_axis < 2:
         ap.error(f"--max-axis {args.max_axis}: needs at least 2 (the first and last head and tail values)")
+    if args.values_only is None:
+        args.values_only = True
+        if args.command == "report" and os.path.exists(args.state):
+            with open(args.state) as state_file:
+                args.values_only = es.Context.from_record(json.load(state_file)["context"]).values_only
     ctx = es.Context(rounds=args.rounds, batch_size=args.batch_size, forest_height=args.forest_height,
-                     select_bit_source=args.select_bit_source)
+                     select_bit_source=args.select_bit_source, values_only=args.values_only)
     workdir = args.workdir or os.path.join(os.path.dirname(os.path.abspath(args.state)), "builds")
     os.makedirs(workdir, exist_ok=True)
     table = es.load_or_calibrate(ctx, args.table, workdir)

@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from scripts import emission_structure as es  # noqa: E402
 
-CTX = es.Context(rounds=16, batch_size=32)
+CTX = es.Context(rounds=16, batch_size=32, values_only=False)
 
 
 def brute_force_floor(c):
@@ -110,7 +110,7 @@ def test_table_by_instantiation_refuses_unsupported_contexts(context):
 @pytest.mark.timeout(1800)
 def test_table_by_instantiation_equals_calibrated_32_groups(tmp_path):
     """The parity gate at the shape of the recorded results (144 probe builds, a few minutes)."""
-    ctx = es.Context(rounds=16, batch_size=256)
+    ctx = es.Context(rounds=16, batch_size=256, values_only=False)
     calibrated = es.calibrate(ctx, str(tmp_path), log=None)
     derived, _ = es.derive_table(ctx)
     assert es.table_differences(derived, calibrated) == []
@@ -263,6 +263,7 @@ def test_derive_reports_before_calibrating(monkeypatch, capsys):
     called = []
 
     def fake_derive(ctx):
+        assert ctx.values_only is False
         called.append("derive")
         return es.CostTable(ctx, {}, notes=[]), {"sites": [1, 2, 3], "resources": [1]}
 
@@ -278,13 +279,20 @@ def test_derive_reports_before_calibrating(monkeypatch, capsys):
     assert "3 sites" in out and "probe build failed" in out
 
 
+def test_derive_directs_explicit_values_only_to_calibration(capsys):
+    with pytest.raises(SystemExit) as err:
+        es.main(["derive", "--values-only"])
+    assert err.value.code == 2
+    assert "Use calibrate to fit values-only tail costs" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("default", [False, True])
 def test_derive_refuses_to_overwrite_its_reference(tmp_path, monkeypatch, default):
     """--json naming the reference table (given, or the default when --table is omitted) is
     refused before anything runs."""
     monkeypatch.setattr(es, "derive_table", lambda ctx: pytest.fail("derived despite the refusal"))
     if default:
-        ref = es.default_table_path(es.Context(rounds=2, batch_size=16))
+        ref = es.default_table_path(es.Context(rounds=2, batch_size=16, values_only=False))
         argv = ["derive", "--rounds", "2", "--batch-size", "16", "--json", ref]
     else:
         ref = str(tmp_path / "costs.json")

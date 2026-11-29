@@ -29,6 +29,7 @@ SAFE = dict(merge_hash_stages=True, index_form="mirrored")
 
 def build(tmp_path, name, rounds, batch_size, prove=True, **options):
     """Greedy build through kernel_build_args (as the CLI does). Returns (instrs, sched)."""
+    options.setdefault("values_only", False)
     path = tmp_path / f"sched_{name}.json"
     kwargs = args_to_build_kwargs(None, output_json=str(path), use_git_sha=False, use_greedy=True,
                                   rounds=rounds, batch_size=batch_size, **options)
@@ -109,7 +110,7 @@ def test_plan_at_another_forest_height(tmp_path):
     access = ["bits", {"gather": 1, "bits-flow": 1}, "mobius", {"bits": 1, "gather": 1}]
     path = tmp_path / "sched_h3.json"
     kwargs = args_to_build_kwargs(None, output_json=str(path), use_git_sha=False, use_greedy=True, rounds=4,
-                                  batch_size=16, forest_height=3, **SAFE, emission_plan={"access": access})
+                                  batch_size=16, forest_height=3, values_only=False, **SAFE, emission_plan={"access": access})
     kwargs["verbose"] = False
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)
     assert not stats["budget_exceeded"]
@@ -117,7 +118,7 @@ def test_plan_at_another_forest_height(tmp_path):
     with open(path) as f:
         sched = json.load(f)
     assert check({"instrs": instrs}, sched).ok
-    assert validate_kernel(instrs, 3, 16, 4, SEED)
+    assert validate_kernel(instrs, 3, 16, 4, SEED, values_only=False)
 
 
 def test_huge_group_count_is_rejected_without_expanding():

@@ -321,7 +321,8 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
         "last_bound_improvement_wall": parse_last_bound_time(solve_log),
         "full_subsolvers": parse_subsolvers(solve_log),
         "wall_clock_limit_hit": "WARNING: CP-SAT stopped on the wall-clock limit" in log,
-        "proved": "PROVED - every store matches the SSA program" in log,
+        "proved": ("PROVED - final stored words match the SSA program" in log
+                   or "PROVED - every store matches the SSA program" in log),
         "passed": _parse_validation(log) is True,
         "hint_complete": "The solution hint is complete and is feasible" in solve_log,
         "first_incumbent_wall": incumbents[0][0] if incumbents else None,
