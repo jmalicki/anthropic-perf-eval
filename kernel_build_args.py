@@ -221,6 +221,7 @@ EMISSION_DEFAULTS = {
     # or an expanded list. Passed to the binding expanded; None = choose from the flags above.
     "emission_plan": None,
     "packet_groups": 0,
+    "raw_root_groups": 0,
     "reassociate_gather_xor": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
@@ -288,6 +289,9 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "cached nodes instead of gathering. all (default): every visit (rounds 4 and 15 of "
                             "16). after-wrap: only visits after the first wrap (round 15); round 4 gathers. "
                             "Selecting costs 15 selects per group and saves 8 loads per group")
+    group.add_argument("--raw-root-groups", type=int, default=None, metavar="N",
+                       help="consume the raw input and raw root for the first N vector groups in round zero "
+                            "(overrides raw_root_groups in the emission plan; default 0)")
     group.add_argument("--reassociate-gather-xor", action="store_true",
                        default=EMISSION_DEFAULTS["reassociate_gather_xor"],
                        help="Gather rounds: XOR the deferred hash constant into the value, not the loaded node: "
@@ -408,12 +412,13 @@ def emission_options(get) -> dict:
     if isinstance(plan, (str, os.PathLike)):
         from solver.emission_plan import load_plan
         plan = load_plan(plan)
-    packet_groups = get("packet_groups", None)
-    if packet_groups is None:
-        packet_groups = plan.get("packet_groups", 0) if isinstance(plan, dict) else 0
-    if type(packet_groups) is not int or not 0 <= packet_groups <= get("batch_size", 256) // 8:
-        raise ValueError("packet_groups must be an integer from 0 to the number of vector groups")
-    options["packet_groups"] = packet_groups
+    for name in ("packet_groups", "raw_root_groups"):
+        count = get(name, None)
+        if count is None:
+            count = plan.get(name, 0) if isinstance(plan, dict) else 0
+        if type(count) is not int or not 0 <= count <= get("batch_size", 256) // 8:
+            raise ValueError(f"{name} must be an integer from 0 to the number of vector groups")
+        options[name] = count
     shallow = get("shallow_packet_groups", None)
     if shallow is None:
         shallow = plan.get("shallow_packet_groups", []) if isinstance(plan, dict) else []

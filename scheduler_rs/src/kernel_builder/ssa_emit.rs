@@ -625,9 +625,9 @@ impl SsaTickTockKernelBuilder {
             self.ctx.all_val[g] = Some(self.emit.emit_vload(val_addr));
         }
 
-        // Convert initial values to optimized form
+        // Only the groups using the deferred-XOR root need the matching input XOR here.
         let v_stage5_xor = self.ctx.v_stage5_xor.unwrap();
-        for g in 0..n_groups {
+        for g in self.config.spec.raw_root_groups..n_groups {
             self.emit.set_next_var_type(VarType::BatchData);
             let val = self.ctx.all_val[g].unwrap();
             self.ctx.all_val[g] = Some(self.emit.emit_valu(Opcode::Xor, val, v_stage5_xor));
@@ -1139,6 +1139,11 @@ impl SsaTickTockKernelBuilder {
                     continue;
                 }
                 self.emit.set_iter_group(it, g);
+                if self.emit.current_round == Some(0) && tree_depth == 0 && g < self.config.spec.raw_root_groups {
+                    self.emit.set_next_var_type(VarType::TreeCache);
+                    self.ctx.v_nv[it][i] = Some(self.emit.emit_vbroadcast(self.ctx.tc[0].unwrap()));
+                    continue;
+                }
                 let bits = self.emit_select_bits(g, tree_depth);
                 // Push the round XOR below the top select (R18) when the top is a SelectChoice.
                 let pushdown = self.config.spec.select_xor_pushdown_applies(
@@ -1275,6 +1280,10 @@ impl SsaTickTockKernelBuilder {
                 }
                 self.emit.set_iter_group(it, base_g + i);
                 self.emit.set_next_var_type(VarType::Temporary);
+                if self.emit.current_round == Some(0) && base_g + i < self.config.spec.raw_root_groups {
+                    self.ctx.v_nv[it][i] = Some(self.emit.emit_vbroadcast(tc0));
+                    continue;
+                }
                 let v_nv = self.emit.emit_vbroadcast_force(tc0);
                 self.emit.set_next_var_type(VarType::RoundState);
                 self.ctx.v_nv[it][i] = Some(self.emit.emit_valu(Opcode::Xor, v_nv, v_stage5_xor));
