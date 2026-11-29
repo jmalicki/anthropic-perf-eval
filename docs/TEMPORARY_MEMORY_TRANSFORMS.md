@@ -203,3 +203,10 @@ sh scripts/check_upstream.sh --strict --kernel replay-kernel.json
 ```
 
 For the equivalence proof, use the same `common` options in the preceding reproduction block and `--values-only --index-early-terms final`, saving scheduler JSON for each. Build the baseline with `--transform coalesce-loads`, and the winner with `--transform coalesce-loads --transform route-lanes-bank-one`; use the recorded 950 plan as `--emission-plan` for both. Then run `python -m verification.ssa_equivalence baseline.ssa.json winner.ssa.json --temporal-memory --values-only`.
+
+At [integration commit `6c42749`](https://github.com/jmalicki/anthropic-perf-eval/tree/6c42749), a further 12-proposal search started from the serialized 950 winner, now exposing per-round early-branch-bit prefixes and a reported bank-route site ordinal. The [trace](studies/stage1-memory-mixed-12-trace.json) contains the forced seed and all 12 CP-SAT proposals. One mixed proposal requested one group per round, and the compiler reported 13 eligible early-bit rewrites (16 requested; three had no qualifying site), plus one coalesced window and one bank route; it measured 967 simulator cycles. Another selected bank route ordinal 30 from 32 reported candidates, actually rewrote the reported round-15/group-1 source, and combined 96 fused windows and four coalesced windows with that route for 951 cycles. The incumbent 950 plan remained the winner. Requested coverage is not a claim that every requested position was eligible; the trace records applied sites separately. The exact selected early-bit test and planner tests passed after integrating the R19 verifier normalization, 12 tests total. This small run demonstrates actual selectable instances; it does not prove a globally optimal site or policy.
+
+```sh
+python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_memory_950.json \
+  --budget 0 --memory-budget 12 --out mixed-winner.json --save-kernel mixed-kernel.json --trace mixed-trace.json
+```
