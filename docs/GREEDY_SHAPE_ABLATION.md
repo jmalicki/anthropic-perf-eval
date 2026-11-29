@@ -6,6 +6,25 @@ Every build was run with `--validate`; a row with numbers was PROVED (symbolic d
 replay) and PASSED (numeric validation), and a row that says "fails" did not produce a
 kernel. Tables come from `uv run python -m scripts.schedule_report --table`.
 
+**Re-measured 2026-11-28 on `main` at `09b455c`** (after #79, #84, #85, #87, #92 and #93), greedy
+rows only, each with `--validate` (PROVED and PASSED):
+- Section 1 and section 4 (all 40 rows, 2 to 16 rounds): unchanged in every column, except the
+  load and flow utilisation of three 2-round rows (one op moved from the load engine to the
+  flow engine; cycles, floor and peak unchanged; marked in the 2-round table). The
+  16-round `--greedy-barriers none` row still fails with the same error. The shaped kernel
+  passes `./scripts/check_upstream.sh --strict` at 1,315.
+- Section 11.2: the 13 `flow90.json` rows and the 3 path-bit rows, unchanged in every column;
+  1,041 and 1,035 pass upstream `--strict`. The PR #69 plan rows and the stagger sweeps under
+  the table were not re-measured (those plans are not files in this repository).
+- Section 13, "Measured": all six rows unchanged (cycles, peaks, candidates checked and
+  rejected); 1,281 passes upstream `--strict`.
+- Section 6, the 16-round split-shift hint row (CP-SAT): see the note there.
+- Not re-measured: section 5 (sweeps), section 7, section 8, section 12, the other CP-SAT rows
+  of sections 6 and 13.
+
+Raw outputs (scheduler JSONs, kernels, logs, the driver script) are outside the repository in
+`/Users/josephmalicki/src/anthropic-perf-eval-salvage/remeasure-2026-11/`.
+
 ## 0. Latest: what limits useful shifting (section 12)
 
 Note (2026-11): section 13 (`--greedy-justify N`, PR #85) is later than this summary and
@@ -197,12 +216,19 @@ section 8.
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | default | 2 | 193 | 194 | 163 | 30 (18.4%) | 1113 | 89.5 | 62.0 | 20.7 | 35.2 | 0 |
 | barriers none | 2 | 191 | 193 | 163 | 28 (17.2%) | 1089 | 90.1 | 64.0 | 20.9 | 35.6 | 83 |
-| wavefront (barriers none) | 2 | 197 | 199 | 163 | 34 (20.9%) | 556 | 90.4 | 49.9 | 21.3 | 32.5 | 173 |
+| wavefront (barriers none) | 2 | 197 | 199 | 163 | 34 (20.9%) | 556 | 90.4 | 49.9 | 21.3 -> 21.1 | 32.5 -> 33.0 | 173 |
 | split shift | 2 | 200 | 201 | 163 | 37 (22.7%) | 1098 | 81.2 | 80.2 | 21.0 | 32.0 | 0 |
 | inflation 0.95 | 2 | 193 | 194 | 163 | 30 (18.4%) | 1113 | 89.5 | 62.0 | 20.7 | 35.2 | 0 |
-| wavefront + split shift | 2 | 189 | 191 | 163 | 26 (16.0%) | 580 | 92.1 | 60.5 | 22.2 | 33.9 | 165 |
-| wavefront + split shift + inflation 0.95 | 2 | 189 | 191 | 163 | 26 (16.0%) | 580 | 92.1 | 60.5 | 22.2 | 33.9 | 165 |
+| wavefront + split shift | 2 | 189 | 191 | 163 | 26 (16.0%) | 580 | 92.1 | 60.5 | 22.2 -> 22.0 | 33.9 -> 34.4 | 165 |
+| wavefront + split shift + inflation 0.95 | 2 | 189 | 191 | 163 | 26 (16.0%) | 580 | 92.1 | 60.5 | 22.2 -> 22.0 | 33.9 -> 34.4 | 165 |
 | same, stagger 10, 20 in flight | 2 | 194 | 196 | 163 | 31 (19.0%) | 684 | 90.5 | 55.5 | 22.2 | 32.0 | 170 |
+
+Re-measured 2026-11-28 at `09b455c`: "old -> new" in the load and flow columns of the three
+wavefront rows is the only change in the tables of this section (83 loads and 65 flow ops in
+the 197-cycle row, against 84 and 64 implied by the old percentages: one constant is now an
+`add_imm` instead of a load). Which change caused it was not determined; no build at an
+earlier commit was made. Every other row at 2, 3, 4, 8 and 16 rounds is unchanged in every
+column.
 
 ### 3 rounds
 
@@ -646,7 +672,9 @@ All rows: `--emission-plan docs/emission_plans/flow90.json --merge-hash-stages -
 mirrored --greedy-barriers none --greedy-priority wavefront --greedy-split-shift
 --pressure-inflation-threshold 0.95`, 16 rounds, plus the flags in the first column. Floor
 is `schedule_report`'s (the greedy's own const/select resolution; the choice floor is 997).
-Every row PROVED and PASSED.
+Every row PROVED and PASSED. Re-measured 2026-11-28 at `09b455c`: the 13 rows of the first
+table and the three "path bits" rows of the second are unchanged in every column; the stagger
+sweep below the first table and the PR #69 plan rows were not re-measured.
 
 | Run | Rounds | Cycles | Simulator | Floor | Gap | Peak words | valu % | alu % | load % | flow % | Round overlap |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1016,6 +1044,9 @@ counter. `SCHEDULER_DEBUG=1` prints the length of every pass.
 Shaped greedy (`--greedy-barriers none --greedy-priority wavefront --greedy-split-shift
 --pressure-inflation-threshold 0.95`), `forest_height=10`, with and without
 `--greedy-justify 10`. Every row was built with `--validate`: PROVED and PASSED.
+Re-measured 2026-11-28 at `09b455c`: every row unchanged. The scratch peaks are the ones the
+`Greedy justify:` summary line prints (the pass's own count); address assignment reports one
+word more in each (e.g. 1,244 -> 1,322 at 16 x 256).
 
 | Rounds x batch | Capacity floor | Shaped greedy (simulator) | + justify 10 (simulator) | Gap to floor | Scratch peak | Scratch rejections |
 |---|---|---|---|---|---|---|
