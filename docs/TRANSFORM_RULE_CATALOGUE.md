@@ -22,7 +22,9 @@ Paths below are relative to `scheduler_rs/src/kernel_builder/` unless they start
 top-level directory.
 
 **Marks.** A claim with a file:line is read from code. *(inferred)* marks my reading. Nothing
-here was measured by running anything; measured numbers are quoted from the docs named.
+here was measured by running anything; measured numbers are quoted from the docs named. The
+one exception is the section "Candidates found while reading", measured and proved on
+2026-11-28.
 
 **Problem shape for the site counts.** 16 rounds, batch 256 (32 groups, `n_iters = 4`,
 `UNROLL = 8`), forest height 10, so tree height 11. Round `r` visits depth `r % 11`
@@ -522,10 +524,10 @@ Rule X's alternative changes what rule Y matches or costs.
   today, so it is untested. It is needed for the canonical program.
 - Why the wrap round uses `emit_vbroadcast_force` (no CSE) without prune. I found no reader
   that depends on distinct VRegs.
-- Whether any later pass removes the per-group `V+(base, delta)` that
-  `emit_select_choice_with_delta` emits at Standard depths 1 and 2 (`emit_ssa.rs:969-977`).
-  There is no CSE pass among `pipeline/passes/`. Whether CP-SAT CSE groups cover it is not
-  determined (they are documented for SelectChoice SUBs only).
+- ~~Whether any later pass removes the per-group `V+(base, delta)` that
+  `emit_select_choice_with_delta` emits at Standard depths 1 and 2.~~ Determined 2026-11-28:
+  none does, and the CP-SAT CSE groups do not cover it. See "Candidates found while reading",
+  candidate 1.
 - The exact op count `values_only` removes under each last-round encoding. It is measured per
   context, not derived here.
 - Whether mixing merged and unmerged hash sites, or mirrored and zero-based chains, is ever
@@ -535,18 +537,130 @@ Rule X's alternative changes what rule Y matches or costs.
 
 ## Candidates found while reading
 
-*(inferred, not proved or measured)*
+> **Decided 2026-11-28.** This section was *(inferred, not proved or measured)* when the
+> catalogue was written. It is now measured and proved, and it is the one section of the
+> catalogue that reports measurements. All three candidates are valid. Candidate 1 has no
+> site in any configuration that counts. Candidates 2 and 3 have sites in the best kernels
+> and do not move their capacity floor.
 
-- **Per-group true-value Add at Standard depths 1/2.** The Add is identical across groups
-  (above). A CSE peephole would remove it: 64 V per visit pair. This matters only if
-  Standard stays an alternative.
-- **Mirrored gather base per round, not per level.** CSE across the two visits of a level
-  would save 1 A + 1 B per revisited gathered level.
-- **Round-0 entry XOR.** Round 0 is depth 0 for every lane. With the shared root (10a),
-  `(v ^ C) ^ (tc0 ^ C) = v ^ tc0` (R2's second obligation). Today's 32 entry XORs plus the
-  round-0 node XOR could become 32 XORs with the raw root broadcast: 32 V fewer. A Z3
-  obligation beyond R2 is not needed, but the exit-side bookkeeping must stay unchanged
-  (only round 0's input form changes).
+**Method.** `scripts/cse_candidates.py` counts the sites in the SSA program a build scheduled
+(`ssa_ops` of `--output-json`, after DCE):
+
+- **Redundant pure ops** (candidates 1 and 2): global value numbering. An op with the same
+  opcode and the same operand values as an earlier op is redundant (`R26-cse-pure-op`).
+  Loads and stores are never merged.
+- **Cancelling XOR pairs** (candidate 3): an outer XOR whose two operands carry the same XOR
+  term, `(x ^ k) ^ (y ^ k)` or `(x ^ B(c)) ^ B(t ^ c)` (`R27-xor-pair-cancel`).
+- **Program-level proof.** `--rewrite OUT.json` applies the rewrites to a copy of the SSA
+  program. `verification.ssa_equivalence` then proves the copy writes the same final memory
+  as the original. That was PROVED for all 18 pairs: the six builds below, each with the
+  CSE rewrite only, the XOR rewrite only, and both.
+- **Floor.** The capacity floor of `scripts.schedule_report` recomputed with the ops removed.
+
+**Builds** (all `--use-greedy --validate`, PROVED and PASSED, batch 256):
+
+| Name | Flags | Cycles | Capacity floor (binding term) |
+|---|---|---|---|
+| default, 2 rounds | `--rounds 2` | 193 | 163 (alu+valu) |
+| default, 16 rounds | `--rounds 16` | 2,007 | 1,271 (alu+valu) |
+| flags, 2 rounds | `--rounds 2 --merge-hash-stages --index-form mirrored --cached-select bits` | 160 | 128 (alu+valu) |
+| flags, 16 rounds | the same at 16 rounds, with the shape options | 1,153 | 1,062 (load; alu+valu 1,036) |
+| best index | CRITICAL_PATH.md, "Justification on the best kernels": `flow90.json`, R16 to R18, justify 10 | 1,033 | 1,014 (load; alu+valu 1,005) |
+| best path | the same section: `path_flow90.json`, `--select-bit-source path`, R16 to R18, justify 10 | 1,012 | 995 (load and alu+valu tie at 995) |
+
+**Result.** Sites are ops the rewrite removes. `V`, `A`, `B` as in the op notation above.
+
+| Candidate | Valid | Proof | default 2r / 16r | flags 2r / 16r | best index | best path | Already removed by CSE or DCE | Floor effect | Recommendation |
+|---|---|---|---|---|---|---|---|---|---|
+| 1. Per-group true-value Add, Standard d1/d2 | Yes | `R26-cse-pure-op` | 31 V / 126 V | 0 / 0 | 0 | 0 | No | default 16r: 1,271 -> 1,254. None elsewhere (no sites) | Do not port. Fix in the emitter only if Standard is kept |
+| 2. Mirrored gather base of a level visited twice | Yes | `R26-cse-pure-op` | 0 / 0 (zero-based) | 0 / 1 A + 1 B | 1 A + 1 B | 1 A + 1 B | No | None: 1.125 equivalents, floor unchanged in all three | Not worth a rule of its own. A general CSE rule would take it |
+| 3. Round-0 entry XOR | Yes | `R27-xor-pair-cancel` | 64 V / 64 V | 32 V + 1 A / 31 V net | 31 V net | 31 V net | No | default 16r: 1,271 -> 1,262. flags 2r: 128 -> 124. flags 16r, best index, best path: unchanged (load binds) | Port as a rule, low priority: no gain today, see below |
+
+### 1. Per-group true-value Add at Standard depths 1/2
+
+- **Sites.** `emit_select_choice_with_delta` emits `V+(base, delta)` once per select
+  (`emit_ssa.rs:1038-1047`). Standard depth 1 and depth 2 each have one such select per
+  group and visit, on the same two setup vectors in every group. At 16 rounds that is 64 Adds
+  per depth, of which 63 are redundant: 126 V. At 2 rounds only depth 1 is visited: 31 V. The
+  catalogue's "64 V per visit pair" was one too many per depth.
+- **Only Standard has them.** The bit-driven encodings share the true value already
+  (`emit_select_choice_shared_delta`, `ssa_emit.rs:1217`). Every configuration that counts
+  uses bit-driven encodings on the cached levels: 0 sites.
+- **Not removed today.** All 126 Adds have a kernel op in the measured build. No pass among
+  `pipeline/passes/` merges ops. The CP-SAT CSE groups (rule 18) do not cover it:
+  `build_cse_groups` takes only SelectChoices without a precomputed delta
+  (`scheduler_rs/src/cpsat_scheduler/cse_groups.rs:115`), these selects have one, and the groups are built only
+  in the CP-SAT pass (`pipeline/passes/cpsat.rs:76-80`), never under `--use-greedy`.
+- **Floor.** Default emission, 16 rounds: 9,526.25 -> 9,400.25 equivalents, floor 1,271 ->
+  1,254 (alu+valu binds). No effect on the best kernels.
+- **Recommendation.** Not worth a rule. If Standard stays an alternative, the emitter fix is
+  one call: emit the Add once in setup and use `emit_select_choice_shared_delta`.
+
+### 2. Mirrored gather base per round, not per level
+
+- **Sites.** The mirrored gather emits per gathered round 1 K + 1 A + 1 B for the base
+  `B(forest_p + L_d)`. The constant is shared (the emitter's constant cache). The A and the B
+  are emitted again when the level is gathered a second time. Only levels 1 to 4 are visited
+  twice (rounds 12 to 15), so there is one pair per level gathered in both visits. All three
+  16-round configurations gather level 4 in rounds 4 and 15: 1 A + 1 B each. The
+  `mirror-index` transform reproduces this ("one base per visit", `transform/mirror_index.rs:27`).
+- **Not removed today.** Both ops have a kernel op in every build.
+- **Floor.** 1.125 equivalents. Unchanged everywhere: flags 16r 1,062, best index 1,014, best
+  path 995 (alu+valu stays at 995 from 7,458.875 equivalents).
+- **Recommendation.** Not worth it on its own. It costs nothing extra under a general CSE
+  rule. Sharing keeps one vector (8 words) live between the two visits.
+
+### 3. Round-0 entry XOR
+
+- **Sites.** 32 round-0 node XORs in every configuration. The form differs:
+  - Standard (default): `(v ^ B(C)) ^ (B(tc0) ^ B(C))`. Both inner XORs have the node XOR as
+    their only reader: 64 V removed, the node XOR reads `v` and `B(tc0)`.
+  - Bit-driven (flags, best index, best path): `(v ^ B(C)) ^ B(tc0 ^ C)`, the root being the
+    broadcast of a scalar XOR (rule 10a). 32 entry XORs are removed. The rewrite needs a new
+    `B(tc0)`. At 16 rounds `B(tc0 ^ C)` stays for round 11 (32 other readers), so the net is
+    31 V. At 2 rounds it dies with its scalar XOR: 32 V + 1 A net.
+- **Validity.** `R27-xor-pair-cancel` proves both forms lane by lane, and
+  `R27-xor-pair-cancel-needs-same-constant` (SAT) records that both sides must carry the same
+  value. The exit side is untouched: the rewritten node XOR produces the same value, so
+  round 0's hash input and everything after it is unchanged.
+- **Not removed today.** All 32 entry XORs have a kernel op in every build.
+- **Floor.**
+  - default 16r: 1,271 -> 1,262. default 2r: 163 -> 154. flags 2r: 128 -> 124 (alu+valu binds).
+  - flags 16r: 1,062, unchanged (load binds; alu+valu 1,036 -> 1,032).
+  - best index: 1,014, unchanged (load binds; alu+valu 1,005 -> 1,001).
+  - best path: 995, unchanged. Load and alu+valu tie at 995 today; the rewrite takes alu+valu
+    to 991, so load binds alone. With candidate 2 as well, 990.
+  - The static head/tail bound of both best kernels is a load row (path 1,006, index 1,025),
+    so it does not move either.
+- **Recommendation.** Port as a transform rule, low priority. It is a peephole on plain SSA
+  (two XORs and a broadcast, value numbers only, no depth facts). It gains nothing on today's
+  best kernels by the floor. Its value is on the path plan: there alu+valu is level with
+  load, so the next rule that removes loads gains nothing until vector ops go too, and this
+  one removes 31 of them. The scheduled cycle count with the rewrite was not measured (that
+  needs the rule).
+
+### Other redundant ops the count found (not on the list)
+
+- **Store address add.** `A+(inp_values_p, 8g)` is computed for the load and again for the
+  store: 32 A (mirrored: values only) or 64 A (default: values and indices), 4 or 8
+  equivalents. Sharing it holds 32 or 64 scalars live for the whole program. Not recommended:
+  the best kernels use 1,408 (path) and 1,444 (index) of the 1,536 scratch words.
+- **Default emission only.** The per-group root broadcast and its XOR at depth 0 (63 B + 63 V;
+  rule 10a) and the wrap-round zero vector (31 B; rule 5). Both are known rules. With every
+  redundant op and candidate 3 removed, the default 16-round floor is 1,228.
+
+### Commands
+
+```bash
+uv run generate_ssa_kernel.py <flags> --use-greedy --validate --output-json sched.json
+uv run python -m scripts.cse_candidates sched.json [--ids] [--markdown]   # sites and floors
+uv run python -m scripts.cse_candidates sched.json --rewrite rewritten.json [--only cse|xor]
+uv run python -m verification.ssa_equivalence sched.json rewritten.json   # PROVED
+uv run python -m verification.verify -t R26-cse-pure-op -t R27-xor-pair-cancel
+```
+
+`R19` and `R20` are unused numbers in `verification/rewrites.py`; the new proofs take `R26`
+and `R27`, after the highest in use.
 
 ---
 
