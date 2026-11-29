@@ -1199,9 +1199,12 @@ when explicitly enabling `early-branch-bit` without prefixes.
 Memory forwarding, load-window fusion, and load coalescing are whole-kernel
 policy switches over their proved matches. The final rewrite can be
 conservative bank-select, force-one bank-select, force-one scratch routing,
-or force-one bank routing. Each force-one rule picks its own qualifying
-site. Rules and layouts enter the proposal domain when the compiler exposes
-them.
+or force-one bank routing. Each routing proposal changes at most one
+site. When the compiler provides a route site selector, CP-SAT may choose
+another ordinal from the sites the compiler reported for that same build
+configuration. An omitted ordinal preserves the original first-site
+policy. Force-one bank-select chooses its own qualifying site. Rules and
+layouts enter the proposal domain when the compiler exposes them.
 
 An initial portion of the budget measures single-policy changes at incumbent
 coverage. The fitted cycle and engine-demand estimates use those measurements

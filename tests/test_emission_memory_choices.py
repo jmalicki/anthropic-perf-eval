@@ -137,3 +137,35 @@ def test_cold_calibration_measures_each_policy_at_seed_coverage(monkeypatch):
     assert all(p["origin"] == "cp_sat_calibration" and p["build_options"]["raw_root_groups"] == 17
                for p in trace["proposals"][1:4])
     assert len(trace["proposals"]) == 5
+
+
+def test_cp_sat_tunes_a_reported_route_slot_and_persists_it(monkeypatch):
+    import kernel_build_args
+
+    bank = "route-lanes-bank-one"
+    monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", [bank])
+    monkeypatch.setattr(kernel_build_args, "EMISSION_DEFAULTS",
+                        {"transform": None, memory.ROUTE_SITE: None})
+    rows = [["gather"] * 32 for _ in range(16)]
+
+    def measure(_, opts, deep):
+        if opts.get("transform") != [bank]:
+            assert opts.get(memory.ROUTE_SITE) is None
+            return {"simulator_cycles": 953, "demand": dict.fromkeys(CAPACITY, 20)}
+        site = opts.get(memory.ROUTE_SITE) or 0
+        assert (deep, opts.get("raw_root_groups", 0)) == (9, 3)
+        assert site in (0, 83)
+        return {"simulator_cycles": 951 if site == 83 else 952,
+                "demand": dict.fromkeys(CAPACITY, 20), "route_lane_sites": [0, 83],
+                "route_lane_selected": site}
+
+    monkeypatch.setattr(memory, "measure", measure)
+    winner, trace = memory.search(rows, {"packet_groups": 9, "raw_root_groups": 3}, 2)
+    assert winner[memory.ROUTE_SITE] == 83 and trace["best_cycles"] == 951
+    assert [p["origin"] for p in trace["proposals"]] == ["seed", "cp_sat_calibration", "cp_sat_route_site"]
+    doc = plan_document(rows, 10, **winner)
+    assert memory.seed_memory_options(doc, kernel_build_args.EMISSION_DEFAULTS,
+                                      kernel_build_args.TRANSFORM_RULES) == {
+        "transform": [bank], memory.ROUTE_SITE: 83}
+    replay, replay_trace = memory.search(rows, winner, 0)
+    assert replay == winner and replay_trace["seed_cycles"] == 951

@@ -14,7 +14,9 @@ TERMINALS = ("memory-bank-select", "memory-bank-select-force-one",
 PACKET_MODES = ("packet_levels", "packet_layout", "packet_third_level_groups")
 EARLY_RULE = "early-branch-bit"
 EARLY_GROUPS = "early_branch_bit_groups"
-PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS)
+ROUTE_RULES = ("route-lanes-scratch-one", "route-lanes-bank-one")
+ROUTE_SITE = "route_lane_site"
+PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE)
 
 
 def seed_memory_options(plan, defaults, rules):
@@ -50,6 +52,7 @@ class MemoryChoices:
     rules: tuple[str, ...]
     packet_modes: bool
     early_rounds: int = 0
+    route_sites: bool = False
 
     @property
     def prefix_count(self):
@@ -60,8 +63,19 @@ class MemoryChoices:
         return self.prefix_count + len(self.rules) + 3 * self.packet_modes
 
     @property
-    def size(self):
+    def early_end(self):
         return self.early_start + self.early_rounds
+
+    @property
+    def size(self):
+        return self.early_end + self.route_sites
+
+    def route_candidates(self, history):
+        if not self.route_sites:
+            return []
+        return sorted({(*row["point"][:-1], site)
+                       for row in history if set(row["build_options"].get("transform") or []) & set(ROUTE_RULES)
+                       for site in row.get("route_lane_sites", []) if site > 0})
 
     def is_binary(self, axis):
         stop = self.early_start - self.packet_modes
@@ -77,6 +91,8 @@ class MemoryChoices:
                     if mode in TERMINALS:
                         point[j] = 0
             point[i] = self.groups - seed[i]
+            if self.route_sites:
+                point[-1] = 0
             if point not in points:
                 points.append(point)
         return points
@@ -117,13 +133,18 @@ class MemoryChoices:
             point += tuple(early)
         if len(shallow) != self.visits or any(type(v) is not int or not 0 <= v <= self.groups for v in point):
             raise ValueError("refine seed prefixes must match the visits and fit the batch")
+        if self.route_sites:
+            site = options.get(ROUTE_SITE)
+            if site is not None and (type(site) is not int or site < 0 or not set(transforms) & set(ROUTE_RULES)):
+                raise ValueError("refine seed route lane site requires a route-one rule and a nonnegative ordinal")
+            point += (site or 0,)
         return point
 
     def decode(self, point, fixed_transforms=()):
         opts = prefix_options(point[:self.prefix_count])
         chosen = [rule for rule, selected in zip(self.rules, point[self.prefix_count:]) if selected]
         if self.early_rounds:
-            early = list(point[self.early_start:])
+            early = list(point[self.early_start:self.early_end])
             opts[EARLY_GROUPS] = early if any(early) else None
             if any(early):
                 chosen.insert(0, EARLY_RULE)
@@ -133,15 +154,27 @@ class MemoryChoices:
             levels, aligned, third = point[self.early_start - 3:self.early_start]
             opts.update(packet_levels=3 if levels else 2, packet_layout="aligned" if aligned else "packed",
                         packet_third_level_groups=third if levels else None)
+        if self.route_sites:
+            opts[ROUTE_SITE] = point[-1] or None
         return opts
 
-    def constrain(self, model, counts):
+    def constrain(self, model, counts, route_candidates=()):
         groups = self.groups
         for i in range(self.prefix_count, self.size):
             if self.is_binary(i):
                 model.AddAllowedAssignments([counts[i]], [(0,), (groups,)])
         terminal = [count for rule, count in zip(self.rules, counts[self.prefix_count:]) if rule in TERMINALS]
         model.Add(sum(terminal) <= groups)
+        if self.route_sites:
+            # Positive ordinals are legal only for the exact pre-route SSA
+            # configuration and policy that reported them.
+            if route_candidates:
+                alternate = model.NewBoolVar("alternate_route_site")
+                model.Add(counts[-1] > 0).OnlyEnforceIf(alternate)
+                model.Add(counts[-1] == 0).OnlyEnforceIf(alternate.Not())
+                model.AddAllowedAssignments(counts, route_candidates).OnlyEnforceIf(alternate)
+            else:
+                model.Add(counts[-1] == 0)
         if self.packet_modes:
             levels, aligned, third = counts[self.early_start - 3:self.early_start]
             model.Add(third <= counts[0])
@@ -169,7 +202,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
     early_rounds = len(rows) if EARLY_RULE in rules and EARLY_GROUPS in EMISSION_DEFAULTS else 0
     scalar_rules = tuple(rule for rule in rules if not early_rounds or rule != EARLY_RULE)
     memory = MemoryChoices(groups, visits, scalar_rules, all(key in EMISSION_DEFAULTS for key in PACKET_MODES),
-                           early_rounds)
+                           early_rounds, ROUTE_SITE in EMISSION_DEFAULTS and bool(set(rules) & set(ROUTE_RULES)))
     seed = memory.encode(options)
     fixed_transforms = [rule for rule in options.get("transform") or [] if rule not in rules]
     enabled = [i for i, axis in enumerate(("deep", "root", *["shallow"] * visits)) if axis in axes]
@@ -179,7 +212,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
     def evaluate(point, trial, origin, prediction=None, status=None):
         score = measure(rows, trial, point[0])
         if early_rounds:
-            requested = point[memory.early_start:]
+            requested = point[memory.early_start:memory.early_end]
             if any(requested) and "simulator_cycles" in score and "early_branch_bit_sites" not in score:
                 raise RuntimeError("the compiler did not report its early branch-bit sites")
             actual = score.get("early_branch_bit_sites", [])
@@ -188,6 +221,15 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
             ):
                 raise RuntimeError("early branch-bit compiler hits are outside the requested prefixes")
             score.update(early_branch_bit_requested=sum(requested), early_branch_bit_applied=len(actual))
+        if memory.route_sites and "simulator_cycles" in score and set(trial.get("transform") or []) & set(ROUTE_RULES):
+            valid = score.get("route_lane_sites")
+            selected = score.get("route_lane_selected")
+            if valid is None or any(type(site) is not int or site < 0 for site in valid):
+                raise RuntimeError("the compiler did not report valid route lane sites")
+            if selected is not None and (selected != point[-1] or selected not in valid):
+                raise RuntimeError("the compiler selected an unexpected route lane site")
+            if point[-1] and selected is None:
+                score["route_lane_refused"] = True
         history.append({"point": list(point), "origin": origin, "build_options": trial,
                         **score, "predicted_cycles": prediction, "solver_status": status})
         print(f"memory {point} ({origin}): {score.get('simulator_cycles', 'over scratch budget')}", flush=True)
@@ -207,7 +249,12 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                 evaluate(point, options | memory.decode(point, fixed_transforms), "cp_sat_calibration", prediction, status)
                 remaining -= 1
             for n in range(remaining):
-                strategy = "mixed" if early_rounds and n == 0 else ("pairs", "rank", "pairs", "local")[n % 4]
+                if early_rounds and n == 0:
+                    strategy = "mixed"
+                elif memory.route_sites and n % 4 == bool(early_rounds):
+                    strategy = "route_site"
+                else:
+                    strategy = ("pairs", "rank", "pairs", "local")[n % 4]
                 proposal = pool.apply(propose, (seed, groups, history, enabled, strategy, memory))
                 if proposal is None and strategy != "rank":
                     strategy = "rank"
@@ -215,11 +262,20 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                 if proposal is None:
                     break
                 point, prediction, status = proposal
-                evaluate(point, options | memory.decode(point, fixed_transforms), f"cp_sat_{strategy}", prediction, status)
+                if memory.route_sites and point[-1]:
+                    base = next(row for row in history if tuple(row["point"][:-1]) == point[:-1]
+                                and point[-1] in row.get("route_lane_sites", []))
+                    trial = base["build_options"] | {ROUTE_SITE: point[-1]}
+                else:
+                    trial = options | memory.decode(point, fixed_transforms)
+                evaluate(point, trial, f"cp_sat_{strategy}", prediction, status)
 
-    winner = min((row for row in history if "simulator_cycles" in row), key=lambda row: row["simulator_cycles"])
+    feasible = (row for row in history if "simulator_cycles" in row and
+                (row["origin"] == "seed" or not row.get("route_lane_refused")))
+    winner = min(feasible, key=lambda row: row["simulator_cycles"])
     return winner["build_options"], {
         "seed_cycles": history[0]["simulator_cycles"], "best_cycles": winner["simulator_cycles"],
         "best_point": winner["point"], "axes": list(axes), "available_rules": list(rules),
-        "packet_modes": memory.packet_modes, "early_branch_bit_rounds": early_rounds, "proposals": history,
+        "packet_modes": memory.packet_modes, "early_branch_bit_rounds": early_rounds,
+        "route_lane_site_axis": memory.route_sites, "proposals": history,
     }
