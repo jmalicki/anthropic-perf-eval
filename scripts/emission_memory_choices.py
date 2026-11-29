@@ -44,6 +44,19 @@ def seed_memory_options(plan, defaults, rules):
     return selected
 
 
+def without_graph_choices(options):
+    """Prepare a new SSA graph without reusing context-specific selections."""
+    result = dict(options)
+    if result.get(CSE_CLASSES) is not None or result.get(CSE_SIGNATURE) is not None:
+        # An omitted mask means share all when the transform is active.
+        # Legacy stages do not choose a new mask, so use recomputation.
+        result["transform"] = [rule for rule in result.get("transform") or [] if rule != CSE_RULE] or None
+        result[CSE_CLASSES] = result[CSE_SIGNATURE] = None
+    if result.get(ROUTE_SITE) is not None:
+        result[ROUTE_SITE] = None
+    return result
+
+
 @dataclass(frozen=True)
 class MemoryChoices:
     """Each rule and packet mode is an independent Boolean, encoded as 0/group count.
@@ -245,7 +258,9 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                 raise RuntimeError("the compiler did not report valid route lane sites")
             if selected is not None and (selected != point[-1] or selected not in valid):
                 raise RuntimeError("the compiler selected an unexpected route lane site")
-            if point[-1] and selected is None:
+            if trial.get(ROUTE_SITE) is not None and selected is None:
+                if origin == "seed":
+                    raise ValueError(f"route lane site {point[-1]} did not apply to the seed graph")
                 score["route_lane_refused"] = True
         if cse_masks and CSE_RULE in (trial.get("transform") or []) and "simulator_cycles" in score:
             ids = [entry[0] for entry in score.get("pure_cse_candidates", [])]

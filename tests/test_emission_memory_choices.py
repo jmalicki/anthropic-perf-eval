@@ -245,3 +245,97 @@ def test_cse_exploration_uses_distinct_mask_cardinalities():
             _, opts, _, status = pool.apply(memory.propose_cse, (history, strategy))
             assert len(opts[memory.CSE_CLASSES]) == count and status in ("OPTIMAL", "FEASIBLE")
             assert opts[memory.CSE_SIGNATURE] == "exact"
+
+
+def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(monkeypatch, tmp_path):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    import kernel_build_args
+    from scripts import emission_refine as refine
+    from scripts import emission_tree_prefixes as prefixes
+
+    route = "route-lanes-bank-one"
+    rules = [memory.CSE_RULE, route]
+    selectors = {memory.CSE_CLASSES: [7], memory.CSE_SIGNATURE: "seed", memory.ROUTE_SITE: 3}
+    monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", rules)
+    monkeypatch.setattr(kernel_build_args, "EMISSION_DEFAULTS", dict.fromkeys(("transform", "packet_layout", *selectors)))
+    monkeypatch.setitem(sys.modules, "scheduler_rs", SimpleNamespace(ScratchBudgetExceeded=MemoryError))
+    monkeypatch.setitem(sys.modules, "generate_ssa_kernel",
+                        SimpleNamespace(simulator_cycles=lambda instrs: (instrs.cycles,)))
+    table = SimpleNamespace(to_json=lambda: {}, predict=lambda rows: {})
+    monkeypatch.setattr(refine.es, "load_or_calibrate", lambda *args: table)
+    monkeypatch.setattr(refine.es, "issue_demand", lambda _: dict.fromkeys(("load", "flow", "compute"), 0))
+    seed = [["bits-flow" if i % 11 <= 4 else "gather"] * 32 for i in range(16)]
+    changed = [row.copy() for row in seed]
+    changed[1] = ["gather"] * 32
+    plan = plan_document(seed, 10, transform=rules, packet_layout="aligned", **selectors)
+    seed_path = tmp_path / "seed.json"
+    seed_path.write_text(json.dumps(plan))
+
+    class Pool:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def apply(self, *args):
+            return {"rows": changed, "status": "optimal", "solves": [], "objective": 1}
+
+    monkeypatch.setattr(refine.multiprocessing, "get_context", lambda _: SimpleNamespace(Pool=lambda _: Pool()))
+    for phase in ("local", "legacy"):
+        for improved in (False, True):
+            scored = 90 if improved else 100
+
+            def score(rows, options):
+                if options.get(memory.CSE_CLASSES) is None:
+                    assert options["transform"] == [route]
+                    assert options["packet_layout"] == ("packed" if phase == "legacy" else "aligned")
+                    assert options[memory.CSE_SIGNATURE] is None and options[memory.ROUTE_SITE] is None
+                    return (scored if rows == changed or options.get("raw_root_groups") == 1 else 105, [])
+                assert rows == seed and options["transform"] == rules and options["packet_layout"] == "aligned"
+                assert all(options[key] == value for key, value in selectors.items())
+                return 100, []
+
+            def verify(options, **_):
+                doc = json.loads(open(options["emission_plan"]).read())
+                cycles, _ = score(expand_plan(doc, 16, 32, 10), doc["build_options"])
+                assert all(doc[key] == options[key] for key in ("transform", *selectors))
+                return {"simulator_cycles": cycles, "cycles": cycles}
+
+            def search(rows, options, *_):
+                assert rows == seed and score(rows, options)[0] == 105
+                return options | {"raw_root_groups": 1}, {"seed_cycles": 105, "best_cycles": scored}
+
+            # The first simulator return item is cycles, while issue offsets
+            # use the iterable schedule itself.
+            class Schedule(list):
+                def __init__(self, cycles):
+                    super().__init__()
+                    self.cycles = cycles
+
+            def build(emission_plan, **options):
+                cycles, _ = score(emission_plan, options)
+                return Schedule(cycles), {"budget_exceeded": False,
+                                          "route_lane_selected": options.get(memory.ROUTE_SITE)}
+
+            monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build)
+            monkeypatch.setattr(refine.pinned, "build", verify)
+            monkeypatch.setattr(prefixes, "search", search)
+            out = tmp_path / f"{phase}-{improved}.json"
+            flags = ["--budget", "1"] if phase == "local" else ["--budget", "0", "--tree-prefix-budget", "1"]
+            assert refine.main(["--seed-plan", str(seed_path), "--out", str(out), *flags]) == 0
+            doc = json.loads(out.read_text())
+            assert doc["transform"] == ([route] if improved else rules)
+            assert {key: doc[key] for key in selectors} == (dict.fromkeys(selectors) if improved else selectors)
+
+    import pytest
+
+    plan[memory.ROUTE_SITE] = 0
+    seed_path.write_text(json.dumps(plan))
+    monkeypatch.setattr(kernel_build_args, "build_kernel_with_args",
+                        lambda **_: (Schedule(100), {"budget_exceeded": False, "route_lane_selected": None}))
+    with pytest.raises(ValueError, match="route lane site 0 did not apply"):
+        refine.main(["--seed-plan", str(seed_path), "--out", str(tmp_path / "refused.json"), "--budget", "0"])
