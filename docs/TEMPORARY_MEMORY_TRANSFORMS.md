@@ -69,3 +69,32 @@ Initial implementation results on these branches:
 - Physical replay supports a scalar store with two fixed, in-bounds address alternatives. The focused replay and packet suites passed 38 tests. A 16-round greedy build and a 7-round packet build passed replay and simulation. On the same saved 16-round kernel, replay took 3.74 seconds versus 0.60 seconds on its base. The new run checked both supported layouts under their benchmark input assumptions. [Replay review](https://github.com/jmalicki/anthropic-perf-eval/pull/117)
 
 The first milestone is a verified fixed-range borrow and reload that passes both output contracts. The next is a conditional-store select that survives scheduling, with control fixtures that distinguish correct and incorrect store order. The performance milestone is a side-by-side result against the same best post-merge plan. A measured loss is a valid outcome and should keep the scratch alternative selected.
+
+## Integrated bank-select experiment (November 29, 2026)
+
+A local integration of main `8ee923c`, the 953 search stack #113 at `8d5c832`, bank-select `879d4e4`, and temporal replay/equivalence `d684cbe` was built in a separate worktree. The branch merges were local only. `memory-bank-select-force-one` forces at most one eligible site; the normal `memory-bank-select` policy remains conservative and does not choose this expensive alternative. These measurements are single deterministic builds, not a search over placements.
+
+| Configuration, same options off/on | Schedule cycles off → on | Simulator cycles off → on | Peak live words off → on |
+|---|---:|---:|---:|
+| 2 rounds, 16 inputs, height 3, greedy, full output | 44 → 53 | 45 → 54 | 181 → 193 |
+| Same, values only | 42 → 51 | 43 → 52 | 171 → 178 |
+| Same, full output, CP-SAT, one worker, 20 s limit | 36 → 45 | 38 → 47 | 205 → 205 |
+| 16 rounds, 256 inputs, height 10, 953 values-only plan, shaped greedy | 951 → 952 | **953 → 954** | 1330 → 1306 |
+| 16 rounds, 256 inputs, height 10, full output, greedy bits/mirrored, depth 4 | 2663 → 2684 | see note below | 1499 → 1506 |
+
+Both small CP-SAT solves reported OPTIMAL. The full-output bits/mirrored case was a separate genuine hit (op 10947, indices bank +0, sink +8); its frozen on-kernel ran in 2671 simulator cycles and passed upstream correctness, although six speed thresholds failed. The full-size default emitter did not find a legal site, illustrating that a zero-hit run is not an ablation of the rewrite.
+
+For the 953-plan pair, issued ALU/VALU/load/store/flow slots were respectively `11275/5656/1816/47/732` off and `11282/5657/1827/56/737` on, including flow pauses. The on SSA has one forced rewrite (40 additional pre-lowering SSA operations); schedule output contains 19524 versus 19557 lowered operations. The transformed kernel is one simulator cycle slower, so this experiment does not support selecting it. The lower measured peak live count is a scheduler/allocation outcome, not a claim that the replacement reduces intrinsic scratch demand.
+
+Canonical-versus-transformed temporal SSA equivalence proved the 2-round pair under each output contract on both the frozen seven-word and local eight-word layouts. It also proved the 953-plan pair in values-only mode and the 16-round bits/mirrored pair in full-output mode on both layouts, including the appropriate memory frame. The 953 proof normalized 393059/393060 terms and used no Z3 queries; its stated preconditions still apply. Independent bundle replay and numerical `--validate` passed both small pairs, both CP-SAT kernels, and both 953-plan kernels. Replay for the transformed 16-round full-output bits case also passed on both layouts. Replay assumes benchmark headers and zero initial indices; it is not an unrestricted proof for arbitrary machine memory. The transformed 953 kernel passed the frozen upstream correctness test and all strict speed thresholds; the upstream harness observes values, so the full-output index comparison comes from local `--validate` and the full-output equivalence check.
+
+To reproduce the small full-output pair, run the following once without and once with `--transform memory-bank-select-force-one`; replace `--full-output` with `--values-only` for the other contract, or replace `--use-greedy` with `--cpsat-time-limit 20 --cpsat-workers 1` for the small CP-SAT case:
+
+```sh
+uv run python generate_ssa_kernel.py --forest-height 3 --rounds 2 --batch-size 16 \
+  --use-greedy --full-output --output-json run.ssa.json --save-kernel run.kernel.json
+uv run python -m verification.ssa_equivalence off.ssa.json on.ssa.json --temporal-memory
+uv run python -m verification.kernel_dataflow --kernel on.kernel.json --scheduler on.ssa.json
+```
+
+Add `--values-only` to equivalence for the values-only pair. The 953 pair used the same command with height 10, rounds 16, batch 256 and `--values-only --emission-plan docs/emission_plans/values_tree_xor.json`, plus `--greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown none --select-bit-source path --packet-groups 32 --raw-root-groups 31 --shallow-packet-groups 2 32`. Run once with and once without the forced transform, then use `--temporal-memory --values-only` for equivalence and `sh scripts/check_upstream.sh --strict --kernel on.kernel.json` for the frozen check. The full-output bits case uses `--use-greedy --full-output --tree-reduce-max-depth 4 --cached-select bits --index-form mirrored`, with the same size and optional forced transform.
