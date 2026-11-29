@@ -353,6 +353,8 @@ pub struct ProblemSpec {
     /// Prefix of groups fetching depth 5 and 6 from shared three-word subtree packets.
     /// Zero uses the ordinary gather encoding throughout the band.
     pub packet_groups: usize,
+    /// Prefix of packet groups for each complete depth-3/4 visit.
+    pub shallow_packet_groups: Vec<usize>,
     /// Gather rounds: XOR the deferred hash constant into the value instead of into the
     /// loaded node, `val ^ (node ^ K) = (val ^ K) ^ node` (`R16-gather-xor-reassociation`),
     /// so one XOR instead of two follows the load. Same op count. Default false.
@@ -390,6 +392,7 @@ impl Default for ProblemSpec {
             depth4_select_after_wrap_only: false,
             access_plan: None,
             packet_groups: 0,
+            shallow_packet_groups: Vec::new(),
             reassociate_gather_xor: false,
             index_early_terms: IndexEarlyTerms::None,
             select_xor_pushdown: SelectXorPushdown::None,
@@ -455,6 +458,19 @@ impl ProblemSpec {
         rnd % self.tree_height()
     }
 
+    pub(super) fn shallow_packet_count(&self, rnd: usize, depth: usize) -> usize {
+        if matches!(depth, 3 | 4) {
+            self.shallow_packet_groups.get(rnd / self.tree_height()).copied().unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
+    /// Separate the two tables including the five unused trailing words of a vload.
+    pub(super) fn shallow_packet_offset(&self) -> usize {
+        if self.packet_groups > 0 { 104 } else { 0 }
+    }
+
     /// How group `g` fetches its node in round `rnd`, which visits `tree_depth`.
     ///
     /// # Returns
@@ -462,6 +478,9 @@ impl ProblemSpec {
     /// every group: `Gather` unless `selects_cached_level`, then `Standard` or the bit-driven
     /// encoding of `cached_select`.
     pub fn access_encoding(&self, rnd: usize, tree_depth: usize, g: usize) -> AccessEncoding {
+        if g < self.shallow_packet_count(rnd, tree_depth) {
+            return AccessEncoding::Gather;
+        }
         if let Some(plan) = &self.access_plan {
             return plan[rnd][g];
         }
@@ -590,6 +609,21 @@ impl ProblemSpec {
     /// # Returns
     /// `Ok(())` when there is no plan or it is valid, else a message naming the first bad entry.
     pub fn check_access_plan(&self) -> Result<(), String> {
+        if !self.shallow_packet_groups.is_empty() {
+            let visits = if self.rounds >= 5 && self.forest_height >= 4 {
+                1 + (self.rounds - 5) / self.tree_height()
+            } else { 0 };
+            if self.shallow_packet_groups.len() != visits ||
+                self.shallow_packet_groups.iter().any(|&n| n > self.n_groups()) {
+                return Err(format!("shallow_packet_groups requires {visits} counts from 0 to {}", self.n_groups()));
+            }
+            if self.shallow_packet_groups.iter().any(|&n| n > 0) {
+                let required = self.shallow_packet_offset() + 32;
+                if self.n_nodes < 31 || self.batch_size < required || self.batch_size % VLEN != 0 || self.enable_partition_stores {
+                    return Err(format!("shallow packets require 31 tree nodes, {required} index words, an aligned batch and no partition stores"));
+                }
+            }
+        }
         if self.packet_groups > 0 {
             if self.packet_groups > self.n_groups() {
                 return Err(format!("packet_groups exceeds the {} vector groups", self.n_groups()));

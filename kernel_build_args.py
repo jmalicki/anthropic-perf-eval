@@ -306,6 +306,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "chain per select round, one more vector op per group and round; only where the top "
                             "is a SelectChoice (bits-flow; bits from depth 2). 'first-pass': rounds 0 to "
                             "forest_height, up to and including the first wrap round (the chain to the first gather). Proof: R18-select-xor-pushdown")
+    group.add_argument("--shallow-packet-groups", type=int, nargs="*", default=None, metavar="N",
+                       help="depth-3/4 packet group prefixes, one count per complete visit")
     group.add_argument("--packet-groups", type=int, default=None, metavar="N",
                        help="fetch tree depths 5 and 6 with subtree packets for the first N vector groups "
                             "(overrides packet_groups in the emission plan; default 0)")
@@ -412,6 +414,13 @@ def emission_options(get) -> dict:
     if type(packet_groups) is not int or not 0 <= packet_groups <= get("batch_size", 256) // 8:
         raise ValueError("packet_groups must be an integer from 0 to the number of vector groups")
     options["packet_groups"] = packet_groups
+    shallow = get("shallow_packet_groups", None)
+    if shallow is None:
+        shallow = plan.get("shallow_packet_groups", []) if isinstance(plan, dict) else []
+    if not isinstance(shallow, (list, tuple)) or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in shallow):
+        raise ValueError("shallow_packet_groups must be a list of integer group counts within the batch")
+    if shallow:
+        options["shallow_packet_groups"] = list(shallow)
     options["emission_plan"] = resolve_emission_plan(
         plan, get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
         options["cached_select"], options["depth4_select_rounds"])
