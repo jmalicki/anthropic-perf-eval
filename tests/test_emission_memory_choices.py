@@ -170,3 +170,66 @@ def test_cp_sat_tunes_a_reported_route_slot_and_persists_it(monkeypatch):
         "transform": [bank], memory.ROUTE_SITE: 83}
     replay, replay_trace = memory.search(rows, winner, 0)
     assert replay == winner and replay_trace["seed_cycles"] == 951
+
+
+def test_cp_sat_selects_expression_classes_and_roundtrips_mask(monkeypatch):
+    import kernel_build_args
+
+    monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", [memory.CSE_RULE])
+    monkeypatch.setattr(kernel_build_args, "EMISSION_DEFAULTS",
+                        {"transform": None, memory.CSE_CLASSES: None, memory.CSE_SIGNATURE: None})
+    rows = [["gather"] * 32 for _ in range(16)]
+    signature = "incumbent-pipeline"
+
+    def measure(_, opts, deep):
+        score = {"simulator_cycles": 100, "demand": dict.fromkeys(CAPACITY, 20)}
+        if opts.get("transform") != [memory.CSE_RULE]:
+            return score
+        assert deep == 12
+        selection = opts.get(memory.CSE_CLASSES)
+        if selection is None:
+            selection = [7, 40]
+            cycles = 99
+        else:
+            assert opts[memory.CSE_SIGNATURE] == signature
+            cycles = 90 if selection == [7] else 104
+        return score | {"simulator_cycles": cycles, "pure_cse_selected": selection,
+                        "pure_cse_signature": signature, "pure_cse_candidates": [(7, 4, 1, 3), (40, 1, 8, 100)]}
+
+    monkeypatch.setattr(memory, "measure", measure)
+    winner, trace = memory.search(rows, {"packet_groups": 12}, 2)
+    assert winner[memory.CSE_CLASSES] == [7] and trace["best_cycles"] == 90
+    assert [p["origin"] for p in trace["proposals"]] == ["seed", "cp_sat_calibration", "cp_sat_cse_classes"]
+    assert trace["proposals"][-1]["predicted_cycles"] > 90
+    doc = plan_document(rows, 10, **winner)
+    assert memory.seed_memory_options(doc, kernel_build_args.EMISSION_DEFAULTS,
+                                      kernel_build_args.TRANSFORM_RULES) == {
+        "transform": [memory.CSE_RULE], memory.CSE_CLASSES: [7], memory.CSE_SIGNATURE: signature}
+    replay, replay_trace = memory.search(rows, winner, 0)
+    assert replay == winner and replay_trace["seed_cycles"] == 90
+
+
+def test_cse_discovery_falls_back_to_no_share_when_sharing_all_exceeds_scratch(monkeypatch):
+    import kernel_build_args
+
+    monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", [memory.CSE_RULE])
+    monkeypatch.setattr(kernel_build_args, "EMISSION_DEFAULTS",
+                        {"transform": None, memory.CSE_CLASSES: None, memory.CSE_SIGNATURE: None})
+    rows = [["gather"] * 32 for _ in range(16)]
+
+    def measure(_, opts, deep):
+        score = {"simulator_cycles": 100, "demand": dict.fromkeys(CAPACITY, 20)}
+        if opts.get("transform") != [memory.CSE_RULE]:
+            return score
+        selection = opts.get(memory.CSE_CLASSES)
+        if selection is None:
+            return {"scratch_exceeded": True}
+        return score | {"simulator_cycles": 99 if selection else 100, "pure_cse_selected": selection,
+                        "pure_cse_signature": "same", "pure_cse_candidates": [(0, 1, 1, 2), (1, 1, 1, 2)]}
+
+    monkeypatch.setattr(memory, "measure", measure)
+    winner, trace = memory.search(rows, {}, 3)
+    assert len(winner[memory.CSE_CLASSES]) == 1
+    assert trace["best_cycles"] == 99
+    assert [p["origin"] for p in trace["proposals"]] == [
+        "seed", "cp_sat_calibration", "cse_discovery", "cp_sat_cse_classes"]
