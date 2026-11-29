@@ -248,7 +248,7 @@ Which design reaches which target:
 | 863 | Only D, and only with about 70 fewer equivalents than the 880 kernel (6,472 against 6,541) at the same load count | Not demonstrated publicly |
 
 Status (2026-11): the 1,100 target has been passed and the 1,000 target has not. The best
-recorded kernel is 1,012 schedule / 1,014 simulator cycles (greedy only, PROVED, PASSED,
+greedy-development kernel is 1,012 schedule / 1,014 simulator cycles (greedy only, PROVED, PASSED,
 upstream `--strict`; [CRITICAL_PATH.md](CRITICAL_PATH.md)). Its emission plan caches level 4 in
 some groups of one visit (round 4, 20 groups), the kind of per-group mix that
 [EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md) section 5 identifies with design
