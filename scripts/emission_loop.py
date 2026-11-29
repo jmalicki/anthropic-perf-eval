@@ -1112,7 +1112,7 @@ def main(argv=None) -> int:
         ap.error(f"--max-axis {args.max_axis}: needs at least 2 (the first and last head and tail values)")
     if args.values_only is None:
         args.values_only = True
-        if args.command == "report" and os.path.exists(args.state):
+        if os.path.exists(args.state):
             with open(args.state) as state_file:
                 args.values_only = es.Context.from_record(json.load(state_file)["context"]).values_only
     ctx = es.Context(rounds=args.rounds, batch_size=args.batch_size, forest_height=args.forest_height,

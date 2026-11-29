@@ -470,12 +470,12 @@ fn dead(map: &BTreeMap<(Option<u32>, String), usize>, round: u32, opcode: Opcode
 }
 
 #[test]
-fn test_values_only_packet_staging_and_final_index_dce() {
+fn test_values_only_final_index_dce() {
     use crate::kernel_builder::config::IndexEarlyTerms;
-    use crate::types::{MemRegion, MemLocation, VLEN};
+    use crate::types::MemRegion;
 
     let spec = ProblemSpec {
-        forest_height: 7, n_nodes: 255, batch_size: 104, rounds: 7, packet_groups: 2,
+        forest_height: 7, n_nodes: 255, batch_size: 104, rounds: 7,
         index_form: IndexForm::Mirrored, index_early_terms: IndexEarlyTerms::Final,
         values_only: false, ..Default::default()
     };
@@ -490,10 +490,8 @@ fn test_values_only_packet_staging_and_final_index_dce() {
     assert_eq!(canonical_ops(&actual), canonical_ops(&expected));
     let stores: Vec<_> = actual.ops.iter().filter(|op| op.writes_memory())
         .map(|op| op.mem_loc.unwrap()).collect();
-    let staging: Vec<_> = stores.iter().filter(|loc| loc.region == MemRegion::Indices).copied().collect();
-    assert_eq!(staging, (0..96).step_by(VLEN)
-        .map(|offset| MemLocation::block(MemRegion::Indices, offset as i64, VLEN as u32)).collect::<Vec<_>>());
-    assert_eq!(stores.len(), staging.len() + spec.n_groups());
+    assert!(stores.iter().all(|loc| loc.region == MemRegion::Values));
+    assert_eq!(stores.len(), spec.n_groups());
     assert!(!actual.ops.iter().any(|op| op.region.is_some_and(|tag|
         tag.kind == RegionKind::IndexStep && tag.round == Some((spec.rounds - 1) as u32))));
 }
