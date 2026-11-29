@@ -1578,8 +1578,14 @@ impl SsaTickTockKernelBuilder {
 
     /// Transpose only the demanded words, even if the full vector load
     /// also touches the next record or the next table.
-    fn emit_packet_parent(&mut self, g: usize, table: PacketTable, levels: usize, stride: crate::types::VReg, base: crate::types::VReg) {
-
+    fn emit_packet_parent(
+        &mut self,
+        g: usize,
+        table: PacketTable,
+        levels: usize,
+        stride: crate::types::VReg,
+        base: crate::types::VReg,
+    ) {
         let addr = self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base);
         let addresses = self.emit.decompose_vector(addr);
         let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
@@ -1649,7 +1655,11 @@ impl SsaTickTockKernelBuilder {
                 }
                 let g = base_g + i;
                 self.emit.set_iter_group(it, g);
-                if let Some((table, _, levels)) = packet.filter(|(_, count, _)| g < *count) {
+                let group_packet = packet.and_then(|(table, count, levels)| {
+                    let used = self.config.spec.packet_levels_for_group(levels, g);
+                    (g < count && tree_depth < table.depth + used).then_some((table, used))
+                });
+                if let Some((table, levels)) = group_packet {
                     if let Some((stride, base)) = packet_terms {
                         self.ctx.last_gather_round[g] = self.emit.current_round;
                         self.emit_packet_parent(g, table, levels, stride, base);

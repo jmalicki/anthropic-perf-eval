@@ -23,7 +23,8 @@ def seed_packet_options(plan):
     if not isinstance(plan, dict):
         return {}
     recorded = plan.get("build_options", {})
-    keys = ("packet_groups", "packet_levels", "packet_layout", "shallow_packet_groups", "raw_root_groups")
+    keys = ("packet_groups", "packet_levels", "packet_layout", "packet_third_level_groups",
+            "shallow_packet_groups", "raw_root_groups")
     return {k: plan[k] if k in plan else recorded[k] for k in keys if k in plan or k in recorded}
 
 

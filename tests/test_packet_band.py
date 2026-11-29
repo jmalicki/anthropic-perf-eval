@@ -156,12 +156,12 @@ def test_shallow_packet_rejects_invalid_coverage_and_extent(coverage, rounds, ba
         )
 
 
-@pytest.mark.parametrize(("layout", "batch", "groups", "rounds", "index_form", "shallow"), [
-    ("packed", 232, 1, 15, "zero-based", []),  # Last visit stops at depth 6.
-    ("aligned", 256, 3, 8, "mirrored", []),
-    ("packed", 256, 3, 16, "mirrored", [2, 1]),
+@pytest.mark.parametrize(("layout", "batch", "groups", "third", "rounds", "index_form", "shallow"), [
+    ("packed", 232, 1, None, 15, "zero-based", []),  # Last visit stops at depth 6.
+    ("aligned", 256, 3, None, 8, "mirrored", []),
+    ("packed", 256, 3, 1, 16, "mirrored", [2, 1]),
 ])
-def test_three_level_packet_covers_both_branches_and_wraps(layout, batch, groups, rounds, index_form, shallow):
+def test_three_level_packet_covers_both_branches_and_wraps(layout, batch, groups, third, rounds, index_form, shallow):
     height = 7
     rng = random.Random(683)
     tree = isa.Tree(height, [rng.getrandbits(32) for _ in range(255)])
@@ -180,7 +180,8 @@ def test_three_level_packet_covers_both_branches_and_wraps(layout, batch, groups
     instrs, stats = build_kernel_with_args(
         forest_height=height, batch_size=batch, rounds=rounds, use_greedy=True,
         merge_hash_stages=True, index_form=index_form, select_bit_source="path",
-        packet_groups=groups, packet_levels=3, packet_layout=layout, shallow_packet_groups=shallow,
+        packet_groups=groups, packet_levels=3, packet_third_level_groups=third,
+        packet_layout=layout, shallow_packet_groups=shallow,
         values_only=False, output_json=os.devnull, use_git_sha=False, verbose=False,
     )
     assert not stats["budget_exceeded"]
@@ -195,6 +196,7 @@ def test_three_level_packet_covers_both_branches_and_wraps(layout, batch, groups
     ({"forest_height": 6, "n_nodes": 127}, "complete depth-5 to 7 band"),
     ({"n_nodes": 254}, "complete depth-5 to 7 band"),
     ({"rounds": 7}, "complete depth-5 to 7 band"),
+    ({"packet_third_level_groups": 33}, "packet_third_level_groups"),
     ({"batch_size": 224}, "at least 232 index words"),
     ({"batch_size": 232, "packet_layout": "aligned"}, "at least 256 index words"),
     ({"packet_layout": "aligned", "shallow_packet_groups": [1]}, "288 index words"),

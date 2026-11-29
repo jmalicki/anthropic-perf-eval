@@ -353,7 +353,10 @@ pub struct ProblemSpec {
     /// Prefix of groups fetching depth 5 and 6 from shared three-word subtree packets.
     /// Zero uses the ordinary gather encoding throughout the band.
     pub packet_groups: usize,
+    /// Number of heap levels stored per deep record.
     pub packet_levels: usize,
+    /// Limit depth-7 reuse within the deep packet prefix. None reuses it everywhere.
+    pub packet_third_level_groups: Option<usize>,
     pub align_packets: bool,
     /// Round-zero groups using the raw input and raw root.
     pub raw_root_groups: usize,
@@ -397,6 +400,7 @@ impl Default for ProblemSpec {
             access_plan: None,
             packet_groups: 0,
             packet_levels: 2,
+            packet_third_level_groups: None,
             align_packets: false,
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
@@ -505,6 +509,14 @@ impl ProblemSpec {
             }
         }
         None
+    }
+
+    pub(super) fn packet_levels_for_group(&self, levels: usize, group: usize) -> usize {
+        if self.packet_third_level_groups.is_some_and(|limit| group >= limit) {
+            levels.min(2)
+        } else {
+            levels
+        }
     }
 
     /// How group `g` fetches its node in round `rnd`, which visits `tree_depth`.
@@ -653,6 +665,9 @@ impl ProblemSpec {
         }
         if !matches!(self.packet_levels, 2 | 3) {
             return Err("packet_levels requires 2 or 3".into());
+        }
+        if self.packet_third_level_groups.is_some_and(|count| self.packet_levels != 3 || count > self.n_groups()) {
+            return Err(format!("packet_third_level_groups requires packet_levels=3 and a count from 0 to {}", self.n_groups()));
         }
         if !self.shallow_packet_groups.is_empty() {
             let visits = if self.rounds >= 5 && self.forest_height >= 4 {
