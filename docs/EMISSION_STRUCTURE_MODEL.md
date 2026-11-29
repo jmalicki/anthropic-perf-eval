@@ -1333,21 +1333,34 @@ sh scripts/check_upstream.sh --strict --kernel packet-kernel.json
 
 ### Joint empirical memory choices
 
-`refine --memory-budget N` asks stage-one CP-SAT for up to N joint memory
+`refine --memory-budget N` asks stage-one CP-SAT for up to N measured
 proposals after access selection. The selected 16-round access rows stay fixed
 for this phase on the pinned 256-lane, height-10 benchmark. The existing
 `--tree-prefix-axes` flag controls which deep, raw-root, and per-visit shallow
-prefixes may change. The proposal domain also includes each registered memory
-rewrite and early branch-bit rule when registered, mutually exclusive final
-bank-select and produced-lane routing policies
-(including their experimental force-one variants), and the deep packet
-level, record layout, and third-level prefix if supported by the compiler.
-The compiler still decides where each enabled rule applies. An aligned deep
-table occupies the entire index buffer, and the third-level prefix must fit
-within the deep prefix.
+prefixes may change. When the compiler supports deep packet layouts, CP-SAT
+also chooses the record layout, number of tree levels, and third-level
+coverage. An aligned deep table occupies the entire index buffer, and the
+third-level prefix must fit within the deep prefix.
 
-The fitted cycle and engine-demand estimates rank unmeasured combinations.
-Validation and measured simulator cycles decide whether a proposal replaces
-the seed. The output plan records the winning packet settings and ordered
-transforms. `--trace` records the measured alternatives and the number of sites
-the compiler reports rewriting.
+When the compiler exposes per-round early branch-bit selection, CP-SAT can
+choose a different group prefix for each producing round. A zero prefix skips
+the round. A positive prefix enables matches from group zero up to that
+count. The compiler still verifies that each candidate matches an eligible
+producer and consumer. The selected prefixes are stored in
+`early_branch_bit_groups`, with the default all-sites policy still available
+when explicitly enabling `early-branch-bit` without prefixes.
+
+Memory forwarding, load-window fusion, and load coalescing are whole-kernel
+policy switches over their proved matches. The final rewrite can be
+conservative bank-select, force-one bank-select, force-one scratch routing,
+or force-one bank routing. Each force-one rule picks its own qualifying
+site. Rules and layouts enter the proposal domain when the compiler exposes
+them.
+
+An initial portion of the budget measures single-policy changes at incumbent
+coverage. The fitted cycle and engine-demand estimates use those measurements
+to rank unseen combinations. Validation and measured simulator cycles decide
+whether a proposal replaces the seed. The output plan records the winning
+packet settings, ordered transforms, and early prefixes. `--trace` records
+predicted and measured cycles, along with the requested early coverage and
+the actual sites the compiler applied.
