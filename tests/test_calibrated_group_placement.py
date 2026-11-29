@@ -35,8 +35,8 @@ def test_placement_replays_legacy_seed_and_records_selected_contract(monkeypatch
         return [{"flow": [("pause",)]}], {"budget_exceeded": False}
 
     monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build)
-    for kwargs, expected in (({}, True), ({"values_only": False}, False)):
+    for kwargs, expected in (({}, True), ({"values_only": False}, False), ({"build_options": {}}, True)):
         winner, trace = placement.search(plan, (), 0, 0, **kwargs)
         assert builds[-1]["values_only"] is winner["build_options"]["values_only"] is expected
-        assert builds[-1]["packet_groups"] == winner["packet_groups"] == 3
+        assert builds[-1]["packet_groups"] == winner["packet_groups"] == winner["build_options"]["packet_groups"] == 3
         assert trace["seed_cycles"] == trace["best_cycles"]

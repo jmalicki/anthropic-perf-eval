@@ -71,8 +71,8 @@ def search(plan, distances, per_distance, passes, *, build_options=None, values_
     from kernel_build_args import build_kernel_with_args
 
     if build_options is None:
-        build_options = SHAPED | PRIO | ALL3 | {"select_bit_source": "path"} | seed_rewrites(plan) | seed_packet_options(plan)
-    build_options = {"values_only": values_only} | build_options
+        build_options = SHAPED | PRIO | ALL3 | {"select_bit_source": "path"} | seed_rewrites(plan)
+    build_options = {"values_only": values_only} | seed_packet_options(plan) | build_options
     rows = expand_plan(plan, 16, 32, 10)
     cache = {}
 
