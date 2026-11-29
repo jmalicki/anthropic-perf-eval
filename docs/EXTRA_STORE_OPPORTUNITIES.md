@@ -50,41 +50,37 @@ For all trials, stage 1 should keep the original as a candidate and compare matc
 
 The shared predicates above are already one SSA definition with multiple readers, not repeated predicate computations. On each seed, the 712 selections read 236 distinct predicate VRegs: 130 have one selection reader and 106 have 582 readers (64 definitions with 3 readers, 30 with 7, and 12 with 15). All 236 predicate producers are vector `&` operations. Counting distinct producers with identical operands finds **zero** duplicates; a conservative recursive value-numbering audit also finds zero. It treats loads, constants and choices as distinct leaves, includes engine, width and region in each pure-operation key, and canonicalizes only commutative operands. It does not prove that different expressions cannot be algebraically equivalent. Different payload pairs also mean the selections themselves cannot simply be merged.
 
-There is a separate address CSE opportunity: both saved seeds have **32 pairs** of distinct scalar `+` producers with identical operands, each pair feeding an early vector load and a late vector store. For example, on the 953 seed `v247_s` and `v18620_s` both compute `v20_s + v0_s`; their load and store issue in cycles 3 and 834. In the 951 seed the corresponding store issues in cycle 933. One pair adds `v0`, the reserved zero VReg: `reserve_zero_vreg` fixes it to scratch address 0, initialized to zero, with no SSA defining op. Identity folding can remove both of those `+ 0` producers; CSE alone removes at most one. The other 31 pairs add nonzero offsets (for example 8 and 16). CSE could remove at most one ALU operation per pair, subject to valid rewriting and dead-code removal; do not add the identity and CSE counts for the zero pair. Sharing extends the addresses' lifetimes across most of the kernel and could increase scratch pressure. Rematerializing near the late store costs an ALU operation but avoids that lifetime. These are operation counts, not measured cycle savings. This census examines scalar VRegs used directly as memory addresses; 1,696 address operands are vector lanes without a standalone destination in the JSON and are not classified as duplicate expressions. The recursive audit found no further pairs among the directly defined address producers.
+There is a separate address CSE opportunity: both saved seeds have **32 pairs** of distinct scalar `+` producers with identical operands, each pair feeding an early vector load and a late vector store. For example, on the 953 seed `v247_s` and `v18620_s` both compute `v20_s + v0_s`; their load and store issue in cycles 3 and 834. In the 951 seed the corresponding store issues in cycle 933. One pair adds `v0`, the reserved zero VReg: `reserve_zero_vreg` fixes it to scratch address 0, initialized to zero, with no SSA defining op. Identity folding can remove both of those `+ 0` producers; CSE alone removes at most one. The other 31 pairs add nonzero offsets (for example 8 and 16). CSE could remove at most one ALU operation per pair, subject to valid rewriting and dead-code removal; do not add the identity and CSE counts for the zero pair. Sharing extends the addresses' lifetimes across most of the kernel and could increase scratch pressure. Rematerializing near the late store costs an ALU operation but avoids that lifetime. These are operation counts, not measured cycle savings. This census examines scalar VRegs used directly as memory addresses; 1,696 distinct address VRegs are vector lanes without a standalone destination in the JSON and are not classified as duplicate expressions. The recursive audit found no further pairs among the directly defined address producers.
 
 The emitter caches constants and broadcasts, while `emit_alu` creates a fresh result; scheduler CSE groups cover the shared subtract alternative for SelectChoice, not general address expressions. For #118, `memory_bank_select::fixed_address` creates a fresh `base + constant` for every nonzero offset, and #119's produced-lane route calls the same helper. A future multi-site transformation could reuse an address only when base, offset, width and placement are compatible, or use a checked SSA CSE pass before scheduling. Likewise, route selects can share only when the predicate lane **and both** address operands match. The present one-site implementations do not demonstrate repeated route expressions across sites, and no routed SSA was available for a measured count. Any sharing must preserve region metadata, memory ordering and lifetimes and be rescheduled and validated; the 32 observed baseline pairs are not evidence that the route expressions duplicate.
 
-## Reproduce the new counts
+## Reproduce the seed census
 
-Use the winning-plan reconstruction in #119 to save the baseline and routed kernel/SSA pairs, the forced mode in #118 for its pair, and the same plan with `coalesce-loads` from #116 for the 951 pair. The frozen cycle numbers include the two pauses. Run this snippet with a machine JSON and its corresponding saved scheduler JSON. Supply the full 16-round, 256-input seed; this census is for the emitted benchmark, before any proposed family rewrite.
+The [compiler at `a1ebe84`](https://github.com/jmalicki/anthropic-perf-eval/tree/a1ebe84a882265ed0ab5ef8024d39e8c5887e802) includes the [953 values-only plan](https://github.com/jmalicki/anthropic-perf-eval/blob/a1ebe84a882265ed0ab5ef8024d39e8c5887e802/docs/emission_plans/values_tree_xor.json) and the coalescing rule. From the checkout containing [the audit](../scripts/audit_store_seed.py), run the following in a POSIX shell. The builds differ only by the coalescing flag.
 
 ```sh
-python3 - baseline.kernel.json baseline.ssa.json <<'PY'
-from collections import Counter, defaultdict
-import json
-import sys
-
-with open(sys.argv[1]) as stream:
-    kernel = json.load(stream)
-bundles = kernel["instrs"] if isinstance(kernel, dict) else kernel
-for engine in ("alu", "valu", "load", "store", "flow"):
-    print(engine, Counter(slot[0] for b in bundles for slot in b.get(engine, [])))
-full_load = [b for b in bundles if len(b.get("load", [])) == 2]
-print("full load, of which no stores", len(full_load), sum(not b.get("store") for b in full_load))
-
-with open(sys.argv[2]) as stream:
-    ops = json.load(stream)["ssa_ops"]
-families = defaultdict(list)
-for op in ops:
-    if op["opcode"] == "select_choice":
-        families[op["srcs"][0]["VReg"]["id"]].append(op)
-for size in sorted({len(group) for group in families.values()}):
-    groups = [g for g in families.values() if len(g) == size]
-    spans = sorted(max(o["cycle"] for o in g) - min(o["cycle"] for o in g) for g in groups)
-    distinct_pairs = [len({tuple(s["VReg"]["id"] for s in o["srcs"][1:]) for o in g}) for g in groups]
-    print(size, len(groups), "median span", spans[len(spans)//2],
-          "min distinct pairs", min(distinct_pairs),
-          "cross-region", sum(len({o["region"]["id"] for o in g}) > 1 for g in groups),
-          "first region kind", Counter(g[0]["region"]["kind"] for g in groups))
-PY
+study_checkout=$(git rev-parse --show-toplevel)
+git fetch origin study/empirical-memory-integration
+git worktree add --detach ../store-seed-repro a1ebe84a882265ed0ab5ef8024d39e8c5887e802
+cd ../store-seed-repro
+sh scripts/build_scheduler_rs.sh --release
+common='--use-greedy --forest-height 10 --batch-size 256 --rounds 16
+  --emission-plan docs/emission_plans/values_tree_xor.json
+  --greedy-barriers none --greedy-priority wavefront --greedy-split-shift
+  --pressure-inflation-threshold 0.95 --greedy-load-priority final-last
+  --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages
+  --index-form mirrored --greedy-justify 10 --greedy-flow-priority chain-first
+  --greedy-alu-priority native-first --reassociate-gather-xor --select-bit-source path
+  --values-only --index-early-terms none'
+uv run python generate_ssa_kernel.py $common \
+  --output-json seed-953.ssa.json --save-kernel seed-953.kernel.json
+uv run python generate_ssa_kernel.py $common --transform coalesce-loads \
+  --output-json seed-951.ssa.json --save-kernel seed-951.kernel.json
+for cycles in 953 951; do
+  uv run python "$study_checkout/scripts/audit_store_seed.py" \
+    "seed-$cycles.kernel.json" "seed-$cycles.ssa.json"
+  sh scripts/check_upstream.sh --strict --kernel "seed-$cycles.kernel.json"
+done
 ```
+
+The frozen harness includes two pauses in the cycle count. For the isolated bank and route variants in the table, see the separate recipes in [#118](https://github.com/jmalicki/anthropic-perf-eval/pull/118) and [#119](https://github.com/jmalicki/anthropic-perf-eval/pull/119). The duplicate-expression census uses the two seeds above.
