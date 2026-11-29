@@ -58,6 +58,9 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     """Price unmeasured legal prefixes jointly, with a deterministic diversity probe."""
     from ortools.sat.python import cp_model
 
+    route_candidates = memory.route_candidates(history) if memory else []
+    if strategy == "route_site" and not route_candidates:
+        return None
     pairs = tuple(itertools.combinations(range(memory.early_start if memory else len(seed)), 2))
     feature_count = memory.early_end if memory else len(seed)
     feature_history = [{**row, "point": row["point"][:feature_count]} for row in history]
@@ -66,7 +69,6 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     def prediction(point):
         return float(max(intercept + coeff.T @ _features(point[:feature_count], groups, pairs)))
 
-    route_candidates = memory.route_candidates(history) if memory else []
     max_route_site = max((p[-1] for p in route_candidates), default=0)
     model = cp_model.CpModel()
 
@@ -167,6 +169,7 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
         # Check nearby prefix boundaries on the actual measured winner. A
         # global smooth fit may undervalue a narrow scheduling improvement.
         incumbent = min((r for r in history if "simulator_cycles" in r and
+                         (r.get("origin") == "seed" or not r.get("route_lane_refused")) and
                          all(r["point"][i] == v for i, v in enumerate(seed) if i not in enabled)),
                         key=lambda r: r["simulator_cycles"])
         differences = []
