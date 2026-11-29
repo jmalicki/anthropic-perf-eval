@@ -25,8 +25,11 @@ consecutive gathers starting at depth 5 share a subtree packet. The build driver
 it alongside the expanded access rows. The default is zero. Optional `packet_levels`
 (2 or 3, default 2) and `packet_layout` (packed or aligned, default packed) control
 the extent and record stride of the depth-5 table. With `packet_levels=3`,
-`packet_third_level_groups` optionally limits depth-7 reuse to a prefix of the
-deep packet groups. The other packet groups still reuse their depth-6 reads.
+`packet_third_level_groups` optionally caps depth-7 reuse. The effective prefix
+is `min(packet_groups, packet_third_level_groups)` when a cap is supplied and
+`packet_groups` otherwise. Setting `packet_groups` to zero disables deep packet
+reuse even with a positive cap. The other packet groups still reuse their
+depth-6 reads.
 The optional `raw_root_groups` count selects the round-zero prefix that combines raw
 input values with the raw root, cancelling the two matching XOR masks. It defaults to zero.
 When the build enables the early-branch-bit transform, the optional top-level

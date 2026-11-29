@@ -210,3 +210,24 @@ def test_unsupported_three_level_footprint_fails_closed(overrides, message):
                    packet_groups=1, packet_levels=3)
     with pytest.raises(ValueError, match=message):
         scheduler_rs.build_tick_tock_kernel_ssa(**(options | overrides))
+
+
+@pytest.mark.parametrize("deep_groups", [0, 1])
+def test_third_level_cap_follows_deep_packet_prefix_override(deep_groups):
+    plan = {
+        "access": ["bits-flow"] * 5 + ["gather"] * 3,
+        "packet_groups": 3,
+        "packet_levels": 3,
+        "packet_third_level_groups": 3,
+    }
+
+    def build(**overrides):
+        instrs, _ = build_kernel_with_args(
+            forest_height=7, batch_size=232, rounds=8, use_greedy=True,
+            emission_plan=plan, packet_groups=deep_groups, output_json=os.devnull,
+            use_git_sha=False, verbose=False, **overrides,
+        )
+        return list(instrs)
+
+    # Stage-one probes change only the deep prefix, including its zero-group baseline.
+    assert build() == build(packet_third_level_groups=deep_groups)

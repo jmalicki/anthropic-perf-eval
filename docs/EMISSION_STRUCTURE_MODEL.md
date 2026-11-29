@@ -1270,8 +1270,9 @@ the descendant lanes into vectors. The first branch bit selects the depth-6 node
 parallel, narrows the four depth-7 candidates to two. The second bit selects
 between those two. Depth-7 reuse adds four lane copies per item and three
 vector selects per group. `--packet-third-level-groups N` limits this extra
-work to the first N deep packet groups. The rest of the packet prefix reuses
-the depth-6 read and gathers depth 7 from the original tree.
+work to the first `min(N, packet_groups)` groups. Setting `--packet-groups 0`
+disables deep packets even when the cap is positive. The rest of the packet
+prefix reuses the depth-6 read and gathers depth 7 from the original tree.
 
 `--packet-layout packed` stores 32 records with stride seven. The last
 record starts at index-buffer word 217 and its eight-lane load reads through

@@ -355,7 +355,7 @@ pub struct ProblemSpec {
     pub packet_groups: usize,
     /// Number of heap levels stored per deep record.
     pub packet_levels: usize,
-    /// Limit depth-7 reuse within the deep packet prefix. None reuses it everywhere.
+    /// Cap depth-7 reuse at min(packet_groups, cap). None uses all deep packet groups.
     pub packet_third_level_groups: Option<usize>,
     /// Align each deep record to one vector.
     pub align_packets: bool,
