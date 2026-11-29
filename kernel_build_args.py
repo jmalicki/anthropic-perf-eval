@@ -238,6 +238,8 @@ EMISSION_DEFAULTS = {
     # binding expanded); None without that transform.
     "transform_plan": None,
     "route_lane_site": None,
+    "pure_cse_classes": None,
+    "pure_cse_signature": None,
 }
 
 
@@ -246,7 +248,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "route-lanes-bank-sites", "fused-load-window"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "route-lanes-bank-sites", "fused-load-window", "pure-cse"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -364,7 +366,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
                             "standard, where the flag is an error). These five assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail (proof: R19). "
-                            "memory-forward: replace an in-bounds scalar or vector reload after a matching store "
+                            "pure-cse reuses earlier equal pure computations. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
                             "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
                             "in-bounds vector load when the memory version is unchanged. tree-access: choose the tree access of every round and group as "
                             "--transform-plan says, giving the program --emission-plan emits for that plan: the "
@@ -381,6 +383,11 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "Use any memory-bank-select or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")
+    group.add_argument("--pure-cse-classes", type=_non_negative_int, nargs="*",
+                       help="IDs of expression classes to share. Supply an empty list to discover "
+                            "classes while keeping the emitted program.")
+    group.add_argument("--pure-cse-signature",
+                       help="SSA signature from discovery, required with nonempty --pure-cse-classes.")
     group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
                        help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
                             "required with that transform, an error without it)")
