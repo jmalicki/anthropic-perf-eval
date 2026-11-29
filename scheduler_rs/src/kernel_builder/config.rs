@@ -1050,6 +1050,8 @@ pub struct CompilerConfig {
     /// encodings, as `ProblemSpec::access_plan`. `Some` exactly when that transform is in
     /// `transforms` (`KernelConfig::check_transforms`). Default `None`.
     pub transform_access_plan: Option<Vec<Vec<AccessEncoding>>>,
+    /// Optional zero-based ordinal for the terminal one-site lane routing transform.
+    pub route_lane_site: Option<usize>,
 }
 
 /// A rewrite rule the pipeline can apply to the finished program (`--transform`).
@@ -1114,6 +1116,8 @@ pub enum TransformKind {
     RouteLanesBankOne,
     /// Load an in-tree window and fold lane extraction into the first XOR.
     FusedLoadWindow,
+    /// Discover legal bank route sites without changing SSA.
+    RouteLanesBankSites,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1125,7 +1129,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 19] = [
+    pub const ALL: [TransformKind; 20] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1145,6 +1149,7 @@ impl TransformKind {
         TransformKind::RouteLanesScratchOne,
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
+        TransformKind::RouteLanesBankSites,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1184,6 +1189,7 @@ impl TransformKind {
             TransformKind::RouteLanesScratchOne => "route-lanes-scratch-one",
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
+            TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
         }
     }
 }
@@ -1244,6 +1250,7 @@ impl Default for CompilerConfig {
             transform_batch_size: None,
             transform_n_nodes: None,
             transform_access_plan: None,
+            route_lane_site: None,
         }
     }
 }

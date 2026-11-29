@@ -119,6 +119,7 @@ pub struct SsaScheduleResult {
     /// caller decides from this, not from the request, whether e.g. the indices are still stored.
     pub transform_sites: Vec<(String, usize)>,
     pub early_branch_bit_sites: Vec<(u32, u32)>,
+    pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
 }
 
 /// SSA-based TickTock Kernel Builder.
@@ -696,6 +697,7 @@ pub fn export_partial_result_on_error(
         section_check_peak: ctx.section_check_peak,
         transform_sites: ctx.transform_sites.clone(),
         early_branch_bit_sites: ctx.early_branch_bit_sites.clone(),
+        route_lane_report: ctx.route_lane_report.clone(),
     };
 
     // Build error message for comment

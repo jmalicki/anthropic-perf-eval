@@ -237,6 +237,7 @@ EMISSION_DEFAULTS = {
     # The plan of `--transform tree-access`, in the forms of "emission_plan" (passed to the
     # binding expanded); None without that transform.
     "transform_plan": None,
+    "route_lane_site": None,
 }
 
 
@@ -245,7 +246,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "route-lanes-bank-sites", "fused-load-window"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -376,13 +377,16 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "memory-bank-select-force-one materializes one qualifying site for experiments. "
                             "route-lanes-scratch-one writes one select's producer lanes directly into vector "
                             "scratch. route-lanes-bank-one uses scalar stores into restored output words "
-                            "followed by a vector reload. "
+                            "followed by a vector reload. route-lanes-bank-sites reports legal sites without editing SSA. "
                             "Use any memory-bank-select or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
                        help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
                             "required with that transform, an error without it)")
+    group.add_argument("--route-lane-site", type=int, default=argparse.SUPPRESS, metavar="ORDINAL",
+                       help="Choose an eligible one-site route by zero-based ordinal after earlier transforms. "
+                            "Omit to choose the first eligible site.")
     return group
 
 
@@ -442,6 +446,17 @@ def emission_options(get) -> dict:
     # The explicit rewrite needs index stores in its input to prove and remove them.
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
+    missing = object()
+    route_site = get("route_lane_site", missing)
+    if route_site is missing:
+        route_site = plan.get("route_lane_site") if isinstance(plan, dict) else None
+    if route_site is not None and (type(route_site) is not int or route_site < 0):
+        raise ValueError("route_lane_site must be a nonnegative integer or None")
+    if route_site is not None and (options["transform"] or [None])[-1] not in (
+        "route-lanes-bank-one", "route-lanes-scratch-one",
+    ):
+        raise ValueError("route_lane_site requires a terminal one-site lane routing transform")
+    options["route_lane_site"] = route_site
     for name in ("packet_groups", "raw_root_groups"):
         count = get(name, None)
         if count is None:
