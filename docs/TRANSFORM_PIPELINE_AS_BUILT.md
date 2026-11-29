@@ -38,6 +38,57 @@ As of 2026-11-26 (main at 0bc5324) all eight PRs are merged into main, not only 
   (`instantiate_tree_access` in `transform/cost.rs`, #71). The emitter dispatches per
   encoding in `ssa_emit.rs` (dispatch ending around line 696 on main). A plan is applied to
   the canonical program by `apply_tree_access_plan` (#72).
+- **Wired as a transform:** `--transform tree-access --transform-plan PATH`
+  (`TransformKind::TreeAccess`, plan in `CompilerConfig::transform_access_plan`).
+  - *Why a separate plan option.* `--emission-plan` keeps one meaning (the emitter applies
+    it), and the binding stays a plain mapping of options. A plan given to both is an error.
+  - *How it runs.* With the transform configured, `SsaTickTockKernelBuilder::new` emits the
+    canonical program in instantiating mode (as `new_instantiating`): gather at every site of
+    depths 1 to 4, with the `bits`, `bits-flow` and `mobius` alternatives of each site built
+    next to it as dead code. The record of sites and candidates goes to
+    `PipelineContext::tree_access`. `TransformPass` then runs
+    `apply_tree_access_selection` (`transform/apply.rs`: the body of
+    `apply_tree_access_plan` without the emission), which rewires, reorders, moves the lazy
+    constants and removes dead code.
+  - *It is not a rewrite from the ops alone.* The alternatives come from emitter state (the
+    cached level tables and the CSE caches), which is the departure this section already
+    names. The restrictions follow from it and are errors. All of them are checked in Rust
+    (`KernelConfig::check_transforms`, called by the binding). `kernel_build_args.py`
+    (`resolve_transform_plan`) repeats only three, before the binding is called: a plan
+    without the transform, the transform without a plan, and the conflict with
+    `--emission-plan`, `--cached-select` or `--depth4-select-rounds`. The restrictions:
+    - first in `--transform`, once: the record's op indices are those of the program as
+      emitted;
+    - `--index-form mirrored` as an emitter flag: the matcher derives the branch bits only
+      from a mirrored index chain (`TreeAccessRule::match_chain`), so
+      `--transform mirror-index` cannot supply the index form, before or after, and is an
+      error next to `tree-access` (it would rewrite nothing). `prune-index` also has nothing
+      to rewrite on a mirrored index, but is accepted and only warns, as it does without
+      `tree-access`;
+    - not with `--emission-plan`, `--cached-select` or `--depth4-select-rounds`: the same
+      sites would be chosen twice;
+    - not with R16 to R18 (`--reassociate-gather-xor`, `--index-early-terms`,
+      `--select-xor-pushdown`): the gather matcher and the alternative builders do not know
+      them. The justified best kernels (1,012 and 1,033) use them, so they still need
+      `--emission-plan`.
+  - *Parity (16 rounds, 32 groups, merged hash and mirrored index as emitter flags).* The
+    transformed program is the `--emission-plan` program op for op after renumbering, for
+    the plans that spell out `--cached-select bits|bits-flow|mobius` (index and path bits),
+    the canonical plan, `flow90.json` (10,626 ops) and `path_flow90.json` with path bits
+    (10,456 ops). The shaped greedy puts every op in the same cycle: 1,039 and 1,033
+    cycles, PROVED and PASSED; `verification.ssa_equivalence` proves each pair. For these
+    two plans the kernel is also the same byte for byte, but that is not guaranteed: VRegs
+    are numbered differently (the emitter also numbered the removed alternatives), and at 5
+    rounds and 4 groups one mixed plan gives a kernel that differs in scratch addresses in
+    two cycles, every op in the same cycle and slot.
+  - *Composition.* `select-bits-path` and `values-only` after it: the flag emission op for
+    op. `hash-merge` after it (alone, or with `select-bits-path` in either order): the
+    `--merge-hash-stages` emission except for one op's variable-type label, the label the
+    merged emission leaks onto the next op it writes (`first_difference` in
+    `transform/tests.rs`), which is hash-merge's known difference and not a new one. On
+    `path_flow90.json` with `hash-merge` and `select-bits-path` after it the shaped greedy
+    gives 1,033 cycles too, PROVED and PASSED, but not the same kernel.
+  - Tests: `transform/tests_tree_access.rs`, `tests/test_tree_access_transform.py`.
 
 ## Selection
 
@@ -46,7 +97,8 @@ As of 2026-11-26 (main at 0bc5324) all eight PRs are merged into main, not only 
 - **Built:** `--transform RULE` is an ordered list, and each rule rewrites every site it
   matches (`CompilerConfig::transforms`). No solver chooses per site. The strategy flags
   therefore remain, under a new name: `--transform hash-merge` stands for
-  `--merge-hash-stages`, and so on.
+  `--merge-hash-stages`, and so on. The exception is `tree-access`, which takes one
+  alternative per site from a plan (`--transform-plan`), the output of the structure model.
 - **Section 4's objective was found not to work as planned.** Stage-1 scores cannot rank
   plans near the optimum: the level-enumerated top-k search on `startup-and-stall-loop` (#83)
   found more than 100 plans that score at or below each best known plan.
@@ -84,7 +136,7 @@ As of 2026-11-26 (main at 0bc5324) all eight PRs are merged into main, not only 
 - **Rule 7** is not a separate rule. It is the cascade of the prune-index rewrite
   (`transform/prune_index.rs`, #77).
 - **The port order table** is the original plan. The order actually built:
-  - tree access (#71, #72);
+  - tree access (#71, #72; requested with `--transform tree-access` since #104);
   - hash merge (#75);
   - prune-index and values-only (#77);
   - select-bits-path (#80);

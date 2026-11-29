@@ -32,6 +32,7 @@ use super::super::emit_ssa::eliminate_ssa_dead_code;
 use super::super::SsaProgram;
 use super::cost::{canonical_plan, instantiate_tree_access};
 use super::graph::SsaGraph;
+use super::tree_access::TreeAccessInstantiation;
 
 /// Rewrite the canonical program of `spec` into the program of `plan`.
 ///
@@ -43,6 +44,32 @@ use super::graph::SsaGraph;
 /// # Returns
 /// The planned program after dead code elimination, ops renumbered in order.
 pub fn apply_tree_access_plan(spec: &ProblemSpec, plan: &[Vec<AccessEncoding>]) -> Result<SsaProgram, String> {
+    let (program, inst) = instantiate_tree_access(spec)?;
+    apply_tree_access_selection(spec, plan, program, &inst)
+}
+
+/// Rewrite an instantiated canonical program into the program of `plan` (the module's steps 1
+/// to 5). This is what the `tree-access` transform runs (`TransformPass`) on the program the
+/// kernel builder emitted for it.
+///
+/// # Arguments
+/// * `spec` - Emission options of `program` (shape and depths; its tree-access options are
+///   not read).
+/// * `plan` - As `apply_tree_access_plan`.
+/// * `program` - The canonical program with every alternative of every choice site built
+///   next to it, exactly as emitted (`instantiate_tree_access`, or a kernel builder with the
+///   `tree-access` transform configured).
+/// * `inst` - The record of those sites and alternatives; its op indices are `program`'s.
+///
+/// # Returns
+/// The planned program after dead code elimination, ops renumbered in order.
+pub fn apply_tree_access_selection(
+    spec: &ProblemSpec,
+    plan: &[Vec<AccessEncoding>],
+    program: SsaProgram,
+    inst: &TreeAccessInstantiation,
+) -> Result<SsaProgram, String> {
+    let mut program = program;
     let canonical = canonical_plan(spec);
     if plan.len() != spec.rounds || plan.iter().any(|row| row.len() != spec.n_groups()) {
         return Err("plan shape does not match the problem".into());
@@ -55,7 +82,6 @@ pub fn apply_tree_access_plan(spec: &ProblemSpec, plan: &[Vec<AccessEncoding>]) 
             return Err(format!("round {} (depth {}) has no choice: it must be {:?}", r, spec.round_depth(r), canonical[r][0]));
         }
     }
-    let (mut program, inst) = instantiate_tree_access(spec)?;
     if let Some((p, e)) = inst.rejections.first() {
         return Err(format!("round {:?} group {:?}: {}", p.round, p.group, e.0));
     }

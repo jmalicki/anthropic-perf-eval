@@ -224,8 +224,12 @@ EMISSION_DEFAULTS = {
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
     # Rewrite rules applied to the finished SSA program before scheduling (list of names, in
-    # order); None = none. They read only the ops (scheduler_rs/src/kernel_builder/transform/).
+    # order); None = none. They read only the ops (scheduler_rs/src/kernel_builder/transform/),
+    # except "tree-access", which selects among alternatives the emitter built for it.
     "transform": None,
+    # The plan of `--transform tree-access`, in the forms of "emission_plan" (passed to the
+    # binding expanded); None without that transform.
+    "transform_plan": None,
 }
 
 
@@ -300,7 +304,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "group in every round, as written by scripts/emission_structure.py (format: "
                             "solver/emission_plan.py). Replaces --cached-select, --tree-reduce-max-depth and "
                             "--depth4-select-rounds for the tree access. See docs/EMISSION_STRUCTURE_MODEL.md")
-    group.add_argument("--transform", action="append", choices=["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index"], default=EMISSION_DEFAULTS["transform"],
+    group.add_argument("--transform", action="append", choices=["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index", "tree-access"],
+                       default=EMISSION_DEFAULTS["transform"],
                        metavar="RULE",
                        help="Rewrite the finished SSA program with RULE before scheduling (repeatable; applied in "
                             "order). hash-merge: find hash stages x = a*m + c; (x + d) ^ (x << k) from the ops "
@@ -318,7 +323,16 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "mirror-index: rewrite every index value of a zero-based program to the mirrored "
                             "form n = L_d - idx (the program --index-form mirrored emits), or none if some index "
                             "use is not one of the proved forms, assuming the input indices start at 0 (proofs: R10, "
-                            "R15). Off by default")
+                            "R15). tree-access: choose the tree access of every round and group as "
+                            "--transform-plan says, giving the program --emission-plan emits for that plan: the "
+                            "emitter writes the canonical program (gather at depths 1 to 4) with every alternative "
+                            "built next to each site, and the transform selects among them. It must be the first "
+                            "transform, needs --index-form mirrored (so it cannot be combined with mirror-index), "
+                            "and is an error with --emission-plan, --cached-select, --depth4-select-rounds, "
+                            "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default")
+    group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
+                       help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
+                            "required with that transform, an error without it)")
     return group
 
 
@@ -339,6 +353,32 @@ def resolve_emission_plan(plan, rounds: int, batch_size: int, forest_height: int
     return expand_plan(plan, rounds, batch_size // 8, forest_height)
 
 
+def resolve_transform_plan(plan, transforms, rounds: int, batch_size: int, forest_height: int, emission_plan,
+                           cached_select: str, depth4_select_rounds: str):
+    """The `transform_plan` value for the binding: the plan of `--transform tree-access` (a path,
+    plan dict or list) expanded to one encoding name per round and group, or None. Rejects a
+    plan without the transform, the transform without a plan, and combining it with the emitter
+    options that choose the same sites (they would be chosen twice)."""
+    wanted = "tree-access" in (transforms or [])
+    if plan is None:
+        if wanted:
+            raise ValueError("--transform tree-access needs a plan: --transform-plan PATH")
+        return None
+    if not wanted:
+        raise ValueError("--transform-plan is the plan of --transform tree-access, which is not given "
+                         "(for the emitter's plan use --emission-plan)")
+    if (emission_plan is not None or cached_select != EMISSION_DEFAULTS["cached_select"]
+            or depth4_select_rounds != EMISSION_DEFAULTS["depth4_select_rounds"]):
+        raise ValueError("--transform tree-access chooses the tree access of every round and group from the "
+                         "canonical emission; do not combine it with --emission-plan, --cached-select or "
+                         "--depth4-select-rounds (the same sites would be chosen twice)")
+    from solver.emission_plan import expand_plan, load_plan
+
+    if isinstance(plan, str):
+        plan = load_plan(plan)
+    return expand_plan(plan, rounds, batch_size // 8, forest_height)
+
+
 def emission_options(get) -> dict:
     """Every emission option with its value, read through `get(name, default)`. The emission
     plan comes back expanded (resolve_emission_plan)."""
@@ -346,6 +386,9 @@ def emission_options(get) -> dict:
     options["emission_plan"] = resolve_emission_plan(
         options["emission_plan"], get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
         options["cached_select"], options["depth4_select_rounds"])
+    options["transform_plan"] = resolve_transform_plan(
+        options["transform_plan"], options["transform"], get("rounds", 16), get("batch_size", 256),
+        get("forest_height", 10), options["emission_plan"], options["cached_select"], options["depth4_select_rounds"])
     return options
 
 
@@ -354,10 +397,11 @@ def non_default_emission_options(build_kwargs: dict) -> dict:
     An emission plan is shown as a one-line summary."""
     options = {name: build_kwargs[name] for name, default in EMISSION_DEFAULTS.items()
                if build_kwargs.get(name, default) != default}
-    if options.get("emission_plan") is not None:
-        from solver.emission_plan import describe_plan
+    for name in ("emission_plan", "transform_plan"):
+        if options.get(name) is not None:
+            from solver.emission_plan import describe_plan
 
-        options["emission_plan"] = describe_plan(options["emission_plan"])
+            options[name] = describe_plan(options[name])
     return options
 
 

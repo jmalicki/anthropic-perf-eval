@@ -916,7 +916,8 @@ pub struct CompilerConfig {
     /// Rewrite rules applied to the finished SSA program before dependency computation
     /// (`TransformPass`), in this order (default: none, the program is scheduled as emitted).
     /// Unlike the other fields these change the ops; they are compiler passes, not emission
-    /// options, because they read only the program, never emitter state.
+    /// options, because they read only the program, never emitter state (except
+    /// `TransformKind::TreeAccess`, whose alternatives the emitter builds; see there).
     pub transforms: Vec<TransformKind>,
     /// Batch size of the problem, for the transforms' memory layout facts (where the indices
     /// array ends). Set by the kernel builder from `ProblemSpec::batch_size`; `None` makes
@@ -926,6 +927,10 @@ pub struct CompilerConfig {
     /// tree access can be shown not to alias the indices). `None`: no tree access is taken to
     /// be inside the tree (sound, less precise).
     pub transform_n_nodes: Option<usize>,
+    /// The plan of the `tree-access` transform (`TransformKind::TreeAccess`): `[round][group]`
+    /// encodings, as `ProblemSpec::access_plan`. `Some` exactly when that transform is in
+    /// `transforms` (`KernelConfig::check_transforms`). Default `None`.
+    pub transform_access_plan: Option<Vec<Vec<AccessEncoding>>>,
 }
 
 /// A rewrite rule the pipeline can apply to the finished program (`--transform`).
@@ -949,14 +954,24 @@ pub enum TransformKind {
     /// (`transform::mirror_index`, rule 8, proofs R10, R15): the program
     /// `index_form = mirrored` emits. Declares the input precondition "initial indices are 0".
     MirrorIndex,
+    /// The tree access of every round and group as `CompilerConfig::transform_access_plan`
+    /// says (`transform::apply`, catalogue rules 10, 10a and 15): the program
+    /// `ProblemSpec::access_plan` emits. Unlike the other rules its alternatives are not built
+    /// from the ops alone: the kernel builder emits the canonical program (gather at every
+    /// choice site) with every alternative of every choice site built next to it by the
+    /// emitter's own per-encoding builders (dead code), and the transform rewires each site to
+    /// the planned alternative, reorders, and removes the rest. It must therefore be the first
+    /// transform, on a program that comes from the kernel builder
+    /// (`KernelConfig::check_transforms`).
+    TreeAccess,
 }
 
 impl TransformKind {
     /// Parse the CLI/binding spelling.
     ///
     /// # Arguments
-    /// * `s` - `"hash-merge"`, `"prune-index"`, `"values-only"`, `"select-bits-path"` or
-    ///   `"mirror-index"`
+    /// * `s` - `"hash-merge"`, `"prune-index"`, `"values-only"`, `"select-bits-path"`,
+    ///   `"mirror-index"` or `"tree-access"`
     ///
     /// # Returns
     /// The transform, or an error message naming the valid values.
@@ -967,8 +982,10 @@ impl TransformKind {
             "values-only" => Ok(TransformKind::ValuesOnly),
             "select-bits-path" => Ok(TransformKind::SelectBitsPath),
             "mirror-index" => Ok(TransformKind::MirrorIndex),
+            "tree-access" => Ok(TransformKind::TreeAccess),
             other => Err(format!(
-                "Invalid transform '{}': must be 'hash-merge', 'prune-index', 'values-only', 'select-bits-path' or 'mirror-index'",
+                "Invalid transform '{}': must be 'hash-merge', 'prune-index', 'values-only', 'select-bits-path', \
+                 'mirror-index' or 'tree-access'",
                 other
             )),
         }
@@ -982,6 +999,7 @@ impl TransformKind {
             TransformKind::ValuesOnly => "values-only",
             TransformKind::SelectBitsPath => "select-bits-path",
             TransformKind::MirrorIndex => "mirror-index",
+            TransformKind::TreeAccess => "tree-access",
         }
     }
 }
@@ -1040,6 +1058,7 @@ impl Default for CompilerConfig {
             transforms: Vec::new(),
             transform_batch_size: None,
             transform_n_nodes: None,
+            transform_access_plan: None,
         }
     }
 }
@@ -1231,6 +1250,70 @@ impl KernelConfig {
             },
             compiler: CompilerConfig::default(),
         }
+    }
+
+    /// True if the `tree-access` transform is requested (`CompilerConfig::transforms`).
+    pub fn tree_access_transform(&self) -> bool {
+        self.compiler.transforms.contains(&TransformKind::TreeAccess)
+    }
+
+    /// Check the `tree-access` transform against the emission options: it needs its plan,
+    /// must run first, and must be the only thing that chooses the tree access.
+    ///
+    /// # Returns
+    /// `Err` when the transform has no plan or a plan is given without the transform; when it
+    /// is not the first transform or is given twice; when the emitter is also told how to
+    /// access the tree (`access_plan`, `cached_select`, `depth4_select_after_wrap_only`: the
+    /// sites would be chosen twice); when the index is not mirrored (the branch bits of a
+    /// zero-based index chain are not matched), or `mirror-index` is among the transforms (it
+    /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
+    /// (the alternatives are built without them); or when the plan does not fit the problem.
+    pub fn check_transforms(&self) -> Result<(), String> {
+        let count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::TreeAccess).count();
+        let plan = match (count, &self.compiler.transform_access_plan) {
+            (0, None) => return Ok(()),
+            (0, Some(_)) => {
+                return Err("a transform plan (--transform-plan) is given without --transform tree-access".into())
+            }
+            (_, None) => return Err("--transform tree-access needs a plan (--transform-plan PATH)".into()),
+            (_, Some(plan)) => plan,
+        };
+        if count > 1 || self.compiler.transforms.first() != Some(&TransformKind::TreeAccess) {
+            return Err("--transform tree-access must be given once and before every other transform: it chooses \
+                        among alternatives the emitter built next to each site of the program as emitted"
+                .into());
+        }
+        if self.spec.access_plan.is_some()
+            || self.spec.cached_select != CachedSelect::Standard
+            || self.spec.depth4_select_after_wrap_only
+        {
+            return Err("--transform tree-access chooses the tree access of every round and group from the canonical \
+                        emission; do not combine it with --emission-plan, --cached-select or \
+                        --depth4-select-rounds (the same sites would be chosen twice)"
+                .into());
+        }
+        if self.spec.index_form != IndexForm::Mirrored {
+            return Err("--transform tree-access needs --index-form mirrored: the branch bits of a zero-based index \
+                        chain are not matched yet, so it cannot follow --transform mirror-index either"
+                .into());
+        }
+        if self.compiler.transforms.contains(&TransformKind::MirrorIndex) {
+            return Err("--transform tree-access cannot be combined with --transform mirror-index: the index is \
+                        already mirrored by the emitter (--index-form mirrored), so mirror-index would rewrite nothing"
+                .into());
+        }
+        if self.spec.reassociate_gather_xor
+            || self.spec.index_early_terms != IndexEarlyTerms::None
+            || self.spec.select_xor_pushdown != SelectXorPushdown::None
+        {
+            return Err("--transform tree-access does not support --reassociate-gather-xor, --index-early-terms or \
+                        --select-xor-pushdown (R16 to R18 are emitter options; the alternatives are built without \
+                        them); use --emission-plan"
+                .into());
+        }
+        ProblemSpec { access_plan: Some(plan.clone()), ..self.spec.clone() }
+            .check_access_plan()
+            .map_err(|e| format!("transform plan: {}", e))
     }
 
     // --- Delegation to ProblemSpec ---
