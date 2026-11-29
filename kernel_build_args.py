@@ -239,7 +239,8 @@ EMISSION_DEFAULTS = {
 # Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
-                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access"]
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access", "memory-forward",
+                   "coalesce-loads"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -349,7 +350,9 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
                             "standard, where the flag is an error). These five assume nothing about the inputs. "
-                            "tree-access: choose the tree access of every round and group as "
+                            "memory-forward: replace an in-bounds scalar or vector reload after a matching store "
+                            "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
+                            "in-bounds vector load when the memory version is unchanged. tree-access: choose the tree access of every round and group as "
                             "--transform-plan says, giving the program --emission-plan emits for that plan: the "
                             "emitter writes the canonical program (gather at depths 1 to 4) with every alternative "
                             "built next to each site, and the transform selects among them. It must be the first "

@@ -43,6 +43,8 @@ pub mod critical_path;
 pub mod graph;
 pub mod hash_merge;
 pub mod interp;
+pub(crate) mod coalesce_loads;
+pub mod memory_forward;
 pub mod mirror_index;
 pub mod prune_index;
 pub mod report;
