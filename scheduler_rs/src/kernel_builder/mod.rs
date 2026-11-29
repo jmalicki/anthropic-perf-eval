@@ -23,6 +23,7 @@ pub mod config;
 pub mod context_ssa;
 pub mod emit_ssa;
 pub mod memory_deps;
+mod packet_setup;
 pub mod tree_select;
 pub mod pipeline;
 pub mod round_budget;

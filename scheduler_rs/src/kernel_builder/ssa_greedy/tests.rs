@@ -4754,7 +4754,13 @@ fn test_wavefront_window_respects_memory_store_order() {
         emit.emit_store(p, value);
     }
     compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+    let before = wavefront_for(&emit.ops, 9, Some(1));
     assert_eq!(compute_memory_dependencies(&mut emit.ops).unwrap().kept, 1);
+    let after = wavefront_for(&emit.ops, 9, Some(1));
+    assert!(after.chain_count() < before.chain_count());
+    for idx in 0..emit.ops.len() {
+        assert_eq!(before.key(idx), after.key(idx), "memory admission must preserve stagger keys");
+    }
     schedule_with_shape(&mut emit.ops, &wavefront_shape(0, Some(1)));
     check_memory_edges(&emit.ops, |i| emit.ops[i].cycle).unwrap();
 }
