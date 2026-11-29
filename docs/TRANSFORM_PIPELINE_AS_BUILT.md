@@ -52,13 +52,19 @@ As of 2026-11-26 (main at 0bc5324) all eight PRs are merged into main, not only 
     constants and removes dead code.
   - *It is not a rewrite from the ops alone.* The alternatives come from emitter state (the
     cached level tables and the CSE caches), which is the departure this section already
-    names. The restrictions follow from it and are errors (`KernelConfig::check_transforms`,
-    also checked in `kernel_build_args.py`):
+    names. The restrictions follow from it and are errors. All of them are checked in Rust
+    (`KernelConfig::check_transforms`, called by the binding). `kernel_build_args.py`
+    (`resolve_transform_plan`) repeats only three, before the binding is called: a plan
+    without the transform, the transform without a plan, and the conflict with
+    `--emission-plan`, `--cached-select` or `--depth4-select-rounds`. The restrictions:
     - first in `--transform`, once: the record's op indices are those of the program as
       emitted;
     - `--index-form mirrored` as an emitter flag: the matcher derives the branch bits only
       from a mirrored index chain (`TreeAccessRule::match_chain`), so
-      `--transform mirror-index` cannot supply the index form, before or after;
+      `--transform mirror-index` cannot supply the index form, before or after, and is an
+      error next to `tree-access` (it would rewrite nothing). `prune-index` also has nothing
+      to rewrite on a mirrored index, but is accepted and only warns, as it does without
+      `tree-access`;
     - not with `--emission-plan`, `--cached-select` or `--depth4-select-rounds`: the same
       sites would be chosen twice;
     - not with R16 to R18 (`--reassociate-gather-xor`, `--index-early-terms`,
@@ -69,8 +75,12 @@ As of 2026-11-26 (main at 0bc5324) all eight PRs are merged into main, not only 
     transformed program is the `--emission-plan` program op for op after renumbering, for
     the plans that spell out `--cached-select bits|bits-flow|mobius` (index and path bits),
     the canonical plan, `flow90.json` (10,626 ops) and `path_flow90.json` with path bits
-    (10,456 ops). The shaped greedy then gives the same kernel byte for byte: 1,039 and
-    1,033 cycles, PROVED and PASSED; `verification.ssa_equivalence` proves each pair.
+    (10,456 ops). The shaped greedy puts every op in the same cycle: 1,039 and 1,033
+    cycles, PROVED and PASSED; `verification.ssa_equivalence` proves each pair. For these
+    two plans the kernel is also the same byte for byte, but that is not guaranteed: VRegs
+    are numbered differently (the emitter also numbered the removed alternatives), and at 5
+    rounds and 4 groups one mixed plan gives a kernel that differs in scratch addresses in
+    two cycles, every op in the same cycle and slot.
   - *Composition.* `select-bits-path` and `values-only` after it: the flag emission op for
     op. `hash-merge` after it (alone, or with `select-bits-path` in either order): the
     `--merge-hash-stages` emission except for one op's variable-type label, the label the

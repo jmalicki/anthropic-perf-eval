@@ -4,8 +4,11 @@ the emitter (`--emission-plan PATH`).
 
 - With the context as emitter flags (merged hash, mirrored index, bit source) the transformed
   program is the plan's emission op for op (ids and VRegs renamed in order of first
-  appearance), so the greedy schedule and the kernel are the same too: a plan that spells out
+  appearance), and the greedy puts every op in the same cycle (scratch addresses can differ,
+  since VRegs are numbered differently): at 5 rounds and 4 groups
+  on every PR, and at 16 rounds and 32 groups (ci_only) for a plan that spells out
   `--cached-select bits`, docs/emission_plans/flow90.json and path_flow90.json (path bits).
+- Through CP-SAT (deep tier) the program is the emission's as well, and the kernel is PROVED.
 - Followed by `hash-merge` and `select-bits-path` it gives a kernel that is PROVED and PASSED,
   with the emission's op count, proved equal to the emission by verification.ssa_equivalence.
 - Configurations that would choose a site twice, or that the transform cannot serve, are
@@ -44,9 +47,11 @@ SHAPED = dict(greedy_barriers="none", greedy_priority="wavefront", greedy_split_
 
 
 def build(tmp_path, name, rounds=16, batch_size=256, prove=False, **options):
-    """Greedy build through kernel_build_args (as the CLI does). Returns (instrs, sched, stats)."""
+    """Build through kernel_build_args (as the CLI does), greedy unless `use_greedy=False` is
+    passed. Returns (instrs, sched, stats)."""
     path = tmp_path / f"sched_{name}.json"
-    kwargs = args_to_build_kwargs(None, output_json=str(path), use_git_sha=False, use_greedy=True,
+    options.setdefault("use_greedy", True)
+    kwargs = args_to_build_kwargs(None, output_json=str(path), use_git_sha=False,
                                   rounds=rounds, batch_size=batch_size, **options)
     kwargs["verbose"] = False
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)
@@ -91,25 +96,52 @@ def flag_plan(rounds=16):
     return {"access": ["bits" if r % 11 <= 3 else "gather" for r in range(rounds)]}
 
 
-@pytest.mark.parametrize("name,plan,context", [
-    ("flags-bits", flag_plan(), {}),
-    ("flow90", os.path.join(PLANS, "flow90.json"), {}),
-    ("path_flow90", os.path.join(PLANS, "path_flow90.json"), dict(select_bit_source="path")),
+MIXED = ["bits", {"gather": 1, "bits": 1, "bits-flow": 1, "mobius": 1}, ["mobius", "bits-flow", "gather", "bits"],
+         {"bits-flow": 2, "gather": 2}, {"gather": 3, "bits": 1}] + ["gather"] * 6 + [
+             "mobius", {"bits": 2, "gather": 2}, "bits-flow", {"mobius": 1, "bits": 3},
+             {"bits-flow": 1, "mobius": 1, "gather": 2}]
+
+
+# Five rounds visit depths 0 to 4, so every cached level; every encoding appears, and levels 1 to
+# 4 also gather. The last round is at depth 4 (the final index conversion reads L_4).
+SMALL_MIXED = {"access": MIXED[:5]}
+
+
+@pytest.mark.parametrize("name,rounds,batch_size,plan,context", [
+    ("small-flags-bits", 5, 32, flag_plan(5), {}),
+    ("small-mixed", 5, 32, SMALL_MIXED, {}),
+    ("small-mixed-path", 5, 32, SMALL_MIXED, dict(select_bit_source="path")),
+    pytest.param("flags-bits", 16, 256, flag_plan(), {}, marks=pytest.mark.ci_only),
+    pytest.param("flow90", 16, 256, os.path.join(PLANS, "flow90.json"), {}, marks=pytest.mark.ci_only),
+    pytest.param("path_flow90", 16, 256, os.path.join(PLANS, "path_flow90.json"), dict(select_bit_source="path"),
+                 marks=pytest.mark.ci_only),
 ])
-def test_tree_access_transform_is_the_emission_plan_program(tmp_path, name, plan, context):
-    """16 rounds, 32 groups: the same SSA program, schedule and kernel as --emission-plan."""
-    options = dict(CONTEXT, **SHAPED, **context)
+def test_tree_access_transform_is_the_emission_plan_program(tmp_path, name, rounds, batch_size, plan, context):
+    """The same SSA program and schedule as --emission-plan. Shallow tier: 5 rounds, 4 groups
+    (every cached level and encoding), kernel PROVED and PASSED. ci_only: 16 rounds, 32 groups,
+    the recorded plans.
+
+    The kernels are not compared byte for byte: VRegs are numbered differently (the emitter also
+    numbered the alternatives that were removed), and scratch addresses can then differ although
+    every op sits in the same cycle (small-mixed: two cycles differ in addresses only)."""
+    options = dict(CONTEXT, rounds=rounds, batch_size=batch_size, **SHAPED, **context)
     emitted_instrs, emitted, _ = build(tmp_path, "emitted", emission_plan=plan, **options)
-    instrs, transformed, stats = build(tmp_path, "transformed", transform=["tree-access"], transform_plan=plan,
-                                       **options)
+    instrs, transformed, stats = build(tmp_path, "transformed", prove=rounds < 16, transform=["tree-access"],
+                                       transform_plan=plan, **options)
     assert len(transformed["ssa_ops"]) == len(emitted["ssa_ops"])
     assert normalized_program(transformed) == normalized_program(emitted)
+    # The same schedule: every op in the same cycle, every kernel slot the same opcode.
+    assert [op["cycle"] for op in transformed["ssa_ops"]] == [op["cycle"] for op in emitted["ssa_ops"]]
     assert transformed["total_cycles"] == emitted["total_cycles"]
-    assert instrs == emitted_instrs
-    rows = expand_plan(load_plan(plan) if isinstance(plan, str) else plan, 16, 32, 10)
+
+    def opcodes(kernel):
+        return [{engine: [slot[0] for slot in slots] for engine, slots in bundle.items()} for bundle in kernel]
+
+    assert opcodes(instrs) == opcodes(emitted_instrs)
+    rows = expand_plan(load_plan(plan) if isinstance(plan, str) else plan, rounds, batch_size // 8, 10)
     selecting = sum(e != "gather" for r, row in enumerate(rows) if 1 <= r % 11 <= 4 for e in row)
     assert [tuple(x) for x in stats["transform_sites"]] == [("tree-access", selecting)]
-    if name == "flags-bits":
+    if "flags-bits" in name:
         # ... which is also the program of the flags the plan spells out.
         _, by_flags, _ = build(tmp_path, "flags", cached_select="bits", **options)
         assert normalized_program(transformed) == normalized_program(by_flags)
@@ -118,10 +150,19 @@ def test_tree_access_transform_is_the_emission_plan_program(tmp_path, name, plan
     assert run_options["emission_plan"] is None
 
 
-MIXED = ["bits", {"gather": 1, "bits": 1, "bits-flow": 1, "mobius": 1}, ["mobius", "bits-flow", "gather", "bits"],
-         {"bits-flow": 2, "gather": 2}, {"gather": 3, "bits": 1}] + ["gather"] * 6 + [
-             "mobius", {"bits": 2, "gather": 2}, "bits-flow", {"mobius": 1, "bits": 3},
-             {"bits-flow": 1, "mobius": 1, "gather": 2}]
+@pytest.mark.deep
+def test_tree_access_transform_through_cpsat(tmp_path):
+    """2 rounds, 2 groups, CP-SAT (build_and_schedule_cpsat) with a deterministic-time budget:
+    round 1 is at depth 1, a choice site, selecting in one group and gathering in the other. The
+    SSA program is the --emission-plan build's, and the kernel is PROVED and PASSED."""
+    plan = {"access": ["bits", ["bits-flow", "gather"]]}
+    options = dict(rounds=2, batch_size=16, use_greedy=False, cpsat_deterministic_time=5.0, cpsat_time_limit=600.0,
+                   index_form="mirrored")
+    _, emitted, _ = build(tmp_path, "emitted", emission_plan=plan, **options)
+    _, transformed, stats = build(tmp_path, "transformed", prove=True, transform=["tree-access"],
+                                  transform_plan=plan, **options)
+    assert [tuple(x) for x in stats["transform_sites"]] == [("tree-access", 1)]
+    assert normalized_program(transformed) == normalized_program(emitted)
 
 
 def test_tree_access_then_hash_merge_and_path_bits_is_proved_and_passes(tmp_path):
@@ -166,7 +207,10 @@ def test_tree_access_transform_cli_options(tmp_path):
     (dict(transform=["tree-access"], transform_plan={"access": ["gather", "bits", "bits"]}), "depth 0"),
 ])
 def test_tree_access_transform_option_conflicts_are_rejected(options, message):
-    """Rejected by the CLI's option handling, before the binding is called."""
+    """The conflicts kernel_build_args itself rejects, before the binding is called: a plan
+    without the transform, the transform without a plan, an emitter option choosing the same
+    sites, and a malformed plan. The others (not first, twice, zero-based index, mirror-index,
+    R16 to R18) are the binding's (next test)."""
     with pytest.raises(ValueError, match=message):
         args_to_build_kwargs(None, use_git_sha=False, rounds=3, batch_size=16, index_form="mirrored", **options)
 
