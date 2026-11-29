@@ -322,7 +322,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
     group.add_argument("--packet-levels", type=int, choices=[2, 3], default=None,
                        help="Number of tree levels per deep packet (default 2)")
     group.add_argument("--packet-third-level-groups", type=int, metavar="N", default=None,
-                       help="Reuse depth 7 for at most the first N deep packet groups (default all)")
+                       help="Reuse depth 7 for min(N, packet_groups) deep packet groups (default all)")
     group.add_argument("--packet-layout", choices=["packed", "aligned"], default=None,
                        help="Pack deep records contiguously or align each record to a vector (default packed)")
     group.add_argument("--emission-plan", default=EMISSION_DEFAULTS["emission_plan"], metavar="PATH",
