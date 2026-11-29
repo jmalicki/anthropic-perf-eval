@@ -627,8 +627,18 @@ fn test_index_early_rejects_a_traced_or_kept_live_update_per_site() {
     // An update with another reader does not die: traced or not, the site is rewritten.
     let mut read = clone_program(&base);
     add_reader(&mut read, n);
+    let extra_value = read.ops.last().unwrap().dest.unwrap();
+    let sub = found[0].sub;
+    let mut store = read.ops[graph(&read).readers(sub)[0]].clone();
+    let stored_value = read.ops[sub].dest.unwrap();
+    let value = store.srcs.iter_mut().find(|s| s.as_vreg() == Some(stored_value)).unwrap();
+    *value = Operand::VReg(extra_value);
+    store.id = read.ops.len();
+    read.ops.push(store);
     read.ops[update].trace_id = Some("t".into());
-    assert_eq!(sites(&rule, &read).0.len(), found.len());
+    let (_, report) = apply_index_early(read, &rule, |_| true).unwrap();
+    assert!(report.refused.is_none());
+    assert_eq!(report.n_sites(), found.len());
 }
 
 /// Append a dead binary vector op to `p`; returns its VReg.
