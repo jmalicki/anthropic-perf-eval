@@ -3,7 +3,7 @@
 import pytest
 
 from kernel_build_args import emission_options
-from test_transform_critical_path import build
+from test_transform_critical_path import build, program
 from verification.ssa_equivalence import check_equivalence
 
 
@@ -24,6 +24,14 @@ def test_group_prefix_selects_exactly_the_intersection_with_eligible_sites():
     assert actual == {(r, g) for r, g in eligible if g < prefix[r]}
     assert dict(stats["transform_sites"])[RULE] == 1
     assert check_equivalence(baseline, rewritten, shape=(6, 16, 10), timeout_ms=5_000).ok
+
+
+def test_zero_prefix_preserves_the_program():
+    baseline, _ = build()
+    unchanged, stats = build(transform=[RULE], early_branch_bit_groups=[0] * 6)
+    assert stats["early_branch_bit_sites"] == []
+    assert dict(stats["transform_sites"])[RULE] == 0
+    assert program(baseline) == program(unchanged)
 
 
 @pytest.mark.parametrize("prefix", [[0], [-1] * 6, [3] * 6])

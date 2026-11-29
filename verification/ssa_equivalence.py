@@ -60,7 +60,8 @@ How
    factor is 0/1 as a select (R4, R5, R24; 0/1-ness from intervals, R25), select(c, t, t) = t
    (R24), and the preconditions (header loads and index loads become constants). The merged
    hash stages (R8), the mirrored index (R9-R11), the pruned index work (R12) and the
-   stage-5 constant deferral (R2) all normalise to identical terms this way.
+   stage-5 constant deferral (R2) all normalise to identical terms this way. A branch
+   bit from the adjusted stage-4 multiply-add normalises to the lazy hash bit (R19).
 2. Sweeping with cut points (as in combinational equivalence checking). Every term is
    evaluated on a set of random valid inputs; terms of A and B with the same values on all
    samples are candidates. In topological order each candidate pair is proved equal by Z3
@@ -99,6 +100,7 @@ import z3
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from problem import HASH_STAGES  # noqa: E402
 from verification.kernel_dataflow import _FOLD, VLEN, Terms, ssa_values  # noqa: E402
 
 MOD = 1 << 32
@@ -480,6 +482,24 @@ class NormTerms(Terms):
             self._trap(b, f"{op} by {self.show(b)}, which may be 0 (interval {list(self.iv[b])})")
         return self._checked(self._binop(op, a, b), _raw(op, self.vals[a], self.vals[b]), op)
 
+    def _late_hash_for_early_bit(self, shifted: int) -> int | None:
+        """Recognise the shifted, adjusted stage-4 FMA and return the lazy hash (R19)."""
+        term = self.defs[shifted]
+        shift = HASH_STAGES[5][4]
+        if term[0] != ">>" or self.const_value(term[2]) != shift:
+            return None
+        source = self.defs[term[1]]
+        factor = 1 + (1 << HASH_STAGES[4][4])
+        offset = HASH_STAGES[4][1]
+        if source[0] != "lin" or source[1] != (offset + (1 << shift)) % MOD or len(source[2]) != 1:
+            return None
+        ((y, multiplier),) = source[2]
+        if multiplier != factor + (1 << shift):
+            return None
+        stage4 = self.linear(offset, [(y, factor)])
+        shifted_stage4 = self._intern((">>", stage4, term[2]))
+        return self.xor([stage4, shifted_stage4])
+
     def _binop(self, op: str, a: int, b: int) -> int:
         ca, cb = self.const_value(a), self.const_value(b)
         if ca is not None and cb is not None and not (op in ("//", "cdiv", "%") and cb == 0):
@@ -501,6 +521,10 @@ class NormTerms(Terms):
             return self.xor([a, b])
         if op == "==":
             return self.eqz(self.linear(0, [(a, 1), (b, MASK)]))
+        if op == "&" and (ca == 1 or cb == 1):
+            lazy = self._late_hash_for_early_bit(b if ca == 1 else a)
+            if lazy is not None:
+                a, b = lazy, self.const(1)
         if op in _COMMUTATIVE_ATOMS and b < a:
             a, b = b, a
         return self._intern((op, a, b))
