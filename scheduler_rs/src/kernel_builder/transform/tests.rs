@@ -25,7 +25,7 @@ fn context(batch_size: usize, bit_source: SelectBitSource) -> ProblemSpec {
 }
 
 /// The program the emitter writes for a plan, after dead code elimination.
-fn emitted_program(spec: &ProblemSpec, plan: &[Vec<AccessEncoding>]) -> crate::kernel_builder::SsaProgram {
+pub(super) fn emitted_program(spec: &ProblemSpec, plan: &[Vec<AccessEncoding>]) -> crate::kernel_builder::SsaProgram {
     let config = KernelConfig {
         spec: ProblemSpec { access_plan: Some(plan.to_vec()), ..spec.clone() },
         ..KernelConfig::new(spec.forest_height, spec.n_nodes, spec.batch_size, spec.rounds)

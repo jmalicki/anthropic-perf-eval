@@ -19,6 +19,7 @@
 //! - `tree_access` - tree access at depth d: matcher, builders, instantiation
 //! - `cost` - liveness of every op as a function of the choices, and the cost table
 //! - `apply` - rewrite the instantiated canonical program into the program of a selection
+//!   (rule `tree-access`, `TransformKind::TreeAccess`)
 //! - `surgery` - edits on a finished program: insert, rewire, remove what died, keep the
 //!   constants' scheduling alternatives consistent (C13)
 //! - `interp` - concrete interpreter of SSA programs, to test that rewrites keep values
@@ -60,11 +61,13 @@ mod tests_select_bits;
 #[cfg(test)]
 mod tests_mirror_index;
 #[cfg(test)]
+mod tests_tree_access;
+#[cfg(test)]
 mod tests_values;
 #[cfg(test)]
 mod tests_framework;
 
-pub use apply::apply_tree_access_plan;
+pub use apply::{apply_tree_access_plan, apply_tree_access_selection};
 pub use cost::{derive_tree_access_costs, instantiate_tree_access, DerivedCostTable, CATEGORIES};
 pub use graph::SsaGraph;
 pub use hash_merge::{apply_hash_merge, HashMergeReport, HashMergeRule, HashMergeSite, ProposalSource};
