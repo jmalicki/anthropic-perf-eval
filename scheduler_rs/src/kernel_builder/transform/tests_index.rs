@@ -13,7 +13,7 @@ use super::surgery::recompute_alternatives;
 use super::tests::{canonical_ops, clone_program, first_difference, flow90_plan, raw_program};
 use super::values_only::{apply_values_only, ValuesOnlyRule};
 use crate::kernel_builder::config::{
-    AccessEncoding, CachedSelect, IndexForm, ProblemSpec, SelectBitSource, TransformKind,
+    AccessEncoding, CachedSelect, IndexEarlyTerms, IndexForm, ProblemSpec, SelectBitSource, SelectXorPushdown, TransformKind,
 };
 use crate::kernel_builder::emit_ssa::eliminate_ssa_dead_code;
 use crate::kernel_builder::pipeline::passes::transform::apply_transform;
@@ -68,7 +68,7 @@ pub(super) fn stale_alternatives(a: &mut SsaProgram, b: &mut SsaProgram) -> Vec<
 }
 
 /// The flags a list of transforms stands for.
-fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> ProblemSpec {
+pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> ProblemSpec {
     let mut s = spec.clone();
     for t in transforms {
         match t {
@@ -77,6 +77,11 @@ fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> ProblemSpec {
             TransformKind::ValuesOnly => s.values_only = true,
             TransformKind::SelectBitsPath => s.select_bit_source = SelectBitSource::Path,
             TransformKind::MirrorIndex => s.index_form = IndexForm::Mirrored,
+            TransformKind::ReassociateGatherXor => s.reassociate_gather_xor = true,
+            TransformKind::IndexEarlyFinal => s.index_early_terms = IndexEarlyTerms::Final,
+            TransformKind::IndexEarlyFirstGather => s.index_early_terms = IndexEarlyTerms::FirstGather,
+            TransformKind::SelectXorPushdownFirstPass => s.select_xor_pushdown = SelectXorPushdown::FirstPass,
+            TransformKind::SelectXorPushdownAll => s.select_xor_pushdown = SelectXorPushdown::All,
             // Not a flag: the plan is the caller's (`tests_tree_access.rs`).
             TransformKind::TreeAccess => {}
         }

@@ -954,6 +954,21 @@ pub enum TransformKind {
     /// (`transform::mirror_index`, rule 8, proofs R10, R15): the program
     /// `index_form = mirrored` emits. Declares the input precondition "initial indices are 0".
     MirrorIndex,
+    /// `val ^ (node ^ K)` as `(val ^ K) ^ node` at every gather (`transform::critical_path`,
+    /// proof R16): the program `reassociate_gather_xor` emits.
+    ReassociateGatherXor,
+    /// The final index conversion `V - (2p + b)` as `multiply_add(p, -2, V) - b`
+    /// (`transform::critical_path`, proof R17): the program `index_early_terms = Final` emits.
+    IndexEarlyFinal,
+    /// Also each group's first gather address: the program `index_early_terms = FirstGather`
+    /// emits.
+    IndexEarlyFirstGather,
+    /// The round XOR below the top select, `val ^ sel(c, a, b)` as `sel(c, val ^ a, val ^ b)`,
+    /// in the rounds up to the first wrap (`transform::critical_path`, proof R18): the program
+    /// `select_xor_pushdown = FirstPass` emits. Needs the tree size (for the forest height).
+    SelectXorPushdownFirstPass,
+    /// The same in every round: the program `select_xor_pushdown = All` emits.
+    SelectXorPushdownAll,
     /// The tree access of every round and group as `CompilerConfig::transform_access_plan`
     /// says (`transform::apply`, catalogue rules 10, 10a and 15): the program
     /// `ProblemSpec::access_plan` emits. Unlike the other rules its alternatives are not built
@@ -966,29 +981,42 @@ pub enum TransformKind {
     TreeAccess,
 }
 
+/// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
+pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
+    let size = n.checked_add(1).filter(|s| n > 0 && s.is_power_of_two())
+        .ok_or_else(|| format!("select-xor-pushdown-first-pass: {} nodes is not a full binary tree of representable size", n))?;
+    Ok(size.trailing_zeros() as usize - 1)
+}
+
 impl TransformKind {
+    /// Every transform, in declaration order.
+    pub const ALL: [TransformKind; 11] = [
+        TransformKind::HashMerge,
+        TransformKind::PruneIndex,
+        TransformKind::ValuesOnly,
+        TransformKind::SelectBitsPath,
+        TransformKind::MirrorIndex,
+        TransformKind::ReassociateGatherXor,
+        TransformKind::IndexEarlyFinal,
+        TransformKind::IndexEarlyFirstGather,
+        TransformKind::SelectXorPushdownFirstPass,
+        TransformKind::SelectXorPushdownAll,
+        TransformKind::TreeAccess,
+    ];
+
     /// Parse the CLI/binding spelling.
     ///
     /// # Arguments
-    /// * `s` - `"hash-merge"`, `"prune-index"`, `"values-only"`, `"select-bits-path"`,
-    ///   `"mirror-index"` or `"tree-access"`
+    /// * `s` - One of the spellings `as_str` returns (`"hash-merge"`, ...,
+    ///   `"select-xor-pushdown-all"`).
     ///
     /// # Returns
     /// The transform, or an error message naming the valid values.
     pub fn from_str(s: &str) -> Result<Self, String> {
-        match s {
-            "hash-merge" => Ok(TransformKind::HashMerge),
-            "prune-index" => Ok(TransformKind::PruneIndex),
-            "values-only" => Ok(TransformKind::ValuesOnly),
-            "select-bits-path" => Ok(TransformKind::SelectBitsPath),
-            "mirror-index" => Ok(TransformKind::MirrorIndex),
-            "tree-access" => Ok(TransformKind::TreeAccess),
-            other => Err(format!(
-                "Invalid transform '{}': must be 'hash-merge', 'prune-index', 'values-only', 'select-bits-path', \
-                 'mirror-index' or 'tree-access'",
-                other
-            )),
-        }
+        Self::ALL.iter().copied().find(|t| t.as_str() == s).ok_or_else(|| {
+            let names: Vec<String> = Self::ALL.iter().map(|t| format!("'{}'", t.as_str())).collect();
+            format!("Invalid transform '{}': must be one of {}", s, names.join(", "))
+        })
     }
 
     /// The CLI/binding spelling.
@@ -999,6 +1027,11 @@ impl TransformKind {
             TransformKind::ValuesOnly => "values-only",
             TransformKind::SelectBitsPath => "select-bits-path",
             TransformKind::MirrorIndex => "mirror-index",
+            TransformKind::ReassociateGatherXor => "reassociate-gather-xor",
+            TransformKind::IndexEarlyFinal => "index-early-final",
+            TransformKind::IndexEarlyFirstGather => "index-early-first-gather",
+            TransformKind::SelectXorPushdownFirstPass => "select-xor-pushdown-first-pass",
+            TransformKind::SelectXorPushdownAll => "select-xor-pushdown-all",
             TransformKind::TreeAccess => "tree-access",
         }
     }
@@ -1269,6 +1302,12 @@ impl KernelConfig {
     /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
+        if self.compiler.transforms.contains(&TransformKind::SelectXorPushdownFirstPass)
+            && full_tree_height(self.spec.n_nodes)? != self.spec.forest_height
+        {
+            return Err(format!("select-xor-pushdown-first-pass: {} nodes do not match forest height {}",
+                               self.spec.n_nodes, self.spec.forest_height));
+        }
         let count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::TreeAccess).count();
         let plan = match (count, &self.compiler.transform_access_plan) {
             (0, None) => return Ok(()),

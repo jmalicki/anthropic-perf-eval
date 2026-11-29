@@ -1137,6 +1137,10 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 /// post-wrap sites need no such precondition.
 /// "mirror-index": every index value to the mirrored form n = L_d - idx, or none (the program
 /// `index_form="mirrored"` emits); see transform/mirror_index.rs.
+/// "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
+/// "select-xor-pushdown-first-pass", "select-xor-pushdown-all": the critical-path rewrites R16 to
+/// R18 (the programs `reassociate_gather_xor`, `index_early_terms` and `select_xor_pushdown`
+/// emit), matched on the ops, no assumption on the inputs; see transform/critical_path.rs.
 /// "tree-access": the tree access of every round and group as `transform_plan` says (the
 /// program `emission_plan` emits, op for op up to VReg numbering). The emitter writes the
 /// canonical program (gather at every site of depths 1 to 4) with every alternative built next

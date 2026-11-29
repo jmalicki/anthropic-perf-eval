@@ -4,7 +4,8 @@ The load-bound static bound is `t + q + ceil(W / 2)`: t is the dependency depth 
 gather load, q the depth from the last gather load to the end. The start-up window probe
 (docs/STARTUP_WINDOW_PROBE.md) found that the ops after a start-up window cannot move earlier
 as one block; whether a re-interleave could shorten the start-up is open. This shortens the
-chains themselves, with emitter options (each a Z3 identity in `verification/rewrites.py`).
+chains themselves, with emitter options (each a Z3 identity in `verification/rewrites.py`);
+the same rewrites exist as `--transform` rules ("As transform rules" below).
 
 All cycle counts are 16-round greedy development measurements with the best flags
 (`--use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift
@@ -95,12 +96,18 @@ Reading:
 
 - **Setup root broadcast before the deferred-constant XOR**: one cycle off the setup chain,
   but the head row is not the binding one alone (see Answers), and it costs one XOR per group.
-- **Transform rules**: the rewrites are emitter options; as transform rules
-  (`scheduler_rs/src/kernel_builder/transform/`, on main since PRs #68 to #81; it has no rule
-  for R16 to R18) they would match:
-  R16, a vector XOR whose operand is `gathered_node ^ broadcast(K)` with one reader;
-  R17, a SUB `V - madd(n, 2, b)` (or the final store's) where `b` is a branch bit;
-  R18, a vector XOR of a value with the result of a top-level select.
+
+## As transform rules
+
+The three rewrites are also rules on the finished SSA program
+(`scheduler_rs/src/kernel_builder/transform/critical_path.rs`), which read only the ops:
+`--transform reassociate-gather-xor` (R16), `--transform index-early-final` /
+`index-early-first-gather` (R17), `--transform select-xor-pushdown-first-pass` /
+`select-xor-pushdown-all` (R18). Each rewrites the emission without its flag into the
+program the flag emits, op for op; the best kernels built with the three transforms instead
+of the three flags are the same programs and schedules (1,012 path, 1,033 index). What each
+matches and the site counts: [TRANSFORM_PIPELINE_AS_BUILT.md](TRANSFORM_PIPELINE_AS_BUILT.md),
+"Critical-path rewrites". The emitter options remain.
 
 ## Commands
 
