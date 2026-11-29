@@ -108,8 +108,11 @@ pub struct SsaScratchContext {
     /// [n_groups] - index vectors. With `IndexForm::Mirrored` this holds `n = L_d - idx`,
     /// and `None` means `n = 0` (depth 0: before the first round and after the wrap).
     pub all_idx: Vec<Option<VReg>>,
-    /// Left and right pre-XORed child vectors carried from packet depth 5 to depth 6.
-    pub packet_children: Vec<Option<[VReg; 2]>>,
+    /// Pending descendants in breadth-first order. Reduce the last four to two
+    /// once the first branch bit becomes available.
+    pub packet_children: Vec<Vec<VReg>>,
+    /// The producer has already mixed its node into the round input.
+    pub packet_mixed: Vec<bool>,
     pub all_val: Vec<Option<VReg>>,   // [n_groups] - val vectors
     /// [n_groups] - branch bits (`val & 1` on the optimised-form value) of the rounds since
     /// the indices were last at depth 0, oldest first. At depth `d` it has `d` entries.
@@ -224,7 +227,8 @@ impl SsaScratchContext {
         let unroll = 8;
         SsaScratchContext {
             all_idx: vec![None; n_groups],
-            packet_children: vec![None; n_groups],
+            packet_children: vec![Vec::new(); n_groups],
+            packet_mixed: vec![false; n_groups],
             all_val: vec![None; n_groups],
             path_bits: vec![Vec::new(); n_groups],
             prev_idx: vec![None; n_groups],

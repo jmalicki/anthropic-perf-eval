@@ -221,6 +221,8 @@ EMISSION_DEFAULTS = {
     # or an expanded list. Passed to the binding expanded; None = choose from the flags above.
     "emission_plan": None,
     "packet_groups": 0,
+    "packet_levels": 2,
+    "packet_layout": "packed",
     "raw_root_groups": 0,
     "shallow_packet_groups": [],
     "reassociate_gather_xor": False,
@@ -315,8 +317,12 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
     group.add_argument("--shallow-packet-groups", type=int, nargs="*", default=None, metavar="N",
                        help="depth-3/4 packet group prefixes, one count per complete visit")
     group.add_argument("--packet-groups", type=int, default=None, metavar="N",
-                       help="fetch tree depths 5 and 6 with subtree packets for the first N vector groups "
+                       help="fetch a consecutive band starting at tree depth 5 with subtree packets for the first N vector groups "
                             "(overrides packet_groups in the emission plan; default 0)")
+    group.add_argument("--packet-levels", type=int, choices=[2, 3], default=None,
+                       help="Number of tree levels per deep packet (default 2)")
+    group.add_argument("--packet-layout", choices=["packed", "aligned"], default=None,
+                       help="Pack deep records contiguously or align each record to a vector (default packed)")
     group.add_argument("--emission-plan", default=EMISSION_DEFAULTS["emission_plan"], metavar="PATH",
                        help="JSON plan of the tree-access encoding (gather, bits, bits-flow, mobius) of every "
                             "group in every round, as written by scripts/emission_structure.py (format: "
@@ -426,6 +432,11 @@ def emission_options(get) -> dict:
         if type(count) is not int or not 0 <= count <= get("batch_size", 256) // 8:
             raise ValueError(f"{name} must be an integer from 0 to the number of vector groups")
         options[name] = count
+    for name in ("packet_levels", "packet_layout"):
+        value = get(name, None)
+        if value is None and isinstance(plan, dict):
+            value = plan.get(name)
+        options[name] = EMISSION_DEFAULTS[name] if value is None else value
     shallow = get("shallow_packet_groups", None)
     if shallow is None:
         shallow = plan.get("shallow_packet_groups", []) if isinstance(plan, dict) else []
