@@ -233,3 +233,15 @@ def test_cse_discovery_falls_back_to_no_share_when_sharing_all_exceeds_scratch(m
     assert trace["best_cycles"] == 99
     assert [p["origin"] for p in trace["proposals"]] == [
         "seed", "cp_sat_calibration", "cse_discovery", "cp_sat_cse_classes"]
+
+
+def test_cse_exploration_uses_distinct_mask_cardinalities():
+    entries = [(i, 1, 1, i + 1) for i in range(8)]
+    history = [{"point": [1], "simulator_cycles": 100, "build_options": {"transform": [memory.CSE_RULE]},
+                "pure_cse_signature": "exact", "pure_cse_candidates": entries,
+                "pure_cse_selected": list(range(8))}]
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        for strategy, count in (("balanced", 4), ("sparse", 2), ("dense", 6)):
+            _, opts, _, status = pool.apply(memory.propose_cse, (history, strategy))
+            assert len(opts[memory.CSE_CLASSES]) == count and status in ("OPTIMAL", "FEASIBLE")
+            assert opts[memory.CSE_SIGNATURE] == "exact"

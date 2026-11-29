@@ -1210,8 +1210,10 @@ Pure CSE runs after the other nonterminal rewrites and before terminal
 memory rules. When the compiler exposes expression classes, CP-SAT uses one
 share-or-recompute variable per discovered class in that exact build
 configuration. It can compare the original recomputation policy, sharing
-all classes, and mixed sharing masks. The initial ranking hints credit saved
-ALU operations and account for a wider or longer-lived representative. Actual
+all classes, and mixed sharing masks. Mixed proposals include an
+unrestricted rank and probes near a quarter, half, and three quarters of
+the discovered classes. The initial ranking hints credit saved ALU
+operations and account for a wider or longer-lived representative. Actual
 schedules provide measured feedback. If sharing all exceeds scratch, a
 no-share discovery build consumes one proposal. A winning mixed plan records
 its class IDs and the compiler's graph signature for replay.
