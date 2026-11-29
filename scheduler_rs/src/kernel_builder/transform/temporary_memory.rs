@@ -27,6 +27,7 @@ pub struct TemporaryLease {
 struct Access {
     index: usize,
     address: Option<Address>,
+    footprint: Option<MemLocation>,
     width: i64,
     writes: bool,
 }
@@ -89,6 +90,7 @@ impl TemporaryMemory {
             accesses.push(Access {
                 index,
                 address,
+                footprint: op.mem_loc,
                 width,
                 writes: op.writes_memory(),
             });
@@ -151,6 +153,20 @@ impl TemporaryMemory {
         }
 
         let first = self.accesses.partition_point(|a| a.index < active.start);
+        // A mislabelled fixed access could bypass the scheduler's anti/output edges
+        // into the first temporary write, even when the source-order borrow is legal.
+        for access in &self.accesses[..first] {
+            if let Some(a) = access.address.filter(|a| self.layout.located(*a, access.width)) {
+                if a.word == word && self.layout.may_overlap(Some(address), width, Some(a), access.width)
+                    && access.footprint != Some(MemLocation::block(backing.region, a.offset, access.width as u32))
+                {
+                    return Err(Rejection(format!(
+                        "op {} has an inconsistent footprint before the temporary lease",
+                        access.index
+                    )));
+                }
+            }
+        }
         for access in &self.accesses[first..] {
             if !self
                 .layout

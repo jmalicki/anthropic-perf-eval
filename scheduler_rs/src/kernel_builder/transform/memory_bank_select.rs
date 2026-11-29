@@ -297,3 +297,149 @@ pub fn apply(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::config::{ProblemSpec, TransformKind};
+    use super::super::super::pipeline::{
+        passes::transform::apply_transform_with, PipelineConfig, PipelineContext,
+    };
+    use super::super::tests::{clone_program, raw_program};
+    use super::super::tests_interp::{memory, run};
+    use super::*;
+    use crate::types::MemEdgeKind;
+
+    fn spec() -> ProblemSpec {
+        ProblemSpec {
+            forest_height: 3,
+            n_nodes: 15,
+            rounds: 2,
+            batch_size: 16,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn force_one_pass_schedules_with_physical_edges() {
+        let spec = spec();
+        let mut config = PipelineConfig::default();
+        config.compiler.transform_batch_size = Some(spec.batch_size);
+        config.compiler.transform_n_nodes = Some(spec.n_nodes);
+        config.compiler.transforms = vec![TransformKind::MemoryBankSelectForceOne];
+        let mut ctx = PipelineContext::new(raw_program(&spec), config);
+        ctx.run_greedy_pipeline(true).unwrap();
+        assert_eq!(
+            ctx.transform_sites,
+            vec![("memory-bank-select-force-one".into(), 1)]
+        );
+
+        let stores: Vec<_> = ctx
+            .ops
+            .iter()
+            .filter(|op| matches!(op.mem_loc.map(|m| m.offset), Some(MemOffset::Pair { .. })))
+            .collect();
+        assert_eq!(stores.len(), VLEN);
+        for store in stores {
+            assert_eq!(store.opcode, Opcode::Store);
+            assert!(
+                !store
+                    .mem_deps
+                    .iter()
+                    .any(|(id, _)| ctx.ops.iter().any(|op| {
+                        op.id == *id
+                            && matches!(op.mem_loc.map(|m| m.offset), Some(MemOffset::Pair { .. }))
+                    })),
+                "distinct lane footprints must not create false store-to-store dependencies"
+            );
+            assert!(store
+                .mem_deps
+                .iter()
+                .any(|&(_, kind)| kind == MemEdgeKind::Waw));
+            let reload = ctx
+                .ops
+                .iter()
+                .find(|op| op.mem_deps.contains(&(store.id, MemEdgeKind::Raw)))
+                .unwrap();
+            assert_eq!(reload.opcode, Opcode::Vload);
+            assert!(reload.cycle > store.cycle);
+        }
+    }
+
+    #[test]
+    fn select_restores_the_entire_image_in_both_output_modes() {
+        for values_only in [false, true] {
+            let spec = ProblemSpec {
+                values_only,
+                ..spec()
+            };
+            let original = raw_program(&spec);
+            let (edited, outcome) = apply_transform_with(
+                clone_program(&original),
+                TransformKind::MemoryBankSelectForceOne,
+                Some(spec.batch_size),
+                Some(spec.n_nodes),
+            )
+            .unwrap();
+            assert_eq!(outcome.sites, 1, "{}", outcome.summary);
+            for seed in [1, 7, 12345] {
+                let (mut expected, _, _) = memory(&spec, seed);
+                let mut got = expected.clone();
+                run(&original, &mut expected);
+                run(&edited, &mut got);
+                assert_eq!(
+                    got, expected,
+                    "memory differs for seed {seed}, values_only={values_only}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_unsupported_backing_and_leaves_the_original_program() {
+        let spec = spec();
+        let original = raw_program(&spec);
+        let (_, conservative) = apply(
+            clone_program(&original),
+            spec.n_nodes,
+            spec.batch_size,
+            false,
+        )
+        .unwrap();
+        assert_eq!(conservative.sites, 0);
+        assert!(conservative.summary.contains("conservative cost policy"));
+
+        let mut untrusted = clone_program(&original);
+        // These original accesses precede the select. The underlying pointers still address
+        // their respective arrays, so accepting the forged labels would lose WAR edges.
+        for op in &mut untrusted.ops {
+            if op.opcode == Opcode::Vload
+                && op
+                    .mem_loc
+                    .is_some_and(|m| matches!(m.region, MemRegion::Indices | MemRegion::Values))
+            {
+                op.mem_loc = Some(MemLocation::block(MemRegion::Tree, 0, VLEN as u32));
+            }
+        }
+        let (unchanged, outcome) = apply(untrusted, spec.n_nodes, spec.batch_size, true).unwrap();
+        assert_eq!(outcome.sites, 0);
+        assert_eq!(unchanged.ops.len(), original.ops.len());
+        assert_eq!(unchanged.vreg_count, original.vreg_count);
+
+        let minimum = ProblemSpec {
+            batch_size: VLEN,
+            ..spec
+        };
+        let (unchanged, outcome) = apply(
+            raw_program(&minimum),
+            minimum.n_nodes,
+            minimum.batch_size,
+            true,
+        )
+        .unwrap();
+        assert_eq!(outcome.sites, 0);
+        assert!(unchanged
+            .ops
+            .iter()
+            .any(|op| op.opcode == Opcode::SelectChoice));
+    }
+}
