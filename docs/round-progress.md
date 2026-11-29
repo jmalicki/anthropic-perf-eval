@@ -109,7 +109,10 @@ and 16d5766a.
 
 ## 16 rounds
 
-Added 2026-11 from the documents named in the last column; nothing was re-run for this table.
+Added 2026-11 from the documents named in the last column. Re-measured 2026-11-28 on `main` at
+`09b455c`: the first seven rows (the GREEDY rows down to 1,012 / 1,014), each unchanged, PROVED,
+PASSED and passing `--strict` (the default-greedy row was not run on upstream `--strict`). The
+`values_only_path_fix15_flow90.json` row was not re-run.
 All rows: batch 256, height 10, PROVED (dataflow replay) and PASSED (`--validate`). Cycles are
 schedule / simulator. "Strict" means `./scripts/check_upstream.sh --strict` passed (unmodified
 upstream correctness tests and every speed threshold).

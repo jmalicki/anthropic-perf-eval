@@ -74,6 +74,15 @@ and correctness tests; it compares values only). Every row is PROVED and correct
 best way (section 5); it differs from "Floor" only where the scheduler's own division is
 far from the best one.
 
+**Re-measured 2026-11-28 on `main` at `09b455c`** (after #79, #84, #85, #87, #92 and #93), with
+the commands of section 7 and of section 3.5: all 25 rows of sections 3.1 to 3.3 and all 17
+rows of section 3.5, greedy, 16 rounds. Every row is unchanged in every column (vector-op
+equivalents, loads, flow, floor, best-split floor, schedule and simulator cycles, peak live),
+PROVED, PASSED and correct upstream; the section 3.5 headline kernel passes
+`./scripts/check_upstream.sh --strict` at 1,155 cycles. Section 3.4 (CP-SAT, small) has its own
+note. Raw outputs (scheduler JSONs, kernels, logs) are outside the repository in
+`/Users/josephmalicki/src/anthropic-perf-eval-salvage/remeasure-2026-11/`.
+
 ### 3.1 One option at a time
 
 | Configuration | Vector-op equiv. | Removed | Loads | Flow | Floor | Floor change | Greedy cycles (sched / sim) | Peak live | PASSED |
@@ -126,7 +135,32 @@ construction (tested).
 3 rounds, batch 64, `--cpsat-deterministic-time 10`. This checks that the options work
 through the per-section and full-kernel CP-SAT paths and the forced encodings; it is not a
 performance result. Measured on `main` at `cdb6ad1` (CP-SAT tuning switches #23 to #28 and #39, the domain and hint fixes #40, #41, #43) with this stack on top.
-That is before #79 (stale ConstChoice alternatives dropped), #84 (energetic tightening rule replaced) and #92 (per-section scratch check changed); the table has not been re-measured since.
+That is before #79 (stale ConstChoice alternatives dropped), #84 (energetic tightening rule replaced) and #92 (per-section scratch check changed).
+
+**Re-measured 2026-11-28 on `main` at `09b455c`** with the commands of section 7. Six of the
+eight rows changed in cycles, by 1 to 3 in either direction, and the encodings the solver
+picks moved in every row. Every kernel is PROVED and PASSED, and every solve ended on the
+deterministic budget (solver wall time 10 to 27 s against the 3,600 s backstop; reported
+`deterministic_time` 12.0 to 14.5). Which of the model changes moved which row was not
+determined: no build at an earlier commit was made.
+
+| Configuration | Forced mode | Cycles (sched / sim), at `cdb6ad1` -> at `09b455c` | Vector-op equiv. | Loads | Flow | Floor | Peak live | PROVED | PASSED |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline | | 97 / 99 -> 96 / 98 | 487.75 | 36 | 42 | 66 | 489 | yes | values and indices |
+| merge + mirrored + `bits` | | 70 / 72 -> 72 / 74 | 380.00 | 27 | 20 | 51 | 458 | yes | values and indices |
+| merge + mirrored + `bits-flow` | | 79 / 81 -> 78 / 80 | 368.12 | 27 | 34 | 50 | 442 | yes | values and indices |
+| merge + mirrored + `mobius` | | 71 / 73 -> 70 / 72 | 388.50 | 27 | 10 | 52 | 449 | yes | values and indices |
+| merge + mirrored + `bits` + values-only | | 65 / 67, unchanged | 344.62 | 27 | 19 | 46 | 386 | yes | values only |
+| merge + mirrored + `bits-flow` | `--select-choice fma` | 73 / 75, unchanged | 399.12 | 28 | 10 | 54 | 505 | yes | values and indices |
+| merge + mirrored + `bits-flow` | `--select-choice vselect` | 78 / 80 -> 76 / 78 | 358.88 | 28 | 44 | 48 | 425 | yes | values and indices |
+| merge + mirrored + `bits` | `--valu-shift alu` | 219 / 221 -> 222 / 224 | 383.75 | 29 | 18 | 52 | 481 | yes | values and indices |
+
+At `09b455c` the combined options take CP-SAT from 96 to 72 cycles (`bits`) or 70 (`mobius`);
+`bits-flow` is 78, still behind both. The purpose of the table is unchanged: the options work
+through the CP-SAT paths and the forced encodings. It is not a performance result, and
+differences of 1 to 3 cycles between rows at this budget are within what a model change moves.
+
+The table and the two paragraphs below are the measurement at `cdb6ad1`, kept as made:
 
 | Configuration | Forced mode | Vector-op equiv. | Loads | Flow | Floor | Cycles (sched / sim) | Peak live | PROVED | PASSED |
 |---|---|---|---|---|---|---|---|---|---|
