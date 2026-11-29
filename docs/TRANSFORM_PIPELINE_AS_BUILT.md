@@ -19,7 +19,7 @@ The implementation is the PR stack:
 | #80 | `transform/select-bits-mirrored-rules` | Rule 11 |
 | #81 | `transform/mirror-index-rule` | Rule 8 |
 | #70 | `ssa-equivalence-checker` | The SSA equivalence checker |
-| (this PR) | `transform/critical-path-rules` | The critical-path rewrites R16 to R18 (not in the catalogue) |
+| #106 | `transform/critical-path-rules` | The critical-path rewrites R16 to R18 (not in the catalogue) |
 
 As of 2026-11-26 (main at 0bc5324) all eight PRs are merged into main, not only #68.
 
