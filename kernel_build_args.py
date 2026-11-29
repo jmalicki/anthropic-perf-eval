@@ -220,6 +220,7 @@ EMISSION_DEFAULTS = {
     # Per round and group tree-access encodings (solver/emission_plan.py): a path, a plan dict,
     # or an expanded list. Passed to the binding expanded; None = choose from the flags above.
     "emission_plan": None,
+    "raw_root_groups": 0,
     "reassociate_gather_xor": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
@@ -287,6 +288,9 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "cached nodes instead of gathering. all (default): every visit (rounds 4 and 15 of "
                             "16). after-wrap: only visits after the first wrap (round 15); round 4 gathers. "
                             "Selecting costs 15 selects per group and saves 8 loads per group")
+    group.add_argument("--raw-root-groups", type=int, default=None, metavar="N",
+                       help="consume the raw input and raw root for the first N vector groups in round zero "
+                            "(overrides raw_root_groups in the emission plan; default 0)")
     group.add_argument("--reassociate-gather-xor", action="store_true",
                        default=EMISSION_DEFAULTS["reassociate_gather_xor"],
                        help="Gather rounds: XOR the deferred hash constant into the value, not the loaded node: "
@@ -398,8 +402,18 @@ def emission_options(get) -> dict:
     """Every emission option with its value, read through `get(name, default)`. The emission
     plan comes back expanded (resolve_emission_plan)."""
     options = {name: get(name, default) for name, default in EMISSION_DEFAULTS.items()}
+    plan = options["emission_plan"]
+    if isinstance(plan, (str, os.PathLike)):
+        from solver.emission_plan import load_plan
+        plan = load_plan(plan)
+    count = get("raw_root_groups", None)
+    if count is None:
+        count = plan.get("raw_root_groups", 0) if isinstance(plan, dict) else 0
+    if type(count) is not int or not 0 <= count <= get("batch_size", 256) // 8:
+        raise ValueError("raw_root_groups must be an integer from 0 to the number of vector groups")
+    options["raw_root_groups"] = count
     options["emission_plan"] = resolve_emission_plan(
-        options["emission_plan"], get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
+        plan, get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
         options["cached_select"], options["depth4_select_rounds"])
     options["transform_plan"] = resolve_transform_plan(
         options["transform_plan"], options["transform"], get("rounds", 16), get("batch_size", 256),
