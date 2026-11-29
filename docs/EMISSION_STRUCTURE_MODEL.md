@@ -20,7 +20,7 @@ Superseded (2026-11): the cycle counts in the paragraph above are the first meas
 With the load-tail greedy the same two plans run 1,039 / 1,041 (`flow90.json`) and
 1,033 / 1,035 (`path_flow90.json`); see the next paragraph and section 10.0. With the
 critical-path rewrites and `--greedy-justify 10` on top they run 1,033 / 1,035 (`flow90.json`)
-and 1,012 / 1,014 (`path_flow90.json`), the best recorded
+and 1,012 / 1,014 (`path_flow90.json`), the best greedy-development
 ([CRITICAL_PATH.md](CRITICAL_PATH.md), PR #93). All of these keep the output unchanged and are
 greedy-only development figures.
 

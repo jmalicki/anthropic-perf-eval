@@ -134,7 +134,7 @@ below the best real 4-round result here (425).
   The relaxed schedule was still 22 cycles above the 1,271-cycle floor.
   (Superseded, 2026-11: real schedules of this emission now reach 1,279 with
   `--greedy-justify 10`, and 1,278 at stagger 10 and 20 groups in flight,
-  [GREEDY_SHAPE_ABLATION.md](GREEDY_SHAPE_ABLATION.md) section 13; the best recorded kernel
+  [GREEDY_SHAPE_ABLATION.md](GREEDY_SHAPE_ABLATION.md) section 13; the best greedy-development kernel
   on any emission is 1,012, [CRITICAL_PATH.md](CRITICAL_PATH.md). Greedy-only figures.)
 - **CP-SAT does find shorter schedules without scratch from the round-barrier hint** at 4
   rounds: 405 against 455 with scratch, and 20 cycles (5%) faster than the best real run of 425.

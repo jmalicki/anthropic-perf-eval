@@ -28,7 +28,7 @@ reduction behind a switch that is off by default and backed by a Z3 proof.
   section 3.5) the same emission goes from 1,313 to **1,153** schedule cycles (1,155 on the
   simulator), output unchanged, and passes every upstream speed threshold.
   Superseded as the best figure (2026-11): with an emission plan (`--emission-plan`), the
-  critical-path rewrites and `--greedy-justify 10` the best recorded kernels are 1,012 / 1,014
+  critical-path rewrites and `--greedy-justify 10` the best greedy-development kernels are 1,012 / 1,014
   (path bits) and 1,033 / 1,035 (index bits), output unchanged, greedy-only development
   figures ([CRITICAL_PATH.md](CRITICAL_PATH.md)).
 - `--values-only` changes what the kernel writes (no final indices). It is worth 1 cycle of
@@ -344,7 +344,7 @@ at 16 rounds, output unchanged:
   with the retuned shaped greedy gives 1,039 / 1,041 against 1,153 / 1,155 for `bits`
   ([GREEDY_SHAPE_ABLATION.md](GREEDY_SHAPE_ABLATION.md) section 0.1).
 - `--select-bit-source path`: still needs the wavefront shape, but it is no longer worth only
-  1 cycle. The best recorded kernel uses it: 1,012 / 1,014 with `path_flow90.json` against
+  1 cycle. The best greedy-development kernel uses it: 1,012 / 1,014 with `path_flow90.json` against
   1,033 / 1,035 with index bits ([CRITICAL_PATH.md](CRITICAL_PATH.md), "Justification on the
   best kernels").
 - Three more emitter options exist that this document does not measure:

@@ -18,7 +18,7 @@ kernels emit far fewer.
 
 Superseded (2026-11): "Achieved 1,994 to 2,007" was the default greedy. The same emission now
 runs in 1,279 schedule / 1,281 simulator cycles with the shaped greedy and `--greedy-justify 10`
-([GREEDY_SHAPE_ABLATION.md](GREEDY_SHAPE_ABLATION.md) section 13), and the best recorded kernel,
+([GREEDY_SHAPE_ABLATION.md](GREEDY_SHAPE_ABLATION.md) section 13), and the best greedy-development kernel,
 on an emission with fewer ops, in 1,012 / 1,014 ([CRITICAL_PATH.md](CRITICAL_PATH.md)). Both are
 greedy-only development figures.
 
@@ -87,7 +87,7 @@ explain little. Main's best 16-round shaped greedy gets 1,130 -> 1,132 against 1
 (2 of 67 cycles). PR #51's 1,097-cycle kernel gets 994 -> 1,009 (15 of 103), from the load row:
 the gathers cannot start before cycle 51. The rest of the gap is not depth. `schedule_report`
 prints these rows. (Superseded, 2026-11: the kernels named here were the best when this was
-measured. The best recorded since is 1,012 schedule / 1,014 simulator cycles, greedy only;
+measured. The best greedy-development since is 1,012 schedule / 1,014 simulator cycles, greedy only;
 see [CRITICAL_PATH.md](CRITICAL_PATH.md).)
 
 ## 3. Where our ops go

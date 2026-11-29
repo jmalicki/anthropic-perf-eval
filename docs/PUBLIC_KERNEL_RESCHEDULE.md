@@ -48,7 +48,7 @@ The gap to the leaders' level is therefore mostly emission:
 1,099 − 880 = 219 cycles: 121 from the floor (more ops, mostly loads and vector work) and
 98 from scheduling and the VALU/ALU split.
 
-Superseded as our best (2026-11): the best recorded kernel is now 1,012 schedule / 1,014
+Superseded as our best (2026-11): the best greedy-development kernel is now 1,012 schedule / 1,014
 simulator cycles, greedy only ([CRITICAL_PATH.md](CRITICAL_PATH.md)). The lift, the floors and
 the split of the gap above are for the 1,099-cycle kernel and have not been redone for it.
 
