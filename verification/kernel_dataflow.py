@@ -12,9 +12,10 @@ catches wrong cycles, wrong bundles, premature address reuse, wrong operand addr
 same-cycle write conflicts, and names the first place the kernel computes a value the SSA
 program never does.
 
-SSA programs that read memory after writing it are replayed with functional memory
-on both the frozen and development layouts. Their proof assumes benchmark headers and
-zero initial indices. Stores must have known addresses under these assumptions.
+Scalar stores and programs that reload written memory use separate functional memories
+for the SSA and bundle executions. With benchmark shape metadata, both layouts are checked
+under their header and zero-index assumptions. A scalar store may select between two
+fixed in-bounds words. Simultaneous writes with overlapping possible targets fail replay.
 
 What it does not prove: that the SSA program equals the reference kernel (run --validate
 for that), and that select conditions lowered to multiply_add are 0/1 (those are checked
@@ -266,7 +267,7 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
                 target = terms.binop("+", base, terms.const(k))
                 out.stores[target] = (vals[k], _where(op))
                 if memory is not None:
-                    memory.store(target, vals[k])
+                    memory.store(target, vals[k], scalar=False)
         elif op["opcode"] == "store":
             target, val = (operand(src)[0] for src in op["srcs"])
             out.stores[target] = (val, _where(op))
@@ -419,12 +420,7 @@ def _near_miss(terms: Terms, ssa: SsaValues, tid: int) -> str:
 
 
 class _WrittenMemory:
-    """Functional memory with fixed-address writes and possibly symbolic reads.
-
-    A dictionary suffices because every supported store has a known word address.
-    Sort affected words before making conditional reads so reordering disjoint
-    stores on the two replay paths produces exactly the same term.
-    """
+    """Functional word memory for fixed writes and two-way scalar store addresses."""
 
     def __init__(self, terms, header):
         from verification.memory_alias import ValueSets
@@ -432,28 +428,54 @@ class _WrittenMemory:
         self.terms = terms
         self.possible = ValueSets(terms)
         self.words = {i: terms.const(value) for i, value in enumerate(header)}
+        self.written = set()
+        # Both layouts guarantee memory through the end of the values region.
+        self.end = header[6] + header[2] if header else None
         if header:
             self.words.update(dict.fromkeys(range(header[5], header[6]), terms.const(0)))
 
-    def store(self, address, value):
+    def destinations(self, address, scalar=True):
         dest = self.terms.const_value(address)
-        if dest is None:
-            raise ValueError("memory-aware replay requires statically known store addresses")
-        self.words[dest] = value
+        if dest is not None:
+            words = (dest,)
+        else:
+            term = self.terms.defs[address]
+            if not scalar or term[0] != "sel":
+                raise ValueError("symbolic stores require a scalar select between two fixed words")
+            words = tuple(self.terms.const_value(arm) for arm in term[2:])
+            if None in words or self.end is None:
+                raise ValueError("conditional stores require a known layout and fixed address arms")
+        if self.end is not None and any(word >= self.end for word in words):
+            raise ValueError(f"store outside the supported memory range [0, {self.end}): {words}")
+        return words
+
+    def store(self, address, value, scalar=True):
+        words = self.destinations(address, scalar)
+        self.written.update(words)
+        if len(words) == 1:
+            self.words[words[0]] = value
+            return
+        cond = self.terms.defs[address][1]
+        true_word, false_word = words
+        # AliasTerms.select already folds equal arms into a fixed address.
+        self.words[true_word] = self.terms.select(cond, value, self.load(self.terms.const(true_word)))
+        self.words[false_word] = self.terms.select(cond, self.load(self.terms.const(false_word)), value)
 
     def load(self, address):
         dest = self.terms.const_value(address)
         if dest is not None:
             return self.words.get(dest, self.terms.mem(address))
         result = self.terms.mem(address)
-        possible = self.possible.get(address)
-        candidates = self.words if possible is None else self.words.keys() & possible
-        for word in sorted(candidates):
+        for word in sorted(self.candidate_words(address)):
             result = self.terms.ite_eq(address, self.terms.const(word), self.words[word], result)
         return result
 
+    def candidate_words(self, address):
+        possible = self.possible.get(address)
+        return self.words if possible is None else self.words.keys() & possible
 
-def _reads_after_store(sched):
+
+def _reads_written_memory(sched, instrs):
     stored = False
     for op in sched["ssa_ops"]:
         if op.get("cycle") is not None and op["cycle"] < 0:
@@ -462,7 +484,22 @@ def _reads_after_store(sched):
             stored = True
         elif stored and op["opcode"] in ("load", "vload"):
             return True
+    stored = False
+    for bundle in instrs:
+        # Loads read at the start of a cycle. Only previous bundles have committed.
+        if stored and any(slot[0] in ("load", "load_offset", "vload") for slot in bundle.get("load", [])):
+            return True
+        if bundle.get("store"):
+            stored = True
     return False
+
+
+def _has_scalar_store(sched, instrs):
+    # Even without later loads, the final word depends on the order between
+    # a conditional scalar write and a fixed write to one of its arms.
+    return (any(op["opcode"] == "store" and (op.get("cycle") is None or op["cycle"] >= 0)
+                for op in sched["ssa_ops"])
+            or any(slot[0] == "store" for bundle in instrs for slot in bundle.get("store", [])))
 
 
 def check(kernel: dict | list, sched: dict) -> Report:
@@ -477,7 +514,7 @@ def check(kernel: dict | list, sched: dict) -> Report:
     the kernel departs from the SSA program.
     """
     instrs = kernel["instrs"] if isinstance(kernel, dict) else kernel
-    if _reads_after_store(sched):
+    if _reads_written_memory(sched, instrs) or _has_scalar_store(sched, instrs):
         from verification.memory_alias import AliasTerms
 
         opts = sched.get("run_options") or {}
@@ -512,7 +549,8 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
     n_ops = 0
 
     for cycle, bundle in enumerate(instrs):
-        memory_writes = {}
+        memory_writes = []
+        written_in_bundle = set()
         writes: list[tuple[int, int, str, list]] = []
         for engine, slots in bundle.items():
             if engine == "debug":
@@ -527,9 +565,13 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
                         val = state.read(src + k)
                         kernel_stores[target] = (val, cycle, slot)
                         if kernel_memory is not None:
-                            if target in memory_writes:
-                                findings.append(Finding("memory-write-conflict", cycle, "two stores to one word"))
-                            memory_writes[target] = val
+                            scalar = slot[0] == "store"
+                            words = kernel_memory.destinations(target, scalar)
+                            if written_in_bundle.intersection(words):
+                                findings.append(Finding("memory-write-conflict", cycle,
+                                                        "two store slots may write the same word"))
+                            written_in_bundle.update(words)
+                            memory_writes.append((target, val, scalar))
                     continue
                 effect = _execute(terms, state.read, engine, slot, kernel_memory.load if kernel_memory else None)
                 if effect is None:
@@ -544,8 +586,8 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
                         where = f" lane {lane}" if len(dests) > 1 else ""
                         foreign[tid] = (cycle, engine, slot, where, [state.describe(a) for a in operands[lane]])
         if kernel_memory is not None:
-            for target, val in memory_writes.items():
-                kernel_memory.store(target, val)
+            for target, val, scalar in memory_writes:
+                kernel_memory.store(target, val, scalar)
         findings += state.commit(cycle, writes)
 
     for tid, (cycle, engine, slot, where, held) in foreign.items():
@@ -570,6 +612,13 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
             findings.append(Finding("extra-store", cycle,
                                     f"cycle {cycle}: {slot} stores to mem[{terms.show(target)}]; no SSA op does"))
 
+    if kernel_memory is not None:
+        for word in sorted(ssa_memory.written | kernel_memory.written):
+            addr = terms.const(word)
+            if ssa_memory.load(addr) != kernel_memory.load(addr):
+                findings.append(Finding("wrong-final-memory", len(instrs),
+                                        f"final value at physical word {word} differs from SSA"))
+
     findings.sort(key=lambda f: f.cycle)
     return Report(
         findings=findings,
@@ -582,9 +631,9 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
 
 def explain_cycle(kernel: dict | list, sched: dict, cycle: int) -> list[str]:
     """Describe what each operand of each slot in `cycle` held when the cycle began."""
-    if _reads_after_store(sched):
-        raise ValueError("cycle explanation does not model intermediate main-memory writes; use check()")
     instrs = kernel["instrs"] if isinstance(kernel, dict) else kernel
+    if _reads_written_memory(sched, instrs):
+        raise ValueError("cycle explanation does not model these main-memory writes; use check()")
     terms = Terms()
     state = _Replay(terms, ssa_values(sched, terms))
     for c, bundle in enumerate(instrs[:cycle]):
