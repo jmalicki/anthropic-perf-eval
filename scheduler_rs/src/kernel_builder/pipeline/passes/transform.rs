@@ -286,10 +286,6 @@ impl Pass for TransformPass {
                 let (program, outcome, report) = apply_selected(program, nodes, batch, selection, 1)?;
                 ctx.route_lane_report = report;
                 (program, outcome)
-            } else {
-                apply_transform_with(program, t, batch_size, n_nodes)?
-            };
-            if outcome.sites == 0 && t != TransformKind::RouteLanesBankSites {
             } else if t == TransformKind::PureCse {
                 let (p, report, stats) = apply_pure_cse(
                     program,
@@ -304,7 +300,7 @@ impl Pass for TransformPass {
             let discovering = t == TransformKind::PureCse
                 && ctx.config.compiler.pure_cse_classes.as_ref().is_some_and(Vec::is_empty)
                 && outcome.refused.is_none();
-            if outcome.sites == 0 && !discovering {
+            if outcome.sites == 0 && !discovering && t != TransformKind::RouteLanesBankSites {
                 // Always shown: a requested rewrite that does nothing is usually a configuration
                 // mistake (the flag it stands for is also set, or, for prune-index, the mirrored
                 // index form, which has no zero-based update to prune).
