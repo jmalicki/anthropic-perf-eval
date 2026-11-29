@@ -121,16 +121,57 @@ fn lower(edit: &mut Surgery, site: RoutedSite) {
     edit.remove(at);
 }
 
-/// Run one or every eligible site in reverse source order. Banks in one rewrite use
-/// disjoint slices, so they never serialize each other due to placement.
-pub(crate) fn apply(
+pub(crate) const MAX_ROUTE_LANE_SITES: usize = 256;
+
+#[derive(Clone, Debug, Default)]
+pub struct RouteReport {
+    /// Pre-route op id, source round and source group, indexed by candidate ordinal.
+    pub candidates: Vec<(usize, Option<usize>, Option<usize>)>,
+    /// Ordinal of the route that was actually applied.
+    pub selected: Option<usize>,
+}
+
+/// The one-site pass's selection and reporting inputs.
+#[derive(Clone, Copy)]
+pub(crate) struct RouteSelection {
+    pub bank: bool,
+    pub ordinal: Option<usize>,
+    pub discover: bool,
+}
+
+#[cfg(test)]
+fn apply(
     program: SsaProgram,
     n_nodes: usize,
     batch_size: usize,
     bank: bool,
     limit: usize,
 ) -> Result<(SsaProgram, TransformOutcome), String> {
-    let unchanged = |program, reason: String| {
+    let (program, outcome, _) = apply_selected(
+        program,
+        n_nodes,
+        batch_size,
+        RouteSelection {
+            bank,
+            ordinal: None,
+            discover: false,
+        },
+        limit,
+    )?;
+    Ok((program, outcome))
+}
+
+/// Run one or every eligible site in reverse source order. Banks in one rewrite use
+/// disjoint slices, so they never serialize each other due to placement.
+pub(crate) fn apply_selected(
+    program: SsaProgram,
+    n_nodes: usize,
+    batch_size: usize,
+    selection: RouteSelection,
+    limit: usize,
+) -> Result<(SsaProgram, TransformOutcome, RouteReport), String> {
+    let mut report = RouteReport::default();
+    let unchanged = |program, reason: String, report| {
         let summary = format!("route produced lanes: {reason}");
         (
             program,
@@ -139,21 +180,23 @@ pub(crate) fn apply(
                 summary,
                 refused: Some(reason),
             },
+            report,
         )
     };
     if let Err(reason) = Surgery::check(&program) {
-        return Ok(unchanged(program, reason));
+        return Ok(unchanged(program, reason, report));
     }
     let Some(zero) = program.zero_vreg else {
         return Ok(unchanged(
             program,
             "no reserved zero for identity copies".into(),
+            report,
         ));
     };
-    let memory = if bank {
+    let memory = if selection.bank {
         match TemporaryMemory::analyze(&program, n_nodes, batch_size) {
             Ok(memory) => Some(memory),
-            Err(reason) => return Ok(unchanged(program, reason.0)),
+            Err(reason) => return Ok(unchanged(program, reason.0, report)),
         }
     } else {
         None
@@ -182,7 +225,9 @@ pub(crate) fn apply(
                             .iter()
                             .all(|lease| !lease.may_alias(&window.location))
                     })?;
-                leases.push(window.location);
+                if limit > 1 {
+                    leases.push(window.location);
+                }
                 Some(window)
             } else {
                 None
@@ -194,13 +239,60 @@ pub(crate) fn apply(
                 window,
             })
         })
-        .take(limit)
+        .take(if limit == 1 {
+            MAX_ROUTE_LANE_SITES
+        } else {
+            limit
+        })
         .collect();
+    report.candidates = candidates
+        .iter()
+        .map(|candidate| {
+            let op = &graph.ops[candidate.select.index];
+            let source = op.source_info.as_ref();
+            (
+                op.id,
+                source.and_then(|s| s.round),
+                source.and_then(|s| s.group),
+            )
+        })
+        .collect();
+    if selection.discover {
+        return Ok((
+            program,
+            TransformOutcome {
+                sites: 0,
+                summary: format!(
+                    "route produced lanes: found {} eligible sites",
+                    report.candidates.len()
+                ),
+                refused: None,
+            },
+            report,
+        ));
+    }
+    let candidates = if limit == 1 {
+        let ordinal = selection.ordinal.unwrap_or(0);
+        match candidates.into_iter().nth(ordinal) {
+            Some(candidate) => vec![candidate],
+            None if selection.ordinal.is_some() => {
+                return Ok(unchanged(
+                    program,
+                    format!("site {ordinal} is unavailable"),
+                    report,
+                ));
+            }
+            None => Vec::new(),
+        }
+    } else {
+        candidates
+    };
     let sites = candidates.len();
     if sites == 0 {
         return Ok(unchanged(
             program,
             "no live exclusive lane packs with legal backing".into(),
+            report,
         ));
     }
     let original_vreg_count = program.vreg_count;
@@ -209,8 +301,11 @@ pub(crate) fn apply(
         lower(&mut edit, candidate);
     }
     match edit.finish_or_refuse()? {
-        Finished::Done(program, report) => {
-            let copies = report
+        Finished::Done(program, surgery_report) => {
+            if limit == 1 {
+                report.selected = Some(selection.ordinal.unwrap_or(0));
+            }
+            let copies = surgery_report
                 .cascaded
                 .iter()
                 .filter(|(_, opcode, _)| *opcode == Opcode::Add)
@@ -223,11 +318,12 @@ pub(crate) fn apply(
                     summary,
                     refused: None,
                 },
+                report,
             ))
         }
         Finished::Refused(mut program, reason) => {
             program.vreg_count = original_vreg_count;
-            Ok(unchanged(program, reason))
+            Ok(unchanged(program, reason, report))
         }
     }
 }
@@ -290,6 +386,55 @@ mod tests {
                 4 * VLEN
             );
         }
+    }
+
+    #[test]
+    fn selects_an_explicit_site_from_a_stable_discovery_report() {
+        let spec = packet_spec();
+        let original = raw_program(&spec);
+        let run = |ordinal, discover| {
+            apply_selected(
+                clone_program(&original),
+                spec.n_nodes,
+                spec.batch_size,
+                RouteSelection {
+                    bank: true,
+                    ordinal,
+                    discover,
+                },
+                1,
+            )
+            .unwrap()
+        };
+        let (discovered, outcome, catalog) = run(None, true);
+        assert_eq!(discovered.vreg_count, original.vreg_count);
+        assert_eq!(outcome.sites, 0);
+        assert_eq!(catalog.candidates.len(), 4);
+        assert_eq!(catalog.selected, None);
+
+        let (_, legacy, default) = run(None, false);
+        assert_eq!(legacy.sites, 1);
+        assert_eq!(default.selected, Some(0));
+
+        let (chosen, outcome, explicit) = run(Some(2), false);
+        assert_eq!(outcome.sites, 1, "{}", outcome.summary);
+        assert_eq!(explicit.selected, Some(2));
+        assert_eq!(explicit.candidates, catalog.candidates);
+        let (_, round, group) = catalog.candidates[2];
+        let store = chosen
+            .ops
+            .iter()
+            .find(|op| op.opcode == Opcode::Store)
+            .unwrap();
+        let source = store.source_info.as_ref().unwrap();
+        assert_eq!((source.round, source.group), (round, group));
+
+        let (unchanged, outcome, rejected) = run(Some(8), false);
+        assert_eq!(outcome.sites, 0);
+        assert!(outcome.summary.contains("site 8 is unavailable"));
+        assert_eq!(rejected.selected, None);
+        assert_eq!(rejected.candidates, catalog.candidates);
+        assert_eq!(unchanged.vreg_count, original.vreg_count);
     }
 
     #[test]
