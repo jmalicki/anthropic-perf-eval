@@ -313,20 +313,21 @@ mod tests {
         let mut e = SsaEmitContext::new();
         e.reserve_zero_vreg();
         let address = e.emit_const_choice(6);
+        let predicate_address = e.emit_const_choice(5);
         let k = e.emit_const_choice(9);
         e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
         let input = e.emit_load(address);
         let first = e.emit_alu(Opcode::Add, input, k);
         let pred = e.emit_alu(Opcode::Lt, first, k);
-        e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
-        e.emit_store(address, pred);
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 5));
+        e.emit_store(predicate_address, pred);
         e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
         e.emit_store(address, first);
         e.emit_barrier();
         let second = e.emit_alu(Opcode::Add, k, input);
         let pred2 = e.emit_alu(Opcode::Lt, second, k);
-        e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
-        e.emit_store(address, pred2);
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 5));
+        e.emit_store(predicate_address, pred2);
         e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
         e.emit_store(address, second);
         finished(e)
@@ -441,6 +442,30 @@ mod tests {
         let (_, report, stats) = apply_pure_cse(branched, None, None).unwrap();
         assert!(report.refused.unwrap().contains("dominance"));
         assert!(stats.is_none());
+    }
+
+    #[test]
+    fn shares_commuting_vector_expressions_at_the_same_width() {
+        let mut e = SsaEmitContext::new();
+        e.reserve_zero_vreg();
+        let address = e.emit_const_choice(6);
+        let k = e.emit_const_choice(4);
+        let (a, b) = (e.emit_vbroadcast(address), e.emit_vbroadcast(k));
+        let first = e.emit_valu(Opcode::Eq, a, b);
+        let second = e.emit_valu(Opcode::Eq, b, a);
+        let scalar = e.emit_alu(Opcode::Eq, address, k);
+        for vector in [first, second] {
+            e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
+            e.emit_vstore(address, vector);
+        }
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
+        e.emit_store(address, scalar);
+        let p = finished(e);
+        let (q, report, stats) = apply_pure_cse(clone_program(&p), None, None).unwrap();
+        assert_eq!(report.n_sites(), 1);
+        assert_eq!(stats.unwrap().candidates[0].2, crate::types::VLEN);
+        assert_eq!(q.ops.iter().filter(|op| op.opcode == Opcode::Eq).count(), 2);
+        assert_same(&p, &q);
     }
 
     #[test]
