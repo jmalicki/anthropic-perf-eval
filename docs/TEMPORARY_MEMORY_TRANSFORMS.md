@@ -129,3 +129,38 @@ sh scripts/check_upstream.sh --strict --kernel full-on.kernel.json
 ```
 
 The plan file supplies the 32 deep packet groups, shallow groups `[2, 32]`, and 31 raw-root groups. A next targeted layout experiment can investigate sharing a multi-level depth-5–7 layout and fusing extraction, with setup and dependencies charged to the same schedule.
+
+## Three-level packets and fused extraction: matched ablation
+
+A local integration combined main `cb36d18`, coalescing at `136dc1e`, the packed three-level packet implementation `32e51bc`, and fused-load-window `5467737` (local integration commit `b1edab9`). The extension was rebuilt from that integration. These are single deterministic shaped-greedy builds of the same 953 plan, not a global search. The packet arm uses all 32 packet groups, three levels, packed layout, and the plan's shallow `[2, 32]` and raw-root 31. The fused arm applies `fused-load-window`; the right half additionally applies `coalesce-loads` after it. The capacity floor is for each emitted program and ignores precedence and scratch, not a lower bound on the problem.
+
+| Coalescing | Arm | Simulator / schedule cycles | Capacity / head-tail floor | Peak live words | Issued ALU / VALU / load / store / flow |
+|---|---|---:|---:|---:|---|
+| off | none | 953 / 951 | 943 / 945 | 1330 | 11275 / 5656 / 1816 / 47 / 730 |
+| off | packet | 966 / 964 | 954 / 956 | 1506 | 11418 / 5722 / 1576 / 63 / 826 |
+| off | fused | 952 / 950 | 943 / 945 | 1466 | 11259 / 5658 / 1816 / 47 / 730 |
+| off | both | 966 / 964 | 954 / 956 | 1506 | 11418 / 5722 / 1576 / 63 / 826 |
+| on | none | 951 / 949 | 942 / 944 | 1306 | 11264 / 5651 / 1791 / 47 / 728 |
+| on | packet | 963 / 961 | 953 / 955 | 1498 | 11391 / 5719 / 1551 / 63 / 824 |
+| on | fused | 951 / 949 | 942 / 944 | 1338 | 11264 / 5651 / 1791 / 47 / 728 |
+| on | both | 963 / 961 | 953 / 955 | 1498 | 11391 / 5719 / 1551 / 63 / 824 |
+
+Flow counts exclude the two pause bundles; simulator counts include them. All eight passed local values validation, symbolic bundle replay on both layouts, and the strict frozen harness. The full packet variant saves 240 load slots but adds setup and selection work; the capacity floor rises 11 cycles. Fused extraction alone improves the uncoalesced schedule by one cycle, but ties the coalesced baseline and uses more peak scratch in these runs. The 12-build local sensitivity check held the same plan and coalescing, varying raw-root 29, 30, 32; shallow prefixes `[1,32]`, `[3,32]`, `[2,29]`, `[2,30]`, `[2,31]`, plus combinations `(raw, shallow)=(30,[1,32]),(32,[3,32])` and fused runs at `(29,[2,32]),(31,[3,32])`. No build beat 951 cycles; `[2,29]` and `[2,30]` took 1018 and 1017 respectively, and the others took 951 or 952. This bounded check does not establish an optimum.
+
+Reproduce from the local integration source with its extension rebuilt by `sh scripts/build_scheduler_rs.sh --release`. The plan supplies the packet and shallow group counts. Add `--packet-levels 3 --packet-layout packed` for packet, `--transform fused-load-window` for fused, and `--transform coalesce-loads` for coalescing, preserving that transform order. Use POSIX shell word splitting:
+
+```sh
+common='--use-greedy --forest-height 10 --batch-size 256 --rounds 16
+  --emission-plan docs/emission_plans/values_tree_xor.json
+  --greedy-barriers none --greedy-priority wavefront --greedy-split-shift
+  --pressure-inflation-threshold 0.95 --greedy-load-priority final-last
+  --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages
+  --index-form mirrored --greedy-justify 10 --greedy-flow-priority chain-first
+  --greedy-alu-priority native-first --reassociate-gather-xor --select-bit-source path'
+uv run python generate_ssa_kernel.py $common --values-only --packet-levels 3 --packet-layout packed \
+  --transform fused-load-window --transform coalesce-loads --validate \
+  --output-json both.ssa.json --save-kernel both.kernel.json
+sh scripts/check_upstream.sh --strict --kernel both.kernel.json
+```
+
+For the same coalesced plan in full-output mode (`--full-output --index-early-terms final`), fused off and on both took 968 simulator / 966 schedule cycles with capacity / head-tail floors 960 / 962; peak live words increased from 1478 to 1525. Both passed local validation of values and indices, replay on both layouts, and the strict frozen harness (whose correctness assertion observes values). Temporal SSA equivalence using #117's verifier proved the fused values-only pairs with and without coalescing, and the full-output coalesced pair, on both layouts including the appropriate memory frame, with no Z3 queries. A smaller height-8, 9-round, batch-256 two-group three-level packet pair also proved on both layouts; this proof needed three Z3 queries per layout. The full-sized packet-versus-baseline temporal proof has not completed, so the full-sized packet results rely on numeric validation and bundle replay rather than that independent SSA equivalence check. Replay and equivalence use benchmark headers and zero initial indices, not arbitrary machine memory.
