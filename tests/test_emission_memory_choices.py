@@ -9,7 +9,8 @@ def test_memory_solver_combines_modes_and_obeys_index_buffer():
     choices = memory.MemoryChoices(32, 2, memory.REWRITES + memory.TERMINALS, True)
     opts = {"packet_groups": 4, "raw_root_groups": 6, "shallow_packet_groups": [0, 1],
             "packet_levels": 3, "packet_layout": "packed", "packet_third_level_groups": 3,
-            "transform": ["early-branch-bit", "memory-forward", "fused-load-window", "route-lanes-bank-one"]}
+            "transform": ["early-branch-bit", "memory-forward", "fused-load-window", "pure-cse",
+                          "route-lanes-bank-one"]}
     seed = choices.encode(opts)
     assert choices.decode(seed) == opts
     history = [{"point": list(seed), "simulator_cycles": 100,
