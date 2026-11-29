@@ -351,7 +351,7 @@ pub struct ProblemSpec {
     /// Prefix of groups fetching depth 5 and 6 from shared three-word subtree packets.
     /// Zero uses the ordinary gather encoding throughout the band.
     pub packet_groups: usize,
-    /// Round-zero groups using the raw value and raw root instead of both XORed with the same constant.
+    /// Round-zero groups using the raw input and raw root.
     pub raw_root_groups: usize,
     /// Prefix of packet groups for each complete depth-3/4 visit.
     pub shallow_packet_groups: Vec<usize>,
