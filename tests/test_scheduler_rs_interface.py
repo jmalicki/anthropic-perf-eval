@@ -67,6 +67,17 @@ def test_build_tick_tock_kernel_ssa_greedy():
     _run_kernel_and_assert_matches_reference(instrs, mem, BATCH_SIZE)
 
 
+def test_values_only_transform_applies_when_output_contract_is_omitted(tmp_path):
+    """The binding retains index stores for the explicit rewrite to remove."""
+    import scheduler_rs
+
+    _, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+        3, 15, 16, 4, verbose=False, transform=["values-only"],
+        output_json=str(tmp_path / "schedule.json"),
+    )
+    assert dict(stats["transform_sites"])["values-only"] == 2
+
+
 # Production-sized 4-round config: same as submission (forest_height=10, batch=256) but rounds=4.
 # Used for 4-round optimization effort submission-style correctness.
 FOUR_ROUND_FOREST_HEIGHT = 10
