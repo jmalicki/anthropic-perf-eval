@@ -93,8 +93,7 @@ impl Stamp {
 pub enum Finished {
     /// The rewritten program and the report.
     Done(SsaProgram, SurgeryReport),
-    /// The edit was refused; the program as it was given (only `vreg_count` may have grown)
-    /// and the reason.
+    /// The edit was refused; the original program and the reason.
     Refused(SsaProgram, String),
 }
 
@@ -141,6 +140,8 @@ enum Slot {
 /// Edits against a finished program; applied by `finish`.
 pub struct Surgery {
     program: SsaProgram,
+    /// Staged register allocation committed only when the edit succeeds.
+    next_vreg_id: u32,
     removed: BTreeSet<usize>,
     before: BTreeMap<usize, Vec<Slot>>,
     after: BTreeMap<usize, Vec<Slot>>,
@@ -380,6 +381,7 @@ impl Surgery {
             }
         }
         Ok(Surgery {
+            next_vreg_id: program.vreg_count,
             program,
             removed: BTreeSet::new(),
             before: BTreeMap::new(),
@@ -413,8 +415,8 @@ impl Surgery {
     /// # Returns
     /// The new VReg.
     pub fn fresh(&mut self, vector: bool) -> VReg {
-        let id = self.program.vreg_count;
-        self.program.vreg_count += 1;
+        let id = self.next_vreg_id;
+        self.next_vreg_id += 1;
         if vector {
             VReg::vector(id)
         } else {
@@ -670,7 +672,7 @@ impl Surgery {
     /// `Finished::Done` as `finish`, `Finished::Refused` with the original program and the
     /// reason, or an error for an inconsistency.
     pub fn finish_or_refuse(self) -> Result<Finished, String> {
-        let Surgery { mut program, removed, mut before, mut after, moved, rename, new_decompositions, foreign, .. } = self;
+        let Surgery { mut program, next_vreg_id, removed, mut before, mut after, moved, rename, new_decompositions, foreign, .. } = self;
         // Every rename chain must end (resolve below then terminates).
         for &start in rename.keys() {
             let mut seen: HashSet<VReg> = HashSet::from([start]);
@@ -890,7 +892,7 @@ impl Surgery {
             SsaProgram {
                 ops,
                 vreg_def,
-                vreg_count: program.vreg_count,
+                vreg_count: next_vreg_id,
                 const_alternatives: Vec::new(),
                 zero_vreg: program.zero_vreg,
                 vector_group_lanes: program.vector_group_lanes,
