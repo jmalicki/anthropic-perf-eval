@@ -1,4 +1,4 @@
-//! The critical-path rewrites R16 to R18 (docs/CRITICAL_PATH.md) as rules on a finished SSA
+//! The critical-path rewrites R16 to R19 (docs/CRITICAL_PATH.md) as rules on a finished SSA
 //! program. The emitter options `--reassociate-gather-xor`, `--index-early-terms` and
 //! `--select-xor-pushdown` write the same programs directly. The rules read no emitter state.
 //!
@@ -43,7 +43,11 @@
 //!     rounds up to the first wrap). The label is the emitter's tag: it chooses among sites
 //!     that are all valid, nothing else depends on it, and an untagged site is not rewritten.
 //!
-//! In all three the rewritten op keeps its VReg, labels, trace id and `keep_live`, so no
+//! * **`early-branch-bit`** (R19): recover the lazy hash parity from a different
+//!   multiply_add of the stage-4 input. The branch bit can reach the existing load address
+//!   arithmetic without waiting for the final hash XOR.
+//!
+//! In these rules the rewritten op keeps its VReg, labels, trace id and `keep_live`, so no
 //! reader is rewired; ops the rewrite removes or makes dead must not be kept live, traced or
 //! part of a vector group, or the site is rejected. Sites are matched on the original program
 //! and applied together, so a site that reads or edits an op an earlier accepted site removes
@@ -53,7 +57,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VarType};
 
-use super::super::SsaProgram;
+use super::super::{config::HASH_STAGES, SsaProgram};
 use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
 use super::rule::{AlternativeSpec, Fact, FactSource, Proposal, Rejection, Rule};
@@ -716,7 +720,6 @@ pub fn apply_select_xor(
 // ============================================================================
 
 const EARLY_BRANCH_BIT_RULE: &str = "early-branch-bit";
-use super::super::config::HASH_STAGES;
 
 const HASH_TAIL_SHIFT: i64 = HASH_STAGES[5].4;
 const HASH_STAGE4_MULTIPLIER: i64 = 1 + (1 << HASH_STAGES[4].4);
@@ -729,6 +732,7 @@ pub struct EarlyBranchBitRule;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EarlyBranchBitSite {
     bit: usize,
+    /// Branch production round and group, when supplied by the emitter.
     pub round_group: Option<(u32, u32)>,
     input: VReg,
     mask: VReg,

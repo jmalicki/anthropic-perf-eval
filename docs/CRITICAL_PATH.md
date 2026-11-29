@@ -269,3 +269,58 @@ uv run generate_ssa_kernel.py --rounds 16 --use-greedy --validate \
 #   --index-early-terms final --select-xor-pushdown first-pass
 ./scripts/check_upstream.sh --strict --kernel k.json
 ```
+
+## Early branch bits for load addresses
+
+`--transform early-branch-bit` matches the deferred-constant hash tail on finished
+SSA. Let `a = 9*y + C4` be its penultimate stage. The old branch bit is
+`(a ^ (a >> 16)) & 1`, where 1 means left. Adding `y << 16` to `a` flips bit 16
+by `y & 1`. Because `C4` is odd, a further `1 << 16` supplies the actual lazy
+hash polarity. R19 proves, for all 32-bit `y`, that
+
+```text
+(((65545*y + C4 + 65536) >> 16) & 1) = (a ^ (a >> 16)) & 1
+```
+
+The original hash still feeds the value chain. The new multiply-add and shift
+let the branch AND feed the address chain one dependency step earlier. The cost
+is two vector operations per rewritten bit plus two shared scalar constants
+and their broadcasts. The matcher requires a live load reachable through at
+most three intervening vector arithmetic ops. It uses neither memory-layout
+assumptions nor emitter tags to establish the identity.
+
+Pass `--early-branch-bit-groups` with one integer per production round to choose
+the first N groups of that round. The option intersects that prefix with the
+structural matches. Omitting the prefix uses every eligible site. The same
+list is accepted as the optional top-level `early_branch_bit_groups` field in
+an emission plan when the transform is enabled. The binding reports the actual
+`(round, group)` pairs in `early_branch_bit_sites`.
+
+The one-based position `q = idx + 1` follows `q' = 2*q + right`. A direct
+`vload(q)` would find the node in lane `forest_values_p - 1`, which is lane 6
+on the frozen layout and lane 7 on the development layout. A fixed lane
+therefore requires target specialization. A portable fixed-lane load still
+needs an address adjustment from the observed forest base. The rewrite keeps
+the existing portable address calculation.
+
+### Matched measurements
+
+These runs use the build options from
+[`values_tree_xor.json`](emission_plans/values_tree_xor.json). The coalesced
+series additionally applies `coalesce-loads` after early branch bits, using
+that rule's integration at `73a2870`. All rows passed memory-aware dataflow
+replay and reference simulation on both layouts.
+
+| Early-bit choice | Actual early sites | Seed schedule / simulator | Coalesced schedule / simulator |
+|---|---:|---:|---:|
+| Disabled | 0 | 951 / 953 | 949 / 951 |
+| All matches | 344 | 1043 / 1045 | 1041 / 1043 |
+| Round 1 only | 2 | 952 / 954 | 949 / 951 |
+| Round 9, group 0 only | 1 | 952 / 954 | 950 / 952 |
+
+In the round 9 singleton experiment on the original seed, the branch bit
+issued at cycle 160 and the final hash XOR at 162. The eight dependent
+round 10 gather loads moved from cycles 171–174 to 166–169. Total simulator
+time rose by one cycle. The single-round sweep and the tested late-round
+prefixes produced no total-cycle improvement on either seed. Full coverage
+increases vector work on both seeds.
