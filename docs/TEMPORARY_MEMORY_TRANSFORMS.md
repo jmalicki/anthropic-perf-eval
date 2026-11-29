@@ -210,3 +210,29 @@ At [integration commit `6c42749`](https://github.com/jmalicki/anthropic-perf-eva
 python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_memory_950.json \
   --budget 0 --memory-budget 12 --out mixed-winner.json --save-kernel mixed-kernel.json --trace mixed-trace.json
 ```
+
+## Sharing versus recomputation
+
+At [integration commit `21e0114`](https://github.com/jmalicki/anthropic-perf-eval/tree/21e0114), pure-CSE exposes 34 discovered expression classes on the measured plan and CP-SAT can select a signed subset. Starting from the 950 coalesced-and-bank-route incumbent, a 21-proposal run measured the following; CSE class selections were solver proposals, and each row retains the same access and packet settings. ALU and VALU are actual issued slots; peak is live scratch words. See the [complete trace](studies/stage1-cse-diverse-21-trace.json).
+
+| CSE choice | Classes shared / 34 | Simulator cycles | Peak live | ALU / VALU slots |
+|---|---:|---:|---:|---:|
+| Off | 0 | 950 | 1378 | 11255 / 5651 |
+| All | 34 | 950 | 1289 | 11246 / 5647 |
+| CP-SAT balanced | 17 | 950 | 1378 | 11262 / 5648 |
+| CP-SAT ranked | 33 | 950 | 1289 | 11254 / 5647 |
+| CP-SAT sparse | 9 | 950 | 1394 | 11254 / 5650 |
+
+The first equal-scoring incumbent was retained. These measurements show that changing sharing changes allocation and scheduling, and do not establish an optimum or a general scratch saving. The run included 21 proposals plus the seed; eight policy calibrations and joint early-bit and route-site proposals also consumed budget. The transform remains opt-in.
+
+A separate [12-proposal run](studies/stage1-cse-951-12-trace.json) started from the coalesced 951-cycle plan with no bank route. Off / all 34 / CP-SAT-selected 33 classes measured 951 / 951 / **950** simulator cycles, peak 1306 / 1297 / 1361, and ALU slots 11264 / 11255 / 11247. VALU slots were 5651 / 5647 / 5649. The mixed mask selected IDs 0–32 under signature `pure-cse/1:a03e1f20c6360801`. The earlier bank-route proposal tied 950 first and was retained by the search; the mixed CSE proposal was separately serialized and replayed at 950 / 948 schedule cycles. It passed strict frozen correctness and all eight speed tests. Temporal SSA equivalence from the 951 coalesced baseline to that mixed mask proved output values and memory outside indices on both benchmark layouts with no Z3 queries, subject to benchmark headers and zero initial indices.
+
+Reproduce the bounded 950 study and the separately serialized mixed-CSE replay from the integrated source and rebuilt extension:
+
+```sh
+python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_memory_950.json \
+  --budget 0 --memory-budget 21 --out cse-winner.json --trace cse-trace.json
+python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_cse_950.json \
+  --budget 0 --out cse-replay.json --save-kernel cse-kernel.json
+sh scripts/check_upstream.sh --strict --kernel cse-kernel.json
+```
