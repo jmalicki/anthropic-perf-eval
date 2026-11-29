@@ -477,6 +477,25 @@ fn test_gather_xor_rejects_a_node_xor_with_another_reader() {
 }
 
 #[test]
+fn test_gather_xor_uses_left_operand_when_right_has_another_reader() {
+    let mut p = raw_program(&small());
+    let (found, _) = sites(&GatherXorRule, &p);
+    let left = p.ops[found[0].inner].dest.unwrap();
+    let right = p.ops[found[1].inner].dest.unwrap();
+    // Move the left value's only reader to the end, where both inner XORs are available.
+    let old = found[0].xor;
+    p.ops[old].srcs = p.ops[found[0].inner].srcs.clone();
+    add_reader(&mut p, left);
+    let outer = p.ops.len() - 1;
+    p.ops[outer].opcode = Opcode::Xor;
+    p.ops[outer].srcs[1] = Operand::VReg(right);
+    let (after, _) = sites(&GatherXorRule, &p);
+    let site = after.iter().find(|s| s.xor == outer).expect("left inner is removable");
+    assert_eq!(site.inner, found[0].inner);
+    assert_eq!(site.inner_pos, 0);
+}
+
+#[test]
 fn test_gather_xor_needs_a_gathered_operand() {
     // The cached levels' node values are selects and constants, never loads lane by lane:
     // with every level cached there is no site, although every round XORs a node in.
@@ -769,8 +788,21 @@ fn test_first_pass_needs_the_tree_size() {
     let spec = small();
     let err = apply_transform_with(raw_program(&spec), SelectXorPushdownFirstPass, Some(spec.batch_size), None).err().unwrap();
     assert!(err.contains("tree size"), "{}", err);
+    let err = apply_transform_with(raw_program(&spec), SelectXorPushdownFirstPass, Some(spec.batch_size), Some(usize::MAX)).err().unwrap();
+    assert!(err.contains("representable size"), "{}", err);
     let err = apply_transform_with(raw_program(&spec), SelectXorPushdownFirstPass, Some(spec.batch_size), Some(10)).err().unwrap();
     assert!(err.contains("not a full binary tree"), "{}", err);
+}
+
+#[test]
+fn test_first_pass_rejects_height_mismatch_before_emission() {
+    let mut config = crate::kernel_builder::config::KernelConfig::default();
+    config.spec.forest_height = 3;
+    config.spec.n_nodes = 2047;
+    config.compiler.transforms.push(SelectXorPushdownFirstPass);
+    assert!(config.check_transforms().unwrap_err().contains("forest height"));
+    config.spec.forest_height = 10;
+    assert!(config.check_transforms().is_ok());
 }
 
 #[test]

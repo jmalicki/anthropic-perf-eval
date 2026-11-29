@@ -5,6 +5,12 @@
 //! emitter state (see `kernel_builder::transform`). With no transforms configured it does
 //! nothing, so default output is unchanged.
 //!
+//! `tree-access` is the exception: the kernel builder emits the canonical program with every
+//! alternative of every choice site built next to it by the emitter's own builders (dead code;
+//! `PipelineContext::tree_access` holds the record), and the transform selects among them
+//! (`transform::apply`). The record's op indices are those of the program as emitted, so it
+//! must be the first transform (`KernelConfig::check_transforms`).
+//!
 //! Rules apply in the order given. `prune-index`, `select-bits-path` and `mirror-index`
 //! declare the input precondition `InitialIndicesZero` and `values-only` the output contract `IndicesNotObserved`
 //! (`transform::values::Assumption`). The critical-path rules (`reassociate-gather-xor`,
@@ -16,14 +22,15 @@
 //! run with the same transforms lists them; `build_and_schedule_cpsat` checks they name
 //! vector ops of it.
 
-use crate::kernel_builder::config::TransformKind;
+use crate::kernel_builder::config::{AccessEncoding, TransformKind};
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 use crate::kernel_builder::transform::{
     apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
     SelectXorRule,
 };
 use crate::kernel_builder::transform::{
-    apply_hash_merge, apply_mirror_index, apply_prune_index, apply_select_bits, apply_values_only, HashMergeRule,
+    apply_hash_merge, apply_mirror_index, apply_prune_index, apply_select_bits, apply_tree_access_selection,
+    apply_values_only, HashMergeRule,
     MirrorIndexRule, PruneIndexRule, SelectBitsRule, ValuesOnlyRule,
 };
 use crate::kernel_builder::transform::MemoryLayout;
@@ -95,10 +102,7 @@ pub fn apply_transform_with(
             let n = n_nodes.ok_or_else(|| {
                 format!("transform {} needs the tree size (CompilerConfig::transform_n_nodes)", t.as_str())
             })?;
-            if !(n + 1).is_power_of_two() || n == 0 {
-                return Err(format!("transform {}: {} nodes is not a full binary tree", t.as_str(), n));
-            }
-            let forest_height = (n + 1).trailing_zeros() as usize - 1;
+            let forest_height = crate::kernel_builder::config::full_tree_height(n)?;
             let rule = SelectXorRule { rounds: SelectXorRounds::FirstPass { forest_height } };
             rule_outcome(apply_select_xor(program, &rule, |_| true)?)
         }
@@ -124,12 +128,53 @@ pub fn apply_transform_with(
             let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
             (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
         }
+        TransformKind::TreeAccess => {
+            return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
+                        TransformPass, first, on a program from the kernel builder"
+                .into())
+        }
         TransformKind::SelectBitsPath => {
             let (p, r) = apply_select_bits(program, &SelectBitsRule { layout: layout()?, ..SelectBitsRule::for_problem(0) }, |_| true)?;
             let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
             (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
         }
     })
+}
+
+/// The `tree-access` transform: select the planned alternative of every site.
+///
+/// # Arguments
+/// * `program` - The context's program, as emitted.
+/// * `ctx` - The context; its `tree_access` record is taken, so a second application fails.
+///
+/// # Returns
+/// The planned program and the outcome; `sites` counts the sites that no longer gather.
+fn apply_tree_access(program: SsaProgram, ctx: &mut PipelineContext) -> Result<(SsaProgram, TransformOutcome), String> {
+    let plan = ctx
+        .config
+        .compiler
+        .transform_access_plan
+        .clone()
+        .ok_or("transform tree-access needs a plan (CompilerConfig::transform_access_plan)")?;
+    let (spec, inst) = ctx.tree_access.take().ok_or(
+        "transform tree-access: no instantiation record for this program (it must be the first transform, on a \
+         program built by the kernel builder with this transform configured)",
+    )?;
+    let ops_before = program.ops.len();
+    let program = apply_tree_access_selection(&spec, &plan, program, &inst)?;
+    let sites = inst
+        .sites
+        .iter()
+        .filter(|s| plan[s.round as usize][s.group as usize] != AccessEncoding::Gather)
+        .count();
+    let summary = format!(
+        "tree-access: {} of {} choice sites select instead of gathering; {} ops (instantiated: {})",
+        sites,
+        inst.sites.len(),
+        program.ops.len(),
+        ops_before
+    );
+    Ok((program, TransformOutcome { summary, sites, refused: None }))
 }
 
 /// Applies `CompilerConfig::transforms` in order.
@@ -159,7 +204,11 @@ impl Pass for TransformPass {
                 zero_vreg: ctx.zero_vreg,
                 vector_group_lanes: ctx.vector_group_lanes.clone(),
             };
-            let (program, outcome) = apply_transform_with(program, t, batch_size, n_nodes)?;
+            let (program, outcome) = if t == TransformKind::TreeAccess {
+                apply_tree_access(program, ctx)?
+            } else {
+                apply_transform_with(program, t, batch_size, n_nodes)?
+            };
             if outcome.sites == 0 {
                 // Always shown: a requested rewrite that does nothing is usually a configuration
                 // mistake (the flag it stands for is also set, or, for prune-index, the mirrored
@@ -176,7 +225,10 @@ impl Pass for TransformPass {
                         (None, TransformKind::ReassociateGatherXor) => {
                             " (no gather, or --reassociate-gather-xor already set?)".into()
                         }
-                        (None, TransformKind::IndexEarlyFinal | TransformKind::IndexEarlyFirstGather) => {
+                        (None, TransformKind::IndexEarlyFirstGather) => {
+                            " (needs a mirrored final index store or a qualifying first gather address; or --index-early-terms already set?)".into()
+                        }
+                        (None, TransformKind::IndexEarlyFinal) => {
                             " (needs the mirrored index and a stored index after an update n' = 2n + bit; or \
                              --index-early-terms already set?)"
                                 .into()
@@ -186,6 +238,7 @@ impl Pass for TransformPass {
                              --select-xor-pushdown already set?)"
                                 .into()
                         }
+                        (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {
                             " (no bit-driven access at depth 3 or more, or --select-bit-source path already set?)".into()
                         }

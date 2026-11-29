@@ -249,8 +249,9 @@ impl Rule for GatherXorRule {
         }
         // The operand that is `node ^ K`; the last one if both are (the emitter writes
         // `val ^ x`).
+        let mut reason = "no operand is a gathered node xor another value".to_string();
         let mut found = None;
-        for pos in [0usize, 1] {
+        for pos in [1usize, 0] {
             let Some(inner) = graph.def_index(srcs[pos]) else { continue };
             let Some((_, xs)) = binary(&graph.ops[inner], Opcode::Xor) else { continue };
             let (node, k) = match (is_gathered(graph, xs[0]), is_gathered(graph, xs[1])) {
@@ -259,19 +260,21 @@ impl Rule for GatherXorRule {
                 // Two gathered operands: nothing arrives early, nothing to gain.
                 _ => continue,
             };
+            if srcs[0] == srcs[1] {
+                return reject("both operands are the same value");
+            }
+            if graph.readers(inner) != [i] {
+                reason = "the node xor has other readers".into();
+                continue;
+            }
+            if let Some(why) = not_removable(graph, inner, srcs[pos], "the node xor") {
+                reason = why;
+                continue;
+            }
             found = Some((pos, inner, node, k));
+            break;
         }
-        let Some((pos, inner, node, k)) = found else { return reject("no operand is a gathered node xor another value") };
-        if srcs[0] == srcs[1] {
-            // `x ^ x`: the value would be the op the rewrite removes.
-            return reject("both operands are the same value");
-        }
-        if graph.readers(inner) != [i] {
-            return reject("the node xor has other readers");
-        }
-        if let Some(why) = not_removable(graph, inner, srcs[pos], "the node xor") {
-            return Err(Rejection(why));
-        }
+        let (pos, inner, node, k) = found.ok_or(Rejection(reason))?;
         Ok(GatherXorSite {
             xor: i,
             inner,
@@ -618,8 +621,8 @@ impl Rule for SelectXorRule {
         }
         // One level only: an XOR that is itself an input of a select is the result of this
         // rewrite (`val ^ a` with `a` the select of the level below). Pushing it further is
-        // valid but doubles the XORs at every level, which no option asks for; it also makes
-        // the rule idempotent.
+        // valid but doubles the XORs at every level, which no option asks for. A later application can
+        // still match an outer XOR that reads the newly created select.
         let below_a_select = graph.readers(i).iter().any(|&u| {
             let user = &graph.ops[u];
             user.opcode == Opcode::SelectChoice && user.srcs.iter().skip(1).any(|s| s.as_vreg() == Some(r))

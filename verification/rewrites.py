@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 import sys
 
-from z3 import And, BitVec, BitVecVal, If, Int, LShR, Not, Or, Solver, ULT, URem
+from z3 import And, BitVec, BitVecSort, BitVecVal, Function, If, Int, LShR, Not, Or, Solver, ULT, URem
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -768,6 +768,112 @@ def check_select_xor_pushdown(ctx=None) -> tuple[str, str, float, dict]:
 
 
 # =============================================================================
+# Candidate rewrites of docs/TRANSFORM_RULE_CATALOGUE.md ("Candidates found while reading")
+# =============================================================================
+#
+# Counted in real programs by scripts/cse_candidates.py, which matches exactly the forms
+# proved here. R19 and R20 are unused numbers; these take the next ones after R25.
+
+VLEN = 8
+
+# Opcodes whose operands scripts/cse_candidates.py compares as a set.
+_COMMUTATIVE_OPS = {
+    "+": lambda a, b: a + b,
+    "*": lambda a, b: a * b,
+    "^": lambda a, b: a ^ b,
+    "&": lambda a, b: a & b,
+    "|": lambda a, b: a | b,
+    "==": lambda a, b: If(a == b, _const(1), _const(0)),
+}
+
+
+def check_cse_pure_op(ctx=None) -> tuple[str, str, float, dict]:
+    """R26: a later pure op with the same opcode and the same operand values can be replaced
+    by the earlier one (common subexpression elimination).
+
+    Three obligations, the ones the value numbering in scripts/cse_candidates.py uses:
+
+    1. Lane-wise, a vector op on equal operand vectors gives equal result vectors. The op is
+       modelled as an uninterpreted function per lane, so this holds for every opcode of the
+       vector ALU (the machine applies the scalar op to each lane and reads no other state).
+    2. For + * ^ & | == the operands may be swapped.
+    3. The two instances the catalogue names: the per-group true value `base + delta` of a
+       Standard select (the same two setup vectors in every group), and the mirrored gather
+       base `broadcast(forest_p + L_d)` of a level visited twice.
+    """
+    word = BitVecSort(WIDTH)
+    op = Function("op", word, word, word)
+    a = [_bv(f"a{i}") for i in range(VLEN)]
+    b = [_bv(f"b{i}") for i in range(VLEN)]
+    a2 = [_bv(f"a2_{i}") for i in range(VLEN)]
+    b2 = [_bv(f"b2_{i}") for i in range(VLEN)]
+    same_operands = And(*[x == y for x, y in zip(a + b, a2 + b2, strict=True)])
+    lanes_differ = Or(*[op(a[i], b[i]) != op(a2[i], b2[i]) for i in range(VLEN)])
+
+    x, y = _bv("x"), _bv("y")
+    swapped = [f(x, y) != f(y, x) for f in _COMMUTATIVE_OPS.values()]
+
+    base, delta = _bv("base"), _bv("delta")
+    forest_p, level_last = _bv("forest_p"), _bv("level_last")
+    group_g = [base + delta for _ in range(VLEN)]  # lane i of V+(B(base), B(delta)) in group g
+    group_h = [delta + base for _ in range(VLEN)]  # the same op in group h, operands in any order
+    visit_1 = [forest_p + level_last for _ in range(VLEN)]  # lane i of B(forest_p + L_d), first visit
+    visit_2 = [level_last + forest_p for _ in range(VLEN)]  # second visit of the level
+    instances = Or(
+        *[p != q for p, q in zip(group_g, group_h, strict=True)],
+        *[p != q for p, q in zip(visit_1, visit_2, strict=True)],
+    )
+    return _refute("R26-cse-pure-op", And(same_operands, lanes_differ), *swapped, instances, ctx=ctx)
+
+
+def check_cse_pure_op_needs_commutative(ctx=None) -> tuple[str, str, float, dict]:
+    """R26-needs-commutative: with the operands swapped a subtraction is another value (SAT),
+    so only the opcodes of obligation 2 are compared as a set."""
+    x, y = _bv("x"), _bv("y")
+    solver = Solver(ctx=ctx)
+    solver.add(x - y != y - x)
+    return ("R26-cse-pure-op-needs-commutative", str(solver.check()), 0.0, _stats(solver))
+
+
+def check_xor_pair_cancel(ctx=None) -> tuple[str, str, float, dict]:
+    """R27: `(x ^ k) ^ (y ^ k) = x ^ y`, and through a broadcast of a scalar XOR,
+    `(x ^ B(c)) ^ B(t ^ c) = x ^ B(t)`.
+
+    Round 0 is depth 0 for every lane. The value enters in the deferred form `v ^ C` (R2)
+    and the node is the root pre-XORed with the same constant, as a vector `B(tc0) ^ B(C)`
+    (Standard) or as the broadcast of the scalar `tc0 ^ C` (bit-driven encodings). Either way
+    the round-0 node XOR equals `v ^ B(tc0)`, the reference's `val ^ tree[0]`, so the entry
+    XOR is not needed. Lane-wise model: lane i of vbroadcast(s) is s.
+    """
+    x, y, k = _bv("x"), _bv("y"), _bv("k")
+    v = [_bv(f"v{i}") for i in range(VLEN)]
+    t, c = _bv("t"), _bv("c")
+    entry = [v[i] ^ c for i in range(VLEN)]  # v ^ B(c)
+    root_vector = [t ^ c for _ in range(VLEN)]  # B(t) ^ B(c), lane-wise
+    root_scalar = [(t ^ c) for _ in range(VLEN)]  # B(t ^ c)
+    want = [v[i] ^ t for i in range(VLEN)]  # v ^ B(t)
+    return _refute(
+        "R27-xor-pair-cancel",
+        (x ^ k) ^ (y ^ k) != x ^ y,
+        Or(*[entry[i] ^ root_vector[i] != want[i] for i in range(VLEN)]),
+        Or(*[entry[i] ^ root_scalar[i] != want[i] for i in range(VLEN)]),
+        # The concrete constant: the reference's round-0 hash input is val ^ tree[0].
+        (x ^ _const(STAGE5_XOR_CONST)) ^ (t ^ _const(STAGE5_XOR_CONST)) != x ^ t,
+        ctx=ctx,
+    )
+
+
+def check_xor_pair_cancel_needs_same_constant(ctx=None) -> tuple[str, str, float, dict]:
+    """R27-needs-same-constant: with two different constants the pair does not cancel (SAT).
+    The rewrite applies only where both sides carry the same value, which is why the site
+    search compares value numbers."""
+    x, y, k1, k2 = _bv("x"), _bv("y"), _bv("k1"), _bv("k2")
+    solver = Solver(ctx=ctx)
+    solver.add(k1 != k2, (x ^ k1) ^ (y ^ k2) != x ^ y)
+    return ("R27-xor-pair-cancel-needs-same-constant", str(solver.check()), 0.0, _stats(solver))
+
+
+# =============================================================================
 # Normal forms used by the SSA equivalence checker (verification/ssa_equivalence.py)
 # =============================================================================
 #
@@ -924,6 +1030,10 @@ REWRITE_CHECKS = [
     ("R17-index-early-terms", "V - (2n + bit) = madd(n, -2, V) - bit: one op after the newest bit", check_index_early_terms),
     ("R17-index-early-terms-needs-wrap", "With +2 instead of -2 the early form is wrong (SAT)", check_index_early_terms_needs_wrap),
     ("R18-select-xor-pushdown", "Round XOR pushed below the top select", check_select_xor_pushdown),
+    ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
+    ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
+    ("R27-xor-pair-cancel", "(x ^ k) ^ (y ^ k) = x ^ y, also through a broadcast of a scalar XOR", check_xor_pair_cancel),
+    ("R27-xor-pair-cancel-needs-same-constant", "The XOR pair cancels only for the same constant (SAT)", check_xor_pair_cancel_needs_same_constant),
     ("R21-linear-normal-form", "+, -, constant multiples and constant left shifts form linear forms", check_linear_normal_form),
     ("R22-xor-normal-form", "XOR expressions are a constant XOR a set of atoms", check_xor_normal_form),
     ("R23-equality-as-difference", "a == b is a - b == 0 (either sign)", check_equality_as_difference),
@@ -943,6 +1053,8 @@ EXPECT_SAT = {
     "R15-bits-from-index-needs-range",
     "R15-bit-path-steps-needs-boolean",
     "R17-index-early-terms-needs-wrap",
+    "R26-cse-pure-op-needs-commutative",
+    "R27-xor-pair-cancel-needs-same-constant",
 }
 
 

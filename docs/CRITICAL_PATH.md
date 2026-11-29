@@ -141,6 +141,16 @@ and compared by `uv run python -m scripts.justify_on_best_sweep` and by the ci_o
 pinned by `tests/test_justify_on_best_pin.py` (ci_only); the justify 50 column was measured
 once and is not in the data.
 
+**Re-measured 2026-11-28 on `main` at `09b455c`**, with the commands at the end of this section,
+`--validate` (PROVED and PASSED): path 1,012 / 1,014 and index 1,033 / 1,035 with all three
+rewrites and `--greedy-justify 10`, both passing `./scripts/check_upstream.sh --strict`;
+the same with justify 0: 1,044 / 1,046 and 1,047 / 1,049; path with R16 only, default const
+policy 1,031 / 1,033 -> 1,016 / 1,018 and `alu-first` 1,026 / 1,028 -> 1,016 / 1,018 (peaks
+1,520 and 1,497); index with `--index-early-terms final` 1,038 / 1,040 with and without
+justification. All unchanged. The justify 50 column, the sweep, the rewrites table (other
+than the rows just named) and the neighbours were not re-measured here (the sweep is rebuilt
+by `tests/test_justify_on_best_sweep.py` in CI). Raw outputs: `/Users/josephmalicki/src/anthropic-perf-eval-salvage/remeasure-2026-11/`.
+
 **What this branch's code change does and does not explain.** The change is that
 justification now models ALU-derived constants, so it runs with `--greedy-const-policy
 alu-first` (before, it skipped such schedules): that is the `alu-first` rows (1,026 -> 1,016, with R16 `--reassociate-gather-xor`; without R16 it is 1,019).

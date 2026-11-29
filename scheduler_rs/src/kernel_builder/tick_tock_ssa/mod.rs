@@ -731,6 +731,16 @@ fn export_partial_result_on_error_safe(
 impl SsaTickTockKernelBuilder {
     /// Create a new SSA kernel builder with the given configuration.
     pub fn new(config: KernelConfig) -> Self {
+        let mut config = config;
+        // The `tree-access` transform chooses among alternatives built next to each site of
+        // the canonical program: emit that program, instantiating (`new_instantiating`).
+        let tree_access_transform = config.tree_access_transform();
+        if let Err(e) = config.check_transforms() {
+            panic!("invalid transforms: {}", e);
+        }
+        if tree_access_transform {
+            config.spec.access_plan = Some(super::transform::cost::canonical_plan(&config.spec));
+        }
         let n_groups = config.n_groups();
         let n_iters = config.n_iters();
         // Round r visits depth r % tree_height() (`ProblemSpec::round_depth`).
@@ -741,7 +751,10 @@ impl SsaTickTockKernelBuilder {
         if let Err(e) = config.spec.check_critical_path_options() {
             panic!("invalid critical-path options: {}", e);
         }
-        let uses_depth4 = if config.spec.access_plan.is_some() {
+        let uses_depth4 = if tree_access_transform {
+            // Every alternative of every site is built, so level 4 is cached when visited.
+            (0..config.spec.rounds).any(|r| config.spec.round_depth(r) == 4)
+        } else if config.spec.access_plan.is_some() {
             // Some group selects among the cached level-4 nodes.
             [AccessEncoding::Bits, AccessEncoding::BitsFlow, AccessEncoding::Mobius]
                 .into_iter()
@@ -769,7 +782,7 @@ impl SsaTickTockKernelBuilder {
             depth4_broadcasts_initialized: false,
             uses_depth4,
             access_groups: None,
-            instantiation: None,
+            instantiation: tree_access_transform.then(Default::default),
             zero_vreg: None,
             cpsat_deterministic_time: None,
             cpsat_tuning: crate::cpsat_scheduler::CpsatTuning::default(),
@@ -813,6 +826,18 @@ impl SsaTickTockKernelBuilder {
             ops: self.emit.take_ops(),
             zero_vreg: self.zero_vreg,
         }
+    }
+
+    /// The input of the `tree-access` transform after `build`: the emission options and the
+    /// instantiation record, for `PipelineContext::tree_access`. `None` unless that transform
+    /// is requested (a builder made by `new_instantiating` keeps its record for its caller).
+    pub fn take_tree_access_transform_input(
+        &mut self,
+    ) -> Option<(super::config::ProblemSpec, super::transform::TreeAccessInstantiation)> {
+        if !self.config.tree_access_transform() {
+            return None;
+        }
+        self.instantiation.take().map(|inst| (self.config.spec.clone(), inst))
     }
 
     /// Build the kernel, returning just the ops (convenience for tests).
@@ -896,6 +921,7 @@ impl SsaTickTockKernelBuilder {
         config.bounds.greedy_use_full_bounds = self.config.compiler.greedy_use_full_bounds;
 
         let mut ctx = PipelineContext::new(program, config);
+        ctx.tree_access = self.take_tree_access_transform_input();
         ctx.run_greedy_pipeline(self.config.compiler.enable_ssa_dce).map_err(|e| {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);
@@ -1058,6 +1084,7 @@ impl SsaTickTockKernelBuilder {
             ..Default::default()
         };
         let mut ctx = PipelineContext::new(program, config);
+        ctx.tree_access = self.take_tree_access_transform_input();
 
         // Phase 1: [Transforms] + Dependencies + DCE + Bounds + Greedy (via pipeline passes)
         if !ctx.config.compiler.transforms.is_empty() {

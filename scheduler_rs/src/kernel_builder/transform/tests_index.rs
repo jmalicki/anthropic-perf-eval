@@ -82,6 +82,8 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             TransformKind::IndexEarlyFirstGather => s.index_early_terms = IndexEarlyTerms::FirstGather,
             TransformKind::SelectXorPushdownFirstPass => s.select_xor_pushdown = SelectXorPushdown::FirstPass,
             TransformKind::SelectXorPushdownAll => s.select_xor_pushdown = SelectXorPushdown::All,
+            // Not a flag: the plan is the caller's (`tests_tree_access.rs`).
+            TransformKind::TreeAccess => {}
         }
     }
     s

@@ -201,6 +201,9 @@ gathers there, the final mirrored index conversion if the last round leaves the 
 depth `d` (e.g. 15 rounds at height 10 and `L_4`; tested at that shape), with its ALU-derived
 alternatives recomputed there; and the broadcast of a level's first table entry, shared by leaf pairs and
 Mobius coefficients, which the emitter creates with the coefficients when no pair is used.
+It is requested with `--transform tree-access --transform-plan PATH` (the kernel builder
+then emits the instantiated program and the transform pass selects; restrictions and parity
+results in [TRANSFORM_PIPELINE_AS_BUILT.md](TRANSFORM_PIPELINE_AS_BUILT.md), "Tree access").
 
 ## 4. The objective: the capacity floor with choices resolved
 

@@ -117,6 +117,13 @@ pub struct PipelineContext {
     /// Per transform applied by `TransformPass`, in order: its name and the sites it rewrote
     /// (0 when it matched nothing or refused the program).
     pub transform_sites: Vec<(String, usize)>,
+    /// Input of the `tree-access` transform: the emission options of the program and the
+    /// record of the alternatives the emitter built next to each choice site. Set by the
+    /// kernel builder when that transform is requested; `TransformPass` takes it.
+    pub tree_access: Option<(
+        crate::kernel_builder::config::ProblemSpec,
+        crate::kernel_builder::transform::TreeAccessInstantiation,
+    )>,
 
     // --- Scheduling state ---
     /// ASAP/ALAP bounds (populated by ComputeBoundsPass, consumed by greedy + CP-SAT).
@@ -175,6 +182,7 @@ impl PipelineContext {
             zero_vreg,
             vector_group_lanes,
             transform_sites: Vec::new(),
+            tree_access: None,
             bounds: None,
             greedy_decisions: SchedulingDecisions::default(),
             final_decisions: SchedulingDecisions::default(),
