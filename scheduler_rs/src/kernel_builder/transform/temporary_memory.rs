@@ -208,6 +208,8 @@ mod tests {
         let spec = ProblemSpec {
             rounds: 2,
             batch_size: 16,
+            // The lease tests exercise restoration in both output arrays.
+            values_only: false,
             ..Default::default()
         };
         let program = raw_program(&spec);
