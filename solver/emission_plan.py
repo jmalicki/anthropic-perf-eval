@@ -23,6 +23,8 @@ depth-3/4 visit, overriding access rows for those groups. Its default is an empt
 The optional top-level `packet_groups` count selects the prefix of vector groups whose
 depth-5 and depth-6 gather entries share a subtree packet. The build driver applies it
 alongside the expanded access rows. The default is zero.
+The optional `raw_root_groups` count selects the round-zero prefix that combines raw
+input values with the raw root, cancelling the two matching XOR masks. It defaults to zero.
 
 Other keys (e.g. "comment", "predicted") are kept for the reader and ignored here. Encodings:
 

@@ -108,7 +108,7 @@ fn read_back(rejected: &BTreeMap<String, usize>) -> usize {
 }
 
 fn base() -> SsaProgram {
-    raw_program(&ProblemSpec { rounds: 2, ..Default::default() })
+    raw_program(&ProblemSpec { rounds: 2, values_only: false, ..Default::default() })
 }
 
 // ----------------------------------------------------------------------------
@@ -331,7 +331,7 @@ fn test_fold_absorbs_zero_and_folds_multiply_add() {
 
 #[test]
 fn test_shared_constant_sites_cite_cse_not_r12() {
-    let p = raw_program(&ProblemSpec::default());
+    let p = raw_program(&ProblemSpec { values_only: false, ..Default::default() });
     let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
     let (sites, _) = PruneIndexRule::for_problem(256).find_sites(&g, p.zero_vreg);
     let proofs = |kind: PruneKind| -> Vec<String> {

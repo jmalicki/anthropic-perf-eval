@@ -22,7 +22,7 @@ from kernel_build_args import add_kernel_build_args, build_kernel_with_args  # n
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMMON = (
-    "--use-greedy --rounds 16 --greedy-barriers none --greedy-priority wavefront --greedy-split-shift "
+    "--full-output --use-greedy --rounds 16 --greedy-barriers none --greedy-priority wavefront --greedy-split-shift "
     "--pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 "
     "--greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored"
 )

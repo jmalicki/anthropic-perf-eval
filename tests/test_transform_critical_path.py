@@ -25,7 +25,7 @@ from verification.kernel_dataflow import check  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUNDS, BATCH, HEIGHT = 6, 16, 10
 GROUPS = BATCH // 8
-BASE = dict(rounds=ROUNDS, batch_size=BATCH, use_greedy=True, merge_hash_stages=True, index_form="mirrored",
+BASE = dict(values_only=False, rounds=ROUNDS, batch_size=BATCH, use_greedy=True, merge_hash_stages=True, index_form="mirrored",
             cached_select="bits-flow", select_bit_source="path")
 
 # transform name -> (the flag it stands for, sites in the small build)
@@ -84,7 +84,7 @@ def build(**options):
             sched = json.load(f)
     instrs = json.loads(json.dumps(list(instrs)))
     assert check({"instrs": instrs}, sched).ok, f"dataflow replay failed for {options}"
-    assert validate_kernel(instrs, HEIGHT, opts["batch_size"], opts["rounds"], 123), f"validation failed for {options}"
+    assert validate_kernel(instrs, HEIGHT, opts["batch_size"], opts["rounds"], 123, values_only=opts["values_only"]), f"validation failed for {options}"
     return sched, stats
 
 

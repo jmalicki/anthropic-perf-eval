@@ -20,6 +20,11 @@ use crate::kernel_builder::pipeline::passes::transform::apply_transform;
 use crate::kernel_builder::SsaProgram;
 use crate::types::{Opcode, RegionKind, SsaOp};
 
+// Index transforms must start from observable index stores to exercise their removal.
+fn full_output_spec() -> ProblemSpec {
+    ProblemSpec { values_only: false, ..Default::default() }
+}
+
 pub(super) fn dce(p: &SsaProgram) -> SsaProgram {
     let mut q = clone_program(p);
     let (ops, vreg_def, const_alternatives) = eliminate_ssa_dead_code(
@@ -176,7 +181,7 @@ pub(super) fn check_parity(spec: &ProblemSpec, transforms: &[TransformKind], lab
 }
 
 pub(super) fn configs(rounds: usize) -> Vec<(String, ProblemSpec)> {
-    let d = ProblemSpec { rounds, ..Default::default() };
+    let d = ProblemSpec { rounds, ..full_output_spec() };
     let m = ProblemSpec { index_form: IndexForm::Mirrored, ..d.clone() };
     let mut out = vec![
         (format!("{}r default", rounds), d.clone()),
@@ -287,7 +292,7 @@ fn test_index_rules_find_the_same_sites_without_tags() {
         let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
         rule(source).find_sites(&g, p.zero_vreg).0.iter().map(|s| (s.kind, s.op, s.output, s.replacement)).collect::<Vec<_>>()
     };
-    let tagged = raw_program(&ProblemSpec::default());
+    let tagged = raw_program(&full_output_spec());
     let bare = stripped(&tagged);
     let by_ops = shape(&bare, ProposalSource::Ops);
     assert_eq!(by_ops.iter().filter(|s| s.0 == PruneKind::SharedConstant).count(), 31);
@@ -336,7 +341,7 @@ fn def(p: &SsaProgram, v: crate::types::VReg) -> usize {
 #[test]
 fn test_prune_index_refuses_an_index_it_cannot_show_is_zero() {
     use crate::types::{Engine, Operand, VReg};
-    let p16 = raw_program(&ProblemSpec::default());
+    let p16 = raw_program(&full_output_spec());
     // Without the input precondition, round 0's update is refused with its reason; round 11's
     // (after the wrap, constant propagation alone) and the wrap's shared zero still match.
     let unassumed = PruneIndexRule { assumptions: vec![], ..PruneIndexRule::for_problem(256) };
@@ -345,7 +350,7 @@ fn test_prune_index_refuses_an_index_it_cannot_show_is_zero() {
     assert_eq!(kinds.get(&PruneKind::SharedConstant), Some(&31));
     assert_eq!(reason_count(&rejected, "load of the input indices and initial-indices-zero is not declared"), 32, "{:?}", rejected);
 
-    let p2 = raw_program(&ProblemSpec { rounds: 2, ..Default::default() });
+    let p2 = raw_program(&ProblemSpec { rounds: 2, ..full_output_spec() });
     let rule = PruneIndexRule::for_problem(256);
     let first = {
         let g = SsaGraph::new(&p2.ops, &p2.vector_group_lanes);
@@ -400,7 +405,7 @@ fn test_prune_index_refuses_an_index_it_cannot_show_is_zero() {
 #[test]
 fn test_values_only_refuses_observed_or_unknown_stores() {
     use crate::types::{Engine, Operand, VReg};
-    let p = raw_program(&ProblemSpec { rounds: 2, ..Default::default() });
+    let p = raw_program(&ProblemSpec { rounds: 2, ..full_output_spec() });
     let sites = |p: &SsaProgram, rule: &ValuesOnlyRule| {
         let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
         rule.find_sites(&g, p.zero_vreg)
@@ -469,9 +474,36 @@ fn dead(map: &BTreeMap<(Option<u32>, String), usize>, round: u32, opcode: Opcode
 }
 
 #[test]
+fn test_values_only_final_index_dce() {
+    use crate::kernel_builder::config::IndexEarlyTerms;
+    use crate::types::MemRegion;
+
+    let spec = ProblemSpec {
+        forest_height: 7, n_nodes: 255, batch_size: 104, rounds: 7,
+        index_form: IndexForm::Mirrored, index_early_terms: IndexEarlyTerms::Final,
+        values_only: false, ..Default::default()
+    };
+    let full = raw_program(&spec);
+    let (transformed, report) = apply_values_only(full, &ValuesOnlyRule::for_problem(spec.batch_size), |_| true).unwrap();
+    assert_eq!(report.sites.get("index-store"), Some(&spec.n_groups()));
+    let direct = ProblemSpec { values_only: true, ..spec.clone() };
+    assert!(direct.check_access_plan().is_ok() && direct.check_critical_path_options().is_ok());
+    let mut actual = dce(&transformed);
+    let mut expected = dce(&raw_program(&direct));
+    stale_alternatives(&mut actual, &mut expected);
+    assert_eq!(canonical_ops(&actual), canonical_ops(&expected));
+    let stores: Vec<_> = actual.ops.iter().filter(|op| op.writes_memory())
+        .map(|op| op.mem_loc.unwrap()).collect();
+    assert!(stores.iter().all(|loc| loc.region == MemRegion::Values));
+    assert_eq!(stores.len(), spec.n_groups());
+    assert!(!actual.ops.iter().any(|op| op.region.is_some_and(|tag|
+        tag.kind == RegionKind::IndexStep && tag.round == Some((spec.rounds - 1) as u32))));
+}
+
+#[test]
 fn test_values_only_saving_comes_from_dce() {
     use Opcode::{And, MultiplyAdd, Sub, Vbroadcast};
-    let d2 = ProblemSpec { rounds: 2, ..Default::default() };
+    let d2 = ProblemSpec { rounds: 2, ..full_output_spec() };
     // Zero-based, standard access at depth 1 reads the index: only round 1's step dies.
     let (m, _) = values_only_dead(&d2);
     eprintln!("2r default: {:?}", m);
@@ -491,7 +523,7 @@ fn test_values_only_saving_comes_from_dce() {
     assert!(m.get(&(None, "Vbroadcast".to_string())).copied().unwrap_or(0) >= 1);
     assert_eq!((dead(&m, 1, And), dead(&m, 1, MultiplyAdd)), (32, 32));
 
-    let d16 = ProblemSpec::default();
+    let d16 = full_output_spec();
     // 16 rounds, default flags: round 15's access (depth 4, gathered) reads the index, so
     // only round 15's step dies.
     let (m, _) = values_only_dead(&d16);
@@ -541,7 +573,7 @@ fn test_values_only_delta_table() {
     for rounds in [2usize, 16] {
         for form in [IndexForm::ZeroBased, IndexForm::Mirrored] {
             for source in [SelectBitSource::Index, SelectBitSource::Path] {
-                let base = ProblemSpec { rounds, index_form: form, select_bit_source: source, ..Default::default() };
+                let base = ProblemSpec { rounds, index_form: form, select_bit_source: source, ..full_output_spec() };
                 let mut specs: Vec<(String, ProblemSpec)> = vec![("standard".into(), base.clone())];
                 for e in [Gather, Bits, BitsFlow, Mobius] {
                     specs.push((format!("{:?}", e), uniform_plan(&base, e)));
@@ -625,9 +657,9 @@ fn greedy(program: SsaProgram, transforms: Vec<TransformKind>) -> (usize, usize,
 fn test_index_transforms_schedule_like_the_flags_at_32_groups() {
     use TransformKind::*;
     let specs = [
-        ("16r default", ProblemSpec::default()),
-        ("16r mirrored bits", ProblemSpec { index_form: IndexForm::Mirrored, cached_select: CachedSelect::Bits, ..Default::default() }),
-        ("16r bits path", ProblemSpec { cached_select: CachedSelect::Bits, select_bit_source: SelectBitSource::Path, ..Default::default() }),
+        ("16r default", full_output_spec()),
+        ("16r mirrored bits", ProblemSpec { index_form: IndexForm::Mirrored, cached_select: CachedSelect::Bits, ..full_output_spec() }),
+        ("16r bits path", ProblemSpec { cached_select: CachedSelect::Bits, select_bit_source: SelectBitSource::Path, ..full_output_spec() }),
     ];
     for (label, spec) in specs {
         for ts in [vec![PruneIndex], vec![ValuesOnly], vec![PruneIndex, ValuesOnly]] {
@@ -654,7 +686,7 @@ fn test_index_transforms_schedule_like_the_flags_at_32_groups() {
 /// Apply `mutate` to the first site of `kind` in the 16-round default program and return that
 /// op's rejection.
 fn prune_near_miss(kind: PruneKind, mutate: impl Fn(&mut SsaProgram, usize)) -> String {
-    let mut p = raw_program(&ProblemSpec::default());
+    let mut p = raw_program(&full_output_spec());
     let rule = PruneIndexRule::for_problem(256);
     let op = {
         let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
@@ -703,7 +735,7 @@ fn test_prune_index_near_misses_are_refused() {
 
 #[test]
 fn test_values_only_refuses_a_store_carrying_keep_live() {
-    let mut p = raw_program(&ProblemSpec { rounds: 2, ..Default::default() });
+    let mut p = raw_program(&ProblemSpec { rounds: 2, ..full_output_spec() });
     let store = found_store(&p, 3);
     let v = p.ops[0].dest.unwrap();
     p.ops[store].keep_live = Some(vec![v]);
@@ -719,7 +751,7 @@ fn test_prune_index_match_site_agrees_with_find_sites() {
     // 16 rounds: round 11's updates and the wrap's shared zeros are sites only with the zero
     // register known; match_site (rule.with_zero) must see them as find_sites does.
     use super::rule::{Proposal, Rule};
-    let p = raw_program(&ProblemSpec::default());
+    let p = raw_program(&full_output_spec());
     let rule = PruneIndexRule::for_problem(256).with_zero(p.zero_vreg);
     let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
     let (sites, _) = rule.find_sites(&g, None);
@@ -734,7 +766,7 @@ fn test_prune_index_match_site_agrees_with_find_sites() {
 fn test_rule_reports_carry_the_assumptions_used() {
     // prune-index relies on InitialIndicesZero only for round 0's update; values-only always
     // relies on IndicesNotObserved. The reports list them (and the layout), each once.
-    let p = raw_program(&ProblemSpec { rounds: 2, ..Default::default() });
+    let p = raw_program(&ProblemSpec { rounds: 2, ..full_output_spec() });
     let (_, prune) = super::prune_index::apply_prune_index(clone_program(&p), &PruneIndexRule::for_problem(256), |_| true).unwrap();
     assert_eq!(prune.assumptions(), vec!["initial-indices-zero"]);
     assert!(prune.facts.iter().any(|f| f.name == "memory_layout"));
@@ -743,7 +775,7 @@ fn test_rule_reports_carry_the_assumptions_used() {
     assert_eq!(vo.assumptions(), vec!["indices-not-observed"]);
     // A prune of a program whose zeros come from constants only (after the wrap, no round 0
     // site selected) assumes nothing.
-    let p16 = raw_program(&ProblemSpec::default());
+    let p16 = raw_program(&full_output_spec());
     let rule = PruneIndexRule::for_problem(256);
     let (_, post_wrap) = super::prune_index::apply_prune_index(clone_program(&p16), &rule, |s| s.round.map_or(false, |r| r >= 10)).unwrap();
     assert!(post_wrap.n_sites() > 0);
@@ -755,7 +787,7 @@ fn test_index_rules_report_no_assumption_when_refused() {
     use super::prune_index::apply_prune_index;
     // A trace id on an op the rule removes (no op carries it afterwards) refuses the edit; a
     // refused rewrite relied on nothing, so no assumption is reported.
-    let spec = ProblemSpec { rounds: 2, ..Default::default() };
+    let spec = ProblemSpec { rounds: 2, ..full_output_spec() };
     let p = raw_program(&spec);
     let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
     // prune-index: the initial-index load that only the zero-factor update reads (the edit

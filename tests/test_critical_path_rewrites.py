@@ -19,7 +19,7 @@ from verification.kernel_dataflow import check  # noqa: E402
 
 ROUNDS, BATCH, HEIGHT = 6, 16, 10
 BASE = dict(rounds=ROUNDS, batch_size=BATCH, use_greedy=True, merge_hash_stages=True, index_form="mirrored",
-            cached_select="bits-flow", select_bit_source="path")
+            cached_select="bits-flow", select_bit_source="path", values_only=False)
 
 
 def build(**options):
@@ -33,7 +33,7 @@ def build(**options):
     instrs = json.loads(json.dumps(list(instrs)))
     assert check({"instrs": instrs}, sched).ok, f"dataflow replay failed for {options}"
     for seed in (123, 7):
-        assert validate_kernel(instrs, height, batch, rounds, seed), f"validation failed for {options} (seed {seed})"
+        assert validate_kernel(instrs, height, batch, rounds, seed, values_only=opts["values_only"]), f"validation failed for {options} (seed {seed})"
     bops = sb.ops_from_schedule_json(sched, "run")
     h, tl = sb.heads(bops), sb.tails(bops)
     ssa = {o["id"]: o for o in sched["ssa_ops"]}
@@ -179,8 +179,10 @@ def test_pushdown_with_bits_only_at_depth_1_is_rejected():
         build_kernel_with_args(verbose=False, **opts, emission_plan=plan, select_xor_pushdown="all")
 
 
-def test_index_early_terms_final_with_values_only_is_rejected():
-    """--values-only drops the final index store, so 'final' has nothing to rewrite."""
-    with pytest.raises(ValueError, match="applies to no op"):
-        build_kernel_with_args(verbose=False, **{**BASE, **WRAP, "rounds": 7, "values_only": True,
-                                                 "index_early_terms": "final"})
+@pytest.mark.parametrize("index_form", ["mirrored", "zero-based"])
+def test_index_early_terms_final_with_values_only_matches_plain_emission(index_form):
+    """An inherited final-index rewrite has no index output to change."""
+    opts = {**BASE, **WRAP, "rounds": 7, "values_only": True, "index_form": index_form}
+    plain, _ = build_kernel_with_args(verbose=False, output_json=os.devnull, **opts)
+    final, _ = build_kernel_with_args(verbose=False, output_json=os.devnull, index_early_terms="final", **opts)
+    assert list(final) == list(plain)

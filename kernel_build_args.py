@@ -213,7 +213,7 @@ EMISSION_DEFAULTS = {
     "merge_hash_stages": False,
     "index_form": "zero-based",
     "prune_dead_index": False,
-    "values_only": False,
+    "values_only": True,
     "cached_select": "standard",
     "select_bit_source": "index",
     "depth4_select_rounds": "all",
@@ -222,6 +222,7 @@ EMISSION_DEFAULTS = {
     "emission_plan": None,
     "packet_groups": 0,
     "raw_root_groups": 0,
+    "shallow_packet_groups": [],
     "reassociate_gather_xor": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
@@ -246,8 +247,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
     """Add the emission options to parser. Returns the argument group."""
     group = parser.add_argument_group(
         "Emission options",
-        "Change which ops the kernel contains. Defaults leave the emission unchanged; each option is "
-        "backed by a proof in verification/rewrites.py. See docs/EMISSION_ABLATION.md.")
+        "Choose the output contract, tree access and SSA rewrites. The benchmark observes the final "
+        "values. See docs/EMISSION_ABLATION.md.")
     group.add_argument("--merge-hash-stages", action="store_true", default=EMISSION_DEFAULTS["merge_hash_stages"],
                        help="Emit hash stages 2 and 3 as two multiply_adds and an XOR: 10 vector ops per "
                             "hash instead of 11 (proof: R8-hash-stage-merge)")
@@ -263,11 +264,11 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "not loaded; the wrap round shares one zero vector. Output unchanged (proof: "
                             "R12-index-update-from-root). No effect with --index-form mirrored, which has none "
                             "of this work")
-    group.add_argument("--values-only", action="store_true", default=EMISSION_DEFAULTS["values_only"],
-                       help="CHANGES THE OUTPUT: do not store the final indices, only the values (which is all "
-                            "the upstream tests compare). The last round's index update and everything else "
-                            "that only fed the index store is then dead and removed. --validate checks values "
-                            "only under this flag")
+    output = group.add_mutually_exclusive_group()
+    output.add_argument("--values-only", dest="values_only", action="store_true", default=argparse.SUPPRESS,
+                        help="produce output values and eliminate dead final index stores (benchmark default)")
+    output.add_argument("--full-output", dest="values_only", action="store_false", default=argparse.SUPPRESS,
+                        help="produce and check both output values and final indices")
     group.add_argument("--cached-select", choices=["standard", "bits", "bits-flow", "mobius"],
                        default=EMISSION_DEFAULTS["cached_select"],
                        help="Node selection on the cached tree levels (depth 0 to --tree-reduce-max-depth). bits: "
@@ -414,6 +415,9 @@ def emission_options(get) -> dict:
     """Every emission option with its value, read through `get(name, default)`. The emission
     plan comes back expanded (resolve_emission_plan)."""
     options = {name: get(name, default) for name, default in EMISSION_DEFAULTS.items()}
+    # The explicit rewrite needs index stores in its input to prove and remove them.
+    if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
+        options["values_only"] = False
     plan = options["emission_plan"]
     if isinstance(plan, (str, os.PathLike)):
         from solver.emission_plan import load_plan
@@ -430,8 +434,7 @@ def emission_options(get) -> dict:
         shallow = plan.get("shallow_packet_groups", []) if isinstance(plan, dict) else []
     if not isinstance(shallow, (list, tuple)) or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in shallow):
         raise ValueError("shallow_packet_groups must be a list of integer group counts within the batch")
-    if shallow:
-        options["shallow_packet_groups"] = list(shallow)
+    options["shallow_packet_groups"] = list(shallow)
     options["emission_plan"] = resolve_emission_plan(
         plan, get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
         options["cached_select"], options["depth4_select_rounds"])

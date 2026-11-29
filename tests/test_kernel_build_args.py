@@ -29,6 +29,24 @@ def test_cli_kwargs_default_n_nodes_is_2047():
     assert args_to_build_kwargs(None, n_nodes=31, use_git_sha=False)["n_nodes"] == 31
 
 
+def test_explicit_values_only_rule_removes_emitted_stores(tmp_path):
+    import argparse
+
+    from generate_ssa_kernel import indices_unobserved_after_build
+    from kernel_build_args import add_kernel_build_args, build_kernel_with_args
+
+    parser = argparse.ArgumentParser()
+    add_kernel_build_args(parser)
+    args = parser.parse_args(["--transform", "values-only"])
+    assert args_to_build_kwargs(args, use_git_sha=False)["values_only"] is False
+    _, stats = build_kernel_with_args(
+        forest_height=3, batch_size=16, rounds=2, transform=["values-only"],
+        use_greedy=True, verbose=False, use_git_sha=False, output_json=str(tmp_path / "schedule.json"),
+    )
+    assert dict(stats["transform_sites"])["values-only"] == 2
+    assert indices_unobserved_after_build(False, args.transform, stats)
+
+
 def test_greedy_barriers_flag_reaches_kwargs_and_run_options():
     """--greedy-barriers defaults to 'round' and is passed to the binding and recorded."""
     import argparse
@@ -372,7 +390,26 @@ def test_validate_only_ignores_a_values_only_transform(monkeypatch):
 
     seen = []
     monkeypatch.setattr(generate_ssa_kernel, "run_validate_only", lambda *a, values_only=False, **k: seen.append(values_only) or 0)
-    for extra, expected in [(["--transform", "values-only"], False), (["--values-only"], True), ([], False)]:
+    for extra, expected in [(["--transform", "values-only"], None), (["--values-only"], True), (["--full-output"], False), ([], None)]:
         monkeypatch.setattr(sys, "argv", ["generate_ssa_kernel.py", "--validate-only", "k.json"] + extra)
         assert generate_ssa_kernel.main() == 0
         assert seen[-1] is expected, extra
+
+
+@pytest.mark.parametrize("metadata,override,expected", [
+    ({}, None, False),
+    ({"values_only": False}, None, False),
+    ({"values_only": True}, None, True),
+    ({"values_only": True}, False, False),
+    ({}, True, True),
+])
+def test_saved_contract_replay_uses_metadata_or_explicit_override(tmp_path, monkeypatch, metadata, override, expected):
+    import generate_ssa_kernel
+
+    kernel = tmp_path / "kernel.json"
+    kernel.write_text(json.dumps({"instrs": [], **metadata}))
+    seen = []
+    monkeypatch.setattr(generate_ssa_kernel, "validate_kernel",
+                        lambda *args, values_only, **kwargs: seen.append(values_only) or True)
+    assert generate_ssa_kernel.run_validate_only(kernel, 2, 8, 1, 123, values_only=override) == 0
+    assert seen == [expected]

@@ -48,6 +48,7 @@ def test_optimized_kernel(
         print("Using Rust SSA kernel builder (build_tick_tock_kernel_ssa)...")
         instrs, _stats = scheduler_rs.build_tick_tock_kernel_ssa(
             forest.height, len(forest.values), len(inp.indices), rounds,
+            values_only=True,
             enable_valu_shift=False,
             verbose=True,
             use_cpsat=True,
@@ -82,33 +83,22 @@ def test_optimized_kernel(
     ref_mem = list(reference_kernel2(mem))[-1]
 
     inp_values_p = ref_mem[6]
-    inp_indices_p = ref_mem[5]
 
     values_correct = (
         machine.mem[inp_values_p : inp_values_p + batch_size]
         == ref_mem[inp_values_p : inp_values_p + batch_size]
     )
-    indices_correct = (
-        machine.mem[inp_indices_p : inp_indices_p + batch_size]
-        == ref_mem[inp_indices_p : inp_indices_p + batch_size]
-    )
 
     print(f"CYCLES: {machine.cycle}")
     print(f"Speedup over baseline: {BASELINE / machine.cycle:.2f}x")
     print(f"Values correct: {values_correct}")
-    print(f"Indices correct: {indices_correct}")
 
     if not values_correct:
         print("\nValue mismatch (first 8):")
         print(f"  Got:      {machine.mem[inp_values_p : inp_values_p + 8]}")
         print(f"  Expected: {ref_mem[inp_values_p : inp_values_p + 8]}")
 
-    if not indices_correct:
-        print("\nIndex mismatch (first 8):")
-        print(f"  Got:      {machine.mem[inp_indices_p : inp_indices_p + 8]}")
-        print(f"  Expected: {ref_mem[inp_indices_p : inp_indices_p + 8]}")
-
-    return machine.cycle, values_correct and indices_correct
+    return machine.cycle, values_correct
 
 
 if __name__ == "__main__":

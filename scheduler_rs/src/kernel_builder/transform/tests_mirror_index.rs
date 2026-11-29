@@ -16,7 +16,7 @@ use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 const BATCH: usize = 256;
 
 fn mirror_configs(rounds: usize) -> Vec<(String, ProblemSpec)> {
-    let d = ProblemSpec { rounds, ..Default::default() };
+    let d = ProblemSpec { rounds, values_only: false, ..Default::default() };
     let mut out = vec![
         (format!("{}r standard d3", rounds), d.clone()),
         (format!("{}r standard d4", rounds), ProblemSpec { tree_reduce_max_depth: 4, ..d.clone() }),
@@ -137,7 +137,7 @@ fn test_mirror_index_preserves_outputs() {
 
 #[test]
 fn test_mirror_index_without_tags() {
-    let spec = ProblemSpec { cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, ..Default::default() };
+    let spec = ProblemSpec { cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, values_only: false, ..Default::default() };
     let tagged = raw_program(&spec);
     let mut bare = clone_program(&tagged);
     for op in &mut bare.ops {
@@ -159,7 +159,7 @@ fn test_mirror_index_without_tags() {
 fn test_mirror_index_plan_reads_depths_from_the_ops() {
     // 16 rounds: 15 steps per group (the wrap round has none); every step's depth (steps since
     // the zero it starts from, read from the ops) equals the emitter's depth tag.
-    let spec = ProblemSpec::default();
+    let spec = ProblemSpec { values_only: false, ..Default::default() };
     let p = raw_program(&spec);
     let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
     let plan = rule().plan(&g, p.zero_vreg).unwrap();
@@ -175,7 +175,7 @@ fn test_mirror_index_plan_reads_depths_from_the_ops() {
 
 #[test]
 fn test_mirror_index_leaves_a_mirrored_program_alone() {
-    let spec = ProblemSpec { index_form: IndexForm::Mirrored, cached_select: CachedSelect::Bits, ..Default::default() };
+    let spec = ProblemSpec { index_form: IndexForm::Mirrored, cached_select: CachedSelect::Bits, values_only: false, ..Default::default() };
     let p = raw_program(&spec);
     let (q, report) = apply_mirror_index(clone_program(&p), &rule()).unwrap();
     assert_eq!(report.n_sites(), 0);
@@ -188,7 +188,7 @@ fn test_mirror_index_leaves_a_mirrored_program_alone() {
 // ----------------------------------------------------------------------------
 
 fn spec5() -> ProblemSpec {
-    ProblemSpec { rounds: 5, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 3, ..Default::default() }
+    ProblemSpec { rounds: 5, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 3, values_only: false, ..Default::default() }
 }
 
 /// Apply the rule and require it refused the program unchanged with a reason containing `text`.
@@ -227,7 +227,7 @@ fn renumber(p: &mut SsaProgram) {
 fn test_mirror_index_needs_initial_indices_zero() {
     // Without the assumption the first pass is not shown to start at 0: rewriting only the
     // chains after the wrap would leave a mix, so the program is refused.
-    let p = raw_program(&ProblemSpec { rounds: 16, ..Default::default() });
+    let p = raw_program(&ProblemSpec { rounds: 16, values_only: false, ..Default::default() });
     let unassumed = MirrorIndexRule { assumptions: vec![], ..rule() };
     assert_refused(p, &unassumed, "initial-indices-zero is not declared");
 }
@@ -281,7 +281,7 @@ fn test_mirror_index_refuses_a_wrong_step_multiplier() {
 #[test]
 fn test_mirror_index_refuses_a_gather_from_a_non_broadcast_base() {
     // A gather address idx + v with v not a broadcast (here the group's value vector).
-    let spec = ProblemSpec { rounds: 6, ..Default::default() };
+    let spec = ProblemSpec { rounds: 6, values_only: false, ..Default::default() };
     let mut p = raw_program(&spec);
     let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
     let plan = rule().plan(&g, p.zero_vreg).unwrap();
@@ -296,7 +296,7 @@ fn test_mirror_index_refuses_a_gather_from_a_non_broadcast_base() {
 #[test]
 fn test_mirror_index_refuses_a_compare_with_a_non_constant() {
     // Standard depth 1: idx == 1 becomes idx == (a value vector).
-    let spec = ProblemSpec { rounds: 3, ..Default::default() };
+    let spec = ProblemSpec { rounds: 3, values_only: false, ..Default::default() };
     let mut p = raw_program(&spec);
     let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
     let plan = rule().plan(&g, p.zero_vreg).unwrap();
@@ -529,7 +529,7 @@ fn test_surgery_finish_rechecks_single_assignment() {
 fn test_mirror_index_does_not_reuse_an_assumed_constant() {
     // `t = loaded_idx + 1` (1 only under InitialIndicesZero) at the program start: the depth-1
     // compare constant L_1 - 1 = 1 must come from a real constant, not from t.
-    let spec = ProblemSpec { rounds: 3, ..Default::default() };
+    let spec = ProblemSpec { rounds: 3, values_only: false, ..Default::default() };
     let mut p = raw_program(&spec);
     let (c5, ptr, idx, c1, t) = (fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false));
     let mut k5 = SsaOp::new(0, Engine::Load, Opcode::ConstChoice, Some(c5), vec![Operand::Imm(5)]);
@@ -635,7 +635,7 @@ fn test_mirror_index_refuses_an_index_stored_elsewhere() {
 // Finding 5: positive tests on perturbed input, checked before vs after.
 
 fn standard3() -> ProblemSpec {
-    ProblemSpec { rounds: 3, ..Default::default() }
+    ProblemSpec { rounds: 3, values_only: false, ..Default::default() }
 }
 
 /// First use of `kind` in the plan of `p`: (reader op, index value).
@@ -665,7 +665,7 @@ fn test_mirror_index_rewrites_perturbed_compares() {
 
 #[test]
 fn test_mirror_index_rewrites_perturbed_gathers() {
-    let spec = ProblemSpec { rounds: 6, ..Default::default() };
+    let spec = ProblemSpec { rounds: 6, values_only: false, ..Default::default() };
     // Swapped operands: vbroadcast + idx.
     let mut p = raw_program(&spec);
     let (r, _) = first_use(&p, |u| matches!(u, IndexUse::Gather { .. }));
@@ -819,7 +819,7 @@ fn test_mirror_index_kernel_equals_the_flag_kernel() {
         // dep_ids print in iteration order and are not part of the kernel).
         ctx.into_result().unwrap().ops.iter().map(|o| format!("{} {:?} {:?}", o.cycle, o.engine, o.slot)).collect::<Vec<String>>()
     };
-    let mirrored = ProblemSpec { merge_hash_stages: true, index_form: IndexForm::Mirrored, ..Default::default() };
+    let mirrored = ProblemSpec { merge_hash_stages: true, index_form: IndexForm::Mirrored, values_only: false, ..Default::default() };
     let spec = ProblemSpec { access_plan: Some(flow90_plan(&mirrored)), ..mirrored };
     let flag = raw_program(&spec);
     let zero_based = raw_program(&ProblemSpec { index_form: IndexForm::ZeroBased, ..spec.clone() });
@@ -867,7 +867,7 @@ fn test_mirror_index_records_an_assumption_from_a_step_constant() {
     // With --prune-dead-index every chain starts at `2 - b` (no loaded index): nothing is
     // assumed. Make one step's constant 2 `vbroadcast(loaded_idx + 2)` (2 only when the input
     // indices are 0): the rewrite now relies on InitialIndicesZero and says so.
-    let spec = ProblemSpec { rounds: 3, prune_dead_index: true, ..Default::default() };
+    let spec = ProblemSpec { rounds: 3, prune_dead_index: true, values_only: false, ..Default::default() };
     let p = raw_program(&spec);
     let (_, report) = apply_mirror_index(clone_program(&p), &rule()).unwrap();
     assert!(report.n_sites() > 0 && report.assumptions().is_empty(), "{:?}", report.facts);

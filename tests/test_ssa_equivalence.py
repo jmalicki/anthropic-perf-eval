@@ -34,6 +34,7 @@ def _build(tmp_path_factory, name, rounds=ROUNDS, batch=BATCH, **emission):
     kwargs = dict(forest_height=HEIGHT, n_nodes=2 ** (HEIGHT + 1) - 1, batch_size=batch, rounds=rounds,
                   enable_valu_shift=True, verbose=False, use_cpsat=False, output_json=str(path),
                   **EMISSION_DEFAULTS)
+    kwargs.update(values_only=False)
     kwargs.update(emission)
     instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)
     with open(path) as f:

@@ -26,7 +26,7 @@ from solver.emission_plan import expand_plan, load_plan  # noqa: E402
 from verification.kernel_dataflow import check  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-JUDGE = dict(use_greedy=True, greedy_barriers="none", greedy_priority="wavefront", greedy_split_shift=True,
+JUDGE = dict(use_greedy=True, values_only=False, greedy_barriers="none", greedy_priority="wavefront", greedy_split_shift=True,
              greedy_load_priority="final-last", greedy_groups_in_flight=32, greedy_stagger_cycles=9,
              merge_hash_stages=True, index_form="mirrored", select_bit_source="path",
              greedy_budget_force="stall", pressure_inflation_threshold=0.98)
@@ -69,7 +69,7 @@ def test_fewer_groups_in_flight_builds_within_budget(name, cycles, monkeypatch):
     instrs = json.loads(json.dumps(list(instrs)))
     assert not stats["budget_exceeded"] and stats["cycles"] == cycles
     assert check({"instrs": instrs}, sched).ok
-    assert validate_kernel(instrs, 10, 256, 16, 123)
+    assert validate_kernel(instrs, 10, 256, 16, 123, values_only=False)
 
 
 def test_nested_inflation_blockers_are_not_counted_as_budget_blockers():

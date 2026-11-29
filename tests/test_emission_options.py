@@ -30,7 +30,7 @@ def build(tmp_path, rounds, **options):
     """
     path = tmp_path / ("sched_" + "_".join(f"{k}-{v}" for k, v in sorted(options.items())) + f"_{rounds}.json")
     args = dict(forest_height=10, n_nodes=2047, batch_size=BATCH, rounds=rounds, enable_valu_shift=True,
-                verbose=False, use_cpsat=False, output_json=str(path))
+                verbose=False, use_cpsat=False, output_json=str(path), values_only=False)
     args.update(options)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(**args)
     assert not stats["budget_exceeded"]
@@ -46,7 +46,7 @@ def build(tmp_path, rounds, **options):
         # The flag changes the output: the indices in memory are not the reference's (unless
         # the last round is the wrap round, height 10: then every final index is 0, as the
         # untouched input indices are).
-        assert not validate_kernel(instrs, 10, BATCH, rounds, SEED)
+        assert not validate_kernel(instrs, 10, BATCH, rounds, SEED, values_only=False)
     rep = sr.analyze(sched)
     rep["transform_sites"] = [tuple(x) for x in stats.get("transform_sites", [])]
     return rep, sched
@@ -248,9 +248,10 @@ def test_prune_dead_index_shares_one_zero_vector_when_the_wrap_round_is_last(tmp
 
 
 @pytest.mark.parametrize("options", [{}, {"prune_dead_index": True}], ids=["default", "prune"])
-def test_zero_rounds_keep_the_index_load(tmp_path, options):
-    """With no rounds the stored indices are the loaded ones, so --prune-dead-index must keep the
-    load (CodeRabbit on #33: pruning it left nothing to store and the build panicked).
+@pytest.mark.parametrize("values_only,buffers", [(False, 2), (True, 1)], ids=["full-output", "values-only"])
+def test_zero_rounds_keep_observed_loads_and_stores(tmp_path, options, values_only, buffers):
+    """With no rounds each observed output needs its original load. Under the full-output
+    contract, --prune-dead-index must keep the index load (CodeRabbit on #33: pruning it left nothing to store and the build panicked).
 
     Only PROVED is checked: reference_kernel2 does not support 0 rounds (it stores C instead of
     the input values), so numeric validation fails for the default emission as well.
@@ -258,13 +259,13 @@ def test_zero_rounds_keep_the_index_load(tmp_path, options):
     path = tmp_path / "sched.json"
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
         forest_height=10, n_nodes=2047, batch_size=BATCH, rounds=0, verbose=False, use_cpsat=False,
-        output_json=str(path), **options)
+        output_json=str(path), values_only=values_only, **options)
     with open(path) as f:
         sched = json.load(f)
     assert check({"instrs": json.loads(json.dumps(list(instrs)))}, sched).ok
     groups = BATCH // 8
-    assert len(phase_ops(sched, "load_data", "vload")) == 2 * groups
-    assert len(phase_ops(sched, "store_data", "vstore")) == 2 * groups
+    assert len(phase_ops(sched, "load_data", "vload")) == buffers * groups
+    assert len(phase_ops(sched, "store_data", "vstore")) == buffers * groups
 
 
 def test_prune_dead_index_is_a_no_op_for_the_mirrored_form(tmp_path):
@@ -301,7 +302,7 @@ def test_validate_only_remembers_values_only(tmp_path):
     save_kernel_to_json([{"alu": [("+", 1, 2, 3)]}], str(path), 10, BATCH, 2, SEED, values_only=True)
     _, params = load_kernel_from_json(str(path))
     assert params["values_only"] is True
-    save_kernel_to_json([{"alu": [("+", 1, 2, 3)]}], str(path), 10, BATCH, 2, SEED)
+    save_kernel_to_json([{"alu": [("+", 1, 2, 3)]}], str(path), 10, BATCH, 2, SEED, values_only=False)
     assert load_kernel_from_json(str(path))[1]["values_only"] is False
 
 

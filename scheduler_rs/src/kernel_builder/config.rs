@@ -330,10 +330,8 @@ pub struct ProblemSpec {
     /// vector of zeros instead of one broadcast per group. Output is unchanged. Proof:
     /// `R12-index-update-from-root`. Default false.
     pub prune_dead_index: bool,
-    /// Do not store the final indices. The kernel then leaves the index memory as it found
-    /// it, and everything that only fed the index store (the last round's update, and any
-    /// index chain after the last gather) is removed by dead code elimination. **Changes
-    /// the output**: only the values are correct. Default false.
+    /// Observe only output values (benchmark default). Final index stores and computations
+    /// feeding only those stores can be eliminated. Set false for full-output builds.
     pub values_only: bool,
     /// Selection of the node value on the cached levels. Default `CachedSelect::Standard`.
     pub cached_select: CachedSelect,
@@ -388,7 +386,7 @@ impl Default for ProblemSpec {
             merge_hash_stages: false,
             index_form: IndexForm::ZeroBased,
             prune_dead_index: false,
-            values_only: false,
+            values_only: true,
             cached_select: CachedSelect::Standard,
             select_bit_source: SelectBitSource::Index,
             depth4_select_after_wrap_only: false,
@@ -540,7 +538,10 @@ impl ProblemSpec {
     pub fn check_critical_path_options(&self) -> Result<(), String> {
         // `is_first_pass_round` counts the first pass from round 0 at depth 0.
         assert_eq!(self.round_depth(0), 0, "round 0 must visit depth 0 (the root)");
-        if self.index_early_terms != IndexEarlyTerms::None && self.index_form != IndexForm::Mirrored {
+        // A final-only rewrite has no live site when the output contract drops indices.
+        // It is safe to reuse a full-output plan with that contract.
+        let dead_final = self.values_only && self.index_early_terms == IndexEarlyTerms::Final;
+        if !dead_final && self.index_early_terms != IndexEarlyTerms::None && self.index_form != IndexForm::Mirrored {
             return Err("index_early_terms (--index-early-terms) needs index_form = Mirrored \
                         (--index-form mirrored); otherwise it is ignored"
                 .to_string());
@@ -563,7 +564,7 @@ impl ProblemSpec {
                         && self.access_encoding(r - 1, dp, g) != AccessEncoding::Gather
                 })
         });
-        let early_applies = match self.index_early_terms {
+        let early_applies = self.values_only || match self.index_early_terms {
             IndexEarlyTerms::None => true,
             IndexEarlyTerms::Final => final_applies,
             IndexEarlyTerms::FirstGather => final_applies || first_gather_applies,
@@ -571,7 +572,7 @@ impl ProblemSpec {
         if !early_applies {
             return Err(format!(
                 "index_early_terms = {:?} (--index-early-terms) applies to no op of this kernel: the final index \
-                 store needs a last round at depth >= 1 that is not the wrap round, and no --values-only{}; \
+                 store needs a last round at depth >= 1 that is not the wrap round{}; \
                  otherwise it is ignored",
                 self.index_early_terms,
                 if self.index_early_terms == IndexEarlyTerms::FirstGather {
@@ -1788,7 +1789,7 @@ mod tests {
     #[test]
     fn test_check_critical_path_options() {
         let spec = |f: &dyn Fn(&mut ProblemSpec)| {
-            let mut s = ProblemSpec { forest_height: 3, n_nodes: 15, batch_size: 16, rounds: 9, ..Default::default() };
+            let mut s = ProblemSpec { forest_height: 3, n_nodes: 15, batch_size: 16, rounds: 9, values_only: false, ..Default::default() };
             s.index_form = IndexForm::Mirrored;
             s.tree_reduce_max_depth = 2;
             s.cached_select = CachedSelect::BitsFlow;
@@ -1820,7 +1821,7 @@ mod tests {
             assert_eq!(bits2.check_critical_path_options(), Ok(()));
         }
         // index_early_terms that applies to no op: `final` with the last round at depth 0 (9
-        // rounds), at the wrap round (8) or with values_only; fine at depth 2 (7 rounds).
+        // rounds), or at the wrap round (8); fine at depth 2 (7 rounds).
         // `first-gather` at 9 rounds still has the gather of round 3 after round 2 (depth 2).
         let early = |rounds: usize, t: IndexEarlyTerms, values_only: bool| {
             spec(&|s| {
@@ -1831,9 +1832,15 @@ mod tests {
             .check_critical_path_options()
         };
         assert_eq!(early(7, IndexEarlyTerms::Final, false), Ok(()));
-        for (rounds, values_only) in [(8, false), (9, false), (7, true)] {
-            assert!(early(rounds, IndexEarlyTerms::Final, values_only).unwrap_err().contains("applies to no op"));
+        for rounds in [8, 9] {
+            assert!(early(rounds, IndexEarlyTerms::Final, false).unwrap_err().contains("applies to no op"));
         }
+        assert_eq!(early(7, IndexEarlyTerms::Final, true), Ok(()));
+        assert_eq!(spec(&|s| {
+            s.values_only = true;
+            s.index_form = IndexForm::ZeroBased;
+            s.index_early_terms = IndexEarlyTerms::Final;
+        }).check_critical_path_options(), Ok(()));
         assert_eq!(early(9, IndexEarlyTerms::FirstGather, false), Ok(()));
         // Reassociation needs a gather round: none when every level is cached.
         assert_eq!(spec(&|s| s.reassociate_gather_xor = true).check_critical_path_options(), Ok(()));

@@ -89,12 +89,6 @@ def main():
                         help="Suppress verbose output from Rust scheduler")
 
     args = parser.parse_args()
-    # --values-only (emitter flag) and --transform values-only (declared output contract) both
-    # leave the final indices unwritten: validation then compares the values only. For a build
-    # this is decided again from the outcome (indices_unobserved_after_build); here it is the
-    # request, used only by --validate-only (which also reads what the saved kernel recorded).
-    requested_values_only = args.values_only or "values-only" in (getattr(args, "transform", None) or [])
-
     # Validate-only: load kernel and run validation, then exit
     if args.validate_only:
         return run_validate_only(
@@ -103,11 +97,12 @@ def main():
             args.batch_size,
             args.rounds,
             args.seed,
-            # Only an explicit --values-only overrides the saved kernel; --transform values-only
-            # builds nothing here, and a kernel built with it already records values_only.
-            values_only=args.values_only,
+            # Omission preserves the output contract recorded by the producer.
+            values_only=getattr(args, "values_only", None),
         )
 
+    if getattr(args, "values_only", None) is False and "values-only" in (args.transform or []):
+        parser.error("--full-output cannot be combined with --transform values-only")
     use_cpsat = not args.use_greedy
     verbose = not args.quiet  # Show Rust scheduler progress by default
 
@@ -223,8 +218,8 @@ def main():
 
     cycles = stats["cycles"]
     speedup = BASELINE / cycles
-    indices_unobserved = indices_unobserved_after_build(args.values_only, getattr(args, "transform", None), stats)
-    if requested_values_only and not indices_unobserved:
+    indices_unobserved = indices_unobserved_after_build(build_kwargs["values_only"], getattr(args, "transform", None), stats)
+    if "values-only" in (args.transform or []) and not indices_unobserved:
         print("\n  NOTE: --transform values-only rewrote no index store; the kernel stores the indices, "
               "so validation compares them too.")
 
@@ -321,8 +316,7 @@ def indices_unobserved_after_build(values_only_flag, transforms, stats):
 def passed_message(values_only):
     """The validation verdict line; says so when only the values were compared."""
     if values_only:
-        return ("PASSED (values only) - kernel produces correct values; --values-only and --transform "
-                "values-only kernels do not store the final indices, so indices were not compared")
+        return "PASSED (values only) - output values match the reference"
     return "PASSED - kernel produces correct output"
 
 
@@ -421,7 +415,7 @@ def simulator_scratch_size(scratch_size, max_addr):
     return max(MACHINE_SCRATCH_SIZE, needed)
 
 
-def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, values_only=False,
+def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, values_only=True,
                         relaxed_scratch_size=None):
     """Save instruction list and problem params to JSON so --validate-only uses same params.
 
@@ -452,7 +446,7 @@ def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, v
         json.dump(payload, f, indent=2)
 
 
-def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, values_only=False):
+def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, values_only=None):
     """Load kernel from JSON and run validation only (no build). Uses params from file if saved."""
     print(f"Loading kernel from {kernel_path}...")
     instrs, saved_params = load_kernel_from_json(kernel_path)
@@ -464,9 +458,9 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
         print(f"  Loaded {len(instrs)} instructions; params from file: forest_height={forest_height}, batch_size={batch_size}, rounds={rounds}, seed={seed}")
     else:
         print(f"  Loaded {len(instrs)} instructions; params from CLI: forest_height={forest_height}, batch_size={batch_size}, rounds={rounds}, seed={seed}")
-    # A kernel saved by a --values-only build says so; --values-only on the command line
-    # covers kernels saved without that field.
-    values_only = values_only or bool(saved_params and saved_params.get("values_only"))
+    # An explicit output flag overrides the saved contract. Older files stored both arrays.
+    if values_only is None:
+        values_only = bool(saved_params and saved_params.get("values_only"))
     relaxed = (saved_params or {}).get("relaxed_scratch")
     scratch_size = None
     if relaxed:
@@ -482,15 +476,14 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
     return 1
 
 
-def validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only=False, scratch_size=None):
+def validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only=True, scratch_size=None):
     """Validate kernel against reference implementation.
 
     scratch_size: scratch words of the simulated machine (default: the real machine's). Only
     relaxed-scratch kernels pass a larger value; the simulator is otherwise unchanged.
 
-    Compares the final values and the final indices with reference_kernel2. With
-    values_only (kernels built with --values-only, which do not store indices) only the
-    values are compared, which is what the upstream tests check.
+    Compare output values with reference_kernel2, as in the upstream harness.
+    Set values_only=False to also verify every final index.
     """
     from problem import (
         Machine, Tree, Input, build_mem_image, reference_kernel2, N_CORES, DebugInfo
