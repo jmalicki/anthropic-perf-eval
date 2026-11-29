@@ -1,0 +1,81 @@
+import multiprocessing
+
+from scripts import emission_memory_choices as memory
+from scripts.emission_tree_prefixes import CAPACITY, propose
+from solver.emission_plan import expand_plan, plan_document
+
+
+def test_memory_solver_combines_modes_and_obeys_index_buffer():
+    choices = memory.MemoryChoices(32, 2, memory.REWRITES + memory.TERMINALS, True)
+    opts = {"packet_groups": 4, "raw_root_groups": 6, "shallow_packet_groups": [0, 1],
+            "packet_levels": 3, "packet_layout": "packed", "packet_third_level_groups": 3,
+            "transform": ["memory-forward", "fused-load-window", "route-lanes-bank-one"]}
+    seed = choices.encode(opts)
+    assert choices.decode(seed) == opts
+    history = [{"point": list(seed), "simulator_cycles": 100,
+                "demand": dict.fromkeys(CAPACITY, 20)}]
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        for _ in range(3):
+            point, _, status = pool.apply(propose, (seed, 32, history, list(range(len(seed))), "pairs", choices))
+            trial = choices.decode(point)
+            assert status in ("OPTIMAL", "FEASIBLE")
+            assert point != seed
+            rules = trial["transform"] or []
+            assert list(rules) == [rule for rule in choices.rules if rule in rules]
+            assert len(set(rules) & set(memory.TERMINALS)) <= 1
+            if trial["packet_layout"] == "aligned":
+                assert not trial["shallow_packet_groups"]
+            if trial["packet_levels"] == 3:
+                assert 0 <= trial["packet_third_level_groups"] <= trial["packet_groups"]
+            assert sum(x != y for x, y in zip(seed, point)) > 1
+            history.append({"point": list(point), "scratch_exceeded": True})
+
+
+def test_refine_honors_plan_precedence_and_direct_replay():
+    from kernel_build_args import emission_options
+
+    rows = [["bits-flow" if i in (0, 11) else "gather"] * 32 for i in range(16)]
+    doc = plan_document(rows, 10, packet_levels=3, transform=["memory-forward"],
+                        build_options={"packet_levels": 2, "transform": ["fused-load-window"]})
+    defaults = dict.fromkeys((*memory.PACKET_MODES, "transform"))
+    opts = memory.seed_memory_options(doc, defaults, memory.REWRITES)
+    assert opts == {"packet_levels": 3, "transform": ["memory-forward"]}
+    import pytest
+    with pytest.raises(ValueError, match="packet_levels is unavailable"):
+        memory.seed_memory_options(doc, {"transform": None}, memory.REWRITES)
+    assert expand_plan(doc, 16, 32, 10) == rows
+    for override, expected in ((None, ["memory-forward"]), (["fused-load-window"], ["fused-load-window"])):
+        args = {"emission_plan": doc, "transform": override}
+        replay = emission_options(args.get)
+        assert replay["transform"] == expected
+        assert replay["emission_plan"] == rows
+
+
+def test_memory_search_measures_only_supported_variants_and_retains_incumbent(monkeypatch):
+    import kernel_build_args
+
+    monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", ["memory-forward", "hash-merge"])
+    monkeypatch.setattr(kernel_build_args, "EMISSION_DEFAULTS", {"transform": None})
+    rows = [["gather"] * 32 for _ in range(16)]
+    seen = []
+    base = {"packet_groups": 2, "values_only": False}
+
+    def measure(_, opts, deep):
+        assert opts["values_only"] is False
+        assert not set(memory.PACKET_MODES) & opts.keys()
+        transforms = opts.get("transform") or []
+        assert transforms in ([], ["memory-forward"])
+        seen.append((deep, transforms))
+        if deep > 2:
+            return {"scratch_exceeded": True}
+        return {"simulator_cycles": 95 if deep == 2 and transforms else 100,
+                "demand": dict.fromkeys(CAPACITY, 20)}
+
+    monkeypatch.setattr(memory, "measure", measure)
+    initial, _ = memory.search(rows, base, 0)
+    assert initial == base
+    winner, trace = memory.search(rows, base, 2, ("root",))
+    assert trace["seed_cycles"] == 100 and trace["best_cycles"] == 95
+    assert winner["transform"] == ["memory-forward"]
+    assert all(deep == 2 for deep, _ in seen)
+    assert any(r["solver_status"] for r in trace["proposals"][1:])

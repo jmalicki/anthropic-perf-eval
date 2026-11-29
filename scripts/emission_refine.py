@@ -73,7 +73,12 @@ def main(argv=None):
     seed = load_plan(args.seed_plan) if args.seed_plan else None
     options.update(seed_rewrites(seed))
     options.update(seed_packet_options(seed))
-    options.update(seed_memory_options(seed, EMISSION_DEFAULTS, TRANSFORM_RULES))
+    try:
+        options.update(seed_memory_options(seed, EMISSION_DEFAULTS, TRANSFORM_RULES))
+    except ValueError as exc:
+        parser.error(str(exc))
+    if not ctx.values_only and "values-only" in (options.get("transform") or []):
+        parser.error("the values-only transform conflicts with --full-output")
     trace = []
 
     def evaluate(rows, source, result=None):

@@ -8,7 +8,7 @@ from scripts.emission_tree_prefixes import AXES, _options as prefix_options, pro
 from solver.emission_plan import round_depth
 
 
-REWRITES = ("memory-forward", "coalesce-loads", "fused-load-window")
+REWRITES = ("memory-forward", "fused-load-window", "coalesce-loads")
 TERMINALS = ("memory-bank-select", "memory-bank-select-force-one",
              "route-lanes-scratch-one", "route-lanes-bank-one")
 PACKET_MODES = ("packet_levels", "packet_layout", "packet_third_level_groups")
@@ -21,14 +21,16 @@ def seed_memory_options(plan, defaults, rules):
     recorded = plan.get("build_options", {})
     selected = {}
     for name in (*PACKET_MODES, "transform"):
-        if name not in defaults or (name not in plan and name not in recorded):
+        if name not in plan and name not in recorded:
             continue
         value = plan[name] if name in plan else recorded[name]
+        if name not in defaults:
+            raise ValueError(f"refine seed option {name} is unavailable in this compiler")
         if name == "transform" and value is not None:
-            if not isinstance(value, list) or any(rule not in (*REWRITES, *TERMINALS) for rule in value):
-                raise ValueError("refine seed transforms must be memory rules")
-            if any(rule not in rules for rule in value):
-                raise ValueError("refine seed uses a memory transform unavailable in this compiler")
+            if not isinstance(value, list) or any(rule not in rules for rule in value):
+                raise ValueError("refine seed contains a transform unavailable in this compiler")
+            if "tree-access" in value:
+                raise ValueError("refine uses emission access rows, which cannot be combined with tree-access")
         selected[name] = value
     return selected
 
@@ -60,10 +62,6 @@ class MemoryChoices:
         deep = options.get("packet_groups", 0)
         shallow = options.get("shallow_packet_groups") or [0] * self.visits
         transforms = options.get("transform") or []
-        if list(transforms) != [rule for rule in self.rules if rule in transforms]:
-            raise ValueError("refine seed memory transforms must be distinct and in canonical order")
-        if sum(rule in TERMINALS for rule in transforms) > 1:
-            raise ValueError("refine seed must have at most one terminal memory transform")
         point = (deep, options.get("raw_root_groups", 0), *shallow,
                  *(self.groups * (rule in transforms) for rule in self.rules))
         if self.packet_modes:
@@ -71,18 +69,19 @@ class MemoryChoices:
             layout = options.get("packet_layout", "packed")
             third = options.get("packet_third_level_groups")
             if (levels not in (2, 3) or layout not in ("packed", "aligned") or
-                    third is not None and (levels != 3 or type(third) is not int or not 0 <= third <= deep)):
+                    third is not None and (levels != 3 or type(third) is not int or not 0 <= third <= self.groups)):
                 raise ValueError("refine seed packet layout or third-level prefix is invalid")
             point += (self.groups * (levels == 3), self.groups * (layout == "aligned"),
-                      (deep if third is None else third) if levels == 3 else 0)
+                      (deep if third is None else min(third, deep)) if levels == 3 else 0)
         if len(shallow) != self.visits or any(type(v) is not int or not 0 <= v <= self.groups for v in point):
             raise ValueError("refine seed prefixes must match the visits and fit the batch")
         return point
 
-    def decode(self, point):
+    def decode(self, point, fixed_transforms=()):
         opts = prefix_options(point[:self.prefix_count])
         if self.rules:
-            opts["transform"] = [rule for rule, selected in zip(self.rules, point[self.prefix_count:]) if selected] or None
+            chosen = [rule for rule, selected in zip(self.rules, point[self.prefix_count:]) if selected]
+            opts["transform"] = [*fixed_transforms, *chosen] or None
         if self.packet_modes:
             levels, aligned, third = point[-3:]
             opts.update(packet_levels=3 if levels else 2, packet_layout="aligned" if aligned else "packed",
@@ -102,10 +101,10 @@ class MemoryChoices:
             model.Add(third <= levels)
             model.Add(levels <= groups * counts[0])
             model.Add(aligned <= groups * counts[0])
-            # For this shape an aligned seven-word record needs all 256 index
-            # words across its 32 records; any shallow table would follow them.
+            # An aligned table has 32 records of eight words each. The
+            # shallow table cannot fit after it in the 256-word index buffer.
             for shallow in counts[2:self.prefix_count]:
-                model.Add(levels + aligned + shallow <= 2 * groups)
+                model.Add(aligned + shallow <= groups)
 
 
 def search(rows, options, budget, axes=AXES, forest_height=10):
@@ -113,13 +112,16 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
     from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES
 
     # The pinned scheduler, memory layout and validation judge share this shape.
-    if (forest_height, len(rows), len(rows[0])) != (10, 16, 32):
+    if forest_height != 10 or len(rows) != 16 or any(len(row) != 32 for row in rows):
         raise ValueError("memory refinement requires the 10-height, 16-round, 256-lane benchmark")
+    if type(budget) is not int or budget < 0 or not axes or set(axes) - set(AXES):
+        raise ValueError("memory search needs a nonnegative budget and axes chosen from deep, root, shallow")
     groups = len(rows[0])
     visits = sum(round_depth(r, forest_height) == 4 for r in range(len(rows)))
     rules = tuple(rule for rule in (*REWRITES, *TERMINALS) if rule in TRANSFORM_RULES)
     memory = MemoryChoices(groups, visits, rules, all(key in EMISSION_DEFAULTS for key in PACKET_MODES))
     seed = memory.encode(options)
+    fixed_transforms = [rule for rule in options.get("transform") or [] if rule not in rules]
     enabled = [i for i, axis in enumerate(("deep", "root", *["shallow"] * visits)) if axis in axes]
     enabled.extend(range(memory.prefix_count, memory.size))
     history = []
@@ -144,7 +146,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                 if proposal is None:
                     break
                 point, prediction, status = proposal
-                evaluate(point, options | memory.decode(point), f"cp_sat_{strategy}", prediction, status)
+                evaluate(point, options | memory.decode(point, fixed_transforms), f"cp_sat_{strategy}", prediction, status)
 
     winner = min((row for row in history if "simulator_cycles" in row), key=lambda row: row["simulator_cycles"])
     return winner["build_options"], {

@@ -1330,3 +1330,23 @@ python generate_ssa_kernel.py --use-greedy --forest-height 10 --batch-size 256 -
   --output-json packet-schedule.json --save-kernel packet-kernel.json
 sh scripts/check_upstream.sh --strict --kernel packet-kernel.json
 ```
+
+### Joint empirical memory choices
+
+`refine --memory-budget N` asks stage-one CP-SAT for up to N joint memory
+proposals after access selection. The selected 16-round access rows stay fixed
+for this phase on the pinned 256-lane, height-10 benchmark. The existing
+`--tree-prefix-axes` flag controls which deep, raw-root, and per-visit shallow
+prefixes may change. The proposal domain also includes each registered memory
+rewrite, mutually exclusive final bank-select and produced-lane routing policies
+(including their experimental force-one variants), and the deep packet
+level, record layout, and third-level prefix if supported by the compiler.
+The compiler still decides where each enabled rule applies. An aligned deep
+table occupies the entire index buffer, and the third-level prefix must fit
+within the deep prefix.
+
+The fitted cycle and engine-demand estimates rank unmeasured combinations.
+Validation and measured simulator cycles decide whether a proposal replaces
+the seed. The output plan records the winning packet settings and ordered
+transforms. `--trace` records the measured alternatives and the number of sites
+the compiler reports rewriting.
