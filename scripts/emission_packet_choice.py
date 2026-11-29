@@ -97,7 +97,8 @@ def measure(rows, options, count):
     slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "flow", "store", "alu", "valu")}
     return {"simulator_cycles": simulator_cycles(instrs)[0], "schedule_cycles": stats["cycles"],
             "peak_live": stats.get("peak_live"), "transform_sites": stats.get("transform_sites", []),
-            **({"early_branch_bit_sites": stats["early_branch_bit_sites"]} if "early_branch_bit_sites" in stats else {}),
+            **{key: stats[key] for key in ("early_branch_bit_sites", "route_lane_sites", "route_lane_selected")
+               if key in stats},
             "demand": {"load": slots["load"], "store": slots["store"], "flow": slots["flow"],
                        "compute": slots["alu"] + VLEN * slots["valu"]}}
 

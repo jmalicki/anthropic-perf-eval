@@ -38,7 +38,8 @@ def _fit(seed, groups, history, pairs):
     import numpy as np
 
     base = next(r for r in history if tuple(r["point"]) == seed)
-    valid = [r for r in history if "simulator_cycles" in r]
+    valid = [r for r in history if "simulator_cycles" in r and
+             (r.get("origin") == "seed" or not r.get("route_lane_refused"))]
 
     def scores(r):
         return [r["simulator_cycles"], *(r["demand"][k] / capacity for k, capacity in CAPACITY.items())]
@@ -58,15 +59,24 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     from ortools.sat.python import cp_model
 
     pairs = tuple(itertools.combinations(range(memory.early_start if memory else len(seed)), 2))
-    intercept, coeff = _fit(seed, groups, history, pairs)
+    feature_count = memory.early_end if memory else len(seed)
+    feature_history = [{**row, "point": row["point"][:feature_count]} for row in history]
+    intercept, coeff = _fit(seed[:feature_count], groups, feature_history, pairs)
 
     def prediction(point):
-        return float(max(intercept + coeff.T @ _features(point, groups, pairs)))
+        return float(max(intercept + coeff.T @ _features(point[:feature_count], groups, pairs)))
 
+    route_candidates = memory.route_candidates(history) if memory else []
+    max_route_site = max((p[-1] for p in route_candidates), default=0)
     model = cp_model.CpModel()
-    counts = [model.NewIntVar(0, groups, f"prefix_{i}") for i in range(len(seed))]
+
+    def variable(model, i):
+        high = max_route_site if i >= feature_count else groups
+        return model.NewIntVar(0, high, f"prefix_{i}")
+
+    counts = [variable(model, i) for i in range(len(seed))]
     if memory is not None:
-        memory.constrain(model, counts)
+        memory.constrain(model, counts, route_candidates)
     for i in range(len(seed)):
         if i not in enabled:
             model.Add(counts[i] == seed[i])
@@ -89,7 +99,7 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
         return point, prediction(point), solver.StatusName(status)
 
     active = []
-    for i, count in enumerate(counts):
+    for i, count in enumerate(counts[:feature_count]):
         b = model.NewBoolVar(f"active_{i}")
         model.Add(count >= b)
         model.Add(count <= groups * b)
@@ -98,7 +108,7 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     # at quartiles, including for group counts that are not multiples of four.
     scale = 4 * groups
     terms = []
-    for i, count in enumerate(counts):
+    for i, count in enumerate(counts[:feature_count]):
         full = model.NewBoolVar(f"full_{i}")
         model.Add(count == groups).OnlyEnforceIf(full)
         model.Add(count < groups).OnlyEnforceIf(full.Not())
@@ -123,7 +133,10 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     score = model.NewIntVar(-bound, bound, "predicted_scaled_millicycles")
     for cost in costs:
         model.Add(score >= cost)
-    if strategy == "mixed":
+    if strategy == "route_site":
+        model.Add(counts[-1] > 0)
+        model.Minimize(score)
+    elif strategy == "mixed":
         # Require at least one strictly partial early prefix. The solver can
         # still select other rounds and change memory rules jointly.
         memory.constrain_mixed(model, counts)
@@ -134,7 +147,7 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
         # measurement was expensive. Then cover interior level pairs.
         levels = (0, groups) if strategy == "corners" else sorted({0, groups // 4, groups // 2, 3 * groups // 4, groups})
         axis_levels = {i: (0, groups) if memory is not None and memory.is_binary(i) else levels
-                       for i in enabled}
+                       for i in enabled if i < feature_count}
         for i, choices in axis_levels.items():
             model.AddAllowedAssignments([counts[i]], [(v,) for v in choices])
         novelty = []
@@ -158,6 +171,8 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
                         key=lambda r: r["simulator_cycles"])
         differences = []
         for i in enabled:
+            if i >= feature_count:
+                continue
             diff = model.NewIntVar(0, groups, f"incumbent_distance_{i}")
             model.AddAbsEquality(diff, counts[i] - incumbent["point"][i])
             differences.append(diff)
@@ -175,15 +190,17 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     if status == cp_model.INFEASIBLE:
         return None
     if status == cp_model.UNKNOWN:
-        if strategy not in ("rank", "mixed"):
+        if strategy not in ("rank", "mixed", "route_site"):
             return None  # Retry on the unrestricted ranking model.
         # A timeout on the ranking model leaves the domain open. Ask CP-SAT
         # for a legal unmeasured point with a much smaller satisfaction model.
         fallback = cp_model.CpModel()
-        candidates = [fallback.NewIntVar(0, groups, f"prefix_{i}") if i in enabled
+        candidates = [variable(fallback, i) if i in enabled
                       else fallback.NewConstant(v) for i, v in enumerate(seed)]
         if memory is not None:
-            memory.constrain(fallback, candidates)
+            memory.constrain(fallback, candidates, route_candidates)
+        if strategy == "route_site":
+            fallback.Add(candidates[-1] > 0)
         if strategy == "mixed":
             memory.constrain_mixed(fallback, candidates)
         fallback.AddForbiddenAssignments(candidates, [r["point"] for r in history])
