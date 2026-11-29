@@ -74,7 +74,7 @@ class MemoryChoices:
         if not self.route_sites:
             return []
         return sorted({(*row["point"][:-1], site)
-                       for row in history if set(row["build_options"].get("transform") or []) & set(ROUTE_RULES)
+                       for row in history if any(rule in ROUTE_RULES for rule in row["build_options"].get("transform") or [])
                        for site in row.get("route_lane_sites", []) if site > 0})
 
     def is_binary(self, axis):
@@ -220,6 +220,10 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                 not 0 <= r < early_rounds or not 0 <= g < requested[r] for r, g in actual
             ):
                 raise RuntimeError("early branch-bit compiler hits are outside the requested prefixes")
+            if trial.get(EARLY_GROUPS) is not None and "transform_sites" in score:
+                count = dict(score["transform_sites"]).get(EARLY_RULE, 0)
+                if count != len(actual):
+                    raise RuntimeError("early branch-bit compiler site count does not match its reported sites")
             score.update(early_branch_bit_requested=sum(requested), early_branch_bit_applied=len(actual))
         if memory.route_sites and "simulator_cycles" in score and set(trial.get("transform") or []) & set(ROUTE_RULES):
             valid = score.get("route_lane_sites")
@@ -264,7 +268,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                 point, prediction, status = proposal
                 if memory.route_sites and point[-1]:
                     base = next(row for row in history if tuple(row["point"][:-1]) == point[:-1]
-                                and point[-1] in row.get("route_lane_sites", []))
+                                and point[-1] in row.get("route_lane_sites", [])
+                                and any(rule in ROUTE_RULES for rule in row["build_options"].get("transform") or []))
                     trial = base["build_options"] | {ROUTE_SITE: point[-1]}
                 else:
                     trial = options | memory.decode(point, fixed_transforms)
