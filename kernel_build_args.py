@@ -229,6 +229,12 @@ EMISSION_DEFAULTS = {
 }
 
 
+# Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
+TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
+                   "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all"]
+
+
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
     """Add the emission options to parser. Returns the argument group."""
     group = parser.add_argument_group(
@@ -300,7 +306,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "group in every round, as written by scripts/emission_structure.py (format: "
                             "solver/emission_plan.py). Replaces --cached-select, --tree-reduce-max-depth and "
                             "--depth4-select-rounds for the tree access. See docs/EMISSION_STRUCTURE_MODEL.md")
-    group.add_argument("--transform", action="append", choices=["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index"], default=EMISSION_DEFAULTS["transform"],
+    group.add_argument("--transform", action="append", choices=TRANSFORM_RULES, default=EMISSION_DEFAULTS["transform"],
                        metavar="RULE",
                        help="Rewrite the finished SSA program with RULE before scheduling (repeatable; applied in "
                             "order). hash-merge: find hash stages x = a*m + c; (x + d) ^ (x << k) from the ops "
@@ -318,7 +324,17 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "mirror-index: rewrite every index value of a zero-based program to the mirrored "
                             "form n = L_d - idx (the program --index-form mirrored emits), or none if some index "
                             "use is not one of the proved forms, assuming the input indices start at 0 (proofs: R10, "
-                            "R15). Off by default")
+                            "R15). reassociate-gather-xor: val ^ (node ^ K) as (val ^ K) ^ node at every gather, the "
+                            "program --reassociate-gather-xor emits (proof: R16). index-early-final: the final index "
+                            "conversion V - (2n + bit) as multiply_add(n, -2, V) - bit, the program "
+                            "--index-early-terms final emits; index-early-first-gather: also each group's first "
+                            "gather address, as --index-early-terms first-gather (proof: R17; both find sites only "
+                            "with a mirrored index). select-xor-pushdown-first-pass / select-xor-pushdown-all: a "
+                            "round XOR of the value with a SelectChoice only it reads becomes a SelectChoice of two "
+                            "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
+                            "= rounds 0 to forest_height by the ops' round labels; unlike the flag it also "
+                            "rewrites --cached-select standard). These five assume nothing about the inputs. "
+                            "Off by default")
     return group
 
 

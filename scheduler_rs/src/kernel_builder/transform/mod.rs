@@ -32,10 +32,13 @@
 //!   value or none (catalogue rule 8), depths from the bit-path forms
 //! - `select_bits` - rule `select-bits-path`: read the branch bits instead of extracting them
 //!   from the index (catalogue rule 11), from bit-path forms proved on the ops
+//! - `critical_path` - rules `reassociate-gather-xor`, `index-early-*`, `select-xor-pushdown-*`
+//!   (proofs R16 to R18): shorter dependency chains by regrouping ops
 //! - `report` - per-site and cascade cost deltas of a rewrite
 
 pub mod apply;
 pub mod cost;
+pub mod critical_path;
 pub mod graph;
 pub mod hash_merge;
 pub mod interp;
@@ -63,9 +66,15 @@ mod tests_mirror_index;
 mod tests_values;
 #[cfg(test)]
 mod tests_framework;
+#[cfg(test)]
+mod tests_critical_path;
 
 pub use apply::apply_tree_access_plan;
 pub use cost::{derive_tree_access_costs, instantiate_tree_access, DerivedCostTable, CATEGORIES};
+pub use critical_path::{
+    apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
+    SelectXorRule,
+};
 pub use graph::SsaGraph;
 pub use hash_merge::{apply_hash_merge, HashMergeReport, HashMergeRule, HashMergeSite, ProposalSource};
 pub use mirror_index::{apply_mirror_index, MirrorIndexRule, MirrorPlan};

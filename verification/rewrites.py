@@ -726,6 +726,21 @@ def check_gather_xor_reassociation(ctx=None) -> tuple[str, str, float, dict]:
     return _refute("R16-gather-xor-reassociation", val ^ (node ^ k) != (val ^ k) ^ node, ctx=ctx)
 
 
+def check_gather_xor_reassociation_general(ctx=None) -> tuple[str, str, float, dict]:
+    """R16-general: val ^ (node ^ k) = (val ^ k) ^ node for every 32-bit val, node and k, in
+    either operand order of both XORs. The transform rule `reassociate-gather-xor`
+    (scheduler_rs/src/kernel_builder/transform/critical_path.rs) matches any vector as k."""
+    val, node, k = _bv("val"), _bv("node"), _bv("k")
+    return _refute(
+        "R16-gather-xor-reassociation-general",
+        val ^ (node ^ k) != (val ^ k) ^ node,
+        val ^ (k ^ node) != (val ^ k) ^ node,
+        (node ^ k) ^ val != node ^ (val ^ k),
+        (k ^ node) ^ val != node ^ (val ^ k),
+        ctx=ctx,
+    )
+
+
 def check_index_early_terms(ctx=None) -> tuple[str, str, float, dict]:
     """R17: a consumer V - n' of the mirrored update n' = 2n + bit equals
     multiply_add(n, -2, V) - bit (mod 2^32), whose multiply_add needs only n: the final index
@@ -905,6 +920,7 @@ REWRITE_CHECKS = [
     ("R15-bit-path-steps", "Bit-path forms: each step of the select-bits-path analysis is an identity", check_bit_path_steps),
     ("R15-bit-path-steps-needs-boolean", "AND reads the addend back only if it is 0/1 (SAT)", check_bit_path_steps_needs_boolean),
     ("R16-gather-xor-reassociation", "Deferred constant XORed into the value instead of the gathered node", check_gather_xor_reassociation),
+    ("R16-gather-xor-reassociation-general", "The same for any vector in place of the constant, either operand order", check_gather_xor_reassociation_general),
     ("R17-index-early-terms", "V - (2n + bit) = madd(n, -2, V) - bit: one op after the newest bit", check_index_early_terms),
     ("R17-index-early-terms-needs-wrap", "With +2 instead of -2 the early form is wrong (SAT)", check_index_early_terms_needs_wrap),
     ("R18-select-xor-pushdown", "Round XOR pushed below the top select", check_select_xor_pushdown),

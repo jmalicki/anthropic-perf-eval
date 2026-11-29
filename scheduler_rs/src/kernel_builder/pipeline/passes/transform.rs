@@ -7,7 +7,9 @@
 //!
 //! Rules apply in the order given. `prune-index`, `select-bits-path` and `mirror-index`
 //! declare the input precondition `InitialIndicesZero` and `values-only` the output contract `IndicesNotObserved`
-//! (`transform::values::Assumption`).
+//! (`transform::values::Assumption`). The critical-path rules (`reassociate-gather-xor`,
+//! `index-early-*`, `select-xor-pushdown-*`) declare nothing: they regroup ops by identities
+//! that hold for every operand value.
 //!
 //! Op ids are renumbered by a transform, so ids that refer to the program (for example the
 //! CP-SAT `forced_shifts`) mean ops of the transformed program, as the scheduler JSON of a
@@ -16,6 +18,10 @@
 
 use crate::kernel_builder::config::TransformKind;
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
+use crate::kernel_builder::transform::{
+    apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
+    SelectXorRule,
+};
 use crate::kernel_builder::transform::{
     apply_hash_merge, apply_mirror_index, apply_prune_index, apply_select_bits, apply_values_only, HashMergeRule,
     MirrorIndexRule, PruneIndexRule, SelectBitsRule, ValuesOnlyRule,
@@ -71,7 +77,34 @@ pub fn apply_transform_with(
             None => MemoryLayout::problem(b),
         })
     };
+    let rule_outcome = |(p, r): (SsaProgram, crate::kernel_builder::transform::RuleReport)| {
+        let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
+        (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
+    };
     Ok(match t {
+        TransformKind::ReassociateGatherXor => rule_outcome(apply_gather_xor(program, &GatherXorRule, |_| true)?),
+        TransformKind::IndexEarlyFinal => {
+            rule_outcome(apply_index_early(program, &IndexEarlyRule { sites: IndexEarlySites::Final }, |_| true)?)
+        }
+        TransformKind::IndexEarlyFirstGather => {
+            rule_outcome(apply_index_early(program, &IndexEarlyRule { sites: IndexEarlySites::FirstGather }, |_| true)?)
+        }
+        TransformKind::SelectXorPushdownFirstPass => {
+            // The first pass is rounds 0 to the forest height; a full tree of height h has
+            // 2^(h+1) - 1 nodes.
+            let n = n_nodes.ok_or_else(|| {
+                format!("transform {} needs the tree size (CompilerConfig::transform_n_nodes)", t.as_str())
+            })?;
+            if !(n + 1).is_power_of_two() || n == 0 {
+                return Err(format!("transform {}: {} nodes is not a full binary tree", t.as_str(), n));
+            }
+            let forest_height = (n + 1).trailing_zeros() as usize - 1;
+            let rule = SelectXorRule { rounds: SelectXorRounds::FirstPass { forest_height } };
+            rule_outcome(apply_select_xor(program, &rule, |_| true)?)
+        }
+        TransformKind::SelectXorPushdownAll => {
+            rule_outcome(apply_select_xor(program, &SelectXorRule { rounds: SelectXorRounds::All }, |_| true)?)
+        }
         TransformKind::HashMerge => {
             let (p, r) = apply_hash_merge(program, &HashMergeRule::default(), |_| true)?;
             (p, TransformOutcome { summary: r.summary(), sites: r.sites, refused: r.refused.clone() })
@@ -140,6 +173,19 @@ impl Pass for TransformPass {
                         (None, TransformKind::PruneIndex) => " (mirrored index or --prune-dead-index?)".into(),
                         (None, TransformKind::ValuesOnly) => " (--values-only already set?)".into(),
                         (None, TransformKind::MirrorIndex) => " (already mirrored, e.g. with --index-form mirrored?)".into(),
+                        (None, TransformKind::ReassociateGatherXor) => {
+                            " (no gather, or --reassociate-gather-xor already set?)".into()
+                        }
+                        (None, TransformKind::IndexEarlyFinal | TransformKind::IndexEarlyFirstGather) => {
+                            " (needs the mirrored index and a stored index after an update n' = 2n + bit; or \
+                             --index-early-terms already set?)"
+                                .into()
+                        }
+                        (None, TransformKind::SelectXorPushdownFirstPass | TransformKind::SelectXorPushdownAll) => {
+                            " (no select tree with a SelectChoice at its top in the rounds covered, or \
+                             --select-xor-pushdown already set?)"
+                                .into()
+                        }
                         (None, TransformKind::SelectBitsPath) => {
                             " (no bit-driven access at depth 3 or more, or --select-bit-source path already set?)".into()
                         }
