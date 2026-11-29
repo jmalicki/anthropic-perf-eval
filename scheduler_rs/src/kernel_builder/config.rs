@@ -1041,6 +1041,8 @@ pub enum TransformKind {
     TreeAccess,
     /// Forward a preceding store of the same value width to an in-bounds load.
     MemoryForward,
+    /// Share one in-bounds vector read among adjacent scalar loads.
+    CoalesceLoads,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1052,7 +1054,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 12] = [
+    pub const ALL: [TransformKind; 13] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1065,6 +1067,7 @@ impl TransformKind {
         TransformKind::SelectXorPushdownAll,
         TransformKind::TreeAccess,
         TransformKind::MemoryForward,
+        TransformKind::CoalesceLoads,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1097,6 +1100,7 @@ impl TransformKind {
             TransformKind::SelectXorPushdownAll => "select-xor-pushdown-all",
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
+            TransformKind::CoalesceLoads => "coalesce-loads",
         }
     }
 }

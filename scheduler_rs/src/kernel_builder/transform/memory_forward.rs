@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use crate::architecture::anthropic_perf_eval::VLEN;
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg};
+use crate::types::{Engine, MemLocation, Opcode, Operand, SsaOp, VReg};
 
 use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, RuleReport};
@@ -35,16 +35,7 @@ fn located_store(
         Opcode::Vstore if value.is_vector() => VLEN as u32,
         _ => return None,
     };
-    let a = facts
-        .address(graph, *addr)
-        .filter(|a| layout.located(*a, width.into()))?;
-    let region = match a.word {
-        w if w == layout.indices_word => MemRegion::Indices,
-        w if w == layout.values_word => MemRegion::Values,
-        w if w == layout.tree_word => MemRegion::Tree,
-        _ => return None,
-    };
-    let loc = MemLocation::block(region, a.offset, width);
+    let loc = layout.fixed_location(facts.address(graph, *addr)?, width)?;
     (op.mem_loc == Some(loc)).then_some((*addr, *value, loc))
 }
 
@@ -144,6 +135,7 @@ pub(crate) fn apply_memory_forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::MemRegion;
     use crate::kernel_builder::config::TransformKind;
     use crate::kernel_builder::pipeline::passes::transform::apply_transform;
     use crate::kernel_builder::transform::{interp, tests::clone_program};

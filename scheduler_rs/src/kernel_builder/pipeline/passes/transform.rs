@@ -24,6 +24,7 @@
 
 use crate::kernel_builder::config::{AccessEncoding, TransformKind};
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
+use crate::kernel_builder::transform::coalesce_loads::apply_coalesce_loads;
 use crate::kernel_builder::transform::{
     apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
     SelectXorRule,
@@ -89,6 +90,7 @@ pub fn apply_transform_with(
         (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
     };
     Ok(match t {
+        TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::ReassociateGatherXor => rule_outcome(apply_gather_xor(program, &GatherXorRule, |_| true)?),
         TransformKind::IndexEarlyFinal => {
@@ -219,6 +221,7 @@ impl Pass for TransformPass {
                     t.as_str(),
                     match (&outcome.refused, t) {
                         (Some(r), _) => format!(" (program refused: {})", r),
+                        (None, TransformKind::CoalesceLoads) => " (no eligible contiguous scalar loads)".into(),
                         (None, TransformKind::MemoryForward) => " (no eligible store-to-load forwarding pair)".into(),
                         (None, TransformKind::HashMerge) => " (already merged, e.g. with --merge-hash-stages?)".into(),
                         (None, TransformKind::PruneIndex) => " (mirrored index or --prune-dead-index?)".into(),

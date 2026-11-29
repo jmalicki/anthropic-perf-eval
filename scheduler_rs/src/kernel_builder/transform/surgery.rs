@@ -147,6 +147,8 @@ pub struct Surgery {
     /// Original ops placed elsewhere (`move_after`): op index -> the original op it now follows.
     moved: BTreeMap<usize, usize>,
     rename: BTreeMap<VReg, VReg>,
+    /// Vector-lane aliases staged until the edit is applied.
+    new_decompositions: BTreeMap<VReg, Vec<VReg>>,
     /// Value -> indices of `ConstChoice` / `Const` ops producing it, increasing (lookup only).
     const_ops: HashMap<i64, Vec<usize>>,
     /// Scalar -> indices of `vbroadcast` ops of it, increasing (lookup only).
@@ -384,6 +386,7 @@ impl Surgery {
             after: BTreeMap::new(),
             moved: BTreeMap::new(),
             rename: BTreeMap::new(),
+            new_decompositions: BTreeMap::new(),
             const_ops,
             broadcast_ops,
             foreign,
@@ -417,6 +420,14 @@ impl Surgery {
         } else {
             VReg::scalar(id)
         }
+    }
+
+    /// Allocate a vector result and the scalar aliases of its lanes.
+    pub fn fresh_decomposed_vector(&mut self) -> (VReg, Vec<VReg>) {
+        let vector = self.fresh(true);
+        let lanes: Vec<_> = (0..crate::types::VLEN).map(|_| self.fresh(false)).collect();
+        self.new_decompositions.insert(vector, lanes.clone());
+        (vector, lanes)
     }
 
     /// Insert `op` right before original op `at` (after earlier insertions there).
@@ -648,7 +659,7 @@ impl Surgery {
     /// `Finished::Done` as `finish`, `Finished::Refused` with the original program and the
     /// reason, or an error for an inconsistency.
     pub fn finish_or_refuse(self) -> Result<Finished, String> {
-        let Surgery { program, removed, mut before, mut after, moved, rename, foreign, .. } = self;
+        let Surgery { mut program, removed, mut before, mut after, moved, rename, new_decompositions, foreign, .. } = self;
         // Every rename chain must end (resolve below then terminates).
         for &start in rename.keys() {
             let mut seen: HashSet<VReg> = HashSet::from([start]);
@@ -667,6 +678,8 @@ impl Surgery {
             v
         };
         let live_before = dce_live(&program.ops, &program);
+        let new_vectors: Vec<_> = new_decompositions.keys().copied().collect();
+        program.vector_group_lanes.extend(new_decompositions);
 
         // 1. Splice, with the origin of each op.
         let mut seq: Vec<(SsaOp, Option<usize>)> = Vec::with_capacity(program.ops.len());
@@ -819,6 +832,9 @@ impl Surgery {
                 }
             }
             if let Some(why) = why {
+                for vector in new_vectors {
+                    program.vector_group_lanes.remove(&vector);
+                }
                 return Ok(Finished::Refused(program, why));
             }
         }
