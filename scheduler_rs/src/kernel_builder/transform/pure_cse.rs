@@ -3,7 +3,9 @@
 //! Each representative precedes the discarded definition and its consumers.
 //! Round barriers guide scheduling but do not change the value of any SSA
 //! register. Reusing a value across a barrier can extend its scratch lifetime.
-//! See R26 for the pure-operation identity and the commuting binary operations.
+//! R26 checks binary congruence, the commuted binary cases and a broadcast
+//! example. The other supported shapes compare all typed operands in order
+//! and use the deterministic semantics of the corresponding instruction.
 
 use std::collections::{hash_map::DefaultHasher, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -205,19 +207,23 @@ pub(crate) fn apply_pure_cse(
         rule: "pure-cse",
         ..Default::default()
     };
+    if mask.is_none() && signature.is_some() {
+        return Err("pure-cse signature requires a class mask".into());
+    }
+    let requires_matching_input = signature.is_some() || mask.is_some_and(|ids| !ids.is_empty());
     if program
         .ops
         .iter()
         .any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt))
     {
-        if mask.is_some_and(|ids| !ids.is_empty()) {
+        if requires_matching_input {
             return Err("pure-cse class selection requires straight-line SSA".into());
         }
         report.refused = Some("machine control flow requires a dominance proof".into());
         return Ok((program, report, None));
     }
     if let Err(reason) = Surgery::check(&program) {
-        if mask.is_some_and(|ids| !ids.is_empty()) {
+        if requires_matching_input {
             return Err(format!("pure-cse class selection refused: {reason}"));
         }
         report.refused = Some(reason);
@@ -226,12 +232,7 @@ pub(crate) fn apply_pure_cse(
     let classes = expression_classes(&program);
     let mut stats = describe(&program, &classes);
     let selected: Vec<_> = match mask {
-        None => {
-            if signature.is_some() {
-                return Err("pure-cse signature requires a class mask".into());
-            }
-            (0..classes.len()).collect()
-        }
+        None => (0..classes.len()).collect(),
         Some(ids) => {
             if (!ids.is_empty() || signature.is_some())
                 && signature != Some(stats.signature.as_str())
@@ -271,7 +272,7 @@ pub(crate) fn apply_pure_cse(
     }
     match surgery.finish_or_refuse()? {
         Finished::Refused(p, reason) => {
-            if mask.is_some_and(|ids| !ids.is_empty()) {
+            if requires_matching_input {
                 return Err(format!("pure-cse class selection refused: {reason}"));
             }
             report.refused = Some(reason);
@@ -335,7 +336,7 @@ mod tests {
 
     fn assert_same(p: &SsaProgram, q: &SsaProgram) {
         for x in [0, 3, u32::MAX, u32::MAX - 8, u32::MAX - 9] {
-            let mut before = vec![x; 16];
+            let mut before = vec![x; 128];
             let mut after = before.clone();
             interp::run(p, &mut before).unwrap();
             interp::run(q, &mut after).unwrap();
@@ -439,6 +440,7 @@ mod tests {
             None,
             vec![Operand::Imm(0)],
         ));
+        assert!(apply_pure_cse(clone_program(&branched), Some(&[]), Some("stale")).is_err());
         let (_, report, stats) = apply_pure_cse(branched, None, None).unwrap();
         assert!(report.refused.unwrap().contains("dominance"));
         assert!(stats.is_none());
@@ -465,6 +467,75 @@ mod tests {
         assert_eq!(report.n_sites(), 1);
         assert_eq!(stats.unwrap().candidates[0].2, crate::types::VLEN);
         assert_eq!(q.ops.iter().filter(|op| op.opcode == Opcode::Eq).count(), 2);
+        assert_same(&p, &q);
+    }
+
+    #[test]
+    fn shares_exact_nonbinary_expressions_and_preserves_operand_order() {
+        let mut e = SsaEmitContext::new();
+        e.reserve_zero_vreg();
+        let address = e.emit_const_choice(6);
+        let limit = e.emit_const_choice(9);
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
+        let x = e.emit_load(address);
+        let cond = e.emit_alu(Opcode::Lt, x, limit);
+        let x_vec = e.emit_vbroadcast_force(x);
+        let x_repeated = e.emit_vbroadcast_force(x);
+        let cond_vec = e.emit_vbroadcast(cond);
+        let limit_vec = e.emit_vbroadcast(limit);
+        let outputs = [
+            x_vec,
+            x_repeated,
+            e.emit_select(cond, x, limit),
+            e.emit_select(cond, x, limit),
+            e.emit_select(cond, limit, x),
+            e.emit_vselect(cond_vec, x_vec, limit_vec),
+            e.emit_vselect(cond_vec, x_repeated, limit_vec),
+            e.emit_vselect(cond_vec, limit_vec, x_vec),
+            e.emit_fma(x_vec, limit_vec, cond_vec),
+            e.emit_fma(x_repeated, limit_vec, cond_vec),
+            e.emit_fma(x_vec, cond_vec, limit_vec),
+            e.emit_add_imm(x, -5),
+            e.emit_add_imm(x, -5),
+            e.emit_add_imm(x, 5),
+        ];
+        for (i, result) in outputs.into_iter().enumerate() {
+            let word = (1 + i as i64) * crate::types::VLEN as i64;
+            let address = e.emit_const_choice(word);
+            e.set_next_mem_loc(MemLocation::block(
+                MemRegion::Values,
+                word,
+                result.size() as u32,
+            ));
+            if result.is_vector() {
+                e.emit_vstore(address, result);
+            } else {
+                e.emit_store(address, result);
+            }
+        }
+
+        let p = finished(e);
+        let (q, report, _) = apply_pure_cse(clone_program(&p), None, None).unwrap();
+        assert_eq!(report.n_sites(), 5);
+        for opcode in [
+            Opcode::Select,
+            Opcode::Vselect,
+            Opcode::MultiplyAdd,
+            Opcode::AddImm,
+        ] {
+            assert_eq!(
+                q.ops.iter().filter(|op| op.opcode == opcode).count(),
+                2,
+                "{opcode:?}"
+            );
+        }
+        assert_eq!(
+            q.ops
+                .iter()
+                .filter(|op| op.opcode == Opcode::Vbroadcast)
+                .count(),
+            3
+        );
         assert_same(&p, &q);
     }
 
