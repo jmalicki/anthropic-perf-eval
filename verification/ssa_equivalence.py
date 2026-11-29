@@ -1320,7 +1320,7 @@ def main(argv=None) -> int:
     ap.add_argument("--timeout-ms", type=int, default=20000, help="Z3 timeout per query")
     ap.add_argument("--node-budget", type=int, default=4000, help="largest Z3 query, in term nodes")
     ap.add_argument("--shape", nargs=3, type=int, metavar=("ROUNDS", "BATCH", "HEIGHT"),
-                    help="problem shape, for JSONs written without run_options (by the binding directly)")
+                    help="problem shape, for older JSONs written without run_options")
     ap.add_argument("--counterexample-out", metavar="PATH",
                     help="write the counterexample (initial memory image, word, both values) as JSON")
     args = ap.parse_args(argv)
