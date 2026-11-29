@@ -1350,8 +1350,8 @@ impl KernelConfig {
     /// # Returns
     /// `Err` when the transform has no plan or a plan is given without the transform; when it
     /// is not the first transform or is given twice; when the emitter is also told how to
-    /// access the tree (`access_plan`, `cached_select`, `depth4_select_after_wrap_only`: the
-    /// sites would be chosen twice); when the index is not mirrored (the branch bits of a
+    /// access the tree (`access_plan`, `cached_select`, `depth4_select_after_wrap_only`, or a
+    /// nonzero `shallow_packet_groups` prefix); when the index is not mirrored (the branch bits of a
     /// zero-based index chain are not matched), or `mirror-index` is among the transforms (it
     /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
@@ -1379,10 +1379,11 @@ impl KernelConfig {
         if self.spec.access_plan.is_some()
             || self.spec.cached_select != CachedSelect::Standard
             || self.spec.depth4_select_after_wrap_only
+            || self.spec.shallow_packet_groups.iter().any(|&n| n != 0)
         {
             return Err("--transform tree-access chooses the tree access of every round and group from the canonical \
-                        emission; do not combine it with --emission-plan, --cached-select or \
-                        --depth4-select-rounds (the same sites would be chosen twice)"
+                        emission; do not combine it with --emission-plan, --cached-select, \
+                        --depth4-select-rounds or nonzero --shallow-packet-groups (the same sites would be chosen twice)"
                 .into());
         }
         if self.spec.index_form != IndexForm::Mirrored {
