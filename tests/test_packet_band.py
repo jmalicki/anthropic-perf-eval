@@ -93,3 +93,64 @@ def test_values_only_packets_keep_temporary_indices_and_store_final_values(packe
             # This output contract leaves the packed table in the index buffer.
             expected[index_base:value_base] = packed + mem[index_base + len(packed):value_base]
             assert machine.mem == expected
+
+
+@pytest.mark.parametrize(("rounds", "coverage", "index_form"), [
+    (5, [4], "zero-based"),
+    (9, [2], "mirrored"),  # Second visit stops at its parent.
+    (10, [0, 3], "zero-based"),
+    (10, [4, 1], "mirrored"),
+])
+def test_shallow_packet_reuses_one_table_and_restores_indices(rounds, coverage, index_form):
+    height, batch = 4, 32
+    plan = {"access": ["bits-flow"] * rounds, "shallow_packet_groups": coverage}
+    instrs, stats = build_kernel_with_args(
+        forest_height=height, batch_size=batch, rounds=rounds, emission_plan=plan,
+        use_greedy=True, values_only=False, index_form=index_form,
+        output_json=os.devnull, use_git_sha=False, verbose=False,
+    )
+    assert not stats["budget_exceeded"]
+    program = json.loads(json.dumps(list(instrs)))
+    stores = [op[0] for bundle in program for op in bundle.get("store", [])]
+    assert stores == ["vstore"] * (3 + 2 * (batch // isa.VLEN))
+
+    rng = random.Random(811)
+    tree = isa.Tree(height, [rng.getrandbits(32) for _ in range(31)])
+    inp = isa.Input([0] * batch, [rng.getrandbits(32) for _ in range(batch)], rounds)
+    mem = isa.build_mem_image(tree, inp)
+    machine = isa.Machine(mem, program, isa.DebugInfo({}))
+    machine.enable_pause = machine.enable_debug = False
+    machine.run()
+    assert machine.mem == list(isa.reference_kernel2(mem.copy(), {}))[-1]
+
+
+def test_explicit_empty_shallow_coverage_replays_original_kernel():
+    def build(plan, **overrides):
+        instrs, _ = build_kernel_with_args(
+            forest_height=4, batch_size=32, rounds=5, emission_plan=plan,
+            use_greedy=True, output_json=os.devnull, use_git_sha=False, verbose=False,
+            **overrides,
+        )
+        return list(instrs)
+
+    row_plan = {"access": ["bits-flow"] * 5}
+    with_packet = dict(row_plan, shallow_packet_groups=[4])
+    original = build(row_plan)
+    assert build(with_packet) != original
+    assert build(with_packet, shallow_packet_groups=[]) == original
+    assert build(with_packet, shallow_packet_groups=[0]) == original
+
+
+@pytest.mark.parametrize(("coverage", "rounds", "batch", "deep", "message"), [
+    ([1], 10, 32, 0, "2 counts"),
+    ([1], 5, 24, 0, "32 index words"),
+    ([5], 5, 32, 0, "within the batch"),
+    ([1], 7, 128, 1, "136 index words"),
+])
+def test_shallow_packet_rejects_invalid_coverage_and_extent(coverage, rounds, batch, deep, message):
+    with pytest.raises(ValueError, match=message):
+        build_kernel_with_args(
+            forest_height=7 if deep else 4, batch_size=batch, rounds=rounds,
+            use_greedy=True, shallow_packet_groups=coverage, packet_groups=deep,
+            output_json=os.devnull, use_git_sha=False, verbose=False,
+        )
