@@ -117,6 +117,7 @@ pub struct PipelineContext {
     /// Per transform applied by `TransformPass`, in order: its name and the sites it rewrote
     /// (0 when it matched nothing or refused the program).
     pub transform_sites: Vec<(String, usize)>,
+    pub early_branch_bit_sites: Vec<(u32, u32)>,
     /// Input of the `tree-access` transform: the emission options of the program and the
     /// record of the alternatives the emitter built next to each choice site. Set by the
     /// kernel builder when that transform is requested; `TransformPass` takes it.
@@ -182,6 +183,7 @@ impl PipelineContext {
             zero_vreg,
             vector_group_lanes,
             transform_sites: Vec::new(),
+            early_branch_bit_sites: Vec::new(),
             tree_access: None,
             bounds: None,
             greedy_decisions: SchedulingDecisions::default(),
@@ -509,6 +511,7 @@ impl PipelineContext {
             vector_group_lanes: self.vector_group_lanes,
             section_check_peak: self.section_check_peak,
             transform_sites: self.transform_sites,
+            early_branch_bit_sites: self.early_branch_bit_sites,
         })
     }
 }

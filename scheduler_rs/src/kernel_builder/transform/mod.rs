@@ -75,8 +75,8 @@ mod tests_critical_path;
 pub use apply::{apply_tree_access_plan, apply_tree_access_selection};
 pub use cost::{derive_tree_access_costs, instantiate_tree_access, DerivedCostTable, CATEGORIES};
 pub use critical_path::{
-    apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
-    SelectXorRule,
+    apply_early_branch_bit, apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
+    EarlyBranchBitRule, EarlyBranchBitSite, SelectXorRule,
 };
 pub use graph::SsaGraph;
 pub use hash_merge::{apply_hash_merge, HashMergeReport, HashMergeRule, HashMergeSite, ProposalSource};

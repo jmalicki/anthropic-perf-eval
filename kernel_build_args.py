@@ -223,6 +223,7 @@ EMISSION_DEFAULTS = {
     "packet_groups": 0,
     "raw_root_groups": 0,
     "shallow_packet_groups": [],
+    "early_branch_bit_groups": None,
     "reassociate_gather_xor": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
@@ -239,7 +240,7 @@ EMISSION_DEFAULTS = {
 # Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
-                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access"]
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -298,6 +299,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Gather rounds: XOR the deferred hash constant into the value, not the loaded node: "
                             "val ^ (node ^ K) = (val ^ K) ^ node, so one XOR instead of two follows the load "
                             "(same op count; proof: R16-gather-xor-reassociation; docs/CRITICAL_PATH.md)")
+    group.add_argument("--early-branch-bit-groups", type=int, nargs="+",
+                       help="With --transform early-branch-bit, choose one group prefix per branch round")
     group.add_argument("--index-early-terms", choices=["none", "final", "first-gather"],
                        default=EMISSION_DEFAULTS["index_early_terms"],
                        help="Mirrored index only: write consumers of n' = 2n + bit as madd(n, -2, V) - bit, so "
@@ -348,7 +351,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "round XOR of the value with a SelectChoice only it reads becomes a SelectChoice of two "
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
-                            "standard, where the flag is an error). These five assume nothing about the inputs. "
+                            "standard, where the flag is an error). early-branch-bit: compute the bit driving an upcoming load address in parallel with the "
+                            "final hash tail (proof: R19). "
                             "tree-access: choose the tree access of every round and group as "
                             "--transform-plan says, giving the program --emission-plan emits for that plan: the "
                             "emitter writes the canonical program (gather at depths 1 to 4) with every alternative "
@@ -429,6 +433,15 @@ def emission_options(get) -> dict:
     if not isinstance(shallow, (list, tuple)) or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in shallow):
         raise ValueError("shallow_packet_groups must be a list of integer group counts within the batch")
     options["shallow_packet_groups"] = list(shallow)
+    early = get("early_branch_bit_groups", None)
+    if early is None and isinstance(plan, dict):
+        early = plan.get("early_branch_bit_groups")
+    if early is not None:
+        if ("early-branch-bit" not in (options["transform"] or [])
+                or not isinstance(early, (list, tuple)) or len(early) != get("rounds", 16)
+                or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in early)):
+            raise ValueError("early_branch_bit_groups requires early-branch-bit and one group prefix per round")
+        options["early_branch_bit_groups"] = list(early)
     options["emission_plan"] = resolve_emission_plan(
         plan, get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
         options["cached_select"], options["depth4_select_rounds"])
