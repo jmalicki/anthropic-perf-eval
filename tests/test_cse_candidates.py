@@ -112,3 +112,30 @@ def test_rewrite_only_one_kind():
     sched = _program(bit_driven=False)
     assert len(rewrite(sched, xor=False)["ssa_ops"]) == 15 - 2  # the redundant broadcast and XOR
     assert len(sched["ssa_ops"]) == 15  # the input is not modified
+
+
+def test_aliased_lane_is_never_redundant():
+    # Two scalar adds of the same operands, the second a lane of an assembled vector: the
+    # alias table names its VReg, so it is not reported.
+    sched = _program(bit_driven=True)
+    sched["ssa_ops"][7:7] = [
+        _op(30, "+", "alu", "v30_s", [_v(3, "scalar"), _v(1, "scalar")], [0, 2]),
+        _op(31, "+", "alu", "v31_s", [_v(3, "scalar"), _v(1, "scalar")], [0, 2]),
+    ]
+    assert [r["op"]["id"] for r in redundant_ops(sched)] == [31]
+    sched["vector_group_lanes"] = {"40": [31, 32, 33, 34, 35, 36, 37, 38]}
+    assert redundant_ops(sched) == []
+
+
+def test_scalar_xor_with_another_reader_survives_its_broadcast():
+    sched = _program(bit_driven=True)
+    # A scalar store also reads tc0 ^ C: the broadcast dies, the scalar XOR does not.
+    sched["ssa_ops"].append(_op(22, "store", "store", None, [_v(0, "scalar"), _v(8, "scalar")], [7]))
+    sites = cancelling_xors(sched)
+    sources = {(b, scalar["id"], tuple(sorted(readers))) for s in sites for b, scalar, readers in s["broadcast_sources"]}
+    assert sources == {(8, 7, (8, 22))}
+    kept = {op["id"] for op in rewrite(sched)["ssa_ops"]}
+    assert 7 in kept and 8 not in kept
+    # Without the extra reader the scalar XOR goes with its broadcast.
+    kept = {op["id"] for op in rewrite(_program(bit_driven=True))["ssa_ops"]}
+    assert 7 not in kept and 8 not in kept

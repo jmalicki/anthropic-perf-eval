@@ -572,7 +572,7 @@ Rule X's alternative changes what rule Y matches or costs.
 
 | Candidate | Valid | Proof | default 2r / 16r | flags 2r / 16r | best index | best path | Already removed by CSE or DCE | Floor effect | Recommendation |
 |---|---|---|---|---|---|---|---|---|---|
-| 1. Per-group true-value Add, Standard d1/d2 | Yes | `R26-cse-pure-op` | 31 V / 126 V | 0 / 0 | 0 | 0 | No | default 16r: 1,271 -> 1,254. None elsewhere (no sites) | Do not port. Fix in the emitter only if Standard is kept |
+| 1. Per-group true-value Add, Standard d1/d2 | Yes | `R26-cse-pure-op` | 31 V / 126 V | 0 / 0 | 0 | 0 | No | default 2r: 163 -> 158. default 16r: 1,271 -> 1,254. None in the other four (no sites) | Do not port. Fix in the emitter only if Standard is kept |
 | 2. Mirrored gather base of a level visited twice | Yes | `R26-cse-pure-op` | 0 / 0 (zero-based) | 0 / 1 A + 1 B | 1 A + 1 B | 1 A + 1 B | No | None: 1.125 equivalents, floor unchanged in all three | Not worth a rule of its own. A general CSE rule would take it |
 | 3. Round-0 entry XOR | Yes | `R27-xor-pair-cancel` | 64 V / 64 V | 32 V + 1 A / 31 V net | 31 V net | 31 V net | No | default 16r: 1,271 -> 1,262. flags 2r: 128 -> 124. flags 16r, best index, best path: unchanged (load binds) | Port as a rule, low priority: no gain today, see below |
 
@@ -592,7 +592,8 @@ Rule X's alternative changes what rule Y matches or costs.
   (`scheduler_rs/src/cpsat_scheduler/cse_groups.rs:115`), these selects have one, and the groups are built only
   in the CP-SAT pass (`pipeline/passes/cpsat.rs:76-80`), never under `--use-greedy`.
 - **Floor.** Default emission, 16 rounds: 9,526.25 -> 9,400.25 equivalents, floor 1,271 ->
-  1,254 (alu+valu binds). No effect on the best kernels.
+  1,254 (alu+valu binds). Default emission, 2 rounds: 163 -> 158. No effect on the flags
+  builds or the best kernels (no sites).
 - **Recommendation.** Not worth a rule. If Standard stays an alternative, the emitter fix is
   one call: emit the Add once in setup and use `emit_select_choice_shared_delta`.
 

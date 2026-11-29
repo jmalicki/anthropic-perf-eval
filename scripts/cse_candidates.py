@@ -110,15 +110,26 @@ def site_label(op: dict) -> str:
 
 
 def redundant_ops(sched: dict) -> list[dict]:
-    """Every pure op whose value an earlier op already computes: `{"op", "first"}`."""
+    """Every pure op whose value an earlier op already computes: `{"op", "first"}`.
+
+    An op whose result is a vector with lane aliases, or one of the lanes
+    (`vector_group_lanes`), is never reported: the alias table names its VReg, so readers
+    cannot simply be pointed at another op. It can still be the first op of a class.
+    """
     ssa_ops = sched["ssa_ops"]
     vn_of_op, _ = value_numbers(ssa_ops)
+    aliased: set[int] = set()
+    for key, lanes in (sched.get("vector_group_lanes") or {}).items():
+        aliased.add(int(key))
+        aliased.update(lanes)
     first: dict[int, int] = {}
     out = []
     for op in ssa_ops:
         if not _is_pure(op):
             continue
         vn = vn_of_op[op["id"]]
+        if vn in first and _dest_id(op) in aliased:
+            continue
         if vn in first:
             out.append({"op": op, "first": first[vn]})
         else:
@@ -137,7 +148,9 @@ def cancelling_xors(sched: dict) -> list[dict]:
 
     Returns per site the outer op, the inner vector XORs that no other op reads (they
     disappear), the broadcast operands with their readers (one dies only if every reader is
-    a site), and the scalars that need a broadcast the program does not have.
+    a site), the scalar XOR behind each such broadcast with its readers (it dies only if
+    every reader is a broadcast that dies), and the scalars that need a broadcast the
+    program does not have.
     """
     ssa_ops = sched["ssa_ops"]
     _, vn_of_vreg = value_numbers(ssa_ops)
@@ -202,6 +215,12 @@ def cancelling_xors(sched: dict) -> list[dict]:
                 "inner": [o for o, _, _ in inner],
                 "removable": [o for o, k, vid in inner if k == "xor" and len(readers[vid]) == 1],
                 "broadcasts": [(o, readers[vid]) for o, k, vid in inner if k == "broadcast"],
+                # Per broadcast operand: the scalar XOR it broadcasts and that scalar's readers.
+                "broadcast_sources": [
+                    (o["id"], by_dest[o["srcs"][0]["VReg"]["id"]], readers[o["srcs"][0]["VReg"]["id"]])
+                    for o, k, _ in inner
+                    if k == "broadcast"
+                ],
                 "new_broadcasts": sorted(t[1] for t in (ta ^ tb) if t[0] == "B" and t[1] not in broadcast_of),
                 # What is left of the outer XOR: (kind, value number, a VReg holding it).
                 "residual": sorted((t[0], t[1], holder[t]) for t in (ta ^ tb)),
@@ -350,6 +369,7 @@ def analyse(path: str) -> dict:
     new_broadcasts: set[int] = set()
     dead_broadcasts: set[int] = set()
     kept_broadcasts: set[int] = set()
+    scalar_sources: dict[int, tuple[int, list[int]]] = {}  # broadcast id -> (scalar XOR id, its readers)
     for site in sites:
         inner_labels = sorted(site_label(i) for i in site["inner"])
         row = xors[f"{site_label(site['op'])}  <-  " + "  and  ".join(inner_labels)]
@@ -361,21 +381,31 @@ def analyse(path: str) -> dict:
         new_broadcasts.update(site["new_broadcasts"])
         for broadcast, its_readers in site["broadcasts"]:
             (dead_broadcasts if set(its_readers) <= site_ids else kept_broadcasts).add(broadcast["id"])
+        for broadcast_id, scalar_op, scalar_readers in site["broadcast_sources"]:
+            scalar_sources[broadcast_id] = (scalar_op["id"], scalar_readers)
     result["cancelling_xors"] = dict(sorted(xors.items()))
-    # A broadcast that dies takes its scalar XOR with it (1 scalar op); a new one costs 1 vector op.
+    # A dead broadcast takes its scalar XOR with it only when every reader of that scalar is
+    # a dead broadcast; each scalar XOR counts once. A new broadcast costs 1 vector op.
+    dead_scalars = {
+        scalar_id
+        for broadcast_id, (scalar_id, scalar_readers) in scalar_sources.items()
+        if broadcast_id in dead_broadcasts and set(scalar_readers) <= dead_broadcasts
+    }
     net_vector = len(seen_inner) + len(dead_broadcasts) - len(new_broadcasts)
     net_non_shiftable = len(dead_broadcasts) - len(new_broadcasts)
     result["cancelling_xor_totals"] = {
         "inner_xors_removed": len(seen_inner),
         "new_broadcasts": len(new_broadcasts),
         "dead_broadcasts": len(dead_broadcasts),
+        "dead_scalar_xors": len(dead_scalars),
         "broadcasts_kept_for_other_readers": len(kept_broadcasts),
         "net_vector_ops": net_vector,
     }
-    result["floor_without_cancelling_xors"] = _floor(rep, net_vector, net_non_shiftable, len(dead_broadcasts))
-    # Not additive in general: a redundant op that is also an inner XOR of a site is counted
-    # in both. The combined figure is therefore only reported when no op is in both sets.
-    overlap = {i for site in sites for i in (o["id"] for o in site["inner"])} & {
+    result["floor_without_cancelling_xors"] = _floor(rep, net_vector, net_non_shiftable, len(dead_scalars))
+    # Not additive in general: a redundant op that is also an inner op of a site, or the
+    # scalar XOR behind a dead broadcast, is counted in both. The combined figure is
+    # therefore only reported when no op is in both sets.
+    overlap = ({i for site in sites for i in (o["id"] for o in site["inner"])} | dead_scalars) & {
         item["op"]["id"] for item in redundant_ops(sched)
     }
     result["overlap_ops"] = len(overlap)
@@ -386,7 +416,7 @@ def analyse(path: str) -> dict:
             rep,
             removed["valu"] + net_vector,
             removed["non_shiftable"] + net_non_shiftable,
-            removed["alu"] + len(dead_broadcasts),
+            removed["alu"] + len(dead_scalars),
         )
     )
     return result
@@ -441,7 +471,7 @@ def render(result: dict, markdown: bool, show_ids: bool) -> list[str]:
     totals = result["cancelling_xor_totals"]
     lines.append(
         f"  total: {totals['inner_xors_removed']} inner XORs removed, {totals['new_broadcasts']} new broadcasts, "
-        f"{totals['dead_broadcasts']} broadcasts (and their scalar XOR) dead, "
+        f"{totals['dead_broadcasts']} broadcasts dead (with {totals['dead_scalar_xors']} scalar XORs), "
         f"{totals['broadcasts_kept_for_other_readers']} kept for other readers: net {totals['net_vector_ops']} vector ops"
     )
     lines.append("  capacity floor without them: " + _floor_text(result["floor_without_cancelling_xors"]))
@@ -449,7 +479,7 @@ def render(result: dict, markdown: bool, show_ids: bool) -> list[str]:
     if result["floor_without_both"] is None:
         lines.append(
             f"Capacity floor without both: not additive here ({result['overlap_ops']} redundant ops are also "
-            "inner XORs of a cancelling pair)"
+            "removed by a cancelling pair)"
         )
     else:
         lines.append("Capacity floor without both: " + _floor_text(result["floor_without_both"]))
