@@ -1039,6 +1039,10 @@ pub enum TransformKind {
     /// transform, on a program that comes from the kernel builder
     /// (`KernelConfig::check_transforms`).
     TreeAccess,
+    /// Forward a preceding store of the same value width to an in-bounds load.
+    MemoryForward,
+    /// Share one in-bounds vector read among adjacent scalar loads.
+    CoalesceLoads,
     /// Consider a vector select backed by restored output memory under the conservative cost policy.
     MemoryBankSelect,
     /// Materialize one legal vector select regardless of cost, for experiments.
@@ -1054,7 +1058,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 13] = [
+    pub const ALL: [TransformKind; 15] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1066,6 +1070,8 @@ impl TransformKind {
         TransformKind::SelectXorPushdownFirstPass,
         TransformKind::SelectXorPushdownAll,
         TransformKind::TreeAccess,
+        TransformKind::MemoryForward,
+        TransformKind::CoalesceLoads,
         TransformKind::MemoryBankSelect,
         TransformKind::MemoryBankSelectForceOne,
     ];
@@ -1099,6 +1105,8 @@ impl TransformKind {
             TransformKind::SelectXorPushdownFirstPass => "select-xor-pushdown-first-pass",
             TransformKind::SelectXorPushdownAll => "select-xor-pushdown-all",
             TransformKind::TreeAccess => "tree-access",
+            TransformKind::MemoryForward => "memory-forward",
+            TransformKind::CoalesceLoads => "coalesce-loads",
             TransformKind::MemoryBankSelect => "memory-bank-select",
             TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
         }

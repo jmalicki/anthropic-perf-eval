@@ -38,12 +38,14 @@
 //! - `report` - per-site and cascade cost deltas of a rewrite
 
 pub mod apply;
+pub(crate) mod coalesce_loads;
 pub mod cost;
 pub mod critical_path;
 pub mod graph;
 pub mod hash_merge;
 pub mod interp;
 pub mod memory_bank_select;
+pub mod memory_forward;
 pub mod mirror_index;
 pub mod prune_index;
 pub mod report;
