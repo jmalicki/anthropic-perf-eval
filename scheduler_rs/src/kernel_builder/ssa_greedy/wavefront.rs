@@ -200,10 +200,27 @@ impl Wavefront {
                 }
             }
         }
+        // Stagger register chains independently even when memory edges require joint admission.
+        let (priority_chain, priority_count) = rank_chains(&mut parent, &private, shared);
+        let mut key = vec![i64::MAX; n];
+        for idx in 0..n {
+            if let Some(rank) = priority_chain[idx] {
+                key[idx] = depth[idx] + chain_offset(rank, stagger_cycles, early);
+            }
+        }
+        // A shared op is needed just before its most urgent consumer.
+        for &idx in order.iter().rev() {
+            if priority_chain[idx].is_none() {
+                let urgent = consumers[idx].iter().map(|&c| key[c]).min().unwrap_or(i64::MAX);
+                key[idx] = if urgent == i64::MAX { depth[idx] } else { urgent - 1 };
+            }
+        }
+
         // A bounded window can admit these data-flow chains independently only if no
         // chain needs an op from another, unadmitted chain. Join private chains linked
         // by memory ordering. A private chain needed by a shared op must itself be
         // available in every window. A shared source already runs in every window.
+        let mut has_private_memory_source = false;
         for (target, op) in ops.iter().enumerate() {
             if skipped.contains(&target) {
                 continue;
@@ -211,37 +228,18 @@ impl Wavefront {
             for (id, _) in &op.mem_deps {
                 if let Some(&source) = id_to_idx.get(id) {
                     if private[source] {
+                        has_private_memory_source = true;
                         join(&mut parent, source, if private[target] { target } else { shared });
                     }
                 }
             }
         }
-        let shared_root = find_root(&mut parent, shared);
-        let chain_root: Vec<Option<usize>> = (0..n)
-            .map(|idx| private[idx].then(|| find_root(&mut parent, idx)).filter(|&root| root != shared_root))
-            .collect();
-        let mut roots: Vec<usize> = chain_root.iter().flatten().copied().collect();
-        roots.sort_unstable();
-        roots.dedup();
-        let rank_of_root: HashMap<usize, usize> =
-            roots.iter().enumerate().map(|(rank, &root)| (root, rank)).collect();
-        let chain: Vec<Option<usize>> = chain_root.iter().map(|root| root.map(|r| rank_of_root[&r])).collect();
-
-        let mut key = vec![i64::MAX; n];
-        for idx in 0..n {
-            if let Some(rank) = chain[idx] {
-                key[idx] = depth[idx] + chain_offset(rank, stagger_cycles, early);
-            }
-        }
-        // A shared op is needed just before its most urgent consumer.
-        for &idx in order.iter().rev() {
-            if chain[idx].is_none() {
-                let urgent = consumers[idx].iter().map(|&c| key[c]).min().unwrap_or(i64::MAX);
-                key[idx] = if urgent == i64::MAX { depth[idx] } else { urgent - 1 };
-            }
-        }
-
-        let mut remaining = vec![0usize; roots.len()];
+        let (chain, n_chains) = if has_private_memory_source {
+            rank_chains(&mut parent, &private, shared)
+        } else {
+            (priority_chain, priority_count)
+        };
+        let mut remaining = vec![0usize; n_chains];
         for idx in 0..n {
             if let Some(rank) = chain[idx] {
                 remaining[rank] += 1;
@@ -326,6 +324,22 @@ impl Wavefront {
             }
         }
     }
+}
+
+/// Number the private components in emission order; the shared component carries no rank.
+fn rank_chains(parent: &mut [usize], private: &[bool], shared: usize) -> (Vec<Option<usize>>, usize) {
+    let shared_root = find_root(parent, shared);
+    let chain_root: Vec<Option<usize>> = (0..private.len())
+        .map(|idx| private[idx].then(|| find_root(parent, idx)).filter(|&root| root != shared_root))
+        .collect();
+    let mut roots: Vec<usize> = chain_root.iter().flatten().copied().collect();
+    roots.sort_unstable();
+    roots.dedup();
+    let rank_of_root: HashMap<usize, usize> =
+        roots.iter().enumerate().map(|(rank, &root)| (root, rank)).collect();
+    let chain: Vec<Option<usize>> = chain_root.iter().map(|root| root.map(|r| rank_of_root[&r])).collect();
+
+    (chain, roots.len())
 }
 
 /// Keep the first emitted op as the representative of the joined chains.

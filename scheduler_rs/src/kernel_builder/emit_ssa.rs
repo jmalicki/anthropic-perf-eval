@@ -481,6 +481,13 @@ impl SsaEmitContext {
     #[track_caller]
     pub fn emit_alu(&mut self, opcode: Opcode, src1: VReg, src2: VReg) -> VReg {
         let dest = self.fresh_scalar();
+        self.emit_alu_into(opcode, src1, src2, dest);
+        dest
+    }
+
+    /// Define one named scalar lane of a vector group.
+    #[track_caller]
+    pub fn emit_alu_into(&mut self, opcode: Opcode, src1: VReg, src2: VReg, dest: VReg) {
         let op = SsaOp::new(
             0, // will be set by emit()
             Engine::Alu,
@@ -489,7 +496,6 @@ impl SsaEmitContext {
             vec![Operand::VReg(src1), Operand::VReg(src2)],
         );
         self.emit(op);
-        dest
     }
 
     /// Emit ALU operation with immediate: result = src op imm
