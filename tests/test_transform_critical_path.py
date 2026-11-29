@@ -174,7 +174,8 @@ def test_cli_and_binding_accept_the_same_rules():
     add_emission_args(parser)
     for rule in TRANSFORM_RULES:
         assert parser.parse_args(["--transform", rule]).transform == [rule]
-        scheduler_rs.build_tick_tock_kernel_ssa(HEIGHT, 2047, 8, 1, verbose=False, use_cpsat=False, transform=[rule])
+        options = dict(index_form="mirrored", transform_plan=[["bits"]]) if rule == "tree-access" else {}
+        scheduler_rs.build_tick_tock_kernel_ssa(HEIGHT, 2047, 8, 1, verbose=False, use_cpsat=False, transform=[rule], **options)
     assert set(RULES) <= set(TRANSFORM_RULES)
     with pytest.raises(ValueError) as err:
         scheduler_rs.build_tick_tock_kernel_ssa(HEIGHT, 2047, 8, 1, verbose=False, transform=["nope"])

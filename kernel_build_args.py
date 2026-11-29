@@ -234,9 +234,9 @@ EMISSION_DEFAULTS = {
 
 
 # Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
-TRANSFORM_RULES = ["tree-access", "hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
+TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
-                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all"]
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
