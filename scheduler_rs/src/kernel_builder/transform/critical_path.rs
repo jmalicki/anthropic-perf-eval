@@ -138,7 +138,7 @@ fn is_gather_address(graph: &SsaGraph, idx: usize) -> bool {
 
 /// `(p, b)` if `v` is `multiply_add(p, k, b)` with `k` the broadcast constant `factor`
 /// (factors in either order) and `v` has one definer.
-fn index_update(graph: &SsaGraph, v: VReg, factor: i64) -> Option<(VReg, VReg)> {
+fn fma_with_multiplier(graph: &SsaGraph, v: VReg, factor: i64) -> Option<(VReg, VReg)> {
     let u = graph.def_op(v).filter(|_| !graph.is_redefined(v))?;
     if u.engine != Engine::Valu || u.opcode != Opcode::MultiplyAdd || u.srcs.len() != 3 {
         return None;
@@ -161,12 +161,12 @@ fn feeds_gather_address(graph: &SsaGraph, n: VReg) -> bool {
     if direct {
         return true;
     }
-    let Some((p, b)) = index_update(graph, n, 2) else { return false };
+    let Some((p, b)) = fma_with_multiplier(graph, n, 2) else { return false };
     let Some(bit_def) = graph.def_index(b) else { return false };
     graph.readers(bit_def).iter().any(|&r| {
         is_gather_address(graph, r)
             && binary(&graph.ops[r], Opcode::Sub)
-                .map_or(false, |(_, s)| s[1] == b && index_update(graph, s[0], MINUS_TWO).map_or(false, |(q, _)| q == p))
+                .map_or(false, |(_, s)| s[1] == b && fma_with_multiplier(graph, s[0], MINUS_TWO).map_or(false, |(q, _)| q == p))
     })
 }
 
@@ -412,7 +412,7 @@ impl Rule for IndexEarlyRule {
         if graph.ops[update].opcode != Opcode::MultiplyAdd {
             return reject("the subtrahend is not a vector multiply_add");
         }
-        let Some((prev, bit)) = index_update(graph, n, 2) else {
+        let Some((prev, bit)) = fma_with_multiplier(graph, n, 2) else {
             return reject("the multiply_add does not multiply by the constant 2");
         };
         let readers = graph.readers(i);
@@ -707,6 +707,152 @@ pub fn apply_select_xor(
             surgery.remove(s.xor);
             surgery.remove(s.select);
             record_delta(report, "select-xor", &s.facts, delta);
+        }
+    })
+}
+
+// ============================================================================
+// R19: pull the branch bit ahead of the last hash XOR
+// ============================================================================
+
+const EARLY_BRANCH_BIT_RULE: &str = "early-branch-bit";
+use super::super::config::HASH_STAGES;
+
+const HASH_TAIL_SHIFT: i64 = HASH_STAGES[5].4;
+const HASH_STAGE4_MULTIPLIER: i64 = 1 + (1 << HASH_STAGES[4].4);
+const EARLY_BIT_MULTIPLIER: i64 = HASH_STAGE4_MULTIPLIER + (1 << HASH_TAIL_SHIFT);
+const HASH_STAGE4_CONSTANT: i64 = HASH_STAGES[4].1;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EarlyBranchBitRule;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EarlyBranchBitSite {
+    bit: usize,
+    pub round_group: Option<(u32, u32)>,
+    input: VReg,
+    mask: VReg,
+    shift: VReg,
+}
+
+impl Rule for EarlyBranchBitRule {
+    type Site = EarlyBranchBitSite;
+
+    fn id(&self) -> &'static str {
+        EARLY_BRANCH_BIT_RULE
+    }
+
+    fn alternatives(&self) -> &'static [AlternativeSpec] {
+        &[
+            AlternativeSpec { name: "late", proofs: &[] },
+            AlternativeSpec { name: "early", proofs: &["R19-early-branch-bit"] },
+        ]
+    }
+
+    fn propose(&self, graph: &SsaGraph) -> Vec<Proposal> {
+        proposals(graph, |op| op.engine == Engine::Valu && op.opcode == Opcode::And)
+    }
+
+    fn match_site(&self, graph: &SsaGraph, proposal: &Proposal) -> Result<EarlyBranchBitSite, Rejection> {
+        let Some(&bit) = proposal.ops.first() else { return reject("empty proposal") };
+        let Some((_, mut bit_args)) = binary(&graph.ops[bit], Opcode::And) else {
+            return reject("not a vector AND");
+        };
+        if graph.broadcast_const(bit_args[0]) == Some(1) {
+            bit_args.swap(0, 1);
+        }
+        let [hash, mask] = bit_args;
+        if graph.broadcast_const(mask) != Some(1) || graph.is_redefined(hash) {
+            return reject("not an AND of a unique value with broadcast 1");
+        }
+        let Some((_, xor_args)) = graph.def_op(hash).and_then(|op| binary(op, Opcode::Xor)) else {
+            return reject("branch source is not a vector XOR");
+        };
+        for [stage4, shifted] in [xor_args, [xor_args[1], xor_args[0]]] {
+            if graph.is_redefined(shifted) || graph.is_redefined(stage4) {
+                continue;
+            }
+            let Some((_, [unshifted, shift])) = graph.def_op(shifted).and_then(|op| binary(op, Opcode::Shr)) else {
+                continue;
+            };
+            if unshifted != stage4 || graph.broadcast_const(shift) != Some(HASH_TAIL_SHIFT) {
+                continue;
+            }
+            let Some((input, offset)) = fma_with_multiplier(graph, stage4, HASH_STAGE4_MULTIPLIER) else {
+                continue;
+            };
+            if graph.broadcast_const(offset) == Some(HASH_STAGE4_CONSTANT) {
+                let round_group = graph.ops[bit].region.and_then(|tag| tag.round.zip(tag.group));
+                return Ok(EarlyBranchBitSite { bit, round_group, input, mask, shift });
+            }
+        }
+        reject("no matching multiply_add and deferred-constant hash tail")
+    }
+}
+
+/// Mark short paths to actual load addresses through index/address arithmetic. Walking
+/// backwards in definition order bounds this search even when many branch bits share path
+/// components. Three arithmetic links cover offset, index update, and address conversion.
+fn nearby_load_address(graph: &SsaGraph) -> Vec<bool> {
+    let live = graph.live();
+    let mut distance = vec![u8::MAX; graph.ops.len()];
+    for (i, op) in graph.ops.iter().enumerate().rev() {
+        if !live[i] {
+            continue;
+        }
+        if op.reads_memory() {
+            distance[i] = 0;
+        } else if op.engine == Engine::Valu
+            && matches!(op.opcode, Opcode::Add | Opcode::Sub | Opcode::MultiplyAdd | Opcode::And)
+        {
+            if let Some(next) = graph.readers(i).iter().map(|&reader| distance[reader]).min() {
+                distance[i] = next.saturating_add(1);
+            }
+        }
+    }
+    distance.into_iter().map(|d| (1..=4).contains(&d)).collect()
+}
+
+pub fn apply_early_branch_bit(
+    program: SsaProgram,
+    mut select: impl FnMut(&EarlyBranchBitSite) -> bool,
+) -> Result<(SsaProgram, RuleReport), String> {
+    let rule = EarlyBranchBitRule;
+    let (sites, rejections) = {
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let (sites, rejections) = find(&rule, &graph);
+        let reaches_load = nearby_load_address(&graph);
+        let sites = sites.into_iter().filter(|site| reaches_load[site.bit] && select(site)).collect::<Vec<_>>();
+        (sites, rejections)
+    };
+    run(program, rule.id(), rejections, sites.len(), |surgery, report| {
+        for site in &sites {
+            let old = surgery.ops()[site.bit].clone();
+            let stamp = Stamp::of(&old);
+            let constant = stamp.clone().with_var_type(Some(VarType::Constant));
+            let anchor = site.bit.saturating_sub(1);
+            let multiplier = surgery.vector_constant(EARLY_BIT_MULTIPLIER, anchor, &constant, &constant);
+            // The new multiply_add's bit 16 is the actual lazy bit after flipping
+            // bit 16 of its constant. All consumers keep their original polarity.
+            let offset = surgery.vector_constant(HASH_STAGE4_CONSTANT + (1 << HASH_TAIL_SHIFT), anchor, &constant, &constant);
+            let early = surgery.fresh(true);
+            let fma = SsaOp::new(
+                0, Engine::Valu, Opcode::MultiplyAdd, Some(early),
+                vec![Operand::VReg(site.input), Operand::VReg(multiplier), Operand::VReg(offset)],
+            );
+            let shifted = surgery.fresh(true);
+            let shift = SsaOp::new(
+                0, Engine::Valu, Opcode::Shr, Some(shifted),
+                vec![Operand::VReg(early), Operand::VReg(site.shift)],
+            );
+            let added = counts_of([&fma, &shift]);
+            surgery.insert_before(site.bit, fma, &stamp);
+            surgery.insert_before(site.bit, shift, &stamp);
+            let mut new = old;
+            new.srcs = vec![Operand::VReg(shifted), Operand::VReg(site.mask)];
+            surgery.insert_before(site.bit, new, &stamp);
+            surgery.remove(site.bit);
+            record_delta(report, "load-address-bit", &[], added);
         }
     })
 }

@@ -1036,6 +1036,8 @@ pub struct CompilerConfig {
     /// options, because they read only the program, never emitter state (except
     /// `TransformKind::TreeAccess`, whose alternatives the emitter builds; see there).
     pub transforms: Vec<TransformKind>,
+    /// Group prefix by branch production round for EarlyBranchBit. None selects all matches.
+    pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Batch size of the problem, for the transforms' memory layout facts (where the indices
     /// array ends). Set by the kernel builder from `ProblemSpec::batch_size`; `None` makes
     /// `prune-index` and `values-only` refuse to run.
@@ -1086,6 +1088,8 @@ pub enum TransformKind {
     SelectXorPushdownFirstPass,
     /// The same in every round: the program `select_xor_pushdown = All` emits.
     SelectXorPushdownAll,
+    /// Compute the branch bit feeding a nearby load independently of the last hash XOR.
+    EarlyBranchBit,
     /// The tree access of every round and group as `CompilerConfig::transform_access_plan`
     /// says (`transform::apply`, catalogue rules 10, 10a and 15): the program
     /// `ProblemSpec::access_plan` emits. Unlike the other rules its alternatives are not built
@@ -1121,7 +1125,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 18] = [
+    pub const ALL: [TransformKind; 19] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1132,6 +1136,7 @@ impl TransformKind {
         TransformKind::IndexEarlyFirstGather,
         TransformKind::SelectXorPushdownFirstPass,
         TransformKind::SelectXorPushdownAll,
+        TransformKind::EarlyBranchBit,
         TransformKind::TreeAccess,
         TransformKind::MemoryForward,
         TransformKind::CoalesceLoads,
@@ -1170,6 +1175,7 @@ impl TransformKind {
             TransformKind::IndexEarlyFirstGather => "index-early-first-gather",
             TransformKind::SelectXorPushdownFirstPass => "select-xor-pushdown-first-pass",
             TransformKind::SelectXorPushdownAll => "select-xor-pushdown-all",
+            TransformKind::EarlyBranchBit => "early-branch-bit",
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
             TransformKind::CoalesceLoads => "coalesce-loads",
@@ -1234,6 +1240,7 @@ impl Default for CompilerConfig {
             cpsat_scratch_constraint: true,
             scratch_model: ScratchModel::default(),
             transforms: Vec::new(),
+            early_branch_bit_groups: None,
             transform_batch_size: None,
             transform_n_nodes: None,
             transform_access_plan: None,
@@ -1447,6 +1454,15 @@ impl KernelConfig {
     /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
+        if let Some(prefix) = &self.compiler.early_branch_bit_groups {
+            if !self.compiler.transforms.contains(&TransformKind::EarlyBranchBit) {
+                return Err("early_branch_bit_groups needs --transform early-branch-bit".into());
+            }
+            if prefix.len() != self.spec.rounds || prefix.iter().any(|&n| n > self.spec.n_groups()) {
+                return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
+                    self.spec.rounds, self.spec.n_groups()));
+            }
+        }
         if self.compiler.transforms.contains(&TransformKind::SelectXorPushdownFirstPass)
             && full_tree_height(self.spec.n_nodes)? != self.spec.forest_height
         {

@@ -26,7 +26,7 @@ use crate::kernel_builder::config::{AccessEncoding, TransformKind};
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 use crate::kernel_builder::transform::coalesce_loads::apply_coalesce_loads;
 use crate::kernel_builder::transform::{
-    apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
+    apply_early_branch_bit, apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
     SelectXorRule,
 };
 use crate::kernel_builder::transform::{
@@ -93,6 +93,7 @@ pub fn apply_transform_with(
     Ok(match t {
         TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
+        TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
         TransformKind::ReassociateGatherXor => rule_outcome(apply_gather_xor(program, &GatherXorRule, |_| true)?),
         TransformKind::IndexEarlyFinal => {
             rule_outcome(apply_index_early(program, &IndexEarlyRule { sites: IndexEarlySites::Final }, |_| true)?)
@@ -235,6 +236,26 @@ impl Pass for TransformPass {
             };
             let (program, outcome) = if t == TransformKind::TreeAccess {
                 apply_tree_access(program, ctx)?
+            } else if t == TransformKind::EarlyBranchBit {
+                let prefix = ctx.config.compiler.early_branch_bit_groups.as_deref();
+                let mut selected = Vec::new();
+                let (program, report) = apply_early_branch_bit(program, |site| {
+                    let include = prefix.is_none_or(|prefix| {
+                        site.round_group.is_some_and(|(round, group)| {
+                            prefix.get(round as usize).is_some_and(|&n| (group as usize) < n)
+                        })
+                    });
+                    if include {
+                        selected.extend(site.round_group);
+                    }
+                    include
+                })?;
+                let sites = if report.refused.is_some() { 0 } else { report.n_sites() };
+                if sites > 0 {
+                    selected.sort_unstable();
+                    ctx.early_branch_bit_sites.extend(selected);
+                }
+                (program, TransformOutcome { summary: report.summary(), sites, refused: report.refused })
             } else {
                 apply_transform_with(program, t, batch_size, n_nodes)?
             };
@@ -277,6 +298,7 @@ impl Pass for TransformPass {
                             | TransformKind::RouteLanesBankOne,
                         ) => String::new(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
+                        (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
                         (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {
                             " (no bit-driven access at depth 3 or more, or --select-bit-source path already set?)".into()
