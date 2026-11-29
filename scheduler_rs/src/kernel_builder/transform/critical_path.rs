@@ -36,15 +36,20 @@
 //!     `a` and `b`), so its multiply-add lowering subtracts.
 //!   - An XOR that is itself an input of a select is left alone, so the XOR goes one level
 //!     down and applying the rule twice changes nothing more.
+//!   - An XOR of a select with a broadcast is not a site. Standard cached selection XORs the
+//!     deferred constant into the selected node (`sel ^ K`) and the round XOR reads that; the
+//!     rule leaves it alone, as `--select-xor-pushdown` (an error with standard selection) does.
 //!   - `first-pass` rewrites only sites whose round label is at most the forest height (the
 //!     rounds up to the first wrap). The label is the emitter's tag: it chooses among sites
 //!     that are all valid, nothing else depends on it, and an untagged site is not rewritten.
 //!
 //! In all three the rewritten op keeps its VReg, labels, trace id and `keep_live`, so no
 //! reader is rewired; ops the rewrite removes or makes dead must not be kept live, traced or
-//! part of a vector group, or the site is rejected.
+//! part of a vector group, or the site is rejected. Sites are matched on the original program
+//! and applied together, so a site that reads or edits an op an earlier accepted site removes
+//! or edits is rejected too (`Overlap`); the emitter writes no such pair.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VarType};
 
@@ -257,6 +262,10 @@ impl Rule for GatherXorRule {
             found = Some((pos, inner, node, k));
         }
         let Some((pos, inner, node, k)) = found else { return reject("no operand is a gathered node xor another value") };
+        if srcs[0] == srcs[1] {
+            // `x ^ x`: the value would be the op the rewrite removes.
+            return reject("both operands are the same value");
+        }
         if graph.readers(inner) != [i] {
             return reject("the node xor has other readers");
         }
@@ -293,8 +302,13 @@ pub fn apply_gather_xor(
     rule: &GatherXorRule,
     select: impl Fn(&GatherXorSite) -> bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
-    let (sites, rejections) = find(rule, &SsaGraph::new(&program.ops, &program.vector_group_lanes));
+    let (sites, mut rejections) = find(rule, &SsaGraph::new(&program.ops, &program.vector_group_lanes));
     let sites: Vec<GatherXorSite> = sites.into_iter().filter(|s| select(s)).collect();
+    let sites = {
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let mut overlap = Overlap::default();
+        disjoint(sites, &mut rejections, |s| overlap.admit(&graph, &[s.inner], s.xor, &[s.val, s.k]))
+    };
     run(program, GATHER_XOR_RULE, rejections, sites.len(), |surgery, report| {
         for s in &sites {
             let old = surgery.ops()[s.xor].clone();
@@ -417,6 +431,14 @@ impl Rule for IndexEarlyRule {
         if graph.ops[i].trace_id.is_some() {
             return reject("the difference carries a trace id");
         }
+        // The update dies when every reader is rewritten, which is possible when all its readers
+        // are such SUBs: then it must be removable (not traced, not kept live).
+        let may_die = graph.readers(update).iter().all(|&r| binary(&graph.ops[r], Opcode::Sub).map_or(false, |(_, s)| s[1] == n));
+        if may_die {
+            if let Some(why) = not_removable(graph, update, n, "the index update") {
+                return Err(Rejection(why));
+            }
+        }
         Ok(IndexEarlySite {
             sub: i,
             update,
@@ -454,8 +476,13 @@ pub fn apply_index_early(
     rule: &IndexEarlyRule,
     select: impl Fn(&IndexEarlySite) -> bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
-    let (sites, rejections) = find(rule, &SsaGraph::new(&program.ops, &program.vector_group_lanes));
+    let (sites, mut rejections) = find(rule, &SsaGraph::new(&program.ops, &program.vector_group_lanes));
     let sites: Vec<IndexEarlySite> = sites.into_iter().filter(|s| select(s)).collect();
+    let sites = {
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let mut overlap = Overlap::default();
+        disjoint(sites, &mut rejections, |s| overlap.admit(&graph, &[], s.sub, &[s.minuend, s.prev, s.bit]))
+    };
     run(program, rule.id(), rejections, sites.len(), |surgery, report| {
         for s in &sites {
             let old = surgery.ops()[s.sub].clone();
@@ -560,6 +587,17 @@ impl Rule for SelectXorRule {
             (true, false) => 0,
             _ => return reject("no operand is a SelectChoice"),
         };
+        if srcs[0] == srcs[1] {
+            // `s ^ s`: the value would be the select the rewrite removes.
+            return reject("both operands are the same value");
+        }
+        // A broadcast as the value is not a round XOR: standard selection XORs the deferred
+        // constant into the selected node (`sel ^ K`) before the round XOR reads it. Pushing
+        // that constant down would recompute `K ^ a` per group and round, leave the round XOR
+        // where it is, and could be applied again. No option does this.
+        if graph.broadcast_source(srcs[1 - pos]).is_some() {
+            return reject("the other operand is a broadcast (a constant folded into the node, not the round value)");
+        }
         let select = graph.def_index(srcs[pos]).expect("checked by is_select");
         let sop = &graph.ops[select];
         let (Some(c), Some(a), Some(b)) = (
@@ -620,8 +658,16 @@ pub fn apply_select_xor(
     rule: &SelectXorRule,
     select: impl Fn(&SelectXorSite) -> bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
-    let (sites, rejections) = find(rule, &SsaGraph::new(&program.ops, &program.vector_group_lanes));
+    let (sites, mut rejections) = find(rule, &SsaGraph::new(&program.ops, &program.vector_group_lanes));
     let sites: Vec<SelectXorSite> = sites.into_iter().filter(|s| select(s)).collect();
+    let sites = {
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let mut overlap = Overlap::default();
+        disjoint(sites, &mut rejections, |s| {
+            let [c, a, b] = s.operands;
+            overlap.admit(&graph, &[s.select], s.xor, &[s.val, c, a, b])
+        })
+    };
     run(program, rule.id(), rejections, sites.len(), |surgery, report| {
         for s in &sites {
             let old = surgery.ops()[s.xor].clone();
@@ -655,6 +701,50 @@ pub fn apply_select_xor(
 // ============================================================================
 // Shared apply frame
 // ============================================================================
+
+/// What the sites accepted so far do to the program, to keep sites independent: every site is
+/// matched on the original program, so one site must not read an op another removes, nor edit
+/// an op another edits.
+#[derive(Default)]
+struct Overlap {
+    /// Ops removed for good.
+    gone: BTreeSet<usize>,
+    /// Ops replaced by an op with the same VReg.
+    replaced: BTreeSet<usize>,
+    /// Definers of the values the new ops read.
+    read: BTreeSet<usize>,
+}
+
+impl Overlap {
+    /// Accept a site that removes `gone`, replaces `replaced` and whose new ops read `reads`,
+    /// unless it conflicts with an accepted site.
+    fn admit(&mut self, graph: &SsaGraph, gone: &[usize], replaced: usize, reads: &[VReg]) -> bool {
+        let reads: Vec<usize> = reads.iter().filter_map(|&v| graph.def_index(v)).collect();
+        let edited = |i: &usize| self.gone.contains(i) || self.replaced.contains(i);
+        let conflict = gone.iter().any(|i| edited(i) || self.read.contains(i))
+            || edited(&replaced)
+            || reads.iter().any(|i| self.gone.contains(i));
+        if !conflict {
+            self.gone.extend(gone);
+            self.replaced.insert(replaced);
+            self.read.extend(reads);
+        }
+        !conflict
+    }
+}
+
+/// The sites `admit` accepts, in order; the others are counted as rejected.
+fn disjoint<S>(sites: Vec<S>, rejections: &mut BTreeMap<String, usize>, mut admit: impl FnMut(&S) -> bool) -> Vec<S> {
+    let mut kept = Vec::with_capacity(sites.len());
+    for s in sites {
+        if admit(&s) {
+            kept.push(s);
+        } else {
+            *rejections.entry("overlaps a site already accepted (rewrite it in a second application)".into()).or_default() += 1;
+        }
+    }
+    kept
+}
 
 /// Record a site whose own delta is `added` ops like the first of `removed` less `removed`.
 fn record(report: &mut RuleReport, kind: &'static str, facts: &[Fact], removed: &[&SsaOp], added: usize) {

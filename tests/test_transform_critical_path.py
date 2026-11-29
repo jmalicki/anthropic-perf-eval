@@ -138,19 +138,17 @@ def test_rules_compose_with_the_other_transforms():
     assert_same_build(rewritten, build(**flags), "five transforms")
 
 
-def test_select_xor_pushdown_rule_also_rewrites_standard_selection(base):
-    """`--select-xor-pushdown` is an error with `--cached-select standard`; the rule matches the
-    ops (a round XOR of the value with a SelectChoice only it reads), which standard selection
-    at depths 1 to 3 has too. No flag emission to compare with: proved, validated, one more
-    vector op per site."""
+def test_select_xor_pushdown_rule_leaves_standard_selection_alone():
+    """`--select-xor-pushdown` is an error with `--cached-select standard`. Standard selection
+    XORs the deferred constant into the selected node (`sel ^ K`) and the round XOR reads that;
+    the rule does not take `sel ^ K` for a round XOR, so it rewrites nothing either."""
     standard = dict(cached_select="standard", select_bit_source="index")
     with pytest.raises(ValueError, match="select_xor_pushdown"):
         build_kernel_with_args(verbose=False, **dict(BASE, select_xor_pushdown="all", **standard))
     plain, _ = build(**standard)
     sched, stats = build(transform=["select-xor-pushdown-all"], **standard)
-    assert [tuple(x) for x in stats["transform_sites"]] == [("select-xor-pushdown-all", 3 * GROUPS)]
-    vector_ops = lambda s: sum(1 for o in s["ssa_ops"] if o["engine"] == "valu")  # noqa: E731
-    assert vector_ops(sched) == vector_ops(plain) + 3 * GROUPS
+    assert [tuple(x) for x in stats["transform_sites"]] == [("select-xor-pushdown-all", 0)]
+    assert program(sched) == program(plain)
 
 
 def test_rules_rewrite_nothing_where_the_flags_are_errors(base):

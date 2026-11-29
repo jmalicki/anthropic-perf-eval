@@ -106,9 +106,8 @@ The three rewrites are also rules on the finished SSA program
 `select-xor-pushdown-all` (R18). Each rewrites the emission without its flag into the
 program the flag emits, op for op; the best kernels built with the three transforms instead
 of the three flags are the same programs and schedules (1,012 path, 1,033 index). What each
-matches, the site counts and where the rule goes beyond the flag (R18 on `--cached-select
-standard`): [TRANSFORM_PIPELINE_AS_BUILT.md](TRANSFORM_PIPELINE_AS_BUILT.md), "Critical-path
-rewrites". The emitter options remain.
+matches and the site counts: [TRANSFORM_PIPELINE_AS_BUILT.md](TRANSFORM_PIPELINE_AS_BUILT.md),
+"Critical-path rewrites". The emitter options remain.
 
 ## Commands
 

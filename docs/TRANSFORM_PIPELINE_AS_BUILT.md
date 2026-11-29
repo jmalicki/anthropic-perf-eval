@@ -133,18 +133,23 @@ emitter options only. They are now also rules on finished SSA
   interpreter tests.
 - **No preconditions.** The three identities hold for every operand value, so the rules
   declare no assumption. The new select of R18 has the old select's condition.
-- **The rule matches more than the flag in one case.** `--select-xor-pushdown` is an error
-  with `--cached-select standard`; standard selection at depths 1 to 3 also ends in a
-  `SelectChoice` that only the round XOR reads, so the rule rewrites it (192 sites at 16
-  rounds). No flag emission exists to compare with; outputs are checked on the interpreter
-  and a 6-round build is proved and validated.
+- **Standard selection is not rewritten.** `--select-xor-pushdown` is an error with
+  `--cached-select standard`. There the top `SelectChoice` is read by `sel ^ K` (the deferred
+  constant folded into the node), and the round XOR reads that. `sel ^ K` has the shape of a
+  site, but its other operand is a broadcast, not the round value; the rule rejects it, so it
+  rewrites nothing on standard selection, like the flag.
 - **Site choice, not semantics, uses a tag in one place.** `first-pass` reads the XOR's round
   label. Every matched site is valid whatever the label says; an unlabelled site is not
   rewritten. The other choices are structural: "final" is a SUB that only stores read, "first
   gather" is a gather address whose index was not used for a gather address a round earlier.
-- **Applying a rule twice changes nothing more.** R18 leaves an XOR that is already an input
-  of a select (otherwise a second application would push it another level down, doubling the
-  XORs), and R17 recognises the early form of the previous round's address.
+- **Applying a rule twice changes nothing more** (tested for the five rules on standard,
+  bits and bits-flow selection). R18 leaves an XOR that is already an input of a select
+  (otherwise a second application would push it another level down, doubling the XORs), and
+  R17 recognises the early form of the previous round's address.
+- **Sites are independent.** They are matched on the original program and applied together;
+  a site that reads or edits an op an earlier accepted site removes or edits is rejected
+  ("overlaps"), as are `x ^ x` shapes. A removed or dying op that is traced or kept live
+  rejects its site, not the rule. The emitter writes none of these.
 
 ## BASELINE_TO_BEST_GAP.md
 

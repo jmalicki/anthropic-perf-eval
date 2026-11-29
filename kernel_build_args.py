@@ -332,8 +332,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "with a mirrored index). select-xor-pushdown-first-pass / select-xor-pushdown-all: a "
                             "round XOR of the value with a SelectChoice only it reads becomes a SelectChoice of two "
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
-                            "= rounds 0 to forest_height by the ops' round labels; unlike the flag it also "
-                            "rewrites --cached-select standard). These five assume nothing about the inputs. "
+                            "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
+                            "standard, where the flag is an error). These five assume nothing about the inputs. "
                             "Off by default")
     return group
 

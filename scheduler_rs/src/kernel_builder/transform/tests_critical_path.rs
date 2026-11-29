@@ -102,6 +102,14 @@ fn expected_sites(spec: &ProblemSpec, t: TransformKind) -> usize {
     }
 }
 
+/// `expected_sites`, with 0 for a rule the flag of which is an error on `spec`.
+fn expected_sites_or_none(spec: &ProblemSpec, t: TransformKind) -> usize {
+    if with_flags(spec, &[t]).check_critical_path_options().is_err() {
+        return 0;
+    }
+    expected_sites(spec, t)
+}
+
 /// `spec` without the flags the three rules stand for.
 fn without_flags(spec: &ProblemSpec) -> ProblemSpec {
     ProblemSpec {
@@ -351,19 +359,71 @@ fn test_rules_preserve_outputs() {
 }
 
 #[test]
-fn test_select_xor_also_rewrites_standard_selection() {
-    // `--select-xor-pushdown` is an error with `--cached-select standard` (the emitter
-    // implements it for the bit-driven trees only). The rule reads the ops: standard selection
-    // at depths 1 to 3 also ends in a SelectChoice that only the round XOR reads, and the
-    // identity holds there too. No flag emission exists to compare with; the outputs are.
+fn test_select_xor_leaves_standard_selection_alone() {
+    // Standard selection XORs the deferred constant into the selected node (`sel ^ K`) and the
+    // round XOR reads that. `sel ^ K` is an XOR of a SelectChoice only it reads, but its other
+    // operand is a broadcast, not the round value: not a site (the flag is an error here).
     let spec = ProblemSpec { rounds: 13, batch_size: 32, ..Default::default() };
     assert!(ProblemSpec { select_xor_pushdown: SelectXorPushdown::All, ..spec.clone() }.check_critical_path_options().is_err());
     let p = raw_program(&spec);
-    let n = spec.n_groups();
-    for (t, rounds) in [(SelectXorPushdownFirstPass, 3), (SelectXorPushdownAll, 4)] {
-        let (q, sites, _) = apply(clone_program(&p), &spec, t);
-        assert_eq!(sites, rounds * n, "{:?}", t);
-        assert_same_outputs(&p, &q, &spec, &format!("standard {:?}", t));
+    let (found, rejected) = sites(&SelectXorRule { rounds: SelectXorRounds::All }, &p);
+    assert!(found.is_empty());
+    // Rounds 1 to 3 and 12, one `sel ^ K` per group.
+    assert_eq!(rejected.iter().filter(|r| r.contains("the other operand is a broadcast")).count(), 4 * spec.n_groups());
+    for t in [SelectXorPushdownFirstPass, SelectXorPushdownAll] {
+        let (q, n, _) = apply(clone_program(&p), &spec, t);
+        assert_eq!(n, 0, "{:?}", t);
+        assert!(canonical_ops(&q) == canonical_ops(&p));
+    }
+}
+
+#[test]
+fn test_every_rule_applied_twice_finds_no_site_the_second_time() {
+    let all = [ReassociateGatherXor, IndexEarlyFinal, IndexEarlyFirstGather, SelectXorPushdownFirstPass, SelectXorPushdownAll];
+    // 13 rounds: select rounds before and after the wrap, gathers, a final site.
+    for (label, mode) in [("standard", CachedSelect::Standard), ("bits", CachedSelect::Bits), ("bits-flow", CachedSelect::BitsFlow)] {
+        let spec = ProblemSpec { batch_size: 32, ..mirrored(13, mode, 3) };
+        for t in all {
+            let (once, first, _) = apply(raw_program(&spec), &spec, t);
+            assert_eq!(first, expected_sites_or_none(&spec, t), "{} {:?}", label, t);
+            let before = canonical_ops(&once);
+            let (twice, second, summary) = apply(once, &spec, t);
+            assert_eq!(second, 0, "{} {:?}: second application\n{}", label, t, summary);
+            assert!(canonical_ops(&twice) == before, "{} {:?}", label, t);
+        }
+        // And each rule after all the others have run.
+        let mut p = raw_program(&spec);
+        for t in all {
+            p = apply(p, &spec, t).0;
+        }
+        for t in all {
+            assert_eq!(apply(clone_program(&p), &spec, t).1, 0, "{} {:?} after all rules", label, t);
+        }
+    }
+}
+
+#[test]
+fn test_older_rules_after_these_give_the_same_program() {
+    use TransformKind::{HashMerge, MirrorIndex, PruneIndex, SelectBitsPath};
+    // R16 and R18 do not depend on the index form, so they can run before or after the rules
+    // that change it; either order must give one program, with the outputs kept.
+    let mine = [ReassociateGatherXor, SelectXorPushdownAll];
+    let base = ProblemSpec { rounds: 6, batch_size: 32, cached_select: CachedSelect::Bits, ..Default::default() };
+    for older in [vec![HashMerge, MirrorIndex, SelectBitsPath], vec![PruneIndex, HashMerge], vec![SelectBitsPath, MirrorIndex]] {
+        let run = |order: Vec<TransformKind>| {
+            let mut p = raw_program(&base);
+            for t in order {
+                let (q, n, _) = apply(p, &base, t);
+                assert!(n > 0, "{:?}", t);
+                p = q;
+            }
+            p
+        };
+        let after = run(mine.iter().chain(&older).copied().collect());
+        let before = run(older.iter().chain(&mine).copied().collect());
+        let (diff, _) = first_difference(&canonical_ops(&dce(&after)), &canonical_ops(&dce(&before)));
+        assert!(diff.is_none(), "{:?} after {:?}: {}", older, mine, diff.unwrap());
+        assert_same_outputs(&raw_program(&base), &after, &base, &format!("{:?} after these rules", older));
     }
 }
 
@@ -519,6 +579,112 @@ fn test_index_early_drops_a_dead_reader_of_the_update_it_kills() {
     assert_eq!(report.surgery.dropped_dead, 1);
     assert!(q.ops.iter().all(|o| o.dest != Some(n)));
     assert_same_outputs(&p, &q, &spec, "dead reader of the update");
+}
+
+#[test]
+fn test_index_early_rejects_a_traced_or_kept_live_update_per_site() {
+    let spec = small();
+    let rule = IndexEarlyRule { sites: IndexEarlySites::Final };
+    let base = raw_program(&spec);
+    let (found, _) = sites(&rule, &base);
+    let update = found[0].update;
+    let n = base.ops[update].dest.unwrap();
+    // The last update dies with the rewrite of its only reader: a traced or kept-live one makes
+    // that site (not the whole rule) a rejection.
+    let mut traced = clone_program(&base);
+    traced.ops[update].trace_id = Some("t".into());
+    let mut kept = clone_program(&base);
+    let last = kept.ops.len() - 1;
+    kept.ops[last].keep_live = Some(vec![n]);
+    for (p, reason) in [(traced, "the index update carries a trace id"), (kept, "kept live")] {
+        assert_eq!(sites(&rule, &p).1.iter().filter(|r| r.contains(reason)).count(), 1, "{}", reason);
+        let (q, report) = apply_index_early(clone_program(&p), &rule, |_| true).unwrap();
+        assert!(report.refused.is_none(), "{:?}", report.refused);
+        assert_eq!(report.n_sites(), found.len() - 1);
+        assert!(q.ops.iter().any(|o| o.dest == Some(n)));
+        assert_same_outputs(&p, &q, &spec, reason);
+    }
+    // An update with another reader does not die: traced or not, the site is rewritten.
+    let mut read = clone_program(&base);
+    add_reader(&mut read, n);
+    read.ops[update].trace_id = Some("t".into());
+    assert_eq!(sites(&rule, &read).0.len(), found.len());
+}
+
+/// Append a dead binary vector op to `p`; returns its VReg.
+fn append(p: &mut SsaProgram, opcode: Opcode, a: VReg, b: VReg) -> VReg {
+    let dest = VReg::vector(p.vreg_count);
+    p.vreg_count += 1;
+    let id = p.ops.len();
+    p.ops.push(SsaOp::new(id, Engine::Valu, opcode, Some(dest), vec![Operand::VReg(a), Operand::VReg(b)]));
+    p.vreg_def.insert(dest, id);
+    dest
+}
+
+#[test]
+fn test_gather_xor_overlapping_and_degenerate_sites_are_rejected_per_site() {
+    let spec = small();
+    let base = raw_program(&spec);
+    let (found, _) = sites(&GatherXorRule, &base);
+    let (n1, n2, k, v) = (found[0].node, found[1].node, found[0].k, found[0].val);
+    // x = n1 ^ k; r = n2 ^ x; r2 = v ^ r. Site A (at r) removes x and replaces r; site B (at r2)
+    // removes r and reads x: only one of them can be applied.
+    let mut p = clone_program(&base);
+    let x = append(&mut p, Opcode::Xor, n1, k);
+    let r = append(&mut p, Opcode::Xor, n2, x);
+    append(&mut p, Opcode::Xor, v, r);
+    assert_eq!(sites(&GatherXorRule, &p).0.len(), found.len() + 2);
+    let (q, report) = apply_gather_xor(clone_program(&p), &GatherXorRule, |_| true).unwrap();
+    assert!(report.refused.is_none());
+    assert_eq!(report.n_sites(), found.len() + 1);
+    assert_eq!(report.rejections.iter().filter(|(r, _)| r.contains("overlaps")).map(|(_, n)| n).sum::<usize>(), 1);
+    assert_same_outputs(&p, &q, &spec, "overlapping sites");
+    // r = x ^ x.
+    let mut p = clone_program(&base);
+    let x = append(&mut p, Opcode::Xor, n1, k);
+    append(&mut p, Opcode::Xor, x, x);
+    let (ok, rejected) = sites(&GatherXorRule, &p);
+    assert_eq!(ok.len(), found.len());
+    assert_eq!(rejected.iter().filter(|r| r.contains("same value")).count(), 1);
+    let (q, report) = apply_gather_xor(clone_program(&p), &GatherXorRule, |_| true).unwrap();
+    assert_eq!(report.n_sites(), found.len());
+    assert_same_outputs(&p, &q, &spec, "x ^ x");
+}
+
+#[test]
+fn test_select_xor_overlapping_and_degenerate_sites_are_rejected_per_site() {
+    let spec = small();
+    let rule = SelectXorRule { rounds: SelectXorRounds::All };
+    let base = raw_program(&spec);
+    let (found, _) = sites(&rule, &base);
+    // A copy of a top select, read only by the appended ops.
+    let copy_select = |p: &mut SsaProgram| {
+        let mut op = p.ops[found[0].select].clone();
+        let dest = VReg::vector(p.vreg_count);
+        op.sub_temp_vreg = op.sub_temp_vreg.map(|_| VReg::vector(p.vreg_count + 1));
+        p.vreg_count += 2;
+        op.id = p.ops.len();
+        op.dest = Some(dest);
+        p.vreg_def.insert(dest, op.id);
+        p.ops.push(op);
+        dest
+    };
+    // r = s ^ s.
+    let mut p = clone_program(&base);
+    let s = copy_select(&mut p);
+    append(&mut p, Opcode::Xor, s, s);
+    let (ok, rejected) = sites(&rule, &p);
+    assert_eq!(ok.len(), found.len());
+    assert_eq!(rejected.iter().filter(|r| r.contains("same value")).count(), 1);
+    // r = s1 ^ s2 with both selects read by r only; r2 = s3 ^ r is not a site (r is no select),
+    // but r reads s1 as its value while a second site could remove it: s1 ^ s2 is one site.
+    let mut p = clone_program(&base);
+    let (s1, s2) = (copy_select(&mut p), copy_select(&mut p));
+    append(&mut p, Opcode::Xor, s1, s2);
+    let (q, report) = apply_select_xor(clone_program(&p), &rule, |_| true).unwrap();
+    assert!(report.refused.is_none());
+    assert_eq!(report.n_sites(), found.len() + 1);
+    assert_same_outputs(&p, &q, &spec, "select ^ select");
 }
 
 #[test]
