@@ -43,7 +43,7 @@ def main(argv=None):
     parser.add_argument("--tree-prefix-axes", default="deep,root,shallow",
                         help="comma-separated prefix families to vary: deep, root, shallow (per complete visit)")
     parser.add_argument("--memory-budget", type=int, default=0,
-                        help="joint measured CP-SAT proposals for available memory rules and packet coverage "
+                        help="joint measured CP-SAT proposals for available emission rules and packet coverage "
                              "after access selection, including experimental single-site rules")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
     args = parser.parse_args(argv)
