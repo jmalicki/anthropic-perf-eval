@@ -8,7 +8,7 @@ from scripts.emission_tree_prefixes import AXES, _options as prefix_options, pro
 from solver.emission_plan import round_depth
 
 
-REWRITES = ("memory-forward", "fused-load-window", "coalesce-loads")
+REWRITES = ("early-branch-bit", "memory-forward", "fused-load-window", "coalesce-loads")
 TERMINALS = ("memory-bank-select", "memory-bank-select-force-one",
              "route-lanes-scratch-one", "route-lanes-bank-one")
 PACKET_MODES = ("packet_levels", "packet_layout", "packet_third_level_groups")
