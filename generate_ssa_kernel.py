@@ -218,7 +218,7 @@ def main():
 
     cycles = stats["cycles"]
     speedup = BASELINE / cycles
-    indices_unobserved = indices_unobserved_after_build(build_kwargs["values_only"], getattr(args, "transform", None), stats)
+    indices_unobserved = indices_unobserved_after_build(build_kwargs["values_only"], build_kwargs["transform"], stats)
     if "values-only" in (args.transform or []) and not indices_unobserved:
         print("\n  NOTE: --transform values-only rewrote no index store; the kernel stores the indices, "
               "so validation compares them too.")
