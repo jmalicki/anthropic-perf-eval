@@ -424,6 +424,10 @@ def emission_options(get) -> dict:
     if isinstance(plan, (str, os.PathLike)):
         from solver.emission_plan import load_plan
         plan = load_plan(plan)
+    if isinstance(plan, dict) and "pure-cse" in (options["transform"] or []):
+        for name in ("pure_cse_classes", "pure_cse_signature"):
+            if options[name] is None:
+                options[name] = plan.get(name)
     for name in ("packet_groups", "raw_root_groups"):
         count = get(name, None)
         if count is None:
