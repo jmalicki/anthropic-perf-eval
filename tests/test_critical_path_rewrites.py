@@ -179,9 +179,10 @@ def test_pushdown_with_bits_only_at_depth_1_is_rejected():
         build_kernel_with_args(verbose=False, **opts, emission_plan=plan, select_xor_pushdown="all")
 
 
-def test_index_early_terms_final_with_values_only_matches_plain_emission():
+@pytest.mark.parametrize("index_form", ["mirrored", "zero-based"])
+def test_index_early_terms_final_with_values_only_matches_plain_emission(index_form):
     """An inherited final-index rewrite has no index output to change."""
-    opts = {**BASE, **WRAP, "rounds": 7, "values_only": True}
+    opts = {**BASE, **WRAP, "rounds": 7, "values_only": True, "index_form": index_form}
     plain, _ = build_kernel_with_args(verbose=False, output_json=os.devnull, **opts)
     final, _ = build_kernel_with_args(verbose=False, output_json=os.devnull, index_early_terms="final", **opts)
     assert list(final) == list(plain)

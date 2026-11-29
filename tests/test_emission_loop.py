@@ -156,6 +156,23 @@ def test_loop_end_to_end(table, tmp_path):
     assert len(json.loads(state.read_text())["builds"]) == n
 
 
+def test_loop_run_preserves_state_output_contract(monkeypatch, tmp_path):
+    """Resuming a full-output state keeps its contract when the output flag is omitted."""
+    ctx = es.Context(values_only=False)
+    table = flat_table(ctx)
+    table_path = tmp_path / "table.json"
+    table_path.write_text(json.dumps(table.to_json()))
+    state = tmp_path / "state.json"
+    stage2 = el.Stage2(table, str(tmp_path), str(state), log=None)
+    stage2.save()
+    old_state = json.loads(state.read_text())
+    old_state["context"].pop("values_only")
+    state.write_text(json.dumps(old_state))
+    monkeypatch.setattr(es, "calibrate", lambda *args, **kwargs: pytest.fail("recalibrated a matching table"))
+    monkeypatch.setattr(el.Stage2, "evaluate", lambda *args, **kwargs: None)
+    assert el.main(["run", "--state", str(state), "--table", str(table_path), "--modes", ""]) == 0
+
+
 def test_greedy_options_are_part_of_the_state(table, tmp_path):
     """Builds with the load-tail flags are recorded with them, and a state refuses other flags."""
     state = str(tmp_path / "state.json")
