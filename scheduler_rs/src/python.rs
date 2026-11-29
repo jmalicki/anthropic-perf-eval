@@ -1780,9 +1780,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     let route = &result.route_lane_report;
     stats.set_item("route_lane_sites", (0..route.candidates.len()).collect::<Vec<_>>())?;
     stats.set_item("route_lane_candidates", &route.candidates)?;
-    stats.set_item("route_lane_requested", route_lane_site)?;
+    stats.set_item("route_lane_requested", route.requested)?;
     stats.set_item("route_lane_selected", route.selected)?;
-    stats.set_item("route_lane_selected_source", route.selected.and_then(|site| route.candidates.get(site).copied()))?;
+    stats.set_item("route_lane_selected_source", route.selected_source())?;
     if let Some(ec) = result.empty_cycle_count {
         stats.set_item("empty_cycle_count", ec)?;
     }
