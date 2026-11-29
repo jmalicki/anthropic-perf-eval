@@ -612,6 +612,7 @@ fn test_index_early_rejects_a_traced_or_kept_live_update_per_site() {
     // that site (not the whole rule) a rejection.
     let mut traced = clone_program(&base);
     traced.ops[update].trace_id = Some("t".into());
+    add_reader(&mut traced, n);
     let mut kept = clone_program(&base);
     let last = kept.ops.len() - 1;
     kept.ops[last].keep_live = Some(vec![n]);
@@ -704,6 +705,12 @@ fn test_select_xor_overlapping_and_degenerate_sites_are_rejected_per_site() {
     assert!(report.refused.is_none());
     assert_eq!(report.n_sites(), found.len() + 1);
     assert_same_outputs(&p, &q, &spec, "select ^ select");
+    // Only the left select can be removed once the right select has another reader.
+    let xor = p.ops.len() - 1;
+    add_reader(&mut p, s2);
+    let (matches, _) = sites(&rule, &p);
+    let site = matches.iter().find(|s| s.xor == xor).unwrap();
+    assert_eq!(p.ops[site.select].dest, Some(s1));
 }
 
 #[test]
@@ -761,7 +768,10 @@ fn test_select_xor_new_select_has_no_delta() {
     let (found, _) = sites(&rule, &p);
     assert_eq!(found.len(), spec.n_groups());
     assert!(found.iter().all(|s| p.ops[s.select].delta_vreg.is_some()));
-    let (q, _) = apply_select_xor(clone_program(&p), &rule, |_| true).unwrap();
+    let (q, report) = apply_select_xor(clone_program(&p), &rule, |_| true).unwrap();
+    assert_eq!(report.site_classes.len(), 1);
+    let ((_, delta), _) = report.site_classes.iter().next().unwrap();
+    assert_eq!(&delta[6..8], &[-1, 1]); // select1 replaced by select2
     let selects: Vec<&SsaOp> = q.ops.iter().filter(|o| o.opcode == Opcode::SelectChoice).collect();
     assert_eq!(selects.len(), spec.n_groups());
     assert!(selects.iter().all(|o| o.delta_vreg.is_none() && o.needs_subtraction && o.sub_temp_vreg.is_some()));

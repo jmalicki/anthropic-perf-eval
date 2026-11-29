@@ -434,11 +434,13 @@ impl Rule for IndexEarlyRule {
         if graph.ops[i].trace_id.is_some() {
             return reject("the difference carries a trace id");
         }
-        // The update dies when every reader is rewritten, which is possible when all its readers
-        // are such SUBs: then it must be removable (not traced, not kept live).
-        let may_die = graph.readers(update).iter().all(|&r| binary(&graph.ops[r], Opcode::Sub).map_or(false, |(_, s)| s[1] == n));
-        if may_die {
-            if let Some(why) = not_removable(graph, update, n, "the index update") {
+        // Dead readers disappear during DCE and cannot preserve a traced or kept-live update.
+        if let Some(why) = not_removable(graph, update, n, "the index update") {
+            let live = graph.live();
+            let survives = graph.readers(update).iter().any(|&r| {
+                live[r] && !binary(&graph.ops[r], Opcode::Sub).is_some_and(|(_, args)| args[1] == n)
+            });
+            if !survives {
                 return Err(Rejection(why));
             }
         }
@@ -585,40 +587,45 @@ impl Rule for SelectXorRule {
         }
         // The operand that is a select; the last one if both are (the emitter writes `val ^ s`).
         let is_select = |v: VReg| !graph.is_redefined(v) && graph.def_op(v).map_or(false, |o| o.opcode == Opcode::SelectChoice);
-        let pos = match (is_select(srcs[0]), is_select(srcs[1])) {
-            (_, true) => 1,
-            (true, false) => 0,
-            _ => return reject("no operand is a SelectChoice"),
-        };
+        if !srcs.iter().copied().any(is_select) {
+            return reject("no operand is a SelectChoice");
+        }
         if srcs[0] == srcs[1] {
-            // `s ^ s`: the value would be the select the rewrite removes.
             return reject("both operands are the same value");
         }
-        // A broadcast as the value is not a round XOR: standard selection XORs the deferred
-        // constant into the selected node (`sel ^ K`) before the round XOR reads it. Pushing
-        // that constant down would recompute `K ^ a` per group and round, leave the round XOR
-        // where it is, and could be applied again. No option does this.
-        if graph.broadcast_source(srcs[1 - pos]).is_some() {
-            return reject("the other operand is a broadcast (a constant folded into the node, not the round value)");
-        }
-        let select = graph.def_index(srcs[pos]).expect("checked by is_select");
-        let sop = &graph.ops[select];
-        let (Some(c), Some(a), Some(b)) = (
-            sop.srcs.first().and_then(|s| s.as_vreg()),
-            sop.srcs.get(1).and_then(|s| s.as_vreg()),
-            sop.srcs.get(2).and_then(|s| s.as_vreg()),
-        ) else {
-            return reject("the select's operands are not three VRegs");
+        let candidate = |pos: usize| {
+            // A broadcast as the value is not a round XOR: standard selection XORs the deferred
+            // constant into the selected node (`sel ^ K`) before the round XOR reads it. Pushing
+            // that constant down would recompute `K ^ a` per group and round, leave the round XOR
+            // where it is, and could be applied again. No option does this.
+            if graph.broadcast_source(srcs[1 - pos]).is_some() {
+                return reject("the other operand is a broadcast (a constant folded into the node, not the round value)");
+            }
+            let select = graph.def_index(srcs[pos]).expect("checked by is_select");
+            let sop = &graph.ops[select];
+            let (Some(c), Some(a), Some(b)) = (
+                sop.srcs.first().and_then(|s| s.as_vreg()),
+                sop.srcs.get(1).and_then(|s| s.as_vreg()),
+                sop.srcs.get(2).and_then(|s| s.as_vreg()),
+            ) else {
+                return reject("the select's operands are not three VRegs");
+            };
+            if sop.srcs.len() != 3 || !(c.is_vector() && a.is_vector() && b.is_vector()) {
+                return reject("the select is not a vector select of three operands");
+            }
+            if graph.readers(select) != [i] {
+                return reject("the select has other readers");
+            }
+            if let Some(why) = not_removable(graph, select, srcs[pos], "the select") {
+                return Err(Rejection(why));
+            }
+            Ok((pos, select, [c, a, b]))
         };
-        if sop.srcs.len() != 3 || !(c.is_vector() && a.is_vector() && b.is_vector()) {
-            return reject("the select is not a vector select of three operands");
-        }
-        if graph.readers(select) != [i] {
-            return reject("the select has other readers");
-        }
-        if let Some(why) = not_removable(graph, select, srcs[pos], "the select") {
-            return Err(Rejection(why));
-        }
+        let (pos, select, [c, a, b]) = if is_select(srcs[1]) {
+            candidate(1).or_else(|err| if is_select(srcs[0]) { candidate(0) } else { Err(err) })?
+        } else {
+            candidate(0)?
+        };
         // One level only: an XOR that is itself an input of a select is the result of this
         // rewrite (`val ^ a` with `a` the select of the level below). Pushing it further is
         // valid but doubles the XORs at every level, which no option asks for. A later application can
@@ -692,11 +699,14 @@ pub fn apply_select_xor(
             new.sub_temp_vreg = Some(surgery.fresh(true));
             new.trace_id = old.trace_id.clone();
             new.keep_live = old.keep_live.clone();
+            // One extra XOR and the change from the original select's lowering to the new one.
+            let delta = counts_of([&old, &new]).and_then(|added| {
+                Ok(sub(&added, &counts_of([&surgery.ops()[s.select]])?))
+            });
             surgery.insert_before(s.xor, new, &stamp);
             surgery.remove(s.xor);
             surgery.remove(s.select);
-            // Per site: the select moves, one XOR becomes two.
-            record_delta(report, "select-xor", &s.facts, counts_of([&old]));
+            record_delta(report, "select-xor", &s.facts, delta);
         }
     })
 }
