@@ -348,6 +348,9 @@ pub struct ProblemSpec {
     /// `depth4_select_after_wrap_only` for the choice of tree access (`access_encoding`);
     /// check it with `check_access_plan`. Default `None`: the emission is unchanged.
     pub access_plan: Option<Vec<Vec<AccessEncoding>>>,
+    /// Prefix of groups fetching depth 5 and 6 from shared three-word subtree packets.
+    /// Zero uses the ordinary gather encoding throughout the band.
+    pub packet_groups: usize,
     /// Gather rounds: XOR the deferred hash constant into the value instead of into the
     /// loaded node, `val ^ (node ^ K) = (val ^ K) ^ node` (`R16-gather-xor-reassociation`),
     /// so one XOR instead of two follows the load. Same op count. Default false.
@@ -384,6 +387,7 @@ impl Default for ProblemSpec {
             select_bit_source: SelectBitSource::Index,
             depth4_select_after_wrap_only: false,
             access_plan: None,
+            packet_groups: 0,
             reassociate_gather_xor: false,
             index_early_terms: IndexEarlyTerms::None,
             select_xor_pushdown: SelectXorPushdown::None,
@@ -587,6 +591,22 @@ impl ProblemSpec {
     /// # Returns
     /// `Ok(())` when there is no plan or it is valid, else a message naming the first bad entry.
     pub fn check_access_plan(&self) -> Result<(), String> {
+        if self.packet_groups > 0 {
+            if self.packet_groups > self.n_groups() {
+                return Err(format!("packet_groups exceeds the {} vector groups", self.n_groups()));
+            }
+            if self.forest_height < 6 || self.n_nodes < 127 || self.rounds < 7 {
+                return Err("packet_groups requires a complete depth-5/6 band (height >= 6, n_nodes >= 127, rounds >= 7)".into());
+            }
+            // The last packet starts at word 93. Its vector load reads words 93..101.
+            if self.batch_size < 101 || self.batch_size % VLEN != 0 {
+                return Err("packet_groups requires at least 104 index words and a vector-aligned batch".into());
+            }
+            // Packet reads still consume the staging stores when the final index output is dead.
+            if self.enable_partition_stores {
+                return Err("packet_groups is incompatible with partition stores".into());
+            }
+        }
         let Some(plan) = &self.access_plan else {
             return Ok(());
         };

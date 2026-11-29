@@ -220,6 +220,7 @@ EMISSION_DEFAULTS = {
     # Per round and group tree-access encodings (solver/emission_plan.py): a path, a plan dict,
     # or an expanded list. Passed to the binding expanded; None = choose from the flags above.
     "emission_plan": None,
+    "packet_groups": 0,
     "reassociate_gather_xor": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
@@ -305,6 +306,9 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "chain per select round, one more vector op per group and round; only where the top "
                             "is a SelectChoice (bits-flow; bits from depth 2). 'first-pass': rounds 0 to "
                             "forest_height, up to and including the first wrap round (the chain to the first gather). Proof: R18-select-xor-pushdown")
+    group.add_argument("--packet-groups", type=int, default=None, metavar="N",
+                       help="fetch tree depths 5 and 6 with subtree packets for the first N vector groups "
+                            "(overrides packet_groups in the emission plan; default 0)")
     group.add_argument("--emission-plan", default=EMISSION_DEFAULTS["emission_plan"], metavar="PATH",
                        help="JSON plan of the tree-access encoding (gather, bits, bits-flow, mobius) of every "
                             "group in every round, as written by scripts/emission_structure.py (format: "
@@ -401,8 +405,18 @@ def emission_options(get) -> dict:
     # The explicit rewrite needs index stores in its input to prove and remove them.
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
+    plan = options["emission_plan"]
+    if isinstance(plan, (str, os.PathLike)):
+        from solver.emission_plan import load_plan
+        plan = load_plan(plan)
+    packet_groups = get("packet_groups", None)
+    if packet_groups is None:
+        packet_groups = plan.get("packet_groups", 0) if isinstance(plan, dict) else 0
+    if type(packet_groups) is not int or not 0 <= packet_groups <= get("batch_size", 256) // 8:
+        raise ValueError("packet_groups must be an integer from 0 to the number of vector groups")
+    options["packet_groups"] = packet_groups
     options["emission_plan"] = resolve_emission_plan(
-        options["emission_plan"], get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
+        plan, get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
         options["cached_select"], options["depth4_select_rounds"])
     options["transform_plan"] = resolve_transform_plan(
         options["transform_plan"], options["transform"], get("rounds", 16), get("batch_size", 256),

@@ -37,6 +37,9 @@ impl SsaTickTockKernelBuilder {
         self.emit.set_phase(EmissionPhase::LoadData);
         self.emit.clear_round_context();
         self.emit_load_data(n_groups);
+        if self.config.spec.packet_groups > 0 {
+            self.emit_packet_setup();
+        }
 
         // Main loop
         let tree_height = self.config.spec.tree_height();
@@ -1546,6 +1549,45 @@ impl SsaTickTockKernelBuilder {
         self.emit.clear_iter_group();
     }
 
+    /// Shared stride and base for the vector of three-word packet addresses: idx_p + 3 * (idx - 31), or idx_p + 3 * (31 - mirrored_idx).
+    fn packet_address_terms(&mut self) -> (crate::types::VReg, crate::types::VReg) {
+        let mirrored = self.mirrored_index();
+        let stride = self.v_constant(if mirrored { -3 } else { 3 });
+        let offset = self.emit.emit_const_choice(3 * 31);
+        let idx_p = self.ctx.idx_p.unwrap();
+        let base = self.emit.emit_alu(if mirrored { Opcode::Add } else { Opcode::Sub }, idx_p, offset);
+        (stride, self.emit.emit_vbroadcast(base))
+    }
+
+    /// Each lane loads an unaligned packet with its pre-XORed parent and two
+    /// children. Transpose those words into three vectors for the hash and the
+    /// next round's vector select. The other five words are never consumed.
+    fn emit_packet_parent(&mut self, g: usize, stride: crate::types::VReg, base: crate::types::VReg) {
+        use crate::types::MemOffset;
+
+        let addr = self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base);
+        let addresses = self.emit.decompose_vector(addr);
+        let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
+        let (mixed, values) = self.emit.fresh_vector_group();
+        let (left, lefts) = self.emit.fresh_vector_group();
+        let (right, rights) = self.emit.fresh_vector_group();
+        let zero = self.zero_vreg.unwrap();
+        for (lane, address) in addresses.into_iter().enumerate() {
+            self.emit.set_next_mem_loc(MemLocation {
+                region: MemRegion::Indices, offset: MemOffset::Range { lo: 0, hi: 94 }, width: VLEN as u32,
+            });
+            let packet = self.emit.emit_vload(address);
+            let words = self.emit.decompose_vector(packet);
+            // The parent transpose also performs the node XOR. Only the two
+            // child vectors need plain lane copies.
+            self.emit.emit_alu_into(Opcode::Xor, words[0], incoming[lane], values[lane]);
+            self.emit.emit_alu_into(Opcode::Add, words[1], zero, lefts[lane]);
+            self.emit.emit_alu_into(Opcode::Add, words[2], zero, rights[lane]);
+        }
+        self.ctx.packet_children[g] = Some([left, right]);
+        self.ctx.all_val[g] = Some(mixed);
+    }
+
     pub(super) fn emit_scattered_access(
         &mut self,
         n_iters: usize,
@@ -1569,6 +1611,12 @@ impl SsaTickTockKernelBuilder {
         // With the mirrored index n = L_d - idx the address is (forest_p + L_d) - n: still
         // one vector op, against a per-level constant (R10-mirrored-index-uses).
 
+        let packet_count = self.config.spec.packet_groups;
+        // A final parent visit has no child round to amortize a packet. The
+        // tree is intact, so emit the ordinary gather for that visit.
+        let has_child_visit = self.emit.current_round.is_some_and(|r| r + 1 < self.config.spec.rounds);
+        let packet_terms = (packet_count != 0 && tree_depth == 5 && has_child_visit)
+            .then(|| self.packet_address_terms());
         let forest_p = self.ctx.forest_p.unwrap();
         let mirrored = self.mirrored_index();
         let v_base = if mirrored {
@@ -1588,11 +1636,25 @@ impl SsaTickTockKernelBuilder {
                 if !self.emits_group(base_g + i, n_groups) {
                     continue;
                 }
-                self.emit.set_iter_group(it, base_g + i);
-                let idx = self.ctx.all_idx[base_g + i].unwrap();
+                let g = base_g + i;
+                self.emit.set_iter_group(it, g);
+                if g < packet_count {
+                    if let Some((stride, base)) = packet_terms {
+                        self.ctx.last_gather_round[g] = self.emit.current_round;
+                        self.emit_packet_parent(g, stride, base);
+                        continue;
+                    }
+                    if tree_depth == 6 {
+                        let [left, right] = self.ctx.packet_children[g].take().expect("missing parent packet");
+                        // emit_branch_bit is one on the left branch.
+                        let bit = *self.ctx.path_bits[g].last().unwrap();
+                        self.ctx.v_nv[it][i] = Some(self.select_2way(bit, left, right));
+                        continue;
+                    }
+                }
+                let idx = self.ctx.all_idx[g].unwrap();
 
                 // Vector address computation: forest_p + idx[item] for all 8 items
-                let g = base_g + i;
                 let round = self.emit.current_round;
                 let first_gather = round.is_some()
                     && self.ctx.last_gather_round[g].map_or(true, |r| Some(r + 1) != round);
@@ -1661,6 +1723,10 @@ impl SsaTickTockKernelBuilder {
             for i in 0..UNROLL {
                 let g = base_g + i;
                 if g >= n_groups {
+                    continue;
+                }
+                if self.ctx.packet_children[g].is_some() {
+                    // Packet parent already mixed into all_val while transposing.
                     continue;
                 }
                 let val = self.ctx.all_val[g].unwrap();
