@@ -168,3 +168,38 @@ For the same coalesced plan in full-output mode (`--full-output --index-early-te
 The combined arms did exercise both changes: the fused transform reported 96 matched mirrored-gather sites, with the same count in fused-only and packet-plus-fused builds; the coalesced combined arm also reported four coalesced windows. Although the packet and combined arms have identical issued counts here, the fusion is present. Temporal SSA equivalence proved packet versus packet-plus-fused for the full 16-round shape on both layouts, both with and without coalescing, without Z3 queries. The smaller packet-plus-fused pair likewise proved on both layouts.
 
 The full 32-group packet-versus-baseline temporal attempt was stopped after ten minutes without a result, using the verifier defaults of 20 seconds per Z3 query and a 4000-node query budget. This is an unproved comparison, not a counterexample or a successful proof; the verifier had not returned either layout's result. Its resident memory stayed below approximately 520 MB. The eight full-size machine-to-SSA replays did complete successfully on both layouts as noted above.
+
+## Joint stage-one memory study
+
+A local integration at `a1ebe84` combined #116–#121 and the stage-one planner. From the 953-cycle `values_tree_xor.json` seed, `--memory-budget 24` made 24 CP-SAT proposals in addition to the forced seed measurement. The solver jointly chose deep and shallow packet prefixes, raw-root coverage, seven transform flags, packet depth and layout, and third-level coverage; the compiler and exact simulator measured each complete proposal. The [full trace](studies/stage1-memory-24-trace.json) records each point, solver status, transform-site counts, and scores. It includes both packed and aligned layouts at two and three levels, and third-level coverages 8, 16, 24, 30, and 32 groups. This is a bounded search, not an optimality claim.
+
+Eight proposals applied fused-load-window at 96 sites; seven applied coalesce-loads at four sites. Force-one bank and scratch routing each fired in three proposals; bank routing fired in one of three proposals. Memory-forward and conservative bank-select were proposed but rewrote zero sites on these candidates. For example, proposal 1 combined three-level aligned packets (24 deep and third-level groups), fused-load-window (96 sites), coalesce-loads (four sites), memory-forward (zero), and bank routing (zero); it scored 1026 simulator cycles. A zero site count is a refused or inapplicable rewrite, not an applied optimization.
+
+The retained winner was the original seed, at **953 simulator / 951 schedule cycles**, 1,330 peak live words, with 32 deep groups, raw-root 31, shallow coverage `[2, 32]`, two-level packed packets and no added memory transforms. Two other proposals tied 953; the search retained the first minimum. The saved winner passed strict frozen upstream correctness and all eight speed checks at 953 cycles. The search did not rediscover the previously measured standalone coalescing improvement; these 24 joint proposals do not exhaust the combinations. Existing temporal proof results above apply to their separately tested pairs; no new temporal proof is claimed for this search.
+
+With that integrated source and its native scheduler built, reproduce the run and frozen check with:
+
+```sh
+python -m scripts.emission_structure refine \
+  --seed-plan docs/emission_plans/values_tree_xor.json --budget 0 --memory-budget 24 \
+  --out winner.json --save-kernel winner-kernel.json --trace trace.json
+sh scripts/check_upstream.sh --strict --kernel winner-kernel.json
+```
+
+The follow-up planner at [integration commit `73a2870`](https://github.com/jmalicki/anthropic-perf-eval/tree/73a2870) used CP-SAT to calibrate each supported individual transform before joint proposals. A fresh 24-proposal run from the 953 seed selected coalesce-loads at four sites on proposal 3 and retained **951 simulator / 949 schedule cycles**. Another 951-cycle proposal tied it. See the [calibrated trace](studies/stage1-memory-calibrated-24-trace.json). The seven calibration proposals count toward the 24, followed by 17 joint proposals; this addresses the missed single-transform point in the initial run above.
+
+A separate eight-proposal run from the serialized coalesced 951 incumbent found **950 simulator / 948 schedule cycles** on proposal 7 by adding `route-lanes-bank-one`: coalescing rewrote four sites and bank routing rewrote one. The [incumbent trace](studies/stage1-memory-incumbent-8-trace.json) records all eight proposals and the [950 plan](studies/stage1-memory-950-plan.json) records the winner. Exact replay of that serialized plan without search reproduced 950 / 948. It passed local values validation, machine-to-SSA dataflow replay on both benchmark header layouts, frozen upstream correctness, and all eight strict speed tests. Temporal-memory SSA equivalence from the 951 coalesced build to the 950 build proved values and memory outside indices on both the 7-word and 8-word layouts, structurally with zero Z3 queries. These checks use benchmark headers and zero initial indices. This is one measured configuration, not a speed guarantee or a global optimum.
+
+Reproduce these searches and the exact winning replay with the integrated source at [`73a2870`](https://github.com/jmalicki/anthropic-perf-eval/tree/73a2870), including its rebuilt native extension. To form `coalesced.json`, add `"transform": ["coalesce-loads"]` to the `build_options` object of the original `values_tree_xor.json` plan (preserving its other settings):
+
+```sh
+python -m scripts.emission_structure refine --seed-plan docs/emission_plans/values_tree_xor.json \
+  --budget 0 --memory-budget 24 --out cold.json --trace cold-trace.json
+python -m scripts.emission_structure refine --seed-plan coalesced.json \
+  --budget 0 --memory-budget 8 --out winner.json --trace incumbent-trace.json
+python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_memory_950.json \
+  --budget 0 --out replay.json --save-kernel replay-kernel.json
+sh scripts/check_upstream.sh --strict --kernel replay-kernel.json
+```
+
+For the equivalence proof, use the same `common` options in the preceding reproduction block and `--values-only --index-early-terms final`, saving scheduler JSON for each. Build the baseline with `--transform coalesce-loads`, and the winner with `--transform coalesce-loads --transform route-lanes-bank-one`; use the recorded 950 plan as `--emission-plan` for both. Then run `python -m verification.ssa_equivalence baseline.ssa.json winner.ssa.json --temporal-memory --values-only`.
