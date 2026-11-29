@@ -290,6 +290,9 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "cached nodes instead of gathering. all (default): every visit (rounds 4 and 15 of "
                             "16). after-wrap: only visits after the first wrap (round 15); round 4 gathers. "
                             "Selecting costs 15 selects per group and saves 8 loads per group")
+    group.add_argument("--raw-root-groups", type=int, default=None, metavar="N",
+                       help="consume the raw input and raw root for the first N vector groups in round zero "
+                            "(overrides raw_root_groups in the emission plan; default 0)")
     group.add_argument("--reassociate-gather-xor", action="store_true",
                        default=EMISSION_DEFAULTS["reassociate_gather_xor"],
                        help="Gather rounds: XOR the deferred hash constant into the value, not the loaded node: "
@@ -308,9 +311,6 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "chain per select round, one more vector op per group and round; only where the top "
                             "is a SelectChoice (bits-flow; bits from depth 2). 'first-pass': rounds 0 to "
                             "forest_height, up to and including the first wrap round (the chain to the first gather). Proof: R18-select-xor-pushdown")
-    group.add_argument("--raw-root-groups", type=int, default=None, metavar="N",
-                       help="consume the raw input and raw root for the first N vector groups in round zero "
-                            "(overrides raw_root_groups in the emission plan; default 0)")
     group.add_argument("--shallow-packet-groups", type=int, nargs="*", default=None, metavar="N",
                        help="depth-3/4 packet group prefixes, one count per complete visit")
     group.add_argument("--packet-groups", type=int, default=None, metavar="N",
