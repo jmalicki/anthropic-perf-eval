@@ -197,7 +197,10 @@ mod tests {
     use super::*;
     use crate::kernel_builder::config::TransformKind;
     use crate::kernel_builder::pipeline::passes::transform::apply_transform;
-    use crate::kernel_builder::transform::{interp, tests::clone_program};
+    use crate::kernel_builder::transform::{
+        interp,
+        tests::{canonical_ops, clone_program},
+    };
     use crate::kernel_builder::SsaEmitContext;
     use crate::types::VReg;
 
@@ -279,6 +282,33 @@ mod tests {
                 assert_eq!(actual, expected);
             }
         }
+    }
+
+    #[test]
+    fn traced_address_refusal_preserves_the_original_program() {
+        let mut before = fixture(&[0, 1, 2, 3, 4, 5, 6, 7], |_, _, _| {});
+        let load = before
+            .ops
+            .iter()
+            .find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Indices, 1)))
+            .unwrap();
+        let address = load.srcs[0].as_vreg().unwrap();
+        let def = before.vreg_def[&address];
+        before.ops[def].trace_id = Some("keep_address".into());
+
+        let (after, outcome) = apply_transform(
+            clone_program(&before),
+            TransformKind::CoalesceLoads,
+            Some(8),
+        )
+        .unwrap();
+        assert_eq!(outcome.sites, 0);
+        assert!(outcome.refused.unwrap().contains("trace id"));
+        assert_eq!(canonical_ops(&after), canonical_ops(&before));
+        assert_eq!(after.ops[def].trace_id, before.ops[def].trace_id);
+        assert_eq!(after.vreg_def, before.vreg_def);
+        assert_eq!(after.vector_group_lanes, before.vector_group_lanes);
+        assert_eq!(after.vreg_count, before.vreg_count);
     }
 
     #[test]
