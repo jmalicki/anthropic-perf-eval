@@ -78,7 +78,10 @@ def command(options: dict) -> str:
         parts.append("--full-output")
     for key, value in {**SHAPED, **options}.items():
         flag = "--" + key.replace("_", "-")
-        if value is True:
+        if key == "shallow_packet_groups":
+            parts.append(flag)
+            parts.extend(str(count) for count in value)
+        elif value is True:
             parts.append(flag)
         elif value is not False:
             parts.append(f"{flag} {value}")
