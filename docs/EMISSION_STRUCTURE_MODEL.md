@@ -1220,8 +1220,11 @@ its class IDs and the compiler's graph signature for replay.
 
 An initial portion of the budget measures single-policy changes at incumbent
 coverage. The fitted cycle and engine-demand estimates use those measurements
-to rank unseen combinations. Validation and measured simulator cycles decide
-whether a proposal replaces the seed. The output plan records the winning
+to rank unseen combinations. Memory proposal ranking and its feasibility fallback use a single CP-SAT
+worker and a deterministic work limit. A solve can stop before finding a
+proposal. Replaying a saved winner builds its recorded options directly.
+Validation and measured simulator cycles decide whether a proposal
+replaces the seed. The output plan records the winning
 packet settings, ordered transforms, and early prefixes. `--trace` records
 predicted and measured cycles, along with the requested early coverage and
 the actual sites the compiler applied.

@@ -189,7 +189,8 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     solver.parameters.num_workers = 1
     solver.parameters.cp_model_presolve = False
     solver.parameters.linearization_level = 0
-    solver.parameters.max_time_in_seconds = 4
+    if memory is None:
+        solver.parameters.max_time_in_seconds = 4
     solver.parameters.max_deterministic_time = 1
     status = solver.Solve(model)
     if status == cp_model.INFEASIBLE:
@@ -212,7 +213,7 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
             fallback.AddForbiddenAssignments(candidates, forbidden)
         solver.parameters.stop_after_first_solution = True
         fallback_status = solver.Solve(fallback)
-        if fallback_status == cp_model.INFEASIBLE:
+        if fallback_status == cp_model.INFEASIBLE or (memory is not None and fallback_status == cp_model.UNKNOWN):
             return None
         if fallback_status not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
             raise RuntimeError(f"prefix feasibility solver: {solver.StatusName(fallback_status)}")
