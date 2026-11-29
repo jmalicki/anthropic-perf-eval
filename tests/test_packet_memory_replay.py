@@ -118,7 +118,7 @@ def test_conditional_store_that_may_collide_in_bundle_is_rejected():
 
 def test_conditional_store_requires_known_in_bounds_arms_on_both_replays():
     sched, bundles = _conditional_store()
-    bundles[1]["load"][0][2] = 54  # One word past frozen memory, legal on the local image.
+    bundles[1]["load"][0][2] = 54  # Outside the portable store range.
     assert any(f.kind == "unsupported-memory" for f in check(bundles, sched).findings)
     sched, bundles = _conditional_store()
     sched["ssa_ops"][9]["srcs"][0]["VReg"]["id"] = 7  # Unconstrained input word.
@@ -140,6 +140,25 @@ def test_each_conditional_destination_preserves_its_prior_value_on_the_other_arm
     memory.store(terms.select(cond, left, right), new)
     assert memory.load(left) == terms.select(cond, new, terms.const(47))
     assert memory.load(right) == terms.select(cond, terms.mem(right), new)
+
+
+def test_physical_replay_word_seven_is_layout_specific():
+    def reg(i):
+        return {"VReg": {"id": i}}
+
+    def op(i, code, *srcs):
+        return dict(id=i, opcode=code, dest=f"v{i}" if code != "store" else None, srcs=srcs, cycle=i)
+
+    # On upstream the select ignores the symbolic tree root. On local it must
+    # read the eighth header word, which is the pointer to extra memory.
+    sched = dict(vector_group_lanes={}, run_options=dict(forest_height=3, batch_size=16, rounds=1),
+                 ssa_ops=[
+                     op(1, "load", {"Imm": 4}), op(2, "==", reg(1), {"Imm": 8}),
+                     op(3, "load", {"Imm": 7}), op(4, "select", reg(2), reg(3), {"Imm": 55}),
+                     op(5, "store", {"Imm": 9}, reg(4)),
+                 ])
+    bundles = [{"load": [["const", 1, 9], ["const", 2, 55]]}, {"store": [["store", 1, 2]]}]
+    assert check(bundles, sched).ok
 
 
 def test_kernel_only_vector_read_after_write_replays_physical_memory():

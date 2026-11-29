@@ -29,6 +29,23 @@ def _build(tmp_path_factory, name, **kwargs):
         return json.load(f), str(path)
 
 
+@pytest.mark.parametrize("recorded", [
+    None,
+    {},
+    [],
+    {"rounds": 1, "use_cpsat": False},
+    {"forest_height": 4, "batch_size": 32, "rounds": 3, "comment": "keep me"},
+])
+def test_schedule_records_actual_build_shape(tmp_path, recorded):
+    path = tmp_path / "sched.json"
+    scheduler_rs.build_tick_tock_kernel_ssa(
+        forest_height=3, n_nodes=15, batch_size=8, rounds=2, use_cpsat=False, verbose=False,
+        output_json=str(path), run_options_json=json.dumps(recorded) if recorded is not None else None,
+    )
+    expected = {**(recorded or {}), "forest_height": 3, "batch_size": 8, "rounds": 2}
+    assert json.loads(path.read_text())["run_options"] == expected
+
+
 def _ssa_vector_ops(sched):
     """Vector ops as emitted: SSA `valu` ops plus selects the scheduler encoded as multiply_add."""
     fma_selects = sum(1 for o in sched["ops"] if o["engine"] == "valu" and "from_select_choice" in o)
