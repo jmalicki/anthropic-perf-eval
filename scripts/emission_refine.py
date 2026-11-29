@@ -37,8 +37,16 @@ def main(argv=None):
     parser.add_argument("--packet-budget", type=int, default=0, help="CP-SAT packet-prefix proposals after access and rewrite selection")
     parser.add_argument("--joint-packet-budget", type=int, default=0, help="additional CP-SAT proposals changing tree counts and packet coverage jointly")
     parser.add_argument("--paired-packet-proposals", type=int, default=0, help="joint two-round and packet proposals per scale (4 scales, up to 2 passes)")
+    parser.add_argument("--tree-prefix-budget", type=int, default=0,
+                        help="joint CP-SAT prefix search after ordinary access selection (extra proposals)")
+    parser.add_argument("--tree-prefix-axes", default="deep,root,shallow",
+                        help="comma-separated prefix families to vary: deep, root, shallow (per complete visit)")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
     args = parser.parse_args(argv)
+    from scripts.emission_tree_prefixes import AXES
+    axes = args.tree_prefix_axes.split(",")
+    if args.tree_prefix_budget < 0 or set(axes) - set(AXES):
+        parser.error("--tree-prefix-budget must be nonnegative and axes chosen from deep,root,shallow")
     if args.paired_packet_proposals < 0 or (args.paired_packet_proposals and not args.packet_budget):
         parser.error("--paired-packet-proposals needs nonnegative proposals and a fixed-prefix --packet-budget")
     if args.joint_packet_budget < 0 or (args.joint_packet_budget and not args.packet_budget):
@@ -159,8 +167,15 @@ def main(argv=None):
             if paired["best_cycles"] < best:
                 best, options = paired["best_cycles"], paired_options
                 doc = plan_document(paired_rows, ctx.forest_height, packet_groups=options["packet_groups"])
-    if "packet_groups" in options:
-        doc["packet_groups"] = options["packet_groups"]
+    if args.tree_prefix_budget:
+        from scripts.emission_tree_prefixes import search
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        options, prefixes = search(rows, pinned.SHAPED | options, args.tree_prefix_budget, axes, ctx.forest_height)
+        if prefixes["seed_cycles"] != best:
+            raise RuntimeError("joint prefix search did not reproduce the access plan")
+        best = prefixes["best_cycles"]
+        trace.append({"source": "tree_prefixes", **prefixes})
+    doc.update(seed_packet_options({"build_options": options}))
     doc["build_options"] = pinned.SHAPED | options
     if args.trace:
         es.write_json_atomic(args.trace, trace)

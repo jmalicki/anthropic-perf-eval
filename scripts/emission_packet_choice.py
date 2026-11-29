@@ -23,9 +23,8 @@ def seed_packet_options(plan):
     if not isinstance(plan, dict):
         return {}
     recorded = plan.get("build_options", {})
-    if "packet_groups" in plan:
-        return {"packet_groups": plan["packet_groups"]}
-    return {"packet_groups": recorded["packet_groups"]} if "packet_groups" in recorded else {}
+    keys = ("packet_groups", "shallow_packet_groups", "raw_root_groups")
+    return {k: plan[k] if k in plan else recorded[k] for k in keys if k in plan or k in recorded}
 
 
 def _base_demand(observations):
@@ -95,7 +94,8 @@ def measure(rows, options, count):
     if not validate_kernel(instrs, 10, 256, 16, 123, values_only=trial["values_only"]):
         raise ValueError(f"packet_groups={count} failed simulator validation (values_only={trial['values_only']})")
     slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "flow", "store", "alu", "valu")}
-    return {"simulator_cycles": simulator_cycles(instrs)[0], "peak_live": stats.get("peak_live"),
+    return {"simulator_cycles": simulator_cycles(instrs)[0], "schedule_cycles": stats["cycles"],
+            "peak_live": stats.get("peak_live"),
             "demand": {"load": slots["load"], "store": slots["store"], "flow": slots["flow"],
                        "compute": slots["alu"] + VLEN * slots["valu"]}}
 

@@ -1,7 +1,7 @@
 # Emission structure model: let a solver choose the kernel's structure
 
 The benchmark observes final values. Builds and CP-SAT plan searches use this
-contract by default. The current packet plan runs in **961 simulator cycles**.
+contract by default. The [joint tree and XOR plan](#choosing-shallow-packets-and-the-root-xor) runs in **953 simulator cycles**.
 The [matched dead-store experiment](#eliminating-dead-final-index-stores)
 also measures the previous winner under both output contracts. Earlier full-output
 measurements in this document can be reproduced with `--full-output`.
@@ -1131,3 +1131,48 @@ python -m scripts.emission_structure refine \
   --out replay.json --save-kernel values-packet-kernel.json
 sh scripts/check_upstream.sh --strict --kernel values-packet-kernel.json
 ```
+
+## Choosing shallow packets and the root XOR
+
+Starting from the 961-cycle values-only plan, CP-SAT chooses four counts before
+scheduling. Two decide how many groups use a shared depth-3/4 packet table on
+each visit. One controls depth-5/6 packets. The fourth lets groups skip the
+matching XOR masks on the input and root during round zero. Subsequent root
+visits keep the usual representation. The shallow table costs three vector
+stores once and serves both visits.
+
+The search measures single-axis changes, explores combinations at the limits
+of the range, then alternates between untested pairs of coverage levels, local
+moves around the best measured point and candidates ranked by predicted cycle
+and engine demand. The simulator decides which plan to retain.
+
+With the new features off at the start, the 80-proposal run first reached **953**
+on proposal 48. It chose shallow packet coverage of **2 groups on the first
+visit and 32 on the second**, all 32 deep packet groups, and raw inputs and root
+for 31 groups. The emitted kernel took 951 schedule cycles, used 1,330 of 1,536
+scratch words, and passed strict upstream correctness and all eight speed tests.
+
+Holding the winning access rows and deep coverage fixed isolates the two changes.
+
+| Shallow coverage (first, second) | Raw-root groups | Simulator cycles |
+|---|---:|---:|
+| 0, 0 | 0 | 966 |
+| 0, 0 | 31 | 964 |
+| 2, 32 | 0 | 958 |
+| 2, 32 | 31 | 953 |
+
+The earlier 961-cycle plan used 23 deep groups. At that coverage, an exhaustive
+raw-root sweep with shallow packets off reached 957. Each score in the table
+uses 32 deep groups.
+
+Run the search from the original seed:
+
+```sh
+python -m scripts.emission_structure refine \
+  --seed-plan docs/emission_plans/values_packet.json --budget 0 \
+  --tree-prefix-budget 80 --out winner.json --save-kernel kernel.json --trace trace.json
+sh scripts/check_upstream.sh --strict --kernel kernel.json
+```
+
+For a direct replay, use `--seed-plan docs/emission_plans/values_tree_xor.json`
+and omit `--tree-prefix-budget`.

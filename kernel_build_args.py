@@ -222,6 +222,7 @@ EMISSION_DEFAULTS = {
     "emission_plan": None,
     "packet_groups": 0,
     "raw_root_groups": 0,
+    "shallow_packet_groups": [],
     "reassociate_gather_xor": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
@@ -427,8 +428,7 @@ def emission_options(get) -> dict:
         shallow = plan.get("shallow_packet_groups", []) if isinstance(plan, dict) else []
     if not isinstance(shallow, (list, tuple)) or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in shallow):
         raise ValueError("shallow_packet_groups must be a list of integer group counts within the batch")
-    if shallow:
-        options["shallow_packet_groups"] = list(shallow)
+    options["shallow_packet_groups"] = list(shallow)
     options["emission_plan"] = resolve_emission_plan(
         plan, get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
         options["cached_select"], options["depth4_select_rounds"])
