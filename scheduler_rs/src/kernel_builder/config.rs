@@ -353,6 +353,8 @@ pub struct ProblemSpec {
     /// Prefix of groups fetching depth 5 and 6 from shared three-word subtree packets.
     /// Zero uses the ordinary gather encoding throughout the band.
     pub packet_groups: usize,
+    /// Round-zero groups using the raw input and raw root.
+    pub raw_root_groups: usize,
     /// Gather rounds: XOR the deferred hash constant into the value instead of into the
     /// loaded node, `val ^ (node ^ K) = (val ^ K) ^ node` (`R16-gather-xor-reassociation`),
     /// so one XOR instead of two follows the load. Same op count. Default false.
@@ -390,6 +392,7 @@ impl Default for ProblemSpec {
             depth4_select_after_wrap_only: false,
             access_plan: None,
             packet_groups: 0,
+            raw_root_groups: 0,
             reassociate_gather_xor: false,
             index_early_terms: IndexEarlyTerms::None,
             select_xor_pushdown: SelectXorPushdown::None,
@@ -605,6 +608,8 @@ impl ProblemSpec {
             if self.enable_partition_stores {
                 return Err("packet_groups is incompatible with partition stores".into());
             }
+        if self.raw_root_groups > self.n_groups() || (self.rounds == 0 && self.raw_root_groups > 0) {
+            return Err("raw_root_groups requires a round and must fit the batch group count".into());
         }
         let Some(plan) = &self.access_plan else {
             return Ok(());
