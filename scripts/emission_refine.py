@@ -13,6 +13,7 @@ import tempfile
 
 from scripts import emission_structure as es
 from scripts import justify_on_best_sweep as pinned
+from scripts.emission_memory_choices import PACKET_MODES, seed_memory_options
 from scripts.emission_packet_choice import seed_packet_options
 from scripts.emission_rewrite_choices import seed_rewrites
 from solver.emission_plan import expand_plan, load_plan, plan_document
@@ -20,7 +21,7 @@ from solver.emission_plan import expand_plan, load_plan, plan_document
 
 def main(argv=None):
     from generate_ssa_kernel import simulator_cycles
-    from kernel_build_args import build_kernel_with_args
+    from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES, build_kernel_with_args
     import scheduler_rs
 
     parser = argparse.ArgumentParser(prog="emission_structure refine", description=__doc__)
@@ -41,6 +42,9 @@ def main(argv=None):
                         help="joint CP-SAT prefix search after ordinary access selection (extra proposals)")
     parser.add_argument("--tree-prefix-axes", default="deep,root,shallow",
                         help="comma-separated prefix families to vary: deep, root, shallow (per complete visit)")
+    parser.add_argument("--memory-budget", type=int, default=0,
+                        help="joint measured CP-SAT proposals for available memory rules and packet coverage "
+                             "after access selection, including experimental single-site rules")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
     args = parser.parse_args(argv)
     from scripts.emission_tree_prefixes import AXES
@@ -53,6 +57,8 @@ def main(argv=None):
         parser.error("--joint-packet-budget needs a nonnegative budget and a fixed-prefix --packet-budget")
     if args.packet_budget < 0:
         parser.error("--packet-budget must be nonnegative")
+    if args.memory_budget < 0:
+        parser.error("--memory-budget must be nonnegative")
     if args.budget < 0:
         parser.error("--budget must be nonnegative")
     if args.max_changed_rounds < 1:
@@ -67,13 +73,14 @@ def main(argv=None):
     seed = load_plan(args.seed_plan) if args.seed_plan else None
     options.update(seed_rewrites(seed))
     options.update(seed_packet_options(seed))
+    options.update(seed_memory_options(seed, EMISSION_DEFAULTS, TRANSFORM_RULES))
     trace = []
 
     def evaluate(rows, source, result=None):
         offsets = None
         try:
             instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=os.devnull, verbose=False,
-                                                   **pinned.SHAPED, **options)
+                                                   **(pinned.SHAPED | options))
             cycles = None if stats["budget_exceeded"] else simulator_cycles(instrs)[0]
             if cycles is not None:
                 # Include pause bundles, which consume flow issue slots on the frozen machine.
@@ -175,7 +182,16 @@ def main(argv=None):
             raise RuntimeError("joint prefix search did not reproduce the access plan")
         best = prefixes["best_cycles"]
         trace.append({"source": "tree_prefixes", **prefixes})
+    if args.memory_budget:
+        from scripts.emission_memory_choices import search
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        options, memory = search(rows, pinned.SHAPED | options, args.memory_budget, axes, ctx.forest_height)
+        if memory["seed_cycles"] != best:
+            raise RuntimeError("joint memory search did not reproduce the access plan")
+        best = memory["best_cycles"]
+        trace.append({"source": "memory", **memory})
     doc.update(seed_packet_options({"build_options": options}))
+    doc.update({name: options[name] for name in (*PACKET_MODES, "transform") if name in options})
     doc["build_options"] = pinned.SHAPED | options
     if args.trace:
         es.write_json_atomic(args.trace, trace)
