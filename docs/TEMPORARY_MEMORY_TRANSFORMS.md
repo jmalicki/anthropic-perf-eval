@@ -2,7 +2,7 @@
 
 Let a rule on finished SSA propose a value in scratch or an equivalent sequence of reads and writes to main memory. Give the memory alternative a physical backing range, prove what every reader sees, then schedule both alternatives. The first performance experiment should target lane assembly. Storing to a computed address lets a branch bit choose a vector lane's value, and a contiguous reload assembles the result. A separate experiment can use exactly the same storage mechanism to shorten a scratch live range.
 
-The public-kernel analysis attributes 464 fixed-address and 976 bit-addressed stores feeding 314 vector loads to the 880-cycle kernel. It also identifies a tree layout used by hundreds of later packet reads. The 899-cycle capture shows both techniques. The repository records 861-cycle leaderboard entries, but the traces analyzed here are the 880 and 899 kernels. Their measured short-lived working sets were 108 and 50 words. This motivates looking for data movement that replaces other operations, even when scratch fits. [Kernel measurements](PUBLIC_KERNEL_RESCHEDULE.md#how-the-880-and-899-kernels-use-main-memory-mid-kernel) · [Leaderboard observations](research/recent_or_parts/part4_hls_and_compilers.md)
+The public-kernel analysis identifies 464 fixed-address and 976 bit-addressed stores with symbolic may-flow paths to 314 vector loads in the 880-cycle kernel. It also identifies a tree layout used by hundreds of later packet reads. The 899-cycle capture shows both techniques. The repository records 861-cycle leaderboard entries, but the traces analyzed here are the 880 and 899 kernels. Their measured short-lived working sets were 108 and 50 words. This motivates looking for data movement that replaces other operations, even when scratch fits. [Kernel measurements](PUBLIC_KERNEL_RESCHEDULE.md#how-the-880-and-899-kernels-use-main-memory-mid-kernel) · [Leaderboard observations](research/recent_or_parts/part4_hls_and_compilers.md)
 
 ## Representation and pass placement
 
@@ -72,7 +72,7 @@ The first milestone is a verified fixed-range borrow and reload that passes both
 
 ## Integrated bank-select experiment (November 29, 2026)
 
-A local integration of main `8ee923c`, the 953 search stack #113 at `8d5c832`, bank-select `879d4e4`, and temporal replay/equivalence `d684cbe` was built in a separate worktree. The branch merges were local only. `memory-bank-select-force-one` forces at most one eligible site; the normal `memory-bank-select` policy remains conservative and does not choose this expensive alternative. These measurements are single deterministic builds, not a search over placements.
+A local integration of main `8ee923c`, the 953 search stack #113 at `8d5c832`, bank-select `879d4e4`, and temporal replay/equivalence `d684cbe` was built in a separate worktree. The integration tree can be reconstructed from those commits by checking out `8d5c832`, merging `879d4e4` and then `d684cbe` with `git merge --no-ff --no-edit`. The resulting tree is `11cfc4245f8397264e6cc88e2a7861093a97215e`. Rebuild with `sh scripts/build_scheduler_rs.sh --release`. `memory-bank-select-force-one` forces at most one eligible site; the normal `memory-bank-select` policy remains conservative and does not choose this expensive alternative. These measurements are single deterministic builds, not a search over placements.
 
 | Configuration, same options off/on | Schedule cycles off → on | Simulator cycles off → on | Peak live words off → on |
 |---|---:|---:|---:|
@@ -88,11 +88,14 @@ For the 953-plan pair, issued ALU/VALU/load/store/flow slots were respectively `
 
 Canonical-versus-transformed temporal SSA equivalence proved the 2-round pair under each output contract on both the frozen seven-word and local eight-word layouts. It also proved the 953-plan pair in values-only mode and the 16-round bits/mirrored pair in full-output mode on both layouts, including the appropriate memory frame. The 953 proof normalized 393059/393060 terms and used no Z3 queries; its stated preconditions still apply. Independent bundle replay and numerical `--validate` passed both small pairs, both CP-SAT kernels, and both 953-plan kernels. Replay for the transformed 16-round full-output bits case also passed on both layouts. Replay assumes benchmark headers and zero initial indices; it is not an unrestricted proof for arbitrary machine memory. The transformed 953 kernel passed the frozen upstream correctness test and all strict speed thresholds; the upstream harness observes values, so the full-output index comparison comes from local `--validate` and the full-output equivalence check.
 
-To reproduce the small full-output pair, run the following once without and once with `--transform memory-bank-select-force-one`; replace `--full-output` with `--values-only` for the other contract, or replace `--use-greedy` with `--cpsat-time-limit 20 --cpsat-workers 1` for the small CP-SAT case:
+Run both builds below to reproduce the small full-output pair. Use `--values-only` in place of `--full-output` for the values-only contract. For the small CP-SAT case, replace `--use-greedy` with `--cpsat-time-limit 20 --cpsat-workers 1`.
 
 ```sh
 uv run python generate_ssa_kernel.py --forest-height 3 --rounds 2 --batch-size 16 \
-  --use-greedy --full-output --output-json run.ssa.json --save-kernel run.kernel.json
+  --use-greedy --full-output --output-json off.ssa.json --save-kernel off.kernel.json
+uv run python generate_ssa_kernel.py --forest-height 3 --rounds 2 --batch-size 16 \
+  --use-greedy --full-output --transform memory-bank-select-force-one \
+  --output-json on.ssa.json --save-kernel on.kernel.json
 uv run python -m verification.ssa_equivalence off.ssa.json on.ssa.json --temporal-memory
 uv run python -m verification.kernel_dataflow --kernel on.kernel.json --scheduler on.ssa.json
 ```
@@ -101,7 +104,7 @@ Add `--values-only` to equivalence for the values-only pair. The 953 pair used t
 
 ## Shared-load coalescing on the same plan
 
-An independent opt-in `coalesce-loads` experiment at [commit 136dc1e](https://github.com/jmalicki/anthropic-perf-eval/commit/136dc1e4e1fcbf7114a224bbb3320dabe117a4ed) in [PR #116](https://github.com/jmalicki/anthropic-perf-eval/pull/116) replaces eligible consecutive scalar reads with a vector read from the existing source. It requires an in-bounds window and rejects intervening uncertain or overlapping stores and barriers; it needs no temporary backing. The local test base merged `origin/main` `8ee923c` with the preceding #116 work at `e511177`, and used the 953 plan from #113. Four windows were selected in each on build, removing 27 SSA loads and 51 SSA ALU operations after DCE.
+An independent opt-in `coalesce-loads` experiment at [commit 136dc1e](https://github.com/jmalicki/anthropic-perf-eval/commit/136dc1e4e1fcbf7114a224bbb3320dabe117a4ed) in [PR #116](https://github.com/jmalicki/anthropic-perf-eval/pull/116) replaces eligible consecutive scalar reads with a vector read from the existing source. It requires an in-bounds window and rejects intervening uncertain or overlapping stores and barriers; it needs no temporary backing. The test used the coalescing patch on its merged base `e511177` and the 953 plan from #113. Four windows were selected in each on build, removing 27 SSA loads and 51 SSA ALU operations after DCE.
 
 | Output contract | Simulator cycles off → on | Schedule cycles off → on | Peak live words off → on |
 |---|---:|---:|---:|
@@ -110,7 +113,7 @@ An independent opt-in `coalesce-loads` experiment at [commit 136dc1e](https://gi
 
 The values-only issued ALU/VALU/load/store/flow counts were `11275/5656/1816/47/732` off and `11264/5651/1791/47/730` on, counting pause flow slots. The full-output counts were `11507/5761/1817/79/733` off and `11472/5759/1792/79/731` on. All four builds passed local numerical validation and symbolic machine replay on both layouts. Temporal canonical-versus-transformed equivalence at verifier `d684cbe` also proved both pairs on both layouts, including the applicable memory frame; the proofs were structural and needed no Z3 queries. All passed frozen upstream correctness and all eight strict speed thresholds; local full-output validation also compared indices. Four focused Rust tests and 71 Python packet/CLI tests passed. A small 4-round CP-SAT pair was optimal at 74 simulator cycles in both modes, with one retained memory edge each and 212 → 199 machine operations. These are single matched builds; the full-output scratch increase warrants checking other workloads and allocator settings before generalizing the win.
 
-Run from a checkout of that source, with the scheduler extension built and the [`values_tree_xor.json` plan from #113](https://github.com/jmalicki/anthropic-perf-eval/blob/41cdaa7/docs/emission_plans/values_tree_xor.json) available. The command block uses POSIX shell word splitting:
+For the coalescing ablation, use the packet-window checkout pinned below, including its rebuilt extension and the [953 plan](https://github.com/jmalicki/anthropic-perf-eval/blob/b1edab9e1bc71493b03f3ecf6937bd37415eee09/docs/emission_plans/values_tree_xor.json). Run the commands in a POSIX shell.
 
 ```sh
 common='--use-greedy --forest-height 10 --batch-size 256 --rounds 16
@@ -132,7 +135,7 @@ The plan file supplies the 32 deep packet groups, shallow groups `[2, 32]`, and 
 
 ## Three-level packets and fused extraction: matched ablation
 
-A local integration combined main `cb36d18`, coalescing at `136dc1e`, the packed three-level packet implementation `32e51bc`, and fused-load-window `5467737` (local integration commit `b1edab9`). The extension was rebuilt from that integration. These are single deterministic shaped-greedy builds of the same 953 plan, not a global search. The packet arm uses all 32 packet groups, three levels, packed layout, and the plan's shallow `[2, 32]` and raw-root 31. The fused arm applies `fused-load-window`; the right half additionally applies `coalesce-loads` after it. The capacity floor is for each emitted program and ignores precedence and scratch, not a lower bound on the problem.
+The [ablation source](https://github.com/jmalicki/anthropic-perf-eval/tree/b1edab9e1bc71493b03f3ecf6937bd37415eee09) combined main `cb36d18`, coalescing at `136dc1e`, the packed three-level packet implementation `32e51bc`, and fused-load-window `5467737`. The extension was rebuilt from that integration. These are single deterministic shaped-greedy builds of the same 953 plan, not a global search. The packet arm uses all 32 packet groups, three levels, packed layout, and the plan's shallow `[2, 32]` and raw-root 31. The fused arm applies `fused-load-window`; the right half additionally applies `coalesce-loads` after it. The capacity floor is for each emitted program and ignores precedence and scratch, not a lower bound on the problem.
 
 | Coalescing | Arm | Simulator / schedule cycles | Capacity / head-tail floor | Peak live words | Issued ALU / VALU / load / store / flow |
 |---|---|---:|---:|---:|---|
@@ -147,9 +150,10 @@ A local integration combined main `cb36d18`, coalescing at `136dc1e`, the packed
 
 Flow counts exclude the two pause bundles; simulator counts include them. All eight passed local values validation, symbolic bundle replay on both layouts, and the strict frozen harness. The full packet variant saves 240 load slots but adds setup and selection work; the capacity floor rises 11 cycles. Fused extraction alone improves the uncoalesced schedule by one cycle, but ties the coalesced baseline and uses more peak scratch in these runs. The 12-build local sensitivity check held the same plan and coalescing, varying raw-root 29, 30, 32; shallow prefixes `[1,32]`, `[3,32]`, `[2,29]`, `[2,30]`, `[2,31]`, plus combinations `(raw, shallow)=(30,[1,32]),(32,[3,32])` and fused runs at `(29,[2,32]),(31,[3,32])`. No build beat 951 cycles; `[2,29]` and `[2,30]` took 1018 and 1017 respectively, and the others took 951 or 952. This bounded check does not establish an optimum.
 
-Reproduce from the local integration source with its extension rebuilt by `sh scripts/build_scheduler_rs.sh --release`. The plan supplies the packet and shallow group counts. Add `--packet-levels 3 --packet-layout packed` for packet, `--transform fused-load-window` for fused, and `--transform coalesce-loads` for coalescing, preserving that transform order. Use POSIX shell word splitting:
+Fetch `origin study/packet-window-ablation`, check out `b1edab9e1bc71493b03f3ecf6937bd37415eee09`, and rebuild its extension. The plan supplies the packet and shallow group counts. Add `--packet-levels 3 --packet-layout packed` for packet, `--transform fused-load-window` for fused, and `--transform coalesce-loads` for coalescing, preserving that transform order. Use POSIX shell word splitting:
 
 ```sh
+sh scripts/build_scheduler_rs.sh --release
 common='--use-greedy --forest-height 10 --batch-size 256 --rounds 16
   --emission-plan docs/emission_plans/values_tree_xor.json
   --greedy-barriers none --greedy-priority wavefront --greedy-split-shift
@@ -171,49 +175,61 @@ The full 32-group packet-versus-baseline temporal attempt was stopped after ten 
 
 ## Joint stage-one memory study
 
-A local integration at `a1ebe84` combined #116–#121 and the stage-one planner. From the 953-cycle `values_tree_xor.json` seed, `--memory-budget 24` made 24 CP-SAT proposals in addition to the forced seed measurement. The solver jointly chose deep and shallow packet prefixes, raw-root coverage, seven transform flags, packet depth and layout, and third-level coverage; the compiler and exact simulator measured each complete proposal. The [full trace](studies/stage1-memory-24-trace.json) records each point, solver status, transform-site counts, and scores. It includes both packed and aligned layouts at two and three levels, and third-level coverages 8, 16, 24, 30, and 32 groups. This is a bounded search, not an optimality claim.
+The [integration at `a1ebe84`](https://github.com/jmalicki/anthropic-perf-eval/tree/a1ebe84a882265ed0ab5ef8024d39e8c5887e802) combined #116–#121 and the stage-one planner. From the 953-cycle `values_tree_xor.json` seed, `--memory-budget 24` made 24 CP-SAT proposals in addition to the forced seed measurement. The solver jointly chose deep and shallow packet prefixes, raw-root coverage, seven transform flags, packet depth and layout, and third-level coverage; the compiler and exact simulator measured each complete proposal. The [full trace](studies/stage1-memory-24-trace.json) records each point, solver status, transform-site counts, and scores. It includes both packed and aligned layouts at two and three levels, and third-level coverages 8, 16, 24, 30, and 32 groups. This is a bounded search, not an optimality claim.
 
 Eight proposals applied fused-load-window at 96 sites; seven applied coalesce-loads at four sites. Force-one bank and scratch routing each fired in three proposals; bank routing fired in one of three proposals. Memory-forward and conservative bank-select were proposed but rewrote zero sites on these candidates. For example, proposal 1 combined three-level aligned packets (24 deep and third-level groups), fused-load-window (96 sites), coalesce-loads (four sites), memory-forward (zero), and bank routing (zero); it scored 1026 simulator cycles. A zero site count is a refused or inapplicable rewrite, not an applied optimization.
 
 The retained winner was the original seed, at **953 simulator / 951 schedule cycles**, 1,330 peak live words, with 32 deep groups, raw-root 31, shallow coverage `[2, 32]`, two-level packed packets and no added memory transforms. Two other proposals tied 953; the search retained the first minimum. The saved winner passed strict frozen upstream correctness and all eight speed checks at 953 cycles. The search did not rediscover the previously measured standalone coalescing improvement; these 24 joint proposals do not exhaust the combinations. Existing temporal proof results above apply to their separately tested pairs; no new temporal proof is claimed for this search.
 
-With that integrated source and its native scheduler built, reproduce the run and frozen check with:
+Fetch `origin study/empirical-memory-integration` and check out the linked `a1ebe84` commit for the initial run. Rebuild the native scheduler in each experiment's checkout.
 
 ```sh
-python -m scripts.emission_structure refine \
+sh scripts/build_scheduler_rs.sh --release
+uv run python -m scripts.emission_structure refine \
   --seed-plan docs/emission_plans/values_tree_xor.json --budget 0 --memory-budget 24 \
   --out winner.json --save-kernel winner-kernel.json --trace trace.json
 sh scripts/check_upstream.sh --strict --kernel winner-kernel.json
 ```
 
-The follow-up planner at [integration commit `73a2870`](https://github.com/jmalicki/anthropic-perf-eval/tree/73a2870) used CP-SAT to calibrate each supported individual transform before joint proposals. A fresh 24-proposal run from the 953 seed selected coalesce-loads at four sites on proposal 3 and retained **951 simulator / 949 schedule cycles**. Another 951-cycle proposal tied it. See the [calibrated trace](studies/stage1-memory-calibrated-24-trace.json). The seven calibration proposals count toward the 24, followed by 17 joint proposals; this addresses the missed single-transform point in the initial run above.
+The follow-up planner at [integration commit `73a2870`](https://github.com/jmalicki/anthropic-perf-eval/tree/73a2870cdeda906130e9c130d7e5d94543f9eed0) used CP-SAT to calibrate each supported individual transform before joint proposals. A fresh 24-proposal run from the 953 seed selected coalesce-loads at four sites on proposal 3 and retained **951 simulator / 949 schedule cycles**. Another 951-cycle proposal tied it. See the [calibrated trace](studies/stage1-memory-calibrated-24-trace.json). The seven calibration proposals count toward the 24, followed by 17 joint proposals; this addresses the missed single-transform point in the initial run above.
 
 A separate eight-proposal run from the serialized coalesced 951 incumbent found **950 simulator / 948 schedule cycles** on proposal 7 by adding `route-lanes-bank-one`: coalescing rewrote four sites and bank routing rewrote one. The [incumbent trace](studies/stage1-memory-incumbent-8-trace.json) records all eight proposals and the [950 plan](studies/stage1-memory-950-plan.json) records the winner. Exact replay of that serialized plan without search reproduced 950 / 948. It passed local values validation, machine-to-SSA dataflow replay on both benchmark header layouts, frozen upstream correctness, and all eight strict speed tests. Temporal-memory SSA equivalence from the 951 coalesced build to the 950 build proved values and memory outside indices on both the 7-word and 8-word layouts, structurally with zero Z3 queries. These checks use benchmark headers and zero initial indices. This is one measured configuration, not a speed guarantee or a global optimum.
 
-Reproduce these searches and the exact winning replay with the integrated source at [`73a2870`](https://github.com/jmalicki/anthropic-perf-eval/tree/73a2870), including its rebuilt native extension. To form `coalesced.json`, add `"transform": ["coalesce-loads"]` to the `build_options` object of the original `values_tree_xor.json` plan (preserving its other settings):
+Check out the integrated source at [`73a2870`](https://github.com/jmalicki/anthropic-perf-eval/tree/73a2870cdeda906130e9c130d7e5d94543f9eed0) and rebuild its native extension. The replay uses the [published route winner](https://github.com/jmalicki/anthropic-perf-eval/blob/73a2870cdeda906130e9c130d7e5d94543f9eed0/docs/emission_plans/stage1_memory_950.json). The following commands create the coalesced seed and run both searches and the replay.
 
 ```sh
-python -m scripts.emission_structure refine --seed-plan docs/emission_plans/values_tree_xor.json \
+sh scripts/build_scheduler_rs.sh --release
+uv run python - <<'PYCODE'
+import json
+from pathlib import Path
+plan = json.loads(Path("docs/emission_plans/values_tree_xor.json").read_text())
+plan["build_options"]["transform"] = ["coalesce-loads"]
+Path("coalesced.json").write_text(json.dumps(plan, indent=2) + "\n")
+PYCODE
+uv run python -m scripts.emission_structure refine --seed-plan docs/emission_plans/values_tree_xor.json \
   --budget 0 --memory-budget 24 --out cold.json --trace cold-trace.json
-python -m scripts.emission_structure refine --seed-plan coalesced.json \
+uv run python -m scripts.emission_structure refine --seed-plan coalesced.json \
   --budget 0 --memory-budget 8 --out winner.json --trace incumbent-trace.json
-python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_memory_950.json \
+uv run python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_memory_950.json \
   --budget 0 --out replay.json --save-kernel replay-kernel.json
 sh scripts/check_upstream.sh --strict --kernel replay-kernel.json
 ```
 
-For the equivalence proof, use the same `common` options in the preceding reproduction block and `--values-only --index-early-terms final`, saving scheduler JSON for each. Build the baseline with `--transform coalesce-loads`, and the winner with `--transform coalesce-loads --transform route-lanes-bank-one`; use the recorded 950 plan as `--emission-plan` for both. Then run `python -m verification.ssa_equivalence baseline.ssa.json winner.ssa.json --temporal-memory --values-only`.
+For the equivalence proof, keep the `common` options from the matched ablation, add `--values-only --index-early-terms final`, and save scheduler JSON for each build. Use `values_tree_xor.json` with `--transform coalesce-loads` for the baseline. Use the recorded route winner as `--emission-plan` with `--transform coalesce-loads --transform route-lanes-bank-one` for the winner. Then run `uv run python -m verification.ssa_equivalence baseline.ssa.json winner.ssa.json --temporal-memory --values-only`.
 
-At [integration commit `6c42749`](https://github.com/jmalicki/anthropic-perf-eval/tree/6c42749), a further 12-proposal search started from the serialized 950 winner, now exposing per-round early-branch-bit prefixes and a reported bank-route site ordinal. The [trace](studies/stage1-memory-mixed-12-trace.json) contains the forced seed and all 12 CP-SAT proposals. One mixed proposal requested one group per round, and the compiler reported 13 eligible early-bit rewrites (16 requested; three had no qualifying site), plus one coalesced window and one bank route; it measured 967 simulator cycles. Another selected bank route ordinal 30 from 32 reported candidates, actually rewrote the reported round-15/group-1 source, and combined 96 fused windows and four coalesced windows with that route for 951 cycles. The incumbent 950 plan remained the winner. Requested coverage is not a claim that every requested position was eligible; the trace records applied sites separately. The exact selected early-bit test and planner tests passed after integrating the R19 verifier normalization, 12 tests total. This small run demonstrates actual selectable instances; it does not prove a globally optimal site or policy.
+At [integration commit `6c42749`](https://github.com/jmalicki/anthropic-perf-eval/tree/6c42749ad398597aa1cfce397c9289a1132e4cee), a further 12-proposal search started from the serialized 950 winner, now exposing per-round early-branch-bit prefixes and a reported bank-route site ordinal. The [trace](studies/stage1-memory-mixed-12-trace.json) contains the forced seed and all 12 CP-SAT proposals. One mixed proposal requested one group per round, and the compiler reported 13 eligible early-bit rewrites (16 requested; three had no qualifying site), plus one coalesced window and one bank route; it measured 967 simulator cycles. Another selected bank route ordinal 30 from 32 reported candidates, actually rewrote the reported round-15/group-1 source, and combined 96 fused windows and four coalesced windows with that route for 951 cycles. The incumbent 950 plan remained the winner. Requested coverage is not a claim that every requested position was eligible; the trace records applied sites separately. The exact selected early-bit test and planner tests passed after integrating the R19 verifier normalization, 12 tests total. This small run demonstrates actual selectable instances; it does not prove a globally optimal site or policy.
+
+Check out `6c42749` for this run. Its [published seed](https://github.com/jmalicki/anthropic-perf-eval/blob/6c42749ad398597aa1cfce397c9289a1132e4cee/docs/emission_plans/stage1_memory_950.json) is the route winner.
 
 ```sh
-python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_memory_950.json \
+sh scripts/build_scheduler_rs.sh --release
+uv run python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_memory_950.json \
   --budget 0 --memory-budget 12 --out mixed-winner.json --save-kernel mixed-kernel.json --trace mixed-trace.json
 ```
 
 ## Sharing versus recomputation
 
-At [integration commit `21e0114`](https://github.com/jmalicki/anthropic-perf-eval/tree/21e0114), pure-CSE exposes 34 discovered expression classes on the measured plan and CP-SAT can select a signed subset. Starting from the 950 coalesced-and-bank-route incumbent, a 21-proposal run measured the following; CSE class selections were solver proposals, and each row retains the same access and packet settings. ALU and VALU are actual issued slots; peak is live scratch words. See the [complete trace](studies/stage1-cse-diverse-21-trace.json).
+At [integration commit `21e0114`](https://github.com/jmalicki/anthropic-perf-eval/tree/21e01141913963b11279bf207102c326895d1f69), pure-CSE exposes 34 discovered expression classes on the measured plan and CP-SAT can select a signed subset. Starting from the 950 coalesced-and-bank-route incumbent, a 21-proposal run measured the following; CSE class selections were solver proposals, and each row retains the same access and packet settings. ALU and VALU are actual issued slots; peak is live scratch words. See the [complete trace](studies/stage1-cse-diverse-21-trace.json).
 
 | CSE choice | Classes shared / 34 | Simulator cycles | Peak live | ALU / VALU slots |
 |---|---:|---:|---:|---:|
@@ -227,12 +243,17 @@ The first equal-scoring incumbent was retained. These measurements show that cha
 
 A separate [12-proposal run](studies/stage1-cse-951-12-trace.json) started from the coalesced 951-cycle plan with no bank route. Off / all 34 / CP-SAT-selected 33 classes measured 951 / 951 / **950** simulator cycles, peak 1306 / 1297 / 1361, and ALU slots 11264 / 11255 / 11247. VALU slots were 5651 / 5647 / 5649. The mixed mask selected IDs 0–32 under signature `pure-cse/1:a03e1f20c6360801`. The earlier bank-route proposal tied 950 first and was retained by the search; the mixed CSE proposal was separately serialized and replayed at 950 / 948 schedule cycles. It passed strict frozen correctness and all eight speed tests. Temporal SSA equivalence from the 951 coalesced baseline to that mixed mask proved output values and memory outside indices on both benchmark layouts with no Z3 queries, subject to benchmark headers and zero initial indices.
 
-Reproduce the bounded 950 study and the separately serialized mixed-CSE replay from the integrated source and rebuilt extension:
+Check out `21e0114` for the bounded 950 study and mixed-CSE replay. Its [route seed](https://github.com/jmalicki/anthropic-perf-eval/blob/21e01141913963b11279bf207102c326895d1f69/docs/emission_plans/stage1_memory_950.json) and [mixed-CSE winner](https://github.com/jmalicki/anthropic-perf-eval/blob/21e01141913963b11279bf207102c326895d1f69/docs/emission_plans/stage1_cse_950.json) are available in that checkout. Recreate `coalesced.json` there as above for the 12-proposal run.
 
 ```sh
-python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_memory_950.json \
+sh scripts/build_scheduler_rs.sh --release
+uv run python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_memory_950.json \
   --budget 0 --memory-budget 21 --out cse-winner.json --trace cse-trace.json
-python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_cse_950.json \
+uv run python -m scripts.emission_structure refine --seed-plan coalesced.json \
+  --budget 0 --memory-budget 12 --out cse-from-951.json --trace cse-from-951-trace.json
+uv run python -m scripts.emission_structure refine --seed-plan docs/emission_plans/stage1_cse_950.json \
   --budget 0 --out cse-replay.json --save-kernel cse-kernel.json
 sh scripts/check_upstream.sh --strict --kernel cse-kernel.json
 ```
+
+On a checkout containing the integrated compiler and this study, replay either 950-cycle result by passing the checked-in [route plan](studies/stage1-memory-950-plan.json) or [mixed-CSE plan](studies/stage1-cse-950-plan.json) as `--seed-plan` to the zero-budget replay above.
