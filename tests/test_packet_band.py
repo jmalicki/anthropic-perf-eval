@@ -157,8 +157,10 @@ def test_shallow_packet_rejects_invalid_coverage_and_extent(coverage, rounds, ba
 
 
 @pytest.mark.parametrize(("layout", "batch", "groups", "third", "rounds", "index_form", "shallow"), [
+    ("packed", 232, 1, None, 14, "zero-based", []),  # Last visit stops at depth 5.
     ("packed", 232, 1, None, 15, "zero-based", []),  # Last visit stops at depth 6.
     ("aligned", 256, 3, None, 8, "mirrored", []),
+    ("aligned", 288, 3, 1, 8, "zero-based", [2]),
     ("packed", 256, 3, 1, 16, "mirrored", [2, 1]),
 ])
 def test_three_level_packet_covers_both_branches_and_wraps(layout, batch, groups, third, rounds, index_form, shallow):

@@ -1,4 +1,4 @@
-//! Materialize the packet parent and its two children in consumed index memory.
+//! Materialize subtree records in consumed index memory.
 
 use crate::types::{MemLocation, MemOffset, MemRegion, Opcode, VLEN};
 
@@ -50,6 +50,7 @@ impl PacketTable {
     }
 
     /// Translate a breadth-first record position into its offset in the source band.
+    /// At descendant level k, the band has (2^k - 1) nodes on earlier levels per parent.
     fn heap_offset(self, parent: usize, word: usize) -> usize {
         let level_width = 1 << (word + 1).ilog2();
         (self.parents() - 1) * (level_width - 1) + level_width * parent + word
@@ -89,7 +90,7 @@ impl SsaTickTockKernelBuilder {
             for (i, lane) in lanes.into_iter().enumerate() {
                 let word = offset + i;
                 let parent = word / table.stride();
-                // Fill alignment lanes with a duplicate of the record root.
+                // Fill alignment lanes by repeating the start of the record.
                 let record_word = (word % table.stride()) % table.record_words();
                 let heap_offset = table.heap_offset(parent, record_word);
                 self.emit.emit_alu_into(Opcode::Xor, heap_words[heap_offset], mask, lane);

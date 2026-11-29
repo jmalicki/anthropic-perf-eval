@@ -350,13 +350,14 @@ pub struct ProblemSpec {
     /// `depth4_select_after_wrap_only` for the choice of tree access (`access_encoding`);
     /// check it with `check_access_plan`. Default `None`: the emission is unchanged.
     pub access_plan: Option<Vec<Vec<AccessEncoding>>>,
-    /// Prefix of groups fetching depth 5 and 6 from shared three-word subtree packets.
+    /// Prefix of groups fetching the depth-5 band from shared subtree records.
     /// Zero uses the ordinary gather encoding throughout the band.
     pub packet_groups: usize,
     /// Number of heap levels stored per deep record.
     pub packet_levels: usize,
     /// Limit depth-7 reuse within the deep packet prefix. None reuses it everywhere.
     pub packet_third_level_groups: Option<usize>,
+    /// Align each deep record to one vector.
     pub align_packets: bool,
     /// Round-zero groups using the raw input and raw root.
     pub raw_root_groups: usize,
