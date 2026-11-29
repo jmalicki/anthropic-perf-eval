@@ -466,11 +466,13 @@ class _WrittenMemory:
         if dest is not None:
             return self.words.get(dest, self.terms.mem(address))
         result = self.terms.mem(address)
-        possible = self.possible.get(address)
-        candidates = self.words if possible is None else self.words.keys() & possible
-        for word in sorted(candidates):
+        for word in sorted(self.candidate_words(address)):
             result = self.terms.ite_eq(address, self.terms.const(word), self.words[word], result)
         return result
+
+    def candidate_words(self, address):
+        possible = self.possible.get(address)
+        return self.words if possible is None else self.words.keys() & possible
 
 
 def _reads_written_memory(sched, instrs):
