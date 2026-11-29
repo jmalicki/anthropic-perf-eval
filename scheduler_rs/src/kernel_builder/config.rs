@@ -355,6 +355,8 @@ pub struct ProblemSpec {
     pub packet_groups: usize,
     /// Round-zero groups using the raw input and raw root.
     pub raw_root_groups: usize,
+    /// Prefix of packet groups for each complete depth-3/4 visit.
+    pub shallow_packet_groups: Vec<usize>,
     /// Gather rounds: XOR the deferred hash constant into the value instead of into the
     /// loaded node, `val ^ (node ^ K) = (val ^ K) ^ node` (`R16-gather-xor-reassociation`),
     /// so one XOR instead of two follows the load. Same op count. Default false.
@@ -393,6 +395,7 @@ impl Default for ProblemSpec {
             access_plan: None,
             packet_groups: 0,
             raw_root_groups: 0,
+            shallow_packet_groups: Vec::new(),
             reassociate_gather_xor: false,
             index_early_terms: IndexEarlyTerms::None,
             select_xor_pushdown: SelectXorPushdown::None,
@@ -458,6 +461,19 @@ impl ProblemSpec {
         rnd % self.tree_height()
     }
 
+    pub(super) fn shallow_packet_count(&self, rnd: usize, depth: usize) -> usize {
+        if matches!(depth, 3 | 4) {
+            self.shallow_packet_groups.get(rnd / self.tree_height()).copied().unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
+    /// Separate the two tables including the five unused trailing words of a vload.
+    pub(super) fn shallow_packet_offset(&self) -> usize {
+        if self.packet_groups > 0 { 104 } else { 0 }
+    }
+
     /// How group `g` fetches its node in round `rnd`, which visits `tree_depth`.
     ///
     /// # Returns
@@ -465,6 +481,9 @@ impl ProblemSpec {
     /// every group: `Gather` unless `selects_cached_level`, then `Standard` or the bit-driven
     /// encoding of `cached_select`.
     pub fn access_encoding(&self, rnd: usize, tree_depth: usize, g: usize) -> AccessEncoding {
+        if g < self.shallow_packet_count(rnd, tree_depth) {
+            return AccessEncoding::Gather;
+        }
         if let Some(plan) = &self.access_plan {
             return plan[rnd][g];
         }
@@ -595,6 +614,21 @@ impl ProblemSpec {
     pub fn check_access_plan(&self) -> Result<(), String> {
         if self.raw_root_groups > self.n_groups() || (self.rounds == 0 && self.raw_root_groups > 0) {
             return Err("raw_root_groups requires a round and must fit the batch group count".into());
+        }
+        if !self.shallow_packet_groups.is_empty() {
+            let visits = if self.rounds >= 5 && self.forest_height >= 4 {
+                1 + (self.rounds - 5) / self.tree_height()
+            } else { 0 };
+            if self.shallow_packet_groups.len() != visits ||
+                self.shallow_packet_groups.iter().any(|&n| n > self.n_groups()) {
+                return Err(format!("shallow_packet_groups requires {visits} counts from 0 to {}", self.n_groups()));
+            }
+            if self.shallow_packet_groups.iter().any(|&n| n > 0) {
+                let required = self.shallow_packet_offset() + 32;
+                if self.n_nodes < 31 || self.batch_size < required || self.batch_size % VLEN != 0 || self.enable_partition_stores {
+                    return Err(format!("shallow packets require 31 tree nodes, {required} index words, an aligned batch and no partition stores"));
+                }
+            }
         }
         if self.packet_groups > 0 {
             if self.packet_groups > self.n_groups() {
@@ -1322,8 +1356,8 @@ impl KernelConfig {
     /// # Returns
     /// `Err` when the transform has no plan or a plan is given without the transform; when it
     /// is not the first transform or is given twice; when the emitter is also told how to
-    /// access the tree (`access_plan`, `cached_select`, `depth4_select_after_wrap_only`: the
-    /// sites would be chosen twice); when the index is not mirrored (the branch bits of a
+    /// access the tree (`access_plan`, `cached_select`, `depth4_select_after_wrap_only`, or a
+    /// nonzero `shallow_packet_groups` prefix); when the index is not mirrored (the branch bits of a
     /// zero-based index chain are not matched), or `mirror-index` is among the transforms (it
     /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
@@ -1351,10 +1385,11 @@ impl KernelConfig {
         if self.spec.access_plan.is_some()
             || self.spec.cached_select != CachedSelect::Standard
             || self.spec.depth4_select_after_wrap_only
+            || self.spec.shallow_packet_groups.iter().any(|&n| n != 0)
         {
             return Err("--transform tree-access chooses the tree access of every round and group from the canonical \
-                        emission; do not combine it with --emission-plan, --cached-select or \
-                        --depth4-select-rounds (the same sites would be chosen twice)"
+                        emission; do not combine it with --emission-plan, --cached-select, \
+                        --depth4-select-rounds or nonzero --shallow-packet-groups (the same sites would be chosen twice)"
                 .into());
         }
         if self.spec.index_form != IndexForm::Mirrored {

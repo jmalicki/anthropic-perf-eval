@@ -244,6 +244,17 @@ def test_binding_rejects_tree_access_transform_misuse():
             scheduler_rs.build_tick_tock_kernel_ssa(**base, **options)
 
 
+def test_tree_access_transform_rejects_shallow_packet_access():
+    options = dict(
+        forest_height=4, n_nodes=31, batch_size=32, rounds=5, verbose=False,
+        index_form="mirrored", transform=["tree-access"],
+        transform_plan=[["bits-flow"] * 4 for _ in range(5)],
+    )
+    scheduler_rs.build_tick_tock_kernel_ssa(**options, shallow_packet_groups=[0])
+    with pytest.raises(ValueError, match="--shallow-packet-groups"):
+        scheduler_rs.build_tick_tock_kernel_ssa(**options, shallow_packet_groups=[1])
+
+
 @pytest.mark.ci_only
 @pytest.mark.parametrize("plan,context", [
     ("flow90.json", {}),
