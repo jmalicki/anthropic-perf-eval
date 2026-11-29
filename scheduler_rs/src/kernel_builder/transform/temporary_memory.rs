@@ -1,0 +1,293 @@
+//! Borrow physical input/output words between two boundaries of straight-line SSA.
+//!
+//! This query establishes memory liveness in source order. A client must use the returned
+//! physical location for its inserted accesses, keep them within the proposed boundaries,
+//! and recompute memory dependencies from sound footprints of *all* accesses before scheduling.
+//! A client must also prove its inserted accesses stay inside the window and initialize
+//! every temporary word they read. Recompute the analysis after edits.
+//! As with other transforms, the supplied problem shape must describe the executing image.
+
+use std::ops::Range;
+
+use super::super::SsaProgram;
+use super::graph::SsaGraph;
+use super::rule::Rejection;
+use super::values::{Address, MemoryLayout, ValueFacts};
+use crate::types::{MemLocation, MemOffset, MemRegion, Opcode, VLEN};
+
+/// Physical backing and the original store which ends any observable difference in memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TemporaryLease {
+    /// Bounded words in the original physical array.
+    pub backing: MemLocation,
+    /// Index in the original ops, independent of op ids and scheduling.
+    pub overwrite_index: usize,
+}
+
+struct Access {
+    index: usize,
+    address: Option<Address>,
+    width: i64,
+    writes: bool,
+}
+
+/// Read-only access summary shared by all lease queries against one version of a program.
+pub struct TemporaryMemory {
+    layout: MemoryLayout,
+    accesses: Vec<Access>,
+    op_count: usize,
+}
+
+impl TemporaryMemory {
+    /// Discover addresses from definitions. The header pointer words and array lengths
+    /// describe both the upstream and development layouts. Caller supplies their shape.
+    pub fn analyze(
+        program: &SsaProgram,
+        n_nodes: usize,
+        batch_size: usize,
+    ) -> Result<Self, Rejection> {
+        // The larger of the two headers is eight words. Keep every in-array pointer
+        // representable under the ISA's 32-bit address arithmetic on either layout.
+        if 8 + n_nodes as u128 + 2 * batch_size as u128 > 1u128 << 32 {
+            return Err(Rejection(
+                "problem arrays exceed the word address space".into(),
+            ));
+        }
+        if program
+            .ops
+            .iter()
+            .any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt))
+        {
+            return Err(Rejection(
+                "temporary memory requires straight-line SSA".into(),
+            ));
+        }
+        let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+        let mut accesses = Vec::new();
+        for (index, op) in program
+            .ops
+            .iter()
+            .enumerate()
+            .filter(|(_, op)| op.is_memory_op())
+        {
+            let width = if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) {
+                VLEN as i64
+            } else {
+                1
+            };
+            // LoadOffset dereferences the pointer held in the selected scratch lane.
+            let address = match op.opcode {
+                Opcode::LoadOffset => None,
+                _ => op
+                    .srcs
+                    .first()
+                    .and_then(|s| s.as_vreg())
+                    .and_then(|v| facts.address(&graph, v)),
+            };
+            accesses.push(Access {
+                index,
+                address,
+                width,
+                writes: op.writes_memory(),
+            });
+        }
+        Ok(Self {
+            layout,
+            accesses,
+            op_count: program.ops.len(),
+        })
+    }
+
+    /// Proposed first write occurs immediately before original op `active.start`, and the
+    /// last temp access immediately before `active.end`. Equal boundaries put the entire
+    /// temp use between two original ops. Reject if an original access could observe or
+    /// change the temporary, or if it might survive to the observable final memory.
+    ///
+    /// Initially require one subsequent store to cover the entire window. Reject unknown
+    /// addresses even when the emitter labels them with a disjoint region.
+    pub fn lease(
+        &self,
+        backing: MemLocation,
+        active: Range<usize>,
+    ) -> Result<TemporaryLease, Rejection> {
+        if active.start > active.end || active.end > self.op_count {
+            return Err(Rejection("invalid temporary lifetime".into()));
+        }
+        let word = match backing.region {
+            MemRegion::Indices => self.layout.indices_word,
+            MemRegion::Values => self.layout.values_word,
+            _ => {
+                return Err(Rejection(
+                    "temporary backing must be in indices or values".into(),
+                ))
+            }
+        };
+        let MemOffset::Const(offset) = backing.offset else {
+            return Err(Rejection(
+                "temporary backing requires a fixed offset".into(),
+            ));
+        };
+        let width = i64::from(backing.width);
+        let address = Address { word, offset };
+        if width == 0 || offset < 0 || offset > self.layout.batch_size - width {
+            return Err(Rejection(
+                "temporary backing exceeds the array or is empty".into(),
+            ));
+        }
+
+        let first = self.accesses.partition_point(|a| a.index < active.start);
+        for access in &self.accesses[first..] {
+            if !self
+                .layout
+                .may_overlap(Some(address), width, access.address, access.width)
+            {
+                continue;
+            }
+            if access.index >= active.end && access.writes {
+                if let Some(a) = access.address {
+                    if self.layout.located(a, access.width)
+                        && a.word == word
+                        && a.offset <= offset
+                        && offset + width <= a.offset + access.width
+                    {
+                        return Ok(TemporaryLease {
+                            backing,
+                            overwrite_index: access.index,
+                        });
+                    }
+                }
+            }
+            return Err(Rejection(format!(
+                "op {} may access the temporary before a covering overwrite",
+                access.index
+            )));
+        }
+        Err(Rejection("temporary may survive to final memory".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kernel_builder::config::ProblemSpec;
+    use crate::kernel_builder::transform::tests::raw_program;
+    use crate::types::{Engine, Operand, SsaOp, VReg};
+
+    fn fixture() -> (ProblemSpec, SsaProgram) {
+        let spec = ProblemSpec {
+            rounds: 2,
+            batch_size: 16,
+            ..Default::default()
+        };
+        let program = raw_program(&spec);
+        (spec, program)
+    }
+
+    fn last_store(program: &SsaProgram, region: MemRegion) -> usize {
+        program
+            .ops
+            .iter()
+            .rposition(|op| op.writes_memory() && op.mem_loc.unwrap().region == region)
+            .unwrap()
+    }
+
+    #[test]
+    fn leases_output_between_last_read_and_covering_store() {
+        let (spec, program) = fixture();
+        let analysis = TemporaryMemory::analyze(&program, spec.n_nodes, spec.batch_size).unwrap();
+        for region in [MemRegion::Indices, MemRegion::Values] {
+            let store = last_store(&program, region);
+            let backing = program.ops[store].mem_loc.unwrap();
+            let read = program.ops[..store]
+                .iter()
+                .rposition(|op| op.reads_memory() && op.mem_loc == Some(backing))
+                .unwrap();
+            let lease = analysis.lease(backing, read + 1..store).unwrap();
+            assert_eq!(
+                lease,
+                TemporaryLease {
+                    backing,
+                    overwrite_index: store
+                }
+            );
+            let MemOffset::Const(offset) = backing.offset else {
+                unreachable!()
+            };
+            let subwindow = MemLocation::word(region, offset + 1);
+            assert_eq!(
+                analysis
+                    .lease(subwindow, store..store)
+                    .unwrap()
+                    .overwrite_index,
+                store
+            );
+            assert!(analysis.lease(backing, read..store).is_err());
+            assert!(analysis.lease(backing, store..store + 1).is_err());
+            assert!(analysis.lease(backing, store + 1..store + 1).is_err());
+        }
+    }
+
+    #[test]
+    fn refuses_unlocated_read_even_with_disjoint_region_tag() {
+        let (spec, mut program) = fixture();
+        let store = last_store(&program, MemRegion::Values);
+        let backing = program.ops[store].mem_loc.unwrap();
+        let addr = program.ops[store].srcs[0].clone();
+        let mut read = SsaOp::new(
+            program.ops.len(),
+            Engine::Load,
+            Opcode::Load,
+            Some(VReg::scalar(program.vreg_count)),
+            vec![addr],
+        );
+        read.mem_loc = Some(MemLocation::word(MemRegion::Tree, 0));
+        program.ops.insert(store, read);
+        let overlaps = |program: &SsaProgram| {
+            TemporaryMemory::analyze(program, spec.n_nodes, spec.batch_size)
+                .unwrap()
+                .lease(backing, store..store)
+                .is_err()
+        };
+        assert!(overlaps(&program));
+        program.ops[store].srcs[0] = Operand::Imm(17);
+        assert!(overlaps(&program));
+
+        let lane_addresses = program.ops[store + 1].srcs[1].clone();
+        program.ops[store].opcode = Opcode::LoadOffset;
+        program.ops[store].srcs = vec![lane_addresses, Operand::Imm(3)];
+        assert!(overlaps(&program));
+    }
+
+    #[test]
+    fn refuses_invalid_windows_and_partial_overwrite() {
+        let (spec, mut program) = fixture();
+        let store = last_store(&program, MemRegion::Indices);
+        let backing = program.ops[store].mem_loc.unwrap();
+        program.ops[store].opcode = Opcode::Store;
+        program.ops[store].srcs[1] = program.ops[store].srcs[0].clone();
+        program.ops[store].mem_loc.as_mut().unwrap().width = 1;
+        let analysis = TemporaryMemory::analyze(&program, spec.n_nodes, spec.batch_size).unwrap();
+        assert!(analysis.lease(backing, store..store).is_err());
+        let first_word = MemLocation {
+            width: 1,
+            ..backing
+        };
+        assert!(analysis.lease(first_word, store..store).is_ok());
+        for invalid in [
+            MemLocation::block(MemRegion::Indices, i64::MAX, 8),
+            MemLocation::block(MemRegion::Values, 9, 8),
+            MemLocation::block(MemRegion::Indices, -1, 1),
+            MemLocation::block(MemRegion::Indices, 8, 0),
+            MemLocation::word_in(MemRegion::Indices, 0, 1),
+            MemLocation::word(MemRegion::ExtraRoom, 0),
+        ] {
+            assert!(analysis.lease(invalid, store..store).is_err());
+        }
+        assert!(analysis
+            .lease(backing, store..program.ops.len() + 1)
+            .is_err());
+        assert!(TemporaryMemory::analyze(&program, spec.n_nodes, usize::MAX).is_err());
+    }
+}
