@@ -20,7 +20,7 @@ def _options(point):
             "shallow_packet_groups": shallow if any(shallow) else []}
 
 
-def _features(point, groups):
+def _features(point, groups, pairs):
     # Nonlinear per-axis terms charge setup once and allow different marginal
     # costs at low, medium and high coverage. Intersections model shared work
     # on lanes covered by both prefixes (the overlap of two prefixes is min).
@@ -28,12 +28,13 @@ def _features(point, groups):
     for x in point:
         f.extend([int(x > 0), int(x == groups), x / groups])
         f.extend(max(0, x / groups - knot) for knot in (0.25, 0.5, 0.75))
-    for a, b in itertools.combinations(point, 2):
+    for i, j in pairs:
+        a, b = point[i], point[j]
         f.extend([int(min(a, b) > 0), min(a, b) / groups])
     return f
 
 
-def _fit(seed, groups, history):
+def _fit(seed, groups, history, pairs):
     import numpy as np
 
     base = next(r for r in history if tuple(r["point"]) == seed)
@@ -43,12 +44,12 @@ def _fit(seed, groups, history):
         return [r["simulator_cycles"], *(r["demand"][k] / capacity for k, capacity in CAPACITY.items())]
 
     intercept = np.array(scores(base))
-    f0 = np.array(_features(seed, groups))
-    x = np.array([_features(r["point"], groups) for r in valid]) - f0
+    f0 = np.array(_features(seed, groups, pairs))
+    x = np.array([_features(r["point"], groups, pairs) for r in valid]) - f0
     y = np.array([scores(r) for r in valid]) - intercept
     # Ridge regression keeps unmeasured effects at zero until there is evidence.
     # All features are dimensionless and all target columns are in cycle units.
-    coeff = np.linalg.solve(x.T @ x + 0.02 * np.eye(len(f0)), x.T @ y)
+    coeff = x.T @ np.linalg.solve(x @ x.T + 0.02 * np.eye(len(valid)), y)
     return intercept - f0 @ coeff, coeff
 
 
@@ -56,7 +57,12 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     """Price unmeasured legal prefixes jointly, with a deterministic diversity probe."""
     from ortools.sat.python import cp_model
 
-    intercept, coeff = _fit(seed, groups, history)
+    pairs = tuple(itertools.combinations(range(memory.early_start if memory else len(seed)), 2))
+    intercept, coeff = _fit(seed, groups, history, pairs)
+
+    def prediction(point):
+        return float(max(intercept + coeff.T @ _features(point, groups, pairs)))
+
     model = cp_model.CpModel()
     counts = [model.NewIntVar(0, groups, f"prefix_{i}") for i in range(len(seed))]
     if memory is not None:
@@ -65,6 +71,23 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
         if i not in enabled:
             model.Add(counts[i] == seed[i])
     model.AddForbiddenAssignments(counts, [r["point"] for r in history])
+    if strategy == "calibration":
+        calibrations = memory.calibrations(seed)
+        if not calibrations:
+            return None
+        rank = model.NewIntVar(0, len(calibrations) - 1, "calibration_order")
+        model.AddAllowedAssignments([*counts, rank], [(*p, i) for i, p in enumerate(calibrations)])
+        model.Minimize(rank)
+        solver = cp_model.CpSolver()
+        solver.parameters.num_workers = 1
+        status = solver.Solve(model)
+        if status == cp_model.INFEASIBLE:
+            return None
+        if status != cp_model.OPTIMAL:
+            raise RuntimeError(f"calibration solver: {solver.StatusName(status)}")
+        point = tuple(solver.Value(x) for x in counts)
+        return point, prediction(point), solver.StatusName(status)
+
     active = []
     for i, count in enumerate(counts):
         b = model.NewBoolVar(f"active_{i}")
@@ -84,7 +107,7 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
             hinge = model.NewIntVar(0, scale, f"hinge_{i}_{knot}")
             model.AddMaxEquality(hinge, [0, 4 * count - knot * groups])
             terms.append(hinge)
-    for i, j in itertools.combinations(range(len(seed)), 2):
+    for i, j in pairs:
         both = model.NewBoolVar(f"both_{i}_{j}")
         model.AddMinEquality(both, [active[i], active[j]])
         overlap = model.NewIntVar(0, groups, f"overlap_{i}_{j}")
@@ -100,7 +123,12 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     score = model.NewIntVar(-bound, bound, "predicted_scaled_millicycles")
     for cost in costs:
         model.Add(score >= cost)
-    if strategy in ("corners", "pairs"):
+    if strategy == "mixed":
+        # Require at least one strictly partial early prefix. The solver can
+        # still select other rounds and change memory rules jointly.
+        memory.constrain_mixed(model, counts)
+        model.Minimize(score)
+    elif strategy in ("corners", "pairs"):
         # Boundary combinations can remove an entire setup or change an engine
         # bottleneck. Give them their own budget even when each single-axis
         # measurement was expensive. Then cover interior level pairs.
@@ -110,7 +138,10 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
         for i, choices in axis_levels.items():
             model.AddAllowedAssignments([counts[i]], [(v,) for v in choices])
         novelty = []
-        for i, j in itertools.combinations(enabled, 2):
+        novelty_pairs = pairs if memory else itertools.combinations(enabled, 2)
+        for i, j in novelty_pairs:
+            if i not in axis_levels or j not in axis_levels:
+                continue
             observed = {(r["point"][i], r["point"][j]) for r in history}
             fresh = model.NewBoolVar(f"new_pair_{i}_{j}")
             model.AddAllowedAssignments([counts[i], counts[j], fresh],
@@ -144,7 +175,7 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     if status == cp_model.INFEASIBLE:
         return None
     if status == cp_model.UNKNOWN:
-        if strategy != "rank":
+        if strategy not in ("rank", "mixed"):
             return None  # Retry on the unrestricted ranking model.
         # A timeout on the ranking model leaves the domain open. Ask CP-SAT
         # for a legal unmeasured point with a much smaller satisfaction model.
@@ -153,6 +184,8 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
                       else fallback.NewConstant(v) for i, v in enumerate(seed)]
         if memory is not None:
             memory.constrain(fallback, candidates)
+        if strategy == "mixed":
+            memory.constrain_mixed(fallback, candidates)
         fallback.AddForbiddenAssignments(candidates, [r["point"] for r in history])
         solver.parameters.stop_after_first_solution = True
         fallback_status = solver.Solve(fallback)
@@ -160,11 +193,13 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
             return None
         if fallback_status not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
             raise RuntimeError(f"prefix feasibility solver: {solver.StatusName(fallback_status)}")
-        return tuple(solver.Value(x) for x in candidates), None, "UNKNOWN/feasible"
+        point = tuple(solver.Value(x) for x in candidates)
+        return point, prediction(point), "UNKNOWN/feasible"
 
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise RuntimeError(f"prefix solver: {solver.StatusName(status)}")
-    return tuple(solver.Value(x) for x in counts), solver.Value(score) / (1000 * scale), solver.StatusName(status)
+    point = tuple(solver.Value(x) for x in counts)
+    return point, prediction(point), solver.StatusName(status)
 
 
 def search(rows, options, budget, axes=AXES, forest_height=10):
