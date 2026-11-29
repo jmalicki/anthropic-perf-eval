@@ -12,6 +12,9 @@ REWRITES = ("early-branch-bit", "memory-forward", "fused-load-window", "coalesce
 TERMINALS = ("memory-bank-select", "memory-bank-select-force-one",
              "route-lanes-scratch-one", "route-lanes-bank-one")
 PACKET_MODES = ("packet_levels", "packet_layout", "packet_third_level_groups")
+EARLY_RULE = "early-branch-bit"
+EARLY_GROUPS = "early_branch_bit_groups"
+PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS)
 
 
 def seed_memory_options(plan, defaults, rules):
@@ -20,7 +23,7 @@ def seed_memory_options(plan, defaults, rules):
         return {}
     recorded = plan.get("build_options", {})
     selected = {}
-    for name in (*PACKET_MODES, "transform"):
+    for name in PLAN_KEYS:
         if name not in plan and name not in recorded:
             continue
         value = plan[name] if name in plan else recorded[name]
@@ -46,17 +49,49 @@ class MemoryChoices:
     visits: int
     rules: tuple[str, ...]
     packet_modes: bool
+    early_rounds: int = 0
 
     @property
     def prefix_count(self):
         return 2 + self.visits
 
     @property
-    def size(self):
+    def early_start(self):
         return self.prefix_count + len(self.rules) + 3 * self.packet_modes
 
+    @property
+    def size(self):
+        return self.early_start + self.early_rounds
+
     def is_binary(self, axis):
-        return axis >= self.prefix_count and (not self.packet_modes or axis != self.size - 1)
+        stop = self.early_start - self.packet_modes
+        return self.prefix_count <= axis < stop
+
+    def calibrations(self, seed):
+        """One policy change with coverage and other policies held at the seed."""
+        points = []
+        for i, rule in enumerate(self.rules, self.prefix_count):
+            point = list(seed)
+            if rule in TERMINALS:
+                for j, mode in enumerate(self.rules, self.prefix_count):
+                    if mode in TERMINALS:
+                        point[j] = 0
+            point[i] = self.groups - seed[i]
+            if point not in points:
+                points.append(point)
+        return points
+
+    def constrain_mixed(self, model, counts):
+        # The pinned shape always uses gathers at depths 8 through 10.
+        # Probe a partial prefix in at least one corresponding producer round.
+        partial = []
+        for r in (7, 8, 9):
+            i = self.early_start + r
+            b = model.NewBoolVar(f"partial_early_{r}")
+            model.Add(counts[i] > 0).OnlyEnforceIf(b)
+            model.Add(counts[i] < self.groups).OnlyEnforceIf(b)
+            partial.append(b)
+        model.AddBoolOr(partial)
 
     def encode(self, options):
         deep = options.get("packet_groups", 0)
@@ -73,17 +108,29 @@ class MemoryChoices:
                 raise ValueError("refine seed packet layout or third-level prefix is invalid")
             point += (self.groups * (levels == 3), self.groups * (layout == "aligned"),
                       (deep if third is None else min(third, deep)) if levels == 3 else 0)
+        if self.early_rounds:
+            early = options.get(EARLY_GROUPS)
+            if early is None:
+                early = [self.groups if EARLY_RULE in transforms else 0] * self.early_rounds
+            if len(early) != self.early_rounds:
+                raise ValueError("refine seed early branch-bit prefixes must match the round count")
+            point += tuple(early)
         if len(shallow) != self.visits or any(type(v) is not int or not 0 <= v <= self.groups for v in point):
             raise ValueError("refine seed prefixes must match the visits and fit the batch")
         return point
 
     def decode(self, point, fixed_transforms=()):
         opts = prefix_options(point[:self.prefix_count])
-        if self.rules:
-            chosen = [rule for rule, selected in zip(self.rules, point[self.prefix_count:]) if selected]
+        chosen = [rule for rule, selected in zip(self.rules, point[self.prefix_count:]) if selected]
+        if self.early_rounds:
+            early = list(point[self.early_start:])
+            opts[EARLY_GROUPS] = early if any(early) else None
+            if any(early):
+                chosen.insert(0, EARLY_RULE)
+        if self.rules or self.early_rounds:
             opts["transform"] = [*fixed_transforms, *chosen] or None
         if self.packet_modes:
-            levels, aligned, third = point[-3:]
+            levels, aligned, third = point[self.early_start - 3:self.early_start]
             opts.update(packet_levels=3 if levels else 2, packet_layout="aligned" if aligned else "packed",
                         packet_third_level_groups=third if levels else None)
         return opts
@@ -96,7 +143,7 @@ class MemoryChoices:
         terminal = [count for rule, count in zip(self.rules, counts[self.prefix_count:]) if rule in TERMINALS]
         model.Add(sum(terminal) <= groups)
         if self.packet_modes:
-            levels, aligned, third = counts[-3:]
+            levels, aligned, third = counts[self.early_start - 3:self.early_start]
             model.Add(third <= counts[0])
             model.Add(third <= levels)
             model.Add(levels <= groups * counts[0])
@@ -119,7 +166,10 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
     groups = len(rows[0])
     visits = sum(round_depth(r, forest_height) == 4 for r in range(len(rows)))
     rules = tuple(rule for rule in (*REWRITES, *TERMINALS) if rule in TRANSFORM_RULES)
-    memory = MemoryChoices(groups, visits, rules, all(key in EMISSION_DEFAULTS for key in PACKET_MODES))
+    early_rounds = len(rows) if EARLY_RULE in rules and EARLY_GROUPS in EMISSION_DEFAULTS else 0
+    scalar_rules = tuple(rule for rule in rules if not early_rounds or rule != EARLY_RULE)
+    memory = MemoryChoices(groups, visits, scalar_rules, all(key in EMISSION_DEFAULTS for key in PACKET_MODES),
+                           early_rounds)
     seed = memory.encode(options)
     fixed_transforms = [rule for rule in options.get("transform") or [] if rule not in rules]
     enabled = [i for i, axis in enumerate(("deep", "root", *["shallow"] * visits)) if axis in axes]
@@ -128,6 +178,14 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
 
     def evaluate(point, trial, origin, prediction=None, status=None):
         score = measure(rows, trial, point[0])
+        if early_rounds:
+            requested = point[memory.early_start:]
+            actual = score.get("early_branch_bit_sites", [])
+            if len(set(map(tuple, actual))) != len(actual) or any(
+                not 0 <= r < early_rounds or not 0 <= g < requested[r] for r, g in actual
+            ):
+                raise RuntimeError("early branch-bit compiler hits are outside the requested prefixes")
+            score.update(early_branch_bit_requested=sum(requested), early_branch_bit_applied=len(actual))
         history.append({"point": list(point), "origin": origin, "build_options": trial,
                         **score, "predicted_cycles": prediction, "solver_status": status})
         print(f"memory {point} ({origin}): {score.get('simulator_cycles', 'over scratch budget')}", flush=True)
@@ -137,8 +195,17 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
         raise ValueError("memory seed exceeds the scratch budget")
     if budget:
         with multiprocessing.get_context("spawn").Pool(1) as pool:
-            for n in range(budget):
-                strategy = ("pairs", "rank", "pairs", "local")[n % 4]
+            remaining = budget
+            calibration_budget = min(budget if budget == 1 else budget - 1, len(memory.calibrations(seed)))
+            for _ in range(calibration_budget):
+                proposal = pool.apply(propose, (seed, groups, history, enabled, "calibration", memory))
+                if proposal is None:
+                    break
+                point, prediction, status = proposal
+                evaluate(point, options | memory.decode(point, fixed_transforms), "cp_sat_calibration", prediction, status)
+                remaining -= 1
+            for n in range(remaining):
+                strategy = "mixed" if early_rounds and n == 0 else ("pairs", "rank", "pairs", "local")[n % 4]
                 proposal = pool.apply(propose, (seed, groups, history, enabled, strategy, memory))
                 if proposal is None and strategy != "rank":
                     strategy = "rank"
@@ -152,5 +219,5 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
     return winner["build_options"], {
         "seed_cycles": history[0]["simulator_cycles"], "best_cycles": winner["simulator_cycles"],
         "best_point": winner["point"], "axes": list(axes), "available_rules": list(rules),
-        "packet_modes": memory.packet_modes, "proposals": history,
+        "packet_modes": memory.packet_modes, "early_branch_bit_rounds": early_rounds, "proposals": history,
     }

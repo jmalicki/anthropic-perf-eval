@@ -13,7 +13,7 @@ import tempfile
 
 from scripts import emission_structure as es
 from scripts import justify_on_best_sweep as pinned
-from scripts.emission_memory_choices import PACKET_MODES, seed_memory_options
+from scripts.emission_memory_choices import PLAN_KEYS, seed_memory_options
 from scripts.emission_packet_choice import seed_packet_options
 from scripts.emission_rewrite_choices import seed_rewrites
 from solver.emission_plan import expand_plan, load_plan, plan_document
@@ -196,7 +196,7 @@ def main(argv=None):
         best = memory["best_cycles"]
         trace.append({"source": "memory", **memory})
     doc.update(seed_packet_options({"build_options": options}))
-    doc.update({name: options[name] for name in (*PACKET_MODES, "transform") if name in options})
+    doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options
     if args.trace:
         es.write_json_atomic(args.trace, trace)
