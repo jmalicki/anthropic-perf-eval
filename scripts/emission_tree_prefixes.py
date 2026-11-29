@@ -52,13 +52,15 @@ def _fit(seed, groups, history):
     return intercept - f0 @ coeff, coeff
 
 
-def propose(seed, groups, history, enabled, strategy="rank"):
+def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     """Price unmeasured legal prefixes jointly, with a deterministic diversity probe."""
     from ortools.sat.python import cp_model
 
     intercept, coeff = _fit(seed, groups, history)
     model = cp_model.CpModel()
     counts = [model.NewIntVar(0, groups, f"prefix_{i}") for i in range(len(seed))]
+    if memory is not None:
+        memory.constrain(model, counts)
     for i in range(len(seed)):
         if i not in enabled:
             model.Add(counts[i] == seed[i])
@@ -103,14 +105,16 @@ def propose(seed, groups, history, enabled, strategy="rank"):
         # bottleneck. Give them their own budget even when each single-axis
         # measurement was expensive. Then cover interior level pairs.
         levels = (0, groups) if strategy == "corners" else sorted({0, groups // 4, groups // 2, 3 * groups // 4, groups})
-        for i in enabled:
-            model.AddAllowedAssignments([counts[i]], [(v,) for v in levels])
+        axis_levels = {i: (0, groups) if memory is not None and memory.is_binary(i) else levels
+                       for i in enabled}
+        for i, choices in axis_levels.items():
+            model.AddAllowedAssignments([counts[i]], [(v,) for v in choices])
         novelty = []
         for i, j in itertools.combinations(enabled, 2):
             observed = {(r["point"][i], r["point"][j]) for r in history}
             fresh = model.NewBoolVar(f"new_pair_{i}_{j}")
             model.AddAllowedAssignments([counts[i], counts[j], fresh],
-                                        [(a, b, int((a, b) not in observed)) for a in levels for b in levels])
+                                        [(a, b, int((a, b) not in observed)) for a in axis_levels[i] for b in axis_levels[j]])
             novelty.append(fresh)
         # Lexicographic: cover the most unmeasured level pairs, then take
         # the fastest fitted point among those tied on experimental coverage.
@@ -147,6 +151,8 @@ def propose(seed, groups, history, enabled, strategy="rank"):
         fallback = cp_model.CpModel()
         candidates = [fallback.NewIntVar(0, groups, f"prefix_{i}") if i in enabled
                       else fallback.NewConstant(v) for i, v in enumerate(seed)]
+        if memory is not None:
+            memory.constrain(fallback, candidates)
         fallback.AddForbiddenAssignments(candidates, [r["point"] for r in history])
         solver.parameters.stop_after_first_solution = True
         fallback_status = solver.Solve(fallback)

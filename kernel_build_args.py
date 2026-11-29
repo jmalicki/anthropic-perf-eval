@@ -430,13 +430,15 @@ def emission_options(get) -> dict:
     """Every emission option with its value, read through `get(name, default)`. The emission
     plan comes back expanded (resolve_emission_plan)."""
     options = {name: get(name, default) for name, default in EMISSION_DEFAULTS.items()}
-    # The explicit rewrite needs index stores in its input to prove and remove them.
-    if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
-        options["values_only"] = False
     plan = options["emission_plan"]
     if isinstance(plan, (str, os.PathLike)):
         from solver.emission_plan import load_plan
         plan = load_plan(plan)
+    if options["transform"] is None and isinstance(plan, dict):
+        options["transform"] = plan.get("transform")
+    # The explicit rewrite needs index stores in its input to prove and remove them.
+    if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
+        options["values_only"] = False
     for name in ("packet_groups", "raw_root_groups"):
         count = get(name, None)
         if count is None:
