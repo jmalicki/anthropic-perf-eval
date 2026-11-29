@@ -1203,11 +1203,18 @@ or force-one bank routing. Each routing proposal changes at most one
 site. When the compiler provides a route site selector, CP-SAT may choose
 another ordinal from the sites the compiler reported for that same build
 configuration. An omitted ordinal preserves the original first-site
-policy. Force-one bank-select chooses its own qualifying site. When
-pure CSE is available, retaining recomputation competes with merging
-identical pure expressions. Pure CSE runs after the other nonterminal
-rewrites and before terminal memory rules. Rules and layouts enter the
-proposal domain when the compiler exposes them.
+policy. Force-one bank-select chooses its own qualifying site. Rules and
+layouts enter the proposal domain when the compiler exposes them.
+
+Pure CSE runs after the other nonterminal rewrites and before terminal
+memory rules. When the compiler exposes expression classes, CP-SAT uses one
+share-or-recompute variable per discovered class in that exact build
+configuration. It can compare the original recomputation policy, sharing
+all classes, and mixed sharing masks. The initial ranking hints credit saved
+ALU operations and account for a wider or longer-lived representative. Actual
+schedules provide measured feedback. If sharing all exceeds scratch, a
+no-share discovery build consumes one proposal. A winning mixed plan records
+its class IDs and the compiler's graph signature for replay.
 
 An initial portion of the budget measures single-policy changes at incumbent
 coverage. The fitted cycle and engine-demand estimates use those measurements

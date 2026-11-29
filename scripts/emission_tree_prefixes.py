@@ -82,7 +82,9 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     for i in range(len(seed)):
         if i not in enabled:
             model.Add(counts[i] == seed[i])
-    model.AddForbiddenAssignments(counts, [r["point"] for r in history])
+    forbidden = [r["point"] for r in history if not r.get("skip_nogood")]
+    if forbidden:
+        model.AddForbiddenAssignments(counts, forbidden)
     if strategy == "calibration":
         calibrations = memory.calibrations(seed)
         if not calibrations:
@@ -206,7 +208,8 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
             fallback.Add(candidates[-1] > 0)
         if strategy == "mixed":
             memory.constrain_mixed(fallback, candidates)
-        fallback.AddForbiddenAssignments(candidates, [r["point"] for r in history])
+        if forbidden:
+            fallback.AddForbiddenAssignments(candidates, forbidden)
         solver.parameters.stop_after_first_solution = True
         fallback_status = solver.Solve(fallback)
         if fallback_status == cp_model.INFEASIBLE:

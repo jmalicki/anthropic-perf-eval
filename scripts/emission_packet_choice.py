@@ -97,7 +97,8 @@ def measure(rows, options, count):
     return {"simulator_cycles": simulator_cycles(instrs)[0], "schedule_cycles": stats["cycles"],
             "peak_live": stats.get("peak_live"), "transform_sites": stats.get("transform_sites", []),
             **{key: stats[key] for key in ("early_branch_bit_sites", "route_lane_sites", "route_lane_requested",
-                                          "route_lane_selected", "route_lane_selected_source")
+                                          "route_lane_selected", "route_lane_selected_source",
+                                          "pure_cse_candidates", "pure_cse_selected", "pure_cse_signature")
                if key in stats},
             "demand": {"load": slots["load"], "store": slots["store"], "flow": slots["flow"],
                        "compute": slots["alu"] + VLEN * slots["valu"]}}
