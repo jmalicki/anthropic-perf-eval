@@ -1038,6 +1038,8 @@ pub struct CompilerConfig {
     pub transforms: Vec<TransformKind>,
     /// Group prefix by branch production round for EarlyBranchBit. None selects all matches.
     pub early_branch_bit_groups: Option<Vec<usize>>,
+    /// Maximum number of eligible affine packet address sites to rewrite.
+    pub affine_packet_limit: Option<usize>,
     /// Batch size of the problem, for the transforms' memory layout facts (where the indices
     /// array ends). Set by the kernel builder from `ProblemSpec::batch_size`; `None` makes
     /// `prune-index` and `values-only` refuse to run.
@@ -1120,6 +1122,8 @@ pub enum TransformKind {
     RouteLanesBankOne,
     /// Load an in-tree window and fold lane extraction into the first XOR.
     FusedLoadWindow,
+    /// Compute a terminal packed-tree address through flow selects of shared offsets.
+    AffinePacketAddress,
     /// Discover legal bank route sites without changing SSA.
     RouteLanesBankSites,
     /// Reuse an earlier identical pure expression.
@@ -1135,7 +1139,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 21] = [
+    pub const ALL: [TransformKind; 22] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1155,6 +1159,7 @@ impl TransformKind {
         TransformKind::RouteLanesScratchOne,
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
+        TransformKind::AffinePacketAddress,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
     ];
@@ -1196,6 +1201,7 @@ impl TransformKind {
             TransformKind::RouteLanesScratchOne => "route-lanes-scratch-one",
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
+            TransformKind::AffinePacketAddress => "affine-packet-address",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
         }
@@ -1255,6 +1261,7 @@ impl Default for CompilerConfig {
             scratch_model: ScratchModel::default(),
             transforms: Vec::new(),
             early_branch_bit_groups: None,
+            affine_packet_limit: None,
             transform_batch_size: None,
             transform_n_nodes: None,
             transform_access_plan: None,
@@ -1479,6 +1486,10 @@ impl KernelConfig {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
             }
+        }
+        let affine_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::AffinePacketAddress).count();
+        if affine_count > 1 || (affine_count == 0 && self.compiler.affine_packet_limit.is_some()) {
+            return Err("affine_packet_limit requires exactly one --transform affine-packet-address".into());
         }
         let pure_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::PureCse).count();
         if pure_cse_count > 1 {

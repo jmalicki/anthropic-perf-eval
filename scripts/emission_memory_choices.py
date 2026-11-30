@@ -20,7 +20,9 @@ EARLY_RULE = "early-branch-bit"
 EARLY_GROUPS = "early_branch_bit_groups"
 ROUTE_RULES = ("route-lanes-scratch-one", "route-lanes-bank-one")
 ROUTE_SITE = "route_lane_site"
-PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, CSE_CLASSES, CSE_SIGNATURE)
+AFFINE_RULE = "affine-packet-address"
+AFFINE_LIMIT = "affine_packet_limit"
+PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, CSE_CLASSES, CSE_SIGNATURE, AFFINE_LIMIT)
 
 
 def seed_memory_options(plan, defaults, rules):
@@ -223,13 +225,18 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                            early_rounds, ROUTE_SITE in EMISSION_DEFAULTS and bool(set(rules) & set(ROUTE_RULES)))
     cse_masks = CSE_RULE in rules and CSE_CLASSES in EMISSION_DEFAULTS and CSE_SIGNATURE in EMISSION_DEFAULTS
     seed = memory.encode(options)
-    fixed_transforms = [rule for rule in options.get("transform") or [] if rule not in rules]
+    seed_transforms = options.get("transform") or []
+    fixed_transforms = [rule for rule in seed_transforms if rule not in rules and rule != AFFINE_RULE]
     enabled = [i for i, axis in enumerate(("deep", "root", *["shallow"] * visits)) if axis in axes]
     enabled.extend(range(memory.prefix_count, memory.size))
     history = []
 
     def decode(point):
         trial = options | memory.decode(point, fixed_transforms)
+        if AFFINE_RULE in seed_transforms:
+            transforms = trial.get("transform") or []
+            terminal = next((i for i, rule in enumerate(transforms) if rule in TERMINALS), len(transforms))
+            trial["transform"] = [*transforms[:terminal], AFFINE_RULE, *transforms[terminal:]]
         if cse_masks:
             # A selected class mask is meaningful only in its discovery graph.
             trial.update({CSE_CLASSES: None, CSE_SIGNATURE: None})
