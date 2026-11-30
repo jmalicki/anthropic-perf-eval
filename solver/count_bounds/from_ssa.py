@@ -58,10 +58,11 @@ def _alternatives(op, shift_on):
     preds = [SITE_PRED + "?"]  # placeholder, replaced by the caller
     opc, eng = op["opcode"], op["engine"]
     if opc == "select_choice":
-        n = op.get("select_fma_vector_ops", 2)
-        fma = ([{"id": "madd", "engine": "valu", "preds": preds}] if n == 1 else
-               [{"id": "sub", "engine": "valu", "preds": preds},
-                {"id": "madd", "engine": "valu", "preds": ["sub"] + preds}])
+        if op.get("select_fma_vector_ops") != 1:
+            # the FMA path's SUB may be shared by a CSE group; charging it per site would make Stage 1
+            # stricter than the scheduler's model
+            raise CutRefused(f"select {op['id']}: FMA path without a precomputed delta is not modelled")
+        fma = [{"id": "madd", "engine": "valu", "preds": preds}]
         return {"vselect": {"ops": [{"id": "op", "engine": "flow", "preds": preds}], "out": "op"},
                 "fma": {"ops": fma, "out": "madd"}}
     if opc == "const_choice":

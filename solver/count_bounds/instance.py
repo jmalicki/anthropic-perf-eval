@@ -43,6 +43,9 @@ def check_format(inst):
     for site in inst["sites"]:
         for a, alt in site["alts"].items():
             for o in alt["ops"]:
+                for k in ("guard", "lease", "order"):
+                    if k in o:
+                        raise ValueError(f"site {site['id']}.{a}.{o['id']}: '{k}' facts are not modelled (interface v1)")
                 if o.get("shiftable") and o["engine"] != "valu":
                     raise ValueError(f"site {site['id']}.{a}.{o['id']}: shiftable is only defined for valu ops "
                                      f"(engine {o['engine']})")
