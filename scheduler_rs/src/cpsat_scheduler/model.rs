@@ -565,7 +565,10 @@ pub fn schedule_ssa_cpsat(
         shift_hints,
         const_add_imm_hints,
         select_choice_hints,
-    );
+    ) && (tuning.choice_restrictions.is_empty()
+        || tuning
+            .choice_restrictions
+            .admits(&|id| select_choice_hints.is_some_and(|h| h.contains(&id))));
     if verbose && greedy_hints.is_some() && !greedy_matches_forced_modes {
         eprintln!(
             "  Greedy schedule uses encodings that the forced modes exclude; not using it to bound domains or horizon"
@@ -1672,6 +1675,39 @@ pub fn schedule_ssa_cpsat(
                 };
                 select_valu_intervals.insert(idx, valu_intervals);
             }
+        }
+    }
+
+    // 6c-ter. Certified encoding restrictions (tuning.choice_restrictions, solver/count_bounds):
+    // constraints on the fma_chosen literals. Empty restrictions add nothing.
+    if !tuning.choice_restrictions.is_empty() {
+        if select_choice_mode != SelectChoiceMode::Optimize {
+            return Err("choice_restrictions need --select-choice optimize".to_string());
+        }
+        let by_id: HashMap<usize, usize> = select_choice_ops.iter().map(|&idx| (ops[idx].id, idx)).collect();
+        let literal = |site: &str, enc: &str| -> Result<LinearExpr, String> {
+            let id: usize = site.parse().map_err(|_| format!("choice_restrictions: bad site {:?}", site))?;
+            let idx = *by_id
+                .get(&id)
+                .ok_or_else(|| format!("choice_restrictions: site {} is not a SelectChoice op of this model", id))?;
+            let fma = times[idx].fma_chosen().expect("Optimize select has a choice literal");
+            Ok(if enc == "fma" { LinearExpr::from(fma) } else { LinearExpr::from(1) - fma })
+        };
+        for (site, encs) in &tuning.choice_restrictions.fix_not {
+            for enc in encs {
+                let c = model.add_eq(literal(site, enc)?, 0);
+                model.set_constraint_name(c, &format!("choice_fix_not_{}_{}", site, enc));
+            }
+        }
+        for (r, row) in tuning.choice_restrictions.count_rows.iter().enumerate() {
+            let mut sum = LinearExpr::from(0);
+            for site in &row.sites {
+                sum = sum + literal(site, &row.enc)?;
+            }
+            let c = model.add_ge(sum.clone(), row.lo);
+            model.set_constraint_name(c, &format!("choice_count_lo_{}", r));
+            let c = model.add_le(sum, row.hi);
+            model.set_constraint_name(c, &format!("choice_count_hi_{}", r));
         }
     }
 

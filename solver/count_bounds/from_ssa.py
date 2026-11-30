@@ -53,10 +53,39 @@ def _words(op):
     return VEC if dest.endswith("_v") else 1
 
 
-def _alternatives(op, shift_on):
-    """``{enc: alternative}`` for one SSA op (choice sites from the matcher, others singletons)."""
+FORCED_SELECT = {"fma": "fma", "vselect": "vselect"}
+FORCED_CONST = {"load": "load", "add_imm": "add_imm"}
+
+
+def _alternatives(op, shift_on, opts, target):
+    """``{enc: alternative}`` for one SSA op (choice sites from the matcher, others singletons).
+
+    A choice the run forces (``--select-choice``/``--const-choice``) keeps only the forced form,
+    as the scheduler's model does. ``target="scheduler"`` (a Stage 1 for the scheduler's own CP-SAT)
+    refuses a free ConstChoice: that model also offers an ALU-derived form, which is not described
+    here, and leaving an alternative out would make Stage 1 stop being a relaxation."""
     preds = [SITE_PRED + "?"]  # placeholder, replaced by the caller
     opc, eng = op["opcode"], op["engine"]
+    alts = _choice_alternatives(op, preds)
+    if alts is not None:
+        mode = opts.get("select_choice" if opc == "select_choice" else "const_choice", "optimize")
+        forced = (FORCED_SELECT if opc == "select_choice" else FORCED_CONST).get(mode)
+        if forced is not None:
+            return {forced: alts[forced]}
+        if opc == "const_choice" and target == "scheduler":
+            raise CutRefused(f"const {op['id']}: a free ConstChoice has an ALU-derived form in the scheduler's model "
+                             "that Stage 1 does not describe; fix --const-choice load|add_imm")
+        return alts
+    if eng not in ENGINES:
+        raise CutRefused(f"op {op['id']}: engine {eng} has no slot model")
+    o = {"id": "op", "engine": eng, "preds": preds}
+    if shift_on and eng == "valu" and opc in SHIFTABLE_OPCODES:
+        o["shiftable"] = True
+    return {eng: {"ops": [o], "out": "op"}}
+
+
+def _choice_alternatives(op, preds):
+    opc = op["opcode"]
     if opc == "select_choice":
         if op.get("select_fma_vector_ops") != 1:
             # the FMA path's SUB may be shared by a CSE group; charging it per site would make Stage 1
@@ -68,12 +97,7 @@ def _alternatives(op, shift_on):
     if opc == "const_choice":
         return {"load": {"ops": [{"id": "op", "engine": "load", "preds": preds}], "out": "op"},
                 "add_imm": {"ops": [{"id": "op", "engine": "flow", "preds": preds}], "out": "op"}}
-    if eng not in ENGINES:
-        raise CutRefused(f"op {op['id']}: engine {eng} has no slot model")
-    o = {"id": "op", "engine": eng, "preds": preds}
-    if shift_on and eng == "valu" and opc in SHIFTABLE_OPCODES:
-        o["shiftable"] = True
-    return {eng: {"ops": [o], "out": "op"}}
+    return None
 
 
 def _source_encoding(op, lowered):
@@ -98,14 +122,22 @@ def _source_encoding(op, lowered):
     return op["engine"], None
 
 
-def cut(d, t0, t1, name=None):
-    """``(instance, source schedule, report)`` for the window ``[t0, t1)`` of scheduler JSON ``d``."""
+def cut(d, t0, t1, name=None, target="window"):
+    """``(instance, source schedule, report)`` for the window ``[t0, t1)`` of scheduler JSON ``d``.
+
+    ``target="window"``: a model of the window (SCOPED, pinned boundary). ``target="scheduler"``: the
+    whole program as a relaxation-compatible instance of the scheduler's own CP-SAT model (use
+    ``[0, total cycles)``); refuses what that model has and this format does not describe."""
+    if target not in ("window", "scheduler"):
+        raise ValueError(f"unknown target {target!r}")
     if t1 <= t0:
         raise CutRefused("empty window")
     opts = d.get("run_options") or {}
     if opts.get("greedy_split_shift") or opts.get("cpsat_split_shift_hint"):
         raise CutRefused("split shifts are not modelled")
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
+    if opts.get("enable_vbroadcast_elimination"):
+        raise CutRefused("vbroadcast elimination (latency-0 edges) is not modelled")
     ssa = {o["id"]: o for o in d["ssa_ops"] if o["engine"] != "barrier"}
     if any(o.get("mem_deps") for o in ssa.values()):
         raise CutRefused("memory edges are not modelled")
@@ -129,7 +161,7 @@ def cut(d, t0, t1, name=None):
     for i in win:
         op = ssa[i]
         sid = str(i)
-        alts = _alternatives(op, shift_on)
+        alts = _alternatives(op, shift_on, opts, target)
         preds = []
         for p in op["dep_ids"]:
             if p not in ssa:
@@ -157,6 +189,8 @@ def cut(d, t0, t1, name=None):
         sites.append({"id": sid, "cohort_key": cohort, "alts": alts, "readers": readers})
         # source placement of this site
         enc, parts = _source_encoding(op, d["ops"])
+        if enc not in alts:
+            raise CutRefused(f"op {i}: source form {enc} is not an alternative of the cut")
         encoding[sid] = enc
         if parts is None:
             lanes = [lo for c in (op["cycle"],) for lo in lowered_by_cycle[c]

@@ -84,5 +84,9 @@ A producer registers, per site kind, how a chosen or forbidden encoding reaches 
 scheduler (`solver/count_bounds/producers.py`, `MATERIALISERS`). For the existing kinds, the
 restrictions go into the Rust CP-SAT model as constraints on its own choice literals: forbidden or
 forced encodings per SSA id, and count rows. This is the same way `forced_shifts` enters the
-binding. Lowering, address assignment and replay are then the existing ones. A new producer must
-provide an equivalent per-site switch in the emitter before its sites can be folded.
+binding. Lowering, address assignment and replay are then the existing ones. In practice they are written to the
+scheduler as `--choice-restrictions` (`CpsatTuning.choice_restrictions`: `fix_not` per SSA id and
+`count_rows`, encodings `vselect`/`fma`; any other site or encoding is an error). A new producer
+must provide an equivalent per-site switch in the emitter and in the model's choice literals
+before its sites can be folded. Until then its sites can be described (Stage 1) but not
+restricted.
