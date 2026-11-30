@@ -350,3 +350,53 @@ pub(crate) fn apply(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::config::{IndexForm, ProblemSpec, SelectBitSource};
+    use super::super::tests::{clone_program, raw_program};
+    use super::super::tests_interp::{memory, run};
+    use super::*;
+
+    #[test]
+    fn matches_exclusive_packet_choices_and_preserves_restored_memory() {
+        let spec = ProblemSpec {
+            rounds: 8,
+            forest_height: 7,
+            n_nodes: 255,
+            packet_groups: 2,
+            packet_levels: 3,
+            index_form: IndexForm::Mirrored,
+            select_bit_source: SelectBitSource::Path,
+            ..Default::default()
+        };
+        let original = raw_program(&spec);
+        let (edited, report) = apply(
+            clone_program(&original),
+            spec.n_nodes,
+            spec.batch_size,
+            Some(2),
+        )
+        .unwrap();
+        assert_eq!(report.sites, 2, "{}", report.summary);
+        for seed in [1, 7, 12345] {
+            let (mut expected, _, _) = memory(&spec, seed);
+            let mut got = expected.clone();
+            run(&original, &mut expected);
+            run(&edited, &mut got);
+            assert_eq!(got, expected, "seed {seed}");
+        }
+
+        let mut pinned = original;
+        let graph = SsaGraph::new(&pinned.ops, &pinned.vector_group_lanes);
+        let layout = MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
+        let facts = ValueFacts::compute(&graph, pinned.zero_vreg, &layout, &[]);
+        let root = (0..graph.ops.len())
+            .find_map(|i| PacketChoice::find(&graph, &facts, i, pinned.zero_vreg.unwrap()))
+            .unwrap()
+            .root;
+        pinned.ops.last_mut().unwrap().keep_live = Some(vec![root.when_true]);
+        let (_, report) = apply(pinned, spec.n_nodes, spec.batch_size, None).unwrap();
+        assert_eq!(report.sites, 1, "{}", report.summary);
+    }
+}

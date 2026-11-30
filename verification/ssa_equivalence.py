@@ -82,7 +82,7 @@ Usage:
         [--samples 32] [--seed 0] [--timeout-ms 20000] [--counterexample-out cex.json]
 
 With --temporal-memory, SSA ops run in listed program order. Loads see prior writes,
-and scalar stores may select between two fixed addresses. The proof runs independently
+and scalar store addresses may be trees of selects over fixed words. The proof runs independently
 for the frozen upstream and local layouts. It checks all declared outputs and all words
 either program can write, except index words under --values-only.
 
