@@ -131,7 +131,7 @@ class _Unrealisable(Exception):
     pass
 
 
-def _source_encoding(op, lowered):
+def _source_encoding(op, lowered, ctx=None):
     """The alternative the source chose, and (alternative op id -> lowered op) for it."""
     mine = [lo for lo in lowered if lo.get("from_select_choice", lo.get("from_const_choice")) == op["id"]]
     if op["opcode"] == "select_choice":
@@ -148,8 +148,12 @@ def _source_encoding(op, lowered):
             return "load", {"op": mine[0]}
         if len(mine) == 1 and mine[0]["opcode"] == "add_imm":
             return "add_imm", {"op": mine[0]}
-        raise CutRefused(f"const {op['id']}: source lowering {[lo['opcode'] for lo in mine]} not offered "
-                         "(ALU-derived constants are out of scope)")
+        if len(mine) == 1 and mine[0]["engine"] == "alu":
+            if ctx is None or "alu" not in ctx["forms"]:
+                raise CutRefused(f"const {op['id']}: the source derived it on the ALU; offer --const-forms "
+                                 "load,add_imm,alu (ALU-derived constants are not described otherwise)")
+            return const_forms.source_alu_encoding(op, mine[0], ctx["d"], ctx["producer_of"]), {"op": mine[0]}
+        raise CutRefused(f"const {op['id']}: source lowering {[lo['opcode'] for lo in mine]} not offered")
     return op["engine"], None
 
 
@@ -236,7 +240,7 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
         cohort = op["opcode"] if op["opcode"] in CHOICES else f"fixed:{op['engine']}"
         sites.append({"id": sid, "cohort_key": cohort, "alts": alts, "readers": readers})
         # source placement of this site
-        enc, parts = _source_encoding(op, d["ops"])
+        enc, parts = _source_encoding(op, d["ops"], dict(d=d, forms=forms, producer_of=producer_of))
         if enc not in alts:
             raise CutRefused(f"op {i}: source form {enc} is not an alternative of the cut")
         encoding[sid] = enc

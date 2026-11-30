@@ -166,3 +166,116 @@ def test_whole_program_free_const_choice_is_certified_only_with_alu_forms(kernel
         pipeline.stage1(kernel_2r16)
     cert = pipeline.stage1(kernel_2r16, forms=("load", "add_imm", "alu"))
     assert cert["U"] is not None and "contradiction" not in cert
+
+
+# ---------------------------------------------------------------------------------------------
+# Windows whose source derived a constant on the ALU
+# ---------------------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def kernel_alu_first(tmp_path_factory):
+    """A greedy 3-round, batch-16 build with --greedy-const-policy alu-first: its source placement
+    derives some constants on the scalar ALU."""
+    path = tmp_path_factory.mktemp("alu_first") / "sched.json"
+    subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", "3", "--batch-size", "16",
+                    "--use-greedy", "-q", "--greedy-const-policy", "alu-first", "--greedy-barriers", "none",
+                    "--greedy-priority", "wavefront", "--const-choice", "optimize", "--output-json", str(path)],
+                   cwd=ROOT, check=True, capture_output=True, timeout=300)
+    return json.loads(path.read_text())
+
+
+def alu_sources(d):
+    """(const op, lowered ALU op, encoding name or None): the source's ALU-derived constants."""
+    ssa = {o["id"]: o for o in d["ssa_ops"]}
+    producer_of = const_forms.producers_by_value(d["ssa_ops"])
+    out = []
+    for lo in d["ops"]:
+        if lo.get("from_const_choice") is not None and lo["engine"] == "alu":
+            op = ssa[lo["from_const_choice"]]
+            try:
+                enc = const_forms.source_alu_encoding(op, lo, d, producer_of)
+            except from_ssa.CutRefused:
+                enc = None
+            out.append((op, lo, enc))
+    return out
+
+
+def test_source_alu_derivations_are_mapped_or_refused(kernel_alu_first):
+    found = alu_sources(kernel_alu_first)
+    assert found
+    mapped = [x for x in found if x[2]]
+    assert mapped, "no derivation the emitter listed was used by the source"
+    for op, lo, enc in mapped:
+        kind, opcode, a, b = enc.split(":")
+        assert kind == "alu" and const_forms.check_relation(opcode, int(a), int(b), const_forms.const_value(op))
+        assert any(e["enc"] == "alu" and e["opcode"] == opcode and [const_forms.wrap(v) for v in e["reads"]] == [int(a), int(b)]
+                   for e in op["const_encodings"])
+
+
+def test_alu_sourced_window_is_cut_and_keeps_every_optimal_encoding(kernel_alu_first):
+    d = kernel_alu_first
+    found = alu_sources(d)
+    # The greedy's own derivations of live constants are outside the model (next test). To exercise the
+    # window machinery on all of this source's ALU constants, declare every `a + b` pair of produced
+    # constants as listed for them (a synthetic edit of the list, not a kernel the pipeline built); the
+    # mapper still has to pick the pair by the scratch words the lowered op reads.
+    producer_of = const_forms.producers_by_value(d["ssa_ops"])
+    for op_, lo_, enc_ in found:
+        if enc_:
+            continue
+        target = const_forms.const_value(op_)
+        for a_ in producer_of:
+            for b_ in producer_of:
+                if a_ <= b_ and const_forms.check_relation("add", a_, b_, target):
+                    op_["const_encodings"].append({"enc": "alu", "opcode": "add", "reads": [a_, b_]})
+    found = alu_sources(d)
+    mapped = [x for x in found if x[2]]
+    assert len(mapped) == len(found), [x[0]["id"] for x in found if not x[2]]
+    op, lo, enc = mapped[0]
+    t0, t1 = max(0, op["cycle"] - 1), op["cycle"] + 2
+    with pytest.raises(from_ssa.CutRefused, match="offer --const-forms"):
+        from_ssa.cut(d, t0, t1)  # default forms: the ALU source is not described
+    inst, source, rep = from_ssa.cut(d, t0, t1, forms=("load", "add_imm", "alu"))
+    assert source["encoding"][str(op["id"])] == enc
+    assert validate(inst, source, source["makespan"])["ok"]
+    # the operands stay live to the derivation: each producer's value is read by the ALU op
+    alu_op = next(o for o in next(s for s in inst["sites"] if s["id"] == str(op["id"]))["alts"][enc]["ops"])
+    assert alu_op["engine"] == "alu" and alu_op["preds"]
+    cert = bounds.derive(inst, schedule=source, schedule_source="source window placement")
+    bounds.check_contains(cert, source["encoding"])
+    cmp = compare(inst, cert)
+    assert cmp["optimum"][0] == cmp["optimum"][1] <= cert["U"] and cmp["same_set"]
+
+
+def test_greedy_own_derivation_outside_the_models_alternatives_is_refused(kernel_alu_first):
+    d = copy.deepcopy(kernel_alu_first)
+    op, lo, enc = next(x for x in alu_sources(d) if x[2])
+    ssa_op = next(o for o in d["ssa_ops"] if o["id"] == op["id"])
+    ssa_op["const_encodings"] = [e for e in ssa_op["const_encodings"] if e["enc"] != "alu"]
+    t0, t1 = max(0, op["cycle"] - 1), op["cycle"] + 2
+    with pytest.raises(from_ssa.CutRefused, match="not one of the model's listed derivations"):
+        from_ssa.cut(d, t0, t1, forms=("load", "add_imm", "alu"))
+
+
+def test_derivation_lifetime_binds_in_stage2():
+    """Scratch of one word. A is loaded at cycle 0 (its reader has deadline 1); B is an ALU op reading A,
+    released at cycle 3; C is a load. When B reads A, A's word stays busy to cycle 3, so C and B cannot
+    share a word at cycle 3 and the makespan is 6. When B reads nothing A frees its word at cycle 1:
+    C goes to cycle 1, B to 3, makespan 5."""
+    from solver.count_bounds import stage2
+    one = lambda eng, preds, **kw: {"ops": [{"id": "op", "engine": eng, "preds": preds, "words": 1, **kw}], "out": "op"}
+    reader = lambda **kw: [{"id": "r", "engine": "store", "words": 0, **kw}]
+
+    def instance(b_reads_a):
+        return {"name": "lifetime", "resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1},
+                "scratch_words": 1, "horizon": 12, "inputs": {}, "setup": {},
+                "sites": [{"id": "A", "cohort_key": "c", "alts": {"load": one("load", [])}, "readers": reader(deadline=1)},
+                          {"id": "B", "cohort_key": "c",
+                           "alts": {"alu:add:1:1": one("alu", ["site:A"] if b_reads_a else [], release=3)},
+                           "readers": reader()},
+                          {"id": "C", "cohort_key": "c", "alts": {"load": one("load", [])}, "readers": reader()}]}
+
+    tight = stage2.solve(instance(True))
+    loose = stage2.solve(instance(False))
+    assert tight["status"] == loose["status"] == "OPTIMAL"
+    assert tight["validation"]["ok"] and loose["validation"]["ok"]
+    assert (loose["value"], tight["value"]) == (5, 6)

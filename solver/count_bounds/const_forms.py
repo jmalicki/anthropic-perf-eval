@@ -116,6 +116,55 @@ def const_alternatives(op, producer_of, resolve):
     return alts
 
 
+LOWERED_OPCODE = {"+": "add", "-": "sub", "*": "mul", "<<": "shl"}
+COMMUTATIVE = {"add", "mul"}
+
+
+class SourceNotInModel(ValueError):
+    """The source's ALU derivation is not one of the alternatives the model offers."""
+
+
+def _vreg_key(dest):
+    """The ``vreg_to_addr`` key of an SSA dest name such as ``v16_s``."""
+    width = {"s": "Scalar", "v": "Vector"}[dest[-1]]
+    return f"VReg {{ id: {int(dest[1:-2])}, width: {width} }}"
+
+
+def source_alu_encoding(op, lowered, d, producer_of):
+    """The alternative name (``alu:<op>:<a>:<b>``) of the ALU op a source placement used for ConstChoice
+    ``op``, found by the scratch words the lowered op reads (``slot`` = ``[opcode, dest, left, right]``)
+    against the words of the operand producers. Refuses, never guesses: a derivation the emitter did not
+    list (the greedy's own ``a + b`` of two live constants), no unique match, or an operand whose
+    word is not the producer's.
+    """
+    from .from_ssa import CutRefused  # local: from_ssa imports this module
+    opcode = LOWERED_OPCODE.get(lowered["opcode"])
+    try:
+        _, _, left, right = lowered["slot"]
+        left, right = int(left), int(right)
+    except (KeyError, ValueError):
+        raise CutRefused(f"const {op['id']}: lowered ALU op has no operand words") from None
+    ssa = {o["id"]: o for o in d["ssa_ops"]}
+    addr = d["vreg_to_addr"]
+    matches = set()
+    for e in op.get("const_encodings", []):
+        if e["enc"] != "alu" or e["opcode"] != opcode:
+            continue
+        a, b = (wrap(v) for v in e["reads"])
+        try:
+            wa, wb = (addr[_vreg_key(ssa[producer_of[v]]["dest"])] for v in (a, b))
+        except KeyError:
+            continue
+        if (wa, wb) == (left, right) or (opcode in COMMUTATIVE and (wb, wa) == (left, right)):
+            matches.add(f"alu:{e['opcode']}:{a}:{b}")
+    if len(matches) != 1:
+        raise CutRefused(f"const {op['id']}: the source's ALU derivation ({lowered['opcode']} of words "
+                         f"{left}, {right}) is not one of the model's listed derivations "
+                         f"({'ambiguous' if matches else 'none match'}); the greedy's own derivations of live "
+                         "constants are outside the scheduler's alternatives")
+    return matches.pop()
+
+
 def derivable_pairs(values, target, ops=VALU_OPS):
     """Every ``(opcode, a, b)`` over ``values`` (a, b distinct sites' values, a may equal b only
     for sites that are distinct) with ``a opcode b == target``; the exhaustive form of the matcher
