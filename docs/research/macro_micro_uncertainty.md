@@ -4,7 +4,8 @@ Research note, November 2026. Speculative. No code, defaults or schemas change.
 
 The plan of record splits one optimization into two bounded CP-SAT models. Both optimize
 execution cycles, and they exchange interface constraints; a greedy schedule may supply an
-incumbent or hints. (That plan is not on main; this note restates the part it needs.)
+incumbent or hints. (That plan lives only in local commit 2a38b49, which is not on GitHub; this
+note restates the part it needs.)
 A **macro** model chooses a cover: which encoding each site uses, plus coarse resource allowances.
 A **micro** model realizes a bounded window exactly: issue cycles, engines, scratch, boundary.
 This note asks one question. What can macro tell micro, or a post-processor, so that micro need
@@ -323,7 +324,7 @@ The conditions behind R1 and R2, spelled out:
 2. **Shared or dominated objective.** If `g` and `f` differ by a known monotone map (for example
    simulator cycles = schedule makespan + a constant), certificates transfer through the map.
    **CONJECTURE**: in this repo the offset between model makespan and simulator cycles is constant
-   across encodings of one family (observed 2 cycles: 896 scheduled against 898 simulated). Test in
+   across encodings of one family (observed 2 cycles on the P1 kernel: 896 scheduled against 898 simulated). Test in
    section 6.
 3. **Targets match.** A certificate at `T` says nothing at `T + 1`. Count intervals widen as `T` grows.
 4. **No pins.** See T3.
@@ -506,9 +507,11 @@ experiment artifacts (the shared brief, macro plan, assignment, presolve and mic
 They are **not reproducible from the repository** and cannot be checked from GitHub. They are cited
 as observations only. Nothing in sections 1 to 6 depends on them.
 
-- **O1.** The macro predicted nothing below 898. Its objective was a calibrated estimate: the
-  incumbent minus savings, plus a penalty on `F` overflow with an absorb threshold, described in
-  the plan file as "pessimistic for the residual". By T1 and counterexample B, "nothing below 898"
+- **O1.** The macro predicted nothing below 898. Its lowest estimate was 897.78, which rounds up
+  to 898. That estimate came from the `k = 0` plan and from its calibration of the all-b kernel.
+  The `k = 4` plan used downstream was estimated at 898.45 (899). The objective was a calibrated
+  estimate: the incumbent minus savings, plus a penalty on `F` overflow with an absorb threshold,
+  described in the plan file as "pessimistic for the residual". By T1 and counterexample B, "nothing below 898"
   is a statement about that estimate, not about cycles.
 - **O2.** A compiler enumeration over 4 residual sites found a verified 897-cycle kernel that uses
   encoding `a` at 2 sites. Two macro plans matter. The plan with no free sites (`k = 0`) committed
@@ -516,17 +519,20 @@ as observations only. Nothing in sections 1 to 6 depends on them.
   allowed up to 4 `a` among its free sites. The materializer handed 4 sites on as the residual,
   and the enumeration found the 897 inside it. So the macro's point estimate never selected `a`.
   Only its flexibility budget left `a` possible. Same shape as counterexample B.
-- **O3.** Micro, pinned to a window, proved OPTIMAL (restricted) on a choice that measures 898.
+- **O3.** Micro, pinned to a window, proved OPTIMAL (restricted) on a choice that measures 898. That
+  choice is the materializer's program: `c c c c` on groups 0 to 3 and `b` on the other 28 sites.
+  It is neither P1 nor all-b.
   Its scope: cycles before the window pinned, the after-block shifted as one block by at most 4,
   non-residual encodings fixed, scratch summarized as live words, one worker, 8.8 s, 2,623
   variables, 12 free encoding literals. By T4 this is neither a lower nor an upper bound; the 898
-  came from realizing and simulating the choice. Micro chose `c c c c` for the residual, which
-  measures 898. With the 897's choice (`a a b b`) fixed under the same window and pins, micro
+  came from realizing and simulating the choice. Micro chose `c c c c` for the residual, which is
+  the program it started from. With the 897's choice (`a a b b`) fixed under the same window and pins, micro
   returned INFEASIBLE in presolve. That is a scoped exclusion (D6) that must not be promoted. See
   section 8.
 - **O4.** A presolve showed that exclusions proved with every 902 operation pinned would cut off the
-  898 kernel (16 site and encoding pairs, all used by 898), because the offset broadcasts sat late
-  in 902 and early in 898. Exclusions proved with 898 pinned would cut off 897. Nothing was excluded
+  P1 kernel (898 cycles; 16 site and encoding pairs, all used by P1). The cause: the offset
+  broadcasts sat late in 902 and early in P1. Exclusions proved with P1 pinned would cut off the
+  897. Nothing was excluded
   globally. Same shape as example 2 and T3.
 - **O5.** The presolve proved 30 select-form sites interchangeable in the counts model (equal engine
   deltas and shared-activation sets), and recorded that the class splits into singletons in any
@@ -556,13 +562,18 @@ Read in this note's terms, each stage produced a different kind of statement.
 
 1. **The macro's "nothing below 898" bounds only its own objective (D3, T1, counterexample B).** The
    objective was a calibrated estimate, not a lower bound, so R2 fails and nothing transfers. On
-   counts, all-b has 3 fewer arithmetic equivalents and only 2 more FLOW ops. The 897 gains through
-   *where* its FLOW lands, which a count model does not see. On counts alone the two are incomparable
-   (fewer FLOW against more arithmetic). Comparing such vectors is the topic of #135, not of this
-   note.
+   static measures the 897 trades against each 898. Against all-b it has 3 more arithmetic
+   equivalents and 2 fewer FLOW ops. Against P1 it has 2 fewer arithmetic equivalents and 8 more
+   FLOW ops. In (arithmetic, FLOW) it is dominated by neither. But it is *unsupported*: it lies above
+   the segment from all-b to P1, which gives 844 FLOW at 6,658.75 equivalents. So, among these
+   kernels, no positive weighted sum of the two counts selects it, and neither does an arithmetic
+   floor. An epsilon-constraint front would keep it. Against both 898s it also uses 48 to 56 more
+   words of peak scratch for one fewer cycle. A trade-off in (cycles, scratch) is not a reversal of
+   any dominance. Comparing such vectors is the
+   topic of PR #135, not of this note.
 2. **The micro's OPTIMAL holds only under its pins (D6, T3, T4).** In every kernel above, FLOW is
    full, 67 of 67 slots, in SSA cycles 11 to 77. The `a a b b` choice needs 6 more FLOW ops than the
-   micro's base. FLOW has spare slots only after about bundle 650. A window ending at cycle 74,
+   micro's base program (`c c c c`, then `b`). FLOW has spare slots only after about bundle 650. A window ending at cycle 74,
    whose after-block may move by at most 4 cycles, can see that extra FLOW only as lateness.
    **OBSERVATION:** with `a a b b` fixed under the same window and pins, micro returned INFEASIBLE in
    presolve (scope: restricted). The 897's compiler schedule moves other FLOW ops out of the window,
@@ -579,15 +590,20 @@ Read in this note's terms, each stage produced a different kind of statement.
    2 exclusive pauses, is 891 for the 897's emitted ops (890 in the pooled variant). That bound
    holds for that emission only, not for the problem. So that emission's optimum lies in
    [891, 897], and neither end is known to be tight. The quotas `a = 2, b = 30, c = 0` describe the
-   observed winners, not a certified count interval (D3): no probe proved them. The evidence
-   package behind these figures is in PR #135 (`docs/research/897-witness/README.md`, once merged).
+   observed winners, not a certified count interval (D3): no probe proved them. PR #135 ships the
+   897 witness: the kernel, the 81-row enumeration CSV and a README. See PR #135,
+   `docs/research/897-witness/`, once merged.
 4. **The pinned exclusions would have cut off both improvements (T3, example 2).** Exclusions proved
-   with every 902 op pinned would forbid the 898. Exclusions proved with 898 pinned would forbid the
-   897. Each is a correct conditional no-good. Promoting either to a global fact loses the next
+   with every 902 op pinned would forbid P1 (898). Exclusions proved with P1 pinned would forbid
+   the 897. Each is a correct conditional no-good. Promoting either to a global fact loses the next
    improvement.
-5. **Scratch had almost no margin.** The 897 peaks at 1,533 of 1,536 words. A model that summarizes
-   scratch with any safety margin above 3 words would also have excluded it. Live words is a
-   relaxation (T4), so a margin must come from proof, not from caution.
+5. **Scratch had 3 words of headroom.** The 897 peaks at 1,533 of 1,536 words (P1 at 1,477, all-b
+   at 1,485). Two different summaries apply here, and only one of them loses the 897.
+   - A **safety margin**, requiring more than 3 words of headroom, would have excluded the 897.
+   - **8-word bucketing** (rounding live words up to a multiple of 8) keeps it:
+     `ceil(1533 / 8) * 8 = 1,536` still fits.
+
+   Live words is a relaxation (T4), so a margin must come from proof, not from caution.
 
 What the example adds to sections 1 to 7: the residual the materializer handed on (groups 0 to 3,
 from the earliest cohort's flexibility budget) did contain the 897's sites. The losses came from a
