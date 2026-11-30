@@ -126,3 +126,14 @@ def test_replay_accepts_a_good_kernel_and_rejects_a_corrupted_one(tmp_path):
     path.write_text(json.dumps(bad))
     with pytest.raises(replay.ReplayFailure):
         replay.replay(path, SSA)
+
+
+# Instance directories from other lanes, e.g. ACCEPTANCE_LANE_A_DIR=<acceptance_cut --out-dir>.
+# Each instance is a scoped window: a pass is a statement about that window only.
+from .producers import env_producers  # noqa: E402
+
+
+@pytest.mark.parametrize("producer", env_producers("ACCEPTANCE_LANE_A_DIR"), ids=lambda p: p.name)
+def test_acceptance_lane_a(producer):
+    rep = accept(producer)
+    print(f"\nACCEPTANCE lane A {producer.name}: optimum {rep['optimum']}, {rep['n_optimal']}/{rep['n_assignments']}")
