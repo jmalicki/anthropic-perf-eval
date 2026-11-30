@@ -423,6 +423,64 @@ impl Pass for TransformPass {
             }
             summaries.push(summary);
         }
+        if ctx.ops.iter().any(|op| op.packet_address_alternative) {
+            let program = SsaProgram {
+                ops: ctx.ops.clone(),
+                vreg_def: ctx.vreg_def.clone(),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: ctx.const_alternatives.clone(),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes.clone(),
+            };
+            let (program, sites) = install_packet_addresses(program)?;
+            ctx.ops = program.ops;
+            ctx.vreg_def = program.vreg_def;
+            ctx.vector_group_lanes = program.vector_group_lanes;
+            ctx.transform_sites.push(("packet-address-reuse".into(), sites));
+            summaries.push(format!("packet address reuse: installed {sites} equal addresses"));
+        }
         Ok(summaries.join("; "))
+    }
+}
+
+/// Activate the emitter's exact modular recurrences after the memory passes.
+/// Only the computation of the address vector changes. Every memory op retains
+/// its address VReg and footprint, including the inferred bank ordering edges.
+fn install_packet_addresses(program: SsaProgram) -> Result<(SsaProgram, usize), String> {
+    use crate::kernel_builder::transform::graph::SsaGraph;
+    use crate::kernel_builder::transform::surgery::{Finished, Stamp, Surgery};
+    use crate::types::{Engine, Opcode, SsaOp};
+
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let mut replacements = Vec::new();
+    for (index, op) in program.ops.iter().enumerate() {
+        if !op.packet_address_alternative {
+            continue;
+        }
+        let [alternative] = op.keep_live.as_deref().unwrap_or_default() else {
+            return Err("missing equal packet address".into());
+        };
+        let alternative_index = graph.def_index(*alternative)
+            .filter(|&definition| definition < index)
+            .ok_or("equal packet address no longer dominates its use")?;
+        let alternative = &program.ops[alternative_index];
+        if op.engine != Engine::Valu || !matches!(op.opcode, Opcode::MultiplyAdd | Opcode::Sub)
+            || alternative.engine != Engine::Valu || alternative.opcode != Opcode::MultiplyAdd
+        {
+            return Err("equal packet address changed shape before substitution".into());
+        }
+        replacements.push((index, SsaOp::new(
+            0, alternative.engine, alternative.opcode, op.dest, alternative.srcs.clone(),
+        ), Stamp::of(op)));
+    }
+    let sites = replacements.len();
+    let mut edit = Surgery::new(program)?;
+    for (index, replacement, stamp) in replacements {
+        edit.insert_before(index, replacement, &stamp);
+        edit.remove(index);
+    }
+    match edit.finish_or_refuse()? {
+        Finished::Done(program, _) => Ok((program, sites)),
+        Finished::Refused(_, reason) => Err(format!("late packet address reuse: {reason}")),
     }
 }

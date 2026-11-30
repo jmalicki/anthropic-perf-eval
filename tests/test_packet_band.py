@@ -289,6 +289,7 @@ def test_reuse_connects_unequal_packet_strides_and_deep_pointer_entry(tmp_path):
         merge_hash_stages=True, index_form="mirrored", select_bit_source="path",
         packet_groups=4, packet_levels=3, shallow_packet_groups=[4], values_only=True,
         deep_pointer_mode="window-flow", deep_pointer_prefix=pointer_prefix,
+        transform=["coalesce-loads"],
         use_git_sha=False, verbose=False,
     )
     path = tmp_path / "reuse.json"
@@ -296,6 +297,7 @@ def test_reuse_connects_unequal_packet_strides_and_deep_pointer_entry(tmp_path):
         **options, packet_address_reuse_prefix=prefix, output_json=str(path),
     )
     assert not stats["budget_exceeded"]
+    assert ("packet-address-reuse", 8) in stats["transform_sites"]
     program = json.loads(json.dumps(list(instrs)))
 
     rng = random.Random(702)

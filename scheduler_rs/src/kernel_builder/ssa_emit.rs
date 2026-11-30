@@ -1642,6 +1642,18 @@ impl SsaTickTockKernelBuilder {
         address
     }
 
+    /// Keep the original address as the live one while the earlier transforms
+    /// prove memory leases against it. The equal alternative takes its place
+    /// afterwards, preserving every user, footprint, and address lane.
+    fn defer_packet_address(&mut self, original: VReg, alternative: VReg) -> VReg {
+        let op = self.emit.ops.last_mut().unwrap();
+        assert_eq!(op.dest, Some(original));
+        assert!(op.keep_live.is_none());
+        op.keep_live = Some(vec![alternative]);
+        op.packet_address_alternative = true;
+        original
+    }
+
     /// Transpose only the demanded words, even if the full vector load
     /// also touches the next record or the next table.
     fn emit_packet_parent(
@@ -1789,6 +1801,7 @@ impl SsaTickTockKernelBuilder {
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));
         let forest_p = self.ctx.forest_p.unwrap();
+        let defer_packet_reuse = !self.config.compiler.transforms.is_empty();
         let packet_reuse = self.emit.current_round
             .and_then(|round| self.config.spec.packet_address_reuse_source(round))
             .map(|(prior, old)| {
@@ -1848,7 +1861,13 @@ impl SsaTickTockKernelBuilder {
                         let addr = if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix)
                         {
-                            self.emit_reused_packet_address(g, *prior, *depth, terms)
+                            let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms);
+                            if defer_packet_reuse {
+                                let original = self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base);
+                                self.defer_packet_address(original, alternative)
+                            } else {
+                                alternative
+                            }
                         } else {
                             self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base)
                         };
@@ -1883,7 +1902,16 @@ impl SsaTickTockKernelBuilder {
                 } else if let Some((prior, depth, _, terms)) =
                     packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && packet.is_none())
                 {
-                    self.emit_reused_packet_address(g, *prior, *depth, terms)
+                    let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms);
+                    if defer_packet_reuse {
+                        let base = pointer_start_base.unwrap_or(v_base);
+                        let idx = self.ctx.all_idx[g].unwrap();
+                        self.emit.set_next_var_type(VarType::Address);
+                        let original = self.emit.emit_valu(Opcode::Sub, base, idx);
+                        self.defer_packet_address(original, alternative)
+                    } else {
+                        alternative
+                    }
                 } else {
                     let base = pointer_start_base.filter(|_| carried).unwrap_or(v_base);
                     let idx = self.ctx.all_idx[g].unwrap();

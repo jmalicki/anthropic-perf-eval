@@ -1472,6 +1472,10 @@ pub struct SsaOp {
     /// otherwise expire it too early. Compiler treats these like srcs for interval extension only.
     pub keep_live: Option<Vec<VReg>>,
 
+    /// Internally emitted equal packet address pending late substitution.
+    /// Its defining VReg is the sole keep_live entry on this address op.
+    pub(crate) packet_address_alternative: bool,
+
     /// Main-memory words this op reads or writes, set by the emitter on every op that touches
     /// main memory (`load`, `vload`, `load_offset`, `store`, `vstore`). `None` on every other
     /// op. A memory op without a location is an error in `compute_memory_dependencies`: memory
@@ -1759,6 +1763,7 @@ impl SsaOp {
             sub_temp_vreg: None, // Default: no sub temp needed (set for SelectChoice without delta)
             trace_id: None,
             keep_live: None,
+            packet_address_alternative: false,
             mem_loc: None,
             mem_deps: Vec::new(),
             region: None,
