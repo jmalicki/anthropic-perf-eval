@@ -86,6 +86,19 @@ def test_route_candidates_ignore_the_scoring_only_seed():
     assert choices.route_candidates([row]) == []
 
 
+def test_stage_one_screen_reads_legacy_and_multi_stage_traces():
+    from scripts.screen_stage1_trace import memory_stage
+
+    seed = {"source": "seed", "plan": {"access": ["bits"]}, "simulator_cycles": 953}
+    local = {"source": "local 1", "plan": {"access": ["gather"]}, "simulator_cycles": 955}
+    rewrite = {"source": "rewrites", "best_cycles": 951, "proposals": ["rewrite"]}
+    memory = {"source": "memory", "proposals": ["memory"]}
+    assert memory_stage([seed, memory]) == (seed["plan"], memory["proposals"])
+    assert memory_stage([seed, local, rewrite, memory]) == (seed["plan"], memory["proposals"])
+    assert memory_stage([seed, local, rewrite, memory | {"plan": local["plan"]}]) == (
+        local["plan"], memory["proposals"])
+
+
 def test_memory_search_measures_only_supported_variants_and_retains_incumbent(monkeypatch):
     import kernel_build_args
 

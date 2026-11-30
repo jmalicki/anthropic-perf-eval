@@ -219,7 +219,7 @@ def main(argv=None):
         if memory["seed_cycles"] != best:
             raise RuntimeError("joint memory search did not reproduce the access plan")
         best = memory["best_cycles"]
-        trace.append({"source": "memory", **memory})
+        trace.append({"source": "memory", "plan": doc.copy(), **memory})
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options

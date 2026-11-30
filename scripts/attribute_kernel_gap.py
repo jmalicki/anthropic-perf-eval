@@ -103,13 +103,13 @@ def local_rows(schedule, kernel):
     for cycle, bundle in enumerate(body[1:-1]):
         for engine, slots in bundle.items():
             for opcode, *args in slots:
-                expected[cycle, engine, opcode, *args] += 1
+                expected[(cycle, engine, opcode, *args)] += 1
     seen = Counter()
     phases = Counter()
     rounds = Counter()
     for op in schedule["ops"]:
         source = lowered_source(op, definitions)["source_info"]
-        seen[op["cycle"], op["engine"], op["opcode"], *map(int, op["slot"][1:])] += 1
+        seen[(op["cycle"], op["engine"], op["opcode"], *map(int, op["slot"][1:]))] += 1
         phase = source["phase"]
         value = arithmetic(op["engine"])
         phases[phase] += value
