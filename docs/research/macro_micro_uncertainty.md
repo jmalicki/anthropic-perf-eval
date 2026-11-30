@@ -2,8 +2,9 @@
 
 Research note, November 2026. Speculative. No code, defaults or schemas change.
 
-The plan of record splits one optimization into two bounded CP-SAT models (local commit 2a38b49,
-`docs/studies/902-frontier/README.md`, section "One optimization with two bounded CP-SAT models").
+The plan of record splits one optimization into two bounded CP-SAT models. Both optimize
+execution cycles, and they exchange interface constraints; a greedy schedule may supply an
+incumbent or hints. (That plan is not on main; this note restates the part it needs.)
 A **macro** model chooses a cover: which encoding each site uses, plus coarse resource allowances.
 A **micro** model realizes a bounded window exactly: issue cycles, engines, scratch, boundary.
 This note asks one question. What can macro tell micro, or a post-processor, so that micro need
@@ -44,11 +45,12 @@ A full solution, **of one named model**.
 - A micro witness is a full solution of the micro model, under its pins and summaries.
 - Only a stitched program that passes whole-machine simulation is a witness of `S`. Only that gives
   an upper bound on `f`.
-- **THEOREM.** A witness of `M` gives an upper bound on the exact objective only if `M` is a
-  *restriction* of the exact problem: every solution of `M` maps to a program in `S` with
-  `f <= g`. Sketch: the definition. A model that relaxes anything (counts without time, live words
-  instead of addresses) does not satisfy it, and its witness may not be realizable (section 2,
-  example 1, witness `ABBB`).
+- **THEOREM.** A witness of `M` certifies an upper bound on the exact objective, without further
+  checking, when `M` is a *restriction* of the exact problem: every solution of `M` maps to a
+  program in `S` with `f <= g`. Sketch: the definition. A witness of a model that relaxes something
+  (counts without time, live words instead of addresses) may still be realizable by luck, but it
+  certifies nothing until it is realized and simulated. Section 2, example 1, witness `ABBB` shows
+  one that is not realizable at its macro value.
 
 ### D3. Certified cardinality bounds
 
@@ -331,8 +333,8 @@ program with `f <= z`, nor any program with that interface value. Sketch: exampl
 `ABBB`, `g = 3`, best program 4.
 
 **THEOREM T3 (scoped transfer).** A certificate proved in `M` under assumptions `A` is a certificate
-of `M and A`. It transfers to exactly those programs that satisfy `A` (and R1, R2 for the rest).
-Sketch: definition. Example 2 shows that removing `A` breaks it.
+of `M and A`. It transfers at least to the programs that satisfy `A` (given R1 and R2 for the
+rest). Sketch: definition. It may happen to hold elsewhere, but nothing proves that. Example 2 shows that removing `A` breaks it.
 
 **THEOREM T4 (mixed-direction models certify neither side).** A model that restricts some decisions
 (pins, a window, a capped shift of the after-block) and relaxes others (scratch as live words
@@ -352,7 +354,9 @@ valid; example 1 gives the box `[0,1] x [0,1]` with two corners unachievable.
 **THEOREM T6 (symmetry).** Let `G` be a group of automorphisms of model `M` (feasibility and
 objective preserved).
 
-- (a) Lex-leader reduction by `G` keeps at least one optimum of `M`. Standard.
+- (a) Lex-leader reduction by `G` keeps at least one optimum of `M`. Sketch: take an optimum.
+  Its orbit is finite and every member is optimal. The lex-minimal member of the orbit satisfies
+  every lex-leader row.
 - (b) A `G`-invariant property (for example a count over a cohort that `G` maps to itself) holds on
   all solutions iff it holds on the reduced solutions. Sketch: every orbit has a representative with
   the same value of the property.
@@ -498,22 +502,28 @@ gives joint witnesses that partly repair T5.
 
 **OBSERVATION.** These come from a macro, materialize, micro prototype on the 32 round-3 packet
 address sites (encodings `a`, `b`, `c`) of the 902-cycle kernel. The data are local, uncommitted
-experiment artifacts in a session scratch directory (the shared brief, macro plan, assignment,
-presolve and micro result files). They are cited as observations only. Nothing in sections 1 to 6
-depends on them.
+experiment artifacts (the shared brief, macro plan, assignment, presolve and micro result files).
+They are **not reproducible from the repository** and cannot be checked from GitHub. They are cited
+as observations only. Nothing in sections 1 to 6 depends on them.
 
 - **O1.** The macro predicted nothing below 898. Its objective was a calibrated estimate: the
   incumbent minus savings, plus a penalty on `F` overflow with an absorb threshold, described in
   the plan file as "pessimistic for the residual". By T1 and counterexample B, "nothing below 898"
   is a statement about that estimate, not about cycles.
 - **O2.** A compiler enumeration over 4 residual sites found a verified 897-cycle kernel that uses
-  encoding `a` at 2 sites. The macro had priced `a` out. Same shape as counterexample B.
+  encoding `a` at 2 sites. Two macro plans matter. The plan with no free sites (`k = 0`) committed
+  no `a` anywhere. The plan used downstream (`k = 4`) also committed no `a`, but its first cohort
+  allowed up to 4 `a` among its free sites. The materializer handed 4 sites on as the residual,
+  and the enumeration found the 897 inside it. So the macro's point estimate never selected `a`.
+  Only its flexibility budget left `a` possible. Same shape as counterexample B.
 - **O3.** Micro, pinned to a window, proved OPTIMAL (restricted) on a choice that measures 898.
   Its scope: cycles before the window pinned, the after-block shifted as one block by at most 4,
   non-residual encodings fixed, scratch summarized as live words, one worker, 8.8 s, 2,623
   variables, 12 free encoding literals. By T4 this is neither a lower nor an upper bound; the 898
-  came from realizing and simulating the choice. Section 8 gives a likely reason that the 897 lies
-  outside that scope. It is an explanation, not a proof.
+  came from realizing and simulating the choice. Micro chose `c c c c` for the residual, which
+  measures 898. With the 897's choice (`a a b b`) fixed under the same window and pins, micro
+  returned INFEASIBLE in presolve. That is a scoped exclusion (D6) that must not be promoted. See
+  section 8.
 - **O4.** A presolve showed that exclusions proved with every 902 operation pinned would cut off the
   898 kernel (16 site and encoding pairs, all used by 898), because the offset broadcasts sat late
   in 902 and early in 898. Exclusions proved with 898 pinned would cut off 897. Nothing was excluded
@@ -553,15 +563,24 @@ Read in this note's terms, each stage produced a different kind of statement.
 2. **The micro's OPTIMAL holds only under its pins (D6, T3, T4).** In every kernel above, FLOW is
    full, 67 of 67 slots, in SSA cycles 11 to 77. The `a a b b` choice needs 6 more FLOW ops than the
    micro's base. FLOW has spare slots only after about bundle 650. A window ending at cycle 74,
-   whose after-block may move by at most 4 cycles, can see that extra FLOW only as lateness. So the
-   micro's OPTIMAL on all-`c` is consistent with its scope. **CONJECTURE:** the window bound and
-   the after-block shift limit are what exclude the 897. Test: widen the window to bundle 650 or
-   release the after-block, and re-solve.
+   whose after-block may move by at most 4 cycles, can see that extra FLOW only as lateness.
+   **OBSERVATION:** with `a a b b` fixed under the same window and pins, micro returned INFEASIBLE in
+   presolve (scope: restricted). The 897's compiler schedule moves other FLOW ops out of the window,
+   which the restriction forbids. This is a correct exclusion under its pins and a false one
+   globally: the textbook case of D6. The micro lane attributes it to the rigid after-block; no run
+   isolated that one pin. Test: widen the window to bundle 650, or release the after-block, and
+   re-solve.
 3. **The 897 is a feasible witness, so it gives an upper bound (D2).** It came from exact compiler
    enumeration of the residual: 81 choices for groups 0 to 3, giving 2 at 897, 77 at 898 and 2 at
    899. Each kernel was built, verified and simulated, so it is a witness of the exact problem. The
    enumeration proves nothing below 897, even inside the residual. Each choice was realized by the
    compiler's heuristic schedule, not by an exact solve, and the other 28 sites were fixed.
+   The other side of the bracket is separate. The lower bound from fixed engine work alone, with
+   2 exclusive pauses, is 891 for the 897's emitted ops (890 in the pooled variant). That bound
+   holds for that emission only, not for the problem. So that emission's optimum lies in
+   [891, 897], and neither end is known to be tight. The quotas `a = 2, b = 30, c = 0` describe the
+   observed winners, not a certified count interval (D3): no probe proved them. The evidence
+   package behind these figures is in PR #135 (`docs/research/897-witness/README.md`, once merged).
 4. **The pinned exclusions would have cut off both improvements (T3, example 2).** Exclusions proved
    with every 902 op pinned would forbid the 898. Exclusions proved with 898 pinned would forbid the
    897. Each is a correct conditional no-good. Promoting either to a global fact loses the next
