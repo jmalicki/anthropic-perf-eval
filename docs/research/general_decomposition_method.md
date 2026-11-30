@@ -48,7 +48,8 @@ The method applies to an optimisation problem with these parts:
 
 Three applications share this shape. For the compiler application, see the benchmark context at the
 start of section 8: a published, verified score of 860 simulator (benchmark) cycles (per the project
-maintainer; kernel not public), and 880 as the public reference kernel. Neither is ever a solver cutoff.
+maintainer, no link recorded here; neither the kernel nor the verification inspected here), and 880 as
+the public reference kernel. Neither is a solver cutoff.
 
 | | Sites | Alternatives | Shared setup | Exact model |
 |---|---|---|---|---|
@@ -675,11 +676,9 @@ wrong.
 
 ## 8. Evidence so far (compiler; scoped to pinned slices of one kernel)
 
-**Benchmark context (compiler application).** A verified score of 860 simulator (benchmark) cycles on
-the same benchmark contract has been published, per the project maintainer; the kernel implementation
-itself is not public. 880 is the public, inspectable reference kernel ([REFERENCE_880_KERNEL.md](../REFERENCE_880_KERNEL.md); Sakauma, [pinned source `cb2e0554`](https://github.com/Sakauma/my_original_performance_takehome/tree/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d)) and an
-intermediate milestone. Nothing is inferred about the unpublished kernel's implementation, portability
-or pause behaviour, and 860 is never a solver cutoff: U is each instance's own validated incumbent.
+**Benchmark context (compiler application).** A verified score of 860 simulator (benchmark) cycles on the same benchmark contract has been published, per the project maintainer (no link recorded here); the kernel implementation itself is not public, and this repository has inspected neither the kernel nor the verification. 880 is the public, inspectable reference kernel and an intermediate milestone. Nothing is inferred about the unpublished kernel's implementation, portability or pause behaviour, and 860 is not used as a solver cutoff: Stage 1's cutoff is each instance's own validated incumbent, and its bounds hold only for that instance's emission and contract (never bounds on the problem).
+
+The 880 reference kernel: [REFERENCE_880_KERNEL.md](../REFERENCE_880_KERNEL.md) (Sakauma, [pinned source `cb2e0554`](https://github.com/Sakauma/my_original_performance_takehome/tree/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d)).
 
 - **Small slices (2 to 4 sites; equal budget, 1 worker; PPD lane 6).**
   - The composition beat the monolith clearly only with strict pruning and a tight Stage 1: 2.3-5.7x
