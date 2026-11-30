@@ -145,6 +145,7 @@ def search(seed, out, budget):
     (out / "winner.plan.json").write_text(json.dumps(best_plan, indent=2) + "\n")
     (out / "trials.json").write_text(json.dumps(rows, indent=2) + "\n")
     print(f"Two-bit path Stage 1: {control['cycles']} to {best['cycles']} cycles")
+    return best_plan, {"seed_cycles": control["cycles"], "best_cycles": best["cycles"], "proposals": rows}
 
 
 if __name__ == "__main__":

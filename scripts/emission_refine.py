@@ -10,11 +10,12 @@ import argparse
 import multiprocessing
 import os
 import tempfile
+from pathlib import Path
 
 from scripts import emission_structure as es
 from scripts import justify_on_best_sweep as pinned
 from scripts.emission_memory_choices import (
-    PLAN_KEYS, ROUTE_SITE, ROUTE_SUBSET, SHARED_ROUTE_RULE, TERMINALS,
+    PLAN_KEYS, ROUTE_SITE, ROUTE_SUBSET, SHARED_ROUTE_RULE, TERMINALS, TWO_BIT_RULE,
     scratch_routes_applied, seed_memory_options, without_graph_choices,
 )
 from scripts.emission_packet_choice import seed_packet_options
@@ -50,6 +51,8 @@ def main(argv=None):
                              "after access selection, including experimental single-site rules")
     parser.add_argument("--bank-pointer-budget", type=int, default=0,
                         help="joint CP-SAT packet bank and carried-pointer proposals after other phases")
+    parser.add_argument("--two-bit-budget", type=int, default=0,
+                        help="calibrated CP-SAT two-bit path proposals on the best measured packet plan")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
     args = parser.parse_args(argv)
     from scripts.emission_tree_prefixes import AXES
@@ -68,6 +71,8 @@ def main(argv=None):
         parser.error("--bank-pointer-budget must be nonnegative")
     if args.bank_pointer_budget and not args.values_only:
         parser.error("--bank-pointer-budget requires values-only output")
+    if args.two_bit_budget < 0:
+        parser.error("--two-bit-budget must be nonnegative")
     if args.budget < 0:
         parser.error("--budget must be nonnegative")
     if args.max_changed_rounds < 1:
@@ -240,6 +245,20 @@ def main(argv=None):
             raise RuntimeError("bank/pointer search did not reproduce the seed")
         best = bank_pointer["best_cycles"]
         trace.append({"source": "bank_pointer", "plan": doc.copy(), **bank_pointer})
+    if args.two_bit_budget:
+        from scripts.study_two_bit_path import search
+
+        if TWO_BIT_RULE in (options.get("transform") or ()):
+            parser.error("--two-bit-budget requires a seed without a two-bit path selection")
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        seed = plan_document(rows, ctx.forest_height, build_options=pinned.SHAPED | options)
+        with tempfile.TemporaryDirectory() as tmp:
+            winner, two_bit = search(seed, Path(tmp), args.two_bit_budget)
+        if two_bit["seed_cycles"] != best:
+            raise RuntimeError("two-bit search did not reproduce the seed")
+        options = winner["build_options"]
+        best = two_bit["best_cycles"]
+        trace.append({"source": "two_bit_path", "plan": doc.copy(), **two_bit})
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options
