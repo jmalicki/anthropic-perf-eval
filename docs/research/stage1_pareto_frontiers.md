@@ -28,7 +28,9 @@ coordinate below is a proxy for it. No front, floor or score replaces it.
 This criterion is exact. The hypothesis in section 1 is not: it is about ranking and approximation.
 Section 11.1 separates three kinds of exclusion. This criterion is what mechanisms (b) (certified
 exclusion, including the two-sided bounds below) and (c) (proved symmetry) satisfy, and what
-mechanism (a) (dominance alone) does not guarantee.
+mechanism (a) (dominance alone) does not guarantee. Section 11.5 gives a measured example on one
+4-site slice: a certified bound cuts Stage 2 from 81 to 27 encoding plans and keeps every optimal
+one.
 
 **Setting.**
 
@@ -978,7 +980,59 @@ and exits non-zero on any failed check.
    OK   restriction keeps 3 of 6 optimal schedules
 ```
 
-### 11.5 What changed in this note as a result
+### 11.5 Worked example: a bounded Stage 2 keeps every optimal encoding plan (MEASURED, SCOPED)
+
+Source: local reproducibility commit `7b3ebec9`, branch `study/joint-count-bounds`. Reproduce with
+`python -m scripts.ppd.check_bounded_stage2`; the write-up is `docs/research/ppd/joint_count_bounds.md`
+on that branch. The coordinator reproduced it; I did not re-run it. The branch is not pushed.
+
+**Instance.**
+
+- The kernel-derived iso4 slice: 4 address sites, each with encodings `a`, `b` or `c`.
+- The instance's own resources, with exact scratch.
+- Inclusive cutoff `U = 43`, a validated witnessed cost. Inclusive (`<= U`) keeps ties.
+
+**The certified Stage 1 bound (mechanism (b), two-sided form).** It is the existing Stage 1
+load-capacity row (PPD lane 2, `research/ppd-l2`, commit `e33cf882`), joined to the s2-fold builder.
+
+- Site 1990 has 8 compulsory loads, and the machine issues 2 loads per cycle.
+- Under `a` or `c`, the readers of those loads are released no earlier than cycle 40. Under `b`,
+  no earlier than 39.
+- So `L(1990 = a or c) >= 44` and `L(1990 = b) >= 43`.
+- With `U = 43`, `U < L` excludes `a` and `c` at site 1990, keeping every tie. Site 1990 is forced
+  to `b`.
+
+In the terms of the first section, `Q_le(R, 43)` is UNSAT for the excluded plans: no plan with `a`
+or `c` at 1990 has a schedule of cost `<= 43`.
+
+**Reduction (MEASURED).**
+
+| Quantity | Full model | Reduced model |
+|---|---:|---:|
+| Encoding assignments | 81 | 27 |
+| Pre-presolve variables | 380 | 339 |
+| Constraints | 964 | 829 |
+| Encoding literals | 12 | 9 |
+| Optional intervals | 110 | 85 |
+| Optimum | 43 | 43 |
+
+**Completeness (MEASURED).**
+
+- Each of the 27 tied-optimal *encoding* plans was known independently.
+- Each produced a validated 43-cycle placement in the reduced model.
+- At `U = 44` the proof correctly removes nothing: `L = 44` is not above `U`.
+
+**Scope.**
+
+- "All 27 optimal encoding plans are discoverable" is not the same as enumerating every physical
+  placement (issue cycles and scratch addresses) of each plan. Placements are Stage 2's search
+  space, recovered up to regeneration (first section, "Many-to-one projections").
+- It is not a full-kernel result. It is one 4-site slice.
+- **Global bound transfer.** On a full kernel, a local cutoff must follow from the full objective
+  cutoff plus a proved bound on downstream work. A locally observed timing cannot justify a global
+  exclusion (section 11.2, R3; uncertainty note, example 2).
+
+### 11.6 What changed in this note as a result
 
 - **Section 1.** H targets the value within a tolerance. All-optima is the first section's exact
   criterion, reached by mechanisms (b) and (c), not by dominance alone.
