@@ -35,6 +35,7 @@ import json
 from scripts.inspect_schedule import SHIFT_LANE_FACTOR
 from scripts.static_bounds import SHIFTABLE_OPCODES
 
+from . import const_forms
 from .instance import SITE_PRED, VEC
 from .upper import first_fit
 from .validate import required, validate
@@ -57,7 +58,7 @@ FORCED_SELECT = {"fma": "fma", "vselect": "vselect"}
 FORCED_CONST = {"load": "load", "add_imm": "add_imm"}
 
 
-def _alternatives(op, shift_on, opts, target):
+def _alternatives(op, shift_on, opts, target, forms=("load", "add_imm")):
     """``{enc: alternative}`` for one SSA op (choice sites from the matcher, others singletons).
 
     A choice the run forces (``--select-choice``/``--const-choice``) keeps only the forced form,
@@ -72,9 +73,9 @@ def _alternatives(op, shift_on, opts, target):
         forced = (FORCED_SELECT if opc == "select_choice" else FORCED_CONST).get(mode)
         if forced is not None:
             return {forced: alts[forced]}
-        if opc == "const_choice" and target == "scheduler":
+        if opc == "const_choice" and target == "scheduler" and "alu" not in forms:
             raise CutRefused(f"const {op['id']}: a free ConstChoice has an ALU-derived form in the scheduler's model "
-                             "that Stage 1 does not describe; fix --const-choice load|add_imm")
+                             "that Stage 1 does not describe; fix --const-choice load|add_imm, or offer --const-forms load,add_imm,alu")
         return alts
     if eng not in ENGINES:
         raise CutRefused(f"op {op['id']}: engine {eng} has no slot model")
@@ -100,6 +101,36 @@ def _choice_alternatives(op, preds):
     return None
 
 
+def _with_alu_forms(op, alts, ssa, producer_of, wset, t0, t1, inputs):
+    """``alts`` plus the emitter's ALU derivations of ConstChoice ``op`` (see ``const_forms``)."""
+    def resolve(p):
+        if p in wset:
+            return SITE_PRED + str(p)
+        if ssa[p]["cycle"] >= t1:
+            raise _Unrealisable
+        nm = f"in{p}"
+        inputs[nm] = {"ready": max(0, ssa[p]["cycle"] + 1 - t0), "words": 1}
+        return nm
+    listed = const_forms.const_alternatives(op, producer_of, lambda p: p)
+    if listed is None:
+        raise CutRefused(f"const {op['id']}: the scheduler JSON lacks const_encodings; rebuild scheduler_rs")
+    out = dict(alts)
+    for enc, alt in listed.items():
+        if enc in out:
+            continue
+        try:
+            resolved = [resolve(p) for p in alt["ops"][0]["preds"]]
+        except _Unrealisable:
+            continue
+        alt["ops"][0]["preds"] = resolved
+        out[enc] = alt
+    return out
+
+
+class _Unrealisable(Exception):
+    pass
+
+
 def _source_encoding(op, lowered):
     """The alternative the source chose, and (alternative op id -> lowered op) for it."""
     mine = [lo for lo in lowered if lo.get("from_select_choice", lo.get("from_const_choice")) == op["id"]]
@@ -122,12 +153,18 @@ def _source_encoding(op, lowered):
     return op["engine"], None
 
 
-def cut(d, t0, t1, name=None, target="window"):
+def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
     """``(instance, source schedule, report)`` for the window ``[t0, t1)`` of scheduler JSON ``d``.
 
     ``target="window"``: a model of the window (SCOPED, pinned boundary). ``target="scheduler"``: the
     whole program as a relaxation-compatible instance of the scheduler's own CP-SAT model (use
-    ``[0, total cycles)``); refuses what that model has and this format does not describe."""
+    ``[0, total cycles)``); refuses what that model has and this format does not describe.
+
+    ``forms``: ConstChoice encodings offered. The default is today's (``load``, ``add_imm``);
+    adding ``"alu"`` also offers every ALU derivation the emitter listed on the op
+    (``const_encodings``, see ``const_forms``), unless a producer of an operand was issued
+    after the window (that derivation cannot be realised under the pinned boundary and is left
+    out). The source placement must still use ``load`` or ``add_imm``."""
     if target not in ("window", "scheduler"):
         raise ValueError(f"unknown target {target!r}")
     if t1 <= t0:
@@ -163,12 +200,16 @@ def cut(d, t0, t1, name=None, target="window"):
     for i in win:
         if ssa[i]["engine"] == "eliminated_broadcast":
             raise CutRefused(f"op {i}: eliminated broadcast")
+    producer_of = const_forms.producers_by_value(list(ssa.values()))
     sites, inputs, deadlines = [], {}, []
     source_ops, encoding, owned = {}, {}, set()
     for i in win:
         op = ssa[i]
         sid = str(i)
-        alts = _alternatives(op, shift_on, opts, target)
+        alts = _alternatives(op, shift_on, opts, target, forms)
+        # a forced --const-choice keeps only the forced form (alts then has one entry)
+        if op["opcode"] == "const_choice" and "alu" in forms and len(alts) > 1:
+            alts = _with_alu_forms(op, alts, ssa, producer_of, wset, t0, t1, inputs)
         preds = []
         for p in op["dep_ids"]:
             if p not in ssa:
@@ -260,10 +301,10 @@ def cut(d, t0, t1, name=None, target="window"):
                                                      source_makespan=span)
 
 
-def cut_file(path, t0, t1, out=None):
+def cut_file(path, t0, t1, out=None, forms=("load", "add_imm")):
     with open(path) as f:
         d = json.load(f)
-    inst, sched, rep = cut(d, t0, t1)
+    inst, sched, rep = cut(d, t0, t1, forms=forms)
     if out:
         with open(out, "w") as f:
             json.dump({k: v for k, v in inst.items() if k != "_sha256"}, f, indent=1)
