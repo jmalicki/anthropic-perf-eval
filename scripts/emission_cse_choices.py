@@ -38,7 +38,8 @@ def propose(history, strategy="rank"):
     contexts = {}
     for row in history:
         opts = row["build_options"]
-        if opts.get("route_lane_site") or not row.get("pure_cse_signature") or not row.get("pure_cse_candidates"):
+        if (opts.get("route_lane_site") or opts.get("pack_xor_prefix") is not None
+                or not row.get("pure_cse_signature") or not row.get("pure_cse_candidates")):
             continue
         key = (_context(opts), row["pure_cse_signature"])
         contexts.setdefault(key, row)

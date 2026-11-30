@@ -1038,6 +1038,8 @@ pub struct CompilerConfig {
     pub transforms: Vec<TransformKind>,
     /// Group prefix by branch production round for EarlyBranchBit. None selects all matches.
     pub early_branch_bit_groups: Option<Vec<usize>>,
+    /// Maximum number of eligible affine packet address sites to rewrite.
+    pub affine_packet_limit: Option<usize>,
     /// Batch size of the problem, for the transforms' memory layout facts (where the indices
     /// array ends). Set by the kernel builder from `ProblemSpec::batch_size`; `None` makes
     /// `prune-index` and `values-only` refuse to run.
@@ -1052,6 +1054,8 @@ pub struct CompilerConfig {
     pub transform_access_plan: Option<Vec<Vec<AccessEncoding>>>,
     /// Optional zero-based ordinal for the terminal one-site lane routing transform.
     pub route_lane_site: Option<usize>,
+    /// Optional counts of compiler-discovered pack XOR sites by consumer round.
+    pub pack_xor_prefix: Option<Vec<usize>>,
     pub shared_route: Option<[usize; 3]>,
     /// Explicit pure CSE class mask. None shares all when the rule is enabled.
     pub pure_cse_classes: Option<Vec<usize>>,
@@ -1121,10 +1125,13 @@ pub enum TransformKind {
     RouteLanesBankOne,
     /// Load an in-tree window and fold lane extraction into the first XOR.
     FusedLoadWindow,
+    /// Compute a terminal packed-tree address through flow selects of shared offsets.
+    AffinePacketAddress,
     /// Discover legal bank route sites without changing SSA.
     RouteLanesBankSites,
     /// Reuse an earlier identical pure expression.
     PureCse,
+    PackXor,
     SharedRoute,
 }
 
@@ -1137,7 +1144,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 22] = [
+    pub const ALL: [TransformKind; 24] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1157,8 +1164,10 @@ impl TransformKind {
         TransformKind::RouteLanesScratchOne,
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
+        TransformKind::AffinePacketAddress,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
+        TransformKind::PackXor,
         TransformKind::SharedRoute,
     ];
 
@@ -1199,8 +1208,10 @@ impl TransformKind {
             TransformKind::RouteLanesScratchOne => "route-lanes-scratch-one",
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
+            TransformKind::AffinePacketAddress => "affine-packet-address",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
+            TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
         }
     }
@@ -1259,10 +1270,12 @@ impl Default for CompilerConfig {
             scratch_model: ScratchModel::default(),
             transforms: Vec::new(),
             early_branch_bit_groups: None,
+            affine_packet_limit: None,
             transform_batch_size: None,
             transform_n_nodes: None,
             transform_access_plan: None,
             route_lane_site: None,
+            pack_xor_prefix: None,
             shared_route: None,
             pure_cse_classes: None,
             pure_cse_signature: None,
@@ -1484,6 +1497,13 @@ impl KernelConfig {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
             }
+        }
+        if self.compiler.pack_xor_prefix.is_some() && !self.compiler.transforms.contains(&TransformKind::PackXor) {
+            return Err("pack_xor_prefix requires the pack-xor transform".into());
+        }
+        let affine_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::AffinePacketAddress).count();
+        if affine_count > 1 || (affine_count == 0 && self.compiler.affine_packet_limit.is_some()) {
+            return Err("affine_packet_limit requires exactly one --transform affine-packet-address".into());
         }
         if self.compiler.shared_route.is_some() && !self.compiler.transforms.contains(&TransformKind::SharedRoute) {
             return Err("shared_route needs --transform shared-route".into());

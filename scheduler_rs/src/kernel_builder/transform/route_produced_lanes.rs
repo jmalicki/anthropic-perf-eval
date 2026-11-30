@@ -21,7 +21,7 @@ struct RoutedSite {
 
 /// A write-group assembled by scalar copies, only read at this select. Follow the
 /// actual operands, so a packed vector that is reused or performs arithmetic is left alone.
-fn unpack(graph: &SsaGraph, vector: VReg, select: usize, zero: VReg) -> Option<Vec<VReg>> {
+pub(super) fn unpack(graph: &SsaGraph, vector: VReg, select: usize, zero: VReg) -> Option<Vec<VReg>> {
     if graph.def_index(vector).is_some() || graph.is_kept_live(vector) {
         return None;
     }

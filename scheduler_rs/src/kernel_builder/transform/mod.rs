@@ -38,6 +38,7 @@
 //! - `report` - per-site and cascade cost deltas of a rewrite
 
 pub mod apply;
+pub(crate) mod affine_packet_address;
 pub(crate) mod coalesce_loads;
 pub mod cost;
 pub mod critical_path;
@@ -50,6 +51,7 @@ pub mod memory_forward;
 pub mod mirror_index;
 pub mod prune_index;
 pub(crate) mod pure_cse;
+pub(crate) mod pack_xor;
 pub mod report;
 pub mod rule;
 pub(crate) mod route_produced_lanes;

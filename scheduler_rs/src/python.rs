@@ -1148,6 +1148,7 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 /// to each site, and the transform selects among them; see transform/apply.rs. It must be the
 /// first transform, needs `index_form="mirrored"`, and is an error together with
 /// `emission_plan`, `cached_select`, `depth4_select_rounds` or the critical-path rewrites.
+/// affine_packet_limit: maximum eligible sites for "affine-packet-address" (all if omitted).
 /// early_branch_bit_groups: one group prefix per branch round for "early-branch-bit".
 /// Omit the option to rewrite every eligible branch feeding a load address.
 /// transform_plan: the plan of the "tree-access" transform, in the format of `emission_plan`
@@ -1156,7 +1157,7 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 /// it to choose the first candidate. Candidate ordinals are relative to the pre-route SSA.
 #[pyfunction]
 #[pyo3(signature = (forest_height, n_nodes, batch_size, rounds, enable_valu_shift=true, verbose=true, use_cpsat=false, cpsat_time_limit=600.0, per_section_optimize_secs=None, output_json=None, tree_reduce_max_depth=3, const_choice="optimize", select_choice="optimize", valu_shift="optimize", *,
-    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_third_level_groups=None, packet_layout="packed", raw_root_groups=0, shallow_packet_groups=None, transform=None, transform_plan=None, early_branch_bit_groups=None, route_lane_site=None, shared_route=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, index_early_terms="none", select_xor_pushdown="none",
+    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_third_level_groups=None, packet_layout="packed", raw_root_groups=0, shallow_packet_groups=None, transform=None, transform_plan=None, early_branch_bit_groups=None, affine_packet_limit=None, route_lane_site=None, pack_xor_prefix=None, shared_route=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, index_early_terms="none", select_xor_pushdown="none",
     cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None))]
 pub fn build_tick_tock_kernel_ssa<'py>(
     py: Python<'py>,
@@ -1192,7 +1193,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     transform: Option<Vec<String>>,
     transform_plan: Option<Vec<Vec<String>>>,
     early_branch_bit_groups: Option<Vec<usize>>,
+    affine_packet_limit: Option<usize>,
     route_lane_site: Option<usize>,
+    pack_xor_prefix: Option<Vec<usize>>,
     shared_route: Option<[usize; 3]>,
     pure_cse_classes: Option<Vec<usize>>,
     pure_cse_signature: Option<String>,
@@ -1492,8 +1495,10 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             transform_batch_size: Some(batch_size),
             transform_n_nodes: Some(n_nodes),
             early_branch_bit_groups,
+            affine_packet_limit,
             transform_access_plan,
             route_lane_site,
+            pack_xor_prefix,
             shared_route,
             pure_cse_classes,
             pure_cse_signature,
