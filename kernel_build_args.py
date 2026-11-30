@@ -242,7 +242,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "route-lanes-bank-sites"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "route-lanes-bank-sites"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -367,7 +367,9 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "scratch. route-lanes-bank-one uses scalar stores into restored output words "
                             "followed by a vector reload. route-lanes-bank-sites reports legal bank sites in "
                             "the schedule JSON's route_lane_report without editing SSA. "
-                            "Use any memory-bank-select or route-lanes mode as the last transform.")
+                            "Use any memory-bank-select or route-lanes mode as the last transform. "
+                            "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
+                            "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
                        help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
                             "required with that transform, an error without it)")

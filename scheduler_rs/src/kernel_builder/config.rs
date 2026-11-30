@@ -1054,6 +1054,8 @@ pub enum TransformKind {
     RouteLanesScratchOne,
     /// Route one eligible select's producer lanes through a restored output slice.
     RouteLanesBankOne,
+    /// Load an in-tree window and fold lane extraction into the first XOR.
+    FusedLoadWindow,
     /// Discover legal bank route sites without changing SSA.
     RouteLanesBankSites,
 }
@@ -1067,7 +1069,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 18] = [
+    pub const ALL: [TransformKind; 19] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1085,6 +1087,7 @@ impl TransformKind {
         TransformKind::MemoryBankSelectForceOne,
         TransformKind::RouteLanesScratchOne,
         TransformKind::RouteLanesBankOne,
+        TransformKind::FusedLoadWindow,
         TransformKind::RouteLanesBankSites,
     ];
 
@@ -1123,6 +1126,7 @@ impl TransformKind {
             TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
             TransformKind::RouteLanesScratchOne => "route-lanes-scratch-one",
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
+            TransformKind::FusedLoadWindow => "fused-load-window",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
         }
     }

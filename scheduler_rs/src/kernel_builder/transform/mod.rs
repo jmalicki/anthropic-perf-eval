@@ -42,6 +42,7 @@ pub(crate) mod coalesce_loads;
 pub mod cost;
 pub mod critical_path;
 pub mod graph;
+pub mod fused_load_window;
 pub mod hash_merge;
 pub mod interp;
 pub mod memory_bank_select;
