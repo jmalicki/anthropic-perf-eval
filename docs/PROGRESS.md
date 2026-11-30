@@ -26,7 +26,7 @@ All of these come from **Stage 1** plan search (`scripts/emission_structure.py r
 
 ### Stage 2 model-size milestone
 
-The 32-site address experiment built a CP-SAT scheduling model with **2,870 variables**, about **1/38 of the 109,240** in the historical whole-kernel run. Pinning work outside the slice made a smaller scheduling job possible. In the same slice, restricting the address choices reduced the variables remaining after presolve from 2,128 to 1,018. Both slice runs started with 2,870 variables. [Architecture and solver records](ARCHITECTURE.md#measured-reduction-in-stage-2-model-size)
+The 32-site address experiment built a CP-SAT scheduling model with **2,870 variables**, about **1/38 of the 109,240** in the historical whole-kernel run. Pinning work outside the slice made a smaller scheduling job possible. The slice excludes the original 902 placement (one setup op before its start, one carry reader after its horizon), so these counts measure model size, not a feasible re-schedule of the kernel. In the same slice, restricting the address choices reduced the variables remaining after presolve from 2,128 to 1,018. Both slice runs started with 2,870 variables. [Architecture and solver records](ARCHITECTURE.md#measured-reduction-in-stage-2-model-size)
 
 ## How the 902 work reached main
 
