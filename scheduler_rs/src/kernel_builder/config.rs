@@ -1054,6 +1054,8 @@ pub struct CompilerConfig {
     pub transform_access_plan: Option<Vec<Vec<AccessEncoding>>>,
     /// Optional zero-based ordinal for the terminal one-site lane routing transform.
     pub route_lane_site: Option<usize>,
+    /// Ordered catalog ordinals for an atomic scratch route, or an empty list to discover.
+    pub route_lane_sites: Option<Vec<usize>>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
     pub pack_xor_prefix: Option<Vec<usize>>,
     pub shared_route: Option<[usize; 3]>,
@@ -1275,6 +1277,7 @@ impl Default for CompilerConfig {
             transform_n_nodes: None,
             transform_access_plan: None,
             route_lane_site: None,
+            route_lane_sites: None,
             pack_xor_prefix: None,
             shared_route: None,
             pure_cse_classes: None,

@@ -765,15 +765,23 @@ pub fn write_ssa_schedule_json(
 
     let route = &result.route_lane_report;
     let route_lane_report = (route.discover || route.requested.is_some()
-        || route.selected.is_some() || route.refused.is_some())
-        .then(|| serde_json::json!({
-            "discover": route.discover,
-            "candidates": route.candidates,
-            "requested": route.requested,
-            "selected": route.selected,
-            "selected_source": route.selected_source(),
-            "refused": route.refused,
-        }));
+        || route.selected.is_some() || route.requested_sites.is_some() || route.refused.is_some())
+        .then(|| {
+            let mut report = serde_json::json!({
+                "discover": route.discover,
+                "candidates": route.candidates,
+                "requested": route.requested,
+                "selected": route.selected,
+                "selected_source": route.selected_source(),
+                "refused": route.refused,
+            });
+            if let Some(requested) = &route.requested_sites {
+                report["requested_sites"] = serde_json::json!(requested);
+                report["selected_sites"] = serde_json::json!(route.selected_sites);
+                report["selected_sources"] = serde_json::json!(route.selected_sources());
+            }
+            report
+        });
 
     let output = SsaScheduleOutput {
         route_lane_report,

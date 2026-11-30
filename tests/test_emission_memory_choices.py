@@ -1,5 +1,7 @@
 import multiprocessing
 
+import pytest
+
 from scripts import emission_memory_choices as memory
 from scripts.emission_tree_prefixes import CAPACITY, propose
 from solver.emission_plan import expand_plan, plan_document
@@ -247,7 +249,8 @@ def test_cse_exploration_uses_distinct_mask_cardinalities():
             assert opts[memory.CSE_SIGNATURE] == "exact"
 
 
-def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(monkeypatch, tmp_path):
+@pytest.mark.parametrize("subset", [False, True])
+def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(monkeypatch, tmp_path, subset):
     import json
     import sys
     from types import SimpleNamespace
@@ -258,7 +261,8 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
 
     route = "route-lanes-bank-one"
     rules = [memory.CSE_RULE, route]
-    selectors = {memory.CSE_CLASSES: [7], memory.CSE_SIGNATURE: "seed", memory.ROUTE_SITE: 3}
+    route_key = memory.ROUTE_SUBSET if subset else memory.ROUTE_SITE
+    selectors = {memory.CSE_CLASSES: [7], memory.CSE_SIGNATURE: "seed", route_key: [3, 1] if subset else 3}
     monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", rules)
     monkeypatch.setattr(kernel_build_args, "EMISSION_DEFAULTS", dict.fromkeys(("transform", "packet_layout", *selectors)))
     monkeypatch.setitem(sys.modules, "scheduler_rs", SimpleNamespace(ScratchBudgetExceeded=MemoryError))
@@ -293,7 +297,7 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
                 if options.get(memory.CSE_CLASSES) is None:
                     assert options["transform"] == [route]
                     assert options["packet_layout"] == ("packed" if phase == "legacy" else "aligned")
-                    assert options[memory.CSE_SIGNATURE] is None and options[memory.ROUTE_SITE] is None
+                    assert options[memory.CSE_SIGNATURE] is None and options[route_key] is None
                     return (scored if rows == changed or options.get("raw_root_groups") == 1 else 105, [])
                 assert rows == seed and options["transform"] == rules and options["packet_layout"] == "aligned"
                 assert all(options[key] == value for key, value in selectors.items())
@@ -318,8 +322,13 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
 
             def build(emission_plan, **options):
                 cycles, _ = score(emission_plan, options)
-                return Schedule(cycles), {"budget_exceeded": False,
-                                          "route_lane_selected": options.get(memory.ROUTE_SITE)}
+                requested = options.get(route_key)
+                stats = {"budget_exceeded": False}
+                if subset:
+                    stats["route_lane_selected_sites"] = sorted(requested) if requested is not None else None
+                else:
+                    stats["route_lane_selected"] = requested
+                return Schedule(cycles), stats
 
             monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build)
             monkeypatch.setattr(refine.pinned, "build", verify)
@@ -331,13 +340,12 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
             assert doc["transform"] == ([route] if improved else rules)
             assert {key: doc[key] for key in selectors} == (dict.fromkeys(selectors) if improved else selectors)
 
-    import pytest
-
-    plan[memory.ROUTE_SITE] = 0
+    plan[route_key] = [0] if subset else 0
     seed_path.write_text(json.dumps(plan))
     monkeypatch.setattr(kernel_build_args, "build_kernel_with_args",
                         lambda **_: (Schedule(100), {"budget_exceeded": False, "route_lane_selected": None}))
-    with pytest.raises(ValueError, match="route lane site 0 did not apply"):
+    with pytest.raises(ValueError, match=r"scratch route sites \[0\] did not apply" if subset
+                      else "route lane site 0 did not apply"):
         refine.main(["--seed-plan", str(seed_path), "--out", str(tmp_path / "refused.json"), "--budget", "0"])
 
 

@@ -119,7 +119,7 @@ def local_rows(schedule, kernel):
     return phases, rounds
 
 
-def packet_copy_consumers(schedule):
+def packet_copy_consumers(schedule, *, include_sites=False):
     """Count identity lane copies whose assembled vector feeds only selects."""
     definitions = {}
     uses = defaultdict(set)
@@ -160,6 +160,7 @@ def packet_copy_consumers(schedule):
         rounds[op["source_info"]["round"]] += issued[op["id"]]
         positions[lane] += issued[op["id"]]
     paired = Counter()
+    site_ids = []
     for op in schedule["ssa_ops"]:
         if op["opcode"] != "select_choice":
             continue
@@ -169,8 +170,12 @@ def packet_copy_consumers(schedule):
             for i in range(8)
         ):
             paired[op["source_info"]["round"]] += 1
-    return {"issued_by_round": dict(sorted(rounds.items())), "source_lane": dict(positions),
+            site_ids.append(op["id"])
+    result = {"issued_by_round": dict(sorted(rounds.items())), "source_lane": dict(positions),
             "paired_selects_by_consumer_round": dict(sorted(paired.items()))}
+    if include_sites:
+        result["site_ids"] = site_ids
+    return result
 
 
 def trace_screen(folder):
