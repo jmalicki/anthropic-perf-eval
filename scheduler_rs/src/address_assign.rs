@@ -530,6 +530,7 @@ pub fn compute_live_intervals(
                 .or_insert(read_cycle);
         }
     }
+    let reserved = |vreg: &VReg| config.zero_vreg == Some(*vreg) || config.fixed_vregs.contains_key(vreg);
     for (group_vreg, lane_vregs) in &config.vector_group_lanes {
         // Existing interval for the group key (present for read groups / decomposition)
         let existing_start = intervals.get(group_vreg).map(|i| i.start);
@@ -555,6 +556,15 @@ pub fn compute_live_intervals(
             .iter()
             .filter_map(|lv| max_read_cycle.get(lv).copied())
             .max();
+
+        // A rewrite can leave aliases in the group map after DCE removes all
+        // their producers and consumers. They occupy no scratch.
+        if existing_start.is_none() && lane_start.is_none()
+            && consumer_end.is_none() && lane_use_end.is_none()
+            && !reserved(group_vreg) && !lane_vregs.iter().any(reserved)
+        {
+            continue;
+        }
 
         // Combine all sources for start and end
         let start = [lane_start, existing_start]
@@ -3135,6 +3145,25 @@ mod tests {
         assert_eq!(movable_words_used(&addrs, &config), 1);
         let empty: HashMap<VReg, i64> = [(fixed, 500)].into_iter().collect();
         assert_eq!(movable_words_used(&empty, &config), 0, "nothing placed: 0 words");
+    }
+
+    #[test]
+    fn dead_vector_aliases_do_not_consume_scratch() {
+        let mut config = AddressAssignConfig::default();
+        config.budget = VLEN;
+        let live = VReg::scalar(10);
+        let mut op = SsaOp::new(0, Engine::Load, Opcode::Const, Some(live), vec![Operand::Imm(1)]);
+        op.cycle = 0;
+        for n in 0..2 {
+            let group = VReg::vector(100 + n);
+            let lanes = (0..VLEN as u32).map(|i| VReg::scalar(200 + n * VLEN as u32 + i)).collect();
+            config.vector_group_lanes.insert(group, lanes);
+        }
+        let result = assign_addresses(&[op], &config).unwrap();
+        assert_eq!(result.peak_live, 1);
+        assert!(!result.budget_exceeded);
+        assert_eq!(result.vreg_to_addr.len(), 1);
+        assert!(result.vreg_to_addr.contains_key(&live));
     }
 
     /// A fixed vector group's lanes get addresses too (base + i), but they are not placed
