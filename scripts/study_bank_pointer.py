@@ -70,39 +70,39 @@ def simulator_check(instrs):
     return cycles.pop()
 
 
-def measure(out, trial, save=None):
+def measure(out, plan, save=None):
     import scheduler_rs
     from generate_ssa_kernel import save_kernel_to_json
     from kernel_build_args import build_kernel_with_args
     from scripts.emission_structure import choice_floor, emission_counts
 
-    plan = plan_for(trial)
     access = expand_plan(plan, 16, 32, 10)
+    options = plan["build_options"]
     ssa_path = out / "latest.ssa.json"
-    row = asdict(trial)
     try:
         instrs, stats = build_kernel_with_args(emission_plan=access, verbose=False,
-                                               output_json=str(ssa_path), **plan["build_options"])
+                                               output_json=str(ssa_path), **options)
     except scheduler_rs.ScratchBudgetExceeded as err:
-        return dict(row, refused=str(err))
+        return {"refused": str(err)}
     if stats["budget_exceeded"]:
-        return dict(row, refused="scratch budget exceeded")
+        return {"refused": "scratch budget exceeded"}
     try:
         cycles = simulator_check(instrs)
     except (IndexError, ValueError) as err:
-        return dict(row, invalid=str(err), applied=dict(stats["transform_sites"]))
+        return {"invalid": str(err), "applied": dict(stats["transform_sites"])}
 
     counts = emission_counts(json.loads(ssa_path.read_text()))
     floor = choice_floor(counts)
     slots = {engine: sum(len(bundle.get(engine, ())) for bundle in instrs) for engine in ENGINES}
     digest = hashlib.sha256(json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    row.update(cycles=cycles, schedule=stats["cycles"], peak=stats["peak_live"], slots=slots,
+    row = dict(cycles=cycles, schedule=stats["cycles"], peak=stats["peak_live"], slots=slots,
                arithmetic_equivalents=slots["valu"] + slots["alu"] / 8,
                capacity_floor=floor["cycles"], floor_binding=floor["binding"],
                applied=dict(stats["transform_sites"]), digest=digest)
-    if trial.pointer_limit:
-        row["pointer_available"] = stats["deep_pointer_available"]
-        row["pointer_selected"] = stats["deep_pointer_selected"]
+    if options.get("deep_pointer_mode", "off") != "off":
+        for key in ("available", "selected"):
+            counts = stats[f"deep_pointer_{key}"]
+            row[f"pointer_{key}"] = {str(r): count for r, count in enumerate(counts) if count}
     if save:
         save_kernel_to_json(instrs, out / f"{save}.kernel.json", 10, 256, 16, 123)
         ssa_path.replace(out / f"{save}.ssa.json")
@@ -122,7 +122,7 @@ def run(out, phase, modes):
     def record(trial, save=None):
         row = measured.get(trial)
         if row is None or save:
-            replay = measure(out, trial, save)
+            replay = asdict(trial) | measure(out, plan_for(trial), save)
             if row is not None and replay != row:
                 raise ValueError(f"replay differs for {trial}")
             row = replay
@@ -147,13 +147,12 @@ def run(out, phase, modes):
             for limit in (1, 8, 16, 32):
                 trial = Trial(groups, pointer_mode=mode, pointer_limit=limit, unsigned_cse=groups == 0)
                 pointer.append((trial, record(trial)))
-            available = pointer[-1][1].get("pointer_available", ())
-            if sum(count > 0 for count in available) > 1:
-                for start, count in enumerate(available):
-                    if count:
-                        trial = Trial(groups, pointer_mode=mode, pointer_limit=count, pointer_start=start,
-                                      unsigned_cse=groups == 0)
-                        pointer.append((trial, record(trial)))
+            available = pointer[-1][1].get("pointer_available", {})
+            if len(available) > 1:
+                for start, count in available.items():
+                    trial = Trial(groups, pointer_mode=mode, pointer_limit=count, pointer_start=int(start),
+                                  unsigned_cse=groups == 0)
+                    pointer.append((trial, record(trial)))
         if phase == "joint" and groups:
             # Keep the best measured partial point, the most extensive valid point,
             # and any first available point needed to expose setup in the pair.
@@ -166,9 +165,9 @@ def run(out, phase, modes):
                 for mode in modes:
                     active = [(trial, row) for trial, row in pointer
                               if trial.pointer_mode == mode and "cycles" in row
-                              and sum(row.get("pointer_selected", ())) > 0]
+                              and row.get("pointer_selected")]
                     if active:
-                        full = max(active, key=lambda item: sum(item[1]["pointer_selected"]))[0]
+                        full = max(active, key=lambda item: sum(item[1]["pointer_selected"].values()))[0]
                         fastest = min(active, key=lambda item: trial_rank(item[1]))[0]
                         pointer_samples = list(dict.fromkeys((active[0][0], full, fastest)))
                         for bank_limit in sorted(bank_samples):
@@ -177,13 +176,40 @@ def run(out, phase, modes):
     valid = [trial for trial, row in measured.items() if "cycles" in row]
     winner = min(valid, key=lambda trial: trial_rank(measured[trial]))
     record(winner, save="winner")
+    if phase == "control":
+        return
+    by_family = {"best-bank": [], "best-pointer": [], "best-joint": []}
+    for trial in valid:
+        row = measured[trial]
+        bank_applied = row["applied"].get(BANK)
+        pointer_applied = row.get("pointer_selected")
+        if bank_applied and pointer_applied:
+            by_family["best-joint"].append(trial)
+        elif bank_applied and trial.pointer_limit == 0:
+            by_family["best-bank"].append(trial)
+        elif pointer_applied and trial.bank_limit == 0:
+            by_family["best-pointer"].append(trial)
+    for label, candidates in by_family.items():
+        if candidates:
+            best = min(candidates, key=lambda trial: trial_rank(measured[trial]))
+            record(best, save=label)
+            record(Trial(best.third_level_groups, unsigned_cse=best.unsigned_cse), save=f"{label}-control")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("control", "single", "joint"))
+    parser.add_argument("phase", choices=("control", "single", "joint", "replay"))
     parser.add_argument("out", type=Path)
     parser.add_argument("--pointer-mode", action="append", default=[])
+    parser.add_argument("--plan", type=Path)
     args = parser.parse_args()
+    if bool(args.plan) != (args.phase == "replay"):
+        parser.error("--plan is required for replay and used only for replay")
     args.out.mkdir(exist_ok=True, parents=True)
-    run(args.out, args.phase, args.pointer_mode or ["window"])
+    if args.phase == "replay":
+        row = measure(args.out, json.loads(args.plan.read_text()), save="replay")
+        print(row)
+        if "cycles" not in row:
+            raise SystemExit(1)
+    else:
+        run(args.out, args.phase, args.pointer_mode or ["window"])
