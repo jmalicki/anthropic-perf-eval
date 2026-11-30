@@ -125,10 +125,14 @@ def accept(producer: Producer, time_limit=60.0, det_time=60.0) -> dict:
         from . import replay
         if not selections:
             raise AcceptanceFailure("C: no Stage 2 selection to materialise")
+        if producer.source is None:
+            raise AcceptanceFailure("C: a materialising producer must give `source` (the scheduler JSON the "
+                                    "instance was cut from) so the emission can be checked, or state why "
+                                    "not with source='none: <reason>'")
         report["replay"] = []
         for sched in selections.values():
             kernel, ssa = producer.materialise(inst, sched["encoding"], sched)
-            impl = replay.implements(ssa, sched["encoding"], source=producer.source)  # the kernel IS the selection (H1, H7)
+            impl = replay.implements(ssa, sched["encoding"], source=None if isinstance(producer.source, str) and producer.source.startswith('none:') else producer.source)  # the kernel IS the selection (H1, H7)
             report["replay"].append(dict(encoding=sched["encoding"], implements=impl, **replay.replay(kernel, ssa)))
         report["checks"].append("C")
     return report

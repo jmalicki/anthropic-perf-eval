@@ -1,4 +1,7 @@
-"""Acceptance of the vertical slice on tiny instances: every assignment solved exactly by an
+"""Cases run in a child process by tests/test_acceptance_harness.py (the pip OR-Tools package cannot
+share a process with scheduler_rs; this file is not collected by the main suite).
+
+Acceptance of the vertical slice on tiny instances: every assignment solved exactly by an
 independent oracle, then (a) Stage 1 certificates contain every optimum, (b) Stage 2 selection is
 optimal and a member of the optimal set, (c) kernel replay when a producer materialises one."""
 from __future__ import annotations
@@ -15,7 +18,7 @@ from solver.count_bounds.acceptance import AcceptanceFailure, Producer, accept
 from solver.count_bounds.instance import INSTANCE_DIR, load
 from solver.count_bounds.validate import validate
 
-from .producers import DEEP, SHALLOW, json_producer
+from tests.acceptance.producers import DEEP, SHALLOW, json_producer
 
 
 @pytest.mark.parametrize("producer", SHALLOW, ids=lambda p: p.name)
@@ -130,7 +133,7 @@ def test_replay_accepts_a_good_kernel_and_rejects_a_corrupted_one(tmp_path):
 
 # Instance directories from other lanes, e.g. ACCEPTANCE_LANE_A_DIR=<acceptance_cut --out-dir>.
 # Each instance is a scoped window: a pass is a statement about that window only.
-from .producers import env_producers  # noqa: E402
+from tests.acceptance.producers import env_producers  # noqa: E402
 
 
 @pytest.mark.parametrize("producer", env_producers("ACCEPTANCE_LANE_A_DIR") + env_producers("ACCEPTANCE_LANE_B_DIR"),
@@ -215,7 +218,7 @@ def built_2r16(tmp_path_factory):
     import importlib.util
     if importlib.util.find_spec("scheduler_rs") is None:  # never import it here: it segfaults next to ortools
         pytest.skip("scheduler_rs is not installed")
-    root = Path(__file__).resolve().parent.parent.parent
+    root = Path(__file__).resolve().parent.parent
     d = tmp_path_factory.mktemp("acc_kernel")
     sched, kernel = d / "sched.json", d / "k.json"
     subprocess.run([sys.executable, str(root / "generate_ssa_kernel.py"), "--rounds", "2", "--batch-size", "16",
@@ -277,3 +280,68 @@ def test_built_kernel_implements_with_itself_as_source(built_2r16):
     _, sched = built_2r16
     enc = _source_encoding_of(sched)
     assert replay.implements(sched, enc, source=sched)["checked"]
+
+
+def test_materialising_producer_without_source_is_refused():
+    """cb-review: a producer that materialises but gives no source would skip the emission check (H7)."""
+    from solver.count_bounds.acceptance import Producer
+    prod = json_producer("synth_open")
+    mat = Producer(prod.name, prod.instance, materialise=lambda *a: ("k", "s"), uppers=("exact",))
+    with pytest.raises(AcceptanceFailure, match="must give `source`"):
+        accept(mat)
+
+
+# ---------------------------------------------------------------------------------------------
+# The slice's acceptance case, end to end through accept() (deep: real CP-SAT builds)
+# ---------------------------------------------------------------------------------------------
+@pytest.mark.deep
+def test_slice_2r16_accept_end_to_end(tmp_path):
+    import importlib.util
+    if importlib.util.find_spec("scheduler_rs") is None:
+        pytest.skip("scheduler_rs is not installed")
+    from tests.acceptance.slice_2r16 import producer
+    prod = producer(tmp_path)
+    rep = accept(prod, time_limit=300, det_time=300)
+    print(f"\nACCEPTANCE slice_2r16: oracle optimum {rep['optimum']} ({rep['n_optimal']}/{rep['n_assignments']} "
+          f"optimal assignments), checks {rep['checks']}")
+    print("replay:", json.dumps(rep.get("replay"), default=str)[:1500])
+    assert "C" in rep["checks"]
+
+
+@pytest.mark.deep
+def test_slice_2r16_oracle_vs_forced_rust_enumeration(tmp_path):
+    """Per SelectChoice assignment: the independent oracle's optimum on the Python instance against the
+    scheduler's own CP-SAT forced to that assignment and solved to a proved optimum. REPORTED, not
+    asserted equal: the two models differ in features (see the printed note); only a disagreement in
+    which assignments are optimal is flagged for investigation."""
+    import importlib.util
+    import itertools
+    if importlib.util.find_spec("scheduler_rs") is None:
+        pytest.skip("scheduler_rs is not installed")
+    from tests.acceptance.slice_2r16 import gen, SOLVE, producer
+    prod = producer(tmp_path)
+    inst = prod.instance()
+    orc = oracle.exhaustive(inst, time_limit=300, det_time=300)
+    select = sorted(s for s in (str(o["id"]) for o in prod.source["ssa_ops"] if o["opcode"] == "select_choice"))
+    rows = []
+    for combo in itertools.product(("vselect", "fma"), repeat=len(select)):
+        forced = dict(zip(select, combo))
+        restr = tmp_path / ("f_" + "_".join(combo) + ".json")
+        restr.write_text(json.dumps({"fix_not": {s: [e for e in ("vselect", "fma") if e != a]
+                                                 for s, a in forced.items()}}))
+        _, sched, _ = gen(tmp_path, "f_" + "_".join(combo), [*SOLVE, "--choice-restrictions", str(restr)])
+        d = json.loads(sched.read_text())
+        proved = d["lb_cycles"] == d["total_cycles"]
+        ov = next(v for k, v in orc["values"].items() if all(dict(k)[s] == a for s, a in forced.items()))
+        rows.append((combo, ov, d["total_cycles"], proved))
+    print(f"\nORACLE vs RUST FORCED (sites {select}): (assignment, oracle optimum, rust cycles, rust proved)")
+    for r in rows:
+        print("  ", r)
+    print("  model differences: the oracle models slots, latency-1 dependences, lane-wise scalar shifts as "
+          "8 ALU slots at the op's cycle, exact scratch rectangles; the Rust model has per-lane shift timing, "
+          "scratch pool accounting, split shifts and memory edges; the instance cut refuses some of these.")
+    best_o = min(r[1] for r in rows)
+    best_r = min(r[2] for r in rows)
+    set_o = {r[0] for r in rows if r[1] == best_o}
+    set_r = {r[0] for r in rows if r[2] == best_r}
+    print(f"  optimal sets: oracle {sorted(set_o)} vs rust {sorted(set_r)}; agree: {set_o == set_r}")
