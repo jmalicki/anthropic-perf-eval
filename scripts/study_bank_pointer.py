@@ -139,6 +139,8 @@ def run(out, phase, modes):
         if groups == 0:
             record(Trial(0, unsigned_cse=True))
         if phase == "flow":
+            if groups == 0:
+                record(Trial(0, pointer_mode="window-flow", pointer_limit=16, pointer_start=9, unsigned_cse=True))
             pointer = []
             for limit in (8, 16, 24, 32):
                 trial = Trial(groups, pointer_mode="window-flow", pointer_limit=limit,
