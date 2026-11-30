@@ -35,42 +35,54 @@ Every result on [PROGRESS.md](PROGRESS.md) comes from this loop. In practice the
 
 ## 2. The intended design: two CP-SAT models
 
-The design for scale splits the problem into two CP-SAT models. A narrow interface sits between them.
+The design for scale is one optimization split into two bounded CP-SAT models. Both optimize execution cycles and exchange interface constraints. The split exists to limit solve size.
+
+This section summarises the "Astra" plan, the 902-to-880 trial plan. It is local commits `15b3f09`, `48ad8fae` and `2a38b49` (final), file `docs/studies/902-frontier/README.md`. They are not pushed, so this page does not link them. Their evidence scripts read captures that are not in the repository. Everything in this section is **design**, except the rows marked implemented in the table at the end.
 
 ### Macro model: what to compute
 
-- It **jointly selects** compatible representations and the instructions that implement them, across rounds and groups. For example: a packet layout, the address form that reads it, and the consumer of its lanes.
-- It **counts shared work once.** That includes a table, an offset vector, a broadcast or a bank shared by several sites.
-- It fixes the **interfaces** the micro model must honour: which values exist, their widths, their memory footprints and leases, and the ordering edges between them.
+- **A catalogue of region implementations.** Start from the portable traversal before any instruction form is chosen. Follow the DAG from a packet access to its branch bits, its root and child uses, and any downstream address consumer. Enumerate a few local implementation templates for that connected region. The current 902 implementation is always one of them.
+- **Each template declares its interface:** typed inputs and outputs (with lane maps), private instructions, shared definitions, external live-outs, and memory and scratch effects. A packet-table producer also declares record order and full load footprint.
+- **It jointly selects a cover.** Each implementation is a Boolean. Every demanded semantic value gets exactly one compatible provider. Selecting an implementation demands its inputs. Alternative covers of the same effect are mutually exclusive. A shared table's layout is coupled to all its readers.
+- **It counts shared work once.** A shared definition is active when any consumer needs it, including unchanged external readers. It is then charged once, whether it is a bias vector, a broadcast, a retained intermediate, a routed address or a packet load. This stops two consumers both claiming credit for removing the same op, and stops a rewrite from silently deleting a value used elsewhere.
+- **Its objective is a coarse makespan.** It is estimated from separate flow, load and store capacities, legal ALU/VALU encodings, dependency length and per-window demand, with the pause bundles charged consistently. Only proved bounds become hard cuts. Unconfirmed scratch pressure and sampled timing are penalties.
+- **Its output is a proposal:** the cover, its boundary values, representations and layouts, effect order, and coarse resource and timing allowances. Up to four distinct portfolios are proposed across two rounds of feedback, using no-goods on the exact selection.
 
 ### Micro model: when and where
 
-- It solves **exact bounded scheduling**: issue cycles, engine binding (including scalarised vector ops), and **scratch placement** (physical addresses, including overlapping windows). It does this inside a window, under the interfaces the macro model fixed.
-- A window is dependency-closed. Issue positions and physical allocations at its boundary are pinned.
+- It takes a **connected window** around the binding interfaces. The window includes the competing ops that may move, and the values live into and out of it.
+- Inside the window it chooses **exactly**:
+  - the instruction realization (scalar or vector, engine);
+  - scratch addresses or aliases;
+  - issue cycles.
+- It enforces per-bundle capacities, precedences and latencies, scratch alignment, all eight words of every vector read and write, memory RAW/WAR/WAW edges, and live ranges crossing the boundary.
+- It minimises the makespan, or the boundary completion times that constrain the whole kernel.
+- Budget: about 30 s with one worker per window. No whole-kernel register solve is needed.
 
 ### Rules between the two models
 
-1. **The greedy is an incumbent and a hint only.** It supplies a starting schedule, warm-start values and an upper bound. There is no must-win gate against it. A candidate is not rejected because its greedy schedule loses, and a micro solution does not have to beat the greedy to count.
-2. **Feedback from micro to macro carries only proved conflicts.** An INFEASIBLE window becomes a cut, scoped to the interface choices that window fixed.
-3. **A timeout is UNKNOWN, never infeasible.** It produces no cut and no feasibility conclusion.
-4. **Results are accepted on exact replay.** A kernel counts only after the full-machine simulator, `check_upstream.sh --strict`, and machine-to-SSA replay on both header layouts.
+1. **The greedy is an incumbent and a hint only.** It can seed placements and supply upper bounds. There is no must-win gate against it. Promising macro choices go to the micro model even when the greedy ties or regresses. A threshold prunes only with an admissible bound. A graph that cannot reach 880 can still improve on 902.
+2. **Feedback carries only proved conflicts.** A proven semantic or physical incompatibility cuts only the implicated conjunction of choices and its boundary conditions. Infeasibility under pinned neighbours or an artificial quota is provisional. The macro model may then relax the window, the timing, the interface or the neighbouring choices, and re-solve.
+3. **A timeout is UNKNOWN, never infeasible.** A slow but feasible portfolio updates cost estimates. It does not exclude its parts from other portfolios.
+4. **Refinement is sequential.** When lowering reveals a new route or a shared live definition, it is exposed as a conditional implementation under its parent choices, and the macro model re-solves with those parent choices free.
+5. **Acceptance is exact.** A micro solution is stitched into the program. It becomes the incumbent only after full-machine simulation and proofs on both header layouts. The winning macro choices and micro realization are serialized for replay.
 
 ### What exists and what is design only
 
 | Piece of the design | Status | Where |
 |---|---|---|
 | Count model over representations, calibrated from the emitter, with simulator-measured acceptance | **Implemented** (Stage 1) | `scripts/emission_structure.py refine`, `scripts/emission_refine.py` |
-| Shared setup charged once in the count model | **Partial.** Some families charge once-per-plan setup, such as the affine address offsets ([composed-packet-plans.md](studies/composed-packet-plans.md#search-and-checks)). There is no general mechanism. | family choice modules |
-| Joint selection of representations and instructions across families | **Design only.** Today families are chosen in sequence, with quotas. | |
+| Region catalogue and joint cover selection with typed interfaces | **Design only.** Today families are chosen in sequence with quotas. The address selector enumerates transitions and bias modes on measured parent plans. | today: `scripts/emission_packet_address_choices.py` |
+| Shared work charged once | **Partial.** Some families charge once-per-plan setup, such as the affine address offsets ([composed-packet-plans.md](studies/composed-packet-plans.md#search-and-checks)). There is no general mechanism. | family choice modules |
 | Sound no-goods from measured builds (the floor bounds every schedule) | **Implemented** | `scripts/emission_loop.py` (`nogood` mode) |
 | Exact whole-program scheduling and binding with a scratch-count constraint | **Implemented**, but it does not scale to 16 rounds | `scheduler_rs/src/cpsat_scheduler/model.rs` |
 | Bounded window solve with a pinned boundary | **Implemented** for scheduling and binding | `scheduler_rs/src/cpsat_scheduler/window.rs`, `scripts/window_optimality_probe.py` |
-| Scratch placement inside the micro model (physical addresses, overlapping windows) | **Design only.** Placement is a post-pass. | `scheduler_rs/src/address_assign.rs` (today's post-pass) |
-| Micro-to-macro feedback of proved conflicts, with timeout treated as UNKNOWN | **Design only** | |
-| Sequential refinement: alternating macro solves and bounded micro windows, each macro solve seeing earlier proved conflicts | **Design only.** The window probe's rolling pass refines schedules only. It sends nothing back to plan choice. | |
+| Scratch placement inside the micro model (addresses, overlapping vector windows) | **Design only.** Placement is a post-pass. | today: `scheduler_rs/src/address_assign.rs` |
+| Micro-to-macro feedback of proved conflicts, timeout as UNKNOWN | **Design only** | |
+| Sequential refinement with conditional sub-catalogues | **Design only.** The window probe's rolling pass refines schedules only, with no feedback to plan choice. | |
 | Greedy as incumbent and hint, no must-win gate | **Partial.** CP-SAT takes the greedy as warm start and horizon. Stage 1 still ranks proposals by greedy-scheduled simulator cycles. | |
 
-> **TODO (coordinator):** the "Astra" plan for matched compiler trials from the verified 902 and 880 captures is local commit `15b3f09` (`docs/studies/902-frontier/README.md`). It is not on any remote branch as of 2026-11-30, and a design addendum is still to come. Link both here once they are reachable from this page's base. Until then this page cites neither.
+The first regions the plan targets, and its capacity arithmetic, are summarised on [PROGRESS.md](PROGRESS.md#next-planned-trials-design-not-measured).
 
 ## Further reading
 

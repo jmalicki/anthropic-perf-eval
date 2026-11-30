@@ -85,6 +85,30 @@ An overlap experiment ran locally today. Its results are not in any PR, so they 
 - **Round 15, group 1.** Splicing the overlap consumer into the 902 schedule is proved infeasible as a local change. Flow slots block it, and ALU slots block it independently.
 - **Round 15, group 3.** The splice fits. The kernel still runs at **902 cycles**. ALU slots go from 10,646 to 10,638 and flow slots from 814 to 815. **There is no cycle gain.**
 
-A ranked plan for the next trials, written against the verified 902 and 880 captures, exists only as a local, unpushed commit.
+A ranked plan for the next trials, written against the verified 902 and 880 captures, is summarised below.
 
-> **TODO (coordinator):** link the 902-to-880 trial plan ("Astra", local commit `15b3f09`, `docs/studies/902-frontier/`) and its design addendum once they are pushed to a branch this page's base can reach. Until then this page does not cite their numbers.
+## Next planned trials (design, not measured)
+
+This summarises the "Astra" plan: local commits `15b3f09`, `48ad8fae` and `2a38b49` (final), file `docs/studies/902-frontier/README.md`. It is not pushed, and its audit scripts read captures that are not in the repository, so it is not linked. All numbers below are the plan's per-site estimates, made before setup or scheduling effects. **No combined schedule and no 880 result has been demonstrated.** The plan has the macro model choose among these regions jointly ([ARCHITECTURE.md](ARCHITECTURE.md#2-the-intended-design-two-cp-sat-models)).
+
+1. **First three-bit packet address and its carry (A, B).** Select one of four shared offsets from the first two bits, then add the last bit in one FMA.
+   - At 30 sites this saves 1 equivalent for 1 flow slot each (A ≤ 30).
+   - At the two FMA-form sites it saves 2 for 3 flow slots each (B ≤ 2).
+   - The gross envelope is −34 equivalents and +36 flow slots.
+2. **Shared child and grandchild bank (C).** Reuse one restored bank and one predicate address for the round-6 child and the round-7 grandchild.
+   - Each site saves 1 equivalent and 1 flow slot. It adds 1 load and 16 stores (C ≤ 32).
+   - The capture shows no free load slot in group 30's critical interval. A fixed splice therefore fails, and neighbouring loads must be able to move.
+   - An earlier disjoint-pool child bank regressed to 1,010 ([full-packet-bank-comparison.md](studies/full-packet-bank-comparison.md#two-way-child-bank-experiment)).
+3. **Shallow overlap (S).** Each site saves 1 equivalent for 1 flow slot (S ≤ 64). Only one site (round 15, group 3) has a whole-kernel feasibility witness. It is the no-gain local result above.
+
+Savings total S + C + A + 2B. Against the 105.75-equivalent shortfall:
+
+| Case | Gross equivalents saved | Added flow | Arithmetic capacity left at 880 |
+|---|---:|---:|---:|
+| 32 shallow, 32 shared banks, all addresses | 98 | 36 | −7.75 |
+| 48 shallow, 24 shared banks, all addresses | 106 | 60 | +0.25 |
+| 64 shallow, 32 shared banks, all addresses | 130 | 68 | +24.25 |
+
+- Even with every bank and address site, at least 40 shallow sites are needed at perfect packing.
+- The last row also needs two flow slots reclaimed, for example by re-encoding two constant `add_imm`s as loads.
+- The 902 greedy schedule leaves 59.25 arithmetic equivalents unused. Even the full-coverage case must recover 35 of those.
