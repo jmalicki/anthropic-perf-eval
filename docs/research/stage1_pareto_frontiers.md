@@ -1,0 +1,501 @@
+# Can a compact Stage 1 hand Stage 2 a Pareto frontier?
+
+Research note, November 2026. Speculative. No code, defaults, schemas or solver runs change.
+
+The plan of record splits one optimization into two bounded models (local commit 2a38b49,
+`docs/studies/902-frontier/README.md`, section "One optimization with two bounded CP-SAT models").
+Terminology for witnesses, certificates and scope follows the uncertainty note (local commit
+97989092, `docs/research/macro_micro_uncertainty.md`). This note asks a narrower question. Can
+Stage 1 compute, per site or per region, the set of *trade-offs* between demand coordinates, and
+leave the choice among them to Stage 2?
+
+Every claim carries one label:
+
+- **THEOREM**: holds in general. A proof sketch follows it.
+- **SCOPED GUARANTEE**: holds within a stated scope (a model, an objective, a context class).
+- **CONJECTURE**: not proved. Section 8 says what would settle it.
+- **OBSERVATION**: measured. The source is given. Not a claim about other instances.
+
+One objective stays primary throughout: **simulator cycles** of the whole stitched kernel. Every
+coordinate below is a proxy for it. No front, floor or score replaces it.
+
+## 0. Motivation
+
+**OBSERVATION** (local measurements from uncommitted experiment artifacts; not reproducible from
+the repository):
+
+| Kernel (simulator cycles) | Peak scratch (words of 1,536) | FLOW ops | Arithmetic (vector-op equivalents) |
+|---|---:|---:|---:|
+| 898 | 1,477 | 840 | 6,660.75 |
+| 897 | 1,533 | 848 | 6,658.75 |
+
+- The 897 kernel has 2 fewer arithmetic equivalents, 8 more FLOW ops and 56 more scratch words.
+- Neither dominates the other on these three coordinates. The faster one sits 3 words below the
+  scratch budget.
+- The 897 was found by enumeration, not by a model.
+- The componentwise best, (6,658.75 arithmetic, 840 FLOW, 1,477 words), was observed in neither.
+  Whether any program attains it is unknown.
+
+This is the shape the hypothesis is about. A Stage 1 that ranks by one score, or that prunes on
+scratch with a safety margin of more than 3 words, would not have offered the 897's choices.
+
+## 1. The hypothesis
+
+**H (CONJECTURE).** Fix the site classes of the 902-frontier plan (first three-bit address and its
+carry, shared child/grandchild bank, shallow overlap). For each site, let Stage 1 compute an
+epsilon-Pareto set over the demand vector
+
+`d = (arithmetic equivalents, FLOW, LOAD, STORE, peak private scratch words, boundary latency matrix)`
+
+with `epsilon = (1, 1, 1, 1, 8, 0)` and at most `K = 8` entries per site, plus a coverage ledger
+(section 6.2). Then, on every held-out slice of at most 4 adjacent sites, the best joint choice
+*restricted to front entries* is within **1 simulator cycle** of the best joint choice over *all*
+enumerated alternatives, when both are realised by the same Stage 2.
+
+H is falsified by any one of:
+
+1. a held-out slice where the restricted optimum is more than 1 cycle worse;
+2. more than 10% of sites needing `K > 8` to meet the epsilon target;
+3. Stage 1 cost exceeding the Stage 2 cost it was meant to save (section 8).
+
+H is deliberately weaker than "Stage 1 finds the optimum". It claims only that the front does not
+lose the optimum, up to a stated tolerance, on a stated class.
+
+## 2. Three kinds of comparison
+
+These are different statements. Mixing them is the main hazard.
+
+### 2.1 Dominance between alternatives (exact Pareto)
+
+Each alternative `x` has one exact demand vector `d(x)`. `A` **dominates** `B` if
+`d_k(A) <= d_k(B)` for every coordinate `k` and `<` for some. The **exact Pareto set** is the set of
+non-dominated alternatives.
+
+- It is defined only once every coordinate is a single exact number. Op counts per engine are
+  (`scripts/emission_structure.py` calibrates them exactly from the emitter). Peak scratch and
+  timing are not: they depend on the schedule.
+- **THEOREM.** Exact dominance in aggregate `d` does not imply fewer simulator cycles in every
+  context. Sketch: witness (b) is a counterexample. Section 3 gives a condition that does.
+
+### 2.2 Dominance between certified envelopes
+
+When a coordinate depends on realisation (shift decisions, placement, address layout), Stage 1 can
+only certify an interval `[lo_k(x), hi_k(x)]`: every realisation of `x` has `d_k` inside it.
+`A` **envelope-dominates** `B` if `hi_k(A) <= lo_k(B)` for every `k`.
+
+- **THEOREM.** Envelope dominance implies that every realisation of `A` dominates every realisation
+  of `B` in `d`. Sketch: `d_k(a) <= hi_k(A) <= lo_k(B) <= d_k(b)`.
+- It is therefore exactly as weak as 2.1 about cycles. It is only stronger about *certainty*.
+- Overlapping envelopes are **incomparable**, not "about equal". Both entries stay.
+- An envelope is a certificate only within its scope (the model it was proved in, its pins). A
+  "bound" from a model that relaxes nothing it needs to is a certificate; an estimate from a sample
+  schedule is not (uncertainty note, D3 and D6).
+
+### 2.3 Heuristic ranking
+
+A score `h(x)` (weighted sum, learned cost, distance to the ideal point) orders alternatives.
+
+- **SCOPED GUARANTEE.** None, beyond the scope of the score itself. A ranking may order
+  *exploration*. It must never *delete*. Section 6.2 makes this an invariant.
+
+### 2.4 Epsilon-Pareto (approximate)
+
+A set `P_eps` is an **additive epsilon-Pareto set** if every exact non-dominated point `y` has some
+`p` in `P_eps` with `d_k(p) <= d_k(y) + eps_k` for every `k`. (Multiplicative variants use
+`(1 + eps) d_k(y)`. Additive suits integer counts.)
+
+- **THEOREM (transfer to the capacity floor).** Let `floor(d) = max_e ceil(d_e / cap_e)` over
+  engines `e`. If `p` epsilon-covers `y`, then `floor(d(p)) <= floor(d(y)) + max_e ceil(eps_e / cap_e)`.
+  Sketch: `ceil((a + b) / c) <= ceil(a / c) + ceil(b / c)`, and `max` is monotone. With
+  `eps_FLOW = 1` and FLOW capacity 1, the floor can move by 1 cycle.
+- This transfers epsilon to the *floor*, a proxy for the ops of one emission
+  (`docs/BOUND_GAP_ANALYSIS.md`, `scripts/schedule_report.py`). It does not transfer to simulator
+  cycles. No Lipschitz bound from `d` to cycles is known, and witness (b) shows that none exists
+  for aggregate `d`.
+
+## 3. When can one alternative replace another for every context?
+
+This is the only kind of pruning that is sound for the real objective with no further scope.
+
+**Setting.** A *site* is a connected region with a fixed interface: typed inputs `I`, outputs `O`
+(with lane maps), declared shared definitions, and memory effects. An *alternative* is an op
+graph implementing it. A *local placement* `p` of an alternative fixes, relative to absolute
+cycles:
+
+- `u_e(p, t)`: slots used on engine `e` at cycle `t`;
+- `first_i(p)`, `last_i(p)`: first and last read cycle of each input `i`;
+- `vis_j(p)`: cycle at which each output `j` becomes visible;
+- `W(p)`: the set of (scratch word, cycle) pairs it occupies, under an address map, counting
+  private values and the words its outputs occupy from their write;
+- `M(p)`: its memory operations with their cycles.
+
+A *context* is everything else in the program: other ops, their placements and addresses,
+availability of `I`, consumers of `O`.
+
+**THEOREM (placement-wise substitution).** Suppose `A` and `B` implement the same interface (same
+output values for every input satisfying the preconditions, proved e.g. by
+`verification/ssa_equivalence.py`). Suppose that for every local placement `p_B` of `B` there is a
+local placement `p_A` of `A` such that:
+
+1. `u_e(p_A, t) <= u_e(p_B, t)` for every engine `e` and **every cycle** `t`;
+2. `first_i(p_B) <= first_i(p_A)` and `last_i(p_A) <= last_i(p_B)` for every input `i`;
+3. `vis_j(p_A) <= vis_j(p_B)` for every output `j`;
+4. `W(p_A)` is contained in `W(p_B)` after renaming `A`'s private values onto words `B` used at
+   those cycles, respecting 8-word vector alignment;
+5. `M(p_A) = M(p_B)` (same memory ops at the same cycles), or both are empty.
+
+Then for every feasible whole program containing `B`, swapping `p_B` for `p_A` gives a feasible
+program with no more cycles. So `A` can replace `B` in every context.
+
+*Proof sketch.* Keep the context fixed. (1) No engine exceeds capacity in any cycle, and `A` issues
+only in cycles where `B` issued, so the last issue cycle does not grow. (2) Each input was
+available by `first_i(p_B)`, hence by any later read. Its live range is not extended. (3) Every
+consumer read `j` at or after `vis_j(p_B)`, hence after `vis_j(p_A)`. (4) The context used no word
+that `B` occupied at that cycle, so `A`'s writes clobber nothing and its reads see its own values.
+(5) Memory order is unchanged. Equivalence makes every output value the same. Simulation of the
+stitched program then gives the same final memory in no more cycles. ∎
+
+**Why aggregate dominance is not enough.** Conditions 1 to 4 are *per cycle and per placement*.
+Aggregate demand is a sum over cycles (`sum_t u_e`) and a max over cycles (peak scratch). Summing
+forgets *when* the demand falls. Condition 2 and 3 are per input and per output, not one critical
+path length. Witness (b) has `d(A) < d(B)` in every aggregate coordinate, yet `B` is strictly
+better in one context.
+
+**CONJECTURE (converse, for unrestricted contexts).** If some placement `p_B` has no `p_A`
+satisfying 1 to 5, there is a context where `B` is feasible at some cycle count and `A` is not.
+Sketch: build a context that fills every slot and word `B` leaves free in a target window, makes
+each input available exactly at `first_i(p_B)`, and reads each output exactly at `vis_j(p_B)`. Then
+any `A` placement must fit inside `B`'s footprint. The gap is condition 5 and alignment: we have
+not shown that such a context is realisable by legal ops of this ISA.
+
+**OBSERVATION (by inspection of the definitions, not measured).** Condition 1 forces `A`'s ops into
+cycles where `B` had ops. Between structurally different alternatives (different op graphs, as in
+every site class of the 902 plan) it essentially never holds. So **exact, context-free pruning
+removes almost nothing**. Real pruning must be **scoped**: to a context class (a pinned window, a
+known boundary), or to a proxy objective (the floor). That scope must travel with the front entry.
+
+## 4. Joint correlations: the ideal point is usually out of reach
+
+The **ideal point** is the componentwise minimum over the front. The **nadir** is the
+componentwise maximum over the front.
+
+- **THEOREM.** If the ideal point is attained, it alone is the Pareto set. Sketch: it dominates or
+  equals every point. Hence a front with two or more points has an unattainable ideal point.
+- In witness (a) the composite (V, F) front is `(0,3), (2,2), (4,1), (6,0)`. The ideal `(0,0)` is
+  unattainable.
+- The coordinates are *jointly* constrained across sites. Shared definitions (a broadcast charged
+  once), a shared bank lease, and shared scratch make the composite demand not a sum of per-site
+  demands. A per-coordinate interval box `[min_k, max_k]` cannot express "fewer FLOW here forces
+  more scratch there" (the uncertainty note's counterexample A is the same effect for counts).
+- **THEOREM (additive coordinates compose).** If a composite coordinate is the sum of per-site
+  coordinates, with independent choices and no shared charges, then every non-dominated composite
+  uses only per-site non-dominated alternatives. Sketch: replacing a dominated site choice with
+  its dominator dominates the composite.
+- **THEOREM (the converse fails, and so does the theorem for max and timing).** A sum of per-site
+  non-dominated points can be dominated. Example: site 1 has `{(0,3), (1,0)}`, site 2 has
+  `{(0,1), (3,0)}`, all non-dominated per site. The composite `(0,3) + (3,0) = (3,3)` is dominated
+  by `(1,0) + (0,1) = (1,1)`. For peak scratch (a max over time, of a sum over
+  sites alive at that time) and for timing, a site-dominated choice can be required (witness (b)).
+  Sketch: the counterexamples.
+
+## 5. Tiny witnesses
+
+Unit-time ops. A result is visible one cycle after issue. Engines `V` and `F`, one slot each per
+cycle. Makespan = last issue cycle + 1. Every number below is checked by the script in 5.3.
+
+### 5.1 Witness (a): fastest alone loses after composition
+
+- Each of three sites `s0, s1, s2` takes `P` or `Q`.
+- `P` = one `F` op. Alone: makespan **1**.
+- `Q` = two chained `V` ops. Alone: makespan **2**.
+
+By hand: `P` everywhere puts 3 ops on `F`: makespan 3. Two `P` and one `Q` puts 2 ops on each
+engine, and `Q`'s chain fits in cycles 0 and 1: makespan **2**. One `P` and two `Q` puts 4 ops on `V`:
+4. So the per-site winner `P` loses by one cycle when chosen everywhere.
+
+Lessons:
+
+- Per-site "fastest" is a heuristic ranking (2.3). It is not a dominance.
+- `P` and `Q` are mutually non-dominated in `(V, F)`: `(0,1)` against `(2,0)`. An exact front keeps
+  both. Stage 2's joint choice picks the mix.
+
+### 5.2 Witness (b): aggregate dominance, but the dominated form is needed
+
+This is the shape of R17 (`--index-early-terms`, `docs/CRITICAL_PATH.md`;
+proof `R17-index-early-terms` in `verification/rewrites.py`): `V - (2n + bit) = madd(n, -2, V) - bit`.
+
+- Interface: inputs `n`, `V`, `bit`; output `y`.
+- `A`: `a1 = 2n + bit` (one multiply-add), `a2 = V - a1`. Two `V` ops. Longest path 2.
+- `B`: `c = broadcast(-2)`, `b1 = madd(n, c, V)`, `b2 = b1 - bit`. Three `V` ops. Longest path 3.
+
+`A` strictly dominates `B` on every aggregate: ops (2 < 3), `F` (0 = 0), longest path (2 < 3).
+
+- Context 1: `bit` arrives at cycle 2. `A`: `a1` at 2, `a2` at 3, makespan **4**. `B`: `c` at 0,
+  `b1` at 1, `b2` at 2, makespan **3**. `B` wins.
+- Context 2: `bit` arrives at 0, plus two independent `V` ops. `A`: 4 `V` ops, makespan **4**.
+  `B`: 5 `V` ops, makespan **5**. `A` wins.
+
+So neither replaces the other (section 3). If the `-2` broadcast is shared with other sites (the
+setup field of section 7), `B`'s marginal cost falls to 2 ops and the aggregate gap closes, so
+even the aggregate comparison depends on what else is chosen. The deciding quantity is the **latency from `bit` to
+`y`**: 2 for `A`, 1 for `B`. The aggregate longest path (`max` over inputs) hides it. A front entry
+needs the per-input to per-output latency matrix, not one depth number.
+
+The repository records the same pattern at scale (OBSERVATION, `docs/CRITICAL_PATH.md`): R17 final
+costs one extra op and takes one cycle off the tail bound `q`; with the greedy it gives 1,038
+against 1,039 on the index plan, and 1,031 against 1,030 on the path plan. Same rewrite, opposite
+sign, depending on context.
+
+### 5.3 Script and output
+
+Pure Python, exact by backtracking. It is not a repository file. The weighted-sum part belongs to
+section 6.1.
+
+```python
+import itertools
+
+CAP = {"V": 1, "F": 1}
+
+
+def makespan(ops):
+    """ops: name -> (engine, release, [preds]). Unit time, latency 1. Exact by backtracking."""
+    names = list(ops)  # given in topological order
+    lb = max(len([o for o in ops.values() if o[0] == e]) for e in CAP)
+    for T in range(lb, 20):
+        use, st = {}, {}
+
+        def place(i):
+            if i == len(names):
+                return True
+            n = names[i]
+            eng, rel, preds = ops[n]
+            est = max([rel] + [st[p] + 1 for p in preds])
+            for t in range(est, T):
+                if use.get((eng, t), 0) < CAP[eng]:
+                    use[eng, t] = use.get((eng, t), 0) + 1
+                    st[n] = t
+                    if place(i + 1):
+                        return True
+                    use[eng, t] -= 1
+            return False
+
+        if place(0):
+            return T
+    raise ValueError
+
+
+# Witness (a): P = one F op; Q = two chained V ops. Three sites.
+def site(s, c):
+    if c == "P":
+        return {s + "p": ("F", 0, [])}
+    return {s + "q1": ("V", 0, []), s + "q2": ("V", 0, [s + "q1"])}
+
+print("(a) alone: P", makespan(site("x", "P")), " Q", makespan(site("x", "Q")))
+for combo in itertools.product("PQ", repeat=3):
+    ops = {}
+    for i, c in enumerate(combo):
+        ops.update(site("s%d" % i, c))
+    v = sum(1 for o in ops.values() if o[0] == "V")
+    f = sum(1 for o in ops.values() if o[0] == "F")
+    print("   ", "".join(combo), "V=%d F=%d makespan=%d" % (v, f, makespan(ops)))
+
+# Witness (b): R17 shape. A: a1 = 2n+bit, a2 = V-a1. B: c = bcast(-2), b1 = madd(n,c,V), b2 = b1-bit.
+def alt(name, r_bit):
+    if name == "A":
+        return {"a1": ("V", r_bit, []), "a2": ("V", 0, ["a1"])}
+    return {"c": ("V", 0, []), "b1": ("V", 0, ["c"]), "b2": ("V", r_bit, ["b1"])}
+
+print("(b) totals: A V=2 depth=2, B V=3 depth=3")
+for r_bit, extra in [(2, 0), (0, 2)]:
+    for name in "AB":
+        ops = alt(name, r_bit)
+        for k in range(extra):
+            ops["ctx%d" % k] = ("V", 0, [])
+        print("    bit release %d, %d context V ops: %s makespan=%d"
+              % (r_bit, extra, name, makespan(ops)))
+
+# Weighted sum vs epsilon-constraint on three discrete points (a, f); true cost max(a, f).
+pts = [(0, 10), (10, 0), (6, 6)]
+chosen = set()
+for k in range(0, 101):
+    w = k / 100
+    chosen.add(min(pts, key=lambda p: (w * p[0] + (1 - w) * p[1], p)))
+print("weighted sum ever picks:", sorted(chosen))
+print("max(a,f):", {p: max(p) for p in pts})
+front, eps = [], 10**9
+while True:
+    feas = [p for p in pts if p[1] <= eps]
+    if not feas:
+        break
+    best = min(feas, key=lambda p: (p[0], p[1]))
+    front.append(best)
+    eps = best[1] - 1
+print("epsilon-constraint finds:", front)
+```
+
+Output (re-run; matches the text):
+
+```text
+(a) alone: P 1  Q 2
+    PPP V=0 F=3 makespan=3
+    PPQ V=2 F=2 makespan=2
+    PQP V=2 F=2 makespan=2
+    PQQ V=4 F=1 makespan=4
+    QPP V=2 F=2 makespan=2
+    QPQ V=4 F=1 makespan=4
+    QQP V=4 F=1 makespan=4
+    QQQ V=6 F=0 makespan=6
+(b) totals: A V=2 depth=2, B V=3 depth=3
+    bit release 2, 0 context V ops: A makespan=4
+    bit release 2, 0 context V ops: B makespan=3
+    bit release 0, 2 context V ops: A makespan=4
+    bit release 0, 2 context V ops: B makespan=5
+weighted sum ever picks: [(0, 10), (10, 0)]
+max(a,f): {(0, 10): 10, (10, 0): 10, (6, 6): 6}
+epsilon-constraint finds: [(0, 10), (6, 6), (10, 0)]
+```
+
+## 6. Generating fronts
+
+### 6.1 Epsilon-constraint against one weighted sum
+
+- **Weighted sum.** Minimise `sum_k w_k d_k` for a few weight vectors.
+- **THEOREM.** For any positive weights, the minimiser is a *supported* point: a non-dominated
+  point on the lower convex hull of the attainable set. A non-dominated point strictly above the
+  hull is never the unique minimiser for any weights. Sketch: if `y` lies strictly above the
+  segment between hull points `p` and `q`, then `w . y > min(w . p, w . q)` for every `w > 0`.
+- Example (5.3): points `(0,10)`, `(10,0)`, `(6,6)` in (arithmetic, FLOW). All three are
+  non-dominated. `(6,6)` has weighted sum `6` against `min(10w, 10(1-w)) <= 5`. No weight picks it.
+  Yet with a max-like true cost (`max(a, f)`, the shape of a capacity floor) it is the best by 4.
+- Discrete choice sets are where unsupported points live. Our sites are discrete.
+- **Epsilon-constraint.** Minimise one coordinate subject to `d_k <= eps_k` on the others, then
+  tighten. **THEOREM (bi-objective, integer).** Minimise `d_1` lexicographically then `d_2`, subject
+  to `d_2 <= eps`; set `eps` to the found `d_2 - 1`; repeat until infeasible. This enumerates
+  exactly the non-dominated set, supported or not, in `N + 1` solves for `N` points. Sketch: each
+  solve returns the non-dominated point with largest `d_2` below the previous one; integrality
+  means no point is skipped. (The method is due to Haimes and to Chankong and Haimes, from
+  recollection; the repo has no implementation.)
+- For `p >= 3` coordinates the number of solves grows with the number of boxes that must be split.
+  **CONJECTURE / recollection.** Box-splitting methods (Kirlik and Sayın, 2014) need on the order of
+  `N^(p-1)` solves in the worst case. Not checked against the paper here.
+
+### 6.2 Lazy expansion with a coverage ledger
+
+Stage 1 cannot afford a full front for every site. It can afford to be *honest about what it did
+not compute*.
+
+- The **ledger** partitions the (discretised) coordinate space of each site into boxes. Each box is
+  in one state: `open` (not examined), `point` (a non-dominated alternative found, with its
+  envelope), `empty` (proved: no alternative of this site has `d` in the box, within the proof's
+  scope), `dominated` (inside the cone of a found point), or `unknown` (a solve hit its budget).
+- **Rule 1.** A ranking may choose *which* open box to examine next. It may not change any box's
+  state.
+- **Rule 2.** `unknown` is never `empty` (uncertainty note, D5).
+- **Rule 3.** A box may be closed without examination only by a sound bound against the primary
+  objective: e.g. every program using an alternative in this box has a floor at or above the
+  current incumbent's simulator cycles. (The floor is a valid lower bound for the ops of that
+  emission; `scripts/schedule_report.py`.)
+- **THEOREM (recall invariant).** Under rules 1 to 3, every non-dominated alternative of the site
+  lies in a `point` box's epsilon neighbourhood, or in an `open` or `unknown` box, or in a box
+  closed by rule 3 (and then cannot beat the incumbent). Sketch: induction over ledger updates;
+  each update closes a box only by finding a point, proving emptiness, dominance by a found point,
+  or a sound bound.
+- **Coverage** is reported as the fraction of the space's boxes that are not `open` or `unknown`.
+  It is a statement about Stage 1's work, not about quality.
+
+### 6.3 Frontier explosion and cost
+
+- **THEOREM (size bound).** With integer coordinates in ranges `R_1..R_p`, a front has at most
+  `prod_{k >= 2} (R_k + 1)` points. Sketch: at most one non-dominated point per value of
+  `(d_2..d_p)`. With epsilon boxes, replace `R_k + 1` by `ceil(R_k / eps_k) + 1`.
+- Per site this is small. For an address site the FLOW range is 0 to 3 and the arithmetic range a
+  few equivalents (`docs/studies/902-frontier/README.md`, section "Ranked representation
+  opportunities"), so its (arith, FLOW) front has at most 4 points.
+- Across sites it is not. **THEOREM.** A composite front over `n` sites with `k` alternatives each has
+  at most `min(k^n, size bound on the composite ranges)` points. Sketch: there are `k^n`
+  combinations, and the size bound applies to any set of integer vectors. Whether `k^n` is
+  approached here is not known.
+- Consequence (**CONJECTURE**). Stage 1 should publish per-site (or per-small-region) fronts and
+  *not* compose them. Composition is Stage 2's job, because Stage 2 sees time.
+
+### 6.4 Stop criteria
+
+Stage 1 stops on the first of:
+
+1. **Epsilon.** Every box at granularity `eps` is closed.
+2. **Coverage.** All open boxes are closed by rule 3 against the incumbent.
+3. **Budget.** A deterministic-time budget (`--cpsat-deterministic-time` style, so runs are
+   reproducible) is spent. Open and unknown boxes stay open in the ledger and travel to Stage 2.
+
+Only stops 1 and 2 support "the front is complete to epsilon". Stop 3 supports "the front contains
+these points".
+
+## 7. Interface to Stage 2
+
+Stage 2 jointly chooses one entry per site, binds shared definitions and layouts, and realises
+issue cycles and addresses. Its objective is simulator cycles of the whole program. It may always
+choose the incumbent cover (the measured 898 plan, or 902 in the README) so it cannot regress.
+
+A front entry must carry:
+
+| Field | Content | Why |
+|---|---|---|
+| Interface | Typed inputs and outputs, lane maps, representation and layout, memory effects, declared shared definitions it activates | Section 3: only same-interface entries are alternatives. Section 4: shared charges are how composites stop being sums |
+| Certified envelope | `[lo, hi]` per coordinate: arithmetic, FLOW, LOAD, STORE, private scratch peak, and the **input-to-output latency matrix**. Each with its scope: the model it was proved in, pins, target | Witness (b): one depth number is not enough. 2.2: envelopes, not points |
+| Setup | Shared definitions (broadcasts, constants, bank addresses) with a sharing key, charged once by Stage 2 | README "Cover and price": charge an invariant exactly once |
+| Witness | An SSA fragment, its equivalence proof reference (`verification/ssa_equivalence.py`), and one local placement that attains the `hi` end of the envelope | A certificate without a witness may be empty; a witness without a proof may be wrong |
+| Ledger | The site's open and unknown boxes | 6.2: Stage 2 must know what was not explored, and may request expansion of a box |
+
+**SCOPED GUARANTEE.** If every entry's equivalence proof holds and Stage 2 validates the stitched
+kernel (`verification/kernel_dataflow.py`, `scripts/check_upstream.sh --strict`), any kernel Stage 2
+returns is correct. Its cycles are an upper bound on the optimum. Nothing in the front proves a
+lower bound on cycles except entries closed by rule 3.
+
+## 8. Suggested evaluation
+
+All offline, on saved artifacts. No full-kernel solver runs.
+
+1. **Slices.** Take held-out slices of 2 to 4 adjacent sites from the 902 plan's classes: shared
+   bank sites (32 groups) and shallow-overlap spans (64 spans). Hold out slices whose sites were
+   not used to tune epsilon or `K`.
+2. **Ground truth.** For each slice, enumerate *every* alternative per site (a few per site, so at
+   most a few hundred combinations), and realise each combination with a bounded window solve with
+   the surrounding kernel pinned (`scripts/window_optimality_probe.py`,
+   `docs/WINDOW_OPTIMALITY_PROBE.md`; 30 s, one worker, deterministic time). This gives the
+   best cycles over all combinations *in that pinned context*.
+3. **Front run.** Build per-site fronts and ledgers. Realise only front combinations.
+4. **Compare.** Restricted best against full best. Also against two baselines: one weighted sum
+   (6.1), and fastest-alone (witness (a)).
+5. **Spot check.** Stitch the slice winner into the whole kernel and simulate. Pinned-context gains
+   are scoped to the pins (uncertainty note, example 2), so a whole-kernel run is the only
+   confirmation.
+
+Costs (**CONJECTURE**, estimates): per slice, ground truth is at most `k^n` window solves (`k <= 4`,
+`n <= 4`: 256 x 30 s, about 2 hours single-threaded); the front run should be one tenth of that.
+Stage 1 per site is `N + 1` small solves (6.1).
+
+Falsifiers:
+
+- H's three conditions (section 1).
+- The weighted-sum baseline matches the front on every slice. Then the front buys nothing.
+- The pinned-window ranking disagrees with the whole-kernel simulation on the slice winner in more
+  than one slice out of five. Then the evaluation itself is not measuring the right thing, and
+  the result is inconclusive.
+
+## 9. Open questions
+
+1. Can the converse of the substitution theorem (section 3) be proved for contexts made of legal
+   ops of this ISA, including 8-word alignment and memory ordering?
+2. Scratch is a joint coordinate: the 897 kernel's 1,533 words is a property of the whole program,
+   not of any site. What per-site scratch envelope is both sound and tight enough to keep the
+   897's choices? A private peak ignores overlap with neighbours; an occupancy-in-time profile is
+   closer to condition 4 but much larger.
+3. Which site choices did the 897 kernel make, and would the epsilon front of H have contained them?
+   This is the cheapest retrospective falsifier and needs only the saved artifacts.
+4. Is the boundary latency matrix enough timing information, or do resource *windows* (demand by
+   time bucket, as the README's macro model proposes) also need to be on the front?
+5. Does `epsilon = 8` scratch words lose the 897? It sat 3 words below the budget. An epsilon that
+   rounds scratch up can turn a feasible choice infeasible in Stage 2's accounting.
+6. When are per-site fronts too local? If most of the gain comes from shared definitions between
+   sites, the right unit is a region (README "Build a small catalog"), and the front should be
+   computed per region.
