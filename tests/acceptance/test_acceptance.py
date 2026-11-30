@@ -250,3 +250,27 @@ def test_built_kernel_replays_at_its_own_size(built_2r16):
     assert (k["rounds"], k["batch_size"]) == (2, 16)
     out = replay.replay(kernel, sched)
     assert "PROVED" in out["dataflow"] and out["cycles"] > 0
+
+
+def test_implements_requires_the_same_emission_as_the_source():
+    from solver.count_bounds import replay
+    src = dict(_fake_sched(["vselect"], ["const"]), git_sha="abc", run_options={"rounds": 2, "cpsat_time_limit": 5})
+    same = dict(_fake_sched(["vselect"], ["const"]), git_sha="abc", run_options={"rounds": 2, "cpsat_time_limit": 99})
+    assert replay.implements(same, {"5": "vselect"}, source=src)         # solver options may differ
+    other_sha = dict(same, git_sha="def")
+    with pytest.raises(replay.ReplayFailure, match="git_sha"):
+        replay.implements(other_sha, {"5": "vselect"}, source=src)
+    other_opts = dict(same, run_options={"rounds": 3})
+    with pytest.raises(replay.ReplayFailure, match=r"run_options\[rounds\]"):
+        replay.implements(other_opts, {"5": "vselect"}, source=src)
+    shifted = dict(same, ssa_ops=[dict(id=5, opcode="select_choice", engine="flow", select_fma_vector_ops=1,
+                                       dep_ids=[1])] + same["ssa_ops"][1:])
+    with pytest.raises(replay.ReplayFailure, match="differs from the instance's source"):
+        replay.implements(shifted, {"5": "vselect"}, source=src)
+
+
+def test_built_kernel_implements_with_itself_as_source(built_2r16):
+    from solver.count_bounds import replay
+    _, sched = built_2r16
+    enc = _source_encoding_of(sched)
+    assert replay.implements(sched, enc, source=sched)["checked"]

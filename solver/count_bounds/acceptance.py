@@ -49,6 +49,9 @@ class Producer:
     instance: Callable[[], dict]
     # materialise(inst, encoding, schedule) -> (kernel_json_path, scheduler_json_path)
     materialise: Optional[Callable] = None
+    # scheduler JSON (dict or path) the instance was cut from: C then requires the materialised build to
+    # be the same emission (git_sha, run options, SSA opcode/dep_ids of each checked site)
+    source: Optional[object] = None
     uppers: tuple = ("greedy", "exact")
     note: str = ""
 
@@ -125,7 +128,7 @@ def accept(producer: Producer, time_limit=60.0) -> dict:
         report["replay"] = []
         for sched in selections.values():
             kernel, ssa = producer.materialise(inst, sched["encoding"], sched)
-            impl = replay.implements(ssa, sched["encoding"])  # the kernel IS the selection (H1)
+            impl = replay.implements(ssa, sched["encoding"], source=producer.source)  # the kernel IS the selection (H1, H7)
             report["replay"].append(dict(encoding=sched["encoding"], implements=impl, **replay.replay(kernel, ssa)))
         report["checks"].append("C")
     return report

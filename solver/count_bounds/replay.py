@@ -1,6 +1,8 @@
 """Replay of a materialised kernel.
 
-``implements`` (H1): the kernel's scheduler JSON lowered each choice site the way the selected
+``implements`` (H1, H7; with ``source``, the materialised JSON must be the same emission as the
+instance's source: same git_sha, same run options outside the solver/output ones, and every checked
+site's SSA op has the same opcode and dep_ids): the kernel's scheduler JSON lowered each choice site the way the selected
 encoding says (``select_choice``: vselect vs the multiply_add path; ``const_choice``: ``const`` vs
 ``add_imm``), site by site, so a kernel that ignores the selection cannot pass.
 ``replay`` (H2): the simulator on both header layouts and two seeds, with the problem size taken
@@ -24,7 +26,29 @@ class ReplayFailure(AssertionError):
     pass
 
 
-def implements(scheduler, encoding, require_all=False) -> dict:
+# run options that may differ between the instance's source build and the materialising build:
+# they steer the solver or the output, not which SSA program is emitted (H7)
+_FREE_PREFIXES = ("cpsat", "choice_restrictions", "count_", "greedy_justify", "per_section")
+_FREE_KEYS = {"comment", "output_json", "save_kernel", "use_greedy", "use_cpsat", "validate", "seed", "quiet",
+              "select_choice", "const_choice", "verbose", "bulk_move", "force_zero_gap"}
+
+
+def same_emission(source, scheduler) -> list:
+    """Differences (empty if none) that would make SSA ids of two scheduler JSONs not correspond:
+    ``git_sha``, and any run option outside the free set."""
+    diffs = []
+    if source.get("git_sha") != scheduler.get("git_sha"):
+        diffs.append(f"git_sha {source.get('git_sha')!r} != {scheduler.get('git_sha')!r}")
+    a, b = source.get("run_options") or {}, scheduler.get("run_options") or {}
+    for k in sorted(set(a) | set(b)):
+        if k in _FREE_KEYS or k.startswith(_FREE_PREFIXES):
+            continue
+        if a.get(k) != b.get(k):
+            diffs.append(f"run_options[{k}] {a.get(k)!r} != {b.get(k)!r}")
+    return diffs
+
+
+def implements(scheduler, encoding, require_all=False, source=None) -> dict:
     """Check the materialised scheduler JSON against ``encoding`` ({SSA op id: alternative}).
 
     Sites whose id is an SSA op of choice kind (select_choice / const_choice) are compared with the
@@ -34,6 +58,13 @@ def implements(scheduler, encoding, require_all=False) -> dict:
     from .from_ssa import CutRefused, _source_encoding
     d = scheduler if isinstance(scheduler, dict) else json.loads(Path(scheduler).read_text())
     ssa = {str(o["id"]): o for o in d["ssa_ops"]}
+    src_ssa = None
+    if source is not None:  # H7: the SSA ids must denote the same program
+        src = source if isinstance(source, dict) else json.loads(Path(source).read_text())
+        diffs = same_emission(src, d)
+        if diffs:
+            raise ReplayFailure("materialised build is not the instance's emission: " + "; ".join(diffs[:5]))
+        src_ssa = {str(o["id"]): o for o in src["ssa_ops"]}
     lowered = d["ops"]
     checked, unchecked, bad = [], [], []
     for sid, alt in encoding.items():
@@ -41,6 +72,11 @@ def implements(scheduler, encoding, require_all=False) -> dict:
         if op is None or op["opcode"] not in ("select_choice", "const_choice"):
             unchecked.append(sid)
             continue
+        if src_ssa is not None:
+            so = src_ssa.get(str(sid))
+            if so is None or so["opcode"] != op["opcode"] or list(so.get("dep_ids", [])) != list(op.get("dep_ids", [])):
+                bad.append(f"site {sid}: SSA op differs from the instance's source (opcode/dep_ids)")
+                continue
         try:
             got, _ = _source_encoding(op, lowered)
         except CutRefused as exc:
