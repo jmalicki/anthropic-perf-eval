@@ -324,7 +324,8 @@ The conditions behind R1 and R2, spelled out:
 2. **Shared or dominated objective.** If `g` and `f` differ by a known monotone map (for example
    simulator cycles = schedule makespan + a constant), certificates transfer through the map.
    **CONJECTURE**: in this repo the offset between model makespan and simulator cycles is constant
-   across encodings of one family (observed 2 cycles on the P1 kernel: 896 scheduled against 898 simulated). Test in
+   across encodings of one family. (Measurement, not a result: on the P1 kernel the model's
+   makespan is 896 and the simulator gives 898.) Test in
    section 6.
 3. **Targets match.** A certificate at `T` says nothing at `T + 1`. Count intervals widen as `T` grows.
 4. **No pins.** See T3.
@@ -554,7 +555,7 @@ In the 897 and all-b kernels, every other site takes `b`.
 | P1 | `c b c c` (also `c` at groups 4-5, `b` elsewhere) | 898 | 840 | 6,660.75 | 1,477 | 628 |
 | 902 control | `a` everywhere | 902 | 814 | 6,690.75 | 1,485 | 613 |
 
-Both 897 kernels schedule at 895 cycles; the simulator adds 2. Against all-b, the 897 switches two
+Both kernels run in 897 simulator cycles, including two standalone pauses. Against all-b, the 897 switches two
 early sites from `b` to `a`. That costs 2 fewer FLOW ops and 3 more arithmetic equivalents: the
 broadcast of 3 comes back, because only `a` sites read it. The changes sit at about cycles 26 to 70.
 
