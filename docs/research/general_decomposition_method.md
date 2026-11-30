@@ -50,7 +50,6 @@ Three applications share this shape. For the compiler application, see the bench
 start of section 8: a published, verified score of 860 simulator (benchmark) cycles (per the project
 maintainer; kernel not public), and 880 as the public reference kernel. Neither is ever a solver cutoff.
 
-
 | | Sites | Alternatives | Shared setup | Exact model |
 |---|---|---|---|---|
 | Compiler | Instruction patterns, here the 32 address computations of a kernel | Equivalent instruction sequences | A broadcast constant | Cycle-level schedule with slot limits and register (scratch) allocation |
