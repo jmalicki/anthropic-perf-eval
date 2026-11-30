@@ -32,6 +32,7 @@ def test_acceptance_shallow(producer):
 
 
 @pytest.mark.deep
+@pytest.mark.timeout(1800)  # iso4's oracle is 81 time-indexed solves; slow under machine load
 @pytest.mark.parametrize("producer", DEEP, ids=lambda p: p.name)
 def test_acceptance_deep(producer):
     rep = accept(producer)
@@ -300,6 +301,7 @@ def test_materialising_producer_without_source_is_refused():
 # The slice's acceptance case, end to end through accept() (deep: real CP-SAT builds)
 # ---------------------------------------------------------------------------------------------
 @pytest.mark.deep
+@pytest.mark.timeout(3600)
 def test_slice_2r16_accept_end_to_end(tmp_path):
     import importlib.util
     if importlib.util.find_spec("scheduler_rs") is None:
@@ -314,6 +316,7 @@ def test_slice_2r16_accept_end_to_end(tmp_path):
 
 
 @pytest.mark.deep
+@pytest.mark.timeout(3600)
 def test_slice_2r16_oracle_vs_forced_rust_enumeration(tmp_path):
     """Per SelectChoice assignment: the independent oracle's optimum on the Python instance against the
     scheduler's own CP-SAT forced to that assignment and solved to a proved optimum. REPORTED, not

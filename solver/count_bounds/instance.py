@@ -43,7 +43,7 @@ def load(path) -> dict:
 # "Informational" keys are never read by any model (provenance, producer-private `ext`, etc.).
 KEYS = {
     "instance": {"name", "resources", "scratch_words", "horizon", "inputs", "setup", "sites", "background",
-                 "_sha256",
+                 "_sha256", "_source_schedule",  # in-memory annotations (digest; the harness's source placement)
                  # informational
                  "provenance", "schema", "producer", "objective", "scope", "ext"},
     "site": {"id", "cohort_key", "alts", "readers", "baseline",

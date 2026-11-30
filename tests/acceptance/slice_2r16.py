@@ -16,9 +16,13 @@ from pathlib import Path
 
 from solver.count_bounds import from_ssa
 from solver.count_bounds.acceptance import Producer
+from solver.count_bounds.producers import force_vector
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-BASE = ["--rounds", "2", "--batch-size", "16", "--const-choice", "load", "-q"]
+# v1 scope (docs/research/count_bounds_interface.md, scope rules): ConstChoice fixed, no VALU shifting,
+# no declared symmetry rows when restrictions are passed
+BASE = ["--rounds", "2", "--batch-size", "16", "--const-choice", "load", "--valu-shift", "valu",
+        "--cpsat-symmetry-rows", "none", "-q"]
 SOLVE = ["--cpsat-workers", "1", "--cpsat-greedy-alap-slack", "none", "--cpsat-time-limit", "600",
          "--cpsat-deterministic-time", "500"]
 
@@ -49,8 +53,9 @@ def producer(out_dir: Path) -> Producer:
         choice = {s: a for s, a in encoding.items() if s in select_sites}
         tag = "force_" + "_".join(f"{s}-{a}" for s, a in sorted(choice.items()))
         restr = out_dir / f"{tag}.restrictions.json"
-        restr.write_text(json.dumps({"fix_not": {s: [e for e in ("vselect", "fma") if e != a]
-                                                 for s, a in choice.items()}}))
+        forced = force_vector({s: "select_choice" for s in choice}, choice)
+        forced.pop("scope")
+        restr.write_text(json.dumps(forced))
         kernel, sched, out = gen(out_dir, tag, [*SOLVE, "--choice-restrictions", str(restr)])
         if "PROVED" not in out or "PASSED" not in out:
             raise RuntimeError(f"build {tag}: the generator's own replay did not report PROVED/PASSED")
