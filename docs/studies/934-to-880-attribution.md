@@ -1,6 +1,38 @@
-# Where the portable 934-cycle kernel spends its work
+# Where the portable kernels spend their work
 
 The round-9, 16-group flow-pointer plan reproduced at **934 simulator cycles, 932 scheduled**, with 1,497 peak live scratch words. A fresh capture of Sakauma’s pinned builder reproduced **880 cycles**. Both passed the strict frozen correctness and speed suites. The 934 program also passed machine-to-SSA replay on both supported layouts. The attribution below uses those two actual programs. [934 plan](stage1-pointer-934-round9-plan.json) · [880 reference revision](https://github.com/Sakauma/my_original_performance_takehome/tree/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d)
+
+## Updated result at 919 cycles
+
+The portable full-width packet-bank and carried-window build takes **919 simulator cycles, 917 scheduled**, with 1,373 peak live scratch words. It applies 32 grandchild banks and carries the flow-selected pointer from round 8 for all 32 groups. Its exact captured kernel passes the strict frozen harness and machine-to-SSA replay on both layouts. At seed 123 it produces all 256 values on both layouts without touching the header, tree or extra memory. It issues 248 word writes to the index array and 1,280 to the values array, where temporary bank writes precede final output. [919 plan](stage1-reference-oracle-919-plan.json)
+
+| Issued work | Portable 919 | Frozen 880 | 919 minus 880 |
+|---|---:|---:|---:|
+| ALU slots | 10,868 | 10,418 | +450 |
+| VALU slots | 5,458 | 5,239 | +219 |
+| Load slots | 1,677 | 1,724 | −47 |
+| Store slots | 1,087 | 1,591 | −504 |
+| Flow slots | 614 | 843 | −229 |
+| Arithmetic vector equivalents | 6,816.5 | 6,541.25 | +275.25 |
+
+The 39-cycle difference is **36.7 cycles of extra issued arithmetic and 2.3 cycles of extra unused arithmetic capacity**, at 7.5 equivalents per cycle. The 919 program fits the 880-cycle load, store and flow capacities. It still needs at least **216.5 fewer arithmetic equivalents** to fit the 880-cycle arithmetic budget, before precedence and scratch. Its flexible arithmetic floor is 909 cycles. The observed arithmetic split has a VALU floor of 910 cycles.
+
+The whole-program excess is now concentrated in **multiply-add (+172), XOR (+79.25), and broadcast (+18)**. Subtract excess fell from +101.125 to +1.625 equivalents relative to the same reference. The phase totals put +275 in traversal, −1 in hashing and +1.25 in setup, bank support and output combined.
+
+| Producer round | 919 excess vs. 880 | Largest opcode deltas |
+|---|---:|---|
+| 1 | +32 | +32 multiply-add |
+| 3 | +69.5 | +64 multiply-add, +5 broadcast |
+| 5 | +66.125 | +64 multiply-add, +2 broadcast |
+| 6 | +51 | +32 multiply-add, +19 XOR |
+| 7 | −23.125 | −32 subtract, +8.875 add |
+| 8 | +3.25 | +33.125 subtract, −32 XOR |
+| 9 | 0 | All arithmetic opcode totals match |
+| 10 | +32 | +32 XOR |
+| 14 | +31 | +30 multiply-add |
+| 15 | +29.25 | +29.5 XOR |
+
+In both rounds 3 and 5, our source tags identify 32 branch-index FMAs and 32 packet-address FMAs. The reference uses flow-selected packet-base offsets and carries addresses across the packet hierarchy. Round 6 still has 32 branch FMAs and 19 excess XOR equivalents. The bulk of the remaining deep gap has moved to the final consumer, where round 10 issues 64 XOR equivalents against 32. These are measured differences in representation. The counts alone do not establish that an operation can be removed while preserving the portable memory frame. [Reference packet addresses](https://github.com/Sakauma/my_original_performance_takehome/blob/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d/perf_takehome.py#L1198-L1249) · [Reference deep XORs](https://github.com/Sakauma/my_original_performance_takehome/blob/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d/perf_takehome.py#L1291-L1310)
 
 ## Issued work
 
@@ -61,12 +93,14 @@ The 880 emitter can use the fixed frozen geometry. It reads the root from lane 7
 
 ## Reproduction
 
-Build the release extension on the branch containing the round-9 plan. Use a local copy of the public builder at the pinned revision above. The attribution code verifies its SHA-256, reconciles its issue annotations against the capture’s cycle/engine/opcode counts, and checks all lowered local operands against issued bundles.
+Build the release extension on the branch containing the selected plan. Use a local copy of the public builder at the pinned revision above. The attribution code verifies its SHA-256, reconciles its issue annotations against the capture’s cycle/engine/opcode counts, and checks all lowered local operands against issued bundles.
 
 ```sh
 sh scripts/build_scheduler_rs.sh --release
 uv run python -I scripts/capture_public_kernel.py "$PUBLIC_BUILDER" --out "$STUDY_DIR/880.kernel.json"
-uv run python - "$STUDY_DIR" <<'PY'
+plan=docs/studies/stage1-pointer-934-round9-plan.json
+label=934
+uv run python - "$STUDY_DIR" "$plan" "$label" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -75,19 +109,22 @@ from generate_ssa_kernel import save_kernel_to_json
 from kernel_build_args import build_kernel_with_args
 
 out = Path(sys.argv[1])
-plan = Path("docs/studies/stage1-pointer-934-round9-plan.json").resolve()
+plan = Path(sys.argv[2]).resolve()
+label = sys.argv[3]
 options = json.loads(plan.read_text())["build_options"]
 instrs, _ = build_kernel_with_args(
-    **options, emission_plan=plan, verbose=False, output_json=str(out / "934.ssa.json"),
+    **options, emission_plan=plan, verbose=False, output_json=str(out / f"{label}.ssa.json"),
 )
-save_kernel_to_json(instrs, out / "934.kernel.json", 10, 256, 16, 123)
+save_kernel_to_json(instrs, out / f"{label}.kernel.json", 10, 256, 16, 123)
 PY
 uv run python -m scripts.attribute_kernel_gap \
-  --kernel "$STUDY_DIR/934.kernel.json" --schedule "$STUDY_DIR/934.ssa.json" \
+  --kernel "$STUDY_DIR/$label.kernel.json" --schedule "$STUDY_DIR/$label.ssa.json" \
   --reference-kernel "$STUDY_DIR/880.kernel.json" --reference-source "$PUBLIC_BUILDER" \
-  --details-json "$STUDY_DIR/934-vs-880.json" --memory-seed 123
-sh scripts/check_upstream.sh --strict --kernel "$STUDY_DIR/934.kernel.json"
+  --details-json "$STUDY_DIR/$label-vs-880.json" --memory-seed 123
+sh scripts/check_upstream.sh --strict --kernel "$STUDY_DIR/$label.kernel.json"
 sh scripts/check_upstream.sh --strict --kernel "$STUDY_DIR/880.kernel.json"
 uv run python -m verification.kernel_dataflow \
-  --kernel "$STUDY_DIR/934.kernel.json" --scheduler "$STUDY_DIR/934.ssa.json"
+  --kernel "$STUDY_DIR/$label.kernel.json" --scheduler "$STUDY_DIR/$label.ssa.json"
 ```
+
+For the updated comparison, set `plan=docs/studies/stage1-reference-oracle-919-plan.json` and `label=919` in the same commands. The details JSON retains exact engine/opcode counts and each source-tagged count.
