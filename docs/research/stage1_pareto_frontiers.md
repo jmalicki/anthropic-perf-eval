@@ -125,13 +125,15 @@ Example: if `6 <= k <= 10` is proved this way, both rows can be passed to Stage 
 
 **Precedent: optimization-based bound tightening (OBBT).** OBBT minimises and maximises each
 variable over a relaxation with an objective cutoff `<= U`. That is the count-interval procedure
-above, with `k` as the variable. Sources, as provided by the coordinator (I checked that both links
-resolve, and the first page's title; nothing more):
+above, with `k` as the variable. Attribution below was verified against the papers' text by the
+coordinator:
 
-- Gleixner, Berthold, Müller, Weltge, "Three Enhancements for Optimization-Based Bound Tightening":
-  <https://optimization-online.org/2016/03/5356/>
-- For the explicit min/max formulation with an incumbent cutoff: the SCIP 8 MINLP paper, §2.7:
+- The SCIP 8 MINLP paper, §2.7, Eq. (10), minimises and maximises `x_k` subject to the relaxation and
+  `c^T x <= U`. The next paragraph derives valid variable bounds from it:
   <https://optimization-online.org/wp-content/uploads/2022/12/scip8_minlp.pdf#page=17>
+- Gleixner, Berthold, Müller and Weltge, "Three Enhancements for Optimization-Based Bound
+  Tightening", describe minimising and maximising each variable over a relaxation:
+  <https://optimization-online.org/2016/03/5356/>
 
 **Many-to-one projections.** `pi` may map many schedules to one projection (here: every ordering of
 issue cycles maps to one choice string). The criterion is then over projections. "Every optimal
