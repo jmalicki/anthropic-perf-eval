@@ -241,6 +241,8 @@ EMISSION_DEFAULTS = {
     "route_lane_site": None,
     "pack_xor_prefix": None,
     "shared_route": None,
+    "deep_pointer_mode": "off",
+    "deep_pointer_prefix": None,
     "pure_cse_classes": None,
     "pure_cse_signature": None,
 }
@@ -394,6 +396,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "classes while keeping the emitted program.")
     group.add_argument("--pure-cse-signature",
                        help="SSA signature from discovery, required with nonempty --pure-cse-classes.")
+    group.add_argument("--deep-pointer-mode", choices=["off", "window", "window-7", "window-8", "scalar"],
+                       help="Carry node or window pointers across consecutive gathers")
+    group.add_argument("--deep-pointer-prefix", nargs="+", type=int, metavar="COUNT",
+                       help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
                        help="Number of discovered pack-xor sites to apply in each consumer round")
     group.add_argument("--shared-route", type=int, nargs=3, metavar=("FAMILY", "MASK", "SHARE"),
@@ -474,6 +480,11 @@ def emission_options(get) -> dict:
     ):
         raise ValueError("route_lane_site requires a terminal one-site lane routing transform")
     options["route_lane_site"] = route_site
+    for name in ("deep_pointer_mode", "deep_pointer_prefix"):
+        value = get(name, None)
+        if value is None and isinstance(plan, dict):
+            value = plan.get(name, plan.get("build_options", {}).get(name))
+        options[name] = EMISSION_DEFAULTS[name] if value is None else value
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
         options["pack_xor_prefix"] = plan.get("pack_xor_prefix")
     prefix = options["pack_xor_prefix"]

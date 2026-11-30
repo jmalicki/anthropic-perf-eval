@@ -1582,7 +1582,8 @@ pub struct RegionTag {
 /// `inp_values_p = inp_indices_p + batch_size`), then the extra room. The kernel reads the
 /// pointers from header words 4, 5, 6 (and 7 for the extra room, which exists only in the
 /// 8-word header of `problem.py`). Under both layouts the regions are disjoint, consecutive
-/// ranges, so two accesses in different regions never alias.
+/// ranges. A single window can span two regions, in which case the footprint records
+/// the combined range.
 ///
 /// Upstream's header is 7 words and it writes `extra_room` to word 7, which the tree values
 /// then overwrite: there word 7 is tree node 0. The kernel only ever reads the header and the
@@ -1594,6 +1595,9 @@ pub enum MemRegion {
     Header,
     /// Tree node values (offset = node index from `forest_values_p`)
     Tree,
+    /// Terminal tree window that can reach the first input-index word.
+    /// Offsets are relative to `inp_indices_p` and start in the tree.
+    TreeAndIndexTail,
     /// Input/output indices (offset = batch element from `inp_indices_p`)
     Indices,
     /// Input/output values (offset = batch element from `inp_values_p`)
@@ -1607,6 +1611,7 @@ impl MemRegion {
         match self {
             MemRegion::Header => "header",
             MemRegion::Tree => "tree",
+            MemRegion::TreeAndIndexTail => "tree_and_index_tail",
             MemRegion::Indices => "indices",
             MemRegion::Values => "values",
             MemRegion::ExtraRoom => "extra_room",
@@ -1662,11 +1667,16 @@ impl MemLocation {
         }
     }
 
-    /// Whether the two accesses can touch a common word: same region and overlapping word
-    /// footprints. Different regions never alias (see [`MemRegion`]).
+    /// Whether two memory footprints can touch a common word.
     pub fn may_alias(&self, other: &MemLocation) -> bool {
-        if self.region != other.region {
-            return false;
+        use MemRegion::{Indices, Tree, TreeAndIndexTail};
+        match (self.region, other.region) {
+            // Without a tree size in the footprint, conservatively alias all tree locations.
+            (TreeAndIndexTail, Tree) | (Tree, TreeAndIndexTail) => return true,
+            // Both offsets are relative to the index base.
+            (TreeAndIndexTail, Indices) | (Indices, TreeAndIndexTail) => {}
+            (a, b) if a == b => {}
+            _ => return false,
         }
         if let MemOffset::Pair { first, second } = self.offset {
             return [first, second].into_iter().any(|offset| {

@@ -125,6 +125,12 @@ pub struct SsaScratchContext {
     pub idx_update: Vec<Option<(VReg, VReg)>>,
     /// Per group: the last round in which it gathered (for `IndexEarlyTerms::FirstGather`).
     pub last_gather_round: Vec<Option<usize>>,
+    /// Address for the next gather, or its parity-independent part before the branch.
+    pub deep_pointer: Vec<Option<VReg>>,
+    /// True hash value prepared for both parity and the next window's node XOR.
+    pub deep_pointer_input: Vec<Option<VReg>>,
+    /// Broadcast of k + 2 - forest_p for the layout-independent recurrence.
+    pub deep_pointer_bias: Option<VReg>,
     /// `[n_iters][UNROLL]`: `v_nv` is the raw loaded node, the deferred constant still to be
     /// XORed (into the value) by `emit_xor` (`reassociate_gather_xor`).
     pub nv_raw: Vec<Vec<bool>>,
@@ -234,6 +240,9 @@ impl SsaScratchContext {
             prev_idx: vec![None; n_groups],
             idx_update: vec![None; n_groups],
             last_gather_round: vec![None; n_groups],
+            deep_pointer: vec![None; n_groups],
+            deep_pointer_input: vec![None; n_groups],
+            deep_pointer_bias: None,
             nv_raw: (0..n_iters).map(|_| vec![false; unroll]).collect(),
             select_pushdown: (0..n_iters).map(|_| vec![None; unroll]).collect(),
             v_nv: (0..n_iters).map(|_| vec![None; unroll]).collect(),
