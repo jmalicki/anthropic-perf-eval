@@ -36,6 +36,21 @@ The best combined point applies four bank sites and 32 round-8 scalar chains. It
 
 At 880 cycles the pooled arithmetic budget is 6,600 vector equivalents and the load budget is 1,760 slots. The 934 winner still issues 6,922.5 arithmetic equivalents and 1,794 loads. The lowest flexible issue floor across validated emissions is 917 at 32 groups starting the flow pointer in round 8. That configuration measures 941 cycles. The eight-group control fits the load budget with 1,746 loads and retains an arithmetic-bound 930-cycle floor. Stage two was skipped because every measured emission exceeds the 880-cycle capacity target before precedence and scratch constraints.
 
+## CP-SAT refinement
+
+The regular stage-one refiner accepts `--bank-pointer-budget` for a bounded search on packed, values-only plans. It uses separate shape controls and single-arm observations from the study as calibration. CP-SAT picks the third-level packet prefix, bank cap, pointer mode, start round and group quota. Both representations can be off. The objective adds the two estimated changes relative to the selected shape control and uses estimated peak scratch as a tiebreaker. Every second solve requests both representations where feasible, so a small budget samples the interaction. The solver can join independently discovered arms even when their combination appears nowhere in the calibration fit.
+
+The refiner builds each proposal from the current plan and scores its complete execution on both simulator layouts. The trace records build options, applied coverage, prediction, measurement, and the calibration checksum. Changed access rows or fixed build options are marked as extrapolation in the trace. The seed wins a measured cycle tie.
+
+Starting from the signed 935-cycle seed with two proposals, CP-SAT selects the 934-cycle round-9 flow pointer and a width-8 combination with seven bank sites and 32 round-8 scalar chains. The latter measures 940 cycles against its 938-cycle estimate and the 942-cycle width-8 control.
+
+```sh
+uv run python -m scripts.emission_structure refine --budget 0 --bank-pointer-budget 2 \
+  --seed-plan docs/studies/stage1-packet-935-plan.json \
+  --out "$STUDY_DIR/cpsat-plan.json" --save-kernel "$STUDY_DIR/cpsat-kernel.json" \
+  --trace "$STUDY_DIR/cpsat-trace.json"
+```
+
 ## Verification
 
 The 934 winner and the 937 joint candidate passed the strict frozen correctness and speed harness. Symbolic machine-to-SSA replay passed for both candidates and their matched controls on the seven- and eight-word headers. Independently, ordered SSA equivalence proved that the 934 candidate matches the all-class 936 control and that the 937 joint candidate matches the width-4 939 control. Each proof covers all 256 value words and the memory frame outside index storage, for the benchmark shape and zero initial indices.
