@@ -597,7 +597,7 @@
   "kind": "from-ssa window",
   "t0": 0,
   "t1": 3,
-  "git_sha": "a3102476804a",
-  "scope": "SCOPED to window [0, 3) of one scheduler output (git_sha a3102476804a) with a PINNED boundary: input ready times, reader deadlines and background slot usage are copied from the source schedule. Window model: scratch of window values only; no ConstChoice ALU-derive alternative. A statement about this window under these pins, not about the kernel."
+  "git_sha": "94edda2a9daa",
+  "scope": "SCOPED to window [0, 3) of one scheduler output (git_sha 94edda2a9daa) with a PINNED boundary: input ready times, reader deadlines and background slot usage are copied from the source schedule. Window model: scratch of window values only; no ConstChoice ALU-derive alternative. A statement about this window under these pins, not about the kernel."
  }
 }
