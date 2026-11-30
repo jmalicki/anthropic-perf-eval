@@ -84,9 +84,11 @@ sh scripts/check_upstream.sh --strict --kernel "$STUDY_DIR/902.kernel.json"
 
 The capacity accounting is from [stage1-portable-address-carry.md](studies/stage1-portable-address-carry.md#remaining-work-toward-880).
 
-- **Arithmetic.** The 902 kernel issues 6,690.75 arithmetic equivalents (one VALU slot, or eight ALU slots, is one equivalent). An 880-cycle kernel has two pause bundles and 878 issue cycles. That gives 6,585 equivalents of capacity. The shortfall is 105.75.
-- **Flow.** The 902 kernel uses 814 flow slots, which leaves 66 spare at 880 cycles.
-- **Shallow overlap is not enough on its own.** Converting all 64 shallow sites to the overlapping-window consumer would still leave a 41.75-equivalent shortfall. It would also leave 2 flow slots of slack and an optimistic floor of 886 cycles including pauses. [Overlap replay and audit](studies/shallow-overlap-consumer.md)
+- **Arithmetic.** The 902 kernel issues 6,690.75 arithmetic equivalents. One VALU slot, or eight ALU slots, is one equivalent, so a cycle holds 7.5 (6 VALU + 12 ALU / 8). The capacity at 880 cycles depends on pause bundles:
+  - **If an 880-cycle kernel keeps our two standalone pause bundles,** it has 878 issue cycles and 878 × 7.5 = 6,585 equivalents of capacity. The shortfall against 6,690.75 is **105.75**. This is the figure in the study.
+  - **If both standalone pause bundles go away,** as in the public 880 (which has none), capacity is 880 × 7.5 = 6,600 and the shortfall is **90.75**. The [pause comparison](#pause-bundles-measured-scratch-only-variants-not-shipped) below shows why our shipped kernel keeps them.
+- **Flow.** The 902 kernel uses 814 flow slots, including its two pause bundles. With the pauses kept that leaves 66 spare at 880 cycles. Without them it leaves 68.
+- **Shallow overlap is not enough on its own.** These figures assume our two standalone pause bundles. Converting all 64 shallow sites to the overlapping-window consumer would still leave a 41.75-equivalent shortfall (26.75 without the pauses). It would leave 2 flow slots of slack and an optimistic floor of 886 cycles including the two pauses. [Overlap replay and audit](studies/shallow-overlap-consumer.md)
 
 ### Local experiment, 2026-11-30 (no PR, no checked-in artifact)
 
