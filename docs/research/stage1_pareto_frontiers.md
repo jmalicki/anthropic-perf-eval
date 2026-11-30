@@ -1078,7 +1078,72 @@ builder. Each produced a validated 68-cycle placement.
 - one slice, and here a mis-cut, pinned one;
 - the global bound-transfer requirement.
 
-### 11.6 What changed in this note as a result
+### 11.6 The 897 kernel in these terms (EMPIRICAL)
+
+This complements the uncertainty framing of PR #134 and does not repeat it. The facts are
+simulator replays, decoded by ov-e-address. They come from local-only experiment branches: the l5
+enumeration on `pilot/l5-experiment` at `7d9af967`, and the e-address pilot on `pilot/e-address`.
+The address-carry proposal code they use is on `main` (commit `8abd0443`). Every cycle count here
+is the shaped greedy's, simulated. None is a proved optimum.
+
+**OBSERVATION (simulated).** Columns: simulator cycles; ALU, VALU, LOAD, STORE and FLOW slots;
+arithmetic equivalents; peak live scratch words; FLOW issued before bundle 650.
+
+| Kernel (groups 0-3, rest `b`) | Cycles | ALU | VALU | LOAD | STORE | FLOW | Arithmetic | Peak | FLOW < 650 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `aabb` | 897 | 10,614 | 5,332 | 1,684 | 1,087 | 848 | 6,658.75 | 1,533 | 644 |
+| `abab` | 897 | 10,598 | 5,334 | 1,684 | 1,087 | 848 | 6,658.75 | 1,533 | 644 |
+| P1 (`cbcc`, then `c`/`b`) | 898 | 10,622 | 5,333 | 1,684 | 1,087 | 840 | 6,660.75 | 1,477 | 628 |
+| all-`b` | 898 | 10,606 | 5,330 | 1,684 | 1,087 | 850 | 6,655.75 | 1,485 | 640 |
+| 902 | 902 | 10,646 | 5,360 | 1,684 | 1,087 | 814 | 6,690.75 | 1,485 | 613 |
+
+The 81-build enumeration of section 11.3 gave 897 twice (`aabb`, `abab`), 898 77 times and 899
+twice.
+
+**1. Cycles against peak scratch: a two-point front.** The front is `(897, 1,533)` against
+`(898, 1,461)`: the lowest-peak 898 in the enumeration (section 11.3), or 1,477 for P1. Neither point
+dominates the other. The faster kernel is 3 words below the 1,536-word budget.
+
+**2. Arithmetic against FLOW: non-dominated but unsupported.** The 897 is all-`b` with two early
+`b` to `a` switches. That gives FLOW −2, arithmetic +3, and the broadcast of 3 back.
+
+- Among the five kernels, none dominates `aabb` in (arithmetic, FLOW):
+  - all-`b` has less arithmetic but more FLOW (850);
+  - P1 has less FLOW but more arithmetic.
+- It is **unsupported**. On the segment from all-`b` `(6,655.75, 850)` to P1 `(6,660.75, 840)`, the
+  FLOW at arithmetic 6,658.75 is 844, and `aabb` has 848.
+- So any weighted sum of these two counts ranks `aabb` behind all-`b` or P1 (THEOREM, section 6.1).
+  An exact epsilon-constraint front keeps it.
+- A count-only Stage 1 that selects by a single weighted score would not hand the 897 to Stage 2.
+
+**3. Totals and time move in opposite directions.** Against all-`b`, `aabb` issues 2 fewer FLOW in
+total but 4 more before bundle 650.
+
+- FLOW is saturated (67 of 67) in SSA cycles `[11, 78)` in every kernel. Relative to the micro
+  base, `aabb` needs 6 more FLOW in that window.
+- FLOW slack exists only after about bundle 650.
+- The aggregate FLOW count therefore points the wrong way for the window that matters. This is the
+  time-profiled demand `u_e(p, t)` of section 3, and the timing coordinate of witness (b).
+
+**4. A reversal candidate, not a reversal.** By section 9's definition a reversal needs Stage 2
+proved optimal on both sides. Here both sides are greedy cycles. So `aabb` against `cabb` (898; 11.3)
+or against all-`b` is a **reversal candidate**, labelled EMPIRICAL. It does not prove that any
+restriction loses a global optimum.
+
+**5. Two-sided bounds: site granularity binds, cohort granularity is vacuous.**
+
+- **Site granularity.** On iso4 at `U = 43`, lane 2's site-granularity load row forces site 1990 to
+  `b` (section 11.5, example 1).
+- **Cohort granularity.** The same row at cohort granularity is vacuous. Its coefficient is the
+  minimum over the cohort's members, so it is only as strong as the weakest member (local-only
+  `research/ppd-l2`, `e33cf882`).
+- **dense32w.** A cohort OBBT at `U = 718` proves only `[0, 30]`, which excludes nothing
+  (local-only `probe/dense32-witness`, `88fc0d5e`).
+- **The lesson for the 897.** Its distinguishing choices are *which* early sites take `a`, where
+  FLOW is saturated. That is site- and time-specific information. A cohort count interval cannot
+  express it, and a site-level lower bound has to see the saturated window to bind.
+
+### 11.7 What changed in this note as a result
 
 - **Section 1.** H targets the value within a tolerance. All-optima is the first section's exact
   criterion, reached by mechanisms (b) and (c), not by dominance alone.
