@@ -16,6 +16,14 @@ instance:
   C  when a materialiser is given, the kernel replays correctly (``replay.replay``: simulator on both
      header layouts and two seeds, plus ``verification.kernel_dataflow``).
 
+Independence limits. The oracle shares with Stage 2 (a) the instance format and its reading
+(``validate.required``), (b) the ``validate`` checker, and (c) the scratch rule: values are rectangles
+in (time, address) under ``NoOverlap2D`` with lifetime ``[write, max(last read, write + 1))``. A bug in
+(a)-(c) would be common to both and invisible here. What differs is the rest: time-indexed slots and
+precedences, no encoding literals or optional intervals. Also, this Python instance model is not the
+Rust CP-SAT model: when a forced Rust run disagrees with the oracle, report it with the model
+features that differ (see ``docs/research/acceptance_harness.md``), not as a pass or fail of either.
+
 Failures raise ``AcceptanceFailure`` naming the check and the offending assignment. Statuses other
 than OPTIMAL/INFEASIBLE raise from the underlying solvers: nothing is concluded from a timeout.
 """
