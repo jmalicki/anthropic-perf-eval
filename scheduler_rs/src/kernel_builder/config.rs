@@ -402,6 +402,8 @@ pub struct ProblemSpec {
     pub raw_root_groups: usize,
     /// Prefix of packet groups for each complete depth-3/4 visit.
     pub shallow_packet_groups: Vec<usize>,
+    /// Prefix of groups reusing an earlier packet load address at each round.
+    pub packet_address_reuse_prefix: Option<Vec<usize>>,
     /// Gather rounds: XOR the deferred hash constant into the value instead of into the
     /// loaded node, `val ^ (node ^ K) = (val ^ K) ^ node` (`R16-gather-xor-reassociation`),
     /// so one XOR instead of two follows the load. Same op count. Default false.
@@ -447,6 +449,7 @@ impl Default for ProblemSpec {
             align_packets: false,
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
+            packet_address_reuse_prefix: None,
             reassociate_gather_xor: false,
             deep_pointer_mode: DeepPointerMode::Off,
             deep_pointer_prefix: None,
@@ -554,6 +557,21 @@ impl ProblemSpec {
             }
         }
         None
+    }
+
+    /// Match consecutive packet producers within a single tree traversal.
+    pub(super) fn packet_address_reuse_source(&self, round: usize) -> Option<(usize, PacketTable)> {
+        let prefix = *self.packet_address_reuse_prefix.as_ref()?.get(round)?;
+        let (next, count, _) = self.packet_visit(round)?;
+        if prefix == 0 || self.round_depth(round) != next.depth || prefix > count {
+            return None;
+        }
+        (round - next.depth..round).rev().find_map(|prior| {
+            let (old, eligible, levels) = self.packet_visit(prior)?;
+            (self.round_depth(prior) == old.depth && prior + levels == round
+                && old.stride() == next.stride() && prefix <= eligible)
+                .then_some((prior, old))
+        })
     }
 
     pub(super) fn packet_levels_for_group(&self, levels: usize, group: usize) -> usize {
@@ -675,6 +693,17 @@ impl ProblemSpec {
     pub fn check_critical_path_options(&self) -> Result<(), String> {
         // `is_first_pass_round` counts the first pass from round 0 at depth 0.
         assert_eq!(self.round_depth(0), 0, "round 0 must visit depth 0 (the root)");
+        if let Some(prefix) = &self.packet_address_reuse_prefix {
+            if self.index_form != IndexForm::Mirrored || self.enable_lazy_partition
+                || self.enable_partition_stores || self.enable_trace_ids
+                || prefix.len() != self.rounds
+                || prefix.iter().enumerate().any(|(round, &count)| {
+                    count > self.n_groups() || (count != 0 && self.packet_address_reuse_source(round).is_none())
+                })
+            {
+                return Err("packet_address_reuse_prefix needs untraced mirrored traversal and valid group counts at consecutive equal-stride packet producers".into());
+            }
+        }
         if let Some(prefix) = &self.deep_pointer_prefix {
             if self.deep_pointer_mode == DeepPointerMode::Off
                 || prefix.len() != self.rounds

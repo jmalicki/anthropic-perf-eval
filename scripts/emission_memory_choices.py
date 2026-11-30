@@ -31,8 +31,10 @@ TWO_BIT_PREFIX = "two_bit_path_prefix"
 ROUTE_SUBSET = "route_lane_sites"
 SHARED_ROUTE_RULE = "shared-route"
 SHARED_ROUTE = "shared_route"
+PACKET_ADDRESS_REUSE = "packet_address_reuse_prefix"
 PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, ROUTE_SUBSET, CSE_CLASSES, CSE_SIGNATURE,
-             PACK_XOR_PREFIX, AFFINE_LIMIT, TWO_BIT_PREFIX, SHARED_ROUTE, PACKET_BANK_LIMIT, "deep_pointer_mode", "deep_pointer_prefix")
+             PACK_XOR_PREFIX, AFFINE_LIMIT, TWO_BIT_PREFIX, SHARED_ROUTE, PACKET_BANK_LIMIT, "deep_pointer_mode", "deep_pointer_prefix",
+             PACKET_ADDRESS_REUSE)
 
 
 def scratch_routes_applied(requested, stats):
@@ -75,7 +77,7 @@ def without_graph_choices(options):
     if SHARED_ROUTE_RULE in (result.get("transform") or []):
         result["transform"] = [rule for rule in result["transform"] if rule != SHARED_ROUTE_RULE] or None
         result[SHARED_ROUTE] = None
-    for name in (ROUTE_SITE, ROUTE_SUBSET):
+    for name in (ROUTE_SITE, ROUTE_SUBSET, PACKET_ADDRESS_REUSE):
         if result.get(name) is not None:
             result[name] = None
     return result
@@ -264,8 +266,9 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
             transforms = trial.get("transform") or []
             terminal = next((i for i, rule in enumerate(transforms) if rule in TERMINALS), len(transforms))
             trial["transform"] = [*transforms[:terminal], *late_index_rules, *transforms[terminal:]]
-        if trial.get(ROUTE_SUBSET) is not None:
-            trial[ROUTE_SUBSET] = None
+        for name in (ROUTE_SUBSET, PACKET_ADDRESS_REUSE):
+            if trial.get(name) is not None:
+                trial[name] = None
         if cse_masks:
             # A selected class mask is meaningful only in its discovery graph.
             trial.update({CSE_CLASSES: None, CSE_SIGNATURE: None})
@@ -365,7 +368,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                         evaluate(point, trial, "cse_discovery")
                         cse_after_discovery = True
                         continue
-                graph_choices = (CSE_CLASSES, PACK_XOR_PREFIX, ROUTE_SUBSET, SHARED_ROUTE)
+                graph_choices = (CSE_CLASSES, PACK_XOR_PREFIX, ROUTE_SUBSET, SHARED_ROUTE, PACKET_ADDRESS_REUSE)
                 ordinary = [r for r in history if all(r["build_options"].get(k) is None for k in graph_choices)]
                 if any(history[0]["build_options"].get(k) is not None for k in graph_choices):
                     ordinary.insert(0, history[0] | {"skip_nogood": True})

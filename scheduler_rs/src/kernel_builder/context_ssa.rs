@@ -111,6 +111,8 @@ pub struct SsaScratchContext {
     /// Pending descendants in breadth-first order. Reduce the last four to two
     /// once the first branch bit becomes available.
     pub packet_children: Vec<Vec<VReg>>,
+    /// Most recent packet producer round and physical address vector by group.
+    pub packet_address: Vec<Option<(usize, VReg)>>,
     /// The producer has already mixed its node into the round input.
     pub packet_mixed: Vec<bool>,
     pub all_val: Vec<Option<VReg>>,   // [n_groups] - val vectors
@@ -235,6 +237,7 @@ impl SsaScratchContext {
         SsaScratchContext {
             all_idx: vec![None; n_groups],
             packet_children: vec![Vec::new(); n_groups],
+            packet_address: vec![None; n_groups],
             packet_mixed: vec![false; n_groups],
             all_val: vec![None; n_groups],
             path_bits: vec![Vec::new(); n_groups],

@@ -246,6 +246,7 @@ EMISSION_DEFAULTS = {
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
+    "packet_address_reuse_prefix": None,
     "pure_cse_classes": None,
     "pure_cse_signature": None,
 }
@@ -401,6 +402,9 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "classes while keeping the emitted program.")
     group.add_argument("--pure-cse-signature",
                        help="SSA signature from discovery, required with nonempty --pure-cse-classes.")
+    group.add_argument("--packet-address-reuse-prefix", nargs="+", type=_non_negative_int,
+                       default=argparse.SUPPRESS, metavar="COUNT",
+                       help="Groups reusing an earlier packet address, one count per target round.")
     group.add_argument("--deep-pointer-mode", choices=["off", "window", "window-flow", "scalar"],
                        help="Carry node or window pointers across consecutive gathers")
     group.add_argument("--deep-pointer-prefix", nargs="+", type=int, metavar="COUNT",
@@ -507,6 +511,15 @@ def emission_options(get) -> dict:
         if value is None and isinstance(plan, dict):
             value = plan.get(name, plan.get("build_options", {}).get(name))
         options[name] = EMISSION_DEFAULTS[name] if value is None else value
+    reuse_prefix = get("packet_address_reuse_prefix", missing)
+    if reuse_prefix is missing:
+        reuse_prefix = plan.get("packet_address_reuse_prefix", plan.get("build_options", {}).get(
+            "packet_address_reuse_prefix")) if isinstance(plan, dict) else None
+    if reuse_prefix is not None and (
+        not isinstance(reuse_prefix, (list, tuple)) or any(type(n) is not int or n < 0 for n in reuse_prefix)
+    ):
+        raise ValueError("packet_address_reuse_prefix must be a list of nonnegative counts")
+    options["packet_address_reuse_prefix"] = reuse_prefix
     if options["deep_pointer_mode"] not in ("off", "window", "window-flow", "scalar"):
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):

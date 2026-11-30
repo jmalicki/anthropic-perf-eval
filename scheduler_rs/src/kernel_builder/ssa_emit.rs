@@ -1576,6 +1576,35 @@ impl SsaTickTockKernelBuilder {
         (stride, self.emit.emit_vbroadcast(base))
     }
 
+    /// Precompute two biases for the first of the new (left-child) bits.
+    ///
+    /// With index-buffer base I, table offset O and stride s, A = I + O + s*p
+    /// for the right-child path p. After k bits, p' = 2^k*p + (2^k-1) - q,
+    /// where q is the suffix of left-child bits. This remains valid mod 2^32.
+    fn packet_address_reuse_terms(
+        &mut self,
+        next: PacketTable,
+        old: PacketTable,
+    ) -> (VReg, VReg, VReg, Vec<VReg>) {
+        let k = next.depth - old.depth;
+        let scale = 1i64 << k;
+        let stride = next.stride() as i64;
+        let bias = next.offset as i64 - scale * old.offset as i64 + stride * (scale - 1);
+        let index_base = self.ctx.idx_p.unwrap();
+        let factor = self.emit.emit_const_choice(scale - 1);
+        let product = self.emit.emit_alu(Opcode::Mul, index_base, factor);
+        let mut adjusted_bias = |offset| {
+            let c = self.emit.emit_const_choice(offset);
+            let scalar = self.emit.emit_alu(Opcode::Sub, c, product);
+            self.emit.emit_vbroadcast(scalar)
+        };
+        let left = adjusted_bias(bias - stride * (scale / 2));
+        let right = adjusted_bias(bias);
+        let scale = self.v_constant(scale);
+        let tail = (0..k - 1).rev().map(|bit| self.v_constant(-(stride << bit))).collect();
+        (scale, left, right, tail)
+    }
+
     /// Transpose only the demanded words, even if the full vector load
     /// also touches the next record or the next table.
     fn emit_packet_parent(
@@ -1583,10 +1612,8 @@ impl SsaTickTockKernelBuilder {
         g: usize,
         table: PacketTable,
         levels: usize,
-        stride: crate::types::VReg,
-        base: crate::types::VReg,
+        addr: VReg,
     ) {
-        let addr = self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base);
         let addresses = self.emit.decompose_vector(addr);
         let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
         let (mixed, values) = self.emit.fresh_vector_group();
@@ -1724,6 +1751,15 @@ impl SsaTickTockKernelBuilder {
         let packet_terms = packet
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));
+        let packet_reuse = self.emit.current_round
+            .and_then(|round| self.config.spec.packet_address_reuse_source(round))
+            .filter(|_| packet_terms.is_some())
+            .map(|(prior, old)| {
+                let round = self.emit.current_round.unwrap();
+                let prefix = self.config.spec.packet_address_reuse_prefix.as_ref().unwrap()[round];
+                let next = packet.unwrap().0;
+                (prior, old.depth, prefix, self.packet_address_reuse_terms(next, old))
+            });
         let forest_p = self.ctx.forest_p.unwrap();
         let mirrored = self.mirrored_index();
         let v_base = if mirrored {
@@ -1764,8 +1800,25 @@ impl SsaTickTockKernelBuilder {
                 });
                 if let Some((table, levels)) = group_packet {
                     if let Some((stride, base)) = packet_terms {
-                        self.ctx.last_gather_round[g] = self.emit.current_round;
-                        self.emit_packet_parent(g, table, levels, stride, base);
+                        let round = self.emit.current_round.unwrap();
+                        self.ctx.last_gather_round[g] = Some(round);
+                        let addr = if let Some((prior, depth, _, (scale, left, right, tail))) =
+                            packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix)
+                        {
+                            let (old_round, old_address) = self.ctx.packet_address[g].unwrap();
+                            debug_assert_eq!(old_round, *prior);
+                            let path = &self.ctx.path_bits[g];
+                            let bias = self.emit.emit_vselect(path[*depth], *left, *right);
+                            let mut address = self.emit.emit_fma(old_address, *scale, bias);
+                            for (&bit, &weight) in path[*depth + 1..].iter().zip(tail) {
+                                address = self.emit.emit_fma(bit, weight, address);
+                            }
+                            address
+                        } else {
+                            self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base)
+                        };
+                        self.ctx.packet_address[g] = Some((round, addr));
+                        self.emit_packet_parent(g, table, levels, addr);
                     } else {
                         let children = std::mem::take(&mut self.ctx.packet_children[g]);
                         // emit_branch_bit is one on the left branch.
