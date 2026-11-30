@@ -1177,6 +1177,91 @@ sh scripts/check_upstream.sh --strict --kernel kernel.json
 For a direct replay, use `--seed-plan docs/emission_plans/values_tree_xor.json`
 and omit `--tree-prefix-budget`.
 
+## Fusing deep window loads with the first XOR
+
+The opt-in finished-SSA rule `--transform fused-load-window` recognizes mirrored
+gathers at depths 8 through 10 whose loaded vector feeds a single XOR. It proves
+the depth from the index's bit path, verifies the broadcast tree pointer and
+level endpoint, and checks that the eight scalar loads read the address vector
+in lane order. It also requires that no other operation reads or keeps the
+gather or addresses live. Loads and XORs with op-level traces are left alone.
+
+For depth `d`, let `L = 2^(d+1)-2` be the last index and `n` the mirrored
+index. The old load reads the word at `forest_p + L - n`. A `vload`
+starting at `forest_p + (L - 7) - n` reads the same word into lane 7.
+The lowest possible first word has tree offset `2^d - 1 - 7` and the highest
+possible last word is `L`. The matcher requires both to be within the tree. It
+records the eight-word footprint for memory dependence analysis and keeps each
+load in its original position. This works with both the seven-word upstream
+header and the eight-word local header because the base comes from the header
+pointer. Eight scalar XORs read lane 7 from their respective windows and write
+directly to the next vector's scratch lanes.
+
+On the saved `values_tree_xor.json` plan, the enabled rule matches 96
+group-rounds under either output contract, covering 768 lane loads. Each group still uses one
+vector address subtraction and eight load slots. DCE replaces the three
+shared address bases with three shifted bases at the same operation cost.
+The source SSA exchanges 96 shiftable vector XORs for 768 scalar XORs. The
+normal scheduler already shifts some vector operations, so the emitted slot
+counts do not differ by those amounts.
+
+| Output contract | Window rule | Schedule cycles | Upstream cycles | Peak live scratch words | ALU slots | VALU slots | Load slots |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Values | Off | 951 | 953 | 1,330 | 11,275 | 5,656 | 1,816 |
+| Values | On | 950 | 952 | 1,466 | 11,259 | 5,658 | 1,816 |
+| Values and indices | Off | 969 | 971 | 1,429 | 11,507 | 5,761 | 1,817 |
+| Values and indices | On | 969 | 971 | 1,433 | 11,499 | 5,762 | 1,817 |
+
+All four schedules pass dataflow replay and strict upstream tests. The local
+simulator also compares the outputs under the declared contract on seeds 11,
+99 and 1729. Upstream's correctness test observes values. A separate comparison
+against the vendored upstream reference verifies both arrays for the two
+values-and-indices builds on those same seeds.
+
+The one-based pointer alternative would remove the gather address subtraction
+after the first deep gather in a consecutive run. With `q = idx + 1`, the
+reference traversal gives `q_next = 2*q + right`, where `right` is the low
+bit of the reference hash. With gather-XOR reassociation, the next gather
+already forms the reference hash as the previous lazy hash XOR the deferred
+odd constant. Bringing that independent XOR before the gather makes the right
+bit available to an AND and a multiply-add. A `vload` at `q` would read the
+node at lane `forest_p - 1`, which is lane 6 upstream and lane 7 locally. This
+alternative needs a layout-specific lane or runtime selection. The results
+above use the portable shifted base.
+
+To reproduce the matched builds with the installed Rust extension:
+
+```sh
+python - <<'PY'
+from collections import Counter
+from generate_ssa_kernel import save_kernel_to_json, validate_kernel
+from kernel_build_args import build_kernel_with_args
+from solver.emission_plan import expand_plan, load_plan
+
+plan = load_plan("docs/emission_plans/values_tree_xor.json")
+rows = expand_plan(plan, 16, 32, 10)
+for contract in ("values", "both"):
+    for arm in ("off", "on"):
+        name = f"window-{contract}-{arm}"
+        values_only = contract == "values"
+        options = dict(plan["build_options"], values_only=values_only,
+                       transform=["fused-load-window"] if arm == "on" else None)
+        instrs, stats = build_kernel_with_args(
+            emission_plan=rows, output_json=f"{name}-schedule.json",
+            verbose=False, **options)
+        assert all(validate_kernel(instrs, 10, 256, 16, seed, values_only)
+                   for seed in (11, 99, 1729))
+        save_kernel_to_json(instrs, f"{name}-kernel.json", 10, 256, 16, 11, values_only)
+        counts = Counter()
+        for bundle in instrs:
+            counts.update({engine: len(slots) for engine, slots in bundle.items()})
+        print(name, stats["cycles"], stats["peak_live"], stats["transform_sites"], dict(counts))
+PY
+for kernel in window-*-kernel.json; do
+    sh scripts/check_upstream.sh --strict --kernel "$kernel"
+done
+```
+
 ## Reusing a packet for two dependent reads
 
 Set `--packet-levels 3` to stage breadth-first seven-word records for depths

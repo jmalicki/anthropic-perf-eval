@@ -48,6 +48,15 @@ Options:
 
 [`ssa_equivalence.py`](ssa_equivalence.py) proves that, for every input satisfying the preconditions, neither of two SSA programs (scheduler JSONs) traps (load addresses in memory and divisors nonzero for every op, value-dead ones included) and both write the same final memory, or gives the first differing word with a concrete input (skill: [use-ssa-equivalence](../.cursor/skills/use-ssa-equivalence/SKILL.md)). Its term constructors normalise only by proved identities, all in [`rewrites.py`](rewrites.py) and run with `verification.verify`: **R21** linear forms (+, -, constant multiples, constant left shifts), **R22** XOR sets, **R23** equality as a difference compared with zero, **R24** select forms (a multiply_add or product with a 0/1 factor is a select), **R25** the interval rules used for 0/1 conditions, load-address bounds and facts on cut points (division and remainder have no interval rule: with a symbolic divisor Z3 does not decide their monotonicity within a minute). Residual sub-terms are proved by Z3 with shared subterms cut to interval-constrained variables, so UNSAT is a proof; `unknown` is never a pass.
 
+For a transform that uses temporary memory, run
+`python -m verification.ssa_equivalence canonical.json transformed.json --temporal-memory`.
+This mode executes SSA in program order, checks all vector lanes for bounds, and proves the
+outputs and memory frame independently for the frozen seven-word and local eight-word headers.
+Fixed stores and scalar selects between two fixed addresses are supported. With
+`--values-only`, final index words may differ and the rest of memory is still checked.
+Run `kernel_dataflow` separately to verify that scheduling and lowering preserve this ordered
+SSA program in the emitted machine bundles.
+
 ## Scratch allocation conjectures (A1-A7)
 
 [`allocation_conjectures.py`](allocation_conjectures.py) asks whether a per-cycle scratch load within budget guarantees an address layout. It does not: `A1-*` (UNSAT) are counterexamples, `A2-*` (SAT) show each fits in one more word, `A3-*` (UNSAT) map our same-cycle-reuse liveness to plain intervals, and `A4`/`A5` prove a sufficient condition for a two-pass allocator. `A6-*` are bounded searches. For them "unsat" means no counterexample exists in the bound and "sat" means one was found. `A7` checks the stored greedy-allocator failures. The fast checks run with the rest of `verification.verify`; slow ones with `uv run python -m verification.allocation_conjectures --slow`. Statements, bounds and literature: [docs/ALLOCATION_CONJECTURES.md](../docs/ALLOCATION_CONJECTURES.md). Counterexample data for allocator tests: [`allocation_counterexamples.json`](allocation_counterexamples.json).

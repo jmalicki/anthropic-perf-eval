@@ -28,7 +28,7 @@
 //! Every value is a 32-bit word, as the machine computes it (`problem.py`: results mod 2^32).
 //! Maps are not used; results are vectors indexed by op, so nothing depends on hash order.
 
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
+use crate::types::{Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg};
 
 use super::graph::SsaGraph;
 use super::rule::{Fact, FactSource};
@@ -89,6 +89,23 @@ impl MemoryLayout {
     /// Whether `width` words at `a` lie inside the array `a.word` points to.
     pub fn located(&self, a: Address, width: i64) -> bool {
         self.extent(a.word).map_or(false, |n| a.offset >= 0 && a.offset + width <= n)
+    }
+
+    /// A physical footprint for a fixed, in-bounds array address.
+    pub fn fixed_location(&self, a: Address, width: u32) -> Option<MemLocation> {
+        if !self.located(a, width.into()) {
+            return None;
+        }
+        let region = if a.word == self.indices_word {
+            MemRegion::Indices
+        } else if a.word == self.values_word {
+            MemRegion::Values
+        } else if a.word == self.tree_word {
+            MemRegion::Tree
+        } else {
+            return None;
+        };
+        Some(MemLocation::block(region, a.offset, width))
     }
 
     /// Whether two accesses may touch a common word: `false` only when both are located and
