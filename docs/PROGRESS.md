@@ -22,7 +22,9 @@ The 902 kernel:
 
 The production builder on main reproduces 902 from the 902 plan. The 897-cycle kernel in [research/897-witness](research/897-witness/README.md) is a recorded experimental replay of a pilot overlay (`aabb` plus 28 `b`) that main does not regenerate.
 
-**Benchmark context.** The user reports verified but **unpublished** results of **860 cycles** on the same benchmark contract. This establishes that 860 is attainable on that contract. 880 is the public, inspectable reference and an intermediate milestone. Nothing is inferred about the unpublished implementation, its portability or its pause behaviour, and 860 is not a solver cutoff: Stage 1 derives certified bounds for each input and contract.
+**Benchmark context.** The user reports verified but unpublished results of 860 simulator (benchmark) cycles on the same benchmark contract; on that report, 860 is attainable. The result has not been independently inspected in this repository. 880 is the public, inspectable reference and an intermediate milestone. Nothing is inferred about the unpublished implementation, its portability or its pause behaviour, and 860 is not a solver cutoff: Stage 1 derives certified bounds for each input and contract.
+
+The 863 quoted in [BOUND_GAP_ANALYSIS.md](BOUND_GAP_ANALYSIS.md) is a different kind of number. It is the top score on the community leaderboard (paradigm.xyz), as recorded there. No source or write-up for it is published, and this repository has not captured or inspected it. The 880 is Sakauma's public kernel, captured and checked here ([REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md)).
 
 The 935 and 902 kernels are **values-only**. They store the final values, not the final indices. The upstream tests compare only values. The best kernel that also stores indices is 971 ([EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md#choosing-a-two-level-packet-band), plan `docs/emission_plans/packet26.json`).
 
