@@ -54,6 +54,38 @@ def test_refine_honors_plan_precedence_and_direct_replay():
         assert replay["emission_plan"] == rows
 
 
+def test_refine_preserves_shared_route_for_seed_replay_only(monkeypatch):
+    from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES
+
+    rows = [["gather"] * 32 for _ in range(16)]
+    route = [1, 3, 1]
+    doc = plan_document(rows, 10, transform=[memory.SHARED_ROUTE_RULE], shared_route=route)
+    seed = memory.seed_memory_options(doc, EMISSION_DEFAULTS, TRANSFORM_RULES)
+    assert seed == {"transform": [memory.SHARED_ROUTE_RULE], memory.SHARED_ROUTE: route}
+    assert memory.without_graph_choices(seed) == {"transform": None, memory.SHARED_ROUTE: None}
+    calls = []
+
+    def measure(_, opts, _deep):
+        calls.append(opts)
+        return {"simulator_cycles": 100, "demand": dict.fromkeys(CAPACITY, 20)}
+
+    monkeypatch.setattr(memory, "measure", measure)
+    memory.search(rows, seed, 1)
+    assert calls[0] == seed
+    assert len(calls) == 2
+    assert memory.SHARED_ROUTE_RULE not in (calls[1]["transform"] or [])
+    assert calls[1][memory.SHARED_ROUTE] is None
+
+
+def test_route_candidates_ignore_the_scoring_only_seed():
+    rule = "route-lanes-bank-one"
+    choices = memory.MemoryChoices(32, 2, (rule,), False, route_sites=True)
+    opts = {"transform": [rule], memory.PACK_XOR_PREFIX: [1]}
+    row = {"point": choices.encode(opts), "build_options": opts,
+           "route_lane_sites": [0, 83], "skip_nogood": True}
+    assert choices.route_candidates([row]) == []
+
+
 def test_memory_search_measures_only_supported_variants_and_retains_incumbent(monkeypatch):
     import kernel_build_args
 

@@ -67,6 +67,17 @@ def test_build_tick_tock_kernel_ssa_greedy():
     _run_kernel_and_assert_matches_reference(instrs, mem, BATCH_SIZE)
 
 
+@pytest.mark.parametrize("sites", [[], [0]])
+def test_direct_scratch_route_requires_the_transform(sites):
+    import scheduler_rs
+
+    with pytest.raises(ValueError, match="route_lane_sites requires terminal route-lanes-scratch-one"):
+        scheduler_rs.build_tick_tock_kernel_ssa(
+            FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+            verbose=False, route_lane_sites=sites,
+        )
+
+
 def test_values_only_transform_applies_when_output_contract_is_omitted(tmp_path):
     """The binding retains index stores for the explicit rewrite to remove."""
     import scheduler_rs
