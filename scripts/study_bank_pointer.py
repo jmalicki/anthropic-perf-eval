@@ -154,6 +154,9 @@ def run(out, phase, modes):
                     record(Trial(groups, bank_limit))
                     for limit in sorted({16, fastest}):
                         record(Trial(groups, bank_limit, "window-flow", limit, 8))
+            if groups == 4:
+                record(Trial(groups, pointer_mode="window-flow", pointer_limit=16, pointer_start=9))
+                record(Trial(groups, groups, "window-flow", 16, 9))
             continue
         bank = []
         if groups:
