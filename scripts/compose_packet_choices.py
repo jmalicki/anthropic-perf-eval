@@ -21,7 +21,7 @@ def write(path, data):
 
 def build(out, shape, point, save=False):
     import scheduler_rs
-    from generate_ssa_kernel import save_kernel_to_json, simulator_cycles, validate_kernel
+    from generate_ssa_kernel import cycle_counts, save_kernel_to_json, validate_kernel
     from kernel_build_args import build_kernel_with_args
 
     seed = json.loads(SEED.read_text())
@@ -47,10 +47,11 @@ def build(out, shape, point, save=False):
         return {"shape": shape, "point": point, "refused": "scratch budget exceeded"}
     if not validate_kernel(instrs, 10, 256, 16, 123, values_only=True):
         raise ValueError("simulator validation failed")
+    accounted = cycle_counts(instrs, stats["cycles"])
     counts = {e: sum(len(b.get(e, ())) for b in instrs) for e in ("alu", "valu", "load", "store", "flow")}
     digest = hashlib.sha256(json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    row = {"shape": shape, "point": point, "cycles": simulator_cycles(instrs)[0],
-           "schedule": stats["cycles"], "peak": stats["peak_live"], "slots": counts,
+    row = {"shape": shape, "point": point, "cycles": accounted["cycles"],
+           "scheduled_cycles": accounted["scheduled_cycles"], "peak": stats["peak_live"], "slots": counts,
            "applied": dict(stats["transform_sites"]), "digest": digest}
     if save:
         save_kernel_to_json(instrs, out / "winner.kernel.json", 10, 256, 16, 123)

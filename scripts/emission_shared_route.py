@@ -60,7 +60,7 @@ def enumerate_catalog(discovery, limit):
 def measure(plan, point=None, *, discover=False, output=None):
     import scheduler_rs
 
-    from generate_ssa_kernel import simulator_cycles, validate_kernel
+    from generate_ssa_kernel import cycle_counts, validate_kernel
     from kernel_build_args import build_kernel_with_args
 
     options = dict(plan["build_options"])
@@ -81,6 +81,7 @@ def measure(plan, point=None, *, discover=False, output=None):
         return {"point": point, "scratch_exceeded": True, "peak_live": stats["peak_live"]}
     if not validate_kernel(instrs, **shape, seed=123, values_only=options["values_only"]):
         raise ValueError(f"shared route {point} failed simulator validation")
+    accounted = cycle_counts(instrs, stats["cycles"])
     if output is not None:
         from generate_ssa_kernel import save_kernel_to_json
 
@@ -88,8 +89,8 @@ def measure(plan, point=None, *, discover=False, output=None):
                             values_only=options["values_only"])
     return {
         "point": point,
-        "simulator_cycles": simulator_cycles(instrs)[0],
-        "schedule_cycles": stats["cycles"],
+        "simulator_cycles": accounted["cycles"],
+        "scheduled_cycles": accounted["scheduled_cycles"],
         "peak_live": stats["peak_live"],
         "slot_counts": {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ENGINES},
         "instruction_sha256": hashlib.sha256(json.dumps(instrs, sort_keys=True).encode()).hexdigest(),

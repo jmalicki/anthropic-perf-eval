@@ -89,10 +89,12 @@ def command(options: dict) -> str:
 
 
 def build(options: dict, *, save_kernel: str | None = None) -> dict:
-    """Build, prove and validate one row; {"cycles", "simulator_cycles", "peak_live",
-    "justify"} or {"fail": message}."""
+    """Build, prove and validate one row; {"simulator_cycles" (the benchmark count),
+    "scheduled_cycles" (schedule length, without the pause bundles), "pause_bundles",
+    "empty_bundles", "peak_live", "justify"} or {"fail": message}. Rows recorded before
+    "scheduled_cycles" existed hold the schedule length under "cycles" (see outcome)."""
     import scheduler_rs
-    from generate_ssa_kernel import indices_unobserved_after_build, save_kernel_to_json, simulator_cycles, validate_kernel
+    from generate_ssa_kernel import cycle_counts, indices_unobserved_after_build, save_kernel_to_json, validate_kernel
     from kernel_build_args import build_kernel_with_args
     from verification.kernel_dataflow import check
 
@@ -117,7 +119,9 @@ def build(options: dict, *, save_kernel: str | None = None) -> dict:
         raise AssertionError(f"validation failed: {command(options)}")
     if save_kernel:
         save_kernel_to_json(instrs, save_kernel, 10, 256, 16, 123, values_only=values_only)
-    return {"cycles": stats["cycles"], "simulator_cycles": simulator_cycles(instrs)[0],
+    counts = cycle_counts(instrs, stats["cycles"])
+    return {"simulator_cycles": counts["cycles"], "scheduled_cycles": counts["scheduled_cycles"],
+            "pause_bundles": counts["pause_bundles"], "empty_bundles": counts["empty_bundles"],
             "peak_live": stats.get("peak_live"), "justify": stats.get("greedy_justify_summary")}
 
 
@@ -132,7 +136,8 @@ def run(tables=None, log=print) -> dict:
             options = options | {"values_only": False}
             res = build(options)
             out[table].append({"row": label, "command": command(options), **res})
-            log(f"  {table}: {label}: {res.get('cycles', res.get('fail'))}")
+            log(f"  {table}: {label}: {outcome(res)} scheduled / {res.get('simulator_cycles')} simulator cycles"
+                if "fail" not in res else f"  {table}: {label}: {res['fail']}")
     return out
 
 
@@ -150,7 +155,12 @@ def compare(res: dict, recorded: dict) -> list:
 
 
 def outcome(row: dict):
-    return row.get("cycles", "fail" if "fail" in row else None)
+    """The recorded comparison key of a sweep row: its scheduled cycles (the sweep was recorded
+    in scheduled cycles; "cycles" is the key rows written before "scheduled_cycles" use), or
+    "fail"."""
+    if "fail" in row:
+        return "fail"
+    return row.get("scheduled_cycles", row.get("cycles"))
 
 
 def main(argv=None) -> int:

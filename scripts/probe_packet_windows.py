@@ -44,7 +44,7 @@ def parents():
 
 def build(access, opts, out, name):
     import scheduler_rs
-    from generate_ssa_kernel import simulator_cycles, validate_kernel
+    from generate_ssa_kernel import cycle_counts, validate_kernel
     from kernel_build_args import build_kernel_with_args
 
     try:
@@ -56,9 +56,10 @@ def build(access, opts, out, name):
         return {"refused": "scratch budget exceeded"}
     if not validate_kernel(instrs, 10, 256, 16, 123, values_only=True):
         raise ValueError(f"incorrect kernel: {name}")
+    accounted = cycle_counts(instrs, stats["cycles"])
     stream = json.dumps(instrs, separators=(",", ":"), sort_keys=True)
     counts = {e: sum(len(b.get(e, ())) for b in instrs) for e in ("alu", "valu", "flow", "load", "store")}
-    return {"cycles": simulator_cycles(instrs)[0], "schedule": stats["cycles"],
+    return {"cycles": accounted["cycles"], "scheduled_cycles": accounted["scheduled_cycles"],
             "peak": stats["peak_live"], "slots": counts, "digest": hashlib.sha256(stream.encode()).hexdigest()}
 
 

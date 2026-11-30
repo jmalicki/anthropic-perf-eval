@@ -250,7 +250,8 @@ def test_n_nodes_does_not_change_the_schedule():
 
 
 def test_simulator_cycles_matches_machine():
-    """CLI 'Cycles' is the schedule length; the simulator counts bundles that contain an op."""
+    """stats["cycles"] is the schedule length; the simulator counts bundles that contain an op,
+    including the two pause bundles."""
     instrs, stats = _build(2047, rounds=2, batch_size=256)
     counted, empty = simulator_cycles(instrs)
     random.seed(123)
@@ -264,6 +265,92 @@ def test_simulator_cycles_matches_machine():
     assert len(instrs) == stats["cycles"] + 2, "schedule cycles plus the two pause bundles"
     assert counted == stats["cycles"] + 2 - empty
     assert empty == sum(1 for bundle in instrs if not bundle)
+
+
+def _machine_cycles(module, instrs, enable_pause):
+    """machine.cycle on `module`'s Machine, run as the harnesses run it: one run() per
+    reference_kernel2 yield with pauses enabled (perf_takehome.py), one run() without
+    (upstream submission tests)."""
+    random.seed(123)
+    forest = module.Tree.generate(10)
+    mem = module.build_mem_image(forest, module.Input.generate(forest, 16, 2))
+    machine = module.Machine(mem, instrs, module.DebugInfo(scratch_map={}), n_cores=module.N_CORES)
+    machine.enable_pause = enable_pause
+    machine.enable_debug = False
+    for ref in module.reference_kernel2(mem):
+        if enable_pause:
+            machine.run()
+    if not enable_pause:
+        machine.run()
+    assert machine.mem[ref[6]:ref[6] + 16] == ref[ref[6]:ref[6] + 16]
+    return machine.cycle
+
+
+def test_cycle_counts_is_what_both_simulators_count():
+    """The headline cycle count (cycle_counts()["cycles"]) is machine.cycle on this repo's
+    problem.py and on upstream's frozen_problem.py, with pauses enabled or not, and is the
+    scheduled cycles plus the two pause bundles minus empty bundles."""
+    import importlib.util
+
+    from generate_ssa_kernel import PAUSE_BUNDLES, cycle_counts
+
+    spec = importlib.util.spec_from_file_location(
+        "frozen_problem", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                       "upstream", "tests", "frozen_problem.py"))
+    frozen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(frozen)
+    import problem
+
+    instrs, stats = _build(2047)
+    counts = cycle_counts(instrs, stats["cycles"])
+    assert counts["scheduled_cycles"] == stats["cycles"]
+    assert counts["pause_bundles"] == PAUSE_BUNDLES
+    assert counts["cycles"] == stats["cycles"] + PAUSE_BUNDLES - counts["empty_bundles"]
+    assert instrs[0] == {"flow": [["pause"]]} and instrs[-1] == {"flow": [["pause"]]}
+    for module in (problem, frozen):
+        for enable_pause in (False, True):
+            assert _machine_cycles(module, instrs, enable_pause) == counts["cycles"], (module, enable_pause)
+
+
+def test_cycle_counts_reports_unaccounted_bundles():
+    """A kernel that is not scheduled cycles + 2 pause bundles raises, never reports quietly."""
+    from generate_ssa_kernel import CycleAccountingError, cycle_counts
+
+    instrs, stats = _build(2047)
+    with pytest.raises(CycleAccountingError, match="CYCLE COUNT MISMATCH"):
+        cycle_counts(instrs, stats["cycles"] - 1)
+    with pytest.raises(CycleAccountingError, match="CYCLE COUNT MISMATCH"):
+        cycle_counts(instrs[1:] + [{"alu": []}], stats["cycles"])
+
+
+def test_scheduled_cycles_of_reads_legacy_row_keys():
+    from generate_ssa_kernel import scheduled_cycles_of
+
+    assert scheduled_cycles_of({"cycles": 902, "scheduled_cycles": 900}) == 900
+    for key in ("schedule", "scheduled", "schedule_cycles"):
+        assert scheduled_cycles_of({"cycles": 902, key: 900}) == 900
+    assert scheduled_cycles_of({"cycles": 902}) is None
+
+
+def test_cli_headline_is_the_simulator_count(tmp_path, monkeypatch, capsys):
+    """generate_ssa_kernel.py's 'Cycles:' line is the simulator count; the schedule length is
+    printed as 'Scheduled cycles:' with the pause and empty bundles that relate the two."""
+    import re
+
+    import generate_ssa_kernel
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["generate_ssa_kernel.py", "--use-greedy", "-q", "--rounds", "2",
+                                      "--batch-size", "16", "--validate", "--no-dataflow-check",
+                                      "--save-kernel", "k.json"])
+    assert generate_ssa_kernel.main() == 0
+    out = capsys.readouterr().out
+    headline = int(re.search(r"^  Cycles: (\d+)", out, re.M).group(1))
+    scheduled = int(re.search(r"^  Scheduled cycles: (\d+)", out, re.M).group(1))
+    instrs, _ = generate_ssa_kernel.load_kernel_from_json("k.json")
+    assert headline == simulator_cycles(instrs)[0]
+    assert len(instrs) == scheduled + 2
+    assert f"Speedup: {generate_ssa_kernel.BASELINE / headline:.1f}x" in out
 
 
 def test_relaxed_scratch_flags_reach_kwargs_and_run_options():

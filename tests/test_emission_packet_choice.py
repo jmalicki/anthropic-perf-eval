@@ -92,7 +92,8 @@ def test_refine_preserves_joint_winner_when_paired_search_is_slower(tmp_path, mo
     def build_seed(**kwargs):
         assert kwargs["values_only"] is values_only
         assert kwargs["packet_groups"] == 3
-        return [{"flow": [("pause",)]}] * 10, {"budget_exceeded": False}
+        pause = {"flow": [("pause",)]}
+        return [pause] + [{"alu": [("+", 1, 0, 0)]}] * 8 + [pause], {"budget_exceeded": False, "cycles": 8}
 
     monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build_seed)
     monkeypatch.setattr(emission_packet_choice, "search", lambda rows, opts, budget:
@@ -105,7 +106,7 @@ def test_refine_preserves_joint_winner_when_paired_search_is_slower(tmp_path, mo
     def verify(opts, **kwargs):
         assert opts["values_only"] is values_only
         assert opts["packet_groups"] == 4
-        return {"cycles": 6, "simulator_cycles": 8}
+        return {"scheduled_cycles": 6, "simulator_cycles": 8, "pause_bundles": 2, "empty_bundles": 0}
 
     monkeypatch.setattr(refine.pinned, "build", verify)
     refine.main(["--seed-plan", str(seed), "--out", str(out), "--budget", "0", "--packet-budget", "1",

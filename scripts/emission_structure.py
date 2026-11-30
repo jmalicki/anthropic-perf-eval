@@ -1367,7 +1367,7 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
              greedy_extra: Mapping | None = None) -> dict:
     """Build a plan, prove and validate it, and compare predicted with emitted numbers.
     `greedy_extra` is applied after the shaped flags (e.g. LOAD_TAIL_GREEDY)."""
-    from generate_ssa_kernel import save_kernel_to_json, simulator_cycles, validate_kernel
+    from generate_ssa_kernel import cycle_counts, save_kernel_to_json, validate_kernel
     from scripts import schedule_report as sr
     from verification.kernel_dataflow import check
 
@@ -1381,6 +1381,7 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
     emitted = emission_counts(sched)
     predicted = table.predict(rows)
     rep = sr.analyze(sched)
+    accounted = cycle_counts(instrs, stats["cycles"])
     proved = check({"instrs": instrs}, sched).ok
     passed = (not stats["budget_exceeded"]) and validate_kernel(
         instrs, ctx.forest_height, ctx.batch_size, ctx.rounds, 123, values_only=ctx.values_only)
@@ -1393,8 +1394,11 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
         "counts_match": emitted == predicted,
         "scheduled_floor": rep["floor"]["cycles"],
         "scheduled_floor_binds": rep["floor"]["binding"],
-        "cycles": stats["cycles"],
-        "simulator_cycles": simulator_cycles(instrs)[0],
+        # The benchmark count is "simulator_cycles"; "cycles" keeps the schedule length for
+        # emission_loop, which ranks rows by it, and duplicates "scheduled_cycles".
+        "simulator_cycles": accounted["cycles"],
+        "scheduled_cycles": accounted["scheduled_cycles"],
+        "cycles": accounted["scheduled_cycles"],
         "peak_live": stats.get("peak_live"),
         "budget_exceeded": bool(stats["budget_exceeded"]),
         "max_addr": stats.get("max_addr"),
@@ -1479,14 +1483,14 @@ def rows_ok(rows: Sequence[Mapping]) -> bool:
 
 def format_rows(rows: list[dict]) -> str:
     header = ["Structure", "Predicted floor", "Emitted floor", "Counts match", "Scheduled floor",
-              "Cycles (sched / sim)", "Peak live", "PROVED", "PASSED", "Upstream correct", "Upstream --strict"]
+              "Cycles (simulator)", "Scheduled cycles", "Peak live", "PROVED", "PASSED", "Upstream correct", "Upstream --strict"]
     yes = lambda v: "-" if v is None else ("yes" if v else "NO")  # noqa: E731
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for r in rows:
         lines.append("| " + " | ".join([
             r["name"], f"{r['predicted_floor']:,}", f"{r['emitted_floor']:,}", yes(r["counts_match"]),
             f"{r['scheduled_floor']:,} ({'+'.join(r['scheduled_floor_binds'])})",
-            f"{r['cycles']:,} / {r['simulator_cycles']:,}", str(r["peak_live"]), yes(r["proved"]),
+            f"{r['simulator_cycles']:,}", f"{r.get('scheduled_cycles', r['cycles']):,}", str(r["peak_live"]), yes(r["proved"]),
             yes(r["passed"]), yes(r["upstream"]), yes(r.get("upstream_strict"))]) + " |")
     return "\n".join(lines)
 

@@ -324,8 +324,12 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
     monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", rules)
     monkeypatch.setattr(kernel_build_args, "EMISSION_DEFAULTS", dict.fromkeys(("transform", "packet_layout", *selectors)))
     monkeypatch.setitem(sys.modules, "scheduler_rs", SimpleNamespace(ScratchBudgetExceeded=MemoryError))
-    monkeypatch.setitem(sys.modules, "generate_ssa_kernel",
-                        SimpleNamespace(simulator_cycles=lambda instrs: (instrs.cycles,)))
+    import generate_ssa_kernel
+
+    monkeypatch.setitem(sys.modules, "generate_ssa_kernel", SimpleNamespace(
+        cycle_counts=lambda instrs, scheduled: {"cycles": instrs.cycles, "scheduled_cycles": scheduled,
+                                                "pause_bundles": 2, "empty_bundles": 0},
+        cycle_breakdown=generate_ssa_kernel.cycle_breakdown))
     table = SimpleNamespace(to_json=lambda: {}, predict=lambda rows: {})
     monkeypatch.setattr(refine.es, "load_or_calibrate", lambda *args: table)
     monkeypatch.setattr(refine.es, "issue_demand", lambda _: dict.fromkeys(("load", "flow", "compute"), 0))
@@ -365,7 +369,8 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
                 doc = json.loads(open(options["emission_plan"]).read())
                 cycles, _ = score(expand_plan(doc, 16, 32, 10), doc["build_options"])
                 assert all(doc[key] == options[key] for key in ("transform", *selectors))
-                return {"simulator_cycles": cycles, "cycles": cycles}
+                return {"simulator_cycles": cycles, "scheduled_cycles": cycles - 2, "pause_bundles": 2,
+                        "empty_bundles": 0}
 
             def search(rows, options, *_):
                 assert rows == seed and score(rows, options)[0] == 105
@@ -381,7 +386,7 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
             def build(emission_plan, **options):
                 cycles, _ = score(emission_plan, options)
                 requested = options.get(route_key)
-                stats = {"budget_exceeded": False}
+                stats = {"budget_exceeded": False, "cycles": cycles - 2}
                 if subset:
                     stats["route_lane_selected_sites"] = sorted(requested) if requested is not None else None
                 else:
@@ -401,7 +406,8 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
     plan[route_key] = [0] if subset else 0
     seed_path.write_text(json.dumps(plan))
     monkeypatch.setattr(kernel_build_args, "build_kernel_with_args",
-                        lambda **_: (Schedule(100), {"budget_exceeded": False, "route_lane_selected": None}))
+                        lambda **_: (Schedule(100), {"budget_exceeded": False, "cycles": 98,
+                                                     "route_lane_selected": None}))
     with pytest.raises(ValueError, match=r"scratch route sites \[0\] did not apply" if subset
                       else "route lane site 0 did not apply"):
         refine.main(["--seed-plan", str(seed_path), "--out", str(tmp_path / "refused.json"), "--budget", "0"])
