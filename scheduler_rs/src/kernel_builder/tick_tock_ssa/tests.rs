@@ -2387,11 +2387,14 @@ fn test_pressure_thresholds_validate() {
 }
 
 /// With the exact live-word counter, deferring producers from 95% of the budget instead of
-/// 80% shortens the default (round by round) 3-round schedule and still fits the budget.
+/// 80% shortens the full-output, round-by-round 3-round schedule and still fits the budget.
 #[test]
 fn test_inflation_threshold_retune_shortens_default_schedule() {
-    let default = schedule_shape_kernel(3, |_| {});
-    let retuned = schedule_shape_kernel(3, |c| c.compiler.pressure_thresholds.inflation = Some(0.95));
+    let default = schedule_shape_kernel(3, |c| c.spec.values_only = false);
+    let retuned = schedule_shape_kernel(3, |c| {
+        c.spec.values_only = false;
+        c.compiler.pressure_thresholds.inflation = Some(0.95);
+    });
     assert_slot_limits_hold(&retuned);
     assert!(!retuned.budget_exceeded);
     assert!(retuned.address_result.peak_live <= SCRATCH_BUDGET_HW);
@@ -4575,7 +4578,8 @@ fn test_dependency_pass_keeps_index_war_at_wrap() {
     use crate::kernel_builder::pipeline::{passes::ComputeDependenciesPass, Pass, PipelineContext};
     use crate::types::{MemEdgeKind, MemRegion};
 
-    let config = KernelConfig::new(10, 2047, 8, 11);
+    let mut config = KernelConfig::new(10, 2047, 8, 11);
+    config.spec.values_only = false;
     let program = SsaTickTockKernelBuilder::new(config).build();
     let mut ctx = PipelineContext::new(program, Default::default());
     ComputeDependenciesPass.run(&mut ctx).unwrap();
@@ -5151,6 +5155,7 @@ fn test_region_tag_of_a_shared_op_is_the_first_creator() {
     // by every group's index store, but tagged as group 0's index step.
     use crate::types::RegionKind;
     let mut config = KernelConfig::new(10, 2047, 32, 11);
+    config.spec.values_only = false;
     config.spec.prune_dead_index = true;
     let program = SsaTickTockKernelBuilder::new(config).build();
     let ops = &program.ops;

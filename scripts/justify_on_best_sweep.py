@@ -74,26 +74,30 @@ def configurations() -> dict[str, list[tuple[str, dict]]]:
 def command(options: dict) -> str:
     """The generate_ssa_kernel.py command line of a row."""
     parts = ["uv run generate_ssa_kernel.py --validate"]
+    if options.get("values_only") is False:
+        parts.append("--full-output")
     for key, value in {**SHAPED, **options}.items():
         flag = "--" + key.replace("_", "-")
-        if value is True:
+        if key == "shallow_packet_groups":
+            parts.append(flag)
+            parts.extend(str(count) for count in value)
+        elif value is True:
             parts.append(flag)
         elif value is not False:
             parts.append(f"{flag} {value}")
     return " ".join(parts)
 
 
-def build(options: dict) -> dict:
+def build(options: dict, *, save_kernel: str | None = None) -> dict:
     """Build, prove and validate one row; {"cycles", "simulator_cycles", "peak_live",
     "justify"} or {"fail": message}."""
     import scheduler_rs
-    from generate_ssa_kernel import simulator_cycles, validate_kernel
+    from generate_ssa_kernel import indices_unobserved_after_build, save_kernel_to_json, simulator_cycles, validate_kernel
     from kernel_build_args import build_kernel_with_args
-    from solver.emission_plan import expand_plan, load_plan
     from verification.kernel_dataflow import check
 
     opts = {**SHAPED, **options}
-    opts["emission_plan"] = expand_plan(load_plan(os.path.join(ROOT, opts["emission_plan"])), 16, 32, 10)
+    opts["emission_plan"] = os.path.join(ROOT, opts["emission_plan"])
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "sched.json")
         try:
@@ -107,8 +111,12 @@ def build(options: dict) -> dict:
         return {"fail": f"scratch budget exceeded (peak_live {stats.get('peak_live')})"}
     if not check({"instrs": instrs}, sched).ok:
         raise AssertionError(f"dataflow replay failed: {command(options)}")
-    if not validate_kernel(instrs, 10, 256, 16, 123):
+    emitted = sched["run_options"]
+    values_only = indices_unobserved_after_build(emitted["values_only"], emitted.get("transform"), stats)
+    if not validate_kernel(instrs, 10, 256, 16, 123, values_only=values_only):
         raise AssertionError(f"validation failed: {command(options)}")
+    if save_kernel:
+        save_kernel_to_json(instrs, save_kernel, 10, 256, 16, 123, values_only=values_only)
     return {"cycles": stats["cycles"], "simulator_cycles": simulator_cycles(instrs)[0],
             "peak_live": stats.get("peak_live"), "justify": stats.get("greedy_justify_summary")}
 
@@ -120,6 +128,8 @@ def run(tables=None, log=print) -> dict:
             continue
         out[table] = []
         for label, options in rows:
+            # Reproduce the historical sweep, which included final index stores.
+            options = options | {"values_only": False}
             res = build(options)
             out[table].append({"row": label, "command": command(options), **res})
             log(f"  {table}: {label}: {res.get('cycles', res.get('fail'))}")

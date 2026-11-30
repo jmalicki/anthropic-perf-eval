@@ -4,7 +4,7 @@
   "sweep": [
    {
     "row": "stagger 8 / 24, path, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1030,
     "simulator_cycles": 1032,
     "peak_live": 1534,
@@ -12,7 +12,7 @@
    },
    {
     "row": "stagger 8 / 24, path, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1032,
     "simulator_cycles": 1034,
     "peak_live": 1474,
@@ -20,7 +20,7 @@
    },
    {
     "row": "stagger 8 / 24, index, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
     "cycles": 1061,
     "simulator_cycles": 1063,
     "peak_live": 1338,
@@ -28,7 +28,7 @@
    },
    {
     "row": "stagger 8 / 24, index, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
     "cycles": 1057,
     "simulator_cycles": 1059,
     "peak_live": 1423,
@@ -36,7 +36,7 @@
    },
    {
     "row": "stagger 8 / 32, path, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1016,
     "simulator_cycles": 1018,
     "peak_live": 1489,
@@ -44,12 +44,12 @@
    },
    {
     "row": "stagger 8 / 32, path, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
     "fail": "scratch budget exceeded (peak_live 1729 > 1536)"
    },
    {
     "row": "stagger 8 / 32, index, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
     "cycles": 1038,
     "simulator_cycles": 1040,
     "peak_live": 1409,
@@ -57,7 +57,7 @@
    },
    {
     "row": "stagger 8 / 32, index, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
     "cycles": 1038,
     "simulator_cycles": 1040,
     "peak_live": 1401,
@@ -65,7 +65,7 @@
    },
    {
     "row": "stagger 9 / 24, path, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1027,
     "simulator_cycles": 1029,
     "peak_live": 1393,
@@ -73,7 +73,7 @@
    },
    {
     "row": "stagger 9 / 24, path, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1033,
     "simulator_cycles": 1035,
     "peak_live": 1467,
@@ -81,7 +81,7 @@
    },
    {
     "row": "stagger 9 / 24, index, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
     "cycles": 1061,
     "simulator_cycles": 1063,
     "peak_live": 1330,
@@ -89,7 +89,7 @@
    },
    {
     "row": "stagger 9 / 24, index, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
     "cycles": 1061,
     "simulator_cycles": 1063,
     "peak_live": 1407,
@@ -97,7 +97,7 @@
    },
    {
     "row": "stagger 9 / 32, path, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1016,
     "simulator_cycles": 1018,
     "peak_live": 1497,
@@ -105,12 +105,12 @@
    },
    {
     "row": "stagger 9 / 32, path, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
     "fail": "scratch budget exceeded (peak_live 1729 > 1536)"
    },
    {
     "row": "stagger 9 / 32, index, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
     "cycles": 1038,
     "simulator_cycles": 1040,
     "peak_live": 1357,
@@ -118,7 +118,7 @@
    },
    {
     "row": "stagger 9 / 32, index, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
     "cycles": 1038,
     "simulator_cycles": 1040,
     "peak_live": 1423,
@@ -126,7 +126,7 @@
    },
    {
     "row": "stagger 10 / 24, path, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1028,
     "simulator_cycles": 1030,
     "peak_live": 1355,
@@ -134,7 +134,7 @@
    },
    {
     "row": "stagger 10 / 24, path, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1035,
     "simulator_cycles": 1037,
     "peak_live": 1519,
@@ -142,7 +142,7 @@
    },
    {
     "row": "stagger 10 / 24, index, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
     "cycles": 1063,
     "simulator_cycles": 1065,
     "peak_live": 1330,
@@ -150,7 +150,7 @@
    },
    {
     "row": "stagger 10 / 24, index, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
     "cycles": 1059,
     "simulator_cycles": 1061,
     "peak_live": 1383,
@@ -158,7 +158,7 @@
    },
    {
     "row": "stagger 10 / 32, path, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1016,
     "simulator_cycles": 1018,
     "peak_live": 1497,
@@ -166,7 +166,7 @@
    },
    {
     "row": "stagger 10 / 32, path, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1018,
     "simulator_cycles": 1020,
     "peak_live": 1530,
@@ -174,7 +174,7 @@
    },
    {
     "row": "stagger 10 / 32, index, prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final",
     "cycles": 1038,
     "simulator_cycles": 1040,
     "peak_live": 1399,
@@ -182,7 +182,7 @@
    },
    {
     "row": "stagger 10 / 32, index, no prio",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final",
     "cycles": 1038,
     "simulator_cycles": 1040,
     "peak_live": 1413,
@@ -192,7 +192,7 @@
   "rewrites": [
    {
     "row": "none, path, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --greedy-const-policy default",
     "cycles": 1019,
     "simulator_cycles": 1021,
     "peak_live": 1529,
@@ -200,7 +200,7 @@
    },
    {
     "row": "none, index, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-const-policy default",
     "cycles": 1039,
     "simulator_cycles": 1041,
     "peak_live": 1431,
@@ -208,7 +208,7 @@
    },
    {
     "row": "none, path, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --greedy-const-policy alu-first",
     "cycles": 1019,
     "simulator_cycles": 1021,
     "peak_live": 1482,
@@ -216,7 +216,7 @@
    },
    {
     "row": "none, index, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-const-policy alu-first",
     "cycles": 1039,
     "simulator_cycles": 1041,
     "peak_live": 1431,
@@ -224,7 +224,7 @@
    },
    {
     "row": "R16, path, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy default",
     "cycles": 1016,
     "simulator_cycles": 1018,
     "peak_live": 1520,
@@ -232,7 +232,7 @@
    },
    {
     "row": "R16, index, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --greedy-const-policy default",
     "cycles": 1036,
     "simulator_cycles": 1038,
     "peak_live": 1322,
@@ -240,7 +240,7 @@
    },
    {
     "row": "R16, path, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1016,
     "simulator_cycles": 1018,
     "peak_live": 1497,
@@ -248,7 +248,7 @@
    },
    {
     "row": "R16, index, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --greedy-const-policy alu-first",
     "cycles": 1036,
     "simulator_cycles": 1038,
     "peak_live": 1314,
@@ -256,7 +256,7 @@
    },
    {
     "row": "R17 final, path, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final --greedy-const-policy default",
     "cycles": 1018,
     "simulator_cycles": 1020,
     "peak_live": 1485,
@@ -264,7 +264,7 @@
    },
    {
     "row": "R17 final, index, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final --greedy-const-policy default",
     "cycles": 1038,
     "simulator_cycles": 1040,
     "peak_live": 1423,
@@ -272,7 +272,7 @@
    },
    {
     "row": "R17 final, path, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --index-early-terms final --greedy-const-policy alu-first",
     "cycles": 1018,
     "simulator_cycles": 1020,
     "peak_live": 1501,
@@ -280,7 +280,7 @@
    },
    {
     "row": "R17 final, index, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --index-early-terms final --greedy-const-policy alu-first",
     "cycles": 1038,
     "simulator_cycles": 1040,
     "peak_live": 1423,
@@ -288,7 +288,7 @@
    },
    {
     "row": "R16 + R17 final, path, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --greedy-const-policy default",
     "cycles": 1015,
     "simulator_cycles": 1017,
     "peak_live": 1465,
@@ -296,7 +296,7 @@
    },
    {
     "row": "R16 + R17 final, index, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --greedy-const-policy default",
     "cycles": 1035,
     "simulator_cycles": 1037,
     "peak_live": 1463,
@@ -304,7 +304,7 @@
    },
    {
     "row": "R16 + R17 final, path, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --greedy-const-policy alu-first",
     "cycles": 1015,
     "simulator_cycles": 1017,
     "peak_live": 1489,
@@ -312,7 +312,7 @@
    },
    {
     "row": "R16 + R17 final, index, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --greedy-const-policy alu-first",
     "cycles": 1035,
     "simulator_cycles": 1037,
     "peak_live": 1486,
@@ -320,7 +320,7 @@
    },
    {
     "row": "R18 first-pass, path, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --select-xor-pushdown first-pass --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --select-xor-pushdown first-pass --greedy-const-policy default",
     "cycles": 1016,
     "simulator_cycles": 1018,
     "peak_live": 1434,
@@ -328,7 +328,7 @@
    },
    {
     "row": "R18 first-pass, index, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --select-xor-pushdown first-pass --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --select-xor-pushdown first-pass --greedy-const-policy default",
     "cycles": 1037,
     "simulator_cycles": 1039,
     "peak_live": 1373,
@@ -336,7 +336,7 @@
    },
    {
     "row": "R18 first-pass, path, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --select-xor-pushdown first-pass --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --select-xor-pushdown first-pass --greedy-const-policy alu-first",
     "cycles": 1016,
     "simulator_cycles": 1018,
     "peak_live": 1470,
@@ -344,7 +344,7 @@
    },
    {
     "row": "R18 first-pass, index, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --select-xor-pushdown first-pass --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --select-xor-pushdown first-pass --greedy-const-policy alu-first",
     "cycles": 1037,
     "simulator_cycles": 1039,
     "peak_live": 1397,
@@ -352,7 +352,7 @@
    },
    {
     "row": "R18 first-pass + R16 + R17 final, path, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass --greedy-const-policy default",
     "cycles": 1012,
     "simulator_cycles": 1014,
     "peak_live": 1409,
@@ -360,7 +360,7 @@
    },
    {
     "row": "R18 first-pass + R16 + R17 final, index, default",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass --greedy-const-policy default",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass --greedy-const-policy default",
     "cycles": 1033,
     "simulator_cycles": 1035,
     "peak_live": 1445,
@@ -368,7 +368,7 @@
    },
    {
     "row": "R18 first-pass + R16 + R17 final, path, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass --greedy-const-policy alu-first",
     "cycles": 1012,
     "simulator_cycles": 1014,
     "peak_live": 1401,
@@ -376,7 +376,7 @@
    },
    {
     "row": "R18 first-pass + R16 + R17 final, index, alu-first",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass --greedy-const-policy alu-first",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass --greedy-const-policy alu-first",
     "cycles": 1033,
     "simulator_cycles": 1035,
     "peak_live": 1453,
@@ -386,7 +386,7 @@
   "neighbours": [
    {
     "row": "best, path",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1012,
     "simulator_cycles": 1014,
     "peak_live": 1409,
@@ -394,7 +394,7 @@
    },
    {
     "row": "best, index",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1033,
     "simulator_cycles": 1035,
     "peak_live": 1445,
@@ -402,7 +402,7 @@
    },
    {
     "row": "stagger 8, path",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1012,
     "simulator_cycles": 1014,
     "peak_live": 1529,
@@ -410,7 +410,7 @@
    },
    {
     "row": "stagger 8, index",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 8 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1033,
     "simulator_cycles": 1035,
     "peak_live": 1525,
@@ -418,7 +418,7 @@
    },
    {
     "row": "stagger 10, path",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1012,
     "simulator_cycles": 1014,
     "peak_live": 1465,
@@ -426,7 +426,7 @@
    },
    {
     "row": "stagger 10, index",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 10 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1035,
     "simulator_cycles": 1037,
     "peak_live": 1445,
@@ -434,7 +434,7 @@
    },
    {
     "row": "28 in flight, path",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 28 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 28 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1014,
     "simulator_cycles": 1016,
     "peak_live": 1425,
@@ -442,7 +442,7 @@
    },
    {
     "row": "28 in flight, index",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 28 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 28 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1040,
     "simulator_cycles": 1042,
     "peak_live": 1415,
@@ -450,7 +450,7 @@
    },
    {
     "row": "24 in flight, path",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1026,
     "simulator_cycles": 1028,
     "peak_live": 1417,
@@ -458,7 +458,7 @@
    },
    {
     "row": "24 in flight, index",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 24 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1061,
     "simulator_cycles": 1063,
     "peak_live": 1425,
@@ -466,7 +466,7 @@
    },
    {
     "row": "justify 0, path",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 0 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 0 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1044,
     "simulator_cycles": 1046,
     "peak_live": 1415,
@@ -474,7 +474,7 @@
    },
    {
     "row": "justify 0, index",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 0 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 0 --emission-plan docs/emission_plans/flow90.json --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1047,
     "simulator_cycles": 1049,
     "peak_live": 1407,
@@ -482,7 +482,7 @@
    },
    {
     "row": "path without the priorities",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/path_flow90.json --select-bit-source path --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1012,
     "simulator_cycles": 1014,
     "peak_live": 1417,
@@ -490,7 +490,7 @@
    },
    {
     "row": "index with the priorities",
-    "command": "uv run generate_ssa_kernel.py --validate --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
+    "command": "uv run generate_ssa_kernel.py --validate --full-output --rounds 16 --use-greedy --greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --merge-hash-stages --index-form mirrored --greedy-justify 10 --emission-plan docs/emission_plans/flow90.json --greedy-flow-priority chain-first --greedy-alu-priority native-first --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass",
     "cycles": 1033,
     "simulator_cycles": 1035,
     "peak_live": 1409,

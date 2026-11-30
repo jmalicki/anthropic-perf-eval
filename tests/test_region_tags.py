@@ -42,7 +42,7 @@ MATRIX = {
 def build(tmp_path, name, options):
     path = tmp_path / f"sched_{name}.json"
     instrs, _ = build_kernel_with_args(None, verbose=False, output_json=str(path), use_git_sha=False,
-                                       use_greedy=True, **options)
+                                       use_greedy=True, values_only=False, **options)
     with open(path) as f:
         sched = json.load(f)
     return json.loads(json.dumps(list(instrs))), sched

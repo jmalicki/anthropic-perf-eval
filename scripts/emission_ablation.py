@@ -38,7 +38,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != _HERE]
 sys.path.insert(0, ROOT)
 
-from generate_ssa_kernel import save_kernel_to_json, simulator_cycles, validate_kernel  # noqa: E402
+from generate_ssa_kernel import indices_unobserved_after_build, save_kernel_to_json, simulator_cycles, validate_kernel  # noqa: E402
 from kernel_build_args import build_kernel_with_args  # noqa: E402
 from scripts import schedule_report as sr  # noqa: E402
 from verification.kernel_dataflow import check  # noqa: E402
@@ -151,7 +151,8 @@ def best_select_split_floor(sched, rep):
 def effective_options(options, args):
     """The build options a configuration is built with: its own, the command line's, then
     every --build-option on top (so a --build-option can override anything, shape included)."""
-    overrides = dict(options)
+    # The published ablation includes an explicit full-output control.
+    overrides = {"values_only": False, **options}
     overrides.update(rounds=args.rounds, batch_size=args.batch_size, forest_height=args.forest_height,
                      use_greedy=args.cpsat_deterministic_time is None)
     if args.cpsat_deterministic_time is not None:
@@ -176,12 +177,12 @@ def run_config(name, options, args, workdir):
     kernel_path = os.path.join(workdir, f"kernel_{name}.json")
     overrides = effective_options(options, args)
     height, batch, rounds = overrides["forest_height"], overrides["batch_size"], overrides["rounds"]
-    values_only = bool(overrides.get("values_only"))
     try:
         instrs, stats = build_kernel_with_args(None, verbose=False, output_json=sched_path, use_git_sha=False,
                                                **overrides)
     except RuntimeError as e:  # e.g. scratch budget exceeded in address assignment
         return {"name": name, "options": options, "error": str(e)}
+    values_only = indices_unobserved_after_build(overrides["values_only"], overrides.get("transform"), stats)
     instrs = json.loads(json.dumps(list(instrs)))
     with open(sched_path) as f:
         sched = json.load(f)

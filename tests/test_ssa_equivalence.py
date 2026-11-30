@@ -34,6 +34,7 @@ def _build(tmp_path_factory, name, rounds=ROUNDS, batch=BATCH, **emission):
     kwargs = dict(forest_height=HEIGHT, n_nodes=2 ** (HEIGHT + 1) - 1, batch_size=batch, rounds=rounds,
                   enable_valu_shift=True, verbose=False, use_cpsat=False, output_json=str(path),
                   **EMISSION_DEFAULTS)
+    kwargs.update(values_only=False)
     kwargs.update(emission)
     instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)
     with open(path) as f:
@@ -251,6 +252,147 @@ def test_memory_order_is_checked():
     bad = se.check_equivalence(_program(False), _program(False), shape=(2, 8, 2))
     assert bad.verdict == "unproved"
     assert any("not ordered before the store" in u for u in bad.unproved)
+
+
+def _bank_program(*, transformed=False, restore=True, polarity=True, collide=False,
+                  frame_write=False, clobber=False, early_reload=False):
+    ops = []
+
+    def emit(opcode, *srcs, width="s"):
+        vid = len(ops) + 1
+        ops.append(_op(vid, opcode, f"v{vid}_{width}" if width else None, srcs))
+        return (vid,)
+
+    vp = emit("load", 6)
+    ip = emit("load", 5)
+    x = emit("load", vp)
+    cond = emit("&", x, 1)
+    false_vec = emit("vbroadcast", 7, width="v")
+    if not transformed:
+        chosen = emit("select", cond, 23, 7)
+        result = emit("vbroadcast", chosen, width="v")
+    else:
+        emit("vstore", ip, false_vec, width=None)
+        if early_reload:
+            result = emit("vload", ip, width="v")
+        for lane in range(8):
+            bank = emit("+", ip, lane)
+            sink = emit("+", ip, lane + 8)
+            if collide and lane == 0:
+                sink = emit("+", ip, 1)
+            arms = (bank, sink) if polarity else (sink, bank)
+            address = emit("select", cond, *arms)
+            emit("store", address, 23, width=None)
+        if clobber:
+            emit("store", ip, 99, width=None)
+        if not early_reload:
+            result = emit("vload", ip, width="v")
+        if restore:
+            zero = emit("vbroadcast", 0, width="v")
+            emit("vstore", ip, zero, width=None)
+            sink_base = emit("+", ip, 8)
+            emit("vstore", sink_base, zero, width=None)
+    emit("vstore", vp, result, width=None)
+    if frame_write:
+        emit("store", 7, 99, width=None)
+    return {"ssa_ops": ops, "vector_group_lanes": {}}
+
+
+def _bank_check(**options):
+    values_only = options.pop("values_only", False)
+    return se.check_temporal_equivalence(_bank_program(), _bank_program(transformed=True, **options),
+                                         values_only=values_only, shape=(2, 16, 2))
+
+
+def test_temporal_bank_select_proves_both_layouts():
+    results = _bank_check()
+    assert [result.layout.forest_p for result in results] == [7, 8]
+    assert all(result.ok for result in results), [se.format_result(r) for r in results]
+
+
+@pytest.mark.parametrize("mutation", [
+    {"polarity": False}, {"collide": True}, {"clobber": True}, {"early_reload": True},
+    {"restore": False}, {"frame_write": True, "values_only": True},
+])
+def test_temporal_bank_mutations_are_counterexamples(mutation):
+    results = _bank_check(**mutation)
+    assert [result.verdict for result in results] == ["counterexample", "counterexample"]
+
+
+def test_temporal_values_only_allows_index_clobber():
+    results = _bank_check(restore=False, values_only=True)
+    assert all(result.ok for result in results), [se.format_result(r) for r in results]
+
+
+def test_temporal_dynamic_load_reads_the_selected_version():
+    def program(transformed):
+        ops = [
+            _op(1, "load", "v1_s", [6]),
+            _op(2, "load", "v2_s", [5]),
+            _op(3, "load", "v3_s", [(1,)]),
+            _op(4, "&", "v4_s", [(3,), 1]),
+            _op(5, "+", "v5_s", [(2,), 1]),
+        ]
+        if transformed:
+            ops += [
+                _op(6, "store", None, [(2,), 23]),
+                _op(7, "select", "v7_s", [(4,), (2,), (5,)]),
+                _op(8, "load", "v8_s", [(7,)]),
+                _op(9, "store", None, [(2,), 0]),
+            ]
+        else:
+            ops.append(_op(8, "select", "v8_s", [(4,), 23, 0]))
+        ops.append(_op(10, "store", None, [(1,), (8,)]))
+        return {"ssa_ops": ops, "vector_group_lanes": {}}
+
+    results = se.check_temporal_equivalence(program(False), program(True), shape=(2, 8, 2))
+    assert all(result.ok for result in results), [se.format_result(r) for r in results]
+
+
+def test_temporal_conditional_final_store_updates_one_word():
+    ops = [
+        _op(1, "load", "v1_s", [6]),
+        _op(2, "load", "v2_s", [5]),
+        _op(3, "load", "v3_s", [(1,)]),
+        _op(4, "&", "v4_s", [(3,), 1]),
+        _op(5, "+", "v5_s", [(2,), 1]),
+    ]
+    a = {"vector_group_lanes": {}, "ssa_ops": ops + [
+        _op(6, "select", "v6_s", [(4,), 23, 0]),
+        _op(7, "select", "v7_s", [(4,), 0, 23]),
+        _op(8, "store", None, [(2,), (6,)]),
+        _op(9, "store", None, [(5,), (7,)]),
+    ]}
+    b = {"vector_group_lanes": {}, "ssa_ops": ops + [
+        _op(6, "select", "v6_s", [(4,), (2,), (5,)]),
+        _op(7, "store", None, [(6,), 23]),
+    ]}
+    results = se.check_temporal_equivalence(a, b, shape=(2, 8, 2))
+    assert all(result.ok for result in results), [se.format_result(r) for r in results]
+
+
+def test_temporal_vector_load_checks_tail_in_each_layout():
+    a = _bank_program()
+    b = _bank_program()
+    # Dead value, still live as an instruction. The load's high lane is the first word
+    # after upstream memory and the first word of the local extra space.
+    vid = len(b["ssa_ops"]) + 1
+    b["ssa_ops"] += [
+        _op(vid, "load", f"v{vid}_s", [6]),
+        _op(vid + 1, "+", f"v{vid + 1}_s", [(vid,), 9]),
+        _op(vid + 2, "vload", f"v{vid + 2}_v", [(vid + 1,)]),
+    ]
+    upstream, local = se.check_temporal_equivalence(a, b, shape=(2, 16, 2))
+    assert upstream.verdict == "unproved"
+    assert any("outside memory" in reason for reason in upstream.unproved)
+    assert local.ok
+
+
+def test_temporal_cli_requires_both_proofs(tmp_path):
+    a = _bank_program()
+    b = _bank_program(transformed=True, restore=False)
+    assert _main(tmp_path, a, b, "--temporal-memory", "--shape", "2", "16", "2") == 1
+    assert _main(tmp_path, a, b, "--temporal-memory", "--shape", "2", "16", "2", "--values-only") == 0
 
 
 # =============================================================================

@@ -18,6 +18,7 @@ fn context(batch_size: usize, bit_source: SelectBitSource) -> ProblemSpec {
         rounds: 16,
         batch_size,
         merge_hash_stages: true,
+        values_only: false,
         index_form: IndexForm::Mirrored,
         select_bit_source: bit_source,
         ..Default::default()
@@ -1417,9 +1418,9 @@ fn test_transforms_leave_no_keep_live_only_reference() {
         // The default emission, and bit-driven access at depths 3 and 4, where select-bits-path
         // has sites (none at 2 rounds; on the default emission none at all).
         let spec = if bits {
-            ProblemSpec { rounds, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, ..Default::default() }
+            ProblemSpec { rounds, values_only: false, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, ..Default::default() }
         } else {
-            ProblemSpec { rounds, ..Default::default() }
+            ProblemSpec { rounds, values_only: false, ..Default::default() }
         };
         for combo in combos {
             if !bits && combo.contains(&SelectBitsPath) {
@@ -1752,6 +1753,7 @@ fn shape(rounds: usize, forest_height: usize, batch_size: usize) -> ProblemSpec 
         n_nodes: (1 << (forest_height + 1)) - 1,
         batch_size,
         merge_hash_stages: true,
+        values_only: false,
         index_form: IndexForm::Mirrored,
         ..Default::default()
     }

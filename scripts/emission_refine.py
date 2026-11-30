@@ -1,0 +1,190 @@
+"""Use measured schedules to recenter a sequence of stage-one CP-SAT plan solves.
+
+The search targets the path-bit benchmark with its pinned greedy scheduler.
+The values-only model prices the emission from calibrated SSA counts, including the
+per-group tail liveness, before the critical-path rewrites. --full-output uses the
+native derivation for the diagnostic that also stores final indices. Its objective
+is a ranking heuristic for this pipeline. No measured cycle count is used as a model bound.
+"""
+import argparse
+import multiprocessing
+import os
+import tempfile
+
+from scripts import emission_structure as es
+from scripts import justify_on_best_sweep as pinned
+from scripts.emission_packet_choice import seed_packet_options
+from scripts.emission_rewrite_choices import seed_rewrites
+from solver.emission_plan import expand_plan, load_plan, plan_document
+
+
+def main(argv=None):
+    from generate_ssa_kernel import simulator_cycles
+    from kernel_build_args import build_kernel_with_args
+    import scheduler_rs
+
+    parser = argparse.ArgumentParser(prog="emission_structure refine", description=__doc__)
+    es.add_output_arguments(parser)
+    parser.add_argument("--table", help="SSA cost table for the selected output contract (values-only is calibrated on first use)")
+    parser.add_argument("--seed-plan", help="start from an existing access plan and its recorded rewrite choices")
+    parser.add_argument("--max-changed-rounds", type=int, default=1, help="number of rounds a local solve can change")
+    parser.add_argument("--budget", type=int, default=40, help="maximum local CP-SAT proposals")
+    parser.add_argument("--out", required=True, help="winning, validated emission plan")
+    parser.add_argument("--capacity-only", action="store_true", help="ablate feedback of measured engine demand")
+    parser.add_argument("--save-kernel", help="also write the verified winning kernel")
+    parser.add_argument("--rewrites", action="store_true", help="choose the emission rewrites with CP-SAT")
+    parser.add_argument("--place", action="store_true", help="also optimize individual group assignments with CP-SAT")
+    parser.add_argument("--packet-budget", type=int, default=0, help="CP-SAT packet-prefix proposals after access and rewrite selection")
+    parser.add_argument("--joint-packet-budget", type=int, default=0, help="additional CP-SAT proposals changing tree counts and packet coverage jointly")
+    parser.add_argument("--paired-packet-proposals", type=int, default=0, help="joint two-round and packet proposals per scale (4 scales, up to 2 passes)")
+    parser.add_argument("--tree-prefix-budget", type=int, default=0,
+                        help="joint CP-SAT prefix search after ordinary access selection (extra proposals)")
+    parser.add_argument("--tree-prefix-axes", default="deep,root,shallow",
+                        help="comma-separated prefix families to vary: deep, root, shallow (per complete visit)")
+    parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
+    args = parser.parse_args(argv)
+    from scripts.emission_tree_prefixes import AXES
+    axes = args.tree_prefix_axes.split(",")
+    if args.tree_prefix_budget < 0 or set(axes) - set(AXES):
+        parser.error("--tree-prefix-budget must be nonnegative and axes chosen from deep,root,shallow")
+    if args.paired_packet_proposals < 0 or (args.paired_packet_proposals and not args.packet_budget):
+        parser.error("--paired-packet-proposals needs nonnegative proposals and a fixed-prefix --packet-budget")
+    if args.joint_packet_budget < 0 or (args.joint_packet_budget and not args.packet_budget):
+        parser.error("--joint-packet-budget needs a nonnegative budget and a fixed-prefix --packet-budget")
+    if args.packet_budget < 0:
+        parser.error("--packet-budget must be nonnegative")
+    if args.budget < 0:
+        parser.error("--budget must be nonnegative")
+    if args.max_changed_rounds < 1:
+        parser.error("--max-changed-rounds must be positive")
+    ctx = es.Context(select_bit_source="path", values_only=args.values_only)
+    if args.table or ctx.values_only:
+        with tempfile.TemporaryDirectory() as tmp:
+            table = es.load_or_calibrate(ctx, args.table, tmp)
+    else:
+        table, _ = es.derive_table(ctx)
+    options = pinned.PRIO | pinned.ALL3 | {"select_bit_source": "path", "values_only": ctx.values_only}
+    seed = load_plan(args.seed_plan) if args.seed_plan else None
+    options.update(seed_rewrites(seed))
+    options.update(seed_packet_options(seed))
+    trace = []
+
+    def evaluate(rows, source, result=None):
+        offsets = None
+        try:
+            instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=os.devnull, verbose=False,
+                                                   **pinned.SHAPED, **options)
+            cycles = None if stats["budget_exceeded"] else simulator_cycles(instrs)[0]
+            if cycles is not None:
+                # Include pause bundles, which consume flow issue slots on the frozen machine.
+                slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "alu", "valu", "flow")}
+                demand = {"load": slots["load"], "flow": slots["flow"], "compute": es.VLEN * slots["valu"] + slots["alu"]}
+                predicted = es.issue_demand(table.predict(rows))
+                offsets = {k: v - predicted[k] for k, v in demand.items()}
+        except scheduler_rs.ScratchBudgetExceeded:
+            cycles = None
+        trace.append({"source": source, "plan": plan_document(rows, ctx.forest_height, build_options=dict(options)),
+                      "simulator_cycles": cycles, "issue_offsets": offsets, "solves": result["solves"] if result else [],
+                      "model_objective": result["objective"] if result else None})
+        print(f"{source}: {cycles if cycles is not None else 'over budget'} simulator cycles", flush=True)
+        return cycles, offsets
+
+    # The Python and Rust OR-Tools libraries must live in separate processes. Reuse the
+    # child across solves so that the budget pays the Python import cost just once.
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        def solve(**kwargs):
+            params = dict(max_util={"flow": 0.9}, time_limit=30, deterministic_time=2)
+            return pool.apply(es._solve_plan_child, (table.to_json(), params | kwargs))
+
+        if args.seed_plan:
+            winner = expand_plan(seed, ctx.rounds, ctx.n_groups, ctx.forest_height)
+            best, offsets = evaluate(winner, "seed")
+        else:
+            initial = solve()
+            winner = initial["rows"]
+            best, offsets = evaluate(winner, "global", initial)
+        seen = []
+        if winner == es.canonical_rows(winner, ctx):
+            seen.append(es.plan_model_key(winner, ctx))
+        # Alternate scales. A larger move can turn on a shared table whose setup charge
+        # makes a single new group look expensive. Fine moves can adjust a binding engine.
+        scales = [max(1, ctx.n_groups // n) for n in (4, 8, 16, 32)]
+        for i in range(args.budget):
+            step = scales[i % len(scales)]
+            neighborhood = dict(center=es.plan_model_key(winner, ctx), radius=2 * step, quantum=step,
+                                max_changed_rounds=args.max_changed_rounds)
+            result = solve(neighborhood=neighborhood, nogoods=seen,
+                           issue_offsets=None if args.capacity_only else offsets)
+            if result["status"] == "infeasible":
+                continue
+            rows = result["rows"]
+            seen.append(es.plan_model_key(rows, ctx))
+            cycles, measured_offsets = evaluate(rows, f"local {i+1} (step {step})", result)
+            if cycles is not None and (best is None or cycles < best):
+                winner, best, offsets = rows, cycles, measured_offsets
+
+    if best is None:
+        raise RuntimeError("no proposed plan fit the scratch budget")
+    doc = plan_document(winner, ctx.forest_height)
+    if args.place:
+        from scripts.calibrated_group_placement import search
+        doc, placement = search(doc, distances=(2, 3, 4, 6), per_distance=10, passes=1,
+                                build_options=pinned.SHAPED | options)
+        if placement["seed_cycles"] != best:
+            raise RuntimeError("placement did not reproduce the count plan")
+        best = placement["best_cycles"]
+        trace.append({"source": "placement", "plan": doc, **placement})
+    if args.rewrites:
+        from scripts.emission_rewrite_choices import search
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        options, rewrites = search(rows, pinned.SHAPED | options)
+        if rewrites["seed_cycles"] != best:
+            raise RuntimeError("rewrite selection did not reproduce the access plan")
+        best = rewrites["best_cycles"]
+        trace.append({"source": "rewrites", **rewrites})
+    if args.packet_budget:
+        from scripts.emission_packet_choice import search
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        options, packets = search(rows, pinned.SHAPED | options, args.packet_budget)
+        if packets["seed_cycles"] != best:
+            raise RuntimeError("packet search did not reproduce its control")
+        best = packets["best_cycles"]
+        doc["packet_groups"] = options["packet_groups"]
+        trace.append({"source": "packets", **packets})
+        fixed_rows = rows
+        fixed_options = options
+        if args.joint_packet_budget:
+            from scripts.emission_packet_choice import joint_search
+            rows, options, joint = joint_search(rows, options, table, packets, args.joint_packet_budget)
+            best = joint["best_cycles"]
+            doc = plan_document(rows, ctx.forest_height, packet_groups=options["packet_groups"])
+            trace.append({"source": "joint_packet_tree", **joint})
+        if args.paired_packet_proposals:
+            from scripts.emission_packet_pairs import search
+            paired_rows, paired_options, paired = search(fixed_rows, fixed_options, table, packets,
+                                                         args.paired_packet_proposals)
+            trace.append({"source": "paired_packet_tree", **paired})
+            if paired["best_cycles"] < best:
+                best, options = paired["best_cycles"], paired_options
+                doc = plan_document(paired_rows, ctx.forest_height, packet_groups=options["packet_groups"])
+    if args.tree_prefix_budget:
+        from scripts.emission_tree_prefixes import search
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        options, prefixes = search(rows, pinned.SHAPED | options, args.tree_prefix_budget, axes, ctx.forest_height)
+        if prefixes["seed_cycles"] != best:
+            raise RuntimeError("joint prefix search did not reproduce the access plan")
+        best = prefixes["best_cycles"]
+        trace.append({"source": "tree_prefixes", **prefixes})
+    doc.update(seed_packet_options({"build_options": options}))
+    doc["build_options"] = pinned.SHAPED | options
+    if args.trace:
+        es.write_json_atomic(args.trace, trace)
+    with tempfile.TemporaryDirectory() as tmp:
+        candidate = os.path.join(tmp, "candidate.json")
+        es.write_json_atomic(candidate, doc)
+        verified = pinned.build(options | {"emission_plan": candidate}, save_kernel=args.save_kernel)
+        if verified.get("simulator_cycles") != best:
+            raise RuntimeError(f"winning score {best} did not reproduce: {verified}")
+    es.write_json_atomic(args.out, doc)
+    print(f"Validated {verified['cycles']} schedule / {best} simulator cycles. Wrote {args.out}")
+    return 0
