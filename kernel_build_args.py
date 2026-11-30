@@ -397,7 +397,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "classes while keeping the emitted program.")
     group.add_argument("--pure-cse-signature",
                        help="SSA signature from discovery, required with nonempty --pure-cse-classes.")
-    group.add_argument("--deep-pointer-mode", choices=["off", "window", "window-7", "window-8", "scalar"],
+    group.add_argument("--deep-pointer-mode", choices=["off", "window", "scalar"],
                        help="Carry node or window pointers across consecutive gathers")
     group.add_argument("--deep-pointer-prefix", nargs="+", type=int, metavar="COUNT",
                        help="Number of eligible groups to begin a pointer chain per round")
@@ -488,6 +488,8 @@ def emission_options(get) -> dict:
         if value is None and isinstance(plan, dict):
             value = plan.get(name, plan.get("build_options", {}).get(name))
         options[name] = EMISSION_DEFAULTS[name] if value is None else value
+    if options["deep_pointer_mode"] not in ("off", "window", "scalar"):
+        raise ValueError("deep_pointer_mode must be off, window, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
         options["pack_xor_prefix"] = plan.get("pack_xor_prefix")
     bank_limit = options["packet_grandchild_bank_limit"]

@@ -298,14 +298,14 @@ pub enum DeepPointerMode {
 }
 
 impl DeepPointerMode {
-    pub fn from_str(name: &str) -> Result<Self, String> {
-        match name {
-            "off" => Ok(Self::Off),
-            "window" => Ok(Self::Window),
-            "window-7" => Ok(Self::Window7),
-            "window-8" => Ok(Self::Window8),
-            "scalar" => Ok(Self::Scalar),
-            _ => Err(format!("unknown deep_pointer_mode: {name}")),
+    pub(crate) fn from_options(name: &str, research_header: Option<usize>) -> Result<Self, String> {
+        match (name, research_header) {
+            ("off", None) => Ok(Self::Off),
+            ("window", None) => Ok(Self::Window),
+            ("window", Some(7)) => Ok(Self::Window7),
+            ("window", Some(8)) => Ok(Self::Window8),
+            ("scalar", None) => Ok(Self::Scalar),
+            _ => Err(format!("invalid deep_pointer_mode {name} with research header {research_header:?}")),
         }
     }
 
