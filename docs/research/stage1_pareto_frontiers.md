@@ -192,7 +192,8 @@ Reading the output:
 
 ## 0. Motivation
 
-**OBSERVATION** (simulated). The 897 kernel is in this repository as a replayable witness:
+**OBSERVATION** (simulated). All cycle figures in this note are benchmark simulator cycles, including
+the kernel's two standalone pause bundles. The 897 kernel is in this repository as a replayable witness:
 [897-witness/README.md](897-witness/README.md). It contains the saved instructions, the 81 measured
 assignments, and the replay command. It passes `check_upstream.sh --strict` at 897 on the frozen
 layout and replays at 897 on the local layout. The 898 row is P1, a separate measured realization
@@ -933,10 +934,9 @@ statement about the kernel. I did not re-run it.
   - Given a validated `U`, `LB_family > U` excludes a family and keeps every tie.
   - `U` need not be below every family's floor, only below the excluded family's bound.
 - Placement-wise substitution is therefore not the only cycle-sound relation.
-- In simulator cycles, today's 902-class family floors (at most 895) are below `U = 897`, so
-  nothing is excluded *yet*. In schedule cycles, l4-presolve's figures give 888 to 893 against
-  `U = 895`. That is 890 to 895 simulator cycles (two pause bundles), with the same conclusion. Any
-  comparison must use one unit.
+- Today's 902-class family floors are 890 to 895 simulator cycles, against `U = 897` simulator
+  cycles (including the two standalone pauses), so nothing is excluded *yet*. The floors are
+  l4-presolve's lower bounds. Any comparison must use one unit.
   The rule is sound.
 - Use fronts and the idle and supply profiles to *rank* Stage 2 work and to choose slices to
   enumerate.
@@ -958,12 +958,18 @@ from it):
   quota: imposing them, or fixing groups 4 to 31, on the global search would need a proof over all
   competitive schedules (first section, "Count intervals").
 - These are **greedy cycles, not proved optima**. A (cycles, scratch) trade-off on its own is not
-  a reversal (section 9). The only *named* dominating comparison is per-site: at group 0, form `c`
-  (one FLOW select and two multiply-adds) dominates form `a` (two selects and two multiply-adds) in
-  (arithmetic, FLOW). This is a structural estimate from the 902-frontier study, not a measurement.
-  The realisation that swaps it, `cabb`, measured 898 cycles at a 1,525-word peak (residual.csv);
-  its total arithmetic and FLOW were not decoded. So `aabb` against `cabb` is a *reversal candidate*
-  only: section 9 needs Stage 2 proved optimal on both sides, and these are greedy cycles.
+  a reversal (section 9). Section 9 needs a comparator that *dominates* in Stage 1 coordinates. The
+  only such comparators are:
+  - `cabb` for `aabb`, and `cbab` for `abab`, both of which swap form `a` for form `c` at group 0;
+  - both measured 898 simulator cycles at a 1,525-word peak in residual.csv.
+- Why they dominate. By the site catalog's counts (l4-presolve), `c` at group 0 changes FLOW by −1
+  and leaves arithmetic unchanged, because the remaining `a` (group 1, or group 2 in `abab`) still
+  reads the broadcast of 3. That gives
+  about `(6,658.75, 847)` against the 897's `(6,658.75, 848)`.
+- This vector is **DERIVED** from catalog counts, not measured: residual.csv records only cycles and
+  peak.
+- So `aabb` against `cabb`, and `abab` against `cbab`, are *reversal candidates* only. Section 9
+  also needs Stage 2 proved optimal on both sides, and these are greedy cycles.
 - This shows that particular filters (one score, or a scratch margin above 3 words) would not have
   offered the 897 choice on this slice. It does not prove that any restriction loses a global
   optimum.
@@ -1130,7 +1136,7 @@ Every cycle count here is the shaped greedy's, simulated. None is a proved optim
 **OBSERVATION (simulated).** Columns: simulator cycles; ALU, VALU, LOAD, STORE and FLOW slots;
 arithmetic equivalents; peak live scratch words; FLOW issued before bundle 650.
 
-| Kernel (groups 0-3, rest `b`) | Cycles | ALU | VALU | LOAD | STORE | FLOW | Arithmetic | Peak | FLOW < 650 |
+| Kernel (groups 0-3, rest `b`) | Simulator cycles | ALU | VALU | LOAD | STORE | FLOW | Arithmetic | Peak | FLOW < 650 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `aabb` | 897 | 10,614 | 5,332 | 1,684 | 1,087 | 848 | 6,658.75 | 1,533 | 644 |
 | `abab` | 897 | 10,598 | 5,334 | 1,684 | 1,087 | 848 | 6,658.75 | 1,533 | 644 |
@@ -1181,10 +1187,11 @@ peak) front comes from the 81 rows in [897-witness/residual.csv](897-witness/res
 
   Each pair is a trade, so neither 898 dominates the 897. A trade-off is not a reversal in the
   section 9 sense, which needs a *dominating* Stage 1 vector that loses after exact Stage 2.
-- **Against `cabb`.** The only named dominating comparison is the per-site `c` against `a` at group
-  0 (11.3), realised as `cabb` (898, 1,525 peak). Against it, the 897 is a **reversal candidate**,
-  labelled EMPIRICAL. Both sides are greedy cycles, not proved optima, so it does not prove that any
-  restriction loses a global optimum.
+- **Against `cabb` and `cbab`.** These are the only dominating comparators. Their Stage 1 vector
+  is about `(6,658.75, 847)`, DERIVED from catalog counts and not measured (11.3). Both measured 898
+  simulator cycles. Against them the 897 rows are **reversal candidates**, labelled EMPIRICAL. Both
+  sides are greedy cycles, not proved optima, so this does not prove that any restriction loses a
+  global optimum. P1 and all-`b` are trade-offs, not reversal candidates.
 
 **5. Two-sided bounds: site granularity binds, cohort granularity is vacuous.**
 
@@ -1236,11 +1243,14 @@ one failure.
    retrospective falsifier, and it needs only the files now in the repository.
 4. Is the boundary latency matrix enough timing information, or do resource *windows* (demand by
    time bucket, as the README's macro model proposes) also need to be on the front?
-5. Scratch bucketing. Rounding the 897's total peak up to 8 words gives `ceil(1,533 / 8) * 8 =
-   1,536`. That still fits the 1,536-word budget, so an 8-word upward bucketing of the *total* peak
-   does not lose the 897. The open question is per-site bucketing. Rounding each site's private
-   scratch up and summing can over-count, and a margin that *subtracts* headroom (section 0) can
-   still exclude it.
+5. Scratch epsilon. Upward 8-word bucketing is harmless here. The budget, 1,536, is a multiple of 8,
+   so `ceil(x / 8) * 8 <= 1,536` exactly when `x <= 1,536`. For the 897,
+   `ceil(1,533 / 8) * 8 = 1,536`, which fits.
+   - **The real risk is the additive epsilon cover of section 2.4.** The 897's choice may be
+     represented only by a front point up to 8 words worse: `1,533 + 8 = 1,541 > 1,536`. That point
+     is infeasible, so the choice is dropped.
+   - **A safety margin also drops it.** Requiring 4 or more words of headroom does (section 0).
+   - How should a scratch epsilon be chosen near the budget, or should scratch be exact?
 6. When are per-site fronts too local? If most of the gain comes from shared definitions between
    sites, the right unit is a region (README "Build a small catalog"), and the front should be
    computed per region.
