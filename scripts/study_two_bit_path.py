@@ -52,7 +52,10 @@ def measure(seed, out, save=None):
         "slots": {key: sum(len(bundle.get(key, ())) for bundle in instrs) for key in ENGINES},
     }
     if save:
-        save_kernel_to_json(instrs, out / f"{save}.kernel.json", height, groups * 8, rounds, 123)
+        save_kernel_to_json(
+            instrs, out / f"{save}.kernel.json", height, groups * 8, rounds, 123,
+            values_only=options.get("values_only", True),
+        )
     return row, instrs
 
 
@@ -157,7 +160,7 @@ if __name__ == "__main__":
     if args.budget < 0:
         parser.error("--budget must be nonnegative")
     seed = json.loads(args.seed.read_text())
-    if RULE in seed.get("transform", seed["build_options"].get("transform", ())) or []:
+    if RULE in (seed.get("transform", seed["build_options"].get("transform")) or []):
         parser.error("the seed must precede the two-bit path transform")
     args.out.mkdir(parents=True, exist_ok=True)
     search(seed, args.out, args.budget)
