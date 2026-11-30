@@ -61,6 +61,7 @@ from .allocation_conjectures import ALLOCATION_CHECKS, EXPECT_SAT as ALLOCATION_
 from .static_bounds_proof import STATIC_BOUND_CHECKS, EXPECT_SAT as STATIC_BOUND_EXPECT_SAT
 from .window_rows_proof import WINDOW_ROW_CHECKS, EXPECT_SAT as WINDOW_ROW_EXPECT_SAT
 from .memory_alias import MEMORY_ALIAS_CHECKS
+from .temporary_memory import TEMPORARY_MEMORY_CHECKS, EXPECT_SAT as TEMPORARY_MEMORY_EXPECT_SAT
 from .makespan_rows import MAKESPAN_ROW_CHECKS, EXPECT_SAT as MAKESPAN_ROW_EXPECT_SAT
 from .group_symmetry import GROUP_SYMMETRY_CHECKS, EXPECT_SAT as GROUP_SYMMETRY_EXPECT_SAT
 from .resource_bounds import RESOURCE_BOUND_CHECKS, EXPECT_SAT as RESOURCE_BOUND_EXPECT_SAT
@@ -216,6 +217,7 @@ THEOREM_CHECKS += WINDOW_ROW_CHECKS
 
 # Rules behind the exact memory-alias analysis of lifted kernels (verification/memory_alias.py).
 THEOREM_CHECKS += MEMORY_ALIAS_CHECKS
+THEOREM_CHECKS += TEMPORARY_MEMORY_CHECKS
 
 # Soundness of the CP-SAT makespan rows (verification/makespan_rows.py).
 THEOREM_CHECKS += MAKESPAN_ROW_CHECKS
@@ -284,6 +286,7 @@ def run_verification(
             *MAKESPAN_ROW_EXPECT_SAT,
             *GROUP_SYMMETRY_EXPECT_SAT,
             *RESOURCE_BOUND_EXPECT_SAT,
+            *TEMPORARY_MEMORY_EXPECT_SAT,
         )
         # Special handling for multi-result theorems
         if name == "fixpoint-cascade-analysis":

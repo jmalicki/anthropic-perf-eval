@@ -326,6 +326,8 @@ pub fn write_schedule_output_to_path(
 
 #[derive(Serialize)]
 struct SsaScheduleOutput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    route_lane_report: Option<serde_json::Value>,
     total_cycles: usize,
     total_ops: usize,
     vreg_count: u32,
@@ -759,7 +761,20 @@ pub fn write_ssa_schedule_json(
         None
     };
 
+    let route = &result.route_lane_report;
+    let route_lane_report = (route.discover || route.requested.is_some()
+        || route.selected.is_some() || route.refused.is_some())
+        .then(|| serde_json::json!({
+            "discover": route.discover,
+            "candidates": route.candidates,
+            "requested": route.requested,
+            "selected": route.selected,
+            "selected_source": route.selected_source(),
+            "refused": route.refused,
+        }));
+
     let output = SsaScheduleOutput {
+        route_lane_report,
         total_cycles: result.cycles,
         total_ops: result.ops.len(),
         vreg_count: result.vreg_count,

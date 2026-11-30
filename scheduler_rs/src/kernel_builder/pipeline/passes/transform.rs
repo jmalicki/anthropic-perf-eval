@@ -24,6 +24,8 @@
 
 use crate::kernel_builder::config::{AccessEncoding, TransformKind};
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
+use crate::kernel_builder::transform::coalesce_loads::apply_coalesce_loads;
+use crate::kernel_builder::transform::route_produced_lanes::{apply_selected, RouteSelection};
 use crate::kernel_builder::transform::{
     apply_early_branch_bit, apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
     SelectXorRule,
@@ -33,7 +35,8 @@ use crate::kernel_builder::transform::{
     apply_values_only, HashMergeRule,
     MirrorIndexRule, PruneIndexRule, SelectBitsRule, ValuesOnlyRule,
 };
-use crate::kernel_builder::transform::MemoryLayout;
+use crate::kernel_builder::transform::{memory_forward::apply_memory_forward, MemoryLayout};
+use crate::kernel_builder::transform::fused_load_window::apply_fused_load_window;
 use crate::kernel_builder::SsaProgram;
 
 /// What one transform did.
@@ -89,6 +92,8 @@ pub fn apply_transform_with(
         (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
     };
     Ok(match t {
+        TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
+        TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
         TransformKind::ReassociateGatherXor => rule_outcome(apply_gather_xor(program, &GatherXorRule, |_| true)?),
         TransformKind::IndexEarlyFinal => {
@@ -129,6 +134,25 @@ pub fn apply_transform_with(
             let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
             (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
         }
+        TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne | TransformKind::RouteLanesBankSites => {
+            let nodes = n_nodes.ok_or("lane routing needs the tree size")?;
+            let batch = batch_size.ok_or("lane routing needs the batch size")?;
+            let selection = RouteSelection {
+                bank: t != TransformKind::RouteLanesScratchOne,
+                ordinal: None,
+                discover: t == TransformKind::RouteLanesBankSites,
+            };
+            let (program, outcome, _) = apply_selected(program, nodes, batch, selection, 1)?;
+            return Ok((program, outcome));
+        }
+        TransformKind::MemoryBankSelect | TransformKind::MemoryBankSelectForceOne => {
+            let nodes = n_nodes.ok_or("memory bank select needs the tree size")?;
+            let batch = batch_size.ok_or("memory bank select needs the batch size")?;
+            return crate::kernel_builder::transform::memory_bank_select::apply(
+                program, nodes, batch, t == TransformKind::MemoryBankSelectForceOne,
+            );
+        }
+        TransformKind::FusedLoadWindow => rule_outcome(apply_fused_load_window(program, layout()?)?),
         TransformKind::TreeAccess => {
             return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
                         TransformPass, first, on a program from the kernel builder"
@@ -188,8 +212,26 @@ impl Pass for TransformPass {
 
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
         let transforms = ctx.config.compiler.transforms.clone();
+        let ordinal = ctx.config.compiler.route_lane_site;
+        if ordinal.is_some() && !matches!(
+            transforms.last(), Some(TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne)
+        ) {
+            return Err("route_lane_site requires a terminal one-site lane routing transform".into());
+        }
         if transforms.is_empty() {
             return Ok("none".into());
+        }
+        if transforms[..transforms.len() - 1].iter().any(|t| {
+            matches!(
+                t,
+                TransformKind::MemoryBankSelect
+                    | TransformKind::MemoryBankSelectForceOne
+                    | TransformKind::RouteLanesScratchOne
+                    | TransformKind::RouteLanesBankOne
+                    | TransformKind::RouteLanesBankSites
+            )
+        }) {
+            return Err("a memory bank select or lane routing transform must run once, after all other transforms".into());
         }
         let batch_size = ctx.config.compiler.transform_batch_size;
         let n_nodes = ctx.config.compiler.transform_n_nodes;
@@ -227,10 +269,21 @@ impl Pass for TransformPass {
                     ctx.early_branch_bit_sites.extend(selected);
                 }
                 (program, TransformOutcome { summary: report.summary(), sites, refused: report.refused })
+            } else if matches!(t, TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne | TransformKind::RouteLanesBankSites) {
+                let nodes = n_nodes.ok_or("lane routing needs the tree size")?;
+                let batch = batch_size.ok_or("lane routing needs the batch size")?;
+                let selection = RouteSelection {
+                    bank: t != TransformKind::RouteLanesScratchOne,
+                    ordinal,
+                    discover: t == TransformKind::RouteLanesBankSites,
+                };
+                let (program, outcome, report) = apply_selected(program, nodes, batch, selection, 1)?;
+                ctx.route_lane_report = report;
+                (program, outcome)
             } else {
                 apply_transform_with(program, t, batch_size, n_nodes)?
             };
-            if outcome.sites == 0 {
+            if outcome.sites == 0 && t != TransformKind::RouteLanesBankSites {
                 // Always shown: a requested rewrite that does nothing is usually a configuration
                 // mistake (the flag it stands for is also set, or, for prune-index, the mirrored
                 // index form, which has no zero-based update to prune).
@@ -239,6 +292,8 @@ impl Pass for TransformPass {
                     t.as_str(),
                     match (&outcome.refused, t) {
                         (Some(r), _) => format!(" (program refused: {})", r),
+                        (None, TransformKind::CoalesceLoads) => " (no eligible contiguous scalar loads)".into(),
+                        (None, TransformKind::MemoryForward) => " (no eligible store-to-load forwarding pair)".into(),
                         (None, TransformKind::HashMerge) => " (already merged, e.g. with --merge-hash-stages?)".into(),
                         (None, TransformKind::PruneIndex) => " (mirrored index or --prune-dead-index?)".into(),
                         (None, TransformKind::ValuesOnly) => " (--values-only already set?)".into(),
@@ -259,6 +314,15 @@ impl Pass for TransformPass {
                              --select-xor-pushdown already set?)"
                                 .into()
                         }
+                        (
+                            None,
+                            TransformKind::MemoryBankSelect
+                            | TransformKind::MemoryBankSelectForceOne
+                            | TransformKind::RouteLanesScratchOne
+                            | TransformKind::RouteLanesBankOne
+                            | TransformKind::RouteLanesBankSites,
+                        ) => String::new(),
+                        (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
                         (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {

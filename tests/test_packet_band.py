@@ -154,3 +154,80 @@ def test_shallow_packet_rejects_invalid_coverage_and_extent(coverage, rounds, ba
             use_greedy=True, shallow_packet_groups=coverage, packet_groups=deep,
             output_json=os.devnull, use_git_sha=False, verbose=False,
         )
+
+
+@pytest.mark.parametrize(("layout", "batch", "groups", "third", "rounds", "index_form", "shallow"), [
+    ("packed", 232, 1, None, 14, "zero-based", []),  # Last visit stops at depth 5.
+    ("packed", 232, 1, None, 15, "zero-based", []),  # Last visit stops at depth 6.
+    ("aligned", 256, 3, None, 8, "mirrored", []),
+    ("aligned", 288, 3, 1, 8, "zero-based", [2]),
+    ("packed", 256, 3, 1, 16, "mirrored", [2, 1]),
+])
+def test_three_level_packet_covers_both_branches_and_wraps(layout, batch, groups, third, rounds, index_form, shallow):
+    height = 7
+    rng = random.Random(683)
+    tree = isa.Tree(height, [rng.getrandbits(32) for _ in range(255)])
+    representatives = {}
+    for _ in range(5_000):
+        initial = rng.getrandbits(32)
+        idx, val = 0, initial
+        for _ in range(7):
+            val = isa.myhash(val ^ tree.values[idx])
+            idx = 2 * idx + 1 + (val & 1)
+        representatives.setdefault(idx, initial)
+    # All four leaf paths of the first and last records in one vector.
+    values = [representatives[idx] for idx in (*range(127, 131), *range(251, 255))]
+    inp = isa.Input([0] * batch, (values * (batch // isa.VLEN)), rounds)
+    mem = isa.build_mem_image(tree, inp)
+    instrs, stats = build_kernel_with_args(
+        forest_height=height, batch_size=batch, rounds=rounds, use_greedy=True,
+        merge_hash_stages=True, index_form=index_form, select_bit_source="path",
+        packet_groups=groups, packet_levels=3, packet_third_level_groups=third,
+        packet_layout=layout, shallow_packet_groups=shallow,
+        values_only=False, output_json=os.devnull, use_git_sha=False, verbose=False,
+    )
+    assert not stats["budget_exceeded"]
+    program = json.loads(json.dumps(list(instrs)))
+    machine = isa.Machine(mem, program, isa.DebugInfo({}))
+    machine.enable_pause = machine.enable_debug = False
+    machine.run()
+    assert machine.mem == list(isa.reference_kernel2(mem.copy(), {}))[-1]
+
+
+@pytest.mark.parametrize(("overrides", "message"), [
+    ({"forest_height": 6, "n_nodes": 127}, "complete depth-5 to 7 band"),
+    ({"n_nodes": 254}, "complete depth-5 to 7 band"),
+    ({"rounds": 7}, "complete depth-5 to 7 band"),
+    ({"packet_third_level_groups": 33}, "packet_third_level_groups"),
+    ({"batch_size": 224}, "at least 232 index words"),
+    ({"batch_size": 232, "packet_layout": "aligned"}, "at least 256 index words"),
+    ({"packet_layout": "aligned", "shallow_packet_groups": [1]}, "288 index words"),
+])
+def test_unsupported_three_level_footprint_fails_closed(overrides, message):
+    import scheduler_rs
+
+    options = dict(forest_height=7, n_nodes=255, batch_size=256, rounds=8,
+                   packet_groups=1, packet_levels=3)
+    with pytest.raises(ValueError, match=message):
+        scheduler_rs.build_tick_tock_kernel_ssa(**(options | overrides))
+
+
+@pytest.mark.parametrize("deep_groups", [0, 1])
+def test_third_level_cap_follows_deep_packet_prefix_override(deep_groups):
+    plan = {
+        "access": ["bits-flow"] * 5 + ["gather"] * 3,
+        "packet_groups": 3,
+        "packet_levels": 3,
+        "packet_third_level_groups": 3,
+    }
+
+    def build(**overrides):
+        instrs, _ = build_kernel_with_args(
+            forest_height=7, batch_size=232, rounds=8, use_greedy=True,
+            emission_plan=plan, packet_groups=deep_groups, output_json=os.devnull,
+            use_git_sha=False, verbose=False, **overrides,
+        )
+        return list(instrs)
+
+    # Stage-one probes change only the deep prefix, including its zero-group baseline.
+    assert build() == build(packet_third_level_groups=deep_groups)

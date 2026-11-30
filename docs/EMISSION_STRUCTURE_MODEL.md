@@ -1176,3 +1176,158 @@ sh scripts/check_upstream.sh --strict --kernel kernel.json
 
 For a direct replay, use `--seed-plan docs/emission_plans/values_tree_xor.json`
 and omit `--tree-prefix-budget`.
+
+## Fusing deep window loads with the first XOR
+
+The opt-in finished-SSA rule `--transform fused-load-window` recognizes mirrored
+gathers at depths 8 through 10 whose loaded vector feeds a single XOR. It proves
+the depth from the index's bit path, verifies the broadcast tree pointer and
+level endpoint, and checks that the eight scalar loads read the address vector
+in lane order. It also requires that no other operation reads or keeps the
+gather or addresses live. Loads and XORs with op-level traces are left alone.
+
+For depth `d`, let `L = 2^(d+1)-2` be the last index and `n` the mirrored
+index. The old load reads the word at `forest_p + L - n`. A `vload`
+starting at `forest_p + (L - 7) - n` reads the same word into lane 7.
+The lowest possible first word has tree offset `2^d - 1 - 7` and the highest
+possible last word is `L`. The matcher requires both to be within the tree. It
+records the eight-word footprint for memory dependence analysis and keeps each
+load in its original position. This works with both the seven-word upstream
+header and the eight-word local header because the base comes from the header
+pointer. Eight scalar XORs read lane 7 from their respective windows and write
+directly to the next vector's scratch lanes.
+
+On the saved `values_tree_xor.json` plan, the enabled rule matches 96
+group-rounds under either output contract, covering 768 lane loads. Each group still uses one
+vector address subtraction and eight load slots. DCE replaces the three
+shared address bases with three shifted bases at the same operation cost.
+The source SSA exchanges 96 shiftable vector XORs for 768 scalar XORs. The
+normal scheduler already shifts some vector operations, so the emitted slot
+counts do not differ by those amounts.
+
+| Output contract | Window rule | Schedule cycles | Upstream cycles | Peak live scratch words | ALU slots | VALU slots | Load slots |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Values | Off | 951 | 953 | 1,330 | 11,275 | 5,656 | 1,816 |
+| Values | On | 950 | 952 | 1,466 | 11,259 | 5,658 | 1,816 |
+| Values and indices | Off | 969 | 971 | 1,429 | 11,507 | 5,761 | 1,817 |
+| Values and indices | On | 969 | 971 | 1,433 | 11,499 | 5,762 | 1,817 |
+
+All four schedules pass dataflow replay and strict upstream tests. The local
+simulator also compares the outputs under the declared contract on seeds 11,
+99 and 1729. Upstream's correctness test observes values. A separate comparison
+against the vendored upstream reference verifies both arrays for the two
+values-and-indices builds on those same seeds.
+
+The one-based pointer alternative would remove the gather address subtraction
+after the first deep gather in a consecutive run. With `q = idx + 1`, the
+reference traversal gives `q_next = 2*q + right`, where `right` is the low
+bit of the reference hash. With gather-XOR reassociation, the next gather
+already forms the reference hash as the previous lazy hash XOR the deferred
+odd constant. Bringing that independent XOR before the gather makes the right
+bit available to an AND and a multiply-add. A `vload` at `q` would read the
+node at lane `forest_p - 1`, which is lane 6 upstream and lane 7 locally. This
+alternative needs a layout-specific lane or runtime selection. The results
+above use the portable shifted base.
+
+To reproduce the matched builds with the installed Rust extension:
+
+```sh
+python - <<'PY'
+from collections import Counter
+from generate_ssa_kernel import save_kernel_to_json, validate_kernel
+from kernel_build_args import build_kernel_with_args
+from solver.emission_plan import expand_plan, load_plan
+
+plan = load_plan("docs/emission_plans/values_tree_xor.json")
+rows = expand_plan(plan, 16, 32, 10)
+for contract in ("values", "both"):
+    for arm in ("off", "on"):
+        name = f"window-{contract}-{arm}"
+        values_only = contract == "values"
+        options = dict(plan["build_options"], values_only=values_only,
+                       transform=["fused-load-window"] if arm == "on" else None)
+        instrs, stats = build_kernel_with_args(
+            emission_plan=rows, output_json=f"{name}-schedule.json",
+            verbose=False, **options)
+        assert all(validate_kernel(instrs, 10, 256, 16, seed, values_only)
+                   for seed in (11, 99, 1729))
+        save_kernel_to_json(instrs, f"{name}-kernel.json", 10, 256, 16, 11, values_only)
+        counts = Counter()
+        for bundle in instrs:
+            counts.update({engine: len(slots) for engine, slots in bundle.items()})
+        print(name, stats["cycles"], stats["peak_live"], stats["transform_sites"], dict(counts))
+PY
+for kernel in window-*-kernel.json; do
+    sh scripts/check_upstream.sh --strict --kernel "$kernel"
+done
+```
+
+## Reusing a packet for two dependent reads
+
+Set `--packet-levels 3` to stage breadth-first seven-word records for depths
+5 through 7. The producer mixes the record root into the incoming value and transposes
+the descendant lanes into vectors. The first branch bit selects the depth-6 node and, in
+parallel, narrows the four depth-7 candidates to two. The second bit selects
+between those two. Depth-7 reuse adds four lane copies per item and three
+vector selects per group. `--packet-third-level-groups N` limits this extra
+work to the first `min(N, packet_groups)` groups. Setting `--packet-groups 0`
+disables deep packets even when the cap is positive. The rest of the packet
+prefix reuses the depth-6 read and gathers depth 7 from the original tree.
+
+`--packet-layout packed` stores 32 records with stride seven. The last
+record starts at index-buffer word 217 and its eight-lane load reads through
+word 224. The transpose consumes words 217 through 223. The three-word
+shallow table may start at word 224. The full-width memory dependence range
+includes that shared lane and orders the load against shallow setup and final
+index stores. `--packet-layout aligned` has stride eight and uses all 256
+index words for the deep table, so the aligned layout and a shallow table
+together require 288 index words. Shapes with insufficient storage or an
+incomplete source band are rejected. A wrapped final visit uses only the
+descendants it reaches and gathers from the original tree when it reaches
+only the packet root.
+
+The following runs use the checked-in `values_tree_xor.json` access rows and
+greedy options. All have 32 deep packet groups. The seven-word runs with
+depth-7 coverage zero isolate the staging geometry. The held-prefix sweep
+tested depth-7 coverage 0, 1, 4, 8, 12, 16, 20, 24, 28, 31 and 32 in each
+of the legal table configurations.
+
+| Deep record | Shallow coverage | Depth-7 groups | Simulator cycles | Load slots | Flow slots | Peak live words |
+|---|---|---:|---:|---:|---:|---:|
+| 3 words, packed | 2, 32 | 0 | 953 | 1,816 | 732 | 1,330 |
+| 7 words, packed | 2, 32 | 0 | 956 | 1,833 | 732 | 1,394 |
+| 7 words, packed | 2, 32 | 1 | 957 | 1,825 | 735 | 1,346 |
+| 7 words, packed | 2, 32 | 32 | 966 | 1,576 | 828 | 1,506 |
+| 3 words, packed | off | 0 | 964 | 1,812 | 952 | 1,489 |
+| 7 words, packed | off | 1 | 967 | 1,820 | 955 | 1,473 |
+| 7 words, aligned | off | 1 | 966 | 1,819 | 955 | 1,473 |
+
+The full packed variant removes 240 issued loads relative to the seed. Its
+96 additional flow slots, 16 setup stores, and increased scratch pressure
+accompany a 13-cycle regression. A companion sweep that gathered both
+dependent reads outside the tested packet prefix reached 965 cycles with
+31 packed groups and both shallow visits enabled.
+
+With PR #116's `coalesce-loads` rewrite enabled, the two-level seed replayed at
+951 cycles, the packed geometry control took 954, and the best positive prefix
+also took 954 at one group. Full packed depth-7 reuse took 963 cycles with
+1,551 load slots, 826 flow slots, and 1,498 peak live words. These runs retain
+the seed's shallow coverage.
+
+Reproduce the 957-cycle row with the following command. Use
+`--packet-third-level-groups 0` for the staging control, 32 for full
+depth-7 reuse, or omit the packet options for the 953-cycle seed.
+
+```sh
+python generate_ssa_kernel.py --use-greedy --forest-height 10 --batch-size 256 --rounds 16 \
+  --emission-plan docs/emission_plans/values_tree_xor.json \
+  --greedy-barriers none --greedy-priority wavefront --greedy-split-shift \
+  --pressure-inflation-threshold 0.95 --greedy-load-priority final-last \
+  --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --greedy-justify 10 \
+  --greedy-flow-priority chain-first --greedy-alu-priority native-first \
+  --merge-hash-stages --index-form mirrored --reassociate-gather-xor \
+  --index-early-terms final --select-bit-source path --values-only \
+  --packet-levels 3 --packet-third-level-groups 1 \
+  --output-json packet-schedule.json --save-kernel packet-kernel.json
+sh scripts/check_upstream.sh --strict --kernel packet-kernel.json
+```

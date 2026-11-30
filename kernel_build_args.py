@@ -221,6 +221,9 @@ EMISSION_DEFAULTS = {
     # or an expanded list. Passed to the binding expanded; None = choose from the flags above.
     "emission_plan": None,
     "packet_groups": 0,
+    "packet_levels": 2,
+    "packet_third_level_groups": None,
+    "packet_layout": "packed",
     "raw_root_groups": 0,
     "shallow_packet_groups": [],
     "early_branch_bit_groups": None,
@@ -234,13 +237,16 @@ EMISSION_DEFAULTS = {
     # The plan of `--transform tree-access`, in the forms of "emission_plan" (passed to the
     # binding expanded); None without that transform.
     "transform_plan": None,
+    "route_lane_site": None,
 }
 
 
 # Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
-                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access"]
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
+                   "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "route-lanes-bank-sites", "fused-load-window"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -317,8 +323,14 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
     group.add_argument("--shallow-packet-groups", type=int, nargs="*", default=None, metavar="N",
                        help="depth-3/4 packet group prefixes, one count per complete visit")
     group.add_argument("--packet-groups", type=int, default=None, metavar="N",
-                       help="fetch tree depths 5 and 6 with subtree packets for the first N vector groups "
+                       help="fetch a consecutive band starting at tree depth 5 with subtree packets for the first N vector groups "
                             "(overrides packet_groups in the emission plan; default 0)")
+    group.add_argument("--packet-levels", type=int, choices=[2, 3], default=None,
+                       help="Number of tree levels per deep packet (default 2)")
+    group.add_argument("--packet-third-level-groups", type=int, metavar="N", default=None,
+                       help="Reuse depth 7 for min(N, packet_groups) deep packet groups (default all)")
+    group.add_argument("--packet-layout", choices=["packed", "aligned"], default=None,
+                       help="Pack deep records contiguously or align each record to a vector (default packed)")
     group.add_argument("--emission-plan", default=EMISSION_DEFAULTS["emission_plan"], metavar="PATH",
                        help="JSON plan of the tree-access encoding (gather, bits, bits-flow, mobius) of every "
                             "group in every round, as written by scripts/emission_structure.py (format: "
@@ -351,18 +363,32 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "round XOR of the value with a SelectChoice only it reads becomes a SelectChoice of two "
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
-                            "standard, where the flag is an error). early-branch-bit: compute the bit driving an upcoming load address in parallel with the "
-                            "final hash tail (proof: R19). "
-                            "tree-access: choose the tree access of every round and group as "
+                            "standard, where the flag is an error). These five assume nothing about the inputs. "
+                            "early-branch-bit computes the upcoming load address bit alongside the hash tail (proof: R19). "
+                            "memory-forward: replace an in-bounds scalar or vector reload after a matching store "
+                            "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
+                            "in-bounds vector load when the memory version is unchanged. tree-access: choose the tree access of every round and group as "
                             "--transform-plan says, giving the program --emission-plan emits for that plan: the "
                             "emitter writes the canonical program (gather at depths 1 to 4) with every alternative "
                             "built next to each site, and the transform selects among them. It must be the first "
                             "transform, needs --index-form mirrored (so it cannot be combined with mirror-index), "
                             "and is an error with --emission-plan, --cached-select, --depth4-select-rounds, "
-                            "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default")
+                            "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default. "
+                            "memory-bank-select keeps qualifying vector selects under the conservative cost policy. "
+                            "memory-bank-select-force-one materializes one qualifying site for experiments. "
+                            "route-lanes-scratch-one writes one select's producer lanes directly into vector "
+                            "scratch. route-lanes-bank-one uses scalar stores into restored output words "
+                            "followed by a vector reload. route-lanes-bank-sites reports legal bank sites in "
+                            "the schedule JSON's route_lane_report without editing SSA. "
+                            "Use any memory-bank-select or route-lanes mode as the last transform. "
+                            "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
+                            "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
                        help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
                             "required with that transform, an error without it)")
+    group.add_argument("--route-lane-site", type=int, default=argparse.SUPPRESS, metavar="ORDINAL",
+                       help="Choose an eligible one-site route by zero-based ordinal after earlier transforms. "
+                            "Omit to choose the first eligible site.")
     return group
 
 
@@ -420,6 +446,17 @@ def emission_options(get) -> dict:
     if isinstance(plan, (str, os.PathLike)):
         from solver.emission_plan import load_plan
         plan = load_plan(plan)
+    missing = object()
+    route_site = get("route_lane_site", missing)
+    if route_site is missing:
+        route_site = plan.get("route_lane_site") if isinstance(plan, dict) else None
+    if route_site is not None and (type(route_site) is not int or route_site < 0):
+        raise ValueError("route_lane_site must be a nonnegative integer or None")
+    if route_site is not None and (options["transform"] or [None])[-1] not in (
+        "route-lanes-bank-one", "route-lanes-scratch-one",
+    ):
+        raise ValueError("route_lane_site requires a terminal one-site lane routing transform")
+    options["route_lane_site"] = route_site
     for name in ("packet_groups", "raw_root_groups"):
         count = get(name, None)
         if count is None:
@@ -427,6 +464,11 @@ def emission_options(get) -> dict:
         if type(count) is not int or not 0 <= count <= get("batch_size", 256) // 8:
             raise ValueError(f"{name} must be an integer from 0 to the number of vector groups")
         options[name] = count
+    for name in ("packet_levels", "packet_layout", "packet_third_level_groups"):
+        value = get(name, None)
+        if value is None and isinstance(plan, dict):
+            value = plan.get(name)
+        options[name] = EMISSION_DEFAULTS[name] if value is None else value
     shallow = get("shallow_packet_groups", None)
     if shallow is None:
         shallow = plan.get("shallow_packet_groups", []) if isinstance(plan, dict) else []
