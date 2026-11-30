@@ -446,7 +446,7 @@ def test_saved_contract_replay_uses_metadata_or_explicit_override(tmp_path, monk
 def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(monkeypatch, tmp_path):
     import generate_ssa_kernel
 
-    def export(name, mode, ordinal=None):
+    def export(name, mode, ordinal=None, ordinals=None):
         output = tmp_path / f"{name}.json"
         argv = [
             "generate_ssa_kernel.py", "--use-greedy", "-q",
@@ -458,6 +458,8 @@ def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(mo
             argv.extend(["--transform", mode])
         if ordinal is not None:
             argv.extend(["--route-lane-site", str(ordinal)])
+        if ordinals is not None:
+            argv.extend(["--route-lane-sites", *map(str, ordinals)])
         monkeypatch.setattr(sys, "argv", argv)
         generate_ssa_kernel.main()
         return json.loads(output.read_text())
@@ -484,3 +486,24 @@ def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(mo
         "discover": False, "candidates": candidates, "requested": 8,
         "selected": None, "selected_source": None, "refused": "site 8 is unavailable",
     }
+
+    discovery = export("scratch_discovery", "route-lanes-scratch-one", ordinals=[])
+    catalog = discovery["route_lane_report"]
+    assert catalog["discover"]
+    assert catalog["requested_sites"] == catalog["selected_sites"] == []
+    assert catalog["selected_sources"] == []
+    assert catalog["refused"] is None
+    assert discovery["total_ops"] == baseline["total_ops"]
+
+    subset = export("scratch_subset", "route-lanes-scratch-one", ordinals=[2, 0])
+    applied = subset["route_lane_report"]
+    assert applied["candidates"] == catalog["candidates"]
+    assert applied["requested_sites"] == [2, 0]
+    assert applied["selected_sites"] == [0, 2]
+    assert applied["selected_sources"] == [catalog["candidates"][i] for i in (0, 2)]
+    assert applied["refused"] is None
+
+    invalid = export("scratch_invalid", "route-lanes-scratch-one", ordinals=[0, 8])
+    assert invalid["route_lane_report"]["refused"] == "site 8 is unavailable"
+    assert invalid["route_lane_report"]["selected_sites"] == []
+    assert invalid["total_ops"] == baseline["total_ops"]

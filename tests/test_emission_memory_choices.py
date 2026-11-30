@@ -1,5 +1,7 @@
 import multiprocessing
 
+import pytest
+
 from scripts import emission_memory_choices as memory
 from scripts.emission_tree_prefixes import CAPACITY, propose
 from solver.emission_plan import expand_plan, plan_document
@@ -63,6 +65,51 @@ def test_refine_preserves_deep_pointer_controls():
     assert options == {"deep_pointer_mode": "scalar", "deep_pointer_prefix": prefix}
     replay = emission_options({"emission_plan": doc}.get)
     assert {key: replay[key] for key in options} == options
+
+
+def test_refine_preserves_shared_route_for_seed_replay_only(monkeypatch):
+    from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES
+
+    rows = [["gather"] * 32 for _ in range(16)]
+    route = [1, 3, 1]
+    doc = plan_document(rows, 10, transform=[memory.SHARED_ROUTE_RULE], shared_route=route)
+    seed = memory.seed_memory_options(doc, EMISSION_DEFAULTS, TRANSFORM_RULES)
+    assert seed == {"transform": [memory.SHARED_ROUTE_RULE], memory.SHARED_ROUTE: route}
+    assert memory.without_graph_choices(seed) == {"transform": None, memory.SHARED_ROUTE: None}
+    calls = []
+
+    def measure(_, opts, _deep):
+        calls.append(opts)
+        return {"simulator_cycles": 100, "demand": dict.fromkeys(CAPACITY, 20)}
+
+    monkeypatch.setattr(memory, "measure", measure)
+    memory.search(rows, seed, 1)
+    assert calls[0] == seed
+    assert len(calls) == 2
+    assert memory.SHARED_ROUTE_RULE not in (calls[1]["transform"] or [])
+    assert calls[1][memory.SHARED_ROUTE] is None
+
+
+def test_route_candidates_ignore_the_scoring_only_seed():
+    rule = "route-lanes-bank-one"
+    choices = memory.MemoryChoices(32, 2, (rule,), False, route_sites=True)
+    opts = {"transform": [rule], memory.PACK_XOR_PREFIX: [1]}
+    row = {"point": choices.encode(opts), "build_options": opts,
+           "route_lane_sites": [0, 83], "skip_nogood": True}
+    assert choices.route_candidates([row]) == []
+
+
+def test_stage_one_screen_reads_legacy_and_multi_stage_traces():
+    from scripts.screen_stage1_trace import memory_stage
+
+    seed = {"source": "seed", "plan": {"access": ["bits"]}, "simulator_cycles": 953}
+    local = {"source": "local 1", "plan": {"access": ["gather"]}, "simulator_cycles": 955}
+    rewrite = {"source": "rewrites", "best_cycles": 951, "proposals": ["rewrite"]}
+    memory = {"source": "memory", "proposals": ["memory"]}
+    assert memory_stage([seed, memory]) == (seed["plan"], memory["proposals"])
+    assert memory_stage([seed, local, rewrite, memory]) == (seed["plan"], memory["proposals"])
+    assert memory_stage([seed, local, rewrite, memory | {"plan": local["plan"]}]) == (
+        local["plan"], memory["proposals"])
 
 
 def test_memory_search_measures_only_supported_variants_and_retains_incumbent(monkeypatch):
@@ -260,7 +307,8 @@ def test_cse_exploration_uses_distinct_mask_cardinalities():
             assert opts[memory.CSE_SIGNATURE] == "exact"
 
 
-def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(monkeypatch, tmp_path):
+@pytest.mark.parametrize("subset", [False, True])
+def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(monkeypatch, tmp_path, subset):
     import json
     import sys
     from types import SimpleNamespace
@@ -271,7 +319,8 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
 
     route = "route-lanes-bank-one"
     rules = [memory.CSE_RULE, route]
-    selectors = {memory.CSE_CLASSES: [7], memory.CSE_SIGNATURE: "seed", memory.ROUTE_SITE: 3}
+    route_key = memory.ROUTE_SUBSET if subset else memory.ROUTE_SITE
+    selectors = {memory.CSE_CLASSES: [7], memory.CSE_SIGNATURE: "seed", route_key: [3, 1] if subset else 3}
     monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", rules)
     monkeypatch.setattr(kernel_build_args, "EMISSION_DEFAULTS", dict.fromkeys(("transform", "packet_layout", *selectors)))
     monkeypatch.setitem(sys.modules, "scheduler_rs", SimpleNamespace(ScratchBudgetExceeded=MemoryError))
@@ -306,7 +355,7 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
                 if options.get(memory.CSE_CLASSES) is None:
                     assert options["transform"] == [route]
                     assert options["packet_layout"] == ("packed" if phase == "legacy" else "aligned")
-                    assert options[memory.CSE_SIGNATURE] is None and options[memory.ROUTE_SITE] is None
+                    assert options[memory.CSE_SIGNATURE] is None and options[route_key] is None
                     return (scored if rows == changed or options.get("raw_root_groups") == 1 else 105, [])
                 assert rows == seed and options["transform"] == rules and options["packet_layout"] == "aligned"
                 assert all(options[key] == value for key, value in selectors.items())
@@ -331,8 +380,13 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
 
             def build(emission_plan, **options):
                 cycles, _ = score(emission_plan, options)
-                return Schedule(cycles), {"budget_exceeded": False,
-                                          "route_lane_selected": options.get(memory.ROUTE_SITE)}
+                requested = options.get(route_key)
+                stats = {"budget_exceeded": False}
+                if subset:
+                    stats["route_lane_selected_sites"] = sorted(requested) if requested is not None else None
+                else:
+                    stats["route_lane_selected"] = requested
+                return Schedule(cycles), stats
 
             monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build)
             monkeypatch.setattr(refine.pinned, "build", verify)
@@ -344,13 +398,12 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
             assert doc["transform"] == ([route] if improved else rules)
             assert {key: doc[key] for key in selectors} == (dict.fromkeys(selectors) if improved else selectors)
 
-    import pytest
-
-    plan[memory.ROUTE_SITE] = 0
+    plan[route_key] = [0] if subset else 0
     seed_path.write_text(json.dumps(plan))
     monkeypatch.setattr(kernel_build_args, "build_kernel_with_args",
                         lambda **_: (Schedule(100), {"budget_exceeded": False, "route_lane_selected": None}))
-    with pytest.raises(ValueError, match="route lane site 0 did not apply"):
+    with pytest.raises(ValueError, match=r"scratch route sites \[0\] did not apply" if subset
+                      else "route lane site 0 did not apply"):
         refine.main(["--seed-plan", str(seed_path), "--out", str(tmp_path / "refused.json"), "--budget", "0"])
 
 

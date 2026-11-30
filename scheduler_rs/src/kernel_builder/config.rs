@@ -1165,6 +1165,8 @@ pub struct CompilerConfig {
     pub transform_access_plan: Option<Vec<Vec<AccessEncoding>>>,
     /// Optional zero-based ordinal for the terminal one-site lane routing transform.
     pub route_lane_site: Option<usize>,
+    /// Ordered catalog ordinals for an atomic scratch route, or an empty list to discover.
+    pub route_lane_sites: Option<Vec<usize>>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
     pub packet_grandchild_bank_limit: Option<usize>,
     pub pack_xor_prefix: Option<Vec<usize>>,
@@ -1391,6 +1393,7 @@ impl Default for CompilerConfig {
             transform_access_plan: None,
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
+            route_lane_sites: None,
             pack_xor_prefix: None,
             shared_route: None,
             pure_cse_classes: None,
@@ -1611,6 +1614,17 @@ impl KernelConfig {
             return Err("deep pointer mode cannot instantiate a separate tree access plan".into());
         }
 
+        if let Some(sites) = &self.compiler.route_lane_sites {
+            if self.compiler.route_lane_site.is_some()
+                || self.compiler.transforms.last() != Some(&TransformKind::RouteLanesScratchOne)
+            {
+                return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
+            }
+            let unique: std::collections::HashSet<_> = sites.iter().collect();
+            if unique.len() != sites.len() {
+                return Err("route_lane_sites must contain distinct ordinals".into());
+            }
+        }
         if let Some(prefix) = &self.compiler.early_branch_bit_groups {
             if !self.compiler.transforms.contains(&TransformKind::EarlyBranchBit) {
                 return Err("early_branch_bit_groups needs --transform early-branch-bit".into());
