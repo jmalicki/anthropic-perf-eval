@@ -190,6 +190,17 @@ pub fn compute_memory_dependencies(ops: &mut [SsaOp]) -> Result<MemDepStats, Str
     ];
     for (p, pause) in ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Pause) {
         debug_assert!(pause.mem_loc.is_none());
+        // Edges are built for stores after the pause in program order only, so an aliasing
+        // store emitted before it would go unconstrained: refuse such a program.
+        if let Some(&(early, _, _)) = mem_ops.iter().find(|(t, loc, w)| {
+            *t < p && *w && compared.iter().any(|c| c.may_alias(loc))
+        }) {
+            return Err(format!(
+                "store op id={} that may write the compared values or indices is emitted before the pause op id={}; \
+                 the pause must precede every such store in program order",
+                ops[early].id, pause.id
+            ));
+        }
         for &(tgt, tgt_loc, tgt_writes) in mem_ops.iter().filter(|(t, _, _)| *t > p) {
             if tgt_writes && compared.iter().any(|c| c.may_alias(&tgt_loc)) {
                 candidates.entry(tgt).or_default().push((p, MemEdgeKind::Waw));
@@ -537,6 +548,27 @@ mod tests {
         assert!(ops[indices_store].mem_deps.contains(&from_pause));
         assert!(ops[extra_store].mem_deps.is_empty(), "extra room is not compared");
         assert!(ops[pause].mem_deps.is_empty() && ops[pause].mem_loc.is_none());
+    }
+
+    /// A store to an uncompared region may precede the pause; one that may write the values
+    /// (or indices) may not: its edge would be missing, so the program is refused.
+    #[test]
+    fn test_pause_after_a_compared_store_is_refused_and_uncompared_is_allowed() {
+        let build = |region| {
+            let mut emit = SsaEmitContext::new();
+            let addr = emit.emit_const_choice(40);
+            let word = emit.emit_const_choice(1);
+            emit.set_next_mem_loc(MemLocation::word(region, 0));
+            emit.emit_store(addr, word);
+            emit.emit_pause();
+            let vreg_def = std::mem::take(&mut emit.vreg_def);
+            compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+            compute_memory_dependencies(&mut emit.ops).map(|_| ())
+        };
+        assert!(build(MemRegion::ExtraRoom).is_ok());
+        assert!(build(MemRegion::Tree).is_ok());
+        assert!(build(MemRegion::Values).unwrap_err().contains("before the pause"));
+        assert!(build(MemRegion::Indices).unwrap_err().contains("before the pause"));
     }
 
     /// The redundancy filter drops a WAR edge whose load feeds the store through data flow

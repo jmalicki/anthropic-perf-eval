@@ -801,3 +801,24 @@ def test_per_yield_pause_op_edges_and_report_agree_with_the_simulator(tmp_path):
                     assert from_pause and o["cycle"] >= pause_ops[0]["cycle"] + 1, o["id"]
                 else:
                     assert not from_pause, o["opcode"]
+
+
+def test_default_kernel_digest_and_pause_accounting_in_an_empty_bundle():
+    """The default 2-round / batch-16 kernel is byte-identical to the build before the pause op
+    existed (digest pinned; the 902 plan was compared with cmp as well), and a per-yield pause that
+    lands alone in a bundle is a scheduled cycle, not an extra pause bundle."""
+    import hashlib
+
+    from generate_ssa_kernel import cycle_counts
+
+    instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+        forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False)
+    kernel = json.loads(json.dumps(list(instrs)))
+    digest = hashlib.sha256(json.dumps(kernel, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    assert digest == "c7cb952c5a405e029034c060293c36409e749b09f840dd7de4dec5a50c7beefe"
+    assert stats["cycles"] == 42
+
+    bare = kernel[1:-1]
+    alone = [{"flow": [["pause"]]}] + [b for b in bare[1:]]  # pause alone in bundle 0 (a scheduled cycle)
+    counts = cycle_counts(alone, len(alone), pause_bundles=0, pause_ops=1)
+    assert counts["verified_shape"] and counts["cycles"] == len(alone) - counts["empty_bundles"]

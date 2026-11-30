@@ -1150,6 +1150,9 @@ def args_to_build_kwargs(
         "relaxed_scratch": relaxed,
         "scratch_model": get("scratch_model", "words"),
         "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
+        "pause_ops": 0 if (get("execution_contract") == "graded" or get("emit_pauses", True) is False)
+                     else (2 if get("execution_contract") in (None, "per-yield-wrapped") else 1),
+        "pause_bundles": 2 if get("execution_contract") in (None, "per-yield-wrapped") and get("emit_pauses", True) is not False else 0,
     }
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
