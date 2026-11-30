@@ -22,6 +22,8 @@ The 902 kernel:
 
 The production builder on main reproduces 902 from the 902 plan. The 897-cycle kernel in [research/897-witness](research/897-witness/README.md) is a recorded experimental replay of a pilot overlay (`aabb` plus 28 `b`) that main does not regenerate.
 
+**Benchmark context.** The user reports verified but **unpublished** results of **860 cycles** on the same benchmark contract. This establishes that 860 is attainable on that contract. 880 is the public, inspectable reference and an intermediate milestone. Nothing is inferred about the unpublished implementation, its portability or its pause behaviour, and 860 is not a solver cutoff: Stage 1 derives certified bounds for each input and contract.
+
 The 935 and 902 kernels are **values-only**. They store the final values, not the final indices. The upstream tests compare only values. The best kernel that also stores indices is 971 ([EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md#choosing-a-two-level-packet-band), plan `docs/emission_plans/packet26.json`).
 
 All of these come from **Stage 1** plan search (`scripts/emission_structure.py refine`), with every proposal scheduled by the shaped greedy. No whole-program CP-SAT schedule produced any of them. See [ARCHITECTURE.md](ARCHITECTURE.md).
