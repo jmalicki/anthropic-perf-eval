@@ -46,7 +46,10 @@ The method applies to an optimisation problem with these parts:
   - Count intervals are only an outer box (row 14 / MMU T5): on ppd-oracle's `adv_correlated`, 6 of the
     9 box points are infeasible.
 
-Three applications share this shape:
+Three applications share this shape. For the compiler application, see the benchmark context at the
+start of section 8: a published, verified score of 860 simulator (benchmark) cycles (per the project
+maintainer; kernel not public), and 880 as the public reference kernel. Neither is ever a solver cutoff.
+
 
 | | Sites | Alternatives | Shared setup | Exact model |
 |---|---|---|---|---|
@@ -673,9 +676,11 @@ wrong.
 
 ## 8. Evidence so far (compiler; scoped to pinned slices of one kernel)
 
-**Benchmark context (compiler application).** 880 simulator (benchmark) cycles is the public,
-inspectable reference (public source cb2e0554). It is never used as a solver cutoff: Stage 1 derives
-its certified bounds from each input and contract (U = this instance's validated incumbent).
+**Benchmark context (compiler application).** A verified score of 860 simulator (benchmark) cycles on
+the same benchmark contract has been published, per the project maintainer; the kernel implementation
+itself is not public. 880 is the public, inspectable reference kernel (public source cb2e0554) and an
+intermediate milestone. Nothing is inferred about the unpublished kernel's implementation, portability
+or pause behaviour, and 860 is never a solver cutoff: U is each instance's own validated incumbent.
 
 - **Small slices (2 to 4 sites; equal budget, 1 worker; PPD lane 6).**
   - The composition beat the monolith clearly only with strict pruning and a tight Stage 1: 2.3-5.7x
