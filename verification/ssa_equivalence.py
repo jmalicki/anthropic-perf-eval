@@ -556,6 +556,10 @@ class NormTerms(Terms):
 
     def _fma(self, a: int, b: int, c: int) -> int:
         ca, cb = self.const_value(a), self.const_value(b)
+        if self.const_value(c) is not None:
+            for cond, step in ((a, b), (b, a)):
+                if self.const_value(step) is not None and self.is_bool(cond):
+                    return self.sel(cond, self.add(c, step), c)
         if ca is not None or cb is not None:
             return self.linear(0, [(b, ca), (c, 1)] if ca is not None else [(a, cb), (c, 1)])
         if self.is_bool(a):

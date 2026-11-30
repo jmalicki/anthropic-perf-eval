@@ -1052,6 +1052,7 @@ pub struct CompilerConfig {
     pub transform_access_plan: Option<Vec<Vec<AccessEncoding>>>,
     /// Optional zero-based ordinal for the terminal one-site lane routing transform.
     pub route_lane_site: Option<usize>,
+    pub shared_route: Option<[usize; 3]>,
     /// Explicit pure CSE class mask. None shares all when the rule is enabled.
     pub pure_cse_classes: Option<Vec<usize>>,
     /// Signature of the SSA that produced the class IDs.
@@ -1124,6 +1125,7 @@ pub enum TransformKind {
     RouteLanesBankSites,
     /// Reuse an earlier identical pure expression.
     PureCse,
+    SharedRoute,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1135,7 +1137,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 21] = [
+    pub const ALL: [TransformKind; 22] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1157,6 +1159,7 @@ impl TransformKind {
         TransformKind::FusedLoadWindow,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
+        TransformKind::SharedRoute,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1198,6 +1201,7 @@ impl TransformKind {
             TransformKind::FusedLoadWindow => "fused-load-window",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
+            TransformKind::SharedRoute => "shared-route",
         }
     }
 }
@@ -1259,6 +1263,7 @@ impl Default for CompilerConfig {
             transform_n_nodes: None,
             transform_access_plan: None,
             route_lane_site: None,
+            shared_route: None,
             pure_cse_classes: None,
             pure_cse_signature: None,
         }
@@ -1479,6 +1484,9 @@ impl KernelConfig {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
             }
+        }
+        if self.compiler.shared_route.is_some() && !self.compiler.transforms.contains(&TransformKind::SharedRoute) {
+            return Err("shared_route needs --transform shared-route".into());
         }
         let pure_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::PureCse).count();
         if pure_cse_count > 1 {
