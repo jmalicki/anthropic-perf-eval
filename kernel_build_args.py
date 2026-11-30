@@ -406,7 +406,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
     group.add_argument("--packet-address-reuse-prefix", nargs="+", type=_non_negative_int,
                        default=argparse.SUPPRESS, metavar="COUNT",
                        help="Groups reusing an earlier packet address, one count per target round.")
-    group.add_argument("--packet-address-flow-bias", action="store_true", default=argparse.SUPPRESS,
+    group.add_argument("--packet-address-flow-bias", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Use a wider FLOW bias lookup when reusing a packet address for a three-bit tree entry.")
     group.add_argument("--deep-pointer-mode", choices=["off", "window", "window-flow", "scalar"],
                        help="Carry node or window pointers across consecutive gathers")

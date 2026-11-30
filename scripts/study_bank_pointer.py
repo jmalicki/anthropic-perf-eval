@@ -42,12 +42,16 @@ def trial_options(options, trial):
                   for r in range(16)]
     opts.update(deep_pointer_mode=trial.pointer_mode, deep_pointer_prefix=prefix)
     old_pointer = (options.get("deep_pointer_mode") or "off"), options.get("deep_pointer_prefix")
-    if (old_shape != trial.third_level_groups
-            or options.get("packet_levels", 2) != opts["packet_levels"]
-            or old_pointer != (trial.pointer_mode, prefix)
-            or transforms != list(options.get("transform") or ())
-            or trial.unsigned_cse):
+    changed_graph = (old_shape != trial.third_level_groups
+                     or options.get("packet_levels", 2) != opts["packet_levels"]
+                     or old_pointer != (trial.pointer_mode, prefix)
+                     or transforms != list(options.get("transform") or ()))
+    if changed_graph or trial.unsigned_cse:
         opts.update(pure_cse_classes=None, pure_cse_signature=None)
+    if changed_graph and "packet_address_reuse_prefix" in opts:
+        opts["packet_address_reuse_prefix"] = None
+        if "packet_address_flow_bias" in opts:
+            opts["packet_address_flow_bias"] = False
     return opts
 
 

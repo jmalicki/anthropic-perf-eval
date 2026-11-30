@@ -184,6 +184,10 @@ def search(rows, options, budget):
                     result["coverage"] = profile["options"]
                     if any(options.get(k) != v for k, v in profile["options"].items()):
                         base = options | profile["options"] | {"pure_cse_classes": None, "pure_cse_signature": None}
+                        if "packet_address_reuse_prefix" in base:
+                            base["packet_address_reuse_prefix"] = None
+                            if "packet_address_flow_bias" in base:
+                                base["packet_address_flow_bias"] = False
                 shape, bank, mode, start, quota = point
                 trial = Trial(shape, bank, MODES[mode], quota, None if start == -1 else start, bool(mode))
                 opts = trial_options(base, trial)

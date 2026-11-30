@@ -121,6 +121,7 @@ def audit_schedule(path):
     for op in graph["ssa_ops"]:
         by_region[key(op)].append(op)
     summary = defaultdict(Counter)
+    retiming_groups = defaultdict(list)
     for op in graph["ssa_ops"]:
         round_, group = key(op)
         region = op.get("region") or {}
@@ -165,8 +166,11 @@ def audit_schedule(path):
             slots[free] += 1
         else:
             counts["root_WAR_with_free_ALU_slots"] += 1
+            retiming_groups[round_].append(group)
     for round_, counts in sorted(summary.items()):
         print("round", round_, dict(counts), "local ALU retiming sites", counts["root_WAR_with_free_ALU_slots"])
+        if retiming_groups[round_]:
+            print("  candidate groups", sorted(retiming_groups[round_]))
 
 
 def replay():
@@ -189,7 +193,7 @@ def replay():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--schedule", type=Path, help="also audit the pinned 934-cycle scheduler JSON")
+    parser.add_argument("--schedule", type=Path, help="also audit a compatible packet-plan scheduler JSON")
     args = parser.parse_args()
     replay()
     if args.schedule:
