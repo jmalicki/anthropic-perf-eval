@@ -164,7 +164,7 @@ re-run with 0 failed checks on this commit:
 | C1 | Proved count intervals [lo,hi] of k over {g <= U} hold for every x in X_U | ALL | relaxation; U from a verified solution; <= U; endpoints OPTIMAL or INFEASIBLE | PROVED | g(pi(x)) <= f(x) <= U. Strict < U refuted by G1: P2‖Cmax, jobs {3,2,2,1}, empty at U = OPT | S/general_checks.py G1; P "Count intervals" |
 | C2 | Folding proved exclusions keeps all optima of the branch | ALL | every fold is a set-equivalence on X_U ∩ B | PROVED iff equivalence; REFUTED otherwise | G2, facility location: folding y_F:=1 and dropping y_F=OR(x_cF) gives 8 vs exact 12. The compiler instance was caught in s2-fold synthetic tests (unpublished s2-fold branch, 3838e5dd) | S/general_checks.py G2 |
 | C3 | Aggregate (count) dominance implies objective dominance | — | — | REFUTED | G3, project scheduling with a late material: makespan 4 vs 3. Compiler: witness (b); measured cabb weakly dominates aabb yet runs 898 vs 897 | S G3; formal C3; P 5.2, 11.6 |
-| C4 | A cohort relaxation is valid with "n_{C,a} >= 1 => y_S if ANY member's a uses S" | — | — | REFUTED. Sound rule: n_{C,a} >= nonusers+1 => y_S (exhaustive, m <= 5) | G4, logistics: lb 6 vs exact 4. Compiler: ppd_models/l2_stage1.py:259; cohort OBBT gives n[a]=[0,0] where the optimum has n[a]=1; branch lb 13 vs exact 2. No recorded instance has a mixed cohort, so P example 2 stands | S G4; formal C4, C7; cex_cohort_setup.json |
+| C4 | A cohort relaxation is valid with "n_{C,a} >= 1 => y_S if ANY member's a uses S" | — | — | REFUTED. Sound rule: n_{C,a} >= nonusers+1 => y_S (exhaustive, m <= 5) | G4, logistics: lb 6 vs exact 4. Compiler: ppd_models/l2_stage1.py:259; cohort OBBT gives n[a]=[0,0] where the optimum has n[a]=1; branch lb 13 vs exact 2. No recorded instance has a mixed cohort, so P example 2 stands | S G4; formal C4, C7 (the instance is built in formal_checks.py) |
 | C5 | Pareto-only pruning on a non-exact Stage 1 keeps an optimum | ONE only if f is weakly monotone in the coordinates on every completion | monotonicity | REFUTED in general | G5, routing with a deadline: lateness 3 vs 0. Compiler: witness (b) | S G5; formal C3 |
 | C6 | Symmetry breaking keeps all optima up to orbit | ALL/G | G an automorphism group of the EXACT problem; one consistent order; orbit regeneration | PROVED with hypotheses; REFUTED without | G6, parallel machines: lex keeps 1 of 2, orbit gives 2. Lex plus anti-lex leaves nothing. Assumed symmetry (unequal availability) gives 3 vs 2. Safe with <= U exclusions, not with strict ones | S G6; formal C2 |
 | 1 | All-optima criterion: Q_le(R,U) UNSAT => every optimum has pi in R; iff when U = OPT | ALL (up to regeneration) | exact S, c, pi; validated U; <= U | PROVED | formal C1; P section 10 Part 3 | P first section |
@@ -349,7 +349,7 @@ coordinator and ppd-oracle.
   - Theorem 1: cut validity B1. Theorem 2: B2, finite termination.
   - Classical Benders: section 6, eqs. (10)-(12).
   - Result: the value and ONE optimum; nothing is said about ties.
-- Hooker, *Oper. Res.* 55(3) (2007), https://johnhooker.tepper.cmu.edu/planning2.pdf. VERIFIED by
+- Hooker, *Oper. Res.* 55(3) (2007), <https://johnhooker.tepper.cmu.edu/planning2.pdf>. VERIFIED by
   rs-pareto and ppd-oracle.
   - Eqs. (8)-(11) define B1-B2. B1 "provides a valid lower bound on f(x,y) for any given x".
   - Theorem 1: "converges to the optimal value".
@@ -677,7 +677,7 @@ wrong.
 
 **Benchmark context (compiler application).** A verified score of 860 simulator (benchmark) cycles on
 the same benchmark contract has been published, per the project maintainer; the kernel implementation
-itself is not public. 880 is the public, inspectable reference kernel (public source cb2e0554) and an
+itself is not public. 880 is the public, inspectable reference kernel ([REFERENCE_880_KERNEL.md](../REFERENCE_880_KERNEL.md); Sakauma, [pinned source `cb2e0554`](https://github.com/Sakauma/my_original_performance_takehome/tree/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d)) and an
 intermediate milestone. Nothing is inferred about the unpublished kernel's implementation, portability
 or pause behaviour, and 860 is never a solver cutoff: U is each instance's own validated incumbent.
 

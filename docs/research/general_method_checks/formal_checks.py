@@ -222,7 +222,9 @@ def c4():
     import l2_stage1 as s1
     import l4_stage2 as s2
     inst = COHORT_INSTANCE
-    json.dump(inst, open(HERE / "cex_cohort_setup.json", "w"), indent=1)  # regenerated on each run
+    # The counterexample instance is written to the system temp dir so a run leaves the tree clean.
+    import tempfile
+    json.dump(inst, open(Path(tempfile.gettempdir()) / "cex_cohort_setup.json", "w"), indent=1)
     ex = s2.solve(inst, {}, time_limit=30)
     print(f"   exact (l4_stage2): {ex['status']} value {ex.get('value')} encoding {ex.get('encoding')}")
     an = s1.analyse(inst)
