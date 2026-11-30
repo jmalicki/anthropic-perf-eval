@@ -118,6 +118,7 @@ pub struct PipelineContext {
     /// (0 when it matched nothing or refused the program).
     pub transform_sites: Vec<(String, usize)>,
     pub early_branch_bit_sites: Vec<(u32, u32)>,
+    pub shared_route_report: Option<crate::kernel_builder::transform::shared_route::SharedRouteReport>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
     pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Input of the `tree-access` transform: the emission options of the program and the
@@ -186,6 +187,7 @@ impl PipelineContext {
             vector_group_lanes,
             transform_sites: Vec::new(),
             early_branch_bit_sites: Vec::new(),
+            shared_route_report: None,
             route_lane_report: Default::default(),
             pure_cse: None,
             tree_access: None,
@@ -516,6 +518,7 @@ impl PipelineContext {
             section_check_peak: self.section_check_peak,
             transform_sites: self.transform_sites,
             early_branch_bit_sites: self.early_branch_bit_sites,
+            shared_route_report: self.shared_route_report,
             route_lane_report: self.route_lane_report,
             pure_cse: self.pure_cse,
         })

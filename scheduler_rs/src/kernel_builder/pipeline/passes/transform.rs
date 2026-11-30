@@ -100,6 +100,7 @@ pub fn apply_transform_with(
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
+        TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
         TransformKind::PureCse => {
             let (p, report, _) = apply_pure_cse(program, None, None)?;
             rule_outcome((p, report))
@@ -239,6 +240,7 @@ impl Pass for TransformPass {
                     | TransformKind::RouteLanesScratchOne
                     | TransformKind::RouteLanesBankOne
                     | TransformKind::RouteLanesBankSites
+                    | TransformKind::SharedRoute
             )
         }) {
             return Err("a memory bank select or lane routing transform must run once, after all other transforms".into());
@@ -299,6 +301,14 @@ impl Pass for TransformPass {
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
                     |nodes| MemoryLayout::problem_with_tree(nodes, batch));
                 rule_outcome(apply_affine_packet_address(program, layout, ctx.config.compiler.affine_packet_limit)?)
+            } else if t == TransformKind::SharedRoute {
+                let nodes = n_nodes.ok_or("shared-route needs the tree size")?;
+                let batch = batch_size.ok_or("shared-route needs the batch size")?;
+                let (program, outcome, report) = crate::kernel_builder::transform::shared_route::apply(
+                    program, nodes, batch, ctx.config.compiler.shared_route,
+                )?;
+                ctx.shared_route_report = Some(report);
+                (program, outcome)
             } else if t == TransformKind::PureCse {
                 let (p, report, stats) = apply_pure_cse(
                     program,
@@ -315,7 +325,7 @@ impl Pass for TransformPass {
                 && outcome.refused.is_none();
             let has_zero_affine_limit = t == TransformKind::AffinePacketAddress
                 && ctx.config.compiler.affine_packet_limit == Some(0);
-            if outcome.sites == 0 && !discovering && !has_zero_affine_limit && t != TransformKind::RouteLanesBankSites {
+            if outcome.sites == 0 && !discovering && !has_zero_affine_limit && !matches!(t, TransformKind::RouteLanesBankSites | TransformKind::SharedRoute) {
                 // Always shown: a requested rewrite that does nothing is usually a configuration
                 // mistake (the flag it stands for is also set, or, for prune-index, the mirrored
                 // index form, which has no zero-based update to prune).
@@ -358,6 +368,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
+                        (None, TransformKind::SharedRoute) => String::new(),
                         (None, TransformKind::PureCse) => " (no eligible duplicate pure expressions)".into(),
                         (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {

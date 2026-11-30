@@ -1056,6 +1056,7 @@ pub struct CompilerConfig {
     pub route_lane_site: Option<usize>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
     pub pack_xor_prefix: Option<Vec<usize>>,
+    pub shared_route: Option<[usize; 3]>,
     /// Explicit pure CSE class mask. None shares all when the rule is enabled.
     pub pure_cse_classes: Option<Vec<usize>>,
     /// Signature of the SSA that produced the class IDs.
@@ -1131,6 +1132,7 @@ pub enum TransformKind {
     /// Reuse an earlier identical pure expression.
     PureCse,
     PackXor,
+    SharedRoute,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1142,7 +1144,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 23] = [
+    pub const ALL: [TransformKind; 24] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1166,6 +1168,7 @@ impl TransformKind {
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
         TransformKind::PackXor,
+        TransformKind::SharedRoute,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1209,6 +1212,7 @@ impl TransformKind {
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
             TransformKind::PackXor => "pack-xor",
+            TransformKind::SharedRoute => "shared-route",
         }
     }
 }
@@ -1272,6 +1276,7 @@ impl Default for CompilerConfig {
             transform_access_plan: None,
             route_lane_site: None,
             pack_xor_prefix: None,
+            shared_route: None,
             pure_cse_classes: None,
             pure_cse_signature: None,
         }
@@ -1499,6 +1504,9 @@ impl KernelConfig {
         let affine_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::AffinePacketAddress).count();
         if affine_count > 1 || (affine_count == 0 && self.compiler.affine_packet_limit.is_some()) {
             return Err("affine_packet_limit requires exactly one --transform affine-packet-address".into());
+        }
+        if self.compiler.shared_route.is_some() && !self.compiler.transforms.contains(&TransformKind::SharedRoute) {
+            return Err("shared_route needs --transform shared-route".into());
         }
         let pure_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::PureCse).count();
         if pure_cse_count > 1 {

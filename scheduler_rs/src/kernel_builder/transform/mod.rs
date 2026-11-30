@@ -98,3 +98,6 @@ pub use surgery::{Stamp, Surgery, SurgeryReport};
 pub use tree_access::{TreeAccessInstantiation, TreeAccessRule, TreeAccessSite};
 pub use values::{Address, Assumption, MemoryLayout, ValueFacts};
 pub use values_only::{apply_values_only, IndexStoreSite, ValuesOnlyRule};
+
+mod address_bounds;
+pub mod shared_route;

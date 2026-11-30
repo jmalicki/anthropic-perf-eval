@@ -240,6 +240,7 @@ EMISSION_DEFAULTS = {
     "transform_plan": None,
     "route_lane_site": None,
     "pack_xor_prefix": None,
+    "shared_route": None,
     "pure_cse_classes": None,
     "pure_cse_signature": None,
 }
@@ -250,7 +251,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "route-lanes-bank-sites", "pure-cse", "pack-xor"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "route-lanes-bank-sites", "pure-cse", "pack-xor", "shared-route"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -395,6 +396,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="SSA signature from discovery, required with nonempty --pure-cse-classes.")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
                        help="Number of discovered pack-xor sites to apply in each consumer round")
+    group.add_argument("--shared-route", type=int, nargs=3, metavar=("FAMILY", "MASK", "SHARE"),
+                       help="Select a discovered shared-route family, a payload mask, and sharing (0 or 1).")
     group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
                        help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
                             "required with that transform, an error without it)")
@@ -488,6 +491,8 @@ def emission_options(get) -> dict:
         if "affine-packet-address" not in (options["transform"] or []):
             raise ValueError("affine_packet_limit requires --transform affine-packet-address")
     options["affine_packet_limit"] = affine_limit
+    if isinstance(plan, dict) and options["shared_route"] is None:
+        options["shared_route"] = plan.get("shared_route")
     if isinstance(plan, dict) and "pure-cse" in (options["transform"] or []):
         for name in ("pure_cse_classes", "pure_cse_signature"):
             if options[name] is None:
