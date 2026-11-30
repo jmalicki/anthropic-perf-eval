@@ -27,6 +27,12 @@ Every result on [PROGRESS.md](PROGRESS.md) comes from this loop. In practice the
 - **Per-section repair.** It reschedules only the sections where the greedy exceeds the scratch budget.
 - **Window probe.** It re-solves a bounded window with everything outside pinned (`CPSAT_WINDOW_PROBE`, `scripts/window_optimality_probe.py`). The rolling pass applies windows one after another. Gains found on the reduced model are not confirmed by the full model ([WINDOW_OPTIMALITY_PROBE.md](WINDOW_OPTIMALITY_PROBE.md), [STARTUP_WINDOW_PROBE.md](STARTUP_WINDOW_PROBE.md)).
 
+### Measured reduction in Stage 2 model size
+
+A historical 16-round whole-kernel CP-SAT run built **109,240 variables and 584,831 constraints**. In a later experiment, Stage 2 modeled 32 address-selection sites and pinned the surrounding work to the 902 schedule. The resulting model had **2,870 variables and 10,607 constraints before presolve**. The bounded job used about **1/38 as many variables**. The two runs cover different scheduling decisions, so this measures the scale of the jobs we can give Stage 2. Attributing a share of that reduction to Stage 1 alone would require a comparison on the same scheduling problem. [Whole-kernel study](WINDOW_OPTIMALITY_PROBE.md) · [32-site solver record](studies/stage2-model-size/dense32.mono.json)
+
+The same 32-site instance also shows what branch restrictions bought us. One branch required all sites to use a single address encoding. Both runs built 2,870 variables. CP-SAT presolve retained 2,128 with all encodings open and 1,018 in the restricted branch. Both runs timed out after 60 seconds. The next model-size milestone is to omit alternatives excluded by Stage 1 when constructing each branch and measure the variable count *before* presolve. [Unrestricted slice](studies/stage2-model-size/dense32.mono.json) · [Single-encoding branch](studies/stage2-model-size/dense32.allb.json)
+
 ### Known limits of today's split
 
 - Stage 1 decides one family at a time. The refinement doc says these sequential decisions leave joint search over access counts, placement and rewrites open ([EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md#cp-sat-refinement-with-measured-issue-demand-november-29-2026)).

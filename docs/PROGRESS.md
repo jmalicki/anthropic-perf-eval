@@ -1,6 +1,6 @@
 # Benchmark progress
 
-Status as of 2026-11-30. Every number on this page is **benchmark simulator cycles** (`machine.cycle`). The benchmark is 16 rounds, batch 256, height 10. Schedule lengths are diagnostics and do not appear here. [PR #132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) ("Report the simulator count as the headline cycle number", merged) made this the only number the tools report.
+Status as of 2026-11-30. Kernel scores on this page use **benchmark simulator cycles** (`machine.cycle`). The benchmark is 16 rounds, batch 256, height 10. Schedule lengths are diagnostics and do not appear here. [PR #132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) ("Report the simulator count as the headline cycle number", merged) made this the only number the tools report.
 
 All comparisons on this page use the **frozen benchmark**: the unmodified upstream harness and simulator, with the 7-word header (`./scripts/check_upstream.sh --strict`). That is where the public 880 is measured. Our portable kernels (902 and the others) are also verified separately on the local 8-word layout. The 880 kernel faults there with an IndexError, so it has no local number ([REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md#frame-and-portability)).
 
@@ -23,6 +23,10 @@ The 902 kernel:
 The 935 and 902 kernels are **values-only**. They store the final values, not the final indices. The upstream tests compare only values. The best kernel that also stores indices is 971 ([EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md#choosing-a-two-level-packet-band), plan `docs/emission_plans/packet26.json`).
 
 All of these come from **Stage 1** plan search (`scripts/emission_structure.py refine`), with every proposal scheduled by the shaped greedy. No whole-program CP-SAT schedule produced any of them. See [ARCHITECTURE.md](ARCHITECTURE.md).
+
+### Stage 2 model-size milestone
+
+The 32-site address experiment built a CP-SAT scheduling model with **2,870 variables**, about **1/38 of the 109,240** in the historical whole-kernel run. Pinning work outside the slice made a smaller scheduling job possible. In the same slice, restricting the address choices reduced the variables remaining after presolve from 2,128 to 1,018. Both slice runs started with 2,870 variables. [Architecture and solver records](ARCHITECTURE.md#measured-reduction-in-stage-2-model-size)
 
 ## How the 902 work reached main
 

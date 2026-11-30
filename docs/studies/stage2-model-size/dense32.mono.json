@@ -1,0 +1,41 @@
+{
+ "status": "UNKNOWN",
+ "wall": 60.003,
+ "scratch_mode": "exact",
+ "workers": 1,
+ "sizes_before_presolve": {
+  "ops": 639,
+  "optional_intervals": 864,
+  "encoding_literals": 96,
+  "shift_literals": 162,
+  "addr_vars": 453,
+  "variables": 2870,
+  "constraints": 10607
+ },
+ "sizes_after_presolve": {
+  "variables": 2128,
+  "intervals": 2385
+ },
+ "upper": null,
+ "bound": 46,
+ "certificate": {
+  "id": "cert:l4:dense32:{}",
+  "branch": {},
+  "unit": "instance_schedule_cycles",
+  "mode": "strict",
+  "relaxation": "none: exact Stage 2",
+  "solver_status": "UNKNOWN",
+  "scope": {
+   "kind": "pinned",
+   "context": "background copied from a schedule",
+   "note": "pin-dependent: never closes a global branch (T5); feed back only as conditional"
+  },
+  "lb": null,
+  "theta": null,
+  "claim": null,
+  "proof": "UNKNOWN: timeout, no conclusion",
+  "instance_sha256": "7a58a33b530513c9ecc06647b1473814ad4b92ba85b2e1c3bfcf97966285d61b",
+  "mode_note": "theta = lb: prunes against U iff lb >= U (strict, T1); tie-preserving use requires lb >= U + 1 (relabelled after the run, no new solve)"
+ },
+ "instance_sha256": "7a58a33b530513c9ecc06647b1473814ad4b92ba85b2e1c3bfcf97966285d61b"
+}
