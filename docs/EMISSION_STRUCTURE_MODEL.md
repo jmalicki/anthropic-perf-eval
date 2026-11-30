@@ -1261,3 +1261,73 @@ for kernel in window-*-kernel.json; do
     sh scripts/check_upstream.sh --strict --kernel "$kernel"
 done
 ```
+
+## Reusing a packet for two dependent reads
+
+Set `--packet-levels 3` to stage breadth-first seven-word records for depths
+5 through 7. The producer mixes the record root into the incoming value and transposes
+the descendant lanes into vectors. The first branch bit selects the depth-6 node and, in
+parallel, narrows the four depth-7 candidates to two. The second bit selects
+between those two. Depth-7 reuse adds four lane copies per item and three
+vector selects per group. `--packet-third-level-groups N` limits this extra
+work to the first `min(N, packet_groups)` groups. Setting `--packet-groups 0`
+disables deep packets even when the cap is positive. The rest of the packet
+prefix reuses the depth-6 read and gathers depth 7 from the original tree.
+
+`--packet-layout packed` stores 32 records with stride seven. The last
+record starts at index-buffer word 217 and its eight-lane load reads through
+word 224. The transpose consumes words 217 through 223. The three-word
+shallow table may start at word 224. The full-width memory dependence range
+includes that shared lane and orders the load against shallow setup and final
+index stores. `--packet-layout aligned` has stride eight and uses all 256
+index words for the deep table, so the aligned layout and a shallow table
+together require 288 index words. Shapes with insufficient storage or an
+incomplete source band are rejected. A wrapped final visit uses only the
+descendants it reaches and gathers from the original tree when it reaches
+only the packet root.
+
+The following runs use the checked-in `values_tree_xor.json` access rows and
+greedy options. All have 32 deep packet groups. The seven-word runs with
+depth-7 coverage zero isolate the staging geometry. The held-prefix sweep
+tested depth-7 coverage 0, 1, 4, 8, 12, 16, 20, 24, 28, 31 and 32 in each
+of the legal table configurations.
+
+| Deep record | Shallow coverage | Depth-7 groups | Simulator cycles | Load slots | Flow slots | Peak live words |
+|---|---|---:|---:|---:|---:|---:|
+| 3 words, packed | 2, 32 | 0 | 953 | 1,816 | 732 | 1,330 |
+| 7 words, packed | 2, 32 | 0 | 956 | 1,833 | 732 | 1,394 |
+| 7 words, packed | 2, 32 | 1 | 957 | 1,825 | 735 | 1,346 |
+| 7 words, packed | 2, 32 | 32 | 966 | 1,576 | 828 | 1,506 |
+| 3 words, packed | off | 0 | 964 | 1,812 | 952 | 1,489 |
+| 7 words, packed | off | 1 | 967 | 1,820 | 955 | 1,473 |
+| 7 words, aligned | off | 1 | 966 | 1,819 | 955 | 1,473 |
+
+The full packed variant removes 240 issued loads relative to the seed. Its
+96 additional flow slots, 16 setup stores, and increased scratch pressure
+accompany a 13-cycle regression. A companion sweep that gathered both
+dependent reads outside the tested packet prefix reached 965 cycles with
+31 packed groups and both shallow visits enabled.
+
+With PR #116's `coalesce-loads` rewrite enabled, the two-level seed replayed at
+951 cycles, the packed geometry control took 954, and the best positive prefix
+also took 954 at one group. Full packed depth-7 reuse took 963 cycles with
+1,551 load slots, 826 flow slots, and 1,498 peak live words. These runs retain
+the seed's shallow coverage.
+
+Reproduce the 957-cycle row with the following command. Use
+`--packet-third-level-groups 0` for the staging control, 32 for full
+depth-7 reuse, or omit the packet options for the 953-cycle seed.
+
+```sh
+python generate_ssa_kernel.py --use-greedy --forest-height 10 --batch-size 256 --rounds 16 \
+  --emission-plan docs/emission_plans/values_tree_xor.json \
+  --greedy-barriers none --greedy-priority wavefront --greedy-split-shift \
+  --pressure-inflation-threshold 0.95 --greedy-load-priority final-last \
+  --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 --greedy-justify 10 \
+  --greedy-flow-priority chain-first --greedy-alu-priority native-first \
+  --merge-hash-stages --index-form mirrored --reassociate-gather-xor \
+  --index-early-terms final --select-bit-source path --values-only \
+  --packet-levels 3 --packet-third-level-groups 1 \
+  --output-json packet-schedule.json --save-kernel packet-kernel.json
+sh scripts/check_upstream.sh --strict --kernel packet-kernel.json
+```

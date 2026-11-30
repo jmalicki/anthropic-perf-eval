@@ -21,8 +21,15 @@ File format (JSON)::
 The optional `shallow_packet_groups` list gives the packet prefix for each complete
 depth-3/4 visit, overriding access rows for those groups. Its default is an empty list.
 The optional top-level `packet_groups` count selects the prefix of vector groups whose
-depth-5 and depth-6 gather entries share a subtree packet. The build driver applies it
-alongside the expanded access rows. The default is zero.
+consecutive gathers starting at depth 5 share a subtree packet. The build driver applies
+it alongside the expanded access rows. The default is zero. Optional `packet_levels`
+(2 or 3, default 2) and `packet_layout` (packed or aligned, default packed) control
+the extent and record stride of the depth-5 table. With `packet_levels=3`,
+`packet_third_level_groups` optionally caps depth-7 reuse. The effective prefix
+is `min(packet_groups, packet_third_level_groups)` when a cap is supplied and
+`packet_groups` otherwise. Setting `packet_groups` to zero disables deep packet
+reuse even with a positive cap. The other packet groups still reuse their
+depth-6 reads.
 The optional `raw_root_groups` count selects the round-zero prefix that combines raw
 input values with the raw root, cancelling the two matching XOR masks. It defaults to zero.
 

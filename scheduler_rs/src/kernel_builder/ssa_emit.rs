@@ -15,6 +15,7 @@ use super::config::{
     SelectBitSource, HASH_STAGES, MAX_TREE_REDUCE_DEPTH, MERGED_HASH_STAGE, STAGE5_XOR_CONST,
 };
 use super::context_ssa::{CachedLevelTable, CachedSelectPair};
+use super::packet_setup::PacketTable;
 use super::tick_tock_ssa::{
     SsaTickTockKernelBuilder, TICK_STORE_DEPTHS, TOCK_STORE_DEPTHS, UNROLL,
 };
@@ -38,10 +39,10 @@ impl SsaTickTockKernelBuilder {
         self.emit.clear_round_context();
         self.emit_load_data(n_groups);
         if self.config.spec.packet_groups > 0 {
-            self.emit_packet_setup(5, 0);
+            self.emit_packet_setup(self.config.spec.deep_packet_table());
         }
         if self.config.spec.shallow_packet_groups.iter().any(|&n| n > 0) {
-            self.emit_packet_setup(3, self.config.spec.shallow_packet_offset());
+            self.emit_packet_setup(self.config.spec.shallow_packet_table());
         }
 
         // Main loop
@@ -1561,47 +1562,48 @@ impl SsaTickTockKernelBuilder {
         self.emit.clear_iter_group();
     }
 
-    /// Address each three-word record relative to the first parent in this table.
+    /// Address each record relative to the first parent in this table.
     /// Mirroring reverses the lane stride because n = last_index - idx.
-    fn packet_address_terms(&mut self, depth: usize, table_offset: usize) -> (crate::types::VReg, crate::types::VReg) {
+    fn packet_address_terms(&mut self, table: PacketTable) -> (crate::types::VReg, crate::types::VReg) {
         let mirrored = self.mirrored_index();
-        let stride = self.v_constant(if mirrored { -3 } else { 3 });
-        let shift = 3 * ((1i64 << depth) - 1);
-        let bias = table_offset as i64 + if mirrored { shift } else { -shift };
+        let width = table.stride() as i64;
+        let stride = self.v_constant(if mirrored { -width } else { width });
+        let shift = width * ((1i64 << table.depth) - 1);
+        let bias = table.offset as i64 + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
         let idx_p = self.ctx.idx_p.unwrap();
         let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, idx_p, offset);
         (stride, self.emit.emit_vbroadcast(base))
     }
 
-    /// Each lane loads an unaligned packet with its pre-XORed parent and two
-    /// children. Transpose those words into three vectors for the hash and the
-    /// next round's vector select. The other five words are never consumed.
-    fn emit_packet_parent(&mut self, g: usize, depth: usize, table_offset: usize, stride: crate::types::VReg, base: crate::types::VReg) {
-        use crate::types::MemOffset;
-
+    /// Transpose only the demanded words, even if the full vector load
+    /// also touches the next record or the next table.
+    fn emit_packet_parent(
+        &mut self,
+        g: usize,
+        table: PacketTable,
+        levels: usize,
+        stride: crate::types::VReg,
+        base: crate::types::VReg,
+    ) {
         let addr = self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base);
         let addresses = self.emit.decompose_vector(addr);
         let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
         let (mixed, values) = self.emit.fresh_vector_group();
-        let (left, lefts) = self.emit.fresh_vector_group();
-        let (right, rights) = self.emit.fresh_vector_group();
+        let descendants: Vec<_> = (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect();
         let zero = self.zero_vreg.unwrap();
         for (lane, address) in addresses.into_iter().enumerate() {
-            self.emit.set_next_mem_loc(MemLocation {
-                region: MemRegion::Indices,
-                offset: MemOffset::Range { lo: table_offset as i64, hi: table_offset as i64 + 3 * ((1i64 << depth) - 1) + 1 },
-                width: VLEN as u32,
-            });
+            self.emit.set_next_mem_loc(table.read_location());
             let packet = self.emit.emit_vload(address);
             let words = self.emit.decompose_vector(packet);
-            // The parent transpose also performs the node XOR. Only the two
-            // child vectors need plain lane copies.
+            // The parent transpose also performs the node XOR.
             self.emit.emit_alu_into(Opcode::Xor, words[0], incoming[lane], values[lane]);
-            self.emit.emit_alu_into(Opcode::Add, words[1], zero, lefts[lane]);
-            self.emit.emit_alu_into(Opcode::Add, words[2], zero, rights[lane]);
+            for (word, (_, lanes)) in words[1..].iter().zip(&descendants) {
+                self.emit.emit_alu_into(Opcode::Add, *word, zero, lanes[lane]);
+            }
         }
-        self.ctx.packet_children[g] = Some([left, right]);
+        self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
+        self.ctx.packet_mixed[g] = true;
         self.ctx.all_val[g] = Some(mixed);
     }
 
@@ -1628,17 +1630,10 @@ impl SsaTickTockKernelBuilder {
         // With the mirrored index n = L_d - idx the address is (forest_p + L_d) - n: still
         // one vector op, against a per-level constant (R10-mirrored-index-uses).
 
-        let (parent_depth, table_offset, packet_count) = if matches!(tree_depth, 3 | 4) {
-            (3, self.config.spec.shallow_packet_offset(), self.emit.current_round.map_or(0, |r|
-                self.config.spec.shallow_packet_count(r, tree_depth)))
-        } else {
-            (5, 0, self.config.spec.packet_groups)
-        };
-        // A final parent visit has no child round to amortize a packet. The
-        // tree is intact, so emit the ordinary gather for that visit.
-        let has_child_visit = self.emit.current_round.is_some_and(|r| r + 1 < self.config.spec.rounds);
-        let packet_terms = (packet_count != 0 && tree_depth == parent_depth && has_child_visit)
-            .then(|| self.packet_address_terms(parent_depth, table_offset));
+        let packet = self.emit.current_round.and_then(|rnd| self.config.spec.packet_visit(rnd));
+        let packet_terms = packet
+            .filter(|(table, _, _)| tree_depth == table.depth)
+            .map(|(table, _, _)| self.packet_address_terms(table));
         let forest_p = self.ctx.forest_p.unwrap();
         let mirrored = self.mirrored_index();
         let v_base = if mirrored {
@@ -1660,19 +1655,26 @@ impl SsaTickTockKernelBuilder {
                 }
                 let g = base_g + i;
                 self.emit.set_iter_group(it, g);
-                if g < packet_count {
+                let group_packet = packet.and_then(|(table, count, levels)| {
+                    let used = self.config.spec.packet_levels_for_group(levels, g);
+                    (g < count && tree_depth < table.depth + used).then_some((table, used))
+                });
+                if let Some((table, levels)) = group_packet {
                     if let Some((stride, base)) = packet_terms {
                         self.ctx.last_gather_round[g] = self.emit.current_round;
-                        self.emit_packet_parent(g, parent_depth, table_offset, stride, base);
-                        continue;
-                    }
-                    if tree_depth == parent_depth + 1 {
-                        let [left, right] = self.ctx.packet_children[g].take().expect("missing parent packet");
+                        self.emit_packet_parent(g, table, levels, stride, base);
+                    } else {
+                        let children = std::mem::take(&mut self.ctx.packet_children[g]);
                         // emit_branch_bit is one on the left branch.
                         let bit = *self.ctx.path_bits[g].last().unwrap();
-                        self.ctx.v_nv[it][i] = Some(self.select_2way(bit, left, right));
-                        continue;
+                        self.ctx.v_nv[it][i] = Some(self.select_2way(bit, children[0], children[1]));
+                        if let [_, _, ll, lr, rl, rr] = children.as_slice() {
+                            let left = self.select_2way(bit, *ll, *rl);
+                            let right = self.select_2way(bit, *lr, *rr);
+                            self.ctx.packet_children[g] = vec![left, right];
+                        }
                     }
+                    continue;
                 }
                 let idx = self.ctx.all_idx[g].unwrap();
 
@@ -1747,7 +1749,7 @@ impl SsaTickTockKernelBuilder {
                 if g >= n_groups {
                     continue;
                 }
-                if self.ctx.packet_children[g].is_some() {
+                if std::mem::take(&mut self.ctx.packet_mixed[g]) {
                     // Packet parent already mixed into all_val while transposing.
                     continue;
                 }
