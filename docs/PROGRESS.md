@@ -22,6 +22,10 @@ The 902 kernel:
 
 The production builder on main reproduces 902 from the 902 plan. The 897-cycle kernel in [research/897-witness](research/897-witness/README.md) is a recorded experimental replay of a pilot overlay (`aabb` plus 28 `b`) that main does not regenerate.
 
+**Benchmark context.** A verified score of 860 simulator (benchmark) cycles on the same benchmark contract has been published, per the project maintainer (no link recorded here); the kernel implementation itself is not public, and this repository has inspected neither the kernel nor the verification. 880 is the public, inspectable reference kernel and an intermediate milestone. Nothing is inferred about the unpublished kernel's implementation, portability or pause behaviour, and 860 is not used as a solver cutoff: Stage 1's cutoff is each instance's own validated incumbent, and its bounds hold only for that instance's emission and contract (never bounds on the problem).
+
+The 863 quoted in [BOUND_GAP_ANALYSIS.md](BOUND_GAP_ANALYSIS.md) is a different kind of number. 863 was the top community-leaderboard score (paradigm.xyz) when docs/BOUND_GAP_ANALYSIS.md was written (November 2026, per its header); a later fetch ([part4_hls_and_compilers.md](research/recent_or_parts/part4_hls_and_compilers.md)) lists 861, 861, 863, 863. These are community-leaderboard entries without published sources, not inspected here. By contrast, the 860 score's publication is attested by the project maintainer (above). The 880 is Sakauma's public kernel, captured and checked here ([REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md)).
+
 The 935 and 902 kernels are **values-only**. They store the final values, not the final indices. The upstream tests compare only values. The best kernel that also stores indices is 971 ([EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md#choosing-a-two-level-packet-band), plan `docs/emission_plans/packet26.json`).
 
 All of these come from **Stage 1** plan search (`scripts/emission_structure.py refine`), with every proposal scheduled by the shaped greedy. No whole-program CP-SAT schedule produced any of them. See [ARCHITECTURE.md](ARCHITECTURE.md).
