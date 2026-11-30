@@ -222,6 +222,20 @@ def test_fma_with_non_boolean_factor_is_not_a_select():
     assert T.defs[T.fma(bit, b, a)][0] == "sel"
 
 
+def test_guarded_two_bit_path_select_normalizes_to_mirror_update():
+    T, layout = _terms()
+    a, b = T.mem(T.const(layout.values_p)), T.mem(T.const(layout.values_p + 1))
+    one, two, three = (T.const(n) for n in (1, 2, 3))
+    first, second = T.binop("&", a, one), T.binop("&", b, one)
+
+    def path(c, f):
+        return T.select(c, T.select(f, three, two), f)
+
+    assert path(first, second) == T.fma(first, two, second)
+    assert T.defs[path(a, second)][0] == "sel"
+    assert T.defs[path(first, b)][0] == "sel"
+
+
 def test_precondition_folding_matches_layout():
     T, layout = _terms()
     assert T.const_value(T.mem(T.const(4))) == layout.forest_p
