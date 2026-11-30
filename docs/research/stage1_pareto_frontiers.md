@@ -1192,13 +1192,20 @@ peak) front comes from the 81 rows in [897-witness/residual.csv](897-witness/res
   Each pair is a trade, so neither 898 dominates the 897. A trade-off is not a reversal in the
   section 9 sense, which needs a *dominating* Stage 1 vector that loses after exact Stage 2.
 - **Against `cabb` and `cbab`.** These are the only dominating comparators.
-  - **`cabb`, measured** (table above; "n/r" means not reported). It has the same arithmetic as the 897, FLOW −1 and peak −8,
+  - **`cabb`, MEASURED** (table above; "n/r" means not reported). The source is ov-e-address's
+    local-only build: one build with the same harness as `aabb`, simulator-checked on both layouts
+    with 2 seeds. It has the same arithmetic as the 897, FLOW −1 and peak −8,
     so it weakly dominates the 897 on (arithmetic, FLOW, peak). Yet it takes 898 simulator cycles
     against 897: the dominated point is the faster one.
   - **The engine split differs.** The catalog's per-site claim (`c` dominates `a` at group 0) and
     the whole-kernel totals agree on arithmetic and FLOW. But VALU is −2 and ALU +16, through the
     greedy's shift decisions. Count dominance, local or global, does not imply cycle dominance here.
-  - **`cbab`.** Its vector is still DERIVED, about `(6,658.75, 847)`.
+  - **Use pooled arithmetic.** The per-engine split depends on the schedule. So compare pooled
+    arithmetic equivalents (VALU + ALU / 8), never a VALU-only bound.
+  - **Consequence for pruning.** "`c` dominates `a` at group 0", used as a prune, would have removed
+    the 897's own choice. It is a count fact, not a cycle-preserving prune.
+  - **`cbab`.** It stays DERIVED, about `(6,658.75, 847)`. Its row is in residual.csv (898 simulator
+    cycles, 1,525 peak), but its engine totals were not decoded.
   - **Status.** Against these comparators the 897 rows are **reversal candidates**, labelled
     EMPIRICAL. Both sides are greedy cycles, not exact Stage 2 optima, so this does not meet section
     9's definition of a reversal, and it does not prove that any restriction loses a global optimum.
