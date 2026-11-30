@@ -512,8 +512,8 @@ depends on them.
   Its scope: cycles before the window pinned, the after-block shifted as one block by at most 4,
   non-residual encodings fixed, scratch summarized as live words, one worker, 8.8 s, 2,623
   variables, 12 free encoding literals. By T4 this is neither a lower nor an upper bound; the 898
-  came from realizing and simulating the choice. **CONJECTURE:** the 897 lies outside that scope;
-  which restriction excludes it is not established.
+  came from realizing and simulating the choice. Section 8 gives a likely reason that the 897 lies
+  outside that scope. It is an explanation, not a proof.
 - **O4.** A presolve showed that exclusions proved with every 902 operation pinned would cut off the
   898 kernel (16 site and encoding pairs, all used by 898), because the offset broadcasts sat late
   in 902 and early in 898. Exclusions proved with 898 pinned would cut off 897. Nothing was excluded
@@ -522,7 +522,61 @@ depends on them.
   deltas and shared-activation sets), and recorded that the class splits into singletons in any
   model with deadlines or slots. Same shape as example 1 and T6 (d).
 
-## 8. Summary
+## 8. The 897 as a worked uncertainty example
+
+**OBSERVATION.** These are decoded facts from the same experiment. They come from local experiment
+branches (the enumeration lane is local branch `pilot/l5-experiment` at commit 7d9af967). Neither
+the kernels nor the replays are on GitHub. The 902 control is the kernel of main (commit 8abd0443,
+contained in main 4c4cff73). Only simulator replays were run. Site groups 0 to 3 are the residual.
+In the 897 and all-b kernels, every other site takes `b`.
+
+| Kernel | Groups 0-3 | Simulator cycles | FLOW | Arithmetic (vector-op equivalents) | Peak live words (of 1,536) | FLOW before bundle 650 |
+|---|---|---:|---:|---:|---:|---:|
+| 897, first | `a a b b` | 897 | 848 | 6,658.75 | 1,533 | 644 |
+| 897, second | `a b a b` | 897 | 848 | 6,658.75 | 1,533 | 644 |
+| all-b | `b b b b` | 898 | 850 | 6,655.75 | 1,485 | 640 |
+| P1 | `c b c c` (also `c` at groups 4-5, `b` elsewhere) | 898 | 840 | 6,660.75 | 1,477 | 628 |
+| 902 control | `a` everywhere | 902 | 814 | 6,690.75 | 1,485 | 613 |
+
+Both 897 kernels schedule at 895 cycles; the simulator adds 2. Against all-b, the 897 switches two
+early sites from `b` to `a`. That costs 2 fewer FLOW ops and 3 more arithmetic equivalents: the
+broadcast of 3 comes back, because only `a` sites read it. The changes sit at about cycles 26 to 70.
+
+Read in this note's terms, each stage produced a different kind of statement.
+
+1. **The macro's "nothing below 898" bounds only its own objective (D3, T1, counterexample B).** The
+   objective was a calibrated estimate, not a lower bound, so R2 fails and nothing transfers. On
+   counts, all-b has 3 fewer arithmetic equivalents and only 2 more FLOW ops. The 897 gains through
+   *where* its FLOW lands, which a count model does not see. On counts alone the two are incomparable
+   (fewer FLOW against more arithmetic). Comparing such vectors is the topic of #135, not of this
+   note.
+2. **The micro's OPTIMAL holds only under its pins (D6, T3, T4).** In every kernel above, FLOW is
+   full, 67 of 67 slots, in SSA cycles 11 to 77. The `a a b b` choice needs 6 more FLOW ops than the
+   micro's base. FLOW has spare slots only after about bundle 650. A window ending at cycle 74,
+   whose after-block may move by at most 4 cycles, can see that extra FLOW only as lateness. So the
+   micro's OPTIMAL on all-`c` is consistent with its scope. **CONJECTURE:** the window bound and
+   the after-block shift limit are what exclude the 897. Test: widen the window to bundle 650 or
+   release the after-block, and re-solve.
+3. **The 897 is a feasible witness, so it gives an upper bound (D2).** It came from exact compiler
+   enumeration of the residual: 81 choices for groups 0 to 3, giving 2 at 897, 77 at 898 and 2 at
+   899. Each kernel was built, verified and simulated, so it is a witness of the exact problem. The
+   enumeration proves nothing below 897, even inside the residual. Each choice was realized by the
+   compiler's heuristic schedule, not by an exact solve, and the other 28 sites were fixed.
+4. **The pinned exclusions would have cut off both improvements (T3, example 2).** Exclusions proved
+   with every 902 op pinned would forbid the 898. Exclusions proved with 898 pinned would forbid the
+   897. Each is a correct conditional no-good. Promoting either to a global fact loses the next
+   improvement.
+5. **Scratch had almost no margin.** The 897 peaks at 1,533 of 1,536 words. A model that summarizes
+   scratch with any safety margin above 3 words would also have excluded it. Live words is a
+   relaxation (T4), so a margin must come from proof, not from caution.
+
+What the example adds to sections 1 to 7: the residual the materializer handed on (groups 0 to 3,
+from the earliest cohort's flexibility budget) did contain the 897's sites. The losses came from a
+heuristic price (stage 1), a pinned window (stage 2) and pinned exclusions (stage 4). In each case a
+scoped statement was taken for a global one. Only the exhaustive enumeration over the open
+residual, plus simulation, crossed them.
+
+## 9. Summary
 
 - **THEOREM.** Macro certificates (bounds, counts, no-goods) transfer to the exact problem exactly
   when the macro is a relaxation (R1), its objective is a lower bound on cycles (R2), the interface
