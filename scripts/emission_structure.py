@@ -1367,7 +1367,7 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
              greedy_extra: Mapping | None = None) -> dict:
     """Build a plan, prove and validate it, and compare predicted with emitted numbers.
     `greedy_extra` is applied after the shaped flags (e.g. LOAD_TAIL_GREEDY)."""
-    from generate_ssa_kernel import save_kernel_to_json, simulator_cycles, validate_kernel
+    from generate_ssa_kernel import cycle_counts, save_kernel_to_json, validate_kernel
     from scripts import schedule_report as sr
     from verification.kernel_dataflow import check
 
@@ -1381,6 +1381,7 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
     emitted = emission_counts(sched)
     predicted = table.predict(rows)
     rep = sr.analyze(sched)
+    accounted = cycle_counts(instrs, stats["cycles"])
     proved = check({"instrs": instrs}, sched).ok
     passed = (not stats["budget_exceeded"]) and validate_kernel(
         instrs, ctx.forest_height, ctx.batch_size, ctx.rounds, 123, values_only=ctx.values_only)
@@ -1393,8 +1394,12 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
         "counts_match": emitted == predicted,
         "scheduled_floor": rep["floor"]["cycles"],
         "scheduled_floor_binds": rep["floor"]["binding"],
-        "cycles": stats["cycles"],
-        "simulator_cycles": simulator_cycles(instrs)[0],
+        # Format 2 (scripts/cycle_metric.py): "cycles" is the simulator count ("simulator_cycles"
+        # repeats it for older readers); emission_loop ranks by "scheduled_cycles" by name.
+        "cycles": accounted["cycles"],
+        "simulator_cycles": accounted["cycles"],
+        "scheduled_cycles": accounted["scheduled_cycles"],
+        "cycle_format": accounted["cycle_format"],
         "peak_live": stats.get("peak_live"),
         "budget_exceeded": bool(stats["budget_exceeded"]),
         "max_addr": stats.get("max_addr"),
@@ -1477,16 +1482,20 @@ def rows_ok(rows: Sequence[Mapping]) -> bool:
     return all(r["counts_match"] and r["proved"] and r["passed"] and r["upstream"] is not False for r in rows)
 
 
-def format_rows(rows: list[dict]) -> str:
+def format_rows(rows: list[dict], show_scheduled: bool = False) -> str:
+    """Markdown table of measured rows. Cycles is the simulator count, the one cycle number;
+    `show_scheduled` (--show-scheduled-cycles) adds the schedule length as a diagnostic column."""
     header = ["Structure", "Predicted floor", "Emitted floor", "Counts match", "Scheduled floor",
-              "Cycles (sched / sim)", "Peak live", "PROVED", "PASSED", "Upstream correct", "Upstream --strict"]
+              "Cycles", *(["Scheduled cycles (diagnostic)"] if show_scheduled else []),
+              "Peak live", "PROVED", "PASSED", "Upstream correct", "Upstream --strict"]
     yes = lambda v: "-" if v is None else ("yes" if v else "NO")  # noqa: E731
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for r in rows:
         lines.append("| " + " | ".join([
             r["name"], f"{r['predicted_floor']:,}", f"{r['emitted_floor']:,}", yes(r["counts_match"]),
             f"{r['scheduled_floor']:,} ({'+'.join(r['scheduled_floor_binds'])})",
-            f"{r['cycles']:,} / {r['simulator_cycles']:,}", str(r["peak_live"]), yes(r["proved"]),
+            f"{r['cycles']:,}", *([f"{r['scheduled_cycles']:,}"] if show_scheduled else []),
+            str(r["peak_live"]), yes(r["proved"]),
             yes(r["passed"]), yes(r["upstream"]), yes(r.get("upstream_strict"))]) + " |")
     return "\n".join(lines)
 
@@ -1567,6 +1576,9 @@ def main(argv=None):
     ap.add_argument("--shaped", action="store_true", help="measure: shaped greedy flags (" +
                     " ".join(f"{k}={v}" for k, v in SHAPED_GREEDY.items()) + ")")
     ap.add_argument("--cpsat-deterministic-time", type=float, default=None, help="measure: CP-SAT instead of greedy")
+    ap.add_argument("--show-scheduled-cycles", action="store_true",
+                    help="measure: diagnostic column with each kernel's schedule length (Cycles is always the "
+                         "simulator count)")
     ap.add_argument("--upstream", action="store_true",
                     help="measure/sweep: also ./scripts/check_upstream.sh, without and with --strict")
     ap.add_argument("--keep", help="directory for scheduler JSONs and kernels (default: temporary)")
@@ -1722,7 +1734,7 @@ def main(argv=None):
                 row["capped_cycles"] = result["capped_cycles"]
                 rows_out.append(row)
                 print(f"  done: caps {text}", file=sys.stderr, flush=True)
-            print(format_rows(rows_out))
+            print(format_rows(rows_out, show_scheduled=args.show_scheduled_cycles))
             if args.json:
                 with open(args.json, "w") as f:
                     json.dump(rows_out, f, indent=1)
@@ -1734,7 +1746,7 @@ def main(argv=None):
                 rows_out.append(measure(rows, table, workdir, name, args.shaped, args.upstream,
                                          args.cpsat_deterministic_time))
                 print(f"  done: {name}", file=sys.stderr, flush=True)
-            print(format_rows(rows_out))
+            print(format_rows(rows_out, show_scheduled=args.show_scheduled_cycles))
             if args.json:
                 with open(args.json, "w") as f:
                     json.dump(rows_out, f, indent=1)

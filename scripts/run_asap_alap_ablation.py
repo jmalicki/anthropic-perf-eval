@@ -179,6 +179,10 @@ def run_experiment(config_name, enable_slot_tightening, enable_scratch_tightenin
                 json_data = json.load(f)
         except Exception as e:
             print(f"Warning: Could not parse JSON: {e}")
+    # "makespan" is the schedule length: the generator's "Cycles:" line is the simulator
+    # count (schedule + pause bundles), so prefer the scheduler JSON's total_cycles.
+    if json_data and json_data.get("total_cycles") is not None:
+        makespan = json_data["total_cycles"]
     
     # Extract solver statistics from JSON and parse CP-SAT logs
     time_to_feasibility = None

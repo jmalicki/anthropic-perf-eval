@@ -137,6 +137,10 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
                 json_data = json.load(f)
         except Exception as e:
             print(f"Warning: Could not parse JSON: {e}")
+    # "makespan" is the schedule length: the generator's "Cycles:" line is the simulator
+    # count (schedule + pause bundles), so prefer the scheduler JSON's total_cycles.
+    if json_data and json_data.get("total_cycles") is not None:
+        makespan = json_data["total_cycles"]
 
     # Parse solver statistics, lb, milestones, validation
     solver_stats = _parse_solver_stats(stdout_output, json_data)

@@ -24,7 +24,7 @@ from solver.emission_plan import expand_plan, load_plan, plan_document
 
 
 def main(argv=None):
-    from generate_ssa_kernel import simulator_cycles
+    from generate_ssa_kernel import cycle_breakdown, cycle_counts
     from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES, build_kernel_with_args
     import scheduler_rs
 
@@ -56,6 +56,8 @@ def main(argv=None):
     parser.add_argument("--packet-address-budget", type=int, default=0,
                         help="measured packet-address carries on the best and alternate packet plans")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
+    parser.add_argument("--show-scheduled-cycles", action="store_true",
+                        help="diagnostic: also print the winner's schedule length (cycles are always simulator cycles)")
     args = parser.parse_args(argv)
     from scripts.emission_tree_prefixes import AXES
     axes = args.tree_prefix_axes.split(",")
@@ -100,7 +102,7 @@ def main(argv=None):
     trace = []
 
     def evaluate(rows, source, trial, result=None):
-        offsets = None
+        offsets = counts = None
         try:
             instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=os.devnull, verbose=False,
                                                    **(pinned.SHAPED | trial))
@@ -110,7 +112,8 @@ def main(argv=None):
             requested_subset = trial.get(ROUTE_SUBSET)
             if requested_subset is not None and not scratch_routes_applied(requested_subset, stats):
                 raise ValueError(f"scratch route sites {requested_subset} did not apply to the seed graph")
-            cycles = None if stats["budget_exceeded"] else simulator_cycles(instrs)[0]
+            counts = None if stats["budget_exceeded"] else cycle_counts(instrs, stats["cycles"])
+            cycles = None if counts is None else counts["cycles"]
             if cycles is not None:
                 # Include pause bundles, which consume flow issue slots on the frozen machine.
                 slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "alu", "valu", "flow")}
@@ -120,9 +123,11 @@ def main(argv=None):
         except scheduler_rs.ScratchBudgetExceeded:
             cycles = None
         trace.append({"source": source, "plan": plan_document(rows, ctx.forest_height, build_options=dict(trial)),
-                      "simulator_cycles": cycles, "issue_offsets": offsets, "solves": result["solves"] if result else [],
+                      "cycles": cycles, "simulator_cycles": cycles,
+                      "scheduled_cycles": None if counts is None else counts["scheduled_cycles"], "cycle_format": 2,
+                      "issue_offsets": offsets, "solves": result["solves"] if result else [],
                       "model_objective": result["objective"] if result else None})
-        print(f"{source}: {cycles if cycles is not None else 'over budget'} simulator cycles", flush=True)
+        print(f"{source}: {cycles if cycles is not None else 'over budget'} cycles", flush=True)
         return cycles, offsets
 
     # The Python and Rust OR-Tools libraries must live in separate processes. Reuse the
@@ -289,5 +294,7 @@ def main(argv=None):
         if verified.get("simulator_cycles") != best:
             raise RuntimeError(f"winning score {best} did not reproduce: {verified}")
     es.write_json_atomic(args.out, doc)
-    print(f"Validated {verified['cycles']} schedule / {best} simulator cycles. Wrote {args.out}")
+    print(f"Validated {best} cycles. Wrote {args.out}")
+    if args.show_scheduled_cycles:
+        print(f"  [diagnostic] {cycle_breakdown(verified)}")
     return 0
