@@ -119,6 +119,7 @@ pub struct PipelineContext {
     pub transform_sites: Vec<(String, usize)>,
     pub early_branch_bit_sites: Vec<(u32, u32)>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
+    pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Input of the `tree-access` transform: the emission options of the program and the
     /// record of the alternatives the emitter built next to each choice site. Set by the
     /// kernel builder when that transform is requested; `TransformPass` takes it.
@@ -186,6 +187,7 @@ impl PipelineContext {
             transform_sites: Vec::new(),
             early_branch_bit_sites: Vec::new(),
             route_lane_report: Default::default(),
+            pure_cse: None,
             tree_access: None,
             bounds: None,
             greedy_decisions: SchedulingDecisions::default(),
@@ -515,6 +517,7 @@ impl PipelineContext {
             transform_sites: self.transform_sites,
             early_branch_bit_sites: self.early_branch_bit_sites,
             route_lane_report: self.route_lane_report,
+            pure_cse: self.pure_cse,
         })
     }
 }

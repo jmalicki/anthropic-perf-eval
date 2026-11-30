@@ -1052,6 +1052,10 @@ pub struct CompilerConfig {
     pub transform_access_plan: Option<Vec<Vec<AccessEncoding>>>,
     /// Optional zero-based ordinal for the terminal one-site lane routing transform.
     pub route_lane_site: Option<usize>,
+    /// Explicit pure CSE class mask. None shares all when the rule is enabled.
+    pub pure_cse_classes: Option<Vec<usize>>,
+    /// Signature of the SSA that produced the class IDs.
+    pub pure_cse_signature: Option<String>,
 }
 
 /// A rewrite rule the pipeline can apply to the finished program (`--transform`).
@@ -1118,6 +1122,8 @@ pub enum TransformKind {
     FusedLoadWindow,
     /// Discover legal bank route sites without changing SSA.
     RouteLanesBankSites,
+    /// Reuse an earlier identical pure expression.
+    PureCse,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1129,7 +1135,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 20] = [
+    pub const ALL: [TransformKind; 21] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1150,6 +1156,7 @@ impl TransformKind {
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
         TransformKind::RouteLanesBankSites,
+        TransformKind::PureCse,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1190,6 +1197,7 @@ impl TransformKind {
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
+            TransformKind::PureCse => "pure-cse",
         }
     }
 }
@@ -1251,6 +1259,8 @@ impl Default for CompilerConfig {
             transform_n_nodes: None,
             transform_access_plan: None,
             route_lane_site: None,
+            pure_cse_classes: None,
+            pure_cse_signature: None,
         }
     }
 }
@@ -1469,6 +1479,13 @@ impl KernelConfig {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
             }
+        }
+        let pure_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::PureCse).count();
+        if pure_cse_count > 1 {
+            return Err("--transform pure-cse may be given only once".into());
+        }
+        if pure_cse_count == 0 && (self.compiler.pure_cse_classes.is_some() || self.compiler.pure_cse_signature.is_some()) {
+            return Err("a pure-cse mask requires --transform pure-cse".into());
         }
         if self.compiler.transforms.contains(&TransformKind::SelectXorPushdownFirstPass)
             && full_tree_height(self.spec.n_nodes)? != self.spec.forest_height

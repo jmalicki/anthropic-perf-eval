@@ -120,6 +120,7 @@ pub struct SsaScheduleResult {
     pub transform_sites: Vec<(String, usize)>,
     pub early_branch_bit_sites: Vec<(u32, u32)>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
+    pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
 }
 
 /// SSA-based TickTock Kernel Builder.
@@ -698,6 +699,7 @@ pub fn export_partial_result_on_error(
         transform_sites: ctx.transform_sites.clone(),
         early_branch_bit_sites: ctx.early_branch_bit_sites.clone(),
         route_lane_report: ctx.route_lane_report.clone(),
+        pure_cse: ctx.pure_cse.clone(),
     };
 
     // Build error message for comment

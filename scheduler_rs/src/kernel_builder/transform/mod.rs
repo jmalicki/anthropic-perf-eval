@@ -49,6 +49,7 @@ pub mod memory_bank_select;
 pub mod memory_forward;
 pub mod mirror_index;
 pub mod prune_index;
+pub(crate) mod pure_cse;
 pub mod report;
 pub mod rule;
 pub(crate) mod route_produced_lanes;

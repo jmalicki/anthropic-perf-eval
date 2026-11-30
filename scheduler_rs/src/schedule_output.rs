@@ -396,6 +396,8 @@ struct SsaScheduleOutput {
     /// True when `scratch_size` exceeds the machine's or the CP-SAT model had no scratch
     /// constraint: this run is an analysis reference, never a recorded result.
     scratch_relaxed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Scratch budget of the full-kernel CP-SAT model (0 = no scratch constraint). CP-SAT only.
     #[serde(skip_serializing_if = "Option::is_none")]
     cpsat_scratch_budget: Option<usize>,
@@ -813,6 +815,7 @@ pub fn write_ssa_schedule_json(
         lb_scope: result.lb_cycles.map(|_| "emission"),
         scratch_size: result.address_result.budget,
         scratch_relaxed: result.scratch_relaxed,
+        pure_cse: result.pure_cse.clone(),
         cpsat_scratch_budget: result.cpsat_scratch_budget,
         vector_group_lanes: result
             .vector_group_lanes

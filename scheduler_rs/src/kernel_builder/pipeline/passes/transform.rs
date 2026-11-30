@@ -37,6 +37,7 @@ use crate::kernel_builder::transform::{
 };
 use crate::kernel_builder::transform::{memory_forward::apply_memory_forward, MemoryLayout};
 use crate::kernel_builder::transform::fused_load_window::apply_fused_load_window;
+use crate::kernel_builder::transform::pure_cse::apply_pure_cse;
 use crate::kernel_builder::SsaProgram;
 
 /// What one transform did.
@@ -47,6 +48,11 @@ pub struct TransformOutcome {
     pub sites: usize,
     /// Why the program was left unchanged although sites matched, if it was.
     pub refused: Option<String>,
+}
+
+fn rule_outcome((p, r): (SsaProgram, crate::kernel_builder::transform::RuleReport)) -> (SsaProgram, TransformOutcome) {
+    let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
+    (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
 }
 
 /// Apply one transform to a program.
@@ -87,14 +93,14 @@ pub fn apply_transform_with(
             None => MemoryLayout::problem(b),
         })
     };
-    let rule_outcome = |(p, r): (SsaProgram, crate::kernel_builder::transform::RuleReport)| {
-        let sites = if r.refused.is_some() { 0 } else { r.n_sites() };
-        (p, TransformOutcome { summary: r.summary(), sites, refused: r.refused.clone() })
-    };
     Ok(match t {
         TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
+        TransformKind::PureCse => {
+            let (p, report, _) = apply_pure_cse(program, None, None)?;
+            rule_outcome((p, report))
+        }
         TransformKind::ReassociateGatherXor => rule_outcome(apply_gather_xor(program, &GatherXorRule, |_| true)?),
         TransformKind::IndexEarlyFinal => {
             rule_outcome(apply_index_early(program, &IndexEarlyRule { sites: IndexEarlySites::Final }, |_| true)?)
@@ -280,10 +286,21 @@ impl Pass for TransformPass {
                 let (program, outcome, report) = apply_selected(program, nodes, batch, selection, 1)?;
                 ctx.route_lane_report = report;
                 (program, outcome)
+            } else if t == TransformKind::PureCse {
+                let (p, report, stats) = apply_pure_cse(
+                    program,
+                    ctx.config.compiler.pure_cse_classes.as_deref(),
+                    ctx.config.compiler.pure_cse_signature.as_deref(),
+                )?;
+                ctx.pure_cse = stats;
+                rule_outcome((p, report))
             } else {
                 apply_transform_with(program, t, batch_size, n_nodes)?
             };
-            if outcome.sites == 0 && t != TransformKind::RouteLanesBankSites {
+            let discovering = t == TransformKind::PureCse
+                && ctx.config.compiler.pure_cse_classes.as_ref().is_some_and(Vec::is_empty)
+                && outcome.refused.is_none();
+            if outcome.sites == 0 && !discovering && t != TransformKind::RouteLanesBankSites {
                 // Always shown: a requested rewrite that does nothing is usually a configuration
                 // mistake (the flag it stands for is also set, or, for prune-index, the mirrored
                 // index form, which has no zero-based update to prune).
@@ -324,6 +341,7 @@ impl Pass for TransformPass {
                         ) => String::new(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
+                        (None, TransformKind::PureCse) => " (no eligible duplicate pure expressions)".into(),
                         (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {
                             " (no bit-driven access at depth 3 or more, or --select-bit-source path already set?)".into()
