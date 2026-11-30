@@ -189,8 +189,11 @@ Reading the output:
 
 ## 0. Motivation
 
-**OBSERVATION** (local measurements from uncommitted experiment artifacts; not reproducible from
-the repository):
+**OBSERVATION** (simulated). The 897 kernel is in this repository as a replayable witness:
+[897-witness/README.md](897-witness/README.md). It contains the saved instructions, the 81 measured
+assignments, and the replay command. It passes `check_upstream.sh --strict` at 897 on the frozen
+layout and replays at 897 on the local layout. The 898 row is P1, a separate measured realization
+from a local-only experiment branch; it is not in the repository.
 
 | Kernel (simulator cycles) | Peak scratch (words of 1,536) | FLOW ops | Arithmetic (vector-op equivalents) |
 |---|---:|---:|---:|
@@ -200,7 +203,10 @@ the repository):
 - The 897 kernel has 2 fewer arithmetic equivalents, 8 more FLOW ops and 56 more scratch words.
 - Neither dominates the other on these three coordinates. The faster one sits 3 words below the
   scratch budget.
-- The 897 was found by enumeration, not by a model.
+- The 897 was found by enumeration, not by a model. Its choices are known: address form `a` at
+  round-3 packet groups 0 and 1, and `b` at groups 2 to 31 (`aabb` plus 28 `b`). It is built on the
+  902 emission plan on `main`. `main`'s production builder rebuilds that plan to 902 and does not
+  regenerate the 897.
 - The componentwise best, (6,658.75 arithmetic, 840 FLOW, 1,477 words), was observed in neither.
   Whether any program attains it is unknown.
 
@@ -933,11 +939,17 @@ statement about the kernel. I did not re-run it.
 
 ### 11.3 Evidence from our builds (EMPIRICAL)
 
-**OBSERVATION** (R3, from local uncommitted enumeration artifacts):
+**OBSERVATION** (R3; the 81 rows are in this repository as
+[897-witness/residual.csv](897-witness/residual.csv), and I recomputed the counts and the front below
+from it):
 
 - All 81 choices of `{a, b, c}` at four address sites were built with the shaped greedy: 897 twice,
   898 77 times, 899 twice.
 - The (cycles, peak scratch) front has two points: `(897, 1,533)` and `(898, 1,461)`.
+- Groups 4 to 31 were fixed to `b` heuristically by the pilot. Only groups 0 to 3 vary.
+- The counts `a = 2, b = 30, c = 0` *describe* the two observed winners. They are not a proved
+  quota: imposing them, or fixing groups 4 to 31, on the global search would need a proof over all
+  competitive schedules (first section, "Count intervals").
 - These are **greedy cycles, not proved optima**. The 897 rows containing `a` at group 0, against
   `cabb` at 898, are a *reversal candidate* in the sense of section 9, not a reversal: section 9
   needs Stage 2 proved optimal on both sides.
@@ -1080,11 +1092,27 @@ builder. Each produced a validated 68-cycle placement.
 
 ### 11.6 The 897 kernel in these terms (EMPIRICAL)
 
-This complements the uncertainty framing of PR #134 and does not repeat it. The facts are
-simulator replays, decoded by ov-e-address. They come from local-only experiment branches: the l5
-enumeration on `pilot/l5-experiment` at `7d9af967`, and the e-address pilot on `pilot/e-address`.
-The address-carry proposal code they use is on `main` (commit `8abd0443`). Every cycle count here
-is the shaped greedy's, simulated. None is a proved optimum.
+This complements the uncertainty framing of PR #134 and does not repeat it.
+
+- **The witness.** The 897 kernel itself, its 81-row enumeration and its replay are in
+  [897-witness/README.md](897-witness/README.md).
+- **The other rows.** P1, all-`b` and the engine-slot columns are simulator replays decoded by
+  ov-e-address. They come from local-only experiment branches: the l5 enumeration on
+  `pilot/l5-experiment` at `7d9af967`, and the e-address pilot on `pilot/e-address`.
+- **The code.** The address-carry proposal code is on `main` (commit `8abd0443`).
+
+Every cycle count here is the shaped greedy's, simulated. None is a proved optimum.
+
+**Two-sided bounds for the witness's family (from the witness README).**
+
+- `U = 897`. This is the witnessed whole-kernel upper bound, and every family containing this
+  completion inherits it.
+- `L = 891` is a lower bound for rescheduling that keeps the saved engine counts and both
+  standalone pause bundles exclusive. It comes from the 5,332 VALU ops on 6 slots, plus the pauses.
+  The pooled arithmetic accounting gives `L = 890`.
+- So that family's best cost is between 891 and 897, inclusive.
+- Neither lower bound applies to other emissions. Neither is a global lower bound. A family whose
+  lower bound is 897 can still tie (first section, "Two-sided bounds").
 
 **OBSERVATION (simulated).** Columns: simulator cycles; ALU, VALU, LOAD, STORE and FLOW slots;
 arithmetic equivalents; peak live scratch words; FLOW issued before bundle 650.
@@ -1115,6 +1143,10 @@ dominates the other. The faster kernel is 3 words below the 1,536-word budget.
 - So any weighted sum of these two counts ranks `aabb` behind all-`b` or P1 (THEOREM, section 6.1).
   An exact epsilon-constraint front keeps it.
 - A count-only Stage 1 that selects by a single weighted score would not hand the 897 to Stage 2.
+  A FLOW-only score ranks it above all-`b` but behind P1. Any positive weighting ranks it behind
+  one of the two.
+- Its advantage is an interaction in the greedy schedule that the counts do not show: two early
+  `b` to `a` switches, at cycles around 26 to 70 (point 3).
 
 **3. Totals and time move in opposite directions.** Against all-`b`, `aabb` issues 2 fewer FLOW in
 total but 4 more before bundle 650.
@@ -1125,7 +1157,9 @@ total but 4 more before bundle 650.
 - The aggregate FLOW count therefore points the wrong way for the window that matters. This is the
   time-profiled demand `u_e(p, t)` of section 3, and the timing coordinate of witness (b).
 
-**4. A reversal candidate, not a reversal.** By section 9's definition a reversal needs Stage 2
+**4. A reversal candidate, not a reversal.** The (cycles, peak) front comes from the 81 rows in
+[897-witness/residual.csv](897-witness/residual.csv). P1's `(898, 1,477)` is a separate pairwise
+comparison, not one of the 81. By section 9's definition a reversal needs Stage 2
 proved optimal on both sides. Here both sides are greedy cycles. So `aabb` against `cabb` (898; 11.3)
 or against all-`b` is a **reversal candidate**, labelled EMPIRICAL. It does not prove that any
 restriction loses a global optimum.
@@ -1173,8 +1207,10 @@ one failure.
    not of any site. What per-site scratch envelope is both sound and tight enough to keep the
    897's choices? A private peak ignores overlap with neighbours; an occupancy-in-time profile is
    closer to condition 4 but much larger.
-3. Which site choices did the 897 kernel make, and would the epsilon front of H have contained them?
-   This is the cheapest retrospective falsifier and needs only the saved artifacts.
+3. Would the epsilon front of H have contained the 897's choices (`aabb` plus 28 `b`,
+   [897-witness](897-witness/README.md))? Point 2 of section 11.6 suggests a weighted-sum front
+   would not, and an epsilon-constraint front in (arithmetic, FLOW) would. That is the cheapest
+   retrospective falsifier, and it needs only the files now in the repository.
 4. Is the boundary latency matrix enough timing information, or do resource *windows* (demand by
    time bucket, as the README's macro model proposes) also need to be on the front?
 5. Does `epsilon = 8` scratch words lose the 897? It sat 3 words below the budget. An epsilon that
