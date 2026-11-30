@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from . import bounds, fold, stage2
+from . import bounds, fold, from_ssa, stage2
 from .instance import load
 
 
@@ -20,7 +20,8 @@ def reduced(inst, cert):
 def compare(inst, cert, time_limit=30.0):
     """Optimum and optimal encoding vectors of the unrestricted and the reduced model."""
     fi, fb, rep = reduced(inst, cert)
-    opt_u, vecs_u, sizes_u = stage2.optimal_choice_set(inst, time_limit=time_limit)
+    # single-alternative sites are constants on both sides: folding them restricts nothing
+    opt_u, vecs_u, sizes_u = stage2.optimal_choice_set(inst, fold_singletons=True, time_limit=time_limit)
     opt_r, vecs_r, sizes_r = stage2.optimal_choice_set(fi, fb, fold_singletons=True, check_inst=inst,
                                                        time_limit=time_limit)
     key = lambda v: tuple(sorted(v.items()))  # noqa: E731
@@ -36,15 +37,33 @@ SIZE_KEYS = ("variables", "constraints", "encoding_literals", "optional_interval
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m solver.count_bounds", description=__doc__.split("\n")[0])
     ap.add_argument("cmd", choices=["bounds", "solve", "compare"])
-    ap.add_argument("instance")
-    ap.add_argument("--upper", choices=["greedy", "exact", "greedy-then-exact"], default="greedy-then-exact",
+    ap.add_argument("instance", help="instance JSON, or with --window a scheduler output JSON")
+    ap.add_argument("--window", help="T0:T1: cut the instance from the scheduler output JSON's source cycles "
+                                     "[T0, T1) (from-ssa); U defaults to the window's source placement")
+    ap.add_argument("--write-instance", help="with --window: save the cut instance here")
+    ap.add_argument("--upper", choices=["greedy", "exact", "greedy-then-exact", "source"], default=None,
                     help="how U is obtained (always a validated feasible schedule)")
     ap.add_argument("--time-limit", type=float, default=10.0, help="per CP-SAT solve, seconds")
     ap.add_argument("--det-time", type=float, default=5.0, help="per CP-SAT solve, deterministic time")
     ap.add_argument("--out", help="write the result JSON here")
     a = ap.parse_args(argv)
-    inst = load(a.instance)
-    cert = bounds.derive(inst, a.upper, a.time_limit, a.det_time)
+    if a.window:
+        t0, t1 = (int(x) for x in a.window.split(":"))
+        inst, source, rep = from_ssa.cut_file(a.instance, t0, t1, a.write_instance)
+        print(f"cut {a.instance} [{t0}, {t1}): {rep['ops']} ops, choice sites {rep['choice_sites']}, "
+              f"source placement {rep['source_makespan']} cycles (validated)")
+        if a.upper in (None, "source"):
+            cert = bounds.derive(inst, time_limit=a.time_limit, det_time=a.det_time, schedule=source,
+                                 schedule_source="source window placement")
+        else:
+            cert = bounds.derive(inst, a.upper, a.time_limit, a.det_time)
+        if cert["U"] is not None and source["makespan"] <= cert["U"]:
+            bounds.check_contains(cert, source["encoding"])
+    else:
+        if a.upper == "source":
+            ap.error("--upper source needs --window")
+        inst = load(a.instance)
+        cert = bounds.derive(inst, a.upper or "greedy-then-exact", a.time_limit, a.det_time)
     if a.cmd == "bounds":
         result = cert
         print(f"{inst.get('name')} sha256 {inst['_sha256'][:12]}  U={cert['U']} ({cert['U_source']})")

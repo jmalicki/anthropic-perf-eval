@@ -19,7 +19,7 @@ import time
 
 from ortools.sat.python import cp_model
 
-from .instance import VEC, site_id
+from .instance import VEC, site_id, site_order, site_pred
 from .validate import validate
 
 
@@ -80,6 +80,8 @@ def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
             demand["valu"].append((m.NewOptionalFixedSizeIntervalVar(s, 1, pv, f"iv_{name}_v"), 1))
             demand["alu"].append((m.NewOptionalFixedSizeIntervalVar(s, 1, pa, f"iv_{name}_a"), VEC))
             sizes["optional_intervals"] += 2
+        elif engine not in caps:
+            pass  # engine "none": a pure timing point, no slot
         elif present is True:
             demand[engine].append((m.NewFixedSizeIntervalVar(s, 1, f"iv_{name}"), 1))
         else:
@@ -110,8 +112,10 @@ def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
     setup_users = {s: [] for s in setup_present}
     fix_not = {str(k): set(v) for k, v in branch.get("fix_not", {}).items()}
     fix = {str(k): v for k, v in branch.get("fix", {}).items()}
-    for site in inst["sites"]:
-        sid = site_id(site)
+    by_id = {site_id(st): st for st in inst["sites"]}
+    pending = []  # (op start, literal, site id, alternative, preds): edges added once all values exist
+    for sid in site_order(inst):
+        site = by_id[sid]
         allowed = list(site["alts"])
         lits = {}
         if fold_singletons and len(allowed) == 1 and fix.get(sid) in (None, allowed[0]) \
@@ -128,23 +132,34 @@ def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
                 lits[a] = lit
             m.AddExactlyOne(lits.values())
         enc[sid] = lits
-        out = {}
         for a, alt in site["alts"].items():
             lit = lits[a]
             for o in alt["ops"]:
                 nm = f"{sid}.{a}.{o['id']}"
                 st = add_op(nm, o["engine"], lit, release=o.get("release", 0), shiftable=o.get("shiftable", False))
                 new_value(nm, st, lit, o.get("words", VEC))
-                for p in o.get("preds", []):
-                    if p in setup_present:
-                        setup_users[p].append(lit)
-                        dep(st, lit, p)
-                    elif p in inst.get("inputs", {}):
-                        _enf(m.Add(st >= values[p]["ready"]), lit)
-                        values[p]["readers"].append((st, lit))
-                    else:
-                        dep(st, lit, f"{sid}.{a}.{p}")
-            out[a] = f"{sid}.{a}.{alt['out']}"
+                pending.append((st, lit, sid, a, o.get("preds", [])))
+    out_of = {sid: {a: f"{sid}.{a}.{alt['out']}" for a, alt in by_id[sid]["alts"].items()} for sid in by_id}
+    for st, lit, sid, a, preds in pending:
+        for p in preds:
+            src = site_pred(p)
+            if src is not None:
+                for b, oname in out_of[src].items():
+                    lits = [x for x in (lit, enc[src][b]) if x is not True]
+                    ct = m.Add(st >= values[oname]["start"] + 1)
+                    if lits:
+                        ct.OnlyEnforceIf(lits)
+                    values[oname]["readers"].append((st, lit))  # the scratch rows AND in the value's presence
+            elif p in setup_present:
+                setup_users[p].append(lit)
+                dep(st, lit, p)
+            elif p in inst.get("inputs", {}):
+                _enf(m.Add(st >= values[p]["ready"]), lit)
+                values[p]["readers"].append((st, lit))
+            else:
+                dep(st, lit, f"{sid}.{a}.{p}")
+    for sid in site_order(inst):
+        site, lits, out = by_id[sid], enc[sid], out_of[sid]
         for r in site.get("readers", []):
             nm = f"{sid}.r.{r['id']}"
             st = add_op(nm, r["engine"], True, release=r.get("release", 0))

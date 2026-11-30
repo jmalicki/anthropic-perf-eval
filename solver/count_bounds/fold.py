@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import copy
 
-from .instance import alt_timing, site_id
+from .instance import site_id, timing
 
 
 def propagate(inst, spec):
@@ -34,13 +34,14 @@ def propagate(inst, spec):
         dom[str(sid)] -= set(xs)
     for sid, a in spec.get("fix", {}).items():
         dom[str(sid)] &= {a}
-    timing = {}
+    tim = timing(inst)
+    timing_out = {}
     for sid, s in sites.items():
         for a in sorted(dom[sid]):
             alt = s["alts"][a]
-            head, tail = alt_timing(inst, s, alt)
+            head, tail = tim[sid, a]
             ho = head[alt["out"]]
-            timing[sid, a] = (head, ho)
+            timing_out[sid, a] = (head, ho)
             bad = None
             for r in s.get("readers", []):
                 if "deadline" in r and max(r.get("release", 0), ho + 1) > r["deadline"]:
@@ -74,7 +75,7 @@ def propagate(inst, spec):
                         why.append(f"F4 {s} loses {x}")
         if any(not d for d in dom.values()):
             return None, why + ["empty domain " + ",".join(s for s, d in dom.items() if not d)]
-    return dict(dom=dom, timing=timing), why
+    return dict(dom=dom, timing=timing_out), why
 
 
 def fold(inst, spec):

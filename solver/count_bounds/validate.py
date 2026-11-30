@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import collections
 
-from .instance import VEC, site_id
+from .instance import VEC, site_id, site_pred
 
 
 def required(inst, encoding):
@@ -32,7 +32,10 @@ def required(inst, encoding):
         for o in alt["ops"]:
             preds = []
             for p in o.get("preds", []):
-                if p in setup:
+                if site_pred(p) is not None:
+                    src = next(x for x in inst["sites"] if site_id(x) == site_pred(p))
+                    preds.append(("op", f"{site_pred(p)}.{encoding[site_pred(p)]}.{src['alts'][encoding[site_pred(p)]]['out']}"))
+                elif p in setup:
                     preds.append(("setup", p))
                 elif p in inputs:
                     preds.append(("input", p))
@@ -103,7 +106,7 @@ def validate(inst, sched, makespan=None) -> dict:
             errs.append(f"{n}: shifted but not shiftable")
         if shifted:
             use["alu", c] += VEC
-        else:
+        elif spec["engine"] in caps:  # engine "none" takes no slot
             use[spec["engine"], c] += 1
     for (e, c), k in sorted(use.items()):
         if k > caps.get(e, 0):

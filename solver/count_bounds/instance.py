@@ -49,50 +49,109 @@ def site_id(site) -> str:
     return str(site["id"])
 
 
-def alt_timing(inst, site, alt):
-    """Static head and tail of every op of one alternative (unit latency, capacity ignored).
+SITE_PRED = "site:"
 
-    head(op): earliest issue cycle from releases, input ready times, setup release + 1 and chain
-    predecessors + 1. tail(op): cycles that must follow op's issue (chain successors, and 1 for the
-    output when the site has readers).
+
+def site_pred(p):
+    """``"site:<id>"`` names the output of another site's chosen alternative; else None."""
+    return p[len(SITE_PRED):] if isinstance(p, str) and p.startswith(SITE_PRED) else None
+
+
+def site_order(inst):
+    """Site ids in dependency order (a site after every site it reads). Raises on a cycle."""
+    sites = {site_id(s): s for s in inst["sites"]}
+    deps = {sid: {site_pred(p) for alt in s["alts"].values() for o in alt["ops"] for p in o.get("preds", [])
+                  if site_pred(p)} for sid, s in sites.items()}
+    order, done = [], set()
+    while len(order) < len(sites):
+        ready = [sid for sid in sites if sid not in done and deps[sid] <= done]
+        if not ready:
+            raise ValueError("cross-site preds form a cycle")
+        order += ready
+        done |= set(ready)
+    return order
+
+
+def timing(inst):
+    """``{(site, enc): (head, tail)}`` for every alternative (unit latency, capacity ignored).
+
+    head(op): earliest issue from releases, input ready times, setup release + 1, chain predecessors
+    + 1, and for a cross-site pred the EARLIEST output head over that site's alternatives + 1.
+    tail(op): cycles that must follow op's issue: chain successors, 1 for the output when the site has
+    readers, and for an output read by other sites the SMALLEST tail any alternative of the reading
+    site imposes (0 for an alternative that does not read it). Both are lower bounds whatever the
+    other sites choose.
     """
     inputs, setup = inst.get("inputs", {}), inst.get("setup", {})
-    ops = {o["id"]: o for o in alt["ops"]}
-    head: dict = {}
+    sites = {site_id(s): s for s in inst["sites"]}
+    order = site_order(inst)
+    out_head, res = {}, {}
+    heads = {}
+    for sid in order:
+        site = sites[sid]
+        for a, alt in site["alts"].items():
+            ops = {o["id"]: o for o in alt["ops"]}
+            head: dict = {}
 
-    def h(oid):
-        if oid not in head:
-            o = ops[oid]
-            v = o.get("release", 0)
-            for p in o.get("preds", []):
-                if p in ops:
-                    v = max(v, h(p) + 1)
-                elif p in setup:
-                    v = max(v, setup[p].get("release", 0) + 1)
-                elif p in inputs:
-                    v = max(v, inputs[p].get("ready", 0))
-                else:
-                    raise KeyError(f"{site_id(site)}: unknown pred {p}")
-            head[oid] = v
-        return head[oid]
+            def h(oid):
+                if oid not in head:
+                    o = ops[oid]
+                    v = o.get("release", 0)
+                    for p in o.get("preds", []):
+                        if site_pred(p):
+                            v = max(v, out_head[site_pred(p)] + 1)
+                        elif p in ops:
+                            v = max(v, h(p) + 1)
+                        elif p in setup:
+                            v = max(v, setup[p].get("release", 0) + 1)
+                        elif p in inputs:
+                            v = max(v, inputs[p].get("ready", 0))
+                        else:
+                            raise KeyError(f"{sid}: unknown pred {p}")
+                    head[oid] = v
+                return head[oid]
 
-    for oid in ops:
-        h(oid)
-    succ = collections.defaultdict(list)
-    for o in alt["ops"]:
-        for p in o.get("preds", []):
-            if p in ops:
-                succ[p].append(o["id"])
-    tail: dict = {}
+            for oid in ops:
+                h(oid)
+            heads[sid, a] = head
+        out_head[sid] = min(heads[sid, a][alt["out"]] for a, alt in site["alts"].items())
+    out_tail = {}
+    for sid in reversed(order):
+        site = sites[sid]
+        for a, alt in site["alts"].items():
+            ops = {o["id"]: o for o in alt["ops"]}
+            succ = collections.defaultdict(list)
+            for o in alt["ops"]:
+                for p in o.get("preds", []):
+                    if p in ops:
+                        succ[p].append(o["id"])
+            tail: dict = {}
 
-    def t(oid):
-        if oid not in tail:
-            v = max((1 + t(s) for s in succ[oid]), default=0)
-            if oid == alt["out"] and site.get("readers"):
-                v = max(v, 1)
-            tail[oid] = v
-        return tail[oid]
+            def t(oid):
+                if oid not in tail:
+                    v = max((1 + t(x) for x in succ[oid]), default=0)
+                    if oid == alt["out"]:
+                        if site.get("readers"):
+                            v = max(v, 1)
+                        v = max(v, out_tail.get(sid, 0))
+                    tail[oid] = v
+                return tail[oid]
 
-    for oid in ops:
-        t(oid)
-    return head, tail
+            for oid in ops:
+                t(oid)
+            res[sid, a] = (heads[sid, a], tail)
+        # this site's alternatives constrain the outputs it reads
+        for src in {site_pred(p) for alt in site["alts"].values() for o in alt["ops"]
+                    for p in o.get("preds", []) if site_pred(p)}:
+            imposed = min(max((1 + res[sid, a][1][o["id"]] for o in alt["ops"]
+                               if SITE_PRED + src in o.get("preds", [])), default=0)
+                          for a, alt in site["alts"].items())
+            out_tail[src] = max(out_tail.get(src, 0), imposed)
+    return res
+
+
+def alt_timing(inst, site, alt):
+    """Head and tail of every op of one alternative (see ``timing``)."""
+    sid = site_id(site)
+    a = next(k for k, v in site["alts"].items() if v is alt)
+    return timing(inst)[sid, a]

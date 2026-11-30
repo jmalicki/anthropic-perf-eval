@@ -76,7 +76,9 @@ def greedy_schedule(inst):
 
         for n in sorted((n for n in pending if ready(n)), key=lambda n: (ls(n), -tl(n), n)):
             e = need[n]["engine"]
-            if used[e, c] < caps.get(e, 0):
+            if e not in caps:  # engine "none": no slot
+                cyc[n], shifted[n] = c, False
+            elif used[e, c] < caps[e]:
                 used[e, c] += 1
                 cyc[n], shifted[n] = c, False
             elif need[n]["shiftable"] and used["alu", c] + VEC <= caps.get("alu", 0):
@@ -87,7 +89,19 @@ def greedy_schedule(inst):
             pending.discard(n)
     if pending:
         return None
-    ops = {n: dict(cycle=cyc[n], shifted=shifted[n]) for n in need}
+    sched = dict(encoding=encoding, ops={n: dict(cycle=cyc[n], shifted=shifted[n]) for n in need})
+    addrs = first_fit(inst, sched)
+    if addrs is None:
+        return None
+    return dict(sched, addrs=addrs)
+
+
+def first_fit(inst, sched):
+    """Scratch addresses for a placed schedule: first fit in order of write cycle over the lifetimes
+    ``validate`` charges. None if some value does not fit."""
+    need = required(inst, sched["encoding"])
+    cyc = {n: o["cycle"] for n, o in sched["ops"].items()}
+    inputs = inst.get("inputs", {})
     # scratch: first fit by start time over the lifetimes validate() charges
     reads = collections.defaultdict(list)
     for n, spec in need.items():
@@ -121,9 +135,7 @@ def greedy_schedule(inst):
         addrs[name] = a
         if lo < hi:
             placed.append((lo, hi, a, words))
-    return dict(encoding=encoding, ops=ops, addrs=addrs)
-
-
+    return addrs
 def upper_bound(inst, method="greedy", time_limit=10.0, det_time=None) -> dict:
     """``{"U", "source", "schedule"}``, or ``{"U": None, ...}`` when no validated schedule exists."""
     tried = []

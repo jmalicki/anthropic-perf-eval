@@ -13,6 +13,13 @@ uv run python -m solver.count_bounds solve   solver/count_bounds/instances/iso4.
 uv run python -m solver.count_bounds compare solver/count_bounds/instances/iso4.json   # both, all optima
 ```
 
+From the compiler's own output (a window of a scheduler output JSON):
+
+```bash
+uv run generate_ssa_kernel.py --rounds 2 --batch-size 16 --use-greedy --output-json sched.json
+uv run python -m solver.count_bounds compare sched.json --window 0:3 --write-instance window.json
+```
+
 Ported from the local research branch `study/joint-count-bounds` (3e0c6b5c): the Stage 1 relaxation
 (`l2_stage1.py`, site granularity), the exact Stage 2 (`l4_stage2.py`, exact scratch), and the
 folding step (`s2_fold.py`). The study took its cutoffs from the oracle's witnessed optimum. Here the
@@ -50,6 +57,34 @@ every schedule of cost at most U, ties included. In particular, it keeps every o
 vector. A proof holds only for the instance named by its sha256, at that U, and for these two models.
 It is not a bound on any kernel.
 
+## Instances cut from the compiler (`from_ssa.py`, SCOPED)
+
+`--window T0:T1` cuts an instance from the source cycles `[T0, T1)` of a scheduler output JSON:
+
+- **Sites.** Every SSA op issued in the window is a site. The matcher gives choice ops their
+  alternatives from the op itself: `select_choice` becomes `vselect` (1 FLOW op) or `fma`
+  (`select_fma_vector_ops` VALU ops); `const_choice` becomes `load` (1 LOAD op) or `add_imm`
+  (1 FLOW op). Engine counts therefore belong to the encoding literal, not to the op's nominal
+  engine. Every other op is a site with a single alternative, shiftable when its opcode can be
+  shifted. Reads between window ops are cross-site preds (`site:<id>`, latency 1).
+- **Boundary.** Ops before T0 become inputs, ready at their source cycle + 1 - T0. A consumer at or
+  after T1 becomes a zero-slot reader whose deadline is that consumer's source cycle - T0, so the
+  consumer stays where the source put it.
+- **Background.** Every lowered slot of the source that is not a window op, over a local horizon
+  that covers every window op and every deadline.
+- **Cut check.** The source placement of the window, with first-fit addresses, must pass
+  `validate` on the cut instance; otherwise the cut is refused. This is the guard against the
+  PPD instance-cut defect, a cut that excludes its own source schedule. With the default
+  `--upper source`, U is that placement's local makespan. It never comes from a global number.
+- **Containment check.** When the source placement costs at most U, its encoding must satisfy every
+  proved endpoint and restriction. A violation is an error (`check_contains`), never a fold.
+- **Scope.** The instance models the window, not the kernel:
+  - scratch holds only the window's values; values live across the window are not modelled;
+  - the ConstChoice ALU-derived alternative is not offered, and a window whose source used one is
+    refused;
+  - split shifts, eliminated broadcasts, memory edges and non-slot engines are refused;
+  - the objective is the window's local makespan, under the later consumers' deadlines.
+
 ## Tests (`tests/test_count_bounds.py`)
 
 For each case, the test proves the unrestricted and the reduced Stage 2 optimal. It then enumerates
@@ -71,6 +106,21 @@ sizes are the same for a greedy U and an exact U whenever U is the same.
 | adv_correlated (study oracle instance) | 3 (greedy fails deadlines; exact) | f and v jointly [2,2] (per cohort [0,2]) | 24 / 42 | 61 -> 61 | 104 -> 108 | 8 -> 8 | 24 -> 24 | 3 = 3 (oracle 3) | 6 = 6 (oracle 6) |
 | iso4 (address slice) | 43 (greedy and exact) | site 1990 forced to b | 198 / 390 | 344 -> 299 | 927 -> 788 | 12 -> 9 | 110 -> 85 | 43 = 43 (oracle 43) | 27 = 27 (oracle 27) |
 
+From-ssa windows of the 2-round, batch-16 greedy kernel (`generate_ssa_kernel.py --rounds 2
+--batch-size 16 --use-greedy`, built in the test). The windows are chosen by the matcher: the
+first cycles with ConstChoices, and around the first SelectChoice. Single-alternative sites are
+constants on both sides.
+
+| Window (local) | Choice sites | U (source) | Proved | Stage 2 vars | Stage 2 cons | Choice literals | Optional intervals | Optimum | Optimal vectors |
+|---|---|---|---|---|---|---|---|---|---|
+| [0, 3) | 6 ConstChoices | 4 (source placement) | one site loses `load`; `add_imm` = 3, `load` = 3 | 111 -> 105 | 258 -> 254 | 12 -> 10 | 24 -> 20 | 4 = 4 | 10 = 10 |
+| [0, 3) | 6 ConstChoices | 7 (greedy fails; first exact solution) | nothing that shrinks the model; count rows only | 111 -> 111 | 258 -> 262 | 12 -> 12 | 24 -> 24 | 4 = 4 | 10 = 10 |
+| [1, 3) | 3 ConstChoices | 3 (source and exact) | one site loses `load`; `add_imm` = 2, `load` = 1 | 90 -> 84 | 221 -> 217 | 6 -> 4 | 12 -> 8 | 3 = 3 | 2 = 2 |
+| [26, 30) | 2 SelectChoices | 5 (source and greedy) | nothing | 95 -> 95 | 188 -> 188 | 4 -> 4 | 22 -> 22 | 5 = 5 | 4 = 4 |
+
+These rows come from the test output (`pytest -s`). They hold for that kernel's windows as cut, not
+for the kernel.
+
 How to read the table:
 
 - Count rows alone add constraints and remove no variables (synth_quota, adv_correlated). They cut
@@ -90,6 +140,8 @@ shallow tier.
 
 ## Scope and exclusions
 
+- The from-ssa windows are window models (see the scope list above). A restriction proved on a
+  window is not a restriction on the kernel's choices.
 - These are small instances. Nothing here is a claim about the full kernel, about 32-site instances
   or about the 897 schedule.
 - `adv_flow4`, `dense2`, `dense4` and `dense32` are not ported. The study found their cuts exclude

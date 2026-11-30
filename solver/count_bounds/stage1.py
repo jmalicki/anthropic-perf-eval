@@ -36,7 +36,7 @@ import collections
 
 from ortools.sat.python import cp_model
 
-from .instance import alt_timing, ckey, site_id
+from .instance import ckey, site_id, timing
 
 SETS = {
     "arith": (lambda e, sh: 8 if e == "valu" else (1 if e == "alu" else 0),
@@ -56,12 +56,13 @@ def analyse(inst) -> dict:
     setup = inst.get("setup", {})
     sites = {}
     setup_consumer_tail = collections.defaultdict(list)
+    tim = timing(inst)
     for site in inst["sites"]:
         sid = site_id(site)
         readers = site.get("readers", [])
         per = {}
         for a, alt in site["alts"].items():
-            head, tail = alt_timing(inst, site, alt)
+            head, tail = tim[sid, a]
             items = [(o["engine"], bool(o.get("shiftable")), head[o["id"]], tail[o["id"]]) for o in alt["ops"]]
             out_head = head[alt["out"]]
             ok = True

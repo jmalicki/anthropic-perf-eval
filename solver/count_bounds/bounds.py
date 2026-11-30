@@ -33,6 +33,7 @@ from ortools.sat.python import cp_model
 from . import stage1
 from .instance import site_id
 from .upper import upper_bound
+from .validate import validate
 
 
 def cpsat_endpoint(model, expr, sense, time_limit, det_time):
@@ -56,6 +57,8 @@ def targets(inst, handles):
     """``name -> (kind, site list, encoding)`` for every literal, cohort count and joint count."""
     out = {}
     x = handles["x"]
+    multi = {sid for (sid, _) in x if sum(1 for (s, _) in x if s == sid) > 1}  # single-alternative sites
+    x = {k: v for k, v in x.items() if k[0] in multi}                          # have nothing to bound
     for (sid, a) in x:
         out[f"x[{sid}][{a}]"] = ("site", [sid], a)
     encs = sorted({a for (_, a) in x})
@@ -64,7 +67,7 @@ def targets(inst, handles):
             sites = [s for s in mem if (s, a) in x]
             if len(sites) > 1:
                 out[f"n[{C}][{a}]"] = ("cohort", sites, a)
-    if len(handles["cohorts"]) > 1:
+    if sum(1 for mem in handles["cohorts"].values() if any(s in multi for s in mem)) > 1:
         for a in encs:
             sites = [s for (s, b) in x if b == a]
             if len(sites) > 1:
@@ -130,17 +133,21 @@ def restrictions_from(inst, recs):
     return spec
 
 
-def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_endpoint, U=None) -> dict:
+def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_endpoint, schedule=None,
+           schedule_source="given schedule") -> dict:
     """The full certificate: U and its source, every endpoint with its status, the restrictions.
 
-    ``U`` may be given only together with a validated schedule elsewhere; by default it is computed
-    from the instance (``upper``)."""
+    U is computed from the instance (``upper``), or is the makespan of ``schedule`` (for example the
+    source placement of a window), which is validated here first: an invalid schedule gives no U."""
     t0 = time.time()
-    if U is None:
+    if schedule is None:
         ub = upper_bound(inst, upper, time_limit=time_limit, det_time=det_time)
         U, source = ub["U"], ub["source"]
     else:
-        source = "given"
+        span = max(o["cycle"] for o in schedule["ops"].values()) + 1
+        v = validate(inst, schedule, span)
+        U, source = (span, f"{schedule_source}, validated") if v["ok"] else (None, f"{schedule_source} invalid: "
+                                                                                 f"{v['errors'][:3]}")
     cert = dict(instance=inst.get("name"), instance_sha256=inst.get("_sha256"), U=U, U_source=source,
                 cutoff=None if U is None else f"makespan <= {U} (inclusive: tied optima kept)",
                 relaxation="count_bounds.stage1 (site granularity, rows R0-R4, scratch dropped)",
@@ -161,3 +168,23 @@ def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_e
                                     if r[s]["proved"] is None))
     cert["wall"] = round(time.time() - t0, 3)
     return cert
+
+
+def check_contains(cert, encoding):
+    """Containment check: a schedule of cost <= U (its encoding) must satisfy every proved endpoint and
+    every restriction. A violation means the bounds are unsound for this instance: raise, never fold."""
+    bad = []
+    for name, r in cert["endpoints"].items():
+        k = sum(1 for s in r["sites"] if encoding[s] == r["enc"])
+        lo, hi = r["min"]["proved"], r["max"]["proved"]
+        if (lo is not None and k < lo) or (hi is not None and k > hi):
+            bad.append(f"{name} = {k} outside [{lo}, {hi}]")
+    for sid, encs in cert["restrictions"].get("fix_not", {}).items():
+        if encoding[sid] in encs:
+            bad.append(f"site {sid} uses excluded {encoding[sid]}")
+    for row in cert["restrictions"].get("count_rows", []):
+        k = sum(1 for s in row["sites"] if encoding[s] == row["enc"])
+        if not row["lo"] <= k <= row["hi"]:
+            bad.append(f"row {row['name']} = {k} outside [{row['lo']}, {row['hi']}]")
+    if bad:
+        raise AssertionError(f"UNSOUND bounds on {cert['instance']} at U={cert['U']}: {bad[:5]}")

@@ -11,14 +11,20 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
-from solver.count_bounds import bounds, fold, stage2
+from solver.count_bounds import bounds, fold, from_ssa, stage2
 from solver.count_bounds.__main__ import SIZE_KEYS, compare
 from solver.count_bounds.instance import INSTANCE_DIR, load
 from solver.count_bounds.upper import greedy_schedule
 from solver.count_bounds.validate import validate
+
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def inst(name):
@@ -168,7 +174,7 @@ def test_fail_open_reduced_model_equals_unrestricted():
         instance = inst(name)
         cert = bounds.derive(instance, "greedy-then-exact", endpoint=fake_endpoint("UNKNOWN"))
         fi, fb, _ = fold.fold(instance, cert["restrictions"])
-        a = stage2.build(instance).sizes
+        a = stage2.build(instance, fold_singletons=True).sizes
         b = stage2.build(fi, fb, fold_singletons=True).sizes
         assert a == b, (name, a, b)
 
@@ -199,3 +205,71 @@ def test_cli_bounds_writes_certificate(tmp_path):
     cert = json.loads(out.read_text())
     assert cert["U"] == 3 and cert["instance_sha256"] == inst("adv_correlated")["_sha256"]
     assert summary(cert["restrictions"]) == {"count_rows": [("n[*][f]", 2, 2), ("n[*][v]", 2, 2)]}
+
+
+# ---------------------------------------------------------------------------------------------
+# Instances cut from the compiler's own output (from-ssa)
+# ---------------------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def kernel_2r16(tmp_path_factory):
+    """Greedy schedule of the 2-round, batch-16 kernel from the generator CLI (a few seconds). A
+    subprocess: scheduler_rs and the OR-Tools Python package cannot share one process."""
+    path = tmp_path_factory.mktemp("from_ssa") / "sched.json"
+    subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", "2", "--batch-size", "16",
+                    "--use-greedy", "-q", "--output-json", str(path), "--save-kernel", str(path.with_name("k.json"))],
+                   cwd=ROOT, check=True, capture_output=True, timeout=300)
+    return json.loads(path.read_text())
+
+
+def windows(d):
+    """Windows found by the matcher: the first cycles with ConstChoices, and around the first
+    SelectChoice. No cycle numbers are fixed in the test."""
+    cyc = {opc: min(o["cycle"] for o in d["ssa_ops"] if o["opcode"] == opc) for opc in from_ssa.CHOICES}
+    c, s = cyc["const_choice"], cyc["select_choice"]
+    return [(c, c + 3), (c + 1, c + 3), (s - 1, s + 3)]
+
+
+@pytest.mark.parametrize("upper", ["source", "greedy-then-exact"])
+def test_from_ssa_windows_keep_every_optimal_encoding(kernel_2r16, upper):
+    proved_any = False
+    for t0, t1 in windows(kernel_2r16):
+        instance, source, rep = from_ssa.cut(kernel_2r16, t0, t1)
+        expected = {str(o["id"]) for o in kernel_2r16["ssa_ops"]
+                    if o["opcode"] in from_ssa.CHOICES and t0 <= o["cycle"] < t1}
+        assert set(rep["choice_sites"]) == expected and expected
+        # the cut keeps its own source placement (the PPD instance-cut defect)
+        assert validate(instance, source, source["makespan"])["ok"]
+        if upper == "source":
+            cert = bounds.derive(instance, schedule=source, schedule_source="source window placement")
+        else:
+            cert = bounds.derive(instance, upper)
+        assert cert["U"] is not None
+        if source["makespan"] <= cert["U"]:
+            bounds.check_contains(cert, source["encoding"])
+        cmp = compare(instance, cert)
+        report(f"{instance['name']} (2 rounds, batch 16, greedy source)", cert, cmp)
+        assert cmp["optimum"][0] == cmp["optimum"][1] <= cert["U"]
+        assert cmp["same_set"]
+        proved_any |= bool(cert["restrictions"])
+    # MEASURED on this kernel: the ConstChoice windows compete for LOAD and FLOW slots, so some
+    # count is proved; if emission changes and nothing is proved any more, revisit the windows.
+    assert proved_any or upper != "source"
+
+
+def test_from_ssa_refuses_a_cut_that_excludes_its_source(kernel_2r16):
+    d = copy.deepcopy(kernel_2r16)
+    t0, t1 = windows(d)[0]
+    site = next(lo for lo in d["ops"] if lo.get("from_const_choice") is not None and lo["engine"] == "flow"
+                and t0 <= lo["cycle"] < t1)
+    d["ops"].append(dict(site, id=-7, from_const_choice=None))  # a foreign FLOW slot in the same cycle
+    with pytest.raises(from_ssa.CutRefused, match="not feasible"):
+        from_ssa.cut(d, t0, t1)
+
+
+def test_from_ssa_refuses_alu_derived_constants(kernel_2r16):
+    d = copy.deepcopy(kernel_2r16)
+    t0, t1 = windows(d)[0]
+    lo = next(lo for lo in d["ops"] if lo.get("from_const_choice") is not None and t0 <= lo["cycle"] < t1)
+    lo.update(engine="alu", opcode="+")
+    with pytest.raises(from_ssa.CutRefused, match="ALU-derived"):
+        from_ssa.cut(d, t0, t1)
