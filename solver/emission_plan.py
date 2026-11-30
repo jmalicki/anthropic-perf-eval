@@ -32,6 +32,9 @@ reuse even with a positive cap. The other packet groups still reuse their
 depth-6 reads.
 The optional `raw_root_groups` count selects the round-zero prefix that combines raw
 input values with the raw root, cancelling the two matching XOR masks. It defaults to zero.
+When the build enables the early-branch-bit transform, the optional top-level
+`early_branch_bit_groups` list chooses its group prefix in each producing round.
+The build driver intersects those prefixes with the finished SSA matches.
 
 Other keys (e.g. "comment", "predicted") are kept for the reader and ignored here. Encodings:
 

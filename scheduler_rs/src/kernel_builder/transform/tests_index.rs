@@ -97,7 +97,7 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             | TransformKind::RouteLanesBankOne
             | TransformKind::RouteLanesBankSites => panic!("memory rewrite has no equivalent emission flag"),
             // Tree access takes the caller's plan. The window rule has no corresponding emitter flag.
-            TransformKind::FusedLoadWindow => {}
+            TransformKind::FusedLoadWindow | TransformKind::EarlyBranchBit => {}
         }
     }
     s

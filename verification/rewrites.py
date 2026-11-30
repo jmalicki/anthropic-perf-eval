@@ -232,6 +232,32 @@ def check_branch_offset_needs_odd_constant(ctx=None) -> tuple[str, str, float, d
     return ("R3-branch-offset-needs-odd-constant", str(solver.check()), 0.0, _stats(solver))
 
 
+def check_early_branch_bit(ctx=None) -> tuple[str, str, float, dict]:
+    """R19: the adjusted stage-4 multiply-add supplies the actual lazy hash bit."""
+    y = _bv("stage4_input")
+    m = 1 + (1 << HASH_STAGES[4][4])
+    c = HASH_STAGES[4][1]
+    k = HASH_STAGES[5][4]
+    stage4 = _const(m) * y + _const(c)
+    lazy_bit = (stage4 ^ LShR(stage4, k)) & _const(1)
+    early = _const(m + (1 << k)) * y + _const(c + (1 << k))
+    return _refute("R19-early-branch-bit", (LShR(early, k) & _const(1)) != lazy_bit, ctx=ctx)
+
+
+def check_early_branch_bit_needs_polarity(ctx=None) -> tuple[str, str, float, dict]:
+    """R19 negative guard: the unadjusted constant emits the opposite bit."""
+    y = _bv("stage4_input")
+    m = 1 + (1 << HASH_STAGES[4][4])
+    c = HASH_STAGES[4][1]
+    k = HASH_STAGES[5][4]
+    stage4 = _const(m) * y + _const(c)
+    lazy_bit = (stage4 ^ LShR(stage4, k)) & _const(1)
+    early = _const(m + (1 << k)) * y + _const(c)
+    solver = Solver(ctx=ctx)
+    solver.add((LShR(early, k) & _const(1)) != lazy_bit)
+    return ("R19-early-branch-bit-needs-polarity", str(solver.check()), 0.0, _stats(solver))
+
+
 # =============================================================================
 # Select
 # =============================================================================
@@ -1030,6 +1056,8 @@ REWRITE_CHECKS = [
     ("R17-index-early-terms", "V - (2n + bit) = madd(n, -2, V) - bit: one op after the newest bit", check_index_early_terms),
     ("R17-index-early-terms-needs-wrap", "With +2 instead of -2 the early form is wrong (SAT)", check_index_early_terms_needs_wrap),
     ("R18-select-xor-pushdown", "Round XOR pushed below the top select", check_select_xor_pushdown),
+    ("R19-early-branch-bit", "The adjusted stage-4 FMA gives the lazy branch bit", check_early_branch_bit),
+    ("R19-early-branch-bit-needs-polarity", "The unadjusted constant gives the wrong bit (SAT)", check_early_branch_bit_needs_polarity),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
     ("R27-xor-pair-cancel", "(x ^ k) ^ (y ^ k) = x ^ y, also through a broadcast of a scalar XOR", check_xor_pair_cancel),
@@ -1043,6 +1071,7 @@ REWRITE_CHECKS = [
 
 # Checks that are expected to find a counterexample.
 EXPECT_SAT = {
+    "R19-early-branch-bit-needs-polarity",
     "R3-branch-offset-needs-odd-constant",
     "R4-fma-select-needs-boolean",
     "R8-hash-stage-merge-needs-left-shift",
