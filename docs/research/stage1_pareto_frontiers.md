@@ -1176,7 +1176,7 @@ total but 4 more before bundle 650.
 - The aggregate FLOW count therefore points the wrong way for the window that matters. This is the
   time-profiled demand `u_e(p, t)` of section 3, and the timing coordinate of witness (b).
 
-**4. A measured non-dominated trade-off; a reversal candidate only against `cabb`.** The (cycles,
+**4. A measured non-dominated trade-off; reversal candidates only against `cabb` and `cbab`.** The (cycles,
 peak) front comes from the 81 rows in [897-witness/residual.csv](897-witness/residual.csv). P1's
 `(898, 1,477)` is a separate pairwise comparison, not one of the 81.
 
