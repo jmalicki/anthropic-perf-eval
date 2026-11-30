@@ -1,0 +1,881 @@
+[
+  {
+    "shape": "two-level",
+    "point": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "cycles": 950,
+    "schedule": 948,
+    "peak": 1361,
+    "slots": {
+      "alu": 11247,
+      "valu": 5649,
+      "load": 1791,
+      "store": 47,
+      "flow": 730
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33
+    },
+    "digest": "66c1012474bf54594663a907d79700b394a8f9fe4a38ef38db2e6ef3700a0095"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      1,
+      0,
+      0,
+      0
+    ],
+    "cycles": 952,
+    "schedule": 950,
+    "peak": 1313,
+    "slots": {
+      "alu": 11242,
+      "valu": 5651,
+      "load": 1791,
+      "store": 47,
+      "flow": 735
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 1
+    },
+    "digest": "628dc014fa60bad4ade0f7a3cd8328db7eef5732c03bbbbdaf779d09bb302e89"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "cycles": 943,
+    "schedule": 941,
+    "peak": 1465,
+    "slots": {
+      "alu": 11154,
+      "valu": 5600,
+      "load": 1793,
+      "store": 47,
+      "flow": 826
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 32
+    },
+    "digest": "40f6b30f85d8160bf1a8e9672c2791c960ac9addf67be14d28db5afd1a36284f"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      0,
+      32,
+      0,
+      0
+    ],
+    "cycles": 950,
+    "schedule": 948,
+    "peak": 1345,
+    "slots": {
+      "alu": 11247,
+      "valu": 5647,
+      "load": 1791,
+      "store": 47,
+      "flow": 730
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "pack-xor": 2
+    },
+    "digest": "c26b10b05bed875d11e38a745190253271d76a68c017cb920870c1c9bc969bbe"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      0,
+      0,
+      32,
+      0
+    ],
+    "cycles": 946,
+    "schedule": 944,
+    "peak": 1393,
+    "slots": {
+      "alu": 11191,
+      "valu": 5624,
+      "load": 1791,
+      "store": 47,
+      "flow": 730
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "pack-xor": 32
+    },
+    "digest": "8ed7986262933888fcd39fd045c3ce13439b3121f52bcfe8c4cf89a90332f4aa"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      0,
+      0,
+      0,
+      32
+    ],
+    "cycles": 946,
+    "schedule": 944,
+    "peak": 1345,
+    "slots": {
+      "alu": 11199,
+      "valu": 5623,
+      "load": 1791,
+      "store": 47,
+      "flow": 730
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "pack-xor": 32
+    },
+    "digest": "93bb9146f797c51272bb0fa5e4526213b64757b067d5de85d160f5cb800b3349"
+  },
+  {
+    "shape": "three-level-4",
+    "point": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "cycles": 954,
+    "schedule": 952,
+    "peak": 1305,
+    "slots": {
+      "alu": 11295,
+      "valu": 5671,
+      "load": 1776,
+      "store": 63,
+      "flow": 742
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34
+    },
+    "digest": "ded5f4504c288ce09e2241fd9b99a011575b8a70cf8cab01e9df585cc2a5690a"
+  },
+  {
+    "shape": "three-level-4",
+    "point": [
+      1,
+      0,
+      0,
+      0
+    ],
+    "cycles": 956,
+    "schedule": 954,
+    "peak": 1329,
+    "slots": {
+      "alu": 11298,
+      "valu": 5672,
+      "load": 1776,
+      "store": 63,
+      "flow": 747
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "affine-packet-address": 1
+    },
+    "digest": "d7c4699ba68fd88313e5101145dc85c65928bfe093610bb3f33d3096999ece6a"
+  },
+  {
+    "shape": "three-level-4",
+    "point": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "cycles": 946,
+    "schedule": 944,
+    "peak": 1457,
+    "slots": {
+      "alu": 11194,
+      "valu": 5623,
+      "load": 1778,
+      "store": 63,
+      "flow": 838
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "affine-packet-address": 32
+    },
+    "digest": "45631bfb3f6a47b8d62b96db671d02c03eb452c916c7467a76d23e82d38d4b22"
+  },
+  {
+    "shape": "three-level-4",
+    "point": [
+      0,
+      32,
+      0,
+      0
+    ],
+    "cycles": 954,
+    "schedule": 952,
+    "peak": 1321,
+    "slots": {
+      "alu": 11295,
+      "valu": 5669,
+      "load": 1776,
+      "store": 63,
+      "flow": 742
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "pack-xor": 2
+    },
+    "digest": "059699deee6a65a34dc83bb84e95bda5658d243c494f904bb62b175bef098f7b"
+  },
+  {
+    "shape": "three-level-4",
+    "point": [
+      0,
+      0,
+      32,
+      0
+    ],
+    "cycles": 950,
+    "schedule": 948,
+    "peak": 1433,
+    "slots": {
+      "alu": 11247,
+      "valu": 5645,
+      "load": 1776,
+      "store": 63,
+      "flow": 742
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "pack-xor": 32
+    },
+    "digest": "ecf0b9c32f96861e168e6ffa83aa6901858cca367dca76c4d8db3b4bd7ff0c9c"
+  },
+  {
+    "shape": "three-level-4",
+    "point": [
+      0,
+      0,
+      0,
+      32
+    ],
+    "cycles": 950,
+    "schedule": 948,
+    "peak": 1345,
+    "slots": {
+      "alu": 11247,
+      "valu": 5645,
+      "load": 1776,
+      "store": 63,
+      "flow": 742
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "pack-xor": 32
+    },
+    "digest": "ad41f11594b9aa285f0332f298171d39244ba91210c564ffc8b447ee673cbf99"
+  },
+  {
+    "shape": "three-level-8",
+    "point": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "cycles": 956,
+    "schedule": 954,
+    "peak": 1335,
+    "slots": {
+      "alu": 11311,
+      "valu": 5677,
+      "load": 1744,
+      "store": 63,
+      "flow": 754
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34
+    },
+    "digest": "6271d98d3ecd00d2a9f32eed86758b4fbbfb7e14416a872d2ad4e09657cb8e9f"
+  },
+  {
+    "shape": "three-level-8",
+    "point": [
+      1,
+      0,
+      0,
+      0
+    ],
+    "cycles": 957,
+    "schedule": 955,
+    "peak": 1337,
+    "slots": {
+      "alu": 11314,
+      "valu": 5678,
+      "load": 1744,
+      "store": 63,
+      "flow": 759
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "affine-packet-address": 1
+    },
+    "digest": "e74e6fd6cf22cb7104b46e21703f2e39031033fc06a4b5c2be7b93229514faaf"
+  },
+  {
+    "shape": "three-level-8",
+    "point": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "cycles": 948,
+    "schedule": 946,
+    "peak": 1449,
+    "slots": {
+      "alu": 11210,
+      "valu": 5629,
+      "load": 1746,
+      "store": 63,
+      "flow": 850
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "affine-packet-address": 32
+    },
+    "digest": "4e40e3c0204d0d2930dd80ba3e1efb94fa48c8ea34d11105e9d0f6354a6d3dbd"
+  },
+  {
+    "shape": "three-level-8",
+    "point": [
+      0,
+      32,
+      0,
+      0
+    ],
+    "cycles": 955,
+    "schedule": 953,
+    "peak": 1369,
+    "slots": {
+      "alu": 11295,
+      "valu": 5677,
+      "load": 1744,
+      "store": 63,
+      "flow": 754
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "pack-xor": 2
+    },
+    "digest": "8f98c9a2a773961af6655074fb74a91c86b4f493c91f20d7969de9a1656e42a7"
+  },
+  {
+    "shape": "three-level-8",
+    "point": [
+      0,
+      0,
+      32,
+      0
+    ],
+    "cycles": 951,
+    "schedule": 949,
+    "peak": 1401,
+    "slots": {
+      "alu": 11247,
+      "valu": 5653,
+      "load": 1744,
+      "store": 63,
+      "flow": 754
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "pack-xor": 32
+    },
+    "digest": "d6645448ab99843a0c1d5c792c39fd3faefbb90c3b2a7eabd693ce9228ba9c65"
+  },
+  {
+    "shape": "three-level-8",
+    "point": [
+      0,
+      0,
+      0,
+      32
+    ],
+    "cycles": 951,
+    "schedule": 949,
+    "peak": 1385,
+    "slots": {
+      "alu": 11247,
+      "valu": 5653,
+      "load": 1744,
+      "store": 63,
+      "flow": 754
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "pack-xor": 32
+    },
+    "digest": "4b062987223a8d9dfb5b831fcc9b8928cdf201756fcc43fc06b68f14f2390fa6"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      32,
+      2,
+      32,
+      32
+    ],
+    "estimate": 924,
+    "cycles": 936,
+    "schedule": 934,
+    "peak": 1483,
+    "slots": {
+      "alu": 10994,
+      "valu": 5554,
+      "load": 1793,
+      "store": 47,
+      "flow": 826
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 32,
+      "pack-xor": 66
+    },
+    "digest": "704d40867ef37df7aa5fb0d59cfd2999b03dd89a0ddb1d3b12aee731ca7eec60"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      16,
+      2,
+      32,
+      32
+    ],
+    "estimate": 929,
+    "cycles": 938,
+    "schedule": 936,
+    "peak": 1521,
+    "slots": {
+      "alu": 11098,
+      "valu": 5573,
+      "load": 1793,
+      "store": 47,
+      "flow": 778
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 16,
+      "pack-xor": 66
+    },
+    "digest": "4f2585d427c86a3e088d2e06fb1aad823afa2657f1cd295036e36cef645d6e41"
+  },
+  {
+    "shape": "three-level-4",
+    "point": [
+      32,
+      2,
+      32,
+      32
+    ],
+    "estimate": 928,
+    "cycles": 938,
+    "schedule": 936,
+    "peak": 1529,
+    "slots": {
+      "alu": 11098,
+      "valu": 5569,
+      "load": 1778,
+      "store": 63,
+      "flow": 838
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "pack-xor": 66
+    },
+    "digest": "7a07404cf86da4aeab99bc61b8b5207a58414b109c7435005be9d0e1877053a3"
+  },
+  {
+    "shape": "three-level-4",
+    "point": [
+      16,
+      2,
+      32,
+      32
+    ],
+    "estimate": 932,
+    "cycles": 942,
+    "schedule": 940,
+    "peak": 1489,
+    "slots": {
+      "alu": 11146,
+      "valu": 5595,
+      "load": 1778,
+      "store": 63,
+      "flow": 790
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "affine-packet-address": 16,
+      "pack-xor": 66
+    },
+    "digest": "1c6b58e8d745bcdf3814a7ee2c886a31a18223906b8eb9203dd37da79f7ed59e"
+  },
+  {
+    "shape": "three-level-8",
+    "point": [
+      32,
+      2,
+      32,
+      32
+    ],
+    "estimate": 929,
+    "cycles": 945,
+    "schedule": 943,
+    "peak": 1526,
+    "slots": {
+      "alu": 10898,
+      "valu": 5602,
+      "load": 1746,
+      "store": 63,
+      "flow": 850
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "pack-xor": 66
+    },
+    "digest": "b53088a4b2be4ce486a7d14f9a5b9359805082dd2721751e3878adc25326fc46"
+  },
+  {
+    "shape": "three-level-8",
+    "point": [
+      16,
+      2,
+      32,
+      32
+    ],
+    "estimate": 933,
+    "cycles": 946,
+    "schedule": 944,
+    "peak": 1536,
+    "slots": {
+      "alu": 11082,
+      "valu": 5611,
+      "load": 1746,
+      "store": 63,
+      "flow": 802
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 34,
+      "affine-packet-address": 16,
+      "pack-xor": 66
+    },
+    "digest": "a0f38a64dec6e53612bb5aadeb66a507599dfb78e518e3afb70ad5564701e8b9"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      32,
+      0,
+      32,
+      32
+    ],
+    "estimate": 925,
+    "cycles": 996,
+    "schedule": 994,
+    "peak": 1423,
+    "slots": {
+      "alu": 9338,
+      "valu": 5763,
+      "load": 1793,
+      "store": 47,
+      "flow": 826
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 32,
+      "pack-xor": 64
+    },
+    "digest": "4592cbb7397ddf34a4ca1d7ef4b195c9387675ee2f2fab5241bd0c24eba49070"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      32,
+      2,
+      32,
+      28
+    ],
+    "estimate": 925,
+    "cycles": 935,
+    "schedule": 933,
+    "peak": 1529,
+    "slots": {
+      "alu": 11050,
+      "valu": 5551,
+      "load": 1793,
+      "store": 47,
+      "flow": 826
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 32,
+      "pack-xor": 62
+    },
+    "digest": "e2f6c5b4f11c7e4e37093f58d4f2d2221f53b0ed39102d03cca9c9ec207f4167"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      28,
+      2,
+      32,
+      32
+    ],
+    "estimate": 925,
+    "cycles": 935,
+    "schedule": 933,
+    "peak": 1513,
+    "slots": {
+      "alu": 11058,
+      "valu": 5554,
+      "load": 1793,
+      "store": 47,
+      "flow": 814
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 28,
+      "pack-xor": 66
+    },
+    "digest": "0350965955c14fa699c7d5548e48592b1e33e95216b4360faccae46a2ce06868"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      32,
+      2,
+      28,
+      32
+    ],
+    "estimate": 925,
+    "cycles": 935,
+    "schedule": 933,
+    "peak": 1529,
+    "slots": {
+      "alu": 11050,
+      "valu": 5551,
+      "load": 1793,
+      "store": 47,
+      "flow": 826
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 32,
+      "pack-xor": 62
+    },
+    "digest": "e5ac3654ea169ccc894728d21be1056b6147cff847e25909be473872797c2c8e"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      32,
+      0,
+      32,
+      28
+    ],
+    "estimate": 925,
+    "cycles": 937,
+    "schedule": 935,
+    "peak": 1515,
+    "slots": {
+      "alu": 11018,
+      "valu": 5557,
+      "load": 1793,
+      "store": 47,
+      "flow": 826
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 32,
+      "pack-xor": 60
+    },
+    "digest": "cd868346e4d27c01739c70623f6d1085543ec3db4cb454cdca0b74062fd225e5"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      32,
+      0,
+      28,
+      32
+    ],
+    "estimate": 925,
+    "cycles": 994,
+    "schedule": 992,
+    "peak": 1423,
+    "slots": {
+      "alu": 9410,
+      "valu": 5758,
+      "load": 1793,
+      "store": 47,
+      "flow": 826
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 32,
+      "pack-xor": 60
+    },
+    "digest": "e7c72de4e683d0df28a4e3083f036506df6f0f28545f6cb2239a815bd16467df"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      32,
+      2,
+      32,
+      24
+    ],
+    "estimate": 925,
+    "cycles": 935,
+    "schedule": 933,
+    "peak": 1513,
+    "slots": {
+      "alu": 11058,
+      "valu": 5554,
+      "load": 1793,
+      "store": 47,
+      "flow": 826
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 32,
+      "pack-xor": 58
+    },
+    "digest": "64300cd6d8e3497448ac76625c6eeb6a50dc0f4561404542f234a137bd007c96"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      32,
+      2,
+      28,
+      28
+    ],
+    "estimate": 925,
+    "cycles": 935,
+    "schedule": 933,
+    "peak": 1513,
+    "slots": {
+      "alu": 11058,
+      "valu": 5554,
+      "load": 1793,
+      "store": 47,
+      "flow": 826
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 32,
+      "pack-xor": 58
+    },
+    "digest": "ee3db019001a468ed7539ea4c038b4536ed1e4ca30b1d3427466f4863a47e6e7"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      32,
+      2,
+      24,
+      32
+    ],
+    "estimate": 925,
+    "cycles": 938,
+    "schedule": 936,
+    "peak": 1526,
+    "slots": {
+      "alu": 11002,
+      "valu": 5561,
+      "load": 1793,
+      "store": 47,
+      "flow": 826
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 32,
+      "pack-xor": 58
+    },
+    "digest": "c2ba4d841acbc8080371533269595bdba51d0ef8080d509c898999e6c46026bb"
+  },
+  {
+    "shape": "two-level",
+    "point": [
+      28,
+      0,
+      32,
+      32
+    ],
+    "estimate": 926,
+    "cycles": 938,
+    "schedule": 936,
+    "peak": 1499,
+    "slots": {
+      "alu": 10994,
+      "valu": 5564,
+      "load": 1793,
+      "store": 47,
+      "flow": 814
+    },
+    "applied": {
+      "coalesce-loads": 4,
+      "pure-cse": 33,
+      "affine-packet-address": 28,
+      "pack-xor": 64
+    },
+    "digest": "b2cb58f08691fe0740acf83fcede9849229913e6b8baeb3aa1d5fa92249844c6"
+  }
+]
