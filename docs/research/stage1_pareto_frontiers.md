@@ -2,10 +2,11 @@
 
 Research note, November 2026. Speculative. No code, defaults, schemas or solver runs change.
 
-The plan of record splits one optimization into two bounded models (local commit 2a38b49,
-`docs/studies/902-frontier/README.md`, section "One optimization with two bounded CP-SAT models").
-Terminology for witnesses, certificates and scope follows the uncertainty note (local commit
-97989092, `docs/research/macro_micro_uncertainty.md`). This note asks a narrower question. Can
+The plan of record splits one optimization into two bounded models. It is described in the
+"902-frontier" study README, section "One optimization with two bounded CP-SAT models"; that study
+is on a local-only commit, `2a38b49`, and is not on GitHub. Terminology for witnesses, certificates
+and scope follows the uncertainty note, PR #134 (branch `research/macro-micro-uncertainty`, file
+`docs/research/macro_micro_uncertainty.md`); "uncertainty note" below means that PR. This note asks a narrower question. Can
 Stage 1 compute, per site or per region, the set of *trade-offs* between demand coordinates, and
 leave the choice among them to Stage 2?
 
@@ -593,8 +594,8 @@ not compute*.
   `prod_{k >= 2} (R_k + 1)` points. Sketch: at most one non-dominated point per value of
   `(d_2..d_p)`. With epsilon boxes, replace `R_k + 1` by `ceil(R_k / eps_k) + 1`.
 - Per site this is small. For an address site the FLOW range is 0 to 3 and the arithmetic range a
-  few equivalents (`docs/studies/902-frontier/README.md`, section "Ranked representation
-  opportunities"), so its (arith, FLOW) front has at most 4 points.
+  few equivalents (the local-only 902-frontier study README at `2a38b49`, section "Ranked
+  representation opportunities"), so its (arith, FLOW) front has at most 4 points.
 - Across sites it is not. **THEOREM.** A composite front over `n` sites with `k` alternatives each has
   at most `min(k^n, size bound on the composite ranges)` points. Sketch: there are `k^n`
   combinations, and the size bound applies to any set of integer vectors. Whether `k^n` is
@@ -837,10 +838,10 @@ Part 3: all-optima criterion on witness (a); projection = site choices (e.g. 'PP
 Three reviewers examined this note independently, each on its own branch, before reading the
 others. The question put to them: if Stage 2 may choose only Pareto-optimal Stage 1 choices, does
 it recover every optimal schedule, or at least the optimal value? Their signed verdicts follow,
-shortened, with two coordinator corrections applied, organised by the mechanism each is about. The full reviews are on their branches and are
-not part of this PR.
+shortened, with two coordinator corrections applied, organised by the mechanism each is about. The full reviews are on local-only branches,
+not on GitHub, and are not part of this note. They are identified below by branch name and commit.
 
-| Review | Branch | Commit | File |
+| Review | Local-only branch | Commit | File on that branch |
 |---|---|---|---|
 | R1 formal | `research/pareto-review-r1-formal` | `c580c5e8` | `docs/research/pareto_review/r1_formal.md` |
 | R2 adversarial | `research/pareto-review-r2-adversarial` | `6fc122a8` | `docs/research/pareto_review/r2_adversarial.md`, `scripts/research/pareto_review/r2_adversarial.py` |
@@ -872,7 +873,7 @@ apart.
   projections"). Equal vectors are not a proved symmetry (R1 THEOREM 4).
 
 **OBSERVATION (MEASURED, SCOPED).** One measurement of mechanism (b) is reported by ppd-oracle,
-branch `research/ppd-l5`, commit `843db966`. On all 6 adversarial PPD instances, the tie-preserving
+local-only branch `research/ppd-l5`, commit `843db966`. On all 6 adversarial PPD instances, the tie-preserving
 PPD prune with a validated `U` left open exactly the oracle's optimal macro-state set: the same set,
 not just the same count. The scope is those 6 instances in the PPD instance model. It is not a
 statement about the kernel. I did not re-run it.
@@ -996,7 +997,7 @@ both. The coordinator reproduced both; I did not re-run either. The branch is no
 - Inclusive cutoff `U = 43`, a validated witnessed cost. Inclusive (`<= U`) keeps ties.
 
 **The certified Stage 1 bound (mechanism (b), two-sided form).** It is the existing Stage 1
-load-capacity row (PPD lane 2, `research/ppd-l2`, commit `e33cf882`), joined to the s2-fold builder.
+load-capacity row (PPD lane 2, local-only branch `research/ppd-l2`, commit `e33cf882`), joined to the s2-fold builder.
 
 - Site 1990 has 8 compulsory loads, and the machine issues 2 loads per cycle.
 - Under `a` or `c`, the readers of those loads are released no earlier than cycle 40. Under `b`,
@@ -1051,7 +1052,7 @@ command as example 1.
 - Witnessed local cutoff `U = 68`, inclusive, so ties are kept.
 
 **The certified Stage 1 bound (mechanism (b), count intervals).** It is lane 2's Stage 1 OBBT cohort
-relaxation (`research/ppd-l2`, commit `e33cf882`, merged into the study branch as `dc6bfe36`).
+relaxation (local-only branch `research/ppd-l2`, commit `e33cf882`, merged into the study branch as `dc6bfe36`).
 
 - Over all schedules of cost `<= 68`, it proves the counts `a = 0`, `b = 2`, `c = 2` of the 4 sites.
 - Both endpoints of each count interval coincide, so each count is proved exactly.
