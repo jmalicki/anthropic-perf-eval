@@ -822,3 +822,21 @@ def test_default_kernel_digest_and_pause_accounting_in_an_empty_bundle():
     alone = [{"flow": [["pause"]]}] + [b for b in bare[1:]]  # pause alone in bundle 0 (a scheduled cycle)
     counts = cycle_counts(alone, len(alone), pause_bundles=0, pause_ops=1)
     assert counts["verified_shape"] and counts["cycles"] == len(alone) - counts["empty_bundles"]
+
+
+@pytest.mark.parametrize("contract", ["per-yield-wrapped", "graded", "per-yield", "per-yield-postpass"])
+def test_report_matches_the_simulator_for_direct_binding_callers(tmp_path, contract):
+    """A direct caller of the binding passes no run_options_json: the JSON still records the build's
+    execution contract and pause bundles, so schedule_report's simulator count is machine.cycle."""
+    from scripts import schedule_report as sr
+
+    path = tmp_path / "s.json"
+    instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(
+        forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
+        execution_contract=contract, output_json=str(path))
+    opts = json.loads(path.read_text())["run_options"]
+    assert opts["execution_contract"] == contract and "pause_bundles" in opts and "pause_ops" in opts
+    run = sr.analyze(json.loads(path.read_text()))["run"]
+    assert run["simulator_cycles_exact"]
+    import problem
+    assert run["simulator_cycles"] == _machine_cycles(problem, json.loads(json.dumps(list(instrs))), False)

@@ -159,7 +159,8 @@ def analyze(d, buckets=10):
         "run": {
             "cycles": cycles,
             "empty_cycles": empty,
-            "simulator_cycles": cycles + (PAUSE_BUNDLES if opts.get("execution_contract", "per-yield-wrapped") == "per-yield-wrapped" else 0) - empty,
+            "simulator_cycles": cycles + opts.get("pause_bundles", PAUSE_BUNDLES if opts.get("execution_contract", "per-yield-wrapped") == "per-yield-wrapped" else 0) - empty,
+            "simulator_cycles_exact": "pause_bundles" in opts or opts.get("execution_contract", "per-yield-wrapped") != "per-yield-postpass",
             "scheduler": "cpsat" if use_cpsat else "greedy",
             "rounds": n_rounds,
             "batch_size": opts.get("batch_size"),
@@ -492,7 +493,7 @@ def format_table(labelled_reports):
     lines += [table_row(rep, label) for label, rep in labelled_reports]
     lines.append("")
     lines.append(f"Floor and gap are per emission. {SCOPE_NOTE} Simulator = cycles + {PAUSE_BUNDLES} pause bundles "
-                 "(0 under graded and per-yield, where the pause is an op of the schedule; the legacy per-yield-postpass may add one more bundle, so the column is then a lower bound) - cycles with no op. Round overlap = cycles each round shares with the previous one, summed "
+                 "(the build records its standalone pause bundles in run_options.pause_bundles: 2 wrapped, 0 graded and per-yield, where the pause is an op of the schedule, 0 or 1 under the legacy per-yield-postpass) - cycles with no op. Round overlap = cycles each round shares with the previous one, summed "
                  "(0 = rounds run strictly one after another).")
     return "\n".join(lines)
 

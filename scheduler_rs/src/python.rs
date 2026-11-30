@@ -1978,6 +1978,14 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             .as_ref()
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or_default();
+        // The actual build's pause shape, whatever the caller recorded: tools that turn
+        // scheduled cycles into simulator cycles read these, not a guess from the contract.
+        run_options.insert("execution_contract".into(), contract.as_str().into());
+        run_options.insert("pause_bundles".into(), pause_bundles.into());
+        run_options.insert(
+            "pause_ops".into(),
+            (match contract.as_str() { "graded" => 0usize, "per-yield" | "per-yield-postpass" => 1, _ => 2 }).into(),
+        );
         // Physical memory replay needs the shape actually used by the build.
         run_options.insert("forest_height".into(), forest_height.into());
         run_options.insert("batch_size".into(), batch_size.into());
