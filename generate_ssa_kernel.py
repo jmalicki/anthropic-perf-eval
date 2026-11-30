@@ -239,7 +239,7 @@ def main():
     if counts and args.show_scheduled_cycles:
         print(f"  [diagnostic] {len(instrs)} bundles: {cycle_breakdown(counts)}")
     if counts and not counts["verified_shape"]:
-        print("  !! The kernel is not one linear schedule" + (" between a leading and a trailing pause bundle" if counts["pause_bundles"] else " without control ops") + ": "
+        print("  !! The kernel is not one linear schedule" + (" between a leading and a trailing pause bundle" if counts.get("pause_bundles", PAUSE_BUNDLES) else " without control ops") + ": "
               "the cycle count is the static bundle count" + ("; validation checks it by execution."
                                                               if args.validate else ", not checked by execution."))
     if accounting_error:
@@ -521,7 +521,7 @@ def cycle_breakdown(counts):
         return (f"{counts['scheduled_cycles']} scheduled cycles; kernel is not one linear schedule between "
                 f"the expected pause bundles, so no relation is asserted")
     empty = counts["empty_bundles"]
-    return (f"{counts['scheduled_cycles']} scheduled cycles + {counts['pause_bundles']} pause bundles"
+    return (f"{counts['scheduled_cycles']} scheduled cycles + {counts.get('pause_bundles', PAUSE_BUNDLES)} pause bundles"
             + (f" - {empty} empty bundle{'s' if empty > 1 else ''} (not counted by the simulator)" if empty else ""))
 
 

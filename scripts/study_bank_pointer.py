@@ -115,7 +115,7 @@ def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
     floor = choice_floor(counts)
     slots = {engine: sum(len(bundle.get(engine, ())) for bundle in instrs) for engine in ENGINES}
     digest = hashlib.sha256(json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    accounted = cycle_counts(instrs, stats["cycles"], pause_bundles=stats["pause_bundles"], pause_ops=stats["pause_ops"])
+    accounted = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
     check_executed_cycles(cycles, instrs, "the local and upstream simulators")
     # Cycle format 2 (scripts/cycle_metric.py): "cycles" is the executed simulator count; rows
     # saved before the format held the schedule length under "schedule".
