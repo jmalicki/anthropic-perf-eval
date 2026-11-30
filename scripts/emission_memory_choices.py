@@ -20,7 +20,13 @@ EARLY_RULE = "early-branch-bit"
 EARLY_GROUPS = "early_branch_bit_groups"
 ROUTE_RULES = ("route-lanes-scratch-one", "route-lanes-bank-one")
 ROUTE_SITE = "route_lane_site"
-PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, CSE_CLASSES, CSE_SIGNATURE)
+ROUTE_SUBSET = "route_lane_sites"
+PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, ROUTE_SUBSET, CSE_CLASSES, CSE_SIGNATURE)
+
+
+def scratch_routes_applied(requested, stats):
+    return (stats.get("route_lane_selected_sites") == sorted(requested)
+            and stats.get("route_lane_refused_reason") is None)
 
 
 def seed_memory_options(plan, defaults, rules):
@@ -52,8 +58,9 @@ def without_graph_choices(options):
         # Legacy stages do not choose a new mask, so use recomputation.
         result["transform"] = [rule for rule in result.get("transform") or [] if rule != CSE_RULE] or None
         result[CSE_CLASSES] = result[CSE_SIGNATURE] = None
-    if result.get(ROUTE_SITE) is not None:
-        result[ROUTE_SITE] = None
+    for name in (ROUTE_SITE, ROUTE_SUBSET):
+        if result.get(name) is not None:
+            result[name] = None
     return result
 
 
@@ -92,6 +99,7 @@ class MemoryChoices:
             return []
         return sorted({(*row["point"][:-1], site)
                        for row in history if row["build_options"].get(CSE_CLASSES) is None
+                       and row["build_options"].get(ROUTE_SUBSET) is None
                        and any(rule in ROUTE_RULES for rule in row["build_options"].get("transform") or [])
                        for site in row.get("route_lane_sites", []) if site > 0})
 
@@ -230,6 +238,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
 
     def decode(point):
         trial = options | memory.decode(point, fixed_transforms)
+        if trial.get(ROUTE_SUBSET) is not None:
+            trial[ROUTE_SUBSET] = None
         if cse_masks:
             # A selected class mask is meaningful only in its discovery graph.
             trial.update({CSE_CLASSES: None, CSE_SIGNATURE: None})
@@ -262,6 +272,10 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                 if origin == "seed":
                     raise ValueError(f"route lane site {point[-1]} did not apply to the seed graph")
                 score["route_lane_refused"] = True
+        requested_subset = trial.get(ROUTE_SUBSET)
+        if (requested_subset is not None and "simulator_cycles" in score
+                and not scratch_routes_applied(requested_subset, score)):
+            raise ValueError(f"scratch route sites {requested_subset} did not apply to the seed graph")
         if cse_masks and CSE_RULE in (trial.get("transform") or []) and "simulator_cycles" in score:
             ids = [entry[0] for entry in score.get("pure_cse_candidates", [])]
             selected = score.get("pure_cse_selected")
@@ -319,8 +333,9 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                         evaluate(point, trial, "cse_discovery")
                         cse_after_discovery = True
                         continue
-                ordinary = [r for r in history if r["build_options"].get(CSE_CLASSES) is None]
-                if history[0]["build_options"].get(CSE_CLASSES) is not None:
+                graph_bound = (CSE_CLASSES, ROUTE_SUBSET)
+                ordinary = [r for r in history if all(r["build_options"].get(key) is None for key in graph_bound)]
+                if any(history[0]["build_options"].get(key) is not None for key in graph_bound):
                     ordinary.insert(0, history[0] | {"skip_nogood": True})
                 if early_rounds and n == 0:
                     strategy = "mixed"
@@ -336,7 +351,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                     break
                 point, prediction, status = proposal
                 if memory.route_sites and point[-1]:
-                    base = next(row for row in ordinary if row["build_options"].get(CSE_CLASSES) is None
+                    base = next(row for row in ordinary if not row.get("skip_nogood")
                                 and tuple(row["point"][:-1]) == point[:-1]
                                 and point[-1] in row.get("route_lane_sites", [])
                                 and any(rule in ROUTE_RULES for rule in row["build_options"].get("transform") or []))
