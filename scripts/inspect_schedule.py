@@ -579,8 +579,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     global KERNEL_LEADING_BUNDLES
     # A --no-pause build has no leading pause bundle: kernel bundle index = schedule cycle.
-    KERNEL_LEADING_BUNDLES = 1 if (sched.get("run_options") or {}).get("emit_pauses", True) else 0
-    s = Schedule(sched, load(args.kernel) if args.kernel else None)
+    kernel = load(args.kernel) if args.kernel else None
+    contract = (sched.get("run_options") or {}).get("execution_contract", "per-yield-wrapped")
+    KERNEL_LEADING_BUNDLES = 1 if contract == "per-yield-wrapped" else 0
+    if kernel is not None and contract == "per-yield":
+        first = (kernel["instrs"] if isinstance(kernel, dict) else kernel)[0]
+        KERNEL_LEADING_BUNDLES = int(list(first) == ["flow"] and [x[0] for x in first["flow"]] == ["pause"])
+    s = Schedule(sched, kernel)
     cycle = getattr(args, "cycle", None)
     if cycle is not None and getattr(args, "bundle", False):
         cycle -= KERNEL_LEADING_BUNDLES

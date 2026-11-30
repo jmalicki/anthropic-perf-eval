@@ -220,7 +220,7 @@ def main():
     build_time = time.time() - start_time
 
     try:
-        counts = cycle_counts(instrs, stats["cycles"], emit_pauses=stats.get("emit_pauses", True))
+        counts = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
         accounting_error = None
     except CycleAccountingError as e:
         counts = None
@@ -458,37 +458,53 @@ def linear_pause_wrapped(instrs):
     return not any(op in CONTROL_OPS for bundle in instrs[1:-1] for op in _ops(bundle, "flow"))
 
 
+def pause_op_count(instrs):
+    return sum(op == "pause" for bundle in instrs for op in _ops(bundle, "flow"))
+
+
 def linear_unpaused(instrs):
-    """True for the `--no-pause` shape (emit_pauses=False): no bundle has a pause or any other
-    control op, so every bundle runs once and the bundles are the schedule."""
+    """True when no bundle has a pause or any other control op: every bundle runs once and the
+    bundles are the schedule (graded contract, or per-yield pauses folded into other bundles
+    are excluded here: they are control ops)."""
     return not any(op in CONTROL_OPS for bundle in instrs for op in _ops(bundle, "flow"))
 
 
-def cycle_counts(instrs, scheduled_cycles, emit_pauses=True):
+def linear_with_pauses(instrs, pauses):
+    """True when the only control ops are `pauses` pause slots (any bundle): straight-line code
+    whose pauses are no-ops for the simulators' cycle count (a pause bundle counts as one cycle
+    only through its own bundle, not through the pause)."""
+    ops = [op for bundle in instrs for op in _ops(bundle, "flow") if op in CONTROL_OPS]
+    return ops == ["pause"] * pauses
+
+
+def cycle_counts(instrs, scheduled_cycles, pause_bundles=PAUSE_BUNDLES, pause_ops=None):
     """The benchmark cycle count of a built kernel, as a format-2 record fragment.
 
     Returns {"cycles": the simulator count (the benchmark number), "scheduled_cycles": the
-    builder's stats["cycles"], "empty_bundles", "verified_shape", "pause_bundles": 2 or 0,
-    "cycle_format": 2}.
+    builder's stats["cycles"], "empty_bundles", "verified_shape", "pause_bundles", "cycle_format": 2}.
 
-    `emit_pauses` is the builder's stats["emit_pauses"]. On the verified shape (linear_pause_wrapped,
-    or linear_unpaused for emit_pauses=False) the kernel must be exactly `scheduled_cycles` bundles
-    plus the pause bundles, and the count is then scheduled + pauses - empty bundles (empty bundles
-    occur in greedy schedules: the default 16-round greedy is 2005 scheduled and 1992 simulator
-    cycles); anything else raises CycleAccountingError. On any other shape no relation to the
-    schedule is asserted, "verified_shape" is False, and the static count is only trustworthy once a
-    simulator run confirms it (validate_kernel, check_executed_cycles).
+    `pause_bundles` is the builder's stats["pause_bundles"] (standalone pause bundles: 2 under the
+    default per-yield-wrapped contract, 0 under graded, 0 to 2 under per-yield) and `pause_ops` its
+    stats["pause_ops"] (pause slots in all: 2, or 0 under graded). On the verified shape
+    (straight-line, only those pause slots as control ops) the kernel must be exactly
+    `scheduled_cycles + pause_bundles` bundles, and the count is then scheduled + pause_bundles -
+    empty bundles (empty bundles occur in greedy schedules: the default 16-round greedy is 2005
+    scheduled and 1992 simulator cycles); anything else raises CycleAccountingError. On any other
+    shape no relation to the schedule is asserted, "verified_shape" is False, and the static count
+    is only trustworthy once a simulator run confirms it (validate_kernel, check_executed_cycles).
     """
     cycles, empty = simulator_cycles(instrs)
-    pauses = PAUSE_BUNDLES if emit_pauses else 0
-    verified = linear_pause_wrapped(instrs) if emit_pauses else linear_unpaused(instrs)
-    if verified and len(instrs) != scheduled_cycles + pauses:
+    if pause_ops is None:
+        pause_ops = 2 if pause_bundles else 0
+    # The default contract has exactly one leading and one trailing standalone pause bundle.
+    verified = (linear_pause_wrapped(instrs) if (pause_bundles, pause_ops) == (2, 2)
+                else linear_with_pauses(instrs, pause_ops))
+    if verified and len(instrs) != scheduled_cycles + pause_bundles:
         raise CycleAccountingError(
-            f"CYCLE COUNT MISMATCH: {len(instrs)} bundles for {scheduled_cycles} scheduled cycles"
-            + (" between one leading and one trailing pause bundle" if pauses else " with no pause bundles")
-            + f" (simulator count {cycles}, empty bundles {empty})")
+            f"CYCLE COUNT MISMATCH: {len(instrs)} bundles for {scheduled_cycles} scheduled cycles and "
+            f"{pause_bundles} standalone pause bundles (simulator count {cycles}, empty bundles {empty})")
     return {"cycles": cycles, "scheduled_cycles": scheduled_cycles, "empty_bundles": empty,
-            "verified_shape": verified, "pause_bundles": pauses, "cycle_format": 2}
+            "verified_shape": verified, "pause_bundles": pause_bundles, "cycle_format": 2}
 
 
 def check_executed_cycles(executed, instrs, where="simulator"):

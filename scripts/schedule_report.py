@@ -159,7 +159,7 @@ def analyze(d, buckets=10):
         "run": {
             "cycles": cycles,
             "empty_cycles": empty,
-            "simulator_cycles": cycles + (PAUSE_BUNDLES if opts.get("emit_pauses", True) else 0) - empty,
+            "simulator_cycles": cycles + (PAUSE_BUNDLES if opts.get("execution_contract", "per-yield-wrapped") == "per-yield-wrapped" else 0) - empty,
             "scheduler": "cpsat" if use_cpsat else "greedy",
             "rounds": n_rounds,
             "batch_size": opts.get("batch_size"),
@@ -492,7 +492,7 @@ def format_table(labelled_reports):
     lines += [table_row(rep, label) for label, rep in labelled_reports]
     lines.append("")
     lines.append(f"Floor and gap are per emission. {SCOPE_NOTE} Simulator = cycles + {PAUSE_BUNDLES} pause bundles "
-                 "(0 with --no-pause) - cycles with no op. Round overlap = cycles each round shares with the previous one, summed "
+                 "(0 under graded; 0 to 2 under per-yield, where pauses share bundles that have a free flow slot, so this column is then a lower bound) - cycles with no op. Round overlap = cycles each round shares with the previous one, summed "
                  "(0 = rounds run strictly one after another).")
     return "\n".join(lines)
 

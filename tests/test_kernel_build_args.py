@@ -656,8 +656,8 @@ def test_no_pause_kernel_is_two_cycles_shorter_and_validates():
     assert bare == paused[1:-1]
     assert not any("pause" in [s[0] for s in b.get("flow", [])] for b in bare)
 
-    paused_counts = cycle_counts(paused, paused_stats["cycles"], emit_pauses=True)
-    bare_counts = cycle_counts(bare, bare_stats["cycles"], emit_pauses=False)
+    paused_counts = cycle_counts(paused, paused_stats["cycles"], pause_bundles=paused_stats["pause_bundles"])
+    bare_counts = cycle_counts(bare, bare_stats["cycles"], pause_bundles=bare_stats["pause_bundles"])
     assert paused_counts["pause_bundles"] == 2 and bare_counts["pause_bundles"] == 0
     assert bare_counts["verified_shape"] and bare_counts["cycles"] == bare_stats["cycles"] - bare_counts["empty_bundles"]
     assert paused_counts["cycles"] - bare_counts["cycles"] == 2
@@ -705,3 +705,60 @@ def test_no_pause_kernel_breaks_the_per_yield_debug_harness():
             forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
             emit_pauses=emit_pauses)
         assert first_yield_matches(json.loads(json.dumps(list(instrs)))) is expect, emit_pauses
+
+
+def test_per_yield_contract_places_pauses_and_passes_the_per_yield_harness():
+    """execution_contract="per-yield": one pause, in a bundle before the first store (standalone only
+    without a free flow slot); the per-yield harness
+    (one run() per reference_kernel2 yield, memory compared at each) passes on both simulators,
+    graded runs pass, the kernel is dataflow-proved, and accounting is scheduled + standalone pauses."""
+    import importlib.util
+
+    from generate_ssa_kernel import cycle_counts, validate_kernel
+    from verification import kernel_dataflow
+
+    spec = importlib.util.spec_from_file_location(
+        "frozen_problem", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                       "upstream", "tests", "frozen_problem.py"))
+    frozen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(frozen)
+    import problem
+
+    def per_yield_ok(module, instrs):
+        random.seed(123)
+        forest = module.Tree.generate(10)
+        mem = module.build_mem_image(forest, module.Input.generate(forest, 16, 2))
+        machine = module.Machine(mem, instrs, module.DebugInfo(scratch_map={}), n_cores=module.N_CORES)
+        machine.enable_pause = True
+        machine.enable_debug = False
+        for i, ref in enumerate(module.reference_kernel2(mem)):
+            machine.run()
+            vp = ref[6]  # values only: the default build does not store the final indices
+            if machine.mem[vp:vp + 16] != ref[vp:vp + 16]:
+                return False
+        return True
+
+    builds = {}
+    for contract in ("per-yield-wrapped", "per-yield", "graded"):
+        path = f"/tmp/contract_test_{contract}.json"
+        instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
+            execution_contract=contract, output_json=path)
+        builds[contract] = (json.loads(json.dumps(list(instrs))), stats, path)
+        assert stats["execution_contract"] == contract
+    for contract, (instrs, stats, path) in builds.items():
+        counts = cycle_counts(instrs, stats["cycles"], pause_bundles=stats["pause_bundles"], pause_ops=stats["pause_ops"])
+        assert counts["verified_shape"], contract
+        assert counts["cycles"] == stats["cycles"] + stats["pause_bundles"] - counts["empty_bundles"]
+        with open(path) as f:
+            assert kernel_dataflow.check(instrs, json.load(f)).ok, contract
+        assert validate_kernel(instrs, 10, 16, 2, 123, values_only=True), contract
+        for module in (problem, frozen):
+            assert per_yield_ok(module, instrs) is (contract != "graded"), (contract, module.__name__)
+    pause_slots = lambda ins: [(i, s) for i, b in enumerate(ins) for s in b.get("flow", []) if s[0] == "pause"]
+    assert pause_slots(builds["graded"][0]) == []
+    instrs, stats, _ = builds["per-yield"]
+    stores = [i for i, b in enumerate(instrs) if b.get("store")]
+    (p0, _), = pause_slots(instrs)  # one pause serves both yields: run #2 runs to the program end
+    assert p0 < stores[0], "pause 0 must precede the first store: a co-issued store would be observed"
+    assert stats["pause_bundles"] <= 1
