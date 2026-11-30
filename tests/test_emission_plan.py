@@ -192,3 +192,20 @@ def test_packet_count_binding_rejects_unsupported_layout(change):
     options.update(change)
     with pytest.raises(ValueError):
         scheduler_rs.build_tick_tock_kernel_ssa(**options)
+
+
+def test_route_lane_selector_plan_and_explicit_overrides():
+    from kernel_build_args import emission_options
+
+    plan = {"format": "emission-plan/1", "rounds": 2, "groups": 2,
+            "forest_height": 3, "access": ["bits", "bits"], "route_lane_site": 2}
+    options = {"emission_plan": plan, "rounds": 2, "batch_size": 16,
+               "forest_height": 3, "transform": ["route-lanes-bank-one"]}
+    assert emission_options(options.get)["route_lane_site"] == 2
+    assert emission_options({**options, "route_lane_site": 0}.get)["route_lane_site"] == 0
+    assert emission_options({**options, "route_lane_site": None}.get)["route_lane_site"] is None
+    for invalid in (-1, True, "2"):
+        with pytest.raises(ValueError, match="nonnegative integer"):
+            emission_options({**options, "route_lane_site": invalid}.get)
+    with pytest.raises(ValueError, match="requires a terminal"):
+        emission_options({**options, "transform": None}.get)
