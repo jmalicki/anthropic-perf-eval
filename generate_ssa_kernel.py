@@ -337,21 +337,20 @@ def passed_message(values_only):
 
 
 def print_schedule_report(scheduler_json_path, full, diagnostics=False):
-    """Print the capacity floor for the ops this run emitted and what binds it.
+    """Print the schedule report: the summary under -q, the whole report (engine use, emitted
+    ops, floors, utilisation; scripts/schedule_report.py) otherwise.
 
-    The floor bounds the schedule length, not the simulator count, so the gap to it and the
-    whole report (both in scheduled cycles) are diagnostics: with `diagnostics`
-    (--show-scheduled-cycles) the summary with the gap under -q, the whole report
-    (scripts/schedule_report.py) otherwise. The floor is conditional on the emission; it is not
-    a bound on the problem."""
+    Lines that state a count in scheduled cycles (the schedule length, the gap to the floor,
+    round spans) are diagnostics, printed only with `diagnostics` (--show-scheduled-cycles):
+    the run's one cycle number is the simulator count. The floor is conditional on the
+    emission; it is not a bound on the problem."""
     try:
         from scripts import schedule_report
 
         with open(scheduler_json_path) as f:
             report = schedule_report.analyze(json.load(f))
-        full = full and diagnostics
         if full:
-            lines = schedule_report.format_report(report).splitlines()
+            lines = schedule_report.format_report(report, scheduled=diagnostics).splitlines()
         else:
             lines = [line for line in schedule_report.summary_lines(report)
                      if diagnostics or not line.startswith("Gap to floor")]

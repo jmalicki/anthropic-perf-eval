@@ -348,35 +348,47 @@ def test_executed_count_mismatch_is_reported(capsys):
     assert validate_kernel(instrs, 10, 16, 2, 123)
 
 
-def test_cli_prints_one_cycle_number(tmp_path, monkeypatch, capsys):
+def test_cli_prints_one_cycle_number(tmp_path, monkeypatch, capfd):
     """generate_ssa_kernel.py prints one cycle number, the simulator count, and the speedup from
-    it; the schedule length appears only with --show-scheduled-cycles."""
+    it. The default (non -q) output keeps the schedule report's engine table, emitted ops and
+    floor, but no line in scheduled cycles (schedule length, gap, round spans) and no bundle
+    count; those appear only with --show-scheduled-cycles. capfd also sees the Rust log."""
     import re
 
     import generate_ssa_kernel
 
     monkeypatch.chdir(tmp_path)
-    argv = ["generate_ssa_kernel.py", "--use-greedy", "-q", "--rounds", "2", "--batch-size", "16",
+    argv = ["generate_ssa_kernel.py", "--use-greedy", "--rounds", "2", "--batch-size", "16",
             "--validate", "--no-dataflow-check", "--save-kernel", "k.json"]
-    monkeypatch.setattr(sys, "argv", argv)
-    assert generate_ssa_kernel.main() == 0
-    out = capsys.readouterr().out
-    assert len(re.findall(r"^  Cycles: ", out, re.M)) == 1
-    assert "cheduled cycles" not in out and "[diagnostic]" not in out and "!!" not in out
-    # No second number: no bundle count and no gap to the (schedule-length) floor.
-    assert "Instructions:" not in out and "Gap to floor" not in out and "Emission floor" in out
-    headline = int(re.search(r"^  Cycles: (\d+)$", out, re.M).group(1))
-    instrs, _ = generate_ssa_kernel.load_kernel_from_json("k.json")
-    assert headline == simulator_cycles(instrs)[0]
-    assert f"Speedup: {generate_ssa_kernel.BASELINE / headline:.1f}x" in out
+    for quiet in (False, True):
+        monkeypatch.setattr(sys, "argv", argv + (["-q"] if quiet else []))
+        assert generate_ssa_kernel.main() == 0
+        out = capfd.readouterr().out
+        assert len(re.findall(r"^  Cycles: ", out, re.M)) == 1
+        headline = int(re.search(r"^  Cycles: (\d+)$", out, re.M).group(1))
+        instrs, _ = generate_ssa_kernel.load_kernel_from_json("k.json")
+        assert headline == simulator_cycles(instrs)[0]
+        assert f"Speedup: {generate_ssa_kernel.BASELINE / headline:.1f}x" in out
+        assert "Instructions:" not in out and "Gap" not in out and "[diagnostic]" not in out and "!!" not in out
+        assert "Capacity floor for this emission" in out or "Emission floor" in out
+        if not quiet:
+            assert "Engine   ops    cap  slots   util" in out and "Emitted:" in out
+            assert re.search(r"^  Schedule: scheduler=", out, re.M)  # no schedule length in the header
+            assert "Round  first" not in out and "scheduled cycles)" not in out.split("Results:")[1]
+        # The only other figures in cycles are bounds (floors), labelled as such; no measured
+        # count but the headline: every "<n> cycles" outside the floor/bound lines is the headline.
+        measured = [int(n) for line in out.splitlines()
+                    if not re.search(r"floor|bound|per cycle|schedule length|scheduled", line, re.I)
+                    for n in re.findall(r"(\d+) cycles\b", line)]
+        assert set(measured) <= {headline}, measured
 
     monkeypatch.setattr(sys, "argv", argv + ["--show-scheduled-cycles"])
     assert generate_ssa_kernel.main() == 0
-    out = capsys.readouterr().out
+    out = capfd.readouterr().out
     line = re.search(r"\[diagnostic\] (\d+) bundles: (\d+) scheduled cycles \+ 2 pause bundles - (\d+) empty bundle", out)
     assert int(line.group(1)) == len(instrs) == int(line.group(2)) + 2
     assert int(line.group(2)) + 2 - int(line.group(3)) == headline
-    assert "Gap to floor" in out
+    assert "Gap: achieved" in out and "Round  first" in out and "scheduled cycles)" in out
 
 
 def test_relaxed_scratch_flags_reach_kwargs_and_run_options():

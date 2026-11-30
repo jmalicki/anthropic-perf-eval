@@ -700,7 +700,7 @@ def explain_cycle(kernel: dict | list, sched: dict, cycle: int) -> list[str]:
 
 
 def format_report(report: Report, limit: int = 5) -> str:
-    head = (f"dataflow replay: {report.kernel_ops} kernel ops over {report.cycles} cycles "
+    head = (f"dataflow replay: {report.kernel_ops} kernel ops over {report.cycles} bundles "
             f"against {report.ssa_values} SSA values")
     if report.ok:
         qualifier = report.memory_assumptions or "for all inputs"
