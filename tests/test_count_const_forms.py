@@ -20,8 +20,10 @@ M = 1 << 32
 
 def simulator(op, a, b):
     """problem.py's scalar ALU on words in [0, 2**32) (the result is reduced mod 2**32)."""
-    return {"add": a + b, "sub": a - b, "mul": a * b, "shl": a << b if b < 64 else 0,
-            "xor": a ^ b, "or": a | b}[op] % M
+    if op == "shl" and b > 4096:
+        return 0  # (a << b) % 2**32 for b >= 32 (the Python big shift would need b bits)
+    return {"add": lambda: a + b, "sub": lambda: a - b, "mul": lambda: a * b, "shl": lambda: a << b,
+            "xor": lambda: a ^ b, "or": lambda: a | b}[op]() % M  # problem.py: res % 2**32, `<<` included
 
 
 def test_relations_agree_with_the_simulator_on_edge_and_random_words():
@@ -112,15 +114,17 @@ def kernel_2r16(tmp_path_factory):
 def test_json_lists_the_emitters_const_encodings(kernel_2r16):
     consts = [o for o in kernel_2r16["ssa_ops"] if o["opcode"] == "const_choice"]
     assert consts and all(o["const_encodings"][:2] == [{"enc": "load"}, {"enc": "add_imm"}] for o in consts)
-    producer_of = const_forms.producers_by_value(kernel_2r16["ssa_ops"])
+    by_id = {o["id"]: o for o in kernel_2r16["ssa_ops"]}
     derived = 0
     for o in consts:
         for e in o["const_encodings"][2:]:
             a, b = e["reads"]
             assert const_forms.check_relation(e["opcode"], a, b, const_forms.const_value(o))
-            assert const_forms.wrap(a) in producer_of and const_forms.wrap(b) in producer_of
-            # emitted earlier: the producers have smaller ids, so the reads form no cycle
-            assert producer_of[const_forms.wrap(a)] < o["id"] and producer_of[const_forms.wrap(b)] < o["id"]
+            for value, p in zip((a, b), e["producers"]):
+                # the named producer holds the value, and was emitted earlier (no cycle)
+                assert by_id[p]["produces_constant"] == value if "produces_constant" in by_id[p] else \
+                    const_forms.const_value(by_id[p]) == const_forms.wrap(value)
+                assert p < o["id"]
             derived += 1
     assert derived
 
@@ -186,13 +190,12 @@ def kernel_alu_first(tmp_path_factory):
 def alu_sources(d):
     """(const op, lowered ALU op, encoding name or None): the source's ALU-derived constants."""
     ssa = {o["id"]: o for o in d["ssa_ops"]}
-    producer_of = const_forms.producers_by_value(d["ssa_ops"])
     out = []
     for lo in d["ops"]:
         if lo.get("from_const_choice") is not None and lo["engine"] == "alu":
             op = ssa[lo["from_const_choice"]]
             try:
-                enc = const_forms.source_alu_encoding(op, lo, d, producer_of)
+                enc = const_forms.source_alu_encoding(op, lo, d)
             except from_ssa.CutRefused:
                 enc = None
             out.append((op, lo, enc))
@@ -218,7 +221,10 @@ def test_alu_sourced_window_is_cut_and_keeps_every_optimal_encoding(kernel_alu_f
     # window machinery on all of this source's ALU constants, declare every `a + b` pair of produced
     # constants as listed for them (a synthetic edit of the list, not a kernel the pipeline built); the
     # mapper still has to pick the pair by the scratch words the lowered op reads.
-    producer_of = const_forms.producers_by_value(d["ssa_ops"])
+    producer_of = {}  # the model's rule: the first op that produces a constant
+    for o in d["ssa_ops"]:
+        if o["opcode"] == "const_choice":
+            producer_of.setdefault(const_forms.const_value(o), o["id"])
     for op_, lo_, enc_ in found:
         if enc_:
             continue
@@ -226,7 +232,8 @@ def test_alu_sourced_window_is_cut_and_keeps_every_optimal_encoding(kernel_alu_f
         for a_ in producer_of:
             for b_ in producer_of:
                 if a_ <= b_ and const_forms.check_relation("add", a_, b_, target):
-                    op_["const_encodings"].append({"enc": "alu", "opcode": "add", "reads": [a_, b_]})
+                    op_["const_encodings"].append({"enc": "alu", "opcode": "add", "reads": [a_, b_],
+                                                   "producers": [producer_of[a_], producer_of[b_]]})
     found = alu_sources(d)
     mapped = [x for x in found if x[2]]
     assert len(mapped) == len(found), [x[0]["id"] for x in found if not x[2]]
@@ -279,3 +286,35 @@ def test_derivation_lifetime_binds_in_stage2():
     assert tight["status"] == loose["status"] == "OPTIMAL"
     assert tight["validation"]["ok"] and loose["validation"]["ok"]
     assert (loose["value"], tight["value"]) == (5, 6)
+
+
+def test_operands_resolve_to_the_listed_producers_not_to_a_value_lookup():
+    """B1 (review): when a value has several producers the model uses the first op; the JSON names it,
+    and the instance edge follows that name whatever other op also produces the value."""
+    op = {"id": 9, "opcode": "const_choice", "srcs": [{"Imm": 3}],
+          "const_encodings": [{"enc": "load"}, {"enc": "add_imm"},
+                              {"enc": "alu", "opcode": "add", "reads": [1, 2], "producers": [4, 7]}]}
+    alts = const_forms.const_alternatives(op, lambda p: f"site:{p}")
+    assert alts["alu:add:1:2"]["ops"][0]["preds"] == ["site:4", "site:7"]
+    with pytest.raises(ValueError, match="lacks `producers`"):
+        bad = copy.deepcopy(op)
+        del bad["const_encodings"][2]["producers"]
+        const_forms.const_alternatives(bad, lambda p: f"site:{p}")
+
+
+def test_const_choice_without_alternatives_is_the_binary_choice():
+    op = {"id": 9, "opcode": "const_choice", "srcs": [{"Imm": 3}], "const_encodings": []}
+    assert set(const_forms.const_alternatives(op, lambda p: p)) == {"load", "add_imm"}
+
+
+def test_pipeline_drops_restrictions_the_model_cannot_take():
+    """N1 (review): restrictions on ConstChoice sites stay proved but are not passed on."""
+    from solver.count_bounds import pipeline
+    inst = {"sites": [{"id": "2", "cohort_key": "const_choice"}, {"id": "5", "cohort_key": "select_choice"}]}
+    cert = {"restrictions": {"fix_not": {"2": ["alu:add:2:2"], "5": ["fma"]},
+                             "count_rows": [{"sites": ["2"], "enc": "load", "lo": 0, "hi": 1},
+                                            {"sites": ["5"], "enc": "fma", "lo": 0, "hi": 1}]}}
+    pipeline._keep_materialisable(cert, inst)
+    assert cert["restrictions"] == {"fix_not": {"5": ["fma"]},
+                                    "count_rows": [{"sites": ["5"], "enc": "fma", "lo": 0, "hi": 1}]}
+    assert cert["not_materialised"]["fix_not"] == {"2": ["alu:add:2:2"]}

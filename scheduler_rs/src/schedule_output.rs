@@ -439,8 +439,9 @@ struct SsaOpDebugOut {
     const_alu_derivable: Option<bool>,
     /// ConstChoice only: every encoding the emitter offered whose operands are all produced by
     /// some op of the program (`load`, `add_imm`, and the ALU derivations from constants emitted
-    /// earlier), as `{"enc": ..., "opcode"?: ..., "reads"?: [values]}`. Operands are named by
-    /// the constant value they hold; an op that produces that value is the producer.
+    /// earlier), as `{"enc": ..., "opcode"?: ..., "reads"?: [values], "producers"?: [op ids]}`.
+    /// `producers` names, per read value, the op the model resolves it to: the first op that
+    /// produces that constant (a constant load, add_imm or ConstChoice).
     #[serde(skip_serializing_if = "Option::is_none")]
     const_encodings: Option<Vec<serde_json::Value>>,
     /// Emitter region tag (`SsaOp::region`): a hint about which region the op was emitted
@@ -557,9 +558,16 @@ fn const_alu_derivable(op: &crate::types::SsaOp, produced: &HashSet<i64>) -> boo
 }
 
 /// The encodings a ConstChoice offers, as JSON (see `SsaOpDebugOut::const_encodings`).
-fn const_encodings_json(op: &crate::types::SsaOp, produced: &HashSet<i64>) -> Vec<serde_json::Value> {
+fn const_encodings_json(
+    op: &crate::types::SsaOp,
+    produced: &HashSet<i64>,
+    producer: &HashMap<i64, usize>,
+) -> Vec<serde_json::Value> {
     use crate::types::ConstEncoding as E;
-    let alu = |opcode: &str, reads: Vec<i64>| serde_json::json!({"enc": "alu", "opcode": opcode, "reads": reads});
+    let alu = |opcode: &str, reads: Vec<i64>| {
+        let producers: Vec<usize> = reads.iter().map(|v| producer[v]).collect();
+        serde_json::json!({"enc": "alu", "opcode": opcode, "reads": reads, "producers": producers})
+    };
     op.const_alternatives
         .iter()
         .flatten()
@@ -667,6 +675,13 @@ pub fn write_ssa_schedule_json(
     let ssa_ops_debug: Option<Vec<SsaOpDebugOut>> = result.ssa_ops.as_ref().map(|ssa_ops| {
         // Values some op produces: what an ALU alternative's operands must be for the model.
         let produced: HashSet<i64> = ssa_ops.iter().filter_map(|op| op.produces_constant).collect();
+        // The producer the model resolves a value to: the FIRST op (in op order) that produces it.
+        let mut producer: HashMap<i64, usize> = HashMap::new();
+        for op in ssa_ops.iter() {
+            if let Some(v) = op.produces_constant {
+                producer.entry(v).or_insert(op.id);
+            }
+        }
         ssa_ops
             .iter()
             .map(|op| {
@@ -727,7 +742,7 @@ pub fn write_ssa_schedule_json(
                     const_alu_derivable: (op.opcode == crate::types::Opcode::ConstChoice)
                         .then(|| const_alu_derivable(op, &produced)),
                     const_encodings: (op.opcode == crate::types::Opcode::ConstChoice)
-                        .then(|| const_encodings_json(op, &produced)),
+                        .then(|| const_encodings_json(op, &produced, &producer)),
                     region: op.region.map(|r| RegionTagOut {
                         id: r.id,
                         kind: r.kind.as_str(),

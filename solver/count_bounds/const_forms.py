@@ -66,28 +66,21 @@ def const_value(op):
     return wrap(src["Imm"])
 
 
-def producers_by_value(ssa_ops):
-    """``{value: op id}`` of the op producing each constant (ConstChoice or plain constant op)."""
-    out = {}
-    for o in ssa_ops:
-        if o["opcode"] == "const_choice" or (o["opcode"] in ("const", "load") and len(o["srcs"]) == 1
-                                              and "Imm" in o["srcs"][0] and o["engine"] == "load"
-                                              and o.get("var_type") == "constant"):
-            out.setdefault(const_value(o), o["id"])
-    return out
-
-
-def const_alternatives(op, producer_of, resolve):
+def const_alternatives(op, resolve):
     """``{encoding: alternative}`` for one ConstChoice op, or ``None`` when the JSON has no list.
 
-    ``producer_of`` maps a constant value to the producing op id; ``resolve(op_id)`` returns the
-    pred name for that producer (``"site:<id>"`` in the window or an input name) or ``None`` when
-    it cannot be named, in which case that derivation is left out only if the model cannot take it
-    either: the caller must refuse the window instead, so ``resolve`` raises rather than returns None.
+    The emitter's list comes with the producers the CP-SAT model resolves each operand to (the first
+    op that produces the value: a constant load, an add_imm or a ConstChoice), so the instance's edges
+    are the model's. ``resolve(op_id)`` returns the pred name for a producer (``"site:<id>"`` in the
+    window, or an input name) and raises ``Unrealisable``-like exceptions of the caller's choice when
+    it cannot be named: the caller must refuse or drop the derivation, never mis-name it.
+    An empty list (no ``const_alternatives`` on the op) is the model's binary load / add_imm choice.
     """
     encodings = op.get("const_encodings")
     if encodings is None:
         return None
+    if not encodings:
+        encodings = [{"enc": "load"}, {"enc": "add_imm"}]
     target = const_value(op)
     alts = {}
     for e in encodings:
@@ -99,9 +92,10 @@ def const_alternatives(op, producer_of, resolve):
             a, b = e["reads"]
             if not check_relation(e["opcode"], a, b, target):
                 raise ValueError(f"const {op['id']}: {e['opcode']}({a}, {b}) is not {target}")
+            if "producers" not in e:
+                raise ValueError(f"const {op['id']}: the scheduler JSON lacks `producers`; rebuild scheduler_rs")
             preds = []
-            for v in (a, b):
-                p = producer_of[wrap(v)]
+            for p in e["producers"]:
                 if p == op["id"]:
                     raise ValueError(f"const {op['id']}: derivation reads itself")
                 name = resolve(p)
@@ -130,7 +124,7 @@ def _vreg_key(dest):
     return f"VReg {{ id: {int(dest[1:-2])}, width: {width} }}"
 
 
-def source_alu_encoding(op, lowered, d, producer_of):
+def source_alu_encoding(op, lowered, d):
     """The alternative name (``alu:<op>:<a>:<b>``) of the ALU op a source placement used for ConstChoice
     ``op``, found by the scratch words the lowered op reads (``slot`` = ``[opcode, dest, left, right]``)
     against the words of the operand producers. Refuses, never guesses: a derivation the emitter did not
@@ -152,7 +146,7 @@ def source_alu_encoding(op, lowered, d, producer_of):
             continue
         a, b = (wrap(v) for v in e["reads"])
         try:
-            wa, wb = (addr[_vreg_key(ssa[producer_of[v]]["dest"])] for v in (a, b))
+            wa, wb = (addr[_vreg_key(ssa[p]["dest"])] for p in e["producers"])
         except KeyError:
             continue
         if (wa, wb) == (left, right) or (opcode in COMMUTATIVE and (wb, wa) == (left, right)):

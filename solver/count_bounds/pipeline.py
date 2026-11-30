@@ -30,12 +30,44 @@ MODEL_OPTIONS = ("forest_height", "n_nodes", "batch_size", "rounds", "values_onl
                  "transform", "scratch_size", "scratch_model", "enable_cse_groups")
 
 
+MATERIALISABLE = {"select_choice": ("vselect", "fma")}
+
+
+def _keep_materialisable(cert, inst):
+    """Drop the proved restrictions the CP-SAT model cannot be given (its ``choice_restrictions``
+    constrain SelectChoice literals only): they stay proved facts in ``not_materialised`` and are
+    imposed on nothing, never reach Rust as an error."""
+    restr = cert.get("restrictions") or {}
+    if not restr:
+        return
+    cohort = {s["id"]: s["cohort_key"] for s in inst["sites"]}
+    ok = lambda site, enc: enc in MATERIALISABLE.get(cohort.get(site), ())  # noqa: E731
+    kept = dict(restr)
+    dropped = {}
+    fix = {s: [e for e in encs if ok(s, e)] for s, encs in restr.get("fix_not", {}).items()}
+    lost = {s: [e for e in encs if not ok(s, e)] for s, encs in restr.get("fix_not", {}).items()}
+    if "fix_not" in restr:
+        kept["fix_not"] = {s: e for s, e in fix.items() if e}
+        if any(lost.values()):
+            dropped["fix_not"] = {s: e for s, e in lost.items() if e}
+    rows = restr.get("count_rows", [])
+    keep_rows = [r for r in rows if all(ok(s, r["enc"]) for s in r["sites"])]
+    if "count_rows" in restr:
+        kept["count_rows"] = keep_rows
+        if len(keep_rows) != len(rows):
+            dropped["count_rows"] = [r for r in rows if r not in keep_rows]
+    if dropped:
+        cert["not_materialised"] = dropped
+        cert["restrictions"] = {k: v for k, v in kept.items() if v}
+
+
 def stage1(sched, time_limit=10.0, det_time=5.0, forms=("load", "add_imm")):
     """Certificate for a scheduler output JSON (dict). Raises ``from_ssa.CutRefused``."""
     total = max(o["cycle"] for o in sched["ssa_ops"]) + 1
     inst, source, rep = from_ssa.cut(sched, 0, total, name="program", target="scheduler", forms=forms)
     cert = bounds.derive(inst, time_limit=time_limit, det_time=det_time, schedule=source,
                          schedule_source="replayed greedy incumbent of this build")
+    _keep_materialisable(cert, inst)
     cert["scope"] = ("SCOPED: the scheduler's CP-SAT model of this emission (SSA ids of git_sha "
                      f"{sched.get('git_sha')}, these run options), SelectChoice/ConstChoice forms as listed in "
                      "the instance; cutoff makespan <= U of the replayed incumbent; no window, no pins")

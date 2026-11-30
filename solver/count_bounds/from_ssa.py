@@ -101,7 +101,7 @@ def _choice_alternatives(op, preds):
     return None
 
 
-def _with_alu_forms(op, alts, ssa, producer_of, wset, t0, t1, inputs):
+def _with_alu_forms(op, alts, ssa, wset, t0, t1, inputs):
     """``alts`` plus the emitter's ALU derivations of ConstChoice ``op`` (see ``const_forms``)."""
     def resolve(p):
         if p in wset:
@@ -111,7 +111,7 @@ def _with_alu_forms(op, alts, ssa, producer_of, wset, t0, t1, inputs):
         nm = f"in{p}"
         inputs[nm] = {"ready": max(0, ssa[p]["cycle"] + 1 - t0), "words": 1}
         return nm
-    listed = const_forms.const_alternatives(op, producer_of, lambda p: p)
+    listed = const_forms.const_alternatives(op, lambda p: p)
     if listed is None:
         raise CutRefused(f"const {op['id']}: the scheduler JSON lacks const_encodings; rebuild scheduler_rs")
     out = dict(alts)
@@ -152,7 +152,7 @@ def _source_encoding(op, lowered, ctx=None):
             if ctx is None or "alu" not in ctx["forms"]:
                 raise CutRefused(f"const {op['id']}: the source derived it on the ALU; offer --const-forms "
                                  "load,add_imm,alu (ALU-derived constants are not described otherwise)")
-            return const_forms.source_alu_encoding(op, mine[0], ctx["d"], ctx["producer_of"]), {"op": mine[0]}
+            return const_forms.source_alu_encoding(op, mine[0], ctx["d"]), {"op": mine[0]}
         raise CutRefused(f"const {op['id']}: source lowering {[lo['opcode'] for lo in mine]} not offered")
     return op["engine"], None
 
@@ -204,7 +204,6 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
     for i in win:
         if ssa[i]["engine"] == "eliminated_broadcast":
             raise CutRefused(f"op {i}: eliminated broadcast")
-    producer_of = const_forms.producers_by_value(list(ssa.values()))
     sites, inputs, deadlines = [], {}, []
     source_ops, encoding, owned = {}, {}, set()
     for i in win:
@@ -213,7 +212,7 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
         alts = _alternatives(op, shift_on, opts, target, forms)
         # a forced --const-choice keeps only the forced form (alts then has one entry)
         if op["opcode"] == "const_choice" and "alu" in forms and len(alts) > 1:
-            alts = _with_alu_forms(op, alts, ssa, producer_of, wset, t0, t1, inputs)
+            alts = _with_alu_forms(op, alts, ssa, wset, t0, t1, inputs)
         preds = []
         for p in op["dep_ids"]:
             if p not in ssa:
@@ -240,7 +239,7 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
         cohort = op["opcode"] if op["opcode"] in CHOICES else f"fixed:{op['engine']}"
         sites.append({"id": sid, "cohort_key": cohort, "alts": alts, "readers": readers})
         # source placement of this site
-        enc, parts = _source_encoding(op, d["ops"], dict(d=d, forms=forms, producer_of=producer_of))
+        enc, parts = _source_encoding(op, d["ops"], dict(d=d, forms=forms))
         if enc not in alts:
             raise CutRefused(f"op {i}: source form {enc} is not an alternative of the cut")
         encoding[sid] = enc
