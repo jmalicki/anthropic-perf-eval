@@ -582,8 +582,9 @@ def main(argv: list[str] | None = None) -> int:
     kernel = load(args.kernel) if args.kernel else None
     contract = (sched.get("run_options") or {}).get("execution_contract", "per-yield-wrapped")
     if contract == "per-yield-postpass":
-        print("The legacy per-yield-postpass contract may add a standalone leading bundle that the scheduler "
-              "JSON does not record; rebuild with --execution-contract per-yield.", file=sys.stderr)
+        print("The legacy per-yield-postpass contract may add one standalone pause bundle, leading or trailing, and "
+              "the scheduler JSON records only how many (run_options.pause_bundles), not where; rebuild with "
+              "--execution-contract per-yield.", file=sys.stderr)
         return 1
     # Only the default shape has a leading pause bundle. Under per-yield the pause is an op of the
     # schedule (no extra bundle), and graded has none: kernel bundle index = schedule cycle.
