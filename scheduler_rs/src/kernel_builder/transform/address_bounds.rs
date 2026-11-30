@@ -125,14 +125,20 @@ impl Bound {
 pub(super) struct AddressBounds<'a> {
     graph: &'a SsaGraph<'a>,
     facts: &'a ValueFacts,
+    layout: &'a MemoryLayout,
     bounds: Vec<Option<Bound>>,
 }
 
 impl<'a> AddressBounds<'a> {
-    pub fn compute(graph: &'a SsaGraph<'a>, facts: &'a ValueFacts) -> Self {
+    pub fn compute(
+        graph: &'a SsaGraph<'a>,
+        facts: &'a ValueFacts,
+        layout: &'a MemoryLayout,
+    ) -> Self {
         let mut this = Self {
             graph,
             facts,
+            layout,
             bounds: Vec::with_capacity(graph.ops.len()),
         };
         for op in graph.ops {
@@ -165,7 +171,13 @@ impl<'a> AddressBounds<'a> {
     }
 
     fn eval(&self, op: &SsaOp) -> Option<Bound> {
-        if let Some(address) = self.facts.address(self.graph, op.dest?) {
+        // Only the distinguished layout pointers are invariant across located
+        // stores. Other fixed loads can read different values on either side of one.
+        if let Some(address) = self
+            .facts
+            .address(self.graph, op.dest?)
+            .filter(|address| self.layout.extent(address.word).is_some())
+        {
             return Some(Bound {
                 base: Some((address.word, 1)),
                 lo: address.offset,
@@ -334,7 +346,7 @@ mod tests {
         let graph = SsaGraph::new(&ops, &groups);
         let layout = MemoryLayout::problem_with_tree(15, 8);
         let facts = ValueFacts::compute(&graph, None, &layout, &[]);
-        let bounds = AddressBounds::compute(&graph, &facts);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
         let range = bounds.reg(lane).unwrap();
         assert_eq!(
             range.array_access(&layout, 1),
@@ -342,7 +354,22 @@ mod tests {
         );
         assert!(range.array_access(&layout, 8).is_none());
         assert!(bounds.reg(unknown).is_none());
+
+        // A fixed tree-word load can vary across stores and cannot serve as a
+        // common symbolic base, even when the value facts track its address.
+        let mut ops = ops;
+        ops[0].srcs[0] = Operand::Imm(8);
+        ops[0].produces_constant = Some(8);
+        let graph = SsaGraph::new(&ops, &groups);
+        let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+        assert_eq!(
+            facts.address(&graph, pointer),
+            Some(Address { word: 8, offset: 0 })
+        );
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        assert!(bounds.reg(pointer).is_none());
     }
+
     #[test]
     fn carried_tree_pointer_keeps_whole_window_inside_tree() {
         const TREE_WORD: i64 = 4;
