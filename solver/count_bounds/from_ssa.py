@@ -190,8 +190,12 @@ def cut(d, t0, t1, name=None):
             "inputs": inputs, "setup": {}, "sites": sites,
             "background": {"usage": {e: dict(v) for e, v in usage.items()}},
             "provenance": {"kind": "from-ssa window", "t0": t0, "t1": t1, "git_sha": d.get("git_sha"),
-                           "scope": "window model: scratch of window values only; consumers after the window "
-                                    "pinned as deadlines; no ConstChoice ALU-derive alternative"}}
+                           "scope": (f"SCOPED to window [{t0}, {t1}) of one scheduler output (git_sha "
+                                     f"{d.get('git_sha')}) with a PINNED boundary: input ready times, reader "
+                                     "deadlines and background slot usage are copied from the source schedule. "
+                                     "Window model: scratch of window values only; no ConstChoice ALU-derive "
+                                     "alternative. A statement about this window under these pins, not about "
+                                     "the kernel.")}}
     sched = {"encoding": encoding, "ops": source_ops}
     missing = set(required(inst, encoding)) ^ set(source_ops)
     if missing:

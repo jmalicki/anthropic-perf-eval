@@ -1,0 +1,265 @@
+{
+ "schema": "ppd-schema/1",
+ "producer": "ppd-oracle",
+ "name": "adv_correlated",
+ "objective": {
+  "kind": "makespan",
+  "unit": "schedule_cycles",
+  "integer": true
+ },
+ "scope": {
+  "kind": "global"
+ },
+ "resources": {
+  "alu": 0,
+  "valu": 2,
+  "load": 0,
+  "store": 4,
+  "flow": 1
+ },
+ "scratch_words": 1536,
+ "horizon": 6,
+ "inputs": {},
+ "setup": {},
+ "sites": [
+  {
+   "id": "X0",
+   "cohort_key": "X",
+   "alts": {
+    "f": {
+     "ops": [
+      {
+       "id": "f",
+       "engine": "flow",
+       "preds": []
+      }
+     ],
+     "out": "f",
+     "ext": {
+      "ppd-oracle": {
+       "ops_count": {
+        "flow": 1
+       }
+      }
+     }
+    },
+    "v": {
+     "ops": [
+      {
+       "id": "v0",
+       "engine": "valu",
+       "preds": []
+      },
+      {
+       "id": "v1",
+       "engine": "valu",
+       "preds": [
+        "v0"
+       ]
+      }
+     ],
+     "out": "v1",
+     "ext": {
+      "ppd-oracle": {
+       "ops_count": {
+        "valu": 2
+       }
+      }
+     }
+    }
+   },
+   "readers": [
+    {
+     "id": "st",
+     "engine": "store",
+     "deadline": 2
+    }
+   ],
+   "eligible": [
+    "f",
+    "v"
+   ]
+  },
+  {
+   "id": "X1",
+   "cohort_key": "X",
+   "alts": {
+    "f": {
+     "ops": [
+      {
+       "id": "f",
+       "engine": "flow",
+       "preds": []
+      }
+     ],
+     "out": "f",
+     "ext": {
+      "ppd-oracle": {
+       "ops_count": {
+        "flow": 1
+       }
+      }
+     }
+    },
+    "v": {
+     "ops": [
+      {
+       "id": "v0",
+       "engine": "valu",
+       "preds": []
+      },
+      {
+       "id": "v1",
+       "engine": "valu",
+       "preds": [
+        "v0"
+       ]
+      }
+     ],
+     "out": "v1",
+     "ext": {
+      "ppd-oracle": {
+       "ops_count": {
+        "valu": 2
+       }
+      }
+     }
+    }
+   },
+   "readers": [
+    {
+     "id": "st",
+     "engine": "store",
+     "deadline": 2
+    }
+   ],
+   "eligible": [
+    "f",
+    "v"
+   ]
+  },
+  {
+   "id": "Y0",
+   "cohort_key": "Y",
+   "alts": {
+    "f": {
+     "ops": [
+      {
+       "id": "f",
+       "engine": "flow",
+       "preds": []
+      }
+     ],
+     "out": "f",
+     "ext": {
+      "ppd-oracle": {
+       "ops_count": {
+        "flow": 1
+       }
+      }
+     }
+    },
+    "v": {
+     "ops": [
+      {
+       "id": "v0",
+       "engine": "valu",
+       "preds": []
+      },
+      {
+       "id": "v1",
+       "engine": "valu",
+       "preds": [
+        "v0"
+       ]
+      }
+     ],
+     "out": "v1",
+     "ext": {
+      "ppd-oracle": {
+       "ops_count": {
+        "valu": 2
+       }
+      }
+     }
+    }
+   },
+   "readers": [
+    {
+     "id": "st",
+     "engine": "store",
+     "deadline": 2
+    }
+   ],
+   "eligible": [
+    "f",
+    "v"
+   ]
+  },
+  {
+   "id": "Y1",
+   "cohort_key": "Y",
+   "alts": {
+    "f": {
+     "ops": [
+      {
+       "id": "f",
+       "engine": "flow",
+       "preds": []
+      }
+     ],
+     "out": "f",
+     "ext": {
+      "ppd-oracle": {
+       "ops_count": {
+        "flow": 1
+       }
+      }
+     }
+    },
+    "v": {
+     "ops": [
+      {
+       "id": "v0",
+       "engine": "valu",
+       "preds": []
+      },
+      {
+       "id": "v1",
+       "engine": "valu",
+       "preds": [
+        "v0"
+       ]
+      }
+     ],
+     "out": "v1",
+     "ext": {
+      "ppd-oracle": {
+       "ops_count": {
+        "valu": 2
+       }
+      }
+     }
+    }
+   },
+   "readers": [
+    {
+     "id": "st",
+     "engine": "store",
+     "deadline": 2
+    }
+   ],
+   "eligible": [
+    "f",
+    "v"
+   ]
+  }
+ ],
+ "ext": {
+  "ppd-oracle": {
+   "kind": "adversarial",
+   "targets": "correlated counts: per-cohort feasible count intervals are each feasible; their product contains jointly infeasible count vectors",
+   "doc": "Correlated counts: cohorts X and Y (2 sites each); f = 1 FLOW op, v = 2 VALU ops (chain). Every reader has deadline 2 (issue <= 2), so f must issue in cycles 0..1: at most 2 f in total. VALU has 2 slots: v needs cycles 0,1 so at most 2 v in total. Per-cohort intervals: X.f in [0,2], Y.f in [0,2]; jointly X.f + Y.f = 2 exactly, so (2,2) and (0,0) and (1,0)... are infeasible."
+  }
+ }
+}

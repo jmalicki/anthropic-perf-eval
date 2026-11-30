@@ -82,3 +82,6 @@ artifacts/
 
 # Debug artifacts
 *.pb
+
+# count_bounds instance fixtures (tracked despite *.json above)
+!solver/count_bounds/instances/*.json

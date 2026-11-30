@@ -1,0 +1,762 @@
+{
+ "name": "iso4",
+ "resources": {
+  "alu": 12,
+  "valu": 6,
+  "load": 2,
+  "store": 2,
+  "flow": 1
+ },
+ "scratch_words": 1536,
+ "inputs": {
+  "off0": {
+   "ready": 0,
+   "words": 8
+  },
+  "off1": {
+   "ready": 0,
+   "words": 8
+  },
+  "off2": {
+   "ready": 0,
+   "words": 8
+  },
+  "off3": {
+   "ready": 0,
+   "words": 8
+  },
+  "two": {
+   "ready": 0,
+   "words": 8
+  },
+  "stride": {
+   "ready": 0,
+   "words": 8
+  },
+  "1939.b0": {
+   "ready": 0,
+   "words": 8
+  },
+  "1939.b1": {
+   "ready": 11,
+   "words": 8
+  },
+  "1939.b2": {
+   "ready": 24,
+   "words": 8
+  },
+  "1956.b0": {
+   "ready": 4,
+   "words": 8
+  },
+  "1956.b1": {
+   "ready": 16,
+   "words": 8
+  },
+  "1956.b2": {
+   "ready": 27,
+   "words": 8
+  },
+  "1973.b0": {
+   "ready": 5,
+   "words": 8
+  },
+  "1973.b1": {
+   "ready": 18,
+   "words": 8
+  },
+  "1973.b2": {
+   "ready": 32,
+   "words": 8
+  },
+  "1990.b0": {
+   "ready": 6,
+   "words": 8
+  },
+  "1990.b1": {
+   "ready": 21,
+   "words": 8
+  },
+  "1990.b2": {
+   "ready": 38,
+   "words": 8
+  }
+ },
+ "setup": {
+  "bcast3": {
+   "engine": "valu",
+   "words": 8,
+   "release": 0,
+   "external_readers": false
+  }
+ },
+ "sites": [
+  {
+   "id": "1939",
+   "cohort_key": "select",
+   "group": 0,
+   "alts": {
+    "a": {
+     "ops": [
+      {
+       "id": "inner",
+       "engine": "flow",
+       "preds": [
+        "1939.b1",
+        "bcast3",
+        "two"
+       ]
+      },
+      {
+       "id": "q2",
+       "engine": "flow",
+       "preds": [
+        "1939.b0",
+        "inner",
+        "1939.b1"
+       ]
+      },
+      {
+       "id": "q3",
+       "engine": "valu",
+       "preds": [
+        "q2",
+        "two",
+        "1939.b2"
+       ],
+       "shiftable": true
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "q3",
+        "stride",
+        "off0"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    },
+    "b": {
+     "ops": [
+      {
+       "id": "low",
+       "engine": "flow",
+       "preds": [
+        "1939.b1",
+        "off1",
+        "off0"
+       ]
+      },
+      {
+       "id": "high",
+       "engine": "flow",
+       "preds": [
+        "1939.b1",
+        "off3",
+        "off2"
+       ]
+      },
+      {
+       "id": "pre",
+       "engine": "flow",
+       "preds": [
+        "1939.b0",
+        "high",
+        "low"
+       ]
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "1939.b2",
+        "stride",
+        "pre"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    },
+    "c": {
+     "ops": [
+      {
+       "id": "pre",
+       "engine": "flow",
+       "preds": [
+        "1939.b0",
+        "off2",
+        "off0"
+       ]
+      },
+      {
+       "id": "t",
+       "engine": "valu",
+       "preds": [
+        "1939.b1",
+        "two",
+        "1939.b2"
+       ],
+       "shiftable": true
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "t",
+        "stride",
+        "pre"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    }
+   },
+   "readers": [
+    {
+     "id": "ld0",
+     "engine": "load"
+    },
+    {
+     "id": "ld1",
+     "engine": "load"
+    },
+    {
+     "id": "ld2",
+     "engine": "load"
+    },
+    {
+     "id": "ld3",
+     "engine": "load"
+    },
+    {
+     "id": "ld4",
+     "engine": "load"
+    },
+    {
+     "id": "ld5",
+     "engine": "load"
+    },
+    {
+     "id": "ld6",
+     "engine": "load"
+    },
+    {
+     "id": "ld7",
+     "engine": "load"
+    },
+    {
+     "id": "carry",
+     "engine": "valu"
+    }
+   ]
+  },
+  {
+   "id": "1956",
+   "cohort_key": "select",
+   "group": 1,
+   "alts": {
+    "a": {
+     "ops": [
+      {
+       "id": "inner",
+       "engine": "flow",
+       "preds": [
+        "1956.b1",
+        "bcast3",
+        "two"
+       ]
+      },
+      {
+       "id": "q2",
+       "engine": "flow",
+       "preds": [
+        "1956.b0",
+        "inner",
+        "1956.b1"
+       ]
+      },
+      {
+       "id": "q3",
+       "engine": "valu",
+       "preds": [
+        "q2",
+        "two",
+        "1956.b2"
+       ],
+       "shiftable": true
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "q3",
+        "stride",
+        "off0"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    },
+    "b": {
+     "ops": [
+      {
+       "id": "low",
+       "engine": "flow",
+       "preds": [
+        "1956.b1",
+        "off1",
+        "off0"
+       ]
+      },
+      {
+       "id": "high",
+       "engine": "flow",
+       "preds": [
+        "1956.b1",
+        "off3",
+        "off2"
+       ]
+      },
+      {
+       "id": "pre",
+       "engine": "flow",
+       "preds": [
+        "1956.b0",
+        "high",
+        "low"
+       ]
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "1956.b2",
+        "stride",
+        "pre"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    },
+    "c": {
+     "ops": [
+      {
+       "id": "pre",
+       "engine": "flow",
+       "preds": [
+        "1956.b0",
+        "off2",
+        "off0"
+       ]
+      },
+      {
+       "id": "t",
+       "engine": "valu",
+       "preds": [
+        "1956.b1",
+        "two",
+        "1956.b2"
+       ],
+       "shiftable": true
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "t",
+        "stride",
+        "pre"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    }
+   },
+   "readers": [
+    {
+     "id": "ld0",
+     "engine": "load"
+    },
+    {
+     "id": "ld1",
+     "engine": "load"
+    },
+    {
+     "id": "ld2",
+     "engine": "load"
+    },
+    {
+     "id": "ld3",
+     "engine": "load"
+    },
+    {
+     "id": "ld4",
+     "engine": "load"
+    },
+    {
+     "id": "ld5",
+     "engine": "load"
+    },
+    {
+     "id": "ld6",
+     "engine": "load"
+    },
+    {
+     "id": "ld7",
+     "engine": "load"
+    },
+    {
+     "id": "carry",
+     "engine": "valu"
+    }
+   ]
+  },
+  {
+   "id": "1973",
+   "cohort_key": "select",
+   "group": 2,
+   "alts": {
+    "a": {
+     "ops": [
+      {
+       "id": "inner",
+       "engine": "flow",
+       "preds": [
+        "1973.b1",
+        "bcast3",
+        "two"
+       ]
+      },
+      {
+       "id": "q2",
+       "engine": "flow",
+       "preds": [
+        "1973.b0",
+        "inner",
+        "1973.b1"
+       ]
+      },
+      {
+       "id": "q3",
+       "engine": "valu",
+       "preds": [
+        "q2",
+        "two",
+        "1973.b2"
+       ],
+       "shiftable": true
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "q3",
+        "stride",
+        "off0"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    },
+    "b": {
+     "ops": [
+      {
+       "id": "low",
+       "engine": "flow",
+       "preds": [
+        "1973.b1",
+        "off1",
+        "off0"
+       ]
+      },
+      {
+       "id": "high",
+       "engine": "flow",
+       "preds": [
+        "1973.b1",
+        "off3",
+        "off2"
+       ]
+      },
+      {
+       "id": "pre",
+       "engine": "flow",
+       "preds": [
+        "1973.b0",
+        "high",
+        "low"
+       ]
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "1973.b2",
+        "stride",
+        "pre"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    },
+    "c": {
+     "ops": [
+      {
+       "id": "pre",
+       "engine": "flow",
+       "preds": [
+        "1973.b0",
+        "off2",
+        "off0"
+       ]
+      },
+      {
+       "id": "t",
+       "engine": "valu",
+       "preds": [
+        "1973.b1",
+        "two",
+        "1973.b2"
+       ],
+       "shiftable": true
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "t",
+        "stride",
+        "pre"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    }
+   },
+   "readers": [
+    {
+     "id": "ld0",
+     "engine": "load"
+    },
+    {
+     "id": "ld1",
+     "engine": "load"
+    },
+    {
+     "id": "ld2",
+     "engine": "load"
+    },
+    {
+     "id": "ld3",
+     "engine": "load"
+    },
+    {
+     "id": "ld4",
+     "engine": "load"
+    },
+    {
+     "id": "ld5",
+     "engine": "load"
+    },
+    {
+     "id": "ld6",
+     "engine": "load"
+    },
+    {
+     "id": "ld7",
+     "engine": "load"
+    },
+    {
+     "id": "carry",
+     "engine": "valu"
+    }
+   ]
+  },
+  {
+   "id": "1990",
+   "cohort_key": "select",
+   "group": 3,
+   "alts": {
+    "a": {
+     "ops": [
+      {
+       "id": "inner",
+       "engine": "flow",
+       "preds": [
+        "1990.b1",
+        "bcast3",
+        "two"
+       ]
+      },
+      {
+       "id": "q2",
+       "engine": "flow",
+       "preds": [
+        "1990.b0",
+        "inner",
+        "1990.b1"
+       ]
+      },
+      {
+       "id": "q3",
+       "engine": "valu",
+       "preds": [
+        "q2",
+        "two",
+        "1990.b2"
+       ],
+       "shiftable": true
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "q3",
+        "stride",
+        "off0"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    },
+    "b": {
+     "ops": [
+      {
+       "id": "low",
+       "engine": "flow",
+       "preds": [
+        "1990.b1",
+        "off1",
+        "off0"
+       ]
+      },
+      {
+       "id": "high",
+       "engine": "flow",
+       "preds": [
+        "1990.b1",
+        "off3",
+        "off2"
+       ]
+      },
+      {
+       "id": "pre",
+       "engine": "flow",
+       "preds": [
+        "1990.b0",
+        "high",
+        "low"
+       ]
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "1990.b2",
+        "stride",
+        "pre"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    },
+    "c": {
+     "ops": [
+      {
+       "id": "pre",
+       "engine": "flow",
+       "preds": [
+        "1990.b0",
+        "off2",
+        "off0"
+       ]
+      },
+      {
+       "id": "t",
+       "engine": "valu",
+       "preds": [
+        "1990.b1",
+        "two",
+        "1990.b2"
+       ],
+       "shiftable": true
+      },
+      {
+       "id": "addr",
+       "engine": "valu",
+       "preds": [
+        "t",
+        "stride",
+        "pre"
+       ],
+       "shiftable": true
+      }
+     ],
+     "out": "addr"
+    }
+   },
+   "readers": [
+    {
+     "id": "ld0",
+     "engine": "load"
+    },
+    {
+     "id": "ld1",
+     "engine": "load"
+    },
+    {
+     "id": "ld2",
+     "engine": "load"
+    },
+    {
+     "id": "ld3",
+     "engine": "load"
+    },
+    {
+     "id": "ld4",
+     "engine": "load"
+    },
+    {
+     "id": "ld5",
+     "engine": "load"
+    },
+    {
+     "id": "ld6",
+     "engine": "load"
+    },
+    {
+     "id": "ld7",
+     "engine": "load"
+    },
+    {
+     "id": "carry",
+     "engine": "valu"
+    }
+   ]
+  }
+ ],
+ "provenance": {
+  "groups": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "t0_cycle_902": 15,
+  "background": false
+ },
+ "horizon": 89
+}

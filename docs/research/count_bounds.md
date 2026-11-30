@@ -50,6 +50,17 @@ cutoff comes from the instance.
    heads (the precedences already imply this). It passes the remaining count rows to the same Stage 2
    builder.
 
+**Premise (checked, not assumed).** The theorem needs U to be at least the Stage 2 optimum, that
+is, `validate` must be no more permissive than Stage 2. Three things guard this:
+
+- `check_format` rejects anything the three models would read differently. For example, `shiftable`
+  is defined only for `valu` ops; cb-review found a shiftable FLOW op that Stage 1, Stage 2 and
+  `validate` each charged differently.
+- `test_U_schedule_is_a_stage2_schedule` solves Stage 2 with the U schedule's encoding fixed and
+  requires a schedule of cost at most U.
+- `derive` checks that the encoding of the schedule that supplied U satisfies every proved bound.
+  If it does not, it records a contradiction and restricts nothing.
+
 **Soundness (THEOREM, count interval).** Every schedule of cost at most U projects into Stage 1 with
 `M <= U`, because Stage 1 drops scratch and keeps only rows that hold for every schedule
 (`stage1.py` docstring). So the schedule satisfies every proved endpoint, and the reduced model keeps
@@ -78,7 +89,15 @@ It is not a bound on any kernel.
   `--upper source`, U is that placement's local makespan. It never comes from a global number.
 - **Containment check.** When the source placement costs at most U, its encoding must satisfy every
   proved endpoint and restriction. A violation is an error (`check_contains`), never a fold.
-- **Scope.** The instance models the window, not the kernel:
+- **Refusals.** A refused window derives and imposes nothing. The CLI prints the reason, writes
+  `{"refused": reason, "restrictions": {}}` with `--out`, and exits with status 2. Reasons: an
+  ALU-derived ConstChoice, a SelectChoice lowering that is neither vselect nor the FMA path, split
+  shifts, eliminated broadcasts, memory edges (`mem_deps`), engines without a slot model, and a
+  source placement that does not validate on the cut.
+- **Scope.** Every certificate from a window carries the scope "SCOPED to window [T0, T1) ... with
+  a PINNED boundary": input ready times, reader deadlines and background slot usage are copied from
+  the source schedule. It is a statement about the window under those pins, not about the kernel.
+  The instance models the window, not the kernel:
   - scratch holds only the window's values; values live across the window are not modelled;
   - the ConstChoice ALU-derived alternative is not offered, and a window whose source used one is
     refused;
@@ -91,8 +110,8 @@ For each case, the test proves the unrestricted and the reduced Stage 2 optimal.
 every optimal encoding vector of each model with no-goods until the solve is INFEASIBLE, validates
 each vector's schedule against the original instance, and asserts that the two sets are equal. Where
 an oracle file exists, the unrestricted set must also equal the independent oracle's set (study
-branch, `l5_oracle`, a different model). Fail-open tests inject UNKNOWN, FEASIBLE and MODEL_INVALID
-endpoints, remove U, run a real near-zero deterministic budget, and time out every endpoint that
+branch, `l5_oracle`, a different model). Fail-open tests inject UNKNOWN, FEASIBLE, MODEL_INVALID, INFEASIBLE and exception endpoints, plus
+"proofs" that exclude the U schedule itself; remove U, run a real near-zero deterministic budget, and time out every endpoint that
 mentions one site.
 
 **MEASURED, scoped to these instances**: 1 worker, OR-Tools 9.15, sizes before presolve. The model
@@ -102,9 +121,11 @@ sizes are the same for a greedy U and an exact U whenever U is the same.
 |---|---|---|---|---|---|---|---|---|---|
 | synth_open (synthetic) | 2 (greedy) | nothing | 13 / 22 | 23 -> 23 | 38 -> 38 | 4 -> 4 | 8 -> 8 | 2 = 2 | 4 = 4 |
 | synth_quota (synthetic) | 4 (greedy, above optimum) | nothing | 15 / 25 | 34 -> 34 | 55 -> 55 | 6 -> 6 | 12 -> 12 | 3 = 3 | 6 = 6 |
-| synth_quota | 3 (exact) | f in [1,2], v in [1,2] (cohort) | 15 / 25 | 34 -> 34 | 55 -> 59 | 6 -> 6 | 12 -> 12 | 3 = 3 | 6 = 6 |
-| adv_correlated (study oracle instance) | 3 (greedy fails deadlines; exact) | f and v jointly [2,2] (per cohort [0,2]) | 24 / 42 | 61 -> 61 | 104 -> 108 | 8 -> 8 | 24 -> 24 | 3 = 3 (oracle 3) | 6 = 6 (oracle 6) |
+| synth_quota | 3 (exact) | f in [1,2] (cohort; v implied) | 15 / 25 | 34 -> 34 | 55 -> 57 | 6 -> 6 | 12 -> 12 | 3 = 3 | 6 = 6 |
+| adv_correlated (study oracle instance) | 3 (greedy fails deadlines; exact) | f jointly [2,2] (per cohort [0,2]; v implied) | 24 / 42 | 61 -> 61 | 104 -> 106 | 8 -> 8 | 24 -> 24 | 3 = 3 (oracle 3) | 6 = 6 (oracle 6) |
 | iso4 (address slice) | 43 (greedy and exact) | site 1990 forced to b | 198 / 390 | 344 -> 299 | 927 -> 788 | 12 -> 9 | 110 -> 85 | 43 = 43 (oracle 43) | 27 = 27 (oracle 27) |
+| adv_setup_cohort (cb-review regression) | 2 (exact) | s1 forced to b, s2 forced to a (the unique optimum) | n/a | 35 -> 14 | 63 -> 27 | 4 -> 0 | 12 -> 0 | 2 = 2 | 1 = 1 |
+| adv_tie_at_U (cb-review regression) | 3 (exact) | Q forced to a; P keeps a, whose path equals U | n/a | 39 -> 25 | 66 -> 43 | 4 -> 2 | 16 -> 6 | 3 = 3 | 2 = 2 |
 
 From-ssa windows of the 2-round, batch-16 greedy kernel (`generate_ssa_kernel.py --rounds 2
 --batch-size 16 --use-greedy`, built in the test). The windows are chosen by the matcher: the
@@ -114,7 +135,7 @@ constants on both sides.
 | Window (local) | Choice sites | U (source) | Proved | Stage 2 vars | Stage 2 cons | Choice literals | Optional intervals | Optimum | Optimal vectors |
 |---|---|---|---|---|---|---|---|---|---|
 | [0, 3) | 6 ConstChoices | 4 (source placement) | one site loses `load`; `add_imm` = 3, `load` = 3 | 111 -> 105 | 258 -> 254 | 12 -> 10 | 24 -> 20 | 4 = 4 | 10 = 10 |
-| [0, 3) | 6 ConstChoices | 7 (greedy fails; first exact solution) | nothing that shrinks the model; count rows only | 111 -> 111 | 258 -> 262 | 12 -> 12 | 24 -> 24 | 4 = 4 | 10 = 10 |
+| [0, 3) | 6 ConstChoices | 7 (greedy fails; first exact solution) | `add_imm` = 3 (count row only) | 111 -> 111 | 258 -> 260 | 12 -> 12 | 24 -> 24 | 4 = 4 | 10 = 10 |
 | [1, 3) | 3 ConstChoices | 3 (source and exact) | one site loses `load`; `add_imm` = 2, `load` = 1 | 90 -> 84 | 221 -> 217 | 6 -> 4 | 12 -> 8 | 3 = 3 | 2 = 2 |
 | [26, 30) | 2 SelectChoices | 5 (source and greedy) | nothing | 95 -> 95 | 188 -> 188 | 4 -> 4 | 22 -> 22 | 5 = 5 | 4 = 4 |
 
@@ -123,6 +144,8 @@ for the kernel.
 
 How to read the table:
 
+- When every site of a row has exactly two encodings left, the row on one encoding implies the
+  row on the other, so only one is passed.
 - Count rows alone add constraints and remove no variables (synth_quota, adv_correlated). They cut
   the search space (adv_correlated: 16 encoding vectors before, 6 after), but not the model
   size.
@@ -148,6 +171,11 @@ shallow tier.
   their source schedule (README section 2 on the study branch).
 - Production code contains no site IDs, quotas or cutoffs. The iso4 site 1990 appears only as a test
   expectation.
-- Not done: per-site domains from cohort-granularity Stage 1 (weaker), pairwise or higher no-goods,
+- The study's cohort-granularity Stage 1 is not ported, and it must not be ported as written. Its
+  setup activation charges a setup to every cohort member that takes an encoding whenever any
+  member's alternative reads that setup. When members differ, this is UNSOUND: on
+  `adv_setup_cohort` it proves `n[C][a] = 0` and loses the unique optimum (study
+  `l2_stage1.py:257-264`). A regression test keeps it out.
+- Not done: pairwise or higher no-goods,
   and interface boxes. Stage 2 here does not model split shifts, memory ordering across the instance
   boundary or header layout (the study's Stage 2 has the same limits).

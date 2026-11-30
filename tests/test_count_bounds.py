@@ -54,10 +54,14 @@ def report(name, cert, cmp):
 CASES = [
     pytest.param("synth_open", "greedy", {}, id="synth_open-greedy-nothing-proved"),
     pytest.param("synth_quota", "greedy", {}, id="synth_quota-greedy-U-above-optimum-nothing-proved"),
-    pytest.param("synth_quota", "exact", {"count_rows": [("n[S][f]", 1, 2), ("n[S][v]", 1, 2)]},
+    pytest.param("synth_quota", "exact", {"count_rows": [("n[S][f]", 1, 2)]},
                  id="synth_quota-exact-cohort-quota"),
-    pytest.param("adv_correlated", "greedy-then-exact", {"count_rows": [("n[*][f]", 2, 2), ("n[*][v]", 2, 2)]},
+    pytest.param("adv_correlated", "greedy-then-exact", {"count_rows": [("n[*][f]", 2, 2)]},
                  id="adv_correlated-joint-count"),
+    # cb-review adversarial regressions: a cohort-granularity setup charge would lose the unique optimum;
+    # a strict cutoff (M < U) would drop P.a, whose static path equals U = optimum
+    pytest.param("adv_setup_cohort", "exact", {"fix_not": {"s1": ["a"], "s2": ["b"]}}, id="adv_setup_cohort"),
+    pytest.param("adv_tie_at_U", "exact", {"fix_not": {"Q": ["b"]}}, id="adv_tie_at_U-keeps-tied-path"),
     pytest.param("iso4", "greedy", {"fix_not": {"1990": ["a", "c"]}}, id="iso4-greedy-forced-site",
                  marks=pytest.mark.deep),
     pytest.param("iso4", "exact", {"fix_not": {"1990": ["a", "c"]}}, id="iso4-exact-forced-site",
@@ -204,7 +208,7 @@ def test_cli_bounds_writes_certificate(tmp_path):
     assert main(["bounds", str(INSTANCE_DIR / "adv_correlated.json"), "--out", str(out)]) == 0
     cert = json.loads(out.read_text())
     assert cert["U"] == 3 and cert["instance_sha256"] == inst("adv_correlated")["_sha256"]
-    assert summary(cert["restrictions"]) == {"count_rows": [("n[*][f]", 2, 2), ("n[*][v]", 2, 2)]}
+    assert summary(cert["restrictions"]) == {"count_rows": [("n[*][f]", 2, 2)]}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -273,3 +277,66 @@ def test_from_ssa_refuses_alu_derived_constants(kernel_2r16):
     lo.update(engine="alu", opcode="+")
     with pytest.raises(from_ssa.CutRefused, match="ALU-derived"):
         from_ssa.cut(d, t0, t1)
+
+
+
+# ---------------------------------------------------------------------------------------------
+# Model agreement (cb-review B2, N4)
+# ---------------------------------------------------------------------------------------------
+def shiftable_flow_instance():
+    """cb-review repro: a flow op marked shiftable, read differently by Stage 1, Stage 2 and validate."""
+    sites = [{"id": f"s{i}", "cohort_key": "C", "alts": {
+        "a": {"ops": [{"id": "o", "engine": "flow", "shiftable": True, "preds": []}], "out": "o"},
+        "b": {"ops": [{"id": "o", "engine": "valu", "preds": []}, {"id": "o2", "engine": "valu", "preds": ["o"]}],
+              "out": "o2"}}, "readers": []} for i in range(3)]
+    return {"name": "adv_shiftable_flow", "resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1},
+            "scratch_words": 1536, "horizon": 10, "inputs": {}, "setup": {}, "sites": sites}
+
+
+def test_shiftable_is_only_defined_for_valu(tmp_path):
+    with pytest.raises(ValueError, match="shiftable"):
+        bounds.derive(shiftable_flow_instance(), "greedy")
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps(shiftable_flow_instance()))
+    with pytest.raises(ValueError, match="shiftable"):
+        load(path)
+
+
+def test_bounds_violated_by_the_U_schedule_restrict_nothing(capsys):
+    """Self-check: an endpoint 'proving' max = 0 for everything excludes the U schedule itself."""
+    cert = bounds.derive(inst("synth_quota"), "exact", endpoint=fake_endpoint("OPTIMAL", 0))
+    assert "contradiction" in cert and "violates" in cert["contradiction"]
+    assert cert["restrictions"] == {}
+    assert "WARNING" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["synth_open", "synth_quota", "adv_correlated", "adv_setup_cohort",
+                                  "adv_tie_at_U", "iso4"])
+def test_U_schedule_is_a_stage2_schedule(name):
+    """N4: validate() is no more permissive than Stage 2: the encoding of the schedule that supplied U
+    has a Stage 2 schedule of cost <= U, so U >= the Stage 2 optimum (premise of the theorem)."""
+    from solver.count_bounds.upper import upper_bound
+    instance = inst(name)
+    ub = upper_bound(instance, "greedy-then-exact")
+    r = stage2.solve(instance, {"fix": ub["schedule"]["encoding"]}, upper=ub["U"], time_limit=30)
+    assert r["status"] in ("OPTIMAL", "FEASIBLE") and r["value"] <= ub["U"] and r["validation"]["ok"]
+
+
+def test_window_certificate_is_scoped_and_pinned(kernel_2r16):
+    t0, t1 = windows(kernel_2r16)[0]
+    instance, source, _ = from_ssa.cut(kernel_2r16, t0, t1)
+    cert = bounds.derive(instance, schedule=source, schedule_source="source window placement")
+    assert cert["scope"].startswith(f"SCOPED to window [{t0}, {t1})") and "PINNED" in cert["scope"]
+
+
+def test_cli_refused_window_imposes_nothing(kernel_2r16, tmp_path):
+    from solver.count_bounds.__main__ import main
+    d = copy.deepcopy(kernel_2r16)
+    t0, t1 = windows(d)[0]
+    lo = next(lo for lo in d["ops"] if lo.get("from_const_choice") is not None and t0 <= lo["cycle"] < t1)
+    lo.update(engine="alu", opcode="+")
+    src, out = tmp_path / "sched.json", tmp_path / "out.json"
+    src.write_text(json.dumps(d))
+    assert main(["bounds", str(src), "--window", f"{t0}:{t1}", "--out", str(out)]) == 2
+    res = json.loads(out.read_text())
+    assert res["restrictions"] == {} and "ALU-derived" in res["refused"]

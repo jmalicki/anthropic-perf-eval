@@ -10,7 +10,8 @@ Instance format (ported from the PPD study, ``study/joint-count-bounds`` 3e0c6b5
 - ``setup``: ``{name: {engine, words, release, external_readers}}``: a shared op that is present
   iff some chosen alternative reads it (or always, with external readers).
 - ``sites``: each has an ``id``, a ``cohort_key``, ``alts`` (``{enc: {ops: [...], out: op id}}``;
-  an op has ``id``, ``engine``, ``preds``, optional ``release``, ``shiftable``, ``words``) and
+  an op has ``id``, ``engine``, ``preds``, optional ``release``, ``shiftable``, ``words``;
+  ``shiftable`` is allowed only on ``valu`` ops: such an op takes 1 VALU slot or 8 ALU slots) and
   ``readers`` of the site's output (common to every alternative; optional ``deadline``).
 - ``background`` (optional): fixed engine usage per cycle and fixed scratch blocks.
 
@@ -33,7 +34,23 @@ def load(path) -> dict:
     raw = Path(path).read_bytes()
     inst = json.loads(raw)
     inst["_sha256"] = hashlib.sha256(raw).hexdigest()
+    check_format(inst)
     return inst
+
+
+def check_format(inst):
+    """Reject what the three models (Stage 1, Stage 2, validate) would read differently."""
+    for site in inst["sites"]:
+        for a, alt in site["alts"].items():
+            for o in alt["ops"]:
+                if o.get("shiftable") and o["engine"] != "valu":
+                    raise ValueError(f"site {site['id']}.{a}.{o['id']}: shiftable is only defined for valu ops "
+                                     f"(engine {o['engine']})")
+            if alt["out"] not in {o["id"] for o in alt["ops"]}:
+                raise ValueError(f"site {site['id']}.{a}: out {alt['out']} is not one of its ops")
+        for r in site.get("readers", []):
+            if r.get("shiftable"):
+                raise ValueError(f"site {site['id']} reader {r['id']}: readers cannot be shiftable")
 
 
 def ckey(k) -> str:

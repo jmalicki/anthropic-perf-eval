@@ -49,7 +49,14 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.window:
         t0, t1 = (int(x) for x in a.window.split(":"))
-        inst, source, rep = from_ssa.cut_file(a.instance, t0, t1, a.write_instance)
+        try:
+            inst, source, rep = from_ssa.cut_file(a.instance, t0, t1, a.write_instance)
+        except from_ssa.CutRefused as exc:
+            print(f"cut refused, nothing derived or imposed: {exc}")
+            if a.out:
+                with open(a.out, "w") as f:
+                    json.dump({"refused": str(exc), "window": [t0, t1], "restrictions": {}}, f, indent=1)
+            return 2
         print(f"cut {a.instance} [{t0}, {t1}): {rep['ops']} ops, choice sites {rep['choice_sites']}, "
               f"source placement {rep['source_makespan']} cycles (validated)")
         if a.upper in (None, "source"):

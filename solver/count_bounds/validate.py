@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import collections
 
-from .instance import VEC, site_id, site_pred
+from .instance import VEC, check_format, site_id, site_pred
 
 
 def required(inst, encoding):
@@ -58,6 +58,7 @@ def required(inst, encoding):
 
 
 def validate(inst, sched, makespan=None) -> dict:
+    check_format(inst)
     errs = []
     T = inst["horizon"]
     caps = inst["resources"]

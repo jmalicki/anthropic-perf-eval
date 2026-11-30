@@ -31,7 +31,7 @@ import time
 from ortools.sat.python import cp_model
 
 from . import stage1
-from .instance import site_id
+from .instance import check_format, site_id
 from .upper import upper_bound
 from .validate import validate
 
@@ -125,6 +125,14 @@ def restrictions_from(inst, recs):
             continue
         rows.append(dict(name=name, sites=list(rec["sites"]), enc=a,
                          lo=forced if lo is None else lo, hi=possible if hi is None else hi))
+    # with two encodings left at every site of a row, the row on one encoding implies the other's
+    kept = []
+    for row in rows:
+        twin = next((r for r in kept if r["sites"] == row["sites"] and r["enc"] != row["enc"]), None)
+        if twin and all(dom[s] == {row["enc"], twin["enc"]} for s in row["sites"]):
+            continue
+        kept.append(row)
+    rows = kept
     spec = {}
     if fix_not:
         spec["fix_not"] = fix_not
@@ -140,9 +148,10 @@ def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_e
     U is computed from the instance (``upper``), or is the makespan of ``schedule`` (for example the
     source placement of a window), which is validated here first: an invalid schedule gives no U."""
     t0 = time.time()
+    check_format(inst)
     if schedule is None:
         ub = upper_bound(inst, upper, time_limit=time_limit, det_time=det_time)
-        U, source = ub["U"], ub["source"]
+        U, source, schedule = ub["U"], ub["source"], ub["schedule"]
     else:
         span = max(o["cycle"] for o in schedule["ops"].values()) + 1
         v = validate(inst, schedule, span)
@@ -151,7 +160,8 @@ def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_e
     cert = dict(instance=inst.get("name"), instance_sha256=inst.get("_sha256"), U=U, U_source=source,
                 cutoff=None if U is None else f"makespan <= {U} (inclusive: tied optima kept)",
                 relaxation="count_bounds.stage1 (site granularity, rows R0-R4, scratch dropped)",
-                scope="this instance at this cutoff; not a bound on any kernel")
+                scope=(inst.get("provenance") or {}).get("scope")
+                or "SCOPED: this instance (sha256 above) at this cutoff; not a bound on any kernel")
     if U is None:
         cert.update(endpoints={}, restrictions={}, stage1_sizes=None,
                     note="no validated feasible schedule: nothing proved, nothing restricted")
@@ -162,10 +172,17 @@ def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_e
             cert["contradiction"] = (f"Stage 1 INFEASIBLE at M <= {U} ({', '.join(bad[:5])}) although a validated "
                                      f"schedule has cost {U}: relaxation unsound or scope mismatch; nothing restricted")
             print(f"WARNING: {inst.get('name')}: {cert['contradiction']}", file=sys.stderr)
-        cert.update(endpoints=recs, stage1_sizes=sizes,
-                    restrictions={} if bad else restrictions_from(inst, recs),
-                    unproved=sorted(f"{n}.{s}" for n, r in recs.items() for s in ("min", "max")
-                                    if r[s]["proved"] is None))
+        restr = {} if bad else restrictions_from(inst, recs)
+        cert.update(endpoints=recs, stage1_sizes=sizes, restrictions=restr)
+        # self-check: the schedule that supplied U has cost U, so it must satisfy everything proved
+        miss = violations(cert, schedule["encoding"])
+        if miss and not bad:
+            cert["contradiction"] = (f"the schedule that supplied U={U} violates proved bounds {miss[:5]}: "
+                                     "relaxation unsound or models disagree; nothing restricted")
+            print(f"WARNING: {inst.get('name')}: {cert['contradiction']}", file=sys.stderr)
+            cert["restrictions"] = {}
+        cert["unproved"] = sorted(f"{n}.{s}" for n, r in recs.items() for s in ("min", "max")
+                                  if r[s]["proved"] is None)
     cert["wall"] = round(time.time() - t0, 3)
     return cert
 
@@ -173,6 +190,13 @@ def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_e
 def check_contains(cert, encoding):
     """Containment check: a schedule of cost <= U (its encoding) must satisfy every proved endpoint and
     every restriction. A violation means the bounds are unsound for this instance: raise, never fold."""
+    bad = violations(cert, encoding)
+    if bad:
+        raise AssertionError(f"UNSOUND bounds on {cert['instance']} at U={cert['U']}: {bad[:5]}")
+
+
+def violations(cert, encoding):
+    """What an encoding of a schedule of cost <= U violates among the proved bounds (empty if none)."""
     bad = []
     for name, r in cert["endpoints"].items():
         k = sum(1 for s in r["sites"] if encoding[s] == r["enc"])
@@ -186,5 +210,4 @@ def check_contains(cert, encoding):
         k = sum(1 for s in row["sites"] if encoding[s] == row["enc"])
         if not row["lo"] <= k <= row["hi"]:
             bad.append(f"row {row['name']} = {k} outside [{row['lo']}, {row['hi']}]")
-    if bad:
-        raise AssertionError(f"UNSOUND bounds on {cert['instance']} at U={cert['U']}: {bad[:5]}")
+    return bad
