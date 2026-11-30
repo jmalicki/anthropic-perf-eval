@@ -209,3 +209,22 @@ def test_route_lane_selector_plan_and_explicit_overrides():
             emission_options({**options, "route_lane_site": invalid}.get)
     with pytest.raises(ValueError, match="requires a terminal"):
         emission_options({**options, "transform": None}.get)
+
+
+def test_route_lane_subset_is_serializable_and_validates_ordinals(tmp_path):
+    from kernel_build_args import emission_options
+
+    path = tmp_path / "scratch_routes.json"
+    path.write_text(json.dumps({
+        "format": "emission-plan/1", "rounds": 2, "groups": 2,
+        "forest_height": 3, "access": ["bits", "bits"],
+        "transform": ["route-lanes-scratch-one"], "route_lane_sites": [2, 0],
+    }))
+    options = {"emission_plan": str(path), "rounds": 2, "batch_size": 16, "forest_height": 3}
+    assert emission_options(options.get)["route_lane_sites"] == [2, 0]
+    assert emission_options({**options, "route_lane_sites": []}.get)["route_lane_sites"] == []
+    for invalid in ([0, 0], [True], [-1], "2"):
+        with pytest.raises(ValueError, match="distinct nonnegative integers"):
+            emission_options({**options, "route_lane_sites": invalid}.get)
+    with pytest.raises(ValueError, match="requires terminal route-lanes-scratch-one"):
+        emission_options({**options, "route_lane_site": 0}.get)

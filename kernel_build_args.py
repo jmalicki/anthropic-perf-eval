@@ -238,6 +238,7 @@ EMISSION_DEFAULTS = {
     # binding expanded); None without that transform.
     "transform_plan": None,
     "route_lane_site": None,
+    "route_lane_sites": None,
     "pure_cse_classes": None,
     "pure_cse_signature": None,
 }
@@ -378,7 +379,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "memory-bank-select keeps qualifying vector selects under the conservative cost policy. "
                             "memory-bank-select-force-one materializes one qualifying site for experiments. "
                             "route-lanes-scratch-one writes one select's producer lanes directly into vector "
-                            "scratch. route-lanes-bank-one uses scalar stores into restored output words "
+                            "scratch (or use --route-lane-sites to choose a subset). route-lanes-bank-one uses scalar stores into restored output words "
                             "followed by a vector reload. route-lanes-bank-sites reports legal bank sites in "
                             "the schedule JSON's route_lane_report without editing SSA. "
                             "Use any memory-bank-select or route-lanes mode as the last transform. "
@@ -395,6 +396,9 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
     group.add_argument("--route-lane-site", type=int, default=argparse.SUPPRESS, metavar="ORDINAL",
                        help="Choose an eligible one-site route by zero-based ordinal after earlier transforms. "
                             "Omit to choose the first eligible site.")
+    group.add_argument("--route-lane-sites", type=_non_negative_int, nargs="*",
+                       default=argparse.SUPPRESS, metavar="ORDINAL",
+                       help="Choose distinct scratch route ordinals. Supply no ordinals for discovery.")
     return group
 
 
@@ -465,6 +469,18 @@ def emission_options(get) -> dict:
     ):
         raise ValueError("route_lane_site requires a terminal one-site lane routing transform")
     options["route_lane_site"] = route_site
+    route_sites = get("route_lane_sites", missing)
+    if route_sites is missing:
+        route_sites = plan.get("route_lane_sites") if isinstance(plan, dict) else None
+    if route_sites is not None:
+        if not isinstance(route_sites, (list, tuple)) or any(
+            type(site) is not int or site < 0 for site in route_sites
+        ) or len(set(route_sites)) != len(route_sites):
+            raise ValueError("route_lane_sites must be a list of distinct nonnegative integers or None")
+        if route_site is not None or (options["transform"] or [None])[-1] != "route-lanes-scratch-one":
+            raise ValueError("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site")
+        route_sites = list(route_sites)
+    options["route_lane_sites"] = route_sites
     if isinstance(plan, dict) and "pure-cse" in (options["transform"] or []):
         for name in ("pure_cse_classes", "pure_cse_signature"):
             if options[name] is None:

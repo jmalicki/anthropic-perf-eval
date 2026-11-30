@@ -146,6 +146,7 @@ pub fn apply_transform_with(
             let selection = RouteSelection {
                 bank: t != TransformKind::RouteLanesScratchOne,
                 ordinal: None,
+                ordinals: None,
                 discover: t == TransformKind::RouteLanesBankSites,
             };
             let (program, outcome, _) = apply_selected(program, nodes, batch, selection, 1)?;
@@ -219,6 +220,15 @@ impl Pass for TransformPass {
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
         let transforms = ctx.config.compiler.transforms.clone();
         let ordinal = ctx.config.compiler.route_lane_site;
+        if let Some(sites) = &ctx.config.compiler.route_lane_sites {
+            if ordinal.is_some() || transforms.last() != Some(&TransformKind::RouteLanesScratchOne) {
+                return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
+            }
+            let unique: std::collections::HashSet<_> = sites.iter().collect();
+            if unique.len() != sites.len() {
+                return Err("route_lane_sites must contain distinct ordinals".into());
+            }
+        }
         if ordinal.is_some() && !matches!(
             transforms.last(), Some(TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne)
         ) {
@@ -281,6 +291,7 @@ impl Pass for TransformPass {
                 let selection = RouteSelection {
                     bank: t != TransformKind::RouteLanesScratchOne,
                     ordinal,
+                    ordinals: ctx.config.compiler.route_lane_sites.as_deref(),
                     discover: t == TransformKind::RouteLanesBankSites,
                 };
                 let (program, outcome, report) = apply_selected(program, nodes, batch, selection, 1)?;

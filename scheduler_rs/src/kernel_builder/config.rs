@@ -1052,6 +1052,8 @@ pub struct CompilerConfig {
     pub transform_access_plan: Option<Vec<Vec<AccessEncoding>>>,
     /// Optional zero-based ordinal for the terminal one-site lane routing transform.
     pub route_lane_site: Option<usize>,
+    /// Ordered catalog ordinals for an atomic scratch route, or an empty list to discover.
+    pub route_lane_sites: Option<Vec<usize>>,
     /// Explicit pure CSE class mask. None shares all when the rule is enabled.
     pub pure_cse_classes: Option<Vec<usize>>,
     /// Signature of the SSA that produced the class IDs.
@@ -1259,6 +1261,7 @@ impl Default for CompilerConfig {
             transform_n_nodes: None,
             transform_access_plan: None,
             route_lane_site: None,
+            route_lane_sites: None,
             pure_cse_classes: None,
             pure_cse_signature: None,
         }

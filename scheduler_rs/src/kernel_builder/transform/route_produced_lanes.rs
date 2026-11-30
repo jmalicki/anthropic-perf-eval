@@ -129,6 +129,8 @@ pub struct RouteReport {
     pub candidates: Vec<(usize, Option<usize>, Option<usize>)>,
     pub requested: Option<usize>,
     pub discover: bool,
+    pub requested_sites: Option<Vec<usize>>,
+    pub selected_sites: Vec<usize>,
     /// Ordinal of the route that was actually applied.
     pub selected: Option<usize>,
     pub refused: Option<String>,
@@ -138,13 +140,18 @@ impl RouteReport {
     pub(crate) fn selected_source(&self) -> Option<(usize, Option<usize>, Option<usize>)> {
         self.selected.and_then(|site| self.candidates.get(site).copied())
     }
+
+    pub(crate) fn selected_sources(&self) -> Vec<(usize, Option<usize>, Option<usize>)> {
+        self.selected_sites.iter().map(|&site| self.candidates[site]).collect()
+    }
 }
 
-/// The one-site pass's selection and reporting inputs.
+/// The pass's selection and reporting inputs.
 #[derive(Clone, Copy)]
-pub(crate) struct RouteSelection {
+pub(crate) struct RouteSelection<'a> {
     pub bank: bool,
     pub ordinal: Option<usize>,
+    pub ordinals: Option<&'a [usize]>,
     pub discover: bool,
 }
 
@@ -163,6 +170,7 @@ fn apply(
         RouteSelection {
             bank,
             ordinal: None,
+            ordinals: None,
             discover: false,
         },
         limit,
@@ -170,18 +178,19 @@ fn apply(
     Ok((program, outcome))
 }
 
-/// Run one or every eligible site in reverse source order. Banks in one rewrite use
+/// Run selected eligible sites in reverse source order. Banks in one rewrite use
 /// disjoint slices, so they never serialize each other due to placement.
 pub(crate) fn apply_selected(
     program: SsaProgram,
     n_nodes: usize,
     batch_size: usize,
-    selection: RouteSelection,
+    selection: RouteSelection<'_>,
     limit: usize,
 ) -> Result<(SsaProgram, TransformOutcome, RouteReport), String> {
     let mut report = RouteReport {
         requested: selection.ordinal,
-        discover: selection.discover,
+        discover: selection.discover || selection.ordinals.is_some_and(|sites| sites.is_empty()),
+        requested_sites: selection.ordinals.map(<[usize]>::to_vec),
         ..RouteReport::default()
     };
     let unchanged = |program, reason: String, mut report: RouteReport| {
@@ -219,6 +228,13 @@ pub(crate) fn apply_selected(
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
     let mut leases = Vec::<MemLocation>::new();
+    let catalog_limit = if selection.ordinals.is_some() {
+        usize::MAX
+    } else if limit == 1 {
+        MAX_ROUTE_LANE_SITES
+    } else {
+        limit
+    };
     let candidates: Vec<_> = graph
         .live()
         .into_iter()
@@ -253,11 +269,7 @@ pub(crate) fn apply_selected(
                 window,
             })
         })
-        .take(if limit == 1 {
-            MAX_ROUTE_LANE_SITES
-        } else {
-            limit
-        })
+        .take(catalog_limit)
         .collect();
     report.candidates = candidates
         .iter()
@@ -271,7 +283,7 @@ pub(crate) fn apply_selected(
             )
         })
         .collect();
-    if selection.discover {
+    if report.discover {
         return Ok((
             program,
             TransformOutcome {
@@ -285,7 +297,24 @@ pub(crate) fn apply_selected(
             report,
         ));
     }
-    let candidates = if limit == 1 {
+    let mut selected_sites = Vec::new();
+    let candidates = if let Some(ordinals) = selection.ordinals {
+        if let Some(&ordinal) = ordinals.iter().find(|&&ordinal| ordinal >= candidates.len()) {
+            return Ok(unchanged(program, format!("site {ordinal} is unavailable"), report));
+        }
+        // The graph's reader check excludes packs shared by different sites.
+        // Apply in catalog (reverse source) order regardless of request order.
+        selected_sites = ordinals.to_vec();
+        selected_sites.sort_unstable();
+        let mut selected = selected_sites.iter().copied().peekable();
+        candidates
+            .into_iter()
+            .enumerate()
+            .filter_map(|(ordinal, candidate)| {
+                selected.next_if_eq(&ordinal).map(|_| candidate)
+            })
+            .collect()
+    } else if limit == 1 {
         let ordinal = selection.ordinal.unwrap_or(0);
         match candidates.into_iter().nth(ordinal) {
             Some(candidate) => vec![candidate],
@@ -316,7 +345,9 @@ pub(crate) fn apply_selected(
     }
     match edit.finish_or_refuse()? {
         Finished::Done(program, surgery_report) => {
-            if limit == 1 {
+            if selection.ordinals.is_some() {
+                report.selected_sites = selected_sites;
+            } else if limit == 1 {
                 report.selected = Some(selection.ordinal.unwrap_or(0));
             }
             let copies = surgery_report
@@ -414,6 +445,7 @@ mod tests {
                 RouteSelection {
                     bank: true,
                     ordinal,
+                    ordinals: None,
                     discover,
                 },
                 1,
@@ -449,6 +481,84 @@ mod tests {
         assert_eq!(rejected.selected, None);
         assert_eq!(rejected.candidates, catalog.candidates);
         assert_eq!(unchanged.vreg_count, original.vreg_count);
+    }
+
+    #[test]
+    fn routes_a_scratch_subset_in_one_surgery() {
+        let spec = packet_spec();
+        let original = raw_program(&spec);
+        let (candidate, outcome, report) = apply_selected(
+            clone_program(&original),
+            spec.n_nodes,
+            spec.batch_size,
+            RouteSelection {
+                bank: false,
+                ordinal: None,
+                ordinals: Some(&[2, 0]),
+                discover: false,
+            },
+            1,
+        )
+        .unwrap();
+        assert_eq!(report.candidates.len(), 4);
+        assert_eq!(report.selected_sites, [0, 2]);
+        assert_eq!(outcome.sites, 2, "{}", outcome.summary);
+        assert!(outcome.summary.contains("32 dead adds"));
+
+        let sources = report.selected_sources();
+        for (_, round, group) in sources {
+            let count = candidate.ops.iter().filter(|op| {
+                op.opcode == Opcode::Select
+                    && op.source_info.as_ref().is_some_and(|source| {
+                        (source.round, source.group) == (round, group)
+                    })
+            }).count();
+            assert_eq!(count, VLEN);
+        }
+
+        for seed in [1, 7, 12345] {
+            let (mut expected, _, _) = memory(&spec, seed);
+            let mut got = expected.clone();
+            run(&original, &mut expected);
+            run(&candidate, &mut got);
+            assert_eq!(got, expected, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn scratch_subset_catalog_omits_sites_sharing_a_pack() {
+        let spec = packet_spec();
+        let mut original = raw_program(&spec);
+        let graph = SsaGraph::new(&original.ops, &original.vector_group_lanes);
+        let zero = original.zero_vreg.unwrap();
+        let sites: Vec<_> = original.ops.iter().enumerate().filter_map(|(i, op)| {
+            if op.opcode != Opcode::SelectChoice {
+                return None;
+            }
+            let operand = op.srcs[1].as_vreg()?;
+            unpack(&graph, operand, i, zero).map(|_| (i, operand))
+        }).collect();
+        let [(first, pack), (second, _), ..] = sites.as_slice() else {
+            panic!("expected independent scratch routes");
+        };
+        let shared = [original.ops[*first].id, original.ops[*second].id];
+        original.ops[*second].srcs[1] = Operand::VReg(*pack);
+        let (_, outcome, report) = apply_selected(
+            original,
+            spec.n_nodes,
+            spec.batch_size,
+            RouteSelection {
+                bank: false,
+                ordinal: None,
+                ordinals: Some(&[]),
+                discover: false,
+            },
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.sites, 0);
+        assert_eq!(report.candidates.len(), 2);
+        assert!(report.candidates.iter().all(|(id, _, _)| !shared.contains(id)));
     }
 
     #[test]
