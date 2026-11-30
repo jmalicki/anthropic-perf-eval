@@ -37,7 +37,7 @@ def build(out, mode, start=None, count=0, save=None):
             output_json=str(ssa), **options,
         )
         instructions, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-            **kwargs, verbose=False, _deep_pointer_research_header=layout,
+            **(kwargs | {"verbose": False}), _deep_pointer_research_header=layout,
         )
     except scheduler_rs.ScratchBudgetExceeded as error:
         row["refused"] = str(error)
@@ -80,7 +80,10 @@ def build(out, mode, start=None, count=0, save=None):
         if layout:
             write(kernel, json.loads(kernel.read_text()) | {"required_tree_base": layout})
         ssa.replace(out / f"{save}.ssa.json")
-        write(out / f"{save}.plan.json", seed | {"build_options": options}
+        overrides = {name: options.get(name) for name in (
+            "pure_cse_classes", "pure_cse_signature", "deep_pointer_mode", "deep_pointer_prefix"
+        )}
+        write(out / f"{save}.plan.json", seed | overrides | {"build_options": options}
               | ({"required_tree_base": layout} if layout else {}))
     return row
 

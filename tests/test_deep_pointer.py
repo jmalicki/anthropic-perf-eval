@@ -19,13 +19,16 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
     rng = random.Random(2721)
     tree = isa.Tree(height, [rng.getrandbits(32) for _ in range(31)])
     representatives = {}
-    while not {15, 30} <= representatives.keys():
+    for _ in range(1_000):
         initial = rng.getrandbits(32)
         idx, value = 0, initial
         for _ in range(height):
             value = isa.myhash(value ^ tree.values[idx])
             idx = 2 * idx + 1 + (value & 1)
         representatives[idx] = initial
+        if {15, 30} <= representatives.keys():
+            break
+    assert {15, 30} <= representatives.keys()
     inputs = [representatives[15], representatives[30]] * (batch // 2)
     memory = isa.build_mem_image(tree, isa.Input([0] * batch, inputs, rounds))
     research_header = {"window-7": 7, "window-8": 8}.get(mode)
@@ -36,7 +39,7 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
         output_json=str(tmp_path / "schedule.json"), use_git_sha=False,
     )
     instructions, stats = build_tick_tock_kernel_ssa(
-        **options, verbose=False, _deep_pointer_research_header=research_header,
+        **(options | {"verbose": False}), _deep_pointer_research_header=research_header,
     )
     assert not stats["budget_exceeded"]
     assert stats["deep_pointer_available"][3] == 2
