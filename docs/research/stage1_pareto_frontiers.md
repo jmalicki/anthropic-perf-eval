@@ -541,7 +541,94 @@ the objective).**
 Keep the single objective: simulator cycles. A reversal is evidence about the proxies, not a
 reason to change the objective. Change the objective only if the problem itself changes.
 
-## 10. Open questions
+## 10. Executable Z3 frontier proofs
+
+Script: `docs/research/stage1_pareto_z3_demo.py` (research demo, used by no build or test). Run it
+with `uv run python docs/research/stage1_pareto_z3_demo.py` (z3-solver is a dev dependency). It
+reuses the points of section 6.1, now produced by a plan space instead of listed by hand.
+
+**Model.** Two sites. Each picks `A = (0,5)`, `B = (5,0)` or `C = (3,3)` in (arithmetic, FLOW).
+`A` and `B` use incompatible layouts of one shared table, so a plan cannot mix them. The plan's
+vector `f(x)` is the sum of its two site vectors. The coupling is what keeps `(6,6)` (plan `CC`)
+non-dominated: without it, `AB = (5,5)` would dominate it.
+
+**What it checks.**
+
+1. **Feasibility witness.** For each listed `p`: is there a feasible `x` with `f(x) = p`? SAT, with
+   the plan as the model.
+2. **Exact nondomination.** For each listed `p`: is there a feasible `x` with `f(x) <= p`
+   componentwise and `f(x) != p`? UNSAT means nothing strictly dominates `p`.
+3. **Global coverage.** Is there a feasible `x` such that, for *every* listed `p`, some
+   `f_i(x) < p_i`? UNSAT means every feasible vector is weakly dominated by a listed point: the list
+   is complete. On the list without `(6,6)` it is SAT and returns `(6,6)`, plan `CC`, which is the
+   only uncovered vector. That is the unsupported point no weighted sum picks.
+4. **Totals miss timing (witness (b)).** On totals (V ops, longest path), the front `{A = (2,2)}`
+   is complete: coverage is UNSAT, so `B = (3,3)` is off the front. With `bit` released at cycle 2
+   and one V slot per cycle, plan `A` cannot finish in 3 cycles (UNSAT), and plan `B` can (SAT). This
+   is a reversal in the sense of section 9, found by Stage 2 and invisible to the totals.
+
+Output (z3 4.15.8; run twice, identical):
+
+```text
+Part 1: two sites, options A=(0,5) B=(5,0) C=(3,3), A/B incompatible; f = (arith, flow)
+1. feasibility witness for each listed point (expect sat):
+    (0, 10) sat plan AA
+    (3, 8) sat plan CA
+    (6, 6) sat plan CC
+    (8, 3) sat plan BC
+    (10, 0) sat plan BB
+2. strict nondomination: feasible f <= p, f != p (expect unsat):
+    (0, 10) unsat
+    (3, 8) unsat
+    (6, 6) unsat
+    (8, 3) unsat
+    (10, 0) unsat
+3. coverage: exists feasible x with, for every listed p, some f_i(x) < p_i
+    full front: unsat (unsat = every feasible vector is weakly dominated by a listed point)
+    front without (6, 6): sat witness (6, 6) plan CC
+    all uncovered vectors: [(6, 6)]
+realisations per vector (many plans, one vector):
+    (0, 10) ['AA']
+    (3, 8) ['AC', 'CA']
+    (6, 6) ['CC']
+    (8, 3) ['BC', 'CB']
+    (10, 0) ['BB']
+weighted sum (w = 0.00 .. 1.00) ever picks: [(0, 10), (10, 0)]
+
+Part 2: witness (b). Totals (V ops, longest path): A=(2,2), B=(3,3)
+    coverage of totals by front {A=(2,2)}: unsat (unsat = complete)
+    plan A makespan <= 3: unsat -
+    plan A makespan <= 4: sat [('a1', 2), ('a2', 3)]
+    plan B makespan <= 3: sat [('b1', 1), ('b2', 2), ('c', 0)]
+    plan B makespan <= 4: sat [('b1', 1), ('b2', 2), ('c', 0)]
+```
+
+**What the proofs mean, and do not.**
+
+- **THEOREM (scope).** Items 1 to 3 hold for this model. Its integer domains are fixed: each site
+  choice is in `{0,1,2}`, and `0 <= arith, flow <= 10`. That bound is a model constraint and binds
+  nothing here, since the largest sum is 10.
+- **Ties.**
+  - Nondomination (item 2) is strict: `<=` everywhere and `!=` somewhere. Two plans with equal
+    vectors do not dominate each other.
+  - Coverage (item 3) is weak: a vector equal to a listed point counts as covered.
+  - The front is a set of vectors, so duplicate vectors count once.
+- **Vectors, not realisations.** The proofs are about objective *vectors*. Many plans can map to
+  one vector: `(3,8)` is both `AC` and `CA`, and `(8,3)` is both `BC` and `CB`. A complete front of
+  vectors says nothing about which realisation Stage 2 needs. In a real context `AC` and `CA` place
+  the cheap site differently, and only one may fit. A front entry therefore carries a witness, not
+  a proof that the witness is the right one (section 7).
+- **Statuses.** SAT comes with a model, which can be checked independently. UNSAT is a proof
+  relative to the encoded constraints. UNKNOWN (a timeout or an incomplete theory) proves nothing
+  (uncertainty note, D5). None of these runs returned UNKNOWN.
+- **Conditional on the interface.** Every UNSAT is conditional on the modelled interface,
+  coordinates and coupling rows. Part 1 proves the front complete *in (arithmetic, FLOW)*. Part 2
+  shows that a front complete in one set of coordinates (totals) can still lose to an off-front
+  plan once timing is modelled. Proving a front complete does not make its coordinates sufficient.
+- **OBSERVATION.** The weighted-sum scan picks only the two extremes. `(3,8)`, `(6,6)` and `(8,3)`
+  are all unsupported (each has `arith + flow > 10`), so the scan misses three of the five points.
+
+## 11. Open questions
 
 1. Can the converse of the substitution theorem (section 3) be proved for contexts made of legal
    ops of this ISA, including 8-word alignment and memory ordering?
