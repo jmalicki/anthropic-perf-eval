@@ -505,6 +505,40 @@ mod tests {
         );
     }
 
+    /// A `pause` precedes, with latency 1, every later store that may write the compared values
+    /// or indices, and has no edge to loads or to stores of other regions (the per-yield
+    /// contract: a store in the pause's own bundle commits before the observation).
+    #[test]
+    fn test_pause_precedes_only_stores_of_the_compared_regions() {
+        let mut emit = SsaEmitContext::new();
+        emit.emit_pause();
+        let pause = emit.ops.len() - 1;
+        let addr = emit.emit_const_choice(40);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        let loaded = emit.emit_vload(addr);
+        let load = emit.ops.len() - 1;
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        emit.emit_vstore(addr, loaded);
+        let values_store = emit.ops.len() - 1;
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Indices, 3));
+        let word = emit.emit_const_choice(1);
+        emit.emit_store(addr, word);
+        let indices_store = emit.ops.len() - 1;
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::ExtraRoom, 0));
+        emit.emit_store(addr, word);
+        let extra_store = emit.ops.len() - 1;
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        compute_memory_dependencies(&mut emit.ops).unwrap();
+        let ops = &emit.ops;
+        let from_pause = (ops[pause].id, MemEdgeKind::Waw);
+        assert!(ops[load].mem_deps.is_empty(), "loads are not ordered by the pause");
+        assert!(ops[values_store].mem_deps.contains(&from_pause));
+        assert!(ops[indices_store].mem_deps.contains(&from_pause));
+        assert!(ops[extra_store].mem_deps.is_empty(), "extra room is not compared");
+        assert!(ops[pause].mem_deps.is_empty() && ops[pause].mem_loc.is_none());
+    }
+
     /// The redundancy filter drops a WAR edge whose load feeds the store through data flow
     /// (as for the final value stores of every kernel today) and keeps one whose store does
     /// not depend on the load.

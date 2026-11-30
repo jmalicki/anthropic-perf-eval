@@ -771,3 +771,33 @@ def test_per_yield_contract_places_pauses_and_passes_the_per_yield_harness():
         moved[target].setdefault("flow", []).append(["pause"])
         for module in (problem, frozen):
             assert per_yield_ok(module, moved) is False, (target, module.__name__)
+
+
+def test_per_yield_pause_op_edges_and_report_agree_with_the_simulator(tmp_path):
+    """The pause is an SSA op: every store has a memory edge from it and issues at least one cycle
+    after it, no load has one, and schedule_report's simulator count equals machine.cycle under
+    each contract (the in-scheduler pause adds no bundle). Scope: the pause precedes EVERY store
+    (a safe superset of the stores that may write the compared values and indices)."""
+    from scripts import schedule_report as sr
+
+    for contract, pauses in (("per-yield-wrapped", 0), ("graded", 0), ("per-yield", 1)):
+        path = tmp_path / f"{contract}.json"
+        instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
+            execution_contract=contract, output_json=str(path),
+            run_options_json=json.dumps({"execution_contract": contract, "rounds": 2, "batch_size": 16}))
+        sched = json.loads(path.read_text())
+        ops = sched["ssa_ops"]
+        pause_ops = [o for o in ops if o["opcode"] == "pause"]
+        assert len(pause_ops) == pauses
+        report = sr.analyze(sched)
+        simulator = _machine_cycles(__import__("problem"), json.loads(json.dumps(list(instrs))), False)
+        assert report["run"]["simulator_cycles"] == simulator, contract
+        if pauses:
+            pid = pause_ops[0]["id"]
+            for o in ops:
+                from_pause = [d for d in o.get("mem_deps", []) if d["source"] == pid]
+                if o["opcode"] in ("store", "vstore"):
+                    assert from_pause and o["cycle"] >= pause_ops[0]["cycle"] + 1, o["id"]
+                else:
+                    assert not from_pause, o["opcode"]

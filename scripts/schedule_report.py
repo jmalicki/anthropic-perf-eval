@@ -492,7 +492,7 @@ def format_table(labelled_reports):
     lines += [table_row(rep, label) for label, rep in labelled_reports]
     lines.append("")
     lines.append(f"Floor and gap are per emission. {SCOPE_NOTE} Simulator = cycles + {PAUSE_BUNDLES} pause bundles "
-                 "(0 under graded; 0 to 2 under per-yield, where pauses share bundles that have a free flow slot, so this column is then a lower bound) - cycles with no op. Round overlap = cycles each round shares with the previous one, summed "
+                 "(0 under graded and per-yield, where the pause is an op of the schedule; the legacy per-yield-postpass may add one more bundle, so the column is then a lower bound) - cycles with no op. Round overlap = cycles each round shares with the previous one, summed "
                  "(0 = rounds run strictly one after another).")
     return "\n".join(lines)
 

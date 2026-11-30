@@ -581,10 +581,13 @@ def main(argv: list[str] | None = None) -> int:
     # A --no-pause build has no leading pause bundle: kernel bundle index = schedule cycle.
     kernel = load(args.kernel) if args.kernel else None
     contract = (sched.get("run_options") or {}).get("execution_contract", "per-yield-wrapped")
+    if contract == "per-yield-postpass":
+        print("The legacy per-yield-postpass contract may add a standalone leading bundle that the scheduler "
+              "JSON does not record; rebuild with --execution-contract per-yield.", file=sys.stderr)
+        return 1
+    # Only the default shape has a leading pause bundle. Under per-yield the pause is an op of the
+    # schedule (no extra bundle), and graded has none: kernel bundle index = schedule cycle.
     KERNEL_LEADING_BUNDLES = 1 if contract == "per-yield-wrapped" else 0
-    if kernel is not None and contract == "per-yield":
-        first = (kernel["instrs"] if isinstance(kernel, dict) else kernel)[0]
-        KERNEL_LEADING_BUNDLES = int(list(first) == ["flow"] and [x[0] for x in first["flow"]] == ["pause"])
     s = Schedule(sched, kernel)
     cycle = getattr(args, "cycle", None)
     if cycle is not None and getattr(args, "bundle", False):
