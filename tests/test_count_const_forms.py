@@ -55,12 +55,49 @@ def test_derivable_pairs_is_exhaustive_over_the_given_values():
 
 def test_vector_alternatives_are_valid_instance_alternatives():
     site = {"scalar": "s7"}
-    alts = const_forms.vector_alternatives(site, {"b1": 1, "b2": 2}, 3)
-    assert {"vbroadcast", "mem_built", "valu_derive:add:b1:b2"} <= set(alts)
+    alts = const_forms.vector_alternatives(site, {"b1": 1, "b2": 2}, 3, shiftable=True)
+    assert {"vbroadcast", "valu_derive:add:b1:b2"} <= set(alts) and "mem_built" not in alts
+    assert alts["valu_derive:add:b1:b2"]["ops"][0]["shiftable"] and not alts["vbroadcast"]["ops"][0].get("shiftable")
     inst = {"resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1}, "horizon": 12,
             "sites": [{"id": "b3", "cohort_key": "vector_const", "alts": alts, "readers": []}]}
     check_format(inst)
-    assert len([o for o in alts["mem_built"]["ops"] if o["engine"] == "store"]) == 8
+
+
+def test_mem_built_is_refused_not_undercharged():
+    with pytest.raises(const_forms.NotModelled, match="lease"):
+        const_forms.vector_alternatives({"scalar": "s7"}, {"b1": 1}, 3, forms=("valu_derive", "mem_built"))
+
+
+def tiny_chain_instance(scratch):
+    """A = const 1 (load), B = A + A (alu reads A). A one-word value read by B must stay live to B's
+    issue: with a second one-word value C forced into the same word before B issues, no address
+    assignment exists. Returns (instance, schedule) with B late."""
+    ops = lambda eng, preds: {"ops": [{"id": "op", "engine": eng, "preds": preds, "words": 1}], "out": "op"}
+    inst = {"name": "tiny_chain", "resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1},
+            "scratch_words": scratch, "horizon": 6, "inputs": {}, "setup": {},
+            "sites": [{"id": "A", "cohort_key": "c", "alts": {"load": ops("load", [])}, "readers": []},
+                      {"id": "B", "cohort_key": "c", "alts": {"alu:add:1:1": ops("alu", ["site:A"])}, "readers": []},
+                      {"id": "C", "cohort_key": "c", "alts": {"load": ops("load", [])}, "readers": []},
+                      {"id": "D", "cohort_key": "c", "alts": {"alu": ops("alu", ["site:C"])}, "readers": []}]}
+    sched = {"encoding": {"A": "load", "B": "alu:add:1:1", "C": "load", "D": "alu"},
+             "ops": {"A.load.op": {"cycle": 0}, "C.load.op": {"cycle": 3}, "D.alu.op": {"cycle": 4},
+                     "B.alu:add:1:1.op": {"cycle": 5}}}
+    return inst, sched
+
+
+def test_alu_derivation_extends_the_operand_lifetime_in_the_validator():
+    inst, sched = tiny_chain_instance(scratch=4)
+    sched["addrs"] = {"A.load.op": 0, "C.load.op": 1, "D.alu.op": 2, "B.alu:add:1:1.op": 3}
+    assert validate(inst, sched)["ok"], validate(inst, sched)
+    # A is read by B at cycle 5, so its word is busy until then: reusing it for C (written at 3) overlaps
+    sched["addrs"]["C.load.op"] = 0
+    bad = validate(inst, sched)
+    assert not bad["ok"] and any("overlap" in e for e in bad["errors"]), bad
+    # without the read (B reads nothing) the same placement is legal: the extension is the pred's doing
+    free, free_sched = tiny_chain_instance(scratch=4)
+    free["sites"][1]["alts"]["alu:add:1:1"]["ops"][0]["preds"] = []
+    free_sched["addrs"] = {"A.load.op": 0, "C.load.op": 0, "D.alu.op": 2, "B.alu:add:1:1.op": 3}
+    assert validate(free, free_sched)["ok"]
 
 
 @pytest.fixture(scope="module")
@@ -121,3 +158,11 @@ def test_reduced_stage2_keeps_every_optimal_encoding_with_alu_forms(kernel_2r16)
     cmp = compare(inst, cert)
     assert cmp["optimum"][0] == cmp["optimum"][1] <= cert["U"]
     assert cmp["same_set"]
+
+
+def test_whole_program_free_const_choice_is_certified_only_with_alu_forms(kernel_2r16):
+    from solver.count_bounds import pipeline
+    with pytest.raises(from_ssa.CutRefused, match="ALU-derived"):
+        pipeline.stage1(kernel_2r16)
+    cert = pipeline.stage1(kernel_2r16, forms=("load", "add_imm", "alu"))
+    assert cert["U"] is not None and "contradiction" not in cert

@@ -15,12 +15,14 @@ alternatives:
   window (an input ready at its source cycle + 1). The emitter only offers values already
   emitted, so the reads form no cycle.
 
-Extended forms (``forms`` contains ``"extended"``; NOT taken by the Rust model, so NOT
-materialisable today): for a ``vbroadcast`` whose scalar constant is read by that broadcast
-alone, the vector constant can instead be derived on the vector ALU from two other broadcast
-vectors (``valu_derive:<opcode>:<A>:<B>``, one VALU op) or built in memory (``mem_built``:
-8 scalar stores and one vload). These are listed so the interface carries every form; a
-certificate that forces one of them cannot be materialised and is refused by the consumer.
+Vector forms (``vector_alternatives``; NOT taken by the Rust model, so NOT materialisable
+today): the vector constant of a ``vbroadcast`` can instead be derived on the vector ALU from two
+other broadcast vectors (``valu_derive:<opcode>:<A>:<B>``, one VALU op). ``mem_built`` (store
+the scalar 8 times, vload) is refused: it needs a memory lease (interface v1 section 4).
+Lifetimes: every alternative that reads another site's output (``site:<id>``) or an input names it
+in ``preds``, and all three models (Stage 2, ``validate``) keep a value live to the last read among
+its readers and the preds of the chosen alternatives, so an ALU derivation extends its operands'
+lifetimes; Stage 1 drops scratch, which keeps it a relaxation.
 
 Value relations are checked on 32-bit words (``check_relation``), never trusted from the list.
 """
@@ -132,20 +134,32 @@ def derivable_pairs(values, target, ops=VALU_OPS):
     return out
 
 
-def vector_alternatives(bcast_site, values, target):
-    """Alternatives of the broadcast site ``bcast_site`` of the scalar constant ``target``:
-    the baseline ``vbroadcast`` (one VALU op reading the scalar site) plus the extended forms.
+class NotModelled(ValueError):
+    """A form the instance format (interface v1) cannot describe; the producer refuses it."""
 
-    ``values`` maps the id of every OTHER broadcast site of the instance to its constant value.
+
+def vector_alternatives(bcast_site, values, target, shiftable=False, forms=("valu_derive",)):
+    """Alternatives of the broadcast site ``bcast_site`` of the scalar constant ``target``:
+    the baseline ``vbroadcast`` (one VALU op reading the scalar site) plus ``valu_derive:<op>:<A>:<B>``
+    (one VALU op reading the vectors of two other broadcast sites; ``values`` maps their ids to
+    constants, and only EARLIER sites may be passed so that the reads form no cycle).
+
+    ``shiftable``: whether the run lets VALU add/sub/xor/or run as 8 ALU ops (the derive op then
+    carries ``shiftable``, as every VALU op of its opcode does in ``from_ssa``).
+
+    ``mem_built`` (8 scalar stores and a vload) is REFUSED with ``NotModelled``: the stores write a
+    memory block that the vload must read unclobbered, a lease (interface v1 section 4), and the
+    store addresses are further constants; describing it without them would undercharge it.
+    Both derived forms are NOT materialisable: the emitter has no switch for them.
     """
+    if "mem_built" in forms:
+        raise NotModelled("mem_built needs a lease on its memory block and address constants (interface v1 section 4)")
     scalar = f"{SITE_PRED}{bcast_site['scalar']}"
     alts = {"vbroadcast": {"ops": [{"id": "op", "engine": "valu", "preds": [scalar], "words": 8}], "out": "op"}}
-    for opcode, a, b in derivable_pairs(values, target):
-        alts[f"valu_derive:{opcode}:{a}:{b}"] = {
-            "ops": [{"id": "op", "engine": "valu", "preds": [f"{SITE_PRED}{a}", f"{SITE_PRED}{b}"], "words": 8}],
-            "out": "op"}
-    # 8 scalar stores of the constant (the scalar site is read by each), then one vload.
-    stores = [{"id": f"s{i}", "engine": "store", "preds": [scalar]} for i in range(8)]
-    alts["mem_built"] = {"ops": [*stores, {"id": "ld", "engine": "load", "preds": [s["id"] for s in stores],
-                                           "words": 8}], "out": "ld"}
+    if "valu_derive" in forms:
+        for opcode, a, b in derivable_pairs(values, target):
+            op = {"id": "op", "engine": "valu", "preds": [f"{SITE_PRED}{a}", f"{SITE_PRED}{b}"], "words": 8}
+            if shiftable:
+                op["shiftable"] = True
+            alts[f"valu_derive:{opcode}:{a}:{b}"] = {"ops": [op], "out": "op"}
     return alts
