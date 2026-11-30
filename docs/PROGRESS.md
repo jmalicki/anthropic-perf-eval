@@ -20,6 +20,8 @@ The 902 kernel:
 - leaves memory outside the index array unchanged on both layouts;
 - was proved by machine-to-SSA replay and by temporal SSA equivalence against the matched 906 control, on both layouts. [Source](studies/stage1-portable-address-carry.md#reproduction)
 
+The production builder on main reproduces 902 from the 902 plan. The 897-cycle kernel in [research/897-witness](research/897-witness/README.md) is a recorded experimental replay of a pilot overlay (`aabb` plus 28 `b`) that main does not regenerate.
+
 The 935 and 902 kernels are **values-only**. They store the final values, not the final indices. The upstream tests compare only values. The best kernel that also stores indices is 971 ([EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md#choosing-a-two-level-packet-band), plan `docs/emission_plans/packet26.json`).
 
 All of these come from **Stage 1** plan search (`scripts/emission_structure.py refine`), with every proposal scheduled by the shaped greedy. No whole-program CP-SAT schedule produced any of them. See [ARCHITECTURE.md](ARCHITECTURE.md).

@@ -1,0 +1,31 @@
+# Certified lower and upper bounds from Stage 1
+
+Stage 1 can give Stage 2 an interval for a scheduling decision while leaving its exact cost open. For a family of choices B in a specified context, let C*(B) be the minimum whole-kernel simulator cycles over all legal completions. The contract is **L(B) ≤ C*(B) ≤ U(B)**. A family can contain many instruction selections, placements and schedules.
+
+| Endpoint | What certifies it |
+|---|---|
+| Lower bound L(B) | Every legal completion satisfies the bound. For example, a resource or dependency relaxation allows every real schedule and can prove a minimum number of cycles. A solver's certified lower bound on that relaxation also suffices. |
+| Upper bound U(B) | At least one legal completion in B achieves this cost or better. Stage 1 can reuse a checked compiler schedule or prove a construction always produces a legal completion within the bound. Finding that construction can be heuristic. Its feasibility and cost guarantee must be verified. |
+
+Record the family, objective, units, inputs, boundary conditions, and the proof or witness for each endpoint. A global incumbent gives an upper bound for the overall optimum. Only the families containing that witness inherit its upper bound without a further proof. A schedule under fixed neighbours can supply a whole-kernel upper bound if it stitches and validates. A lower bound proved under those pins applies only while the pins hold. An unestablished endpoint stays open.
+
+## Using both bounds
+
+Suppose A and B cover different complete plan families for the same input. If A has U(A) = 894 and B has L(B) = 895, every completion of B loses to a feasible completion of A. Stage 1 can omit B and preserve every minimum-cycle schedule. Equality leaves a possible tie and overlapping intervals leave the comparison unresolved. The example needs neither family's exact optimum. For a local substitution meant to work in arbitrary surrounding code, the comparison must hold for each allowed external context.
+
+Across a partition that covers the search, the minimum of the family lower bounds bounds the global optimum from below. The smallest witnessed family upper bound bounds it from above. Stage 2 can tighten either endpoint on an open family and return its evidence to Stage 1.
+
+## Pareto bounds across several resources
+
+A family can expose a **set of lower bounds** so that each feasible completion's resource vector lies componentwise above at least one member. It can also expose an **upper-bound set** of resource vectors attained by legal completions. Keep each attainable vector with its joint witness. If two schedules attain (arithmetic, FLOW) = (8, 5) and (12, 2), taking the best coordinate of each gives (8, 2), whose feasibility needs its own proof. A frontier of lower bounds alone cannot certify that another plan is better.
+
+Here the final objective is cycles. A resource-wise improvement must imply a cycle improvement under the relevant timing, scratch and memory constraints before it can exclude a family that might tie. One way to establish that implication is to turn the lower resource bounds into a certified cycle floor and compare it with a feasible cycle ceiling. Keeping every optimal schedule also requires retaining or regenerating tied implementations.
+
+## Primary sources and scope
+
+- **Two-sided bounds in objective space.** Gadegaard, Nielsen and Ehrgott (2019) compare each branch's lower-bound set with an upper-bound set in bi-objective branch-and-cut. Parragh and Tricoire (2019) give a complementary implementation in which feasible solutions supply upper bounds and relaxations supply lower bounds. These algorithms seek nondominated outcomes in the objectives they actually optimize. Applying that idea to proxy coordinates and then optimizing cycles requires the extra implication above. [Gadegaard et al., bi-objective branch-and-cut](https://doi.org/10.1287/ijoc.2018.0846) · [Parragh and Tricoire, bi-objective branch-and-bound](https://doi.org/10.1287/ijoc.2018.0856)
+- **Two-stage scheduling.** Hooker (2007) separates allocation from detailed scheduling. A feasible solution supplies an upper bound. The master uses lower bounds that hold for every feasible completion of the assignments they cover. Equations 9–11 and conditions B1–B2 show how a scheduling proof yields a valid cut for the master. This is a precedent for exchanging bounds between stages. [Planning and Scheduling by Logic-Based Benders Decomposition](https://johnhooker.tepper.cmu.edu/planning2.pdf)
+- **Bounds inside a compiler.** Shobaki and Wilken (2004, §§3.1 and 4) use scheduling bounds and enumeration for superblocks. Their forward and reverse bounds couple resource availability with where an instruction can issue. Kessler and Bednarski (2001, §4, Theorem 1) show when partial schedules for the same subgraph can share a representative because their relevant execution-unit timing profiles agree. Their guarantee is finding a time-optimal schedule. [Optimal Superblock Scheduling Using Enumeration](https://microarch.org/micro37/papers/25_Shobaki-Superblock.pdf) · [A Dynamic Programming Approach to Optimal Integrated Code Generation](https://www.ida.liu.se/~chrke55/ceniit/finlctes.pdf)
+- **One optimum versus every optimum.** Saule and Giegerich (2015, discussion of Bellman's principle and Lemma 3.2) distinguish the monotonicity sufficient to retain one optimum from the stronger requirement for retaining every tied solution in their dynamic-programming formulation. For our compiler a locally cheaper encoding can tie on cycles when an independent operation controls the finish time. [Pareto optimization in algebraic dynamic programming](https://doi.org/10.1186/s13015-015-0051-7)
+
+The principles of two-sided bounding, scheduling decomposition, and Pareto pruning have published precedents. The project-specific research question is how cheaply Stage 1 can certify useful bounds across our instruction choices, scratch lifetimes and temporary-memory leases, and how many Stage 2 decisions those certificates actually remove while retaining every optimum. These sources do not establish novelty of that particular combination or prove it will scale on this kernel.
