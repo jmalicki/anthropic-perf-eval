@@ -37,6 +37,11 @@ impl SsaTickTockKernelBuilder {
         // Load data
         self.emit.set_phase(EmissionPhase::LoadData);
         self.emit.clear_round_context();
+        if self.config.spec.emit_pause_op {
+            // Per-yield contract: the pause is an op, first in program order, so the memory
+            // edges order it before every store that may write the compared memory.
+            self.emit.emit_pause();
+        }
         self.emit_load_data(n_groups);
         if self.config.spec.packet_groups > 0 {
             self.emit_packet_setup(self.config.spec.deep_packet_table());

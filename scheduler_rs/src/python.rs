@@ -1456,6 +1456,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             max_alu_depth: None,
             tree_reduce_max_depth,
             merge_hash_stages,
+            emit_pause_op: execution_contract == Some("per-yield"),
             index_form,
             prune_dead_index,
             values_only,
@@ -1783,7 +1784,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     //    trailing standalone `pause` bundle, as before.
     //  * "graded" (`emit_pauses=false`): no pause (the upstream tests run enable_pause = False and
     //    compare only the final memory).
-    //  * "per-yield": one pause is enough for the two yields of reference_kernel2: run() #1 stops at
+    //  * "per-yield": the pause is an op of the SSA program (`ProblemSpec::emit_pause_op`), ordered
+    //    by memory edges and placed by the scheduler like any other FLOW op; nothing is added here.
+    //  * "per-yield-postpass" (legacy fallback): one pause is enough for the two yields of reference_kernel2: run() #1 stops at
     //    it and run() #2 runs to the end of the program. A bundle commits all its slots before the
     //    pause parks the core, so the pause must sit in a bundle strictly before the first bundle
     //    holding any store (a store in the pause's own bundle would already be observed at
@@ -1795,9 +1798,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         Some(c) => c.to_string(),
         None => (if emit_pauses { "per-yield-wrapped" } else { "graded" }).to_string(),
     };
-    if !["graded", "per-yield", "per-yield-wrapped"].contains(&contract.as_str()) {
+    if !["graded", "per-yield", "per-yield-postpass", "per-yield-wrapped"].contains(&contract.as_str()) {
         return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "unknown execution_contract {contract:?}; expected graded, per-yield or per-yield-wrapped"
+            "unknown execution_contract {contract:?}; expected graded, per-yield, per-yield-postpass or per-yield-wrapped"
         )));
     }
     let pause_slot = || -> PyResult<Bound<'py, PyTuple>> {
@@ -1826,7 +1829,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     let mut lead_standalone = contract == "per-yield-wrapped";
     let trail_standalone = contract == "per-yield-wrapped";
     let mut pause_cycles: Vec<usize> = Vec::new();
-    if contract == "per-yield" {
+    if contract == "per-yield-postpass" {
         let pause0 = if first_store != usize::MAX {
             (0..first_store).find(|&c| flow_used[c] == 0)
         } else {
@@ -1863,7 +1866,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     stats.set_item("emit_pauses", contract != "graded")?;
     stats.set_item("execution_contract", contract.as_str())?;
     stats.set_item("pause_bundles", pause_bundles)?;
-    stats.set_item("pause_ops", match contract.as_str() { "graded" => 0, "per-yield" => 1, _ => 2 })?;
+    stats.set_item("pause_ops", match contract.as_str() { "graded" => 0, "per-yield" | "per-yield-postpass" => 1, _ => 2 })?;
     stats.set_item("pause_cycles", pause_cycles)?;
     stats.set_item("vreg_count", result.vreg_count)?;
     stats.set_item("peak_live", result.address_result.peak_live)?;

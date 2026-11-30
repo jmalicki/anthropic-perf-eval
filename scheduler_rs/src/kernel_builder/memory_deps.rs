@@ -25,7 +25,7 @@
 
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
-use crate::types::{MemEdgeKind, MemLocation, Opcode, PrecedenceOffset, SsaOp};
+use crate::types::{MemEdgeKind, MemLocation, MemRegion, Opcode, PrecedenceOffset, SsaOp};
 
 /// Counts from one [`compute_memory_dependencies`] run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -177,6 +177,27 @@ pub fn compute_memory_dependencies(ops: &mut [SsaOp]) -> Result<MemDepStats, Str
             }
             candidates.entry(tgt).or_default().push((src, kind));
         }
+    }
+
+    // A `pause` parks the core after its bundle commits, and the per-yield harness then compares
+    // the output values and indices. So every store that may write either region must issue at
+    // least one cycle after the pause (WAW latency: a store in the pause's own bundle would
+    // already be observed). Loads are unconstrained. Every pause in the program is a source for
+    // every later such store.
+    let compared = [
+        MemLocation::block(MemRegion::Values, 0, 1 << 30),
+        MemLocation::block(MemRegion::Indices, 0, 1 << 30),
+    ];
+    for (p, pause) in ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Pause) {
+        debug_assert!(pause.mem_loc.is_none());
+        for &(tgt, tgt_loc, tgt_writes) in mem_ops.iter().filter(|(t, _, _)| *t > p) {
+            if tgt_writes && compared.iter().any(|c| c.may_alias(&tgt_loc)) {
+                candidates.entry(tgt).or_default().push((p, MemEdgeKind::Waw));
+            }
+        }
+    }
+    for edges in candidates.values_mut() {
+        edges.sort_unstable();
     }
 
     let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();

@@ -739,7 +739,7 @@ def test_per_yield_contract_places_pauses_and_passes_the_per_yield_harness():
         return True
 
     builds = {}
-    for contract in ("per-yield-wrapped", "per-yield", "graded"):
+    for contract in ("per-yield-wrapped", "per-yield", "per-yield-postpass", "graded"):
         path = f"/tmp/contract_test_{contract}.json"
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
             forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
@@ -761,4 +761,13 @@ def test_per_yield_contract_places_pauses_and_passes_the_per_yield_harness():
     stores = [i for i, b in enumerate(instrs) if b.get("store")]
     (p0, _), = pause_slots(instrs)  # one pause serves both yields: run #2 runs to the program end
     assert p0 < stores[0], "pause 0 must precede the first store: a co-issued store would be observed"
-    assert stats["pause_bundles"] <= 1
+    assert stats["pause_bundles"] == 0 and stats["pause_ops"] == 1  # the pause is an op of the schedule
+    assert builds["per-yield"][1]["cycles"] <= builds["per-yield-postpass"][1]["cycles"]
+
+    # Negative controls: the harness is sensitive to the placement. A pause moved into the bundle
+    # of the first store (its store commits before the observation) or after it fails.
+    for target in (stores[0], stores[0] + 1):
+        moved = [{e: [s for s in sl if s[0] != "pause"] for e, sl in b.items()} for b in instrs]
+        moved[target].setdefault("flow", []).append(["pause"])
+        for module in (problem, frozen):
+            assert per_yield_ok(module, moved) is False, (target, module.__name__)

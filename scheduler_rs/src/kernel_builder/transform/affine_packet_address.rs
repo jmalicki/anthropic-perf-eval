@@ -44,7 +44,7 @@ fn logical_operands(op: &SsaOp) -> bool {
     let scalar_to = op.dest.is_some_and(|v| v.is_scalar());
     let vector_to = op.dest.is_some_and(|v| v.is_vector());
     match (op.engine, op.opcode) {
-        (Engine::Barrier, Opcode::Barrier) => srcs.is_empty() && op.dest.is_none(),
+        (Engine::Barrier, Opcode::Barrier) | (Engine::Flow, Opcode::Pause) => srcs.is_empty() && op.dest.is_none(),
         (Engine::Load, Opcode::Const | Opcode::ConstChoice) => {
             scalar_to && matches!(srcs, [Operand::Imm(_)])
         }
