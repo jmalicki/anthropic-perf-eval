@@ -289,6 +289,8 @@ pub enum DeepPointerMode {
     Off,
     /// Put the node in lane 7 for either header, adjusting the recurrence addend.
     Window,
+    /// Select the portable recurrence addend on the flow engine.
+    WindowFlow,
     /// Layout-specialized reference recurrence. Lane 7 can overread indices[0].
     Window7,
     /// Layout-specialized reference recurrence. The node is lane 7.
@@ -302,6 +304,7 @@ impl DeepPointerMode {
         match (name, research_header) {
             ("off", None) => Ok(Self::Off),
             ("window", None) => Ok(Self::Window),
+            ("window-flow", None) => Ok(Self::WindowFlow),
             ("window", Some(7)) => Ok(Self::Window7),
             ("window", Some(8)) => Ok(Self::Window8),
             ("scalar", None) => Ok(Self::Scalar),
@@ -311,7 +314,7 @@ impl DeepPointerMode {
 
     pub fn window_lane(self) -> Option<usize> {
         match self {
-            Self::Window | Self::Window8 => Some(7),
+            Self::Window | Self::WindowFlow | Self::Window8 => Some(7),
             Self::Window7 => Some(6),
             Self::Off | Self::Scalar => None,
         }

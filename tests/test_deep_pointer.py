@@ -12,6 +12,7 @@ from upstream.tests import frozen_problem as upstream
 @pytest.mark.parametrize("mode,isa", [
     ("window", upstream), ("window", local),
     ("scalar", upstream), ("scalar", local),
+    ("window-flow", upstream), ("window-flow", local),
     ("window-7", upstream), ("window-8", local),
 ])
 def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
@@ -55,5 +56,5 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
 
 
 def test_standard_build_rejects_header_specializations():
-    with pytest.raises(ValueError, match="deep_pointer_mode must be off, window, or scalar"):
+    with pytest.raises(ValueError, match="deep_pointer_mode must be off, window, window-flow, or scalar"):
         args_to_build_kwargs(deep_pointer_mode="window-7")

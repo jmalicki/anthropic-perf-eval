@@ -1646,10 +1646,12 @@ impl SsaTickTockKernelBuilder {
     fn prepare_deep_pointer(&mut self, group: usize, pointer: VReg, more: bool) {
         let mode = self.config.spec.deep_pointer_mode;
         let mut next = pointer;
-        if more && matches!(mode, DeepPointerMode::Window | DeepPointerMode::Scalar) {
+        if more && matches!(mode,
+            DeepPointerMode::Window | DeepPointerMode::WindowFlow | DeepPointerMode::Scalar)
+        {
             // For P = B + i - k, the next pointer is 2*P + (k + 2 - B) - b,
-            // where b is complemented parity. Compute the parity-independent part
-            // alongside the current gather.
+            // where b is complemented parity. Hoist the address terms alongside
+            // the current gather.
             let bias = match self.ctx.deep_pointer_bias {
                 Some(bias) => bias,
                 None => {
@@ -1661,7 +1663,14 @@ impl SsaTickTockKernelBuilder {
                     bias
                 }
             };
-            next = self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), bias);
+            if mode == DeepPointerMode::WindowFlow {
+                if self.ctx.deep_pointer_bias_minus_one.is_none() {
+                    self.ctx.deep_pointer_bias_minus_one =
+                        Some(self.emit.emit_valu(Opcode::Sub, bias, self.ctx.v_1.unwrap()));
+                }
+            } else {
+                next = self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), bias);
+            }
         }
         self.ctx.deep_pointer[group] = Some(next);
     }
@@ -1676,6 +1685,11 @@ impl SsaTickTockKernelBuilder {
             self.ctx.deep_pointer_input[group] = Some(input);
             let parity = self.emit.emit_valu(Opcode::And, input, one);
             self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), parity)
+        } else if mode == DeepPointerMode::WindowFlow {
+            let bit = self.emit.emit_valu(Opcode::And, value, one);
+            let addend = self.emit.emit_vselect(bit, self.ctx.deep_pointer_bias_minus_one.unwrap(),
+                self.ctx.deep_pointer_bias.unwrap());
+            self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), addend)
         } else {
             let bit = self.emit.emit_valu(Opcode::And, value, one);
             self.emit.emit_valu(Opcode::Sub, pointer, bit)
