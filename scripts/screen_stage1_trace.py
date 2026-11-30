@@ -28,6 +28,24 @@ def estimate(ops):
                math.ceil(engine["load"] / 2), math.ceil(engine["store"] / 2), engine["flow"])
 
 
+def memory_stage(stages):
+    for index in range(len(stages) - 1, 0, -1):
+        stage = stages[index]
+        if stage.get("source") == "memory" and "proposals" in stage:
+            if "plan" in stage:
+                return stage["plan"], stage["proposals"]
+            # Older traces record the plan on the seed, accepted access trials or placement.
+            # A rewrite-only stage changes build options but keeps the access rows.
+            access_trials = [entry for entry in stages[:index] if "plan" in entry
+                             and entry.get("simulator_cycles", entry.get("best_cycles")) is not None]
+            winner = min(access_trials, default=stages[0],
+                         key=lambda entry: entry.get("simulator_cycles", entry.get("best_cycles")))
+            return winner["plan"], stage["proposals"]
+    if len(stages) == 2 and "plan" in stages[0] and "proposals" in stages[1]:
+        return stages[0]["plan"], stages[1]["proposals"]
+    raise ValueError("expected a memory search stage with recorded proposals")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("traces", type=Path, nargs="+")
@@ -36,10 +54,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "graph.json"
         for trace in args.traces:
-            seed, experiment = json.loads(trace.read_text())
-            rows = expand_plan(seed["plan"], rounds=16, n_groups=32, forest_height=10)
+            plan, proposals = memory_stage(json.loads(trace.read_text()))
+            rows = expand_plan(plan, rounds=16, n_groups=32, forest_height=10)
             results = []
-            for trial in experiment["proposals"]:
+            for trial in proposals:
                 if trial.get("simulator_cycles") is None:
                     continue
                 options = trial["build_options"]

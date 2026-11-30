@@ -1054,6 +1054,8 @@ pub struct CompilerConfig {
     pub transform_access_plan: Option<Vec<Vec<AccessEncoding>>>,
     /// Optional zero-based ordinal for the terminal one-site lane routing transform.
     pub route_lane_site: Option<usize>,
+    /// Ordered catalog ordinals for an atomic scratch route, or an empty list to discover.
+    pub route_lane_sites: Option<Vec<usize>>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
     pub pack_xor_prefix: Option<Vec<usize>>,
     pub shared_route: Option<[usize; 3]>,
@@ -1275,6 +1277,7 @@ impl Default for CompilerConfig {
             transform_n_nodes: None,
             transform_access_plan: None,
             route_lane_site: None,
+            route_lane_sites: None,
             pack_xor_prefix: None,
             shared_route: None,
             pure_cse_classes: None,
@@ -1489,6 +1492,17 @@ impl KernelConfig {
     /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
+        if let Some(sites) = &self.compiler.route_lane_sites {
+            if self.compiler.route_lane_site.is_some()
+                || self.compiler.transforms.last() != Some(&TransformKind::RouteLanesScratchOne)
+            {
+                return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
+            }
+            let unique: std::collections::HashSet<_> = sites.iter().collect();
+            if unique.len() != sites.len() {
+                return Err("route_lane_sites must contain distinct ordinals".into());
+            }
+        }
         if let Some(prefix) = &self.compiler.early_branch_bit_groups {
             if !self.compiler.transforms.contains(&TransformKind::EarlyBranchBit) {
                 return Err("early_branch_bit_groups needs --transform early-branch-bit".into());

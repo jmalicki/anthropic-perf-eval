@@ -25,7 +25,16 @@ ROUTE_RULES = ("route-lanes-scratch-one", "route-lanes-bank-one")
 ROUTE_SITE = "route_lane_site"
 AFFINE_RULE = "affine-packet-address"
 AFFINE_LIMIT = "affine_packet_limit"
-PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, CSE_CLASSES, CSE_SIGNATURE, PACK_XOR_PREFIX, AFFINE_LIMIT)
+ROUTE_SUBSET = "route_lane_sites"
+SHARED_ROUTE_RULE = "shared-route"
+SHARED_ROUTE = "shared_route"
+PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, ROUTE_SUBSET,
+             CSE_CLASSES, CSE_SIGNATURE, PACK_XOR_PREFIX, AFFINE_LIMIT, SHARED_ROUTE)
+
+
+def scratch_routes_applied(requested, stats):
+    return (stats.get("route_lane_selected_sites") == sorted(requested)
+            and stats.get("route_lane_refused_reason") is None)
 
 
 def seed_memory_options(plan, defaults, rules):
@@ -60,8 +69,12 @@ def without_graph_choices(options):
     if result.get(PACK_XOR_PREFIX) is not None:
         result["transform"] = [rule for rule in result.get("transform") or [] if rule != PACK_XOR_RULE] or None
         result[PACK_XOR_PREFIX] = None
-    if result.get(ROUTE_SITE) is not None:
-        result[ROUTE_SITE] = None
+    if SHARED_ROUTE_RULE in (result.get("transform") or []):
+        result["transform"] = [rule for rule in result["transform"] if rule != SHARED_ROUTE_RULE] or None
+        result[SHARED_ROUTE] = None
+    for name in (ROUTE_SITE, ROUTE_SUBSET):
+        if result.get(name) is not None:
+            result[name] = None
     return result
 
 
@@ -99,7 +112,9 @@ class MemoryChoices:
         if not self.route_sites:
             return []
         return sorted({(*row["point"][:-1], site)
-                       for row in history if row["build_options"].get(CSE_CLASSES) is None
+                       for row in history if not row.get("skip_nogood")
+                       and row["build_options"].get(CSE_CLASSES) is None
+                       and row["build_options"].get(ROUTE_SUBSET) is None
                        and any(rule in ROUTE_RULES for rule in row["build_options"].get("transform") or [])
                        for site in row.get("route_lane_sites", []) if site > 0})
 
@@ -233,7 +248,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
     cse_masks = CSE_RULE in rules and CSE_CLASSES in EMISSION_DEFAULTS and CSE_SIGNATURE in EMISSION_DEFAULTS
     seed = memory.encode(options)
     seed_transforms = options.get("transform") or []
-    fixed_transforms = [rule for rule in seed_transforms if rule not in rules and rule != AFFINE_RULE]
+    fixed_transforms = [rule for rule in seed_transforms
+                        if rule not in rules and rule not in (AFFINE_RULE, SHARED_ROUTE_RULE)]
     enabled = [i for i, axis in enumerate(("deep", "root", *["shallow"] * visits)) if axis in axes]
     enabled.extend(range(memory.prefix_count, memory.size))
     history = []
@@ -244,6 +260,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
             transforms = trial.get("transform") or []
             terminal = next((i for i, rule in enumerate(transforms) if rule in TERMINALS), len(transforms))
             trial["transform"] = [*transforms[:terminal], AFFINE_RULE, *transforms[terminal:]]
+        if trial.get(ROUTE_SUBSET) is not None:
+            trial[ROUTE_SUBSET] = None
         if cse_masks:
             # A selected class mask is meaningful only in its discovery graph.
             trial.update({CSE_CLASSES: None, CSE_SIGNATURE: None})
@@ -251,6 +269,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
         # An explicit seed prefix only describes its original graph.
         if PACK_XOR_PREFIX in options:
             trial[PACK_XOR_PREFIX] = None
+        if SHARED_ROUTE in options:
+            trial[SHARED_ROUTE] = None
         return trial
 
     def evaluate(point, trial, origin, prediction=None, status=None, cse_strategy=None):
@@ -280,6 +300,10 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                 if origin == "seed":
                     raise ValueError(f"route lane site {point[-1]} did not apply to the seed graph")
                 score["route_lane_refused"] = True
+        requested_subset = trial.get(ROUTE_SUBSET)
+        if (requested_subset is not None and "simulator_cycles" in score
+                and not scratch_routes_applied(requested_subset, score)):
+            raise ValueError(f"scratch route sites {requested_subset} did not apply to the seed graph")
         if cse_masks and CSE_RULE in (trial.get("transform") or []) and "simulator_cycles" in score:
             ids = [entry[0] for entry in score.get("pure_cse_candidates", [])]
             selected = score.get("pure_cse_selected")
@@ -337,7 +361,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                         evaluate(point, trial, "cse_discovery")
                         cse_after_discovery = True
                         continue
-                graph_choices = (CSE_CLASSES, PACK_XOR_PREFIX)
+                graph_choices = (CSE_CLASSES, PACK_XOR_PREFIX, ROUTE_SUBSET, SHARED_ROUTE)
                 ordinary = [r for r in history if all(r["build_options"].get(k) is None for k in graph_choices)]
                 if any(history[0]["build_options"].get(k) is not None for k in graph_choices):
                     ordinary.insert(0, history[0] | {"skip_nogood": True})
@@ -355,7 +379,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                     break
                 point, prediction, status = proposal
                 if memory.route_sites and point[-1]:
-                    base = next(row for row in ordinary if row["build_options"].get(CSE_CLASSES) is None
+                    base = next(row for row in ordinary if not row.get("skip_nogood")
                                 and tuple(row["point"][:-1]) == point[:-1]
                                 and point[-1] in row.get("route_lane_sites", [])
                                 and any(rule in ROUTE_RULES for rule in row["build_options"].get("transform") or []))

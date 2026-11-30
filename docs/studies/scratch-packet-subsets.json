@@ -1,0 +1,1481 @@
+{
+  "control": "stage1-cse-950-plan.json",
+  "parents": {
+    "incumbent": {
+      "cycles": 950,
+      "schedule": 948,
+      "peak": 1361,
+      "slots": {
+        "alu": 11247,
+        "valu": 5649,
+        "flow": 730,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "66c1012474bf54594663a907d79700b394a8f9fe4a38ef38db2e6ef3700a0095",
+      "group_counts": [
+        32,
+        32
+      ]
+    },
+    "all-cse": {
+      "cycles": 951,
+      "schedule": 949,
+      "peak": 1297,
+      "slots": {
+        "alu": 11255,
+        "valu": 5647,
+        "flow": 730,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "118f4c6104ea200eced745ff8b77a05752cec83c989670ed5111309bbdd4f6be",
+      "group_counts": [
+        32,
+        32
+      ]
+    },
+    "deep-28": {
+      "cycles": 953,
+      "schedule": 951,
+      "peak": 1396,
+      "slots": {
+        "alu": 11241,
+        "valu": 5655,
+        "flow": 726,
+        "load": 1825,
+        "store": 47
+      },
+      "digest": "32880ee42cc4d780bf2612ab96ef5cd53df6abaf8293a3b6171f127cbb8bcd50",
+      "group_counts": [
+        28,
+        32
+      ]
+    },
+    "late-28": {
+      "cycles": 1017,
+      "schedule": 1015,
+      "peak": 1289,
+      "slots": {
+        "alu": 9927,
+        "valu": 5803,
+        "flow": 784,
+        "load": 1775,
+        "store": 47
+      },
+      "digest": "3044f4aedd947aa1f48e69498741936a86b204a9c6c7c9cadc60d343a650cf91",
+      "group_counts": [
+        32,
+        28
+      ]
+    },
+    "late-28-cached-tail": {
+      "cycles": 1050,
+      "schedule": 1048,
+      "peak": 1289,
+      "slots": {
+        "alu": 9799,
+        "valu": 5809,
+        "flow": 814,
+        "load": 1759,
+        "store": 47
+      },
+      "digest": "53e555c22c8119700f0a30f41b4242935a00fc542061a0c432e30e3c18aca214",
+      "group_counts": [
+        32,
+        28
+      ]
+    },
+    "third-8": {
+      "cycles": 956,
+      "schedule": 954,
+      "peak": 1335,
+      "slots": {
+        "alu": 11311,
+        "valu": 5677,
+        "flow": 754,
+        "load": 1744,
+        "store": 63
+      },
+      "digest": "6271d98d3ecd00d2a9f32eed86758b4fbbfb7e14416a872d2ad4e09657cb8e9f",
+      "group_counts": [
+        32,
+        32
+      ]
+    },
+    "third-32": {
+      "cycles": 962,
+      "schedule": 960,
+      "peak": 1513,
+      "slots": {
+        "alu": 11382,
+        "valu": 5715,
+        "flow": 826,
+        "load": 1551,
+        "store": 63
+      },
+      "digest": "75749bd6a780024b2707aa489fc4eff75f05500f10983508aea03dc4daca927a",
+      "group_counts": [
+        32,
+        32
+      ]
+    },
+    "early-address": {
+      "cycles": 957,
+      "schedule": 955,
+      "peak": 1361,
+      "slots": {
+        "alu": 11319,
+        "valu": 5690,
+        "flow": 730,
+        "load": 1792,
+        "store": 47
+      },
+      "digest": "6d824d1fac27c1ea130cf48b2e1c0c533967cf8fb681d3fb1a654848fed9b361",
+      "group_counts": [
+        32,
+        32
+      ]
+    },
+    "ordinary-index": {
+      "cycles": 1014,
+      "schedule": 1012,
+      "peak": 1336,
+      "slots": {
+        "alu": 12013,
+        "valu": 6031,
+        "flow": 731,
+        "load": 1816,
+        "store": 47
+      },
+      "digest": "0bac74687dc642f7404652a662293d252af08b21c1cb012cadbe34872b628111",
+      "group_counts": [
+        32,
+        32
+      ]
+    }
+  },
+  "trials": [
+    {
+      "cycles": 950,
+      "schedule": 948,
+      "peak": 1481,
+      "slots": {
+        "alu": 11223,
+        "valu": 5646,
+        "flow": 751,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "8260982ae2fc57034bcc259228f3a320e33b518cf9c4f8cdb7e2be387d91d5ed",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        3,
+        0
+      ],
+      "estimate": 940,
+      "scope": "early",
+      "ordinals": [
+        61,
+        62,
+        63
+      ]
+    },
+    {
+      "cycles": 988,
+      "schedule": 986,
+      "peak": 1401,
+      "slots": {
+        "alu": 10327,
+        "valu": 5736,
+        "flow": 828,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "8b04f78c1f9a3c344ba5a6245c1fab54190642d1858414c320ebbb7e6da69e57",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        14,
+        0
+      ],
+      "estimate": 937,
+      "scope": "early",
+      "ordinals": [
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ]
+    },
+    {
+      "cycles": 1040,
+      "schedule": 1038,
+      "peak": 1489,
+      "slots": {
+        "alu": 8367,
+        "valu": 5951,
+        "flow": 933,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "ec09287cacc348524f5fc860d1df411cdad8a615150501d60de39f7ce1cc9c7c",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        29,
+        0
+      ],
+      "estimate": 933,
+      "scope": "early",
+      "ordinals": [
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ]
+    },
+    {
+      "cycles": 950,
+      "schedule": 948,
+      "peak": 1353,
+      "slots": {
+        "alu": 11239,
+        "valu": 5644,
+        "flow": 751,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "fafccbfccc6d306a1ef056e5077f3675c99a2c9d3ff5866f06d38578f3af7cdf",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        0,
+        3
+      ],
+      "estimate": 940,
+      "scope": "late",
+      "ordinals": [
+        29,
+        30,
+        31
+      ]
+    },
+    {
+      "cycles": 951,
+      "schedule": 949,
+      "peak": 1529,
+      "slots": {
+        "alu": 11055,
+        "valu": 5645,
+        "flow": 828,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "f9a8e2007515818021120a235c16f33455cddd535880ac54e06aa8fa35efba24",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        0,
+        14
+      ],
+      "estimate": 937,
+      "scope": "late",
+      "ordinals": [
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ]
+    },
+    {
+      "cycles": 956,
+      "schedule": 954,
+      "peak": 1529,
+      "slots": {
+        "alu": 10847,
+        "valu": 5641,
+        "flow": 933,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "69552b51d2db7e66f95b5bbb754814e18d27f7188579026b9377a717254bbf4f",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        0,
+        29
+      ],
+      "estimate": 933,
+      "scope": "late",
+      "ordinals": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ]
+    },
+    {
+      "cycles": 950,
+      "schedule": 948,
+      "peak": 1297,
+      "slots": {
+        "alu": 11239,
+        "valu": 5642,
+        "flow": 758,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "95dfcb26a7a7184519079ce846a97548da7ecc5798a71fbfbb29b0c1761c1091",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        2,
+        2
+      ],
+      "estimate": 940,
+      "scope": "balanced",
+      "ordinals": [
+        30,
+        31,
+        62,
+        63
+      ]
+    },
+    {
+      "cycles": 964,
+      "schedule": 962,
+      "peak": 1449,
+      "slots": {
+        "alu": 10991,
+        "valu": 5653,
+        "flow": 828,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "b331529b95c5b1f6728ec4440e52061fbac7fab4da3a424f4166d0fdb143d26c",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        7,
+        7
+      ],
+      "estimate": 937,
+      "scope": "balanced",
+      "ordinals": [
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ]
+    },
+    {
+      "cycles": 1023,
+      "schedule": 1021,
+      "peak": 1517,
+      "slots": {
+        "alu": 8695,
+        "valu": 5916,
+        "flow": 912,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "bd2ec2fb3f6acf7a362f539fa8a5f8782c37eb514fd53358657dbef0d2378c0c",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        13,
+        13
+      ],
+      "estimate": 934,
+      "scope": "balanced",
+      "ordinals": [
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ]
+    },
+    {
+      "cycles": 954,
+      "schedule": 952,
+      "peak": 1379,
+      "slots": {
+        "alu": 11177,
+        "valu": 5659,
+        "flow": 740,
+        "load": 1825,
+        "store": 47
+      },
+      "digest": "e79f35591e2c886f334bcbd71aae20620c737261ea6ac16130a2be8a8ed5981e",
+      "idx": 2,
+      "parent": "deep-28",
+      "counts": [
+        2,
+        0
+      ],
+      "estimate": 941,
+      "scope": "early",
+      "ordinals": [
+        58,
+        59
+      ]
+    },
+    {
+      "cycles": 987,
+      "schedule": 985,
+      "peak": 1513,
+      "slots": {
+        "alu": 10025,
+        "valu": 5781,
+        "flow": 817,
+        "load": 1825,
+        "store": 47
+      },
+      "digest": "b31c9bd9340bc7e3522590710758981a09b9456e77d79fb012f8085fd5c0ed8f",
+      "idx": 2,
+      "parent": "deep-28",
+      "counts": [
+        13,
+        0
+      ],
+      "estimate": 938,
+      "scope": "early",
+      "ordinals": [
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59
+      ]
+    },
+    {
+      "cycles": 1036,
+      "schedule": 1034,
+      "peak": 1522,
+      "slots": {
+        "alu": 8361,
+        "valu": 5959,
+        "flow": 922,
+        "load": 1825,
+        "store": 47
+      },
+      "digest": "3d820eefa6bf41d6be07a65ccaf698cb371945a6a66752f398b0e2a927384ad1",
+      "idx": 2,
+      "parent": "deep-28",
+      "counts": [
+        28,
+        0
+      ],
+      "estimate": 934,
+      "scope": "early",
+      "ordinals": [
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59
+      ]
+    },
+    {
+      "cycles": 953,
+      "schedule": 951,
+      "peak": 1371,
+      "slots": {
+        "alu": 11233,
+        "valu": 5652,
+        "flow": 740,
+        "load": 1825,
+        "store": 47
+      },
+      "digest": "c294d8a03569c3da321c10cfae38f22a339b5237c46aebc70c4ac2eafb11b556",
+      "idx": 2,
+      "parent": "deep-28",
+      "counts": [
+        0,
+        2
+      ],
+      "estimate": 941,
+      "scope": "late",
+      "ordinals": [
+        30,
+        31
+      ]
+    },
+    {
+      "cycles": 1047,
+      "schedule": 1045,
+      "peak": 1367,
+      "slots": {
+        "alu": 8633,
+        "valu": 5955,
+        "flow": 817,
+        "load": 1825,
+        "store": 47
+      },
+      "digest": "6c6ac3f9424ca26fe0e2039029bec4fa7fdf10bd9b22c7fabe3fc407c051f023",
+      "idx": 2,
+      "parent": "deep-28",
+      "counts": [
+        0,
+        13
+      ],
+      "estimate": 938,
+      "scope": "late",
+      "ordinals": [
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ]
+    },
+    {
+      "cycles": 964,
+      "schedule": 962,
+      "peak": 1516,
+      "slots": {
+        "alu": 10793,
+        "valu": 5655,
+        "flow": 922,
+        "load": 1825,
+        "store": 47
+      },
+      "digest": "874d6f5f10233156b1354be7eeaa2e48bb8c17559b3cbd5990979852ec182694",
+      "idx": 2,
+      "parent": "deep-28",
+      "counts": [
+        0,
+        28
+      ],
+      "estimate": 934,
+      "scope": "late",
+      "ordinals": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ]
+    },
+    {
+      "cycles": 953,
+      "schedule": 951,
+      "peak": 1331,
+      "slots": {
+        "alu": 11145,
+        "valu": 5663,
+        "flow": 740,
+        "load": 1825,
+        "store": 47
+      },
+      "digest": "bded9de4eb0e9c9f57a30ac6485ae341c490d97790fd747aa1b9ff5bc3cb341e",
+      "idx": 2,
+      "parent": "deep-28",
+      "counts": [
+        1,
+        1
+      ],
+      "estimate": 941,
+      "scope": "balanced",
+      "ordinals": [
+        31,
+        59
+      ]
+    },
+    {
+      "cycles": 966,
+      "schedule": 964,
+      "peak": 1521,
+      "slots": {
+        "alu": 10889,
+        "valu": 5671,
+        "flow": 824,
+        "load": 1825,
+        "store": 47
+      },
+      "digest": "5ec144f4252a630f316561c7a13d9a9b1be10940954e55739412e27c1a47fbbc",
+      "idx": 2,
+      "parent": "deep-28",
+      "counts": [
+        7,
+        7
+      ],
+      "estimate": 938,
+      "scope": "balanced",
+      "ordinals": [
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59
+      ]
+    },
+    {
+      "cycles": 1043,
+      "schedule": 1041,
+      "peak": 1506,
+      "slots": {
+        "alu": 8193,
+        "valu": 5980,
+        "flow": 922,
+        "load": 1825,
+        "store": 47
+      },
+      "digest": "7e6641604a0fdff41f32365dfd61a2d270aa865e66b7a1cbcf6e2bae7c404bb7",
+      "idx": 2,
+      "parent": "deep-28",
+      "counts": [
+        14,
+        14
+      ],
+      "estimate": 934,
+      "scope": "balanced",
+      "ordinals": [
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59
+      ]
+    },
+    {
+      "cycles": 956,
+      "schedule": 954,
+      "peak": 1417,
+      "slots": {
+        "alu": 11263,
+        "valu": 5679,
+        "flow": 768,
+        "load": 1744,
+        "store": 63
+      },
+      "digest": "0a077359277facd083d4e23bb3e5a20f68292689a9699fc242e583bd17a99c01",
+      "idx": 5,
+      "parent": "third-8",
+      "counts": [
+        2,
+        0
+      ],
+      "estimate": 945,
+      "scope": "early",
+      "ordinals": [
+        76,
+        79
+      ]
+    },
+    {
+      "cycles": 1010,
+      "schedule": 1008,
+      "peak": 1441,
+      "slots": {
+        "alu": 10271,
+        "valu": 5781,
+        "flow": 845,
+        "load": 1744,
+        "store": 63
+      },
+      "digest": "c9a9a723572b297e1d294af36c339aa3f99c1aa5eebb963a46c5794be2268e32",
+      "idx": 5,
+      "parent": "third-8",
+      "counts": [
+        13,
+        0
+      ],
+      "estimate": 942,
+      "scope": "early",
+      "ordinals": [
+        51,
+        52,
+        53,
+        54,
+        55,
+        58,
+        61,
+        64,
+        67,
+        70,
+        73,
+        76,
+        79
+      ]
+    },
+    {
+      "cycles": 1045,
+      "schedule": 1043,
+      "peak": 1507,
+      "slots": {
+        "alu": 8703,
+        "valu": 5953,
+        "flow": 929,
+        "load": 1744,
+        "store": 63
+      },
+      "digest": "5469755ebeb2d7cc07ef97d67705cdf2ecbcb0a2c3f836509e9f50c13eff6726",
+      "idx": 5,
+      "parent": "third-8",
+      "counts": [
+        25,
+        0
+      ],
+      "estimate": 939,
+      "scope": "early",
+      "ordinals": [
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        58,
+        61,
+        64,
+        67,
+        70,
+        73,
+        76,
+        79
+      ]
+    },
+    {
+      "cycles": 954,
+      "schedule": 952,
+      "peak": 1353,
+      "slots": {
+        "alu": 11295,
+        "valu": 5675,
+        "flow": 768,
+        "load": 1744,
+        "store": 63
+      },
+      "digest": "a9c3948dfb31695207a5bc8fa840951e53fd0f98bf3c068e42361ab3d073573a",
+      "idx": 5,
+      "parent": "third-8",
+      "counts": [
+        0,
+        2
+      ],
+      "estimate": 945,
+      "scope": "late",
+      "ordinals": [
+        30,
+        31
+      ]
+    },
+    {
+      "cycles": 970,
+      "schedule": 968,
+      "peak": 1529,
+      "slots": {
+        "alu": 11103,
+        "valu": 5677,
+        "flow": 845,
+        "load": 1744,
+        "store": 63
+      },
+      "digest": "0de9784419c570076f82ff1c748d1d4c6393f71c6b105a3a6f40edf762f78c40",
+      "idx": 5,
+      "parent": "third-8",
+      "counts": [
+        0,
+        13
+      ],
+      "estimate": 942,
+      "scope": "late",
+      "ordinals": [
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ]
+    },
+    {
+      "cycles": 983,
+      "schedule": 981,
+      "peak": 1527,
+      "slots": {
+        "alu": 10223,
+        "valu": 5763,
+        "flow": 929,
+        "load": 1744,
+        "store": 63
+      },
+      "digest": "18535423b2717334879f65712d890ad2a978597018572bc07949e69c11e04591",
+      "idx": 5,
+      "parent": "third-8",
+      "counts": [
+        0,
+        25
+      ],
+      "estimate": 939,
+      "scope": "late",
+      "ordinals": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ]
+    },
+    {
+      "cycles": 957,
+      "schedule": 955,
+      "peak": 1345,
+      "slots": {
+        "alu": 11287,
+        "valu": 5676,
+        "flow": 768,
+        "load": 1744,
+        "store": 63
+      },
+      "digest": "8c98c9682b4697d4a61d77dbdeb1b197ea16eef5d594a8db31b57cf78b9175d8",
+      "idx": 5,
+      "parent": "third-8",
+      "counts": [
+        1,
+        1
+      ],
+      "estimate": 945,
+      "scope": "balanced",
+      "ordinals": [
+        31,
+        79
+      ]
+    },
+    {
+      "cycles": 983,
+      "schedule": 981,
+      "peak": 1496,
+      "slots": {
+        "alu": 10351,
+        "valu": 5769,
+        "flow": 852,
+        "load": 1744,
+        "store": 63
+      },
+      "digest": "e842ecd3b72ba8faf61fe5b8386ab6f63d84232755a0d14378af0a64b9092247",
+      "idx": 5,
+      "parent": "third-8",
+      "counts": [
+        7,
+        7
+      ],
+      "estimate": 942,
+      "scope": "balanced",
+      "ordinals": [
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        61,
+        64,
+        67,
+        70,
+        73,
+        76,
+        79
+      ]
+    },
+    {
+      "cycles": 1055,
+      "schedule": 1053,
+      "peak": 1505,
+      "slots": {
+        "alu": 8647,
+        "valu": 5958,
+        "flow": 936,
+        "load": 1744,
+        "store": 63
+      },
+      "digest": "60ab629bb52a6325f43b66d5fd623ac9e1c944a9d7d5242c361492670aaad382",
+      "idx": 5,
+      "parent": "third-8",
+      "counts": [
+        13,
+        13
+      ],
+      "estimate": 939,
+      "scope": "balanced",
+      "ordinals": [
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        51,
+        52,
+        53,
+        54,
+        55,
+        58,
+        61,
+        64,
+        67,
+        70,
+        73,
+        76,
+        79
+      ]
+    },
+    {
+      "cycles": 1080,
+      "schedule": 1078,
+      "peak": 1451,
+      "slots": {
+        "alu": 8591,
+        "valu": 5923,
+        "flow": 933,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "ecb370909ccb291fd47803e7c1857f04d129e04a1da1a24b243fe5a0b3b1d22c",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        1,
+        28
+      ],
+      "estimate": 933,
+      "scope": "both",
+      "ordinals": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        63
+      ]
+    },
+    {
+      "cycles": 1070,
+      "schedule": 1068,
+      "peak": 1441,
+      "slots": {
+        "alu": 8511,
+        "valu": 5933,
+        "flow": 933,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "9021a7420d45018306b88500355629920088b03939092e109ff2e75027e7ce2b",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        2,
+        27
+      ],
+      "estimate": 933,
+      "scope": "both",
+      "ordinals": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        62,
+        63
+      ]
+    },
+    {
+      "cycles": 1063,
+      "schedule": 1061,
+      "peak": 1451,
+      "slots": {
+        "alu": 8463,
+        "valu": 5939,
+        "flow": 933,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "b537bd36616bae1834a931e6e82de9a8becff0ef89f9a640bf4a2a9a2e3b9148",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        3,
+        26
+      ],
+      "estimate": 933,
+      "scope": "both",
+      "ordinals": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        61,
+        62,
+        63
+      ]
+    },
+    {
+      "cycles": 1042,
+      "schedule": 1040,
+      "peak": 1405,
+      "slots": {
+        "alu": 8591,
+        "valu": 5923,
+        "flow": 933,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "fd853ac22514597c709e1990f500f1d284c29ba586d7265de2b6953654c40d94",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        4,
+        25
+      ],
+      "estimate": 933,
+      "scope": "both",
+      "ordinals": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        60,
+        61,
+        62,
+        63
+      ]
+    },
+    {
+      "cycles": 1038,
+      "schedule": 1036,
+      "peak": 1380,
+      "slots": {
+        "alu": 8543,
+        "valu": 5929,
+        "flow": 933,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "69e9e0e31896eaa95ad0b63d6842c7a9198c779f3d875e92c799545a9cf3d981",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        5,
+        24
+      ],
+      "estimate": 933,
+      "scope": "both",
+      "ordinals": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        59,
+        60,
+        61,
+        62,
+        63
+      ]
+    },
+    {
+      "cycles": 1043,
+      "schedule": 1041,
+      "peak": 1409,
+      "slots": {
+        "alu": 8191,
+        "valu": 5973,
+        "flow": 933,
+        "load": 1791,
+        "store": 47
+      },
+      "digest": "da61a4411630193a45a67b5de1075cf5fc993a5faa1027f714f447e75eca3fa6",
+      "idx": 0,
+      "parent": "incumbent",
+      "counts": [
+        6,
+        23
+      ],
+      "estimate": 933,
+      "scope": "both",
+      "ordinals": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ]
+    }
+  ]
+}

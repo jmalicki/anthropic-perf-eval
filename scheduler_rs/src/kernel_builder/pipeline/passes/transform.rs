@@ -150,6 +150,7 @@ pub fn apply_transform_with(
             let selection = RouteSelection {
                 bank: t != TransformKind::RouteLanesScratchOne,
                 ordinal: None,
+                ordinals: None,
                 discover: t == TransformKind::RouteLanesBankSites,
             };
             let (program, outcome, _) = apply_selected(program, nodes, batch, selection, 1)?;
@@ -287,6 +288,7 @@ impl Pass for TransformPass {
                 let selection = RouteSelection {
                     bank: t != TransformKind::RouteLanesScratchOne,
                     ordinal,
+                    ordinals: ctx.config.compiler.route_lane_sites.as_deref(),
                     discover: t == TransformKind::RouteLanesBankSites,
                 };
                 let (program, outcome, report) = apply_selected(program, nodes, batch, selection, 1)?;

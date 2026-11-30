@@ -13,7 +13,9 @@ import tempfile
 
 from scripts import emission_structure as es
 from scripts import justify_on_best_sweep as pinned
-from scripts.emission_memory_choices import PLAN_KEYS, ROUTE_SITE, seed_memory_options, without_graph_choices
+from scripts.emission_memory_choices import (
+    PLAN_KEYS, ROUTE_SITE, ROUTE_SUBSET, scratch_routes_applied, seed_memory_options, without_graph_choices,
+)
 from scripts.emission_packet_choice import seed_packet_options
 from scripts.emission_rewrite_choices import seed_rewrites
 from solver.emission_plan import expand_plan, load_plan, plan_document
@@ -89,6 +91,9 @@ def main(argv=None):
             requested = trial.get(ROUTE_SITE)
             if requested is not None and stats.get("route_lane_selected") != requested:
                 raise ValueError(f"route lane site {requested} did not apply to the seed graph")
+            requested_subset = trial.get(ROUTE_SUBSET)
+            if requested_subset is not None and not scratch_routes_applied(requested_subset, stats):
+                raise ValueError(f"scratch route sites {requested_subset} did not apply to the seed graph")
             cycles = None if stats["budget_exceeded"] else simulator_cycles(instrs)[0]
             if cycles is not None:
                 # Include pause bundles, which consume flow issue slots on the frozen machine.
@@ -214,7 +219,7 @@ def main(argv=None):
         if memory["seed_cycles"] != best:
             raise RuntimeError("joint memory search did not reproduce the access plan")
         best = memory["best_cycles"]
-        trace.append({"source": "memory", **memory})
+        trace.append({"source": "memory", "plan": doc.copy(), **memory})
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options
