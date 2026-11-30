@@ -1,0 +1,1933 @@
+[
+ {
+  "source": "seed",
+  "plan": {
+   "format": "emission-plan/1",
+   "rounds": 16,
+   "groups": 32,
+   "forest_height": 10,
+   "access": [
+    "bits",
+    "bits-flow",
+    "bits-flow",
+    {
+     "gather": 2,
+     "bits-flow": 30
+    },
+    [
+     "gather",
+     "gather",
+     "gather",
+     "gather",
+     "gather",
+     "gather",
+     "bits-flow",
+     "gather",
+     "gather",
+     "gather",
+     "gather",
+     "gather",
+     "bits-flow",
+     "bits-flow",
+     "bits-flow",
+     "bits-flow",
+     "gather",
+     "gather",
+     "gather",
+     "gather",
+     "gather",
+     "gather",
+     "gather",
+     "gather",
+     "bits-flow",
+     "bits-flow",
+     "bits-flow",
+     "bits-flow",
+     "bits-flow",
+     "gather",
+     "bits-flow",
+     "bits-flow"
+    ],
+    "gather",
+    "gather",
+    "gather",
+    "gather",
+    "gather",
+    "gather",
+    "bits",
+    "bits-flow",
+    "bits-flow",
+    "bits-flow",
+    {
+     "gather": 30,
+     "bits-flow": 2
+    }
+   ],
+   "build_options": {
+    "greedy_flow_priority": "chain-first",
+    "greedy_alu_priority": "native-first",
+    "reassociate_gather_xor": true,
+    "index_early_terms": "final",
+    "select_xor_pushdown": "none",
+    "select_bit_source": "path",
+    "values_only": true,
+    "packet_groups": 32,
+    "shallow_packet_groups": [
+     2,
+     32
+    ],
+    "raw_root_groups": 31
+   }
+  },
+  "simulator_cycles": 953,
+  "issue_offsets": {
+   "load": -255,
+   "flow": -168,
+   "compute": -286
+  },
+  "solves": [],
+  "model_objective": null
+ },
+ {
+  "source": "memory",
+  "seed_cycles": 953,
+  "best_cycles": 951,
+  "best_point": [
+   32,
+   31,
+   2,
+   32,
+   0,
+   0,
+   32,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "axes": [
+   "deep",
+   "root",
+   "shallow"
+  ],
+  "available_rules": [
+   "memory-forward",
+   "fused-load-window",
+   "coalesce-loads",
+   "memory-bank-select",
+   "memory-bank-select-force-one",
+   "route-lanes-scratch-one",
+   "route-lanes-bank-one"
+  ],
+  "packet_modes": true,
+  "early_branch_bit_rounds": 0,
+  "proposals": [
+   {
+    "point": [
+     32,
+     31,
+     2,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "seed",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      2,
+      32
+     ],
+     "raw_root_groups": 31
+    },
+    "simulator_cycles": 953,
+    "schedule_cycles": 951,
+    "peak_live": 1330,
+    "transform_sites": [],
+    "demand": {
+     "load": 1816,
+     "store": 47,
+     "flow": 732,
+     "compute": 56523
+    },
+    "predicted_cycles": null,
+    "solver_status": null
+   },
+   {
+    "point": [
+     32,
+     31,
+     2,
+     32,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_calibration",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      2,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "memory-forward"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 953,
+    "schedule_cycles": 951,
+    "peak_live": 1330,
+    "transform_sites": [
+     [
+      "memory-forward",
+      0
+     ]
+    ],
+    "demand": {
+     "load": 1816,
+     "store": 47,
+     "flow": 732,
+     "compute": 56523
+    },
+    "predicted_cycles": 953.0,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     31,
+     2,
+     32,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_calibration",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      2,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "fused-load-window"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 952,
+    "schedule_cycles": 950,
+    "peak_live": 1466,
+    "transform_sites": [
+     [
+      "fused-load-window",
+      96
+     ]
+    ],
+    "demand": {
+     "load": 1816,
+     "store": 47,
+     "flow": 732,
+     "compute": 56523
+    },
+    "predicted_cycles": 953.0,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     31,
+     2,
+     32,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_calibration",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      2,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "coalesce-loads"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 951,
+    "schedule_cycles": 949,
+    "peak_live": 1306,
+    "transform_sites": [
+     [
+      "coalesce-loads",
+      4
+     ]
+    ],
+    "demand": {
+     "load": 1791,
+     "store": 47,
+     "flow": 730,
+     "compute": 56472
+    },
+    "predicted_cycles": 953.0,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     31,
+     2,
+     32,
+     0,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_calibration",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      2,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "memory-bank-select"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 953,
+    "schedule_cycles": 951,
+    "peak_live": 1330,
+    "transform_sites": [
+     [
+      "memory-bank-select",
+      0
+     ]
+    ],
+    "demand": {
+     "load": 1816,
+     "store": 47,
+     "flow": 732,
+     "compute": 56523
+    },
+    "predicted_cycles": 953.0,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     31,
+     2,
+     32,
+     0,
+     0,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_calibration",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      2,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "memory-bank-select-force-one"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 954,
+    "schedule_cycles": 952,
+    "peak_live": 1306,
+    "transform_sites": [
+     [
+      "memory-bank-select-force-one",
+      1
+     ]
+    ],
+    "demand": {
+     "load": 1827,
+     "store": 56,
+     "flow": 737,
+     "compute": 56538
+    },
+    "predicted_cycles": 953.0,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     31,
+     2,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_calibration",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      2,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "route-lanes-scratch-one"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 954,
+    "schedule_cycles": 952,
+    "peak_live": 1338,
+    "transform_sites": [
+     [
+      "route-lanes-scratch-one",
+      1
+     ]
+    ],
+    "demand": {
+     "load": 1816,
+     "store": 47,
+     "flow": 739,
+     "compute": 56507
+    },
+    "predicted_cycles": 953.0,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     31,
+     2,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_calibration",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      2,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "route-lanes-bank-one"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 953,
+    "schedule_cycles": 951,
+    "peak_live": 1370,
+    "transform_sites": [
+     [
+      "route-lanes-bank-one",
+      1
+     ]
+    ],
+    "demand": {
+     "load": 1821,
+     "store": 55,
+     "flow": 737,
+     "compute": 56514
+    },
+    "predicted_cycles": 953.0,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     24,
+     32,
+     0,
+     0,
+     32,
+     32,
+     32,
+     0,
+     0,
+     0,
+     32,
+     32,
+     32,
+     24
+    ],
+    "origin": "cp_sat_pairs",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 24,
+     "shallow_packet_groups": [],
+     "raw_root_groups": 32,
+     "transform": [
+      "memory-forward",
+      "fused-load-window",
+      "coalesce-loads",
+      "route-lanes-bank-one"
+     ],
+     "packet_levels": 3,
+     "packet_layout": "aligned",
+     "packet_third_level_groups": 24
+    },
+    "simulator_cycles": 1025,
+    "schedule_cycles": 1023,
+    "peak_live": 1437,
+    "transform_sites": [
+     [
+      "memory-forward",
+      0
+     ],
+     [
+      "fused-load-window",
+      96
+     ],
+     [
+      "coalesce-loads",
+      4
+     ],
+     [
+      "route-lanes-bank-one",
+      0
+     ]
+    ],
+    "demand": {
+     "load": 1676,
+     "store": 64,
+     "flow": 1014,
+     "compute": 57033
+    },
+    "predicted_cycles": 950.8979011451248,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     31,
+     32,
+     32,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_rank",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      32,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "coalesce-loads"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 966,
+    "schedule_cycles": 964,
+    "peak_live": 1073,
+    "transform_sites": [
+     [
+      "coalesce-loads",
+      1
+     ]
+    ],
+    "demand": {
+     "load": 1883,
+     "store": 47,
+     "flow": 370,
+     "compute": 56565
+    },
+    "predicted_cycles": 950.7580230979617,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     16,
+     0,
+     8,
+     24,
+     0,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     32,
+     0,
+     8
+    ],
+    "origin": "cp_sat_pairs",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 16,
+     "shallow_packet_groups": [
+      8,
+      24
+     ],
+     "raw_root_groups": 0,
+     "transform": [
+      "memory-bank-select"
+     ],
+     "packet_levels": 3,
+     "packet_layout": "packed",
+     "packet_third_level_groups": 8
+    },
+    "simulator_cycles": 994,
+    "schedule_cycles": 992,
+    "peak_live": 1482,
+    "transform_sites": [
+     [
+      "memory-bank-select",
+      0
+     ]
+    ],
+    "demand": {
+     "load": 1885,
+     "store": 63,
+     "flow": 773,
+     "compute": 57198
+    },
+    "predicted_cycles": 968.2242587108785,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     31,
+     1,
+     32,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_local",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      1,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "coalesce-loads"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 952,
+    "schedule_cycles": 950,
+    "peak_live": 1354,
+    "transform_sites": [
+     [
+      "coalesce-loads",
+      4
+     ]
+    ],
+    "demand": {
+     "load": 1799,
+     "store": 47,
+     "flow": 730,
+     "compute": 56489
+    },
+    "predicted_cycles": 950.70983965757,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     8,
+     24,
+     16,
+     16,
+     32,
+     32,
+     32,
+     0,
+     32,
+     0,
+     0,
+     32,
+     0,
+     8
+    ],
+    "origin": "cp_sat_pairs",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 8,
+     "shallow_packet_groups": [
+      16,
+      16
+     ],
+     "raw_root_groups": 24,
+     "transform": [
+      "memory-forward",
+      "fused-load-window",
+      "coalesce-loads",
+      "memory-bank-select-force-one"
+     ],
+     "packet_levels": 3,
+     "packet_layout": "packed",
+     "packet_third_level_groups": 8
+    },
+    "simulator_cycles": 999,
+    "schedule_cycles": 997,
+    "peak_live": 1330,
+    "transform_sites": [
+     [
+      "memory-forward",
+      0
+     ],
+     [
+      "fused-load-window",
+      96
+     ],
+     [
+      "coalesce-loads",
+      4
+     ],
+     [
+      "memory-bank-select-force-one",
+      1
+     ]
+    ],
+    "demand": {
+     "load": 1971,
+     "store": 72,
+     "flow": 704,
+     "compute": 57170
+    },
+    "predicted_cycles": 998.1081989754402,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     31,
+     1,
+     32,
+     0,
+     0,
+     32,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_rank",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      1,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "coalesce-loads",
+      "memory-bank-select"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 952,
+    "schedule_cycles": 950,
+    "peak_live": 1354,
+    "transform_sites": [
+     [
+      "coalesce-loads",
+      4
+     ],
+     [
+      "memory-bank-select",
+      0
+     ]
+    ],
+    "demand": {
+     "load": 1799,
+     "store": 47,
+     "flow": 730,
+     "compute": 56489
+    },
+    "predicted_cycles": 951.3987484335674,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     16,
+     8,
+     24,
+     8,
+     32,
+     32,
+     32,
+     0,
+     0,
+     32,
+     0,
+     32,
+     0,
+     16
+    ],
+    "origin": "cp_sat_pairs",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 16,
+     "shallow_packet_groups": [
+      24,
+      8
+     ],
+     "raw_root_groups": 8,
+     "transform": [
+      "memory-forward",
+      "fused-load-window",
+      "coalesce-loads",
+      "route-lanes-scratch-one"
+     ],
+     "packet_levels": 3,
+     "packet_layout": "packed",
+     "packet_third_level_groups": 16
+    },
+    "simulator_cycles": 970,
+    "schedule_cycles": 968,
+    "peak_live": 1468,
+    "transform_sites": [
+     [
+      "memory-forward",
+      0
+     ],
+     [
+      "fused-load-window",
+      96
+     ],
+     [
+      "coalesce-loads",
+      4
+     ],
+     [
+      "route-lanes-scratch-one",
+      1
+     ]
+    ],
+    "demand": {
+     "load": 1834,
+     "store": 63,
+     "flow": 736,
+     "compute": 57395
+    },
+    "predicted_cycles": 1002.6308345903021,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     30,
+     1,
+     32,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_local",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      1,
+      32
+     ],
+     "raw_root_groups": 30,
+     "transform": [
+      "coalesce-loads"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 952,
+    "schedule_cycles": 950,
+    "peak_live": 1394,
+    "transform_sites": [
+     [
+      "coalesce-loads",
+      4
+     ]
+    ],
+    "demand": {
+     "load": 1799,
+     "store": 47,
+     "flow": 730,
+     "compute": 56497
+    },
+    "predicted_cycles": 951.4621625390345,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     8,
+     16,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     32,
+     0,
+     0,
+     32,
+     0
+    ],
+    "origin": "cp_sat_pairs",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 8,
+     "shallow_packet_groups": [],
+     "raw_root_groups": 16,
+     "transform": [
+      "route-lanes-scratch-one"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "aligned",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 1016,
+    "schedule_cycles": 1014,
+    "peak_live": 1273,
+    "transform_sites": [
+     [
+      "route-lanes-scratch-one",
+      1
+     ]
+    ],
+    "demand": {
+     "load": 2005,
+     "store": 64,
+     "flow": 935,
+     "compute": 56924
+    },
+    "predicted_cycles": 977.91019587516,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     32,
+     1,
+     32,
+     32,
+     32,
+     32,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_rank",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      1,
+      32
+     ],
+     "raw_root_groups": 32,
+     "transform": [
+      "memory-forward",
+      "fused-load-window",
+      "coalesce-loads",
+      "route-lanes-scratch-one"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 952,
+    "schedule_cycles": 950,
+    "peak_live": 1422,
+    "transform_sites": [
+     [
+      "memory-forward",
+      0
+     ],
+     [
+      "fused-load-window",
+      96
+     ],
+     [
+      "coalesce-loads",
+      4
+     ],
+     [
+      "route-lanes-scratch-one",
+      1
+     ]
+    ],
+    "demand": {
+     "load": 1799,
+     "store": 47,
+     "flow": 737,
+     "compute": 56465
+    },
+    "predicted_cycles": 943.0113877821765,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     16,
+     8,
+     24,
+     32,
+     32,
+     32,
+     0,
+     0,
+     0,
+     32,
+     32,
+     0,
+     32
+    ],
+    "origin": "cp_sat_pairs",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      8,
+      24
+     ],
+     "raw_root_groups": 16,
+     "transform": [
+      "memory-forward",
+      "fused-load-window",
+      "coalesce-loads",
+      "route-lanes-bank-one"
+     ],
+     "packet_levels": 3,
+     "packet_layout": "packed",
+     "packet_third_level_groups": 32
+    },
+    "simulator_cycles": 1022,
+    "schedule_cycles": 1020,
+    "peak_live": 1435,
+    "transform_sites": [
+     [
+      "memory-forward",
+      0
+     ],
+     [
+      "fused-load-window",
+      96
+     ],
+     [
+      "coalesce-loads",
+      4
+     ],
+     [
+      "route-lanes-bank-one",
+      0
+     ]
+    ],
+    "demand": {
+     "load": 1543,
+     "store": 63,
+     "flow": 853,
+     "compute": 57256
+    },
+    "predicted_cycles": 974.8372108299219,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     32,
+     1,
+     32,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_local",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      1,
+      32
+     ],
+     "raw_root_groups": 32,
+     "transform": [
+      "coalesce-loads"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 952,
+    "schedule_cycles": 950,
+    "peak_live": 1362,
+    "transform_sites": [
+     [
+      "coalesce-loads",
+      4
+     ]
+    ],
+    "demand": {
+     "load": 1799,
+     "store": 47,
+     "flow": 730,
+     "compute": 56481
+    },
+    "predicted_cycles": 951.8454093302221,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     0,
+     24,
+     16,
+     8,
+     0,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_pairs",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 0,
+     "shallow_packet_groups": [
+      16,
+      8
+     ],
+     "raw_root_groups": 24,
+     "transform": [
+      "memory-bank-select"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 1054,
+    "schedule_cycles": 1052,
+    "peak_live": 1281,
+    "transform_sites": [
+     [
+      "memory-bank-select",
+      0
+     ]
+    ],
+    "demand": {
+     "load": 2082,
+     "store": 35,
+     "flow": 717,
+     "compute": 56846
+    },
+    "predicted_cycles": 978.4980218920838,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     32,
+     1,
+     32,
+     0,
+     0,
+     32,
+     0,
+     0,
+     32,
+     0,
+     32,
+     0,
+     0
+    ],
+    "origin": "cp_sat_rank",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      1,
+      32
+     ],
+     "raw_root_groups": 32,
+     "transform": [
+      "coalesce-loads",
+      "route-lanes-scratch-one"
+     ],
+     "packet_levels": 3,
+     "packet_layout": "packed",
+     "packet_third_level_groups": 0
+    },
+    "simulator_cycles": 955,
+    "schedule_cycles": 953,
+    "peak_live": 1362,
+    "transform_sites": [
+     [
+      "coalesce-loads",
+      4
+     ],
+     [
+      "route-lanes-scratch-one",
+      1
+     ]
+    ],
+    "demand": {
+     "load": 1816,
+     "store": 63,
+     "flow": 737,
+     "compute": 56633
+    },
+    "predicted_cycles": 945.2484090682613,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     24,
+     8,
+     24,
+     16,
+     0,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     32,
+     0,
+     24
+    ],
+    "origin": "cp_sat_pairs",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 24,
+     "shallow_packet_groups": [
+      24,
+      16
+     ],
+     "raw_root_groups": 8,
+     "transform": [
+      "memory-bank-select"
+     ],
+     "packet_levels": 3,
+     "packet_layout": "packed",
+     "packet_third_level_groups": 24
+    },
+    "simulator_cycles": 975,
+    "schedule_cycles": 973,
+    "peak_live": 1302,
+    "transform_sites": [
+     [
+      "memory-bank-select",
+      0
+     ]
+    ],
+    "demand": {
+     "load": 1725,
+     "store": 63,
+     "flow": 721,
+     "compute": 57526
+    },
+    "predicted_cycles": 996.7650950989162,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     32,
+     31,
+     3,
+     32,
+     0,
+     0,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "origin": "cp_sat_local",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 32,
+     "shallow_packet_groups": [
+      3,
+      32
+     ],
+     "raw_root_groups": 31,
+     "transform": [
+      "coalesce-loads"
+     ],
+     "packet_levels": 2,
+     "packet_layout": "packed",
+     "packet_third_level_groups": null
+    },
+    "simulator_cycles": 951,
+    "schedule_cycles": 949,
+    "peak_live": 1346,
+    "transform_sites": [
+     [
+      "coalesce-loads",
+      4
+     ]
+    ],
+    "demand": {
+     "load": 1791,
+     "store": 47,
+     "flow": 724,
+     "compute": 56480
+    },
+    "predicted_cycles": 952.0762585859593,
+    "solver_status": "OPTIMAL"
+   },
+   {
+    "point": [
+     24,
+     0,
+     32,
+     0,
+     32,
+     32,
+     0,
+     0,
+     32,
+     0,
+     0,
+     32,
+     0,
+     16
+    ],
+    "origin": "cp_sat_pairs",
+    "build_options": {
+     "rounds": 16,
+     "use_greedy": true,
+     "greedy_barriers": "none",
+     "greedy_priority": "wavefront",
+     "greedy_split_shift": true,
+     "pressure_inflation_threshold": 0.95,
+     "greedy_load_priority": "final-last",
+     "greedy_groups_in_flight": 32,
+     "greedy_stagger_cycles": 9,
+     "merge_hash_stages": true,
+     "index_form": "mirrored",
+     "greedy_justify": 10,
+     "greedy_flow_priority": "chain-first",
+     "greedy_alu_priority": "native-first",
+     "reassociate_gather_xor": true,
+     "index_early_terms": "final",
+     "select_xor_pushdown": "none",
+     "select_bit_source": "path",
+     "values_only": true,
+     "packet_groups": 24,
+     "shallow_packet_groups": [
+      32,
+      0
+     ],
+     "raw_root_groups": 0,
+     "transform": [
+      "memory-forward",
+      "fused-load-window",
+      "memory-bank-select-force-one"
+     ],
+     "packet_levels": 3,
+     "packet_layout": "packed",
+     "packet_third_level_groups": 16
+    },
+    "simulator_cycles": 973,
+    "schedule_cycles": 971,
+    "peak_live": 1418,
+    "transform_sites": [
+     [
+      "memory-forward",
+      0
+     ],
+     [
+      "fused-load-window",
+      96
+     ],
+     [
+      "memory-bank-select-force-one",
+      1
+     ]
+    ],
+    "demand": {
+     "load": 1851,
+     "store": 72,
+     "flow": 650,
+     "compute": 57627
+    },
+    "predicted_cycles": 1023.1989059268097,
+    "solver_status": "OPTIMAL"
+   }
+  ]
+ }
+]

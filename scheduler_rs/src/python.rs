@@ -1148,11 +1148,15 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 /// to each site, and the transform selects among them; see transform/apply.rs. It must be the
 /// first transform, needs `index_form="mirrored"`, and is an error together with
 /// `emission_plan`, `cached_select`, `depth4_select_rounds` or the critical-path rewrites.
+/// early_branch_bit_groups: one group prefix per branch round for "early-branch-bit".
+/// Omit the option to rewrite every eligible branch feeding a load address.
 /// transform_plan: the plan of the "tree-access" transform, in the format of `emission_plan`
 /// (required with it, an error without it).
+/// route_lane_site: optional zero-based ordinal of an eligible terminal lane route. Omit
+/// it to choose the first candidate. Candidate ordinals are relative to the pre-route SSA.
 #[pyfunction]
 #[pyo3(signature = (forest_height, n_nodes, batch_size, rounds, enable_valu_shift=true, verbose=true, use_cpsat=false, cpsat_time_limit=600.0, per_section_optimize_secs=None, output_json=None, tree_reduce_max_depth=3, const_choice="optimize", select_choice="optimize", valu_shift="optimize", *,
-    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, raw_root_groups=0, shallow_packet_groups=None, transform=None, transform_plan=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, index_early_terms="none", select_xor_pushdown="none",
+    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_third_level_groups=None, packet_layout="packed", raw_root_groups=0, shallow_packet_groups=None, transform=None, transform_plan=None, early_branch_bit_groups=None, route_lane_site=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, index_early_terms="none", select_xor_pushdown="none",
     cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None))]
 pub fn build_tick_tock_kernel_ssa<'py>(
     py: Python<'py>,
@@ -1180,10 +1184,15 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     depth4_select_rounds: &str,
     emission_plan: Option<Vec<Vec<String>>>,
     packet_groups: usize,
+    packet_levels: usize,
+    packet_third_level_groups: Option<usize>,
+    packet_layout: &str,
     raw_root_groups: usize,
     shallow_packet_groups: Option<Vec<usize>>,
     transform: Option<Vec<String>>,
     transform_plan: Option<Vec<Vec<String>>>,
+    early_branch_bit_groups: Option<Vec<usize>>,
+    route_lane_site: Option<usize>,
     pure_cse_classes: Option<Vec<usize>>,
     pure_cse_signature: Option<String>,
     reassociate_gather_xor: bool,
@@ -1440,6 +1449,13 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             depth4_select_after_wrap_only,
             access_plan,
             packet_groups,
+            packet_levels,
+            packet_third_level_groups,
+            align_packets: match packet_layout {
+                "packed" => false,
+                "aligned" => true,
+                _ => return Err(pyo3::exceptions::PyValueError::new_err("packet_layout must be packed or aligned")),
+            },
             raw_root_groups,
             shallow_packet_groups: shallow_packet_groups.unwrap_or_default(),
             reassociate_gather_xor,
@@ -1474,7 +1490,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             transforms,
             transform_batch_size: Some(batch_size),
             transform_n_nodes: Some(n_nodes),
+            early_branch_bit_groups,
             transform_access_plan,
+            route_lane_site,
             pure_cse_classes,
             pure_cse_signature,
             greedy_shift_policy: crate::kernel_builder::config::GreedyShiftPolicyKind::from_str(
@@ -1777,6 +1795,13 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         transform_sites.append((name.as_str(), *sites))?;
     }
     stats.set_item("transform_sites", transform_sites)?;
+    stats.set_item("early_branch_bit_sites", &result.early_branch_bit_sites)?;
+    let route = &result.route_lane_report;
+    stats.set_item("route_lane_sites", (0..route.candidates.len()).collect::<Vec<_>>())?;
+    stats.set_item("route_lane_candidates", &route.candidates)?;
+    stats.set_item("route_lane_requested", route.requested)?;
+    stats.set_item("route_lane_selected", route.selected)?;
+    stats.set_item("route_lane_selected_source", route.selected_source())?;
     if let Some(cse) = &result.pure_cse {
         stats.set_item("pure_cse_candidates", &cse.candidates)?;
         stats.set_item("pure_cse_selected", &cse.selected)?;
@@ -1808,14 +1833,19 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             .map(|s| LivenessDetail::from_str(s))
             .unwrap_or(LivenessDetail::Full);
 
-        let run_options: Option<serde_json::Value> = run_options_json
+        let mut run_options: serde_json::Map<String, serde_json::Value> = run_options_json
             .as_ref()
-            .and_then(|s| serde_json::from_str(s).ok());
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or_default();
+        // Physical memory replay needs the shape actually used by the build.
+        run_options.insert("forest_height".into(), forest_height.into());
+        run_options.insert("batch_size".into(), batch_size.into());
+        run_options.insert("rounds".into(), rounds.into());
         write_ssa_schedule_json(
             &result,
             &output_path,
             detail,
-            run_options,
+            Some(serde_json::Value::Object(run_options)),
             git_sha,
             comment,
         )
