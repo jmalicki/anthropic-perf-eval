@@ -148,9 +148,29 @@ def test_no_upper_bound_restricts_nothing():
     assert cert["U"] is None and cert["restrictions"] == {} and cert["endpoints"] == {}
 
 
-def test_infeasible_relaxation_raises():
-    with pytest.raises(RuntimeError, match="does not contain"):
-        bounds.derive(inst("synth_quota"), "exact", endpoint=fake_endpoint("INFEASIBLE"))
+def test_infeasible_relaxation_is_reported_and_restricts_nothing(capsys):
+    cert = bounds.derive(inst("adv_correlated"), "exact", endpoint=fake_endpoint("INFEASIBLE", only=lambda e: "Y0" in e))
+    assert "contradiction" in cert and cert["restrictions"] == {}
+    assert "WARNING" in capsys.readouterr().err
+
+
+def test_endpoint_exception_restricts_nothing():
+    def boom(*args):
+        raise RuntimeError("solver crashed")
+    cert = bounds.derive(inst("synth_quota"), "exact", endpoint=boom)
+    assert cert["restrictions"] == {}
+    assert all(r["min"]["status"].startswith("ERROR") for r in cert["endpoints"].values())
+
+
+def test_fail_open_reduced_model_equals_unrestricted():
+    """No proof: the folded instance builds the same Stage 2 model as the original."""
+    for name in ("adv_correlated", "iso4"):
+        instance = inst(name)
+        cert = bounds.derive(instance, "greedy-then-exact", endpoint=fake_endpoint("UNKNOWN"))
+        fi, fb, _ = fold.fold(instance, cert["restrictions"])
+        a = stage2.build(instance).sizes
+        b = stage2.build(fi, fb, fold_singletons=True).sizes
+        assert a == b, (name, a, b)
 
 
 # ---------------------------------------------------------------------------------------------

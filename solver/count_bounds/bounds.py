@@ -10,9 +10,10 @@ Pipeline (``derive``):
    - ``max x[i, e] = 0``: e is excluded at site i (``fix_not``);
    - ``min x[i, e] = 1``: site i is forced to e (every other alternative excluded);
    - a proved count endpoint tighter than what the site domains already imply: a count row.
-   FEASIBLE, UNKNOWN or any other status imposes nothing (fail open). INFEASIBLE contradicts the
-   validated U (its schedule projects into the relaxation) and raises: it would mean the relaxation
-   is unsound.
+   FEASIBLE, UNKNOWN, an exception or any other status imposes nothing (fail open). INFEASIBLE
+   contradicts the validated U (its schedule projects into the relaxation): it would mean the
+   relaxation is unsound, so the certificate records a ``contradiction``, a warning is printed and
+   NOTHING is restricted.
 
 Soundness (count-interval theorem, ``docs/research/stage1_pareto_frontiers.md``): every schedule of
 cost ``<= U`` projects into the relaxation with ``M <= U``, so it satisfies every proved endpoint.
@@ -24,6 +25,7 @@ relaxation and Stage 2 model in this package. They are not bounds on any kernel.
 """
 from __future__ import annotations
 
+import sys
 import time
 
 from ortools.sat.python import cp_model
@@ -70,7 +72,7 @@ def targets(inst, handles):
     return out
 
 
-def endpoints_at(inst, U, time_limit=10.0, det_time=None, endpoint=cpsat_endpoint):
+def endpoints_at(inst, U, time_limit=10.0, det_time=5.0, endpoint=cpsat_endpoint):
     """Min and max of every target over Stage 1 with ``M <= U``. Each record keeps its status;
     ``proved`` is the value only when the status is OPTIMAL, else None."""
     an = stage1.analyse(inst)
@@ -84,10 +86,10 @@ def endpoints_at(inst, U, time_limit=10.0, det_time=None, endpoint=cpsat_endpoin
             m, h = stage1.build(inst, an)
             m.Add(h["M"] <= U)
             expr = sum(h["x"][s, a] for s in sites)
-            status, value = endpoint(m, expr, sense, time_limit, det_time)
-            if status == "INFEASIBLE":
-                raise RuntimeError(f"Stage 1 INFEASIBLE at M <= {U} although a validated schedule has cost {U}: "
-                                   "the relaxation does not contain that schedule")
+            try:
+                status, value = endpoint(m, expr, sense, time_limit, det_time)
+            except Exception as exc:  # noqa: BLE001 - any failure proves nothing
+                status, value = f"ERROR: {exc!r}", None
             rec[sense] = dict(status=status, value=value, proved=value if status == "OPTIMAL" else None)
         recs[name] = rec
     return recs, sizes
@@ -128,7 +130,7 @@ def restrictions_from(inst, recs):
     return spec
 
 
-def derive(inst, upper="greedy", time_limit=10.0, det_time=None, endpoint=cpsat_endpoint, U=None) -> dict:
+def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_endpoint, U=None) -> dict:
     """The full certificate: U and its source, every endpoint with its status, the restrictions.
 
     ``U`` may be given only together with a validated schedule elsewhere; by default it is computed
@@ -148,7 +150,13 @@ def derive(inst, upper="greedy", time_limit=10.0, det_time=None, endpoint=cpsat_
                     note="no validated feasible schedule: nothing proved, nothing restricted")
     else:
         recs, sizes = endpoints_at(inst, U, time_limit, det_time, endpoint)
-        cert.update(endpoints=recs, stage1_sizes=sizes, restrictions=restrictions_from(inst, recs),
+        bad = sorted(f"{n}.{s}" for n, r in recs.items() for s in ("min", "max") if r[s]["status"] == "INFEASIBLE")
+        if bad:
+            cert["contradiction"] = (f"Stage 1 INFEASIBLE at M <= {U} ({', '.join(bad[:5])}) although a validated "
+                                     f"schedule has cost {U}: relaxation unsound or scope mismatch; nothing restricted")
+            print(f"WARNING: {inst.get('name')}: {cert['contradiction']}", file=sys.stderr)
+        cert.update(endpoints=recs, stage1_sizes=sizes,
+                    restrictions={} if bad else restrictions_from(inst, recs),
                     unproved=sorted(f"{n}.{s}" for n, r in recs.items() for s in ("min", "max")
                                     if r[s]["proved"] is None))
     cert["wall"] = round(time.time() - t0, 3)

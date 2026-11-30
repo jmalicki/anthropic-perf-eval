@@ -40,7 +40,7 @@ def main(argv=None):
     ap.add_argument("--upper", choices=["greedy", "exact", "greedy-then-exact"], default="greedy-then-exact",
                     help="how U is obtained (always a validated feasible schedule)")
     ap.add_argument("--time-limit", type=float, default=10.0, help="per CP-SAT solve, seconds")
-    ap.add_argument("--det-time", type=float, default=None, help="per CP-SAT solve, deterministic time")
+    ap.add_argument("--det-time", type=float, default=5.0, help="per CP-SAT solve, deterministic time")
     ap.add_argument("--out", help="write the result JSON here")
     a = ap.parse_args(argv)
     inst = load(a.instance)
