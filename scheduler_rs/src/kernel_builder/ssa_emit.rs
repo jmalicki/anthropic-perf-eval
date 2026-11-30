@@ -1618,7 +1618,8 @@ impl SsaTickTockKernelBuilder {
         };
         // A three-bit entry into ordinary tree memory can trade two more flow
         // slots for a vector FMA. Its final left bit is an ordinary subtract.
-        let wide = index_base != target_base && k == 3;
+        let wide = self.config.spec.packet_address_flow_bias
+            && index_base != target_base && k == 3 && stride == 1;
         let biases = if wide {
             (0..4)
                 .map(|prefix| adjusted_bias(bias.wrapping_sub(stride * (prefix << 1))))

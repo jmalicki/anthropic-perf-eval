@@ -32,9 +32,10 @@ ROUTE_SUBSET = "route_lane_sites"
 SHARED_ROUTE_RULE = "shared-route"
 SHARED_ROUTE = "shared_route"
 PACKET_ADDRESS_REUSE = "packet_address_reuse_prefix"
+PACKET_ADDRESS_FLOW_BIAS = "packet_address_flow_bias"
 PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, ROUTE_SUBSET, CSE_CLASSES, CSE_SIGNATURE,
              PACK_XOR_PREFIX, AFFINE_LIMIT, TWO_BIT_PREFIX, SHARED_ROUTE, PACKET_BANK_LIMIT, "deep_pointer_mode", "deep_pointer_prefix",
-             PACKET_ADDRESS_REUSE)
+             PACKET_ADDRESS_REUSE, PACKET_ADDRESS_FLOW_BIAS)
 
 
 def scratch_routes_applied(requested, stats):
@@ -80,6 +81,8 @@ def without_graph_choices(options):
     for name in (ROUTE_SITE, ROUTE_SUBSET, PACKET_ADDRESS_REUSE):
         if result.get(name) is not None:
             result[name] = None
+    if result.get(PACKET_ADDRESS_FLOW_BIAS):
+        result[PACKET_ADDRESS_FLOW_BIAS] = False
     return result
 
 
@@ -269,6 +272,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
         for name in (ROUTE_SUBSET, PACKET_ADDRESS_REUSE):
             if trial.get(name) is not None:
                 trial[name] = None
+        if trial.get(PACKET_ADDRESS_FLOW_BIAS):
+            trial[PACKET_ADDRESS_FLOW_BIAS] = False
         if cse_masks:
             # A selected class mask is meaningful only in its discovery graph.
             trial.update({CSE_CLASSES: None, CSE_SIGNATURE: None})

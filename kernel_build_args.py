@@ -247,6 +247,7 @@ EMISSION_DEFAULTS = {
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
     "packet_address_reuse_prefix": None,
+    "packet_address_flow_bias": False,
     "pure_cse_classes": None,
     "pure_cse_signature": None,
 }
@@ -405,6 +406,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
     group.add_argument("--packet-address-reuse-prefix", nargs="+", type=_non_negative_int,
                        default=argparse.SUPPRESS, metavar="COUNT",
                        help="Groups reusing an earlier packet address, one count per target round.")
+    group.add_argument("--packet-address-flow-bias", action="store_true", default=argparse.SUPPRESS,
+                       help="Use a wider FLOW bias lookup when reusing a packet address for a three-bit tree entry.")
     group.add_argument("--deep-pointer-mode", choices=["off", "window", "window-flow", "scalar"],
                        help="Carry node or window pointers across consecutive gathers")
     group.add_argument("--deep-pointer-prefix", nargs="+", type=int, metavar="COUNT",
@@ -520,6 +523,13 @@ def emission_options(get) -> dict:
     ):
         raise ValueError("packet_address_reuse_prefix must be a list of nonnegative counts")
     options["packet_address_reuse_prefix"] = reuse_prefix
+    flow_bias = get("packet_address_flow_bias", missing)
+    if flow_bias is missing:
+        flow_bias = plan.get("packet_address_flow_bias", plan.get("build_options", {}).get(
+            "packet_address_flow_bias", False)) if isinstance(plan, dict) else False
+    if type(flow_bias) is not bool:
+        raise ValueError("packet_address_flow_bias must be a boolean")
+    options["packet_address_flow_bias"] = flow_bias
     if options["deep_pointer_mode"] not in ("off", "window", "window-flow", "scalar"):
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):

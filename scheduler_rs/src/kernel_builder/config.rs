@@ -404,6 +404,8 @@ pub struct ProblemSpec {
     pub shallow_packet_groups: Vec<usize>,
     /// Prefix of groups reusing an earlier packet load address at each round.
     pub packet_address_reuse_prefix: Option<Vec<usize>>,
+    /// Choose the wider flow-select bias at a three-bit tree-pointer entry.
+    pub packet_address_flow_bias: bool,
     /// Gather rounds: XOR the deferred hash constant into the value instead of into the
     /// loaded node, `val ^ (node ^ K) = (val ^ K) ^ node` (`R16-gather-xor-reassociation`),
     /// so one XOR instead of two follows the load. Same op count. Default false.
@@ -450,6 +452,7 @@ impl Default for ProblemSpec {
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
             packet_address_reuse_prefix: None,
+            packet_address_flow_bias: false,
             reassociate_gather_xor: false,
             deep_pointer_mode: DeepPointerMode::Off,
             deep_pointer_prefix: None,
@@ -745,6 +748,19 @@ impl ProblemSpec {
             {
                 return Err("packet_address_reuse_prefix needs untraced mirrored traversal and groups with an odd-stride source at the next packet or deep pointer start".into());
             }
+        }
+
+        if self.packet_address_flow_bias
+            && !self.packet_address_reuse_prefix.as_ref().is_some_and(|prefix| {
+                prefix.iter().enumerate().any(|(round, &count)| {
+                    count != 0 && self.packet_visit(round).is_none()
+                        && self.packet_address_reuse_source(round).is_some_and(|(_, table)| {
+                            self.round_depth(round) == table.depth + 3
+                        })
+                })
+            })
+        {
+            return Err("packet_address_flow_bias needs a three-bit packet-to-tree address carry".into());
         }
 
         // A final-only rewrite has no live site when the output contract drops indices.

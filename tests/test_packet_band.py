@@ -278,7 +278,8 @@ def test_packet_address_reuse_rejects_prefix_outside_existing_loads():
         )
 
 
-def test_reuse_connects_unequal_packet_strides_and_deep_pointer_entry(tmp_path):
+@pytest.mark.parametrize("flow_bias", [False, True])
+def test_reuse_connects_unequal_packet_strides_and_deep_pointer_entry(tmp_path, flow_bias):
     height, batch, rounds = 9, 256, 10
     prefix = [0] * rounds
     prefix[5] = prefix[8] = 4
@@ -289,7 +290,7 @@ def test_reuse_connects_unequal_packet_strides_and_deep_pointer_entry(tmp_path):
         merge_hash_stages=True, index_form="mirrored", select_bit_source="path",
         packet_groups=4, packet_levels=3, shallow_packet_groups=[4], values_only=True,
         deep_pointer_mode="window-flow", deep_pointer_prefix=pointer_prefix,
-        transform=["coalesce-loads"],
+        packet_address_flow_bias=flow_bias, transform=["coalesce-loads"],
         use_git_sha=False, verbose=False,
     )
     path = tmp_path / "reuse.json"
@@ -312,3 +313,13 @@ def test_reuse_connects_unequal_packet_strides_and_deep_pointer_entry(tmp_path):
         machine.run()
         assert machine.mem[:index_base] == expected[:index_base]
         assert machine.mem[value_base:] == expected[value_base:]
+
+
+
+def test_packet_address_flow_bias_requires_a_tree_entry():
+    with pytest.raises((ValueError, RuntimeError), match="packet_address_flow_bias"):
+        build_kernel_with_args(
+            forest_height=7, batch_size=136, rounds=7, use_greedy=True,
+            index_form="mirrored", packet_address_flow_bias=True,
+            output_json=os.devnull, use_git_sha=False, verbose=False,
+        )
