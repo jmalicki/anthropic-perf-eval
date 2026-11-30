@@ -228,6 +228,7 @@ EMISSION_DEFAULTS = {
     "shallow_packet_groups": [],
     "early_branch_bit_groups": None,
     "affine_packet_limit": None,
+    "two_bit_path_prefix": None,
     "reassociate_gather_xor": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
@@ -255,7 +256,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -391,6 +392,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "Use any memory-bank-select or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")
+    group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
+                       help="Maximum eligible --transform two-bit-path sites per producing round.")
     group.add_argument("--affine-packet-limit", type=_non_negative_int, metavar="COUNT",
                        help="Maximum eligible sites for --transform affine-packet-address. Omit to use all sites.")
     group.add_argument("--pure-cse-classes", type=_non_negative_int, nargs="*",
@@ -532,6 +535,16 @@ def emission_options(get) -> dict:
         if "affine-packet-address" not in (options["transform"] or []):
             raise ValueError("affine_packet_limit requires --transform affine-packet-address")
     options["affine_packet_limit"] = affine_limit
+    path_prefix = get("two_bit_path_prefix", None)
+    if path_prefix is None and isinstance(plan, dict):
+        path_prefix = plan.get("two_bit_path_prefix")
+    if path_prefix is not None:
+        if ("two-bit-path" not in (options["transform"] or [])
+                or not isinstance(path_prefix, (list, tuple))
+                or len(path_prefix) != get("rounds", 16)
+                or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in path_prefix)):
+            raise ValueError("two_bit_path_prefix requires two-bit-path and one valid group limit per round")
+        options["two_bit_path_prefix"] = list(path_prefix)
     if isinstance(plan, dict) and options["shared_route"] is None:
         options["shared_route"] = plan.get("shared_route")
     if isinstance(plan, dict) and "pure-cse" in (options["transform"] or []):

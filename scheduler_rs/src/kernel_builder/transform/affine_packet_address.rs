@@ -243,6 +243,39 @@ fn offsets(surgery: &mut Surgery, site: &Site) -> [VReg; 4] {
     offsets
 }
 
+/// Check the straight-line and typed-operand assumptions of ValueFacts and BitPaths.
+pub(super) fn check_path_facts(program: &SsaProgram) -> Result<(), String> {
+    Surgery::check(program)?;
+    // In a graph with control flow, emission order does not prove dominance.
+    if let Some(op) = program
+        .ops
+        .iter()
+        .find(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt))
+    {
+        return Err(format!(
+            "op {} requires a control-flow dominance proof",
+            op.id
+        ));
+    }
+    if let Some(op) = program.ops.iter().find(|op| !logical_operands(op)) {
+        return Err(format!(
+            "op {} has unsupported logical operand roles",
+            op.id
+        ));
+    }
+    if program.zero_vreg.is_some_and(|zero| {
+        !zero.is_scalar()
+            || program.ops.iter().any(|op| op.dest == Some(zero))
+            || program
+                .vector_group_lanes
+                .values()
+                .any(|lanes| lanes.contains(&zero))
+    }) {
+        return Err("reserved zero must be an unwritten scalar outside vector lanes".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_affine_packet_address(
     program: SsaProgram,
     layout: MemoryLayout,
@@ -255,39 +288,8 @@ pub(crate) fn apply_affine_packet_address(
     if limit == Some(0) {
         return Ok((program, report));
     }
-    if let Err(why) = Surgery::check(&program) {
+    if let Err(why) = check_path_facts(&program) {
         report.refused = Some(why);
-        return Ok((program, report));
-    }
-    // In a graph with control flow, emission order does not prove dominance.
-    if let Some(op) = program
-        .ops
-        .iter()
-        .find(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt))
-    {
-        report.refused = Some(format!(
-            "op {} requires a control-flow dominance proof",
-            op.id
-        ));
-        return Ok((program, report));
-    }
-    if let Some(op) = program.ops.iter().find(|op| !logical_operands(op)) {
-        report.refused = Some(format!(
-            "op {} has unsupported logical operand roles",
-            op.id
-        ));
-        return Ok((program, report));
-    }
-    if program.zero_vreg.is_some_and(|zero| {
-        !zero.is_scalar()
-            || program.ops.iter().any(|op| op.dest == Some(zero))
-            || program
-                .vector_group_lanes
-                .values()
-                .any(|lanes| lanes.contains(&zero))
-    }) {
-        report.refused =
-            Some("reserved zero must be an unwritten scalar outside vector lanes".into());
         return Ok((program, report));
     }
     let sites = {

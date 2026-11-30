@@ -1151,6 +1151,8 @@ pub struct CompilerConfig {
     pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Maximum number of eligible affine packet address sites to rewrite.
     pub affine_packet_limit: Option<usize>,
+    /// Maximum eligible two-bit path sites by producer round.
+    pub two_bit_path_prefix: Option<Vec<usize>>,
     /// Batch size of the problem, for the transforms' memory layout facts (where the indices
     /// array ends). Set by the kernel builder from `ProblemSpec::batch_size`; `None` makes
     /// `prune-index` and `values-only` refuse to run.
@@ -1241,6 +1243,8 @@ pub enum TransformKind {
     FusedLoadWindow,
     /// Compute a terminal packed-tree address through flow selects of shared offsets.
     AffinePacketAddress,
+    /// Compute a two-bit path update through vector flow selects.
+    TwoBitPath,
     /// Discover legal bank route sites without changing SSA.
     RouteLanesBankSites,
     /// Reuse an earlier identical pure expression.
@@ -1259,7 +1263,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 25] = [
+    pub const ALL: [TransformKind; 26] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1280,6 +1284,7 @@ impl TransformKind {
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
         TransformKind::AffinePacketAddress,
+        TransformKind::TwoBitPath,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
         TransformKind::PackXor,
@@ -1325,6 +1330,7 @@ impl TransformKind {
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
             TransformKind::AffinePacketAddress => "affine-packet-address",
+            TransformKind::TwoBitPath => "two-bit-path",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
@@ -1388,6 +1394,7 @@ impl Default for CompilerConfig {
             transforms: Vec::new(),
             early_branch_bit_groups: None,
             affine_packet_limit: None,
+            two_bit_path_prefix: None,
             transform_batch_size: None,
             transform_n_nodes: None,
             transform_access_plan: None,
@@ -1641,6 +1648,15 @@ impl KernelConfig {
         }
         if self.compiler.pack_xor_prefix.is_some() && !self.compiler.transforms.contains(&TransformKind::PackXor) {
             return Err("pack_xor_prefix requires the pack-xor transform".into());
+        }
+        let path_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::TwoBitPath).count();
+        if path_count > 1 || (path_count == 0 && self.compiler.two_bit_path_prefix.is_some()) {
+            return Err("two_bit_path_prefix requires exactly one --transform two-bit-path".into());
+        }
+        if let Some(prefix) = &self.compiler.two_bit_path_prefix {
+            if prefix.len() != self.spec.rounds || prefix.iter().any(|&n| n > self.spec.n_groups()) {
+                return Err("two_bit_path_prefix needs one valid group limit per round".into());
+            }
         }
         let affine_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::AffinePacketAddress).count();
         if affine_count > 1 || (affine_count == 0 && self.compiler.affine_packet_limit.is_some()) {

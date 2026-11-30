@@ -26,11 +26,13 @@ ROUTE_RULES = ("route-lanes-scratch-one", "route-lanes-bank-one")
 ROUTE_SITE = "route_lane_site"
 AFFINE_RULE = "affine-packet-address"
 AFFINE_LIMIT = "affine_packet_limit"
+TWO_BIT_RULE = "two-bit-path"
+TWO_BIT_PREFIX = "two_bit_path_prefix"
 ROUTE_SUBSET = "route_lane_sites"
 SHARED_ROUTE_RULE = "shared-route"
 SHARED_ROUTE = "shared_route"
 PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, ROUTE_SUBSET, CSE_CLASSES, CSE_SIGNATURE,
-             PACK_XOR_PREFIX, AFFINE_LIMIT, SHARED_ROUTE, PACKET_BANK_LIMIT, "deep_pointer_mode", "deep_pointer_prefix")
+             PACK_XOR_PREFIX, AFFINE_LIMIT, TWO_BIT_PREFIX, SHARED_ROUTE, PACKET_BANK_LIMIT, "deep_pointer_mode", "deep_pointer_prefix")
 
 
 def scratch_routes_applied(requested, stats):
@@ -250,17 +252,18 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
     seed = memory.encode(options)
     seed_transforms = options.get("transform") or []
     fixed_transforms = [rule for rule in seed_transforms
-                        if rule not in rules and rule not in (AFFINE_RULE, SHARED_ROUTE_RULE)]
+                        if rule not in rules and rule not in (AFFINE_RULE, TWO_BIT_RULE, SHARED_ROUTE_RULE)]
     enabled = [i for i, axis in enumerate(("deep", "root", *["shallow"] * visits)) if axis in axes]
     enabled.extend(range(memory.prefix_count, memory.size))
     history = []
 
     def decode(point):
         trial = options | memory.decode(point, fixed_transforms)
-        if AFFINE_RULE in seed_transforms:
+        late_index_rules = [rule for rule in (AFFINE_RULE, TWO_BIT_RULE) if rule in seed_transforms]
+        if late_index_rules:
             transforms = trial.get("transform") or []
             terminal = next((i for i, rule in enumerate(transforms) if rule in TERMINALS), len(transforms))
-            trial["transform"] = [*transforms[:terminal], AFFINE_RULE, *transforms[terminal:]]
+            trial["transform"] = [*transforms[:terminal], *late_index_rules, *transforms[terminal:]]
         if trial.get(ROUTE_SUBSET) is not None:
             trial[ROUTE_SUBSET] = None
         if cse_masks:
