@@ -1595,15 +1595,15 @@ pub enum MemRegion {
     Header,
     /// Tree node values (offset = node index from `forest_values_p`)
     Tree,
-    /// Terminal tree window that can reach the first input-index word.
-    /// Offsets are relative to `inp_indices_p` and start in the tree.
-    TreeAndIndexTail,
     /// Input/output indices (offset = batch element from `inp_indices_p`)
     Indices,
     /// Input/output values (offset = batch element from `inp_values_p`)
     Values,
     /// Extra working memory (offset = word from `extra_room_p`)
     ExtraRoom,
+    /// Terminal tree window that can reach the first input-index word.
+    /// Offsets are relative to `inp_indices_p` and start in the tree.
+    TreeAndIndexTail,
 }
 
 impl MemRegion {
