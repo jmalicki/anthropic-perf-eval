@@ -42,8 +42,9 @@ This criterion is exact. The hypothesis in section 1 is not: it is about ranking
    `R` can then reach every optimal schedule.
 2. Conversely, if `U = OPT` and every optimal schedule has its projection in `R`, then `Q_le` is
    UNSAT. So when `U = OPT`, the condition is exact: UNSAT if and only if all optima are retained.
-3. If `U > OPT`, UNSAT is still sufficient but no longer necessary. A retained-everything `R` can
-   still give SAT, through a non-optimal schedule with `c <= U` outside `R`.
+3. If `U > OPT`, UNSAT is still sufficient but no longer necessary. An `R` that retains every
+   *optimum* can still give SAT, through an excluded suboptimal schedule with `OPT < c <= U`. (An
+   `R` that retains every *projection* excludes nothing, so its query is always UNSAT.)
 
 *Sketch.*
 
@@ -99,13 +100,15 @@ Part 3: all-optima criterion on witness (a); projection = site choices (e.g. 'PP
 
 Reading the output:
 
-- **Full retained set `{PPQ, PQP, QPP}`.** `<= U` is UNSAT, so every optimum is retained.
+- **Set `{PPQ, PQP, QPP}`, which retains every optimum but not every projection.** `<= U` is
+  UNSAT, so every optimum is retained.
 - **Too-small set `{PPQ}`.**
   - `<= U` is SAT and returns the lost tied optimum `PQP` (makespan 2).
   - `< U` is UNSAT. The strict query does not notice the loss.
 - **Set `{PPP}`, which contains no optimum.** `< U` is still UNSAT. The value 2 survives only
   through the incumbent, since Stage 2 over `{PPP}` alone gives 3 (section 5.1).
-- **Loose bound `U = 3`.** `<= U` is SAT through `PPP` even though every optimum is retained.
+- **Loose bound `U = 3`.** `<= U` is SAT through the excluded suboptimal `PPP` (makespan 3), even
+  though `R` retains every optimum.
   This is part 3 of the theorem.
 
 ## 0. Motivation
