@@ -236,9 +236,8 @@ def main():
     print(f"  Build time: {build_time:.1f}s")
     print(f"  Cycles: {cycles}")
     print(f"  Speedup: {speedup:.1f}x over baseline ({BASELINE})")
-    print(f"  Instructions: {len(instrs)}")
     if counts and args.show_scheduled_cycles:
-        print(f"  [diagnostic] {cycle_breakdown(counts)}")
+        print(f"  [diagnostic] {len(instrs)} bundles: {cycle_breakdown(counts)}")
     if counts and not counts["verified_shape"]:
         print("  !! The kernel is not one linear schedule between a leading and a trailing pause bundle: "
               "the cycle count is the static bundle count" + ("; validation checks it by execution."
@@ -261,7 +260,7 @@ def main():
         print("  Use CP-SAT scheduler (default) for correct results.")
 
     print(f"\n  Schedule JSON written to: {output_json_path}")
-    print_schedule_report(output_json_path, full=verbose)
+    print_schedule_report(output_json_path, full=verbose, diagnostics=args.show_scheduled_cycles)
 
     # Always save kernel before validating so failures can be analyzed without re-running.
     kernel_path = args.save_kernel
@@ -337,20 +336,25 @@ def passed_message(values_only):
     return "PASSED - kernel produces correct output"
 
 
-def print_schedule_report(scheduler_json_path, full):
-    """Print the capacity floor for the ops this run emitted, what binds it and the gap.
+def print_schedule_report(scheduler_json_path, full, diagnostics=False):
+    """Print the capacity floor for the ops this run emitted and what binds it.
 
-    Three lines with -q, the whole report (scripts/schedule_report.py) otherwise. The floor
-    is conditional on the emission; it is not a bound on the problem."""
+    The floor bounds the schedule length, not the simulator count, so the gap to it and the
+    whole report (both in scheduled cycles) are diagnostics: with `diagnostics`
+    (--show-scheduled-cycles) the summary with the gap under -q, the whole report
+    (scripts/schedule_report.py) otherwise. The floor is conditional on the emission; it is not
+    a bound on the problem."""
     try:
         from scripts import schedule_report
 
         with open(scheduler_json_path) as f:
             report = schedule_report.analyze(json.load(f))
+        full = full and diagnostics
         if full:
             lines = schedule_report.format_report(report).splitlines()
         else:
-            lines = schedule_report.summary_lines(report)
+            lines = [line for line in schedule_report.summary_lines(report)
+                     if diagnostics or not line.startswith("Gap to floor")]
     except Exception as e:  # advisory output: must never abort the build or skip the kernel save
         print(f"\n  (schedule report skipped: {type(e).__name__}: {e})")
         return

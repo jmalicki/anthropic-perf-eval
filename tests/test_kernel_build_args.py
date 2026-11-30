@@ -363,6 +363,8 @@ def test_cli_prints_one_cycle_number(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert len(re.findall(r"^  Cycles: ", out, re.M)) == 1
     assert "cheduled cycles" not in out and "[diagnostic]" not in out and "!!" not in out
+    # No second number: no bundle count and no gap to the (schedule-length) floor.
+    assert "Instructions:" not in out and "Gap to floor" not in out and "Emission floor" in out
     headline = int(re.search(r"^  Cycles: (\d+)$", out, re.M).group(1))
     instrs, _ = generate_ssa_kernel.load_kernel_from_json("k.json")
     assert headline == simulator_cycles(instrs)[0]
@@ -371,8 +373,10 @@ def test_cli_prints_one_cycle_number(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", argv + ["--show-scheduled-cycles"])
     assert generate_ssa_kernel.main() == 0
     out = capsys.readouterr().out
-    line = re.search(r"\[diagnostic\] (\d+) scheduled cycles \+ 2 pause bundles - (\d+) empty bundle", out)
-    assert int(line.group(1)) + 2 - int(line.group(2)) == headline
+    line = re.search(r"\[diagnostic\] (\d+) bundles: (\d+) scheduled cycles \+ 2 pause bundles - (\d+) empty bundle", out)
+    assert int(line.group(1)) == len(instrs) == int(line.group(2)) + 2
+    assert int(line.group(2)) + 2 - int(line.group(3)) == headline
+    assert "Gap to floor" in out
 
 
 def test_relaxed_scratch_flags_reach_kwargs_and_run_options():

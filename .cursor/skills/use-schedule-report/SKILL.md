@@ -5,7 +5,7 @@ description: Answer "how good is this schedule" from a scheduler output JSON - c
 
 # Schedule report
 
-**Module:** `scripts/schedule_report.py`. The generator prints its summary after every build (three lines with `-q`, the whole report otherwise).
+**Module:** `scripts/schedule_report.py`. The generator prints the emission floor after every build; with `--show-scheduled-cycles` it also prints the gap to the floor (`-q`) or the whole report (otherwise), which are in scheduled cycles.
 
 ## How to run
 
