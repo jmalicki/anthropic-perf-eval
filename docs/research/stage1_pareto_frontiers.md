@@ -83,7 +83,7 @@ family or branch `B` of Stage 1 choices, Stage 1 may certify `L(B) <= opt(B) <= 
   holds only while the pins hold. An unproved endpoint stays open.
 
 **THEOREM (exclusion by two-sided bounds).** If `U(A) < L(B)` for some family `A`, then excluding
-`B` keeps every optimal schedule. If `U(A) = L(B)`, `B` must be kept.
+`B` keeps every optimal schedule. If `U(A) = L(B)`, `B` must be kept to keep tied optima.
 
 *Sketch.* Every completion of `B` has at least `L(B) > U(A)` cycles, and `A` holds a completion of at
 most `U(A)` cycles. So `OPT <= U(A)`, and no schedule of `B` has `c <= U(A)`. With `U = U(A)`, `B`
@@ -109,11 +109,14 @@ cost differs from bounding a *free* Stage 2 variable over every competitive comp
 count `k`, for example the number of sites of one cohort on encoding `b`. Let `S_U` be the set of
 schedules with `c <= U`, for a validated `U`.
 
-**THEOREM (count interval).** Let `M` be a relaxation that contains every schedule in `S_U`. Suppose
-it is proved that `min k >= k_lo` and `max k <= k_hi` over `M` with `c <= U`. Then adding
-`k_lo <= k <= k_hi` to Stage 2 removes no schedule of cost `<= U`, ties included.
+**THEOREM (count interval).** Let `M` be a relaxation with its own cost `cost_M`. Suppose that
+`cost_M` is a lower bound on `c`, and that `M ∩ {cost_M <= U}` contains the projection of every
+schedule in `S_U`. Suppose it is proved that `min k >= k_lo` and `max k <= k_hi` over
+`M ∩ {cost_M <= U}`. Then adding `k_lo <= k <= k_hi` to Stage 2 removes no schedule of cost `<= U`,
+ties included.
 
-*Proof.* Every schedule in `S_U` lies in `M` and so satisfies both proved endpoints. ∎
+*Proof.* A schedule `s` in `S_U` has `cost_M(pi(s)) <= c(s) <= U`. Its projection therefore lies in
+`M ∩ {cost_M <= U}` and satisfies both proved endpoints. ∎
 
 Example: if `6 <= k <= 10` is proved this way, both rows can be passed to Stage 2.
 
@@ -625,7 +628,8 @@ these points".
 
 Stage 2 jointly chooses one entry per site, binds shared definitions and layouts, and realises
 issue cycles and addresses. Its objective is simulator cycles of the whole program. It may always
-choose the incumbent cover (the measured 898 plan, or 902 in the README) so it cannot regress.
+choose the incumbent cover so it cannot regress: the verified 897 witness
+([897-witness](897-witness/README.md)), or 902 from the plan on `main`.
 
 A front entry must carry:
 
@@ -929,7 +933,10 @@ statement about the kernel. I did not re-run it.
   - Given a validated `U`, `LB_family > U` excludes a family and keeps every tie.
   - `U` need not be below every family's floor, only below the excluded family's bound.
 - Placement-wise substitution is therefore not the only cycle-sound relation.
-- Today's 902-class family floors (at most 895) are below `U = 897`, so nothing is excluded *yet*.
+- In simulator cycles, today's 902-class family floors (at most 895) are below `U = 897`, so
+  nothing is excluded *yet*. In schedule cycles, l4-presolve's figures give 888 to 893 against
+  `U = 895`. That is 890 to 895 simulator cycles (two pause bundles), with the same conclusion. Any
+  comparison must use one unit.
   The rule is sound.
 - Use fronts and the idle and supply profiles to *rank* Stage 2 work and to choose slices to
   enumerate.
@@ -950,9 +957,13 @@ from it):
 - The counts `a = 2, b = 30, c = 0` *describe* the two observed winners. They are not a proved
   quota: imposing them, or fixing groups 4 to 31, on the global search would need a proof over all
   competitive schedules (first section, "Count intervals").
-- These are **greedy cycles, not proved optima**. The 897 rows containing `a` at group 0, against
-  `cabb` at 898, are a *reversal candidate* in the sense of section 9, not a reversal: section 9
-  needs Stage 2 proved optimal on both sides.
+- These are **greedy cycles, not proved optima**. A (cycles, scratch) trade-off on its own is not
+  a reversal (section 9). The only *named* dominating comparison is per-site: at group 0, form `c`
+  (one FLOW select and two multiply-adds) dominates form `a` (two selects and two multiply-adds) in
+  (arithmetic, FLOW). This is a structural estimate from the 902-frontier study, not a measurement.
+  The realisation that swaps it, `cabb`, measured 898 cycles at a 1,525-word peak (residual.csv);
+  its total arithmetic and FLOW were not decoded. So `aabb` against `cabb` is a *reversal candidate*
+  only: section 9 needs Stage 2 proved optimal on both sides, and these are greedy cycles.
 - This shows that particular filters (one score, or a scratch margin above 3 words) would not have
   offered the 897 choice on this slice. It does not prove that any restriction loses a global
   optimum.
@@ -997,7 +1008,7 @@ and exits non-zero on any failed check.
 
 #### Example 1: iso4, a bound that pins a site
 
-Source: local reproducibility commit `7b3ebec9`, branch `study/joint-count-bounds`. Reproduce with
+Source: local reproducibility commit `7b3ebec9`, local-only branch `study/joint-count-bounds`. Reproduce with
 `python -m scripts.ppd.check_bounded_stage2`; the write-up is `docs/research/ppd/joint_count_bounds.md`
 on that branch. Commit `3e0c6b5c` on the same branch adds example 2, and the same command prints
 both. The coordinator reproduced both; I did not re-run either. The branch is not pushed.
@@ -1009,7 +1020,8 @@ both. The coordinator reproduced both; I did not re-run either. The branch is no
 - Inclusive cutoff `U = 43`, a validated witnessed cost. Inclusive (`<= U`) keeps ties.
 
 **The certified Stage 1 bound (mechanism (b), two-sided form).** It is the existing Stage 1
-load-capacity row (PPD lane 2, local-only branch `research/ppd-l2`, commit `e33cf882`), joined to the s2-fold builder.
+load-capacity row (PPD lane 2, local-only branch `research/ppd-l2`, commit `e33cf882`), joined to the
+s2-fold builder (local-only branch `research/ppd-s2-fold`, commit `3838e5dd`).
 
 - Site 1990 has 8 compulsory loads, and the machine issues 2 loads per cycle.
 - Under `a` or `c`, the readers of those loads are released no earlier than cycle 40. Under `b`,
@@ -1036,7 +1048,8 @@ or `c` at 1990 has a schedule of cost `<= 43`.
 
 - Each of the 27 tied-optimal *encoding* plans was known independently.
 - Each produced a validated 43-cycle placement in the reduced model.
-- At `U = 44` the proof correctly removes nothing: `L = 44` is not above `U`.
+- At `U = 44` the proof correctly removes nothing: `L = 44` is not above `U`. This is reported by
+  the coordinator; the reproduction command does not print it.
 
 **Scope.**
 
@@ -1157,12 +1170,21 @@ total but 4 more before bundle 650.
 - The aggregate FLOW count therefore points the wrong way for the window that matters. This is the
   time-profiled demand `u_e(p, t)` of section 3, and the timing coordinate of witness (b).
 
-**4. A reversal candidate, not a reversal.** The (cycles, peak) front comes from the 81 rows in
-[897-witness/residual.csv](897-witness/residual.csv). P1's `(898, 1,477)` is a separate pairwise
-comparison, not one of the 81. By section 9's definition a reversal needs Stage 2
-proved optimal on both sides. Here both sides are greedy cycles. So `aabb` against `cabb` (898; 11.3)
-or against all-`b` is a **reversal candidate**, labelled EMPIRICAL. It does not prove that any
-restriction loses a global optimum.
+**4. A measured non-dominated trade-off; a reversal candidate only against `cabb`.** The (cycles,
+peak) front comes from the 81 rows in [897-witness/residual.csv](897-witness/residual.csv). P1's
+`(898, 1,477)` is a separate pairwise comparison, not one of the 81.
+
+- **Not dominated.** In (arithmetic, FLOW, peak scratch):
+  - P1 is `(6,660.75, 840, 1,477)`: 2 more arithmetic than the 897, but less FLOW and scratch;
+  - all-`b` is `(6,655.75, 850, 1,485)`: less arithmetic and scratch, but more FLOW;
+  - the 897 is `(6,658.75, 848, 1,533)`.
+
+  Each pair is a trade, so neither 898 dominates the 897. A trade-off is not a reversal in the
+  section 9 sense, which needs a *dominating* Stage 1 vector that loses after exact Stage 2.
+- **Against `cabb`.** The only named dominating comparison is the per-site `c` against `a` at group
+  0 (11.3), realised as `cabb` (898, 1,525 peak). Against it, the 897 is a **reversal candidate**,
+  labelled EMPIRICAL. Both sides are greedy cycles, not proved optima, so it does not prove that any
+  restriction loses a global optimum.
 
 **5. Two-sided bounds: site granularity binds, cohort granularity is vacuous.**
 
@@ -1208,13 +1230,17 @@ one failure.
    897's choices? A private peak ignores overlap with neighbours; an occupancy-in-time profile is
    closer to condition 4 but much larger.
 3. Would the epsilon front of H have contained the 897's choices (`aabb` plus 28 `b`,
-   [897-witness](897-witness/README.md))? Point 2 of section 11.6 suggests a weighted-sum front
+   [897-witness](897-witness/README.md); l4-presolve's classification of the 897's SSA against the
+   site catalog independently gives `a, a`, then `b` at the other 30 round-3 address sites)? Point 2 of section 11.6 suggests a weighted-sum front
    would not, and an epsilon-constraint front in (arithmetic, FLOW) would. That is the cheapest
    retrospective falsifier, and it needs only the files now in the repository.
 4. Is the boundary latency matrix enough timing information, or do resource *windows* (demand by
    time bucket, as the README's macro model proposes) also need to be on the front?
-5. Does `epsilon = 8` scratch words lose the 897? It sat 3 words below the budget. An epsilon that
-   rounds scratch up can turn a feasible choice infeasible in Stage 2's accounting.
+5. Scratch bucketing. Rounding the 897's total peak up to 8 words gives `ceil(1,533 / 8) * 8 =
+   1,536`. That still fits the 1,536-word budget, so an 8-word upward bucketing of the *total* peak
+   does not lose the 897. The open question is per-site bucketing. Rounding each site's private
+   scratch up and summing can over-count, and a margin that *subtracts* headroom (section 0) can
+   still exclude it.
 6. When are per-site fronts too local? If most of the gain comes from shared definitions between
    sites, the right unit is a region (README "Build a small catalog"), and the front should be
    computed per region.
