@@ -60,10 +60,10 @@ def _key(enc):
     return tuple(sorted((str(k), v) for k, v in enc.items()))
 
 
-def accept(producer: Producer, time_limit=60.0) -> dict:
+def accept(producer: Producer, time_limit=60.0, det_time=60.0) -> dict:
     inst = producer.instance()
     report = dict(producer=producer.name, sha256=inst.get("_sha256"), checks=[])
-    orc = oracle.exhaustive(inst, time_limit=time_limit)
+    orc = oracle.exhaustive(inst, time_limit=time_limit, det_time=det_time)
     opt, opt_set = orc["optimum"], {_key(e) for e in orc["optimal"]}
     report.update(optimum=opt, n_assignments=orc["n_assignments"], n_optimal=len(opt_set))
     if opt is None:

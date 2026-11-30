@@ -133,10 +133,13 @@ def test_replay_accepts_a_good_kernel_and_rejects_a_corrupted_one(tmp_path):
 from .producers import env_producers  # noqa: E402
 
 
-@pytest.mark.parametrize("producer", env_producers("ACCEPTANCE_LANE_A_DIR"), ids=lambda p: p.name)
-def test_acceptance_lane_a(producer):
-    rep = accept(producer)
-    print(f"\nACCEPTANCE lane A {producer.name}: optimum {rep['optimum']}, {rep['n_optimal']}/{rep['n_assignments']}")
+@pytest.mark.parametrize("producer", env_producers("ACCEPTANCE_LANE_A_DIR") + env_producers("ACCEPTANCE_LANE_B_DIR"),
+                         ids=lambda p: p.name)
+def test_acceptance_other_lanes(producer):
+    budget = float(os.environ.get("ACCEPTANCE_DET_TIME", "60"))
+    rep = accept(producer, time_limit=max(60.0, 5 * budget), det_time=budget)
+    print(f"\nACCEPTANCE {producer.name}: optimum {rep['optimum']}, {rep['n_optimal']}/{rep['n_assignments']}, "
+          f"checks {rep['checks']}")
 
 
 # ---------------------------------------------------------------------------------------------
