@@ -28,9 +28,9 @@ coordinate below is a proxy for it. No front, floor or score replaces it.
 This criterion is exact. The hypothesis in section 1 is not: it is about ranking and approximation.
 Section 11.1 separates three kinds of exclusion. This criterion is what mechanisms (b) (certified
 exclusion, including the two-sided bounds below) and (c) (proved symmetry) satisfy, and what
-mechanism (a) (dominance alone) does not guarantee. Section 11.5 gives a measured example on one
-4-site slice: a certified bound cuts Stage 2 from 81 to 27 encoding plans and keeps every optimal
-one.
+mechanism (a) (dominance alone) does not guarantee. Section 11.5 gives two measured examples on 4-site
+slices. Certified bounds cut Stage 2 from 81 encoding plans to 27 in one, by pinning a site, and to 6
+in the other, by proving counts only. Both keep every optimal encoding plan.
 
 **Setting.**
 
@@ -980,11 +980,14 @@ and exits non-zero on any failed check.
    OK   restriction keeps 3 of 6 optimal schedules
 ```
 
-### 11.5 Worked example: a bounded Stage 2 keeps every optimal encoding plan (MEASURED, SCOPED)
+### 11.5 Worked examples: a bounded Stage 2 keeps every optimal encoding plan (MEASURED, SCOPED)
+
+#### Example 1: iso4, a bound that pins a site
 
 Source: local reproducibility commit `7b3ebec9`, branch `study/joint-count-bounds`. Reproduce with
 `python -m scripts.ppd.check_bounded_stage2`; the write-up is `docs/research/ppd/joint_count_bounds.md`
-on that branch. The coordinator reproduced it; I did not re-run it. The branch is not pushed.
+on that branch. Commit `3e0c6b5c` on the same branch adds example 2, and the same command prints
+both. The coordinator reproduced both; I did not re-run either. The branch is not pushed.
 
 **Instance.**
 
@@ -1031,6 +1034,48 @@ or `c` at 1990 has a schedule of cost `<= 43`.
 - **Global bound transfer.** On a full kernel, a local cutoff must follow from the full objective
   cutoff plus a proved bound on downstream work. A locally observed timing cannot justify a global
   exclusion (section 11.2, R3; uncertainty note, example 2).
+
+#### Example 2: adv_flow4, a bound on counts only
+
+This is the contrast to example 1. Example 1's bound pins a *site* (`1990 = b`). Example 2's bound
+proves *counts* only and leaves site identity to Stage 2. This is the quota use case of the first
+section ("Count intervals for Stage 2").
+
+Source: local reproducibility commit `3e0c6b5c`, branch `study/joint-count-bounds`, the same
+command as example 1.
+
+**Instance.**
+
+- adv_flow4 as defined. It is a known mis-cut, pinned test instance: its 902 background slice leaves
+  out part of the 902 placement. **No whole-kernel claim is made.**
+- Witnessed local cutoff `U = 68`, inclusive, so ties are kept.
+
+**The certified Stage 1 bound (mechanism (b), count intervals).** It is lane 2's Stage 1 OBBT cohort
+relaxation (`research/ppd-l2`, commit `e33cf882`, merged into the study branch as `dc6bfe36`).
+
+- Over all schedules of cost `<= 68`, it proves the counts `a = 0`, `b = 2`, `c = 2` of the 4 sites.
+- Both endpoints of each count interval coincide, so each count is proved exactly.
+- It pins no site. Stage 2 decides which two sites take `b` and which two take `c`.
+
+**Reduction (MEASURED).**
+
+| Quantity | Full model | Reduced model |
+|---|---:|---:|
+| Encoding assignments | 81 | 6 |
+| Pre-presolve variables | 380 | 283 |
+| Constraints | 1,245 | 951 |
+| Encoding literals | 12 | 8 |
+| Optional intervals | 110 | 68 |
+| Optimum | 68 | 68 |
+
+**Completeness (MEASURED).** All 6 independent oracle optima were forced through the reduced
+builder. Each produced a validated 68-cycle placement.
+
+**Scope.** The same rules as example 1 apply:
+
+- encoding plans, not every physical placement;
+- one slice, and here a mis-cut, pinned one;
+- the global bound-transfer requirement.
 
 ### 11.6 What changed in this note as a result
 
