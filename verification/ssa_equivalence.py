@@ -412,12 +412,28 @@ class NormTerms(Terms):
         if term[0] == "sel" and self.is_bool(term[1]):
             _, cond, yes, no = term
             t_const, f_const = self.const_value(yes), self.const_value(no)
+            bit_weights = None
             if t_const is not None and f_const is not None:
-                # R24. Keep the select itself visible to temporal stores.
-                # Only its arithmetic users need the affine representation.
-                base, atoms = self._lin_parts(cond)
-                delta = t_const - f_const
-                return f_const + delta * base, {a: delta * coeff for a, coeff in atoms.items()}
+                bit_weights = [(cond, t_const - f_const)]
+            else:
+                # R24: a two-level constant LUT is affine if its inner
+                # difference is independent of the outer bit.
+                y, n = self.defs[yes], self.defs[no]
+                if y[0] == n[0] == "sel" and y[1] == n[1] and self.is_bool(y[1]):
+                    tt, tf, ft, ff = (self.const_value(v) for v in (y[2], y[3], n[2], n[3]))
+                    if None not in (tt, tf, ft, ff) and (tt - tf - (ft - ff)) % MOD == 0:
+                        f_const = ff
+                        bit_weights = [(cond, tf - ff), (y[1], ft - ff)]
+            if bit_weights is not None:
+                # Keep original selects visible to temporal stores; only their
+                # arithmetic users need this affine form.
+                coeffs = {}
+                for bit, weight in bit_weights:
+                    base, atoms = self._lin_parts(bit)
+                    f_const += weight * base
+                    for a, k in atoms.items():
+                        coeffs[a] = (coeffs.get(a, 0) + weight * k) % MOD
+                return f_const, {a: k for a, k in coeffs.items() if k}
         return 0, {t: 1}
 
     def linear(self, c: int, parts: list[tuple[int, int]]) -> int:

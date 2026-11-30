@@ -234,6 +234,22 @@ def test_constant_select_arms_require_a_bit_to_be_affine():
     assert T.linear(0, [(unrestricted, 1)]) == unrestricted
 
 
+def test_affine_lut_requires_both_bits_and_equal_inner_differences():
+    T, layout = _terms()
+    a, b = T.mem(T.const(layout.values_p)), T.mem(T.const(layout.values_p + 1))
+    first, second = (T.binop("&", term, T.const(1)) for term in (a, b))
+
+    def lut(c, d, tt):
+        return T.select(c, T.select(d, T.const(tt), T.const(4)),
+                        T.select(d, T.const(6), T.const(8)))
+
+    good = lut(first, second, 2)
+    assert T.defs[good][0] == "sel"
+    assert T.linear(0, [(good, 1)]) == T.linear(8, [(first, -4), (second, -2)])
+    for rejected in (lut(a, second, 2), lut(first, b, 2), lut(first, second, 3)):
+        assert T.linear(0, [(rejected, 1)]) == rejected
+
+
 def test_guarded_two_bit_path_select_normalizes_to_mirror_update():
     T, layout = _terms()
     a, b = T.mem(T.const(layout.values_p)), T.mem(T.const(layout.values_p + 1))
