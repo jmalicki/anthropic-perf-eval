@@ -96,7 +96,7 @@ impl TemporaryMemory {
         let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
-        let bounds = infer_bounds.then(|| AddressBounds::compute(&graph, &facts));
+        let bounds = infer_bounds.then(|| AddressBounds::compute(&graph, &facts, &layout));
         let mut accesses = Vec::new();
         for (index, op) in program
             .ops

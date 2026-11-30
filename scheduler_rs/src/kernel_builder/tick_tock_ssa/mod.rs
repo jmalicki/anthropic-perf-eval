@@ -148,6 +148,7 @@ pub struct SsaTickTockKernelBuilder {
     /// Groups the tree-access emitter being run emits (`emits_group`); `None` = all. Set per
     /// encoding by `emit_round` when an emission plan mixes encodings within a round.
     pub(crate) access_groups: Option<Vec<bool>>,
+    pub(crate) deep_pointer_active: Vec<Vec<bool>>,
     /// When set (`new_instantiating`), every choice site's alternatives are built next to the
     /// canonical gather and recorded here (`transform::tree_access`).
     pub(crate) instantiation: Option<crate::kernel_builder::transform::TreeAccessInstantiation>,
@@ -781,6 +782,7 @@ impl SsaTickTockKernelBuilder {
         let mut ctx = SsaScratchContext::new(n_groups, n_iters);
         ctx.hash_fma_mult = hash_fma_mult;
 
+        let (deep_pointer_active, _, _) = config.spec.deep_pointer_plan();
         SsaTickTockKernelBuilder {
             config,
             ctx,
@@ -790,6 +792,7 @@ impl SsaTickTockKernelBuilder {
             depth4_broadcasts_initialized: false,
             uses_depth4,
             access_groups: None,
+            deep_pointer_active,
             instantiation: tree_access_transform.then(Default::default),
             zero_vreg: None,
             cpsat_deterministic_time: None,

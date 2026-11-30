@@ -8,10 +8,10 @@
 //! budget model counts one VReg per ConstChoice op; scratch usage is the same whether
 //! we later lower to Load or AddImm, so no extra logic is needed there.
 
-use crate::types::{EmissionPhase, MemLocation, MemRegion, Opcode, RegionKind, VarType, VLEN};
+use crate::types::{EmissionPhase, MemLocation, MemOffset, MemRegion, Opcode, RegionKind, VarType, VReg, VLEN};
 
 use super::config::{
-    level_last_index, merged_hash_stage_constants, AccessEncoding, CachedSelect, IndexForm,
+    level_last_index, merged_hash_stage_constants, AccessEncoding, CachedSelect, DeepPointerMode, IndexForm,
     SelectBitSource, HASH_STAGES, MAX_TREE_REDUCE_DEPTH, MERGED_HASH_STAGE, STAGE5_XOR_CONST,
 };
 use super::context_ssa::{CachedLevelTable, CachedSelectPair};
@@ -1607,6 +1607,96 @@ impl SsaTickTockKernelBuilder {
         self.ctx.all_val[g] = Some(mixed);
     }
 
+    fn deep_pointer_enabled(&self, round: usize, group: usize) -> bool {
+        self.deep_pointer_active.get(round).is_some_and(|groups| groups[group])
+    }
+
+    fn mixed_window(&mut self, group: usize, address: VReg, depth: usize, lane: usize) {
+        let n_nodes = self.config.spec.n_nodes as i64;
+        let last = level_last_index(depth);
+        let first = last / 2;
+        let addresses = self.emit.decompose_vector(address);
+        let input = self.ctx.deep_pointer_input[group].take().unwrap_or_else(|| {
+            self.emit.emit_valu(Opcode::Xor, self.ctx.all_val[group].unwrap(),
+                self.ctx.v_stage5_xor.unwrap())
+        });
+        let inputs = self.emit.decompose_vector(input);
+        let (mixed, outputs) = self.emit.fresh_vector_group();
+        for ((address, incoming), output) in addresses.into_iter().zip(inputs).zip(outputs) {
+            // The lane-6 terminal window can reach indices[0]. Describe that extra
+            // read so packet stores into index storage get the required ordering.
+            let (region, bias) = if last + ((VLEN - 1 - lane) as i64) < n_nodes {
+                (MemRegion::Tree, lane as i64)
+            } else {
+                (MemRegion::TreeAndIndexTail, lane as i64 + n_nodes)
+            };
+            self.emit.set_next_mem_loc(MemLocation {
+                region,
+                offset: MemOffset::Range { lo: first - bias, hi: last - bias + 1 },
+                width: VLEN as u32,
+            });
+            let packet = self.emit.emit_vload(address);
+            let words = self.emit.decompose_vector(packet);
+            self.emit.emit_alu_into(Opcode::Xor, words[lane], incoming, output);
+        }
+        self.ctx.all_val[group] = Some(mixed);
+        self.ctx.packet_mixed[group] = true;
+    }
+
+    fn prepare_deep_pointer(&mut self, group: usize, pointer: VReg, more: bool) {
+        let mode = self.config.spec.deep_pointer_mode;
+        let mut next = pointer;
+        if more && matches!(mode,
+            DeepPointerMode::Window | DeepPointerMode::WindowFlow | DeepPointerMode::Scalar)
+        {
+            // For P = B + i - k, the next pointer is 2*P + (k + 2 - B) - b,
+            // where b is complemented parity. Hoist the address terms alongside
+            // the current gather.
+            let bias = match self.ctx.deep_pointer_bias {
+                Some(bias) => bias,
+                None => {
+                    let k = mode.window_lane().unwrap_or(0);
+                    let base = self.emit.emit_const_choice((k + 2) as i64);
+                    let bias = self.emit.emit_alu(Opcode::Sub, base, self.ctx.forest_p.unwrap());
+                    let bias = self.emit.emit_vbroadcast(bias);
+                    self.ctx.deep_pointer_bias = Some(bias);
+                    bias
+                }
+            };
+            if mode == DeepPointerMode::WindowFlow {
+                if self.ctx.deep_pointer_bias_minus_one.is_none() {
+                    self.ctx.deep_pointer_bias_minus_one =
+                        Some(self.emit.emit_valu(Opcode::Sub, bias, self.ctx.v_1.unwrap()));
+                }
+            } else {
+                next = self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), bias);
+            }
+        }
+        self.ctx.deep_pointer[group] = Some(next);
+    }
+
+    fn advance_deep_pointer(&mut self, group: usize, value: VReg) {
+        let mode = self.config.spec.deep_pointer_mode;
+        let one = self.ctx.v_1.unwrap();
+        let pointer = self.ctx.deep_pointer[group].unwrap();
+        let next = if matches!(mode, DeepPointerMode::Window7 | DeepPointerMode::Window8) {
+            // P = i + 1 for these layouts. Its FMA uses true parity.
+            let input = self.emit.emit_valu(Opcode::Xor, value, self.ctx.v_stage5_xor.unwrap());
+            self.ctx.deep_pointer_input[group] = Some(input);
+            let parity = self.emit.emit_valu(Opcode::And, input, one);
+            self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), parity)
+        } else if mode == DeepPointerMode::WindowFlow {
+            let bit = self.emit.emit_valu(Opcode::And, value, one);
+            let addend = self.emit.emit_vselect(bit, self.ctx.deep_pointer_bias_minus_one.unwrap(),
+                self.ctx.deep_pointer_bias.unwrap());
+            self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), addend)
+        } else {
+            let bit = self.emit.emit_valu(Opcode::And, value, one);
+            self.emit.emit_valu(Opcode::Sub, pointer, bit)
+        };
+        self.ctx.deep_pointer[group] = Some(next);
+    }
+
     pub(super) fn emit_scattered_access(
         &mut self,
         n_iters: usize,
@@ -1646,6 +1736,19 @@ impl SsaTickTockKernelBuilder {
             self.emit.emit_vbroadcast(forest_p)
         };
         let v_stage5_xor = self.ctx.v_stage5_xor.unwrap();
+        let mode = self.config.spec.deep_pointer_mode;
+        let round = self.emit.current_round;
+        let pointer_start_base = round.and_then(|round| {
+            let lane = mode.window_lane()?;
+            let needs_base = (0..n_groups).any(|g| self.deep_pointer_enabled(round, g)
+                && self.ctx.deep_pointer[g].is_none());
+            if !needs_base {
+                return None;
+            }
+            let last = self.emit.emit_const_choice(level_last_index(tree_depth) - lane as i64);
+            let base = self.emit.emit_alu(Opcode::Add, forest_p, last);
+            Some(self.emit.emit_vbroadcast(base))
+        });
 
         for it in 0..n_iters {
             let base_g = it * UNROLL;
@@ -1676,7 +1779,7 @@ impl SsaTickTockKernelBuilder {
                     }
                     continue;
                 }
-                let idx = self.ctx.all_idx[g].unwrap();
+                let carried = round.is_some_and(|r| self.deep_pointer_enabled(r, g));
 
                 // Vector address computation: forest_p + idx[item] for all 8 items
                 let round = self.emit.current_round;
@@ -1687,18 +1790,32 @@ impl SsaTickTockKernelBuilder {
                     && first_gather
                     && self.config.spec.index_early_terms
                         == crate::kernel_builder::config::IndexEarlyTerms::FirstGather;
-                let v_addr = match (early, self.ctx.idx_update[g]) {
-                    // (forest_p + L) - (2 prev + bit) = madd(prev, -2, forest_p + L) - bit.
-                    (true, Some((prev, bit))) => self.early_index_term(prev, bit, v_base, VarType::Address),
-                    _ => {
-                        self.emit.set_next_var_type(VarType::Address);
-                        if mirrored {
-                            self.emit.emit_valu(Opcode::Sub, v_base, idx)
-                        } else {
-                            self.emit.emit_valu(Opcode::Add, idx, v_base)
+                let v_addr = if let Some(pointer) = self.ctx.deep_pointer[g].filter(|_| carried) {
+                    pointer
+                } else {
+                    let base = pointer_start_base.filter(|_| carried).unwrap_or(v_base);
+                    let idx = self.ctx.all_idx[g].unwrap();
+                    match (early && !carried, self.ctx.idx_update[g]) {
+                        // (forest_p + L) - (2 prev + bit) = madd(prev, -2, forest_p + L) - bit.
+                        (true, Some((prev, bit))) => self.early_index_term(prev, bit, v_base, VarType::Address),
+                        _ => {
+                            self.emit.set_next_var_type(VarType::Address);
+                            if mirrored {
+                                self.emit.emit_valu(Opcode::Sub, base, idx)
+                            } else {
+                                self.emit.emit_valu(Opcode::Add, idx, v_base)
+                            }
                         }
                     }
                 };
+                if carried {
+                    let more = round.is_some_and(|r| self.deep_pointer_enabled(r + 1, g));
+                    self.prepare_deep_pointer(g, v_addr, more);
+                    if let Some(lane) = mode.window_lane() {
+                        self.mixed_window(g, v_addr, tree_depth, lane);
+                        continue;
+                    }
+                }
 
                 // Decompose address vector into 8 scalar addresses
                 let addr_elements = self.emit.decompose_vector(v_addr);
@@ -1952,6 +2069,18 @@ impl SsaTickTockKernelBuilder {
                 let val = self.ctx.all_val[g].unwrap();
                 self.ctx.prev_idx[g] = self.ctx.all_idx[g];
                 self.emit.set_region(RegionKind::IndexStep, Some(g));
+
+                if self.emit.current_round.is_some_and(|round| self.deep_pointer_enabled(round, g)) {
+                    self.ctx.all_idx[g] = None;
+                    self.ctx.idx_update[g] = None;
+                    if !is_wrap_round && !is_last_round {
+                        self.advance_deep_pointer(g, val);
+                    } else {
+                        self.ctx.deep_pointer[g] = None;
+                        self.ctx.path_bits[g].clear();
+                    }
+                    continue;
+                }
 
                 if self.mirrored_index() {
                     // Mirrored index n = L_d - idx (R9-mirrored-index-step):

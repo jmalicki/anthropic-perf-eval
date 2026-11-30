@@ -185,3 +185,24 @@ def test_kernel_only_vector_read_after_write_replays_physical_memory():
     # load_offset opcode also triggers ordered replay when it is the only read.
     bundles[3] = {"load": [["load_offset", 10, 1, 0]]}
     assert any(f.kind == "wrong-final-memory" for f in check(bundles, sched).findings)
+
+
+def test_ordered_nested_address_overwrites_match_the_value_decision_tree():
+    from verification.kernel_dataflow import _WrittenMemory
+    from verification.memory_alias import AliasTerms
+
+    terms = AliasTerms()
+    memory = _WrittenMemory(terms, (1, 15, 16, 3, 7, 22, 38))
+    first, second = (terms.mem(terms.const(word)) for word in (9, 10))
+    bank, sink = (terms.const(word) for word in (11, 12))
+    ff, tf, ft, tt = (terms.const(word) for word in (41, 42, 43, 44))
+    first_target = terms.select(first, bank, sink)
+    memory.store(bank, ff)
+    memory.store(first_target, tf)
+    memory.store(terms.select(second, bank, sink), ft)
+    both_target = terms.select(second, first_target, sink)
+    assert memory.destinations(both_target) == (11, 12)
+    memory.store(both_target, tt)
+    assert memory.load(bank) == terms.select(
+        second, terms.select(first, tt, ft), terms.select(first, tf, ff)
+    )

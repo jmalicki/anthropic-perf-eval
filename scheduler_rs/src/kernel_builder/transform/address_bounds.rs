@@ -41,11 +41,11 @@ pub(super) fn valid_operand_kinds(op: &SsaOp) -> bool {
     }
 }
 
-/// A scalar, or any lane of a vector, is the indicated interval plus at most one
-/// header pointer, reduced modulo 2^32 by the ISA.
+/// A scalar, or any lane of a vector, is the indicated interval plus a signed
+/// multiple of one header pointer, reduced modulo 2^32 by the ISA.
 #[derive(Clone, Copy)]
 pub(super) struct Bound {
-    pub word: Option<i64>,
+    base: Option<(i64, i64)>, // (header word, coefficient)
     pub lo: i64,
     pub hi: i64,
 }
@@ -54,18 +54,25 @@ impl Bound {
     fn integer(value: i64) -> Self {
         let signed = i64::from(value as i32);
         Self {
-            word: None,
+            base: None,
             lo: signed,
             hi: signed,
         }
     }
 
     fn add(self, rhs: Self) -> Option<Self> {
-        if self.word.is_some() && rhs.word.is_some() {
-            return None;
-        }
+        let base = match (self.base, rhs.base) {
+            (Some((left_word, left_coef)), Some((right_word, right_coef))) => {
+                if left_word != right_word {
+                    return None;
+                }
+                let coefficient = left_coef.checked_add(right_coef)?;
+                (coefficient != 0).then_some((left_word, coefficient))
+            }
+            (left, right) => left.or(right),
+        };
         Some(Self {
-            word: self.word.or(rhs.word),
+            base,
             lo: self.lo.checked_add(rhs.lo)?,
             hi: self.hi.checked_add(rhs.hi)?,
         })
@@ -75,25 +82,29 @@ impl Bound {
         if factor == 0 {
             return Some(Self::integer(0));
         }
-        if self.word.is_some() {
-            return None;
-        }
+        let base = match self.base {
+            Some((word, coefficient)) => Some((word, coefficient.checked_mul(factor)?)),
+            None => None,
+        };
         let x = self.lo.checked_mul(factor)?;
         let y = self.hi.checked_mul(factor)?;
         Some(Self {
-            word: None,
+            base,
             lo: x.min(y),
             hi: x.max(y),
         })
     }
 
     fn point(self) -> Option<i64> {
-        (self.word.is_none() && self.lo == self.hi).then_some(self.lo)
+        (self.base.is_none() && self.lo == self.hi).then_some(self.lo)
     }
 
     pub fn array_access(self, layout: &MemoryLayout, width: i64) -> Option<(Address, i64)> {
+        let (word, 1) = self.base? else {
+            return None;
+        };
         let start = Address {
-            word: self.word?,
+            word,
             offset: self.lo,
         };
         let span = self.hi.checked_sub(self.lo)?.checked_add(width)?;
@@ -103,8 +114,8 @@ impl Bound {
     }
 
     fn union(self, rhs: Self) -> Option<Self> {
-        (self.word == rhs.word).then_some(Self {
-            word: self.word,
+        (self.base == rhs.base).then_some(Self {
+            base: self.base,
             lo: self.lo.min(rhs.lo),
             hi: self.hi.max(rhs.hi),
         })
@@ -114,14 +125,20 @@ impl Bound {
 pub(super) struct AddressBounds<'a> {
     graph: &'a SsaGraph<'a>,
     facts: &'a ValueFacts,
+    layout: &'a MemoryLayout,
     bounds: Vec<Option<Bound>>,
 }
 
 impl<'a> AddressBounds<'a> {
-    pub fn compute(graph: &'a SsaGraph<'a>, facts: &'a ValueFacts) -> Self {
+    pub fn compute(
+        graph: &'a SsaGraph<'a>,
+        facts: &'a ValueFacts,
+        layout: &'a MemoryLayout,
+    ) -> Self {
         let mut this = Self {
             graph,
             facts,
+            layout,
             bounds: Vec::with_capacity(graph.ops.len()),
         };
         for op in graph.ops {
@@ -154,9 +171,15 @@ impl<'a> AddressBounds<'a> {
     }
 
     fn eval(&self, op: &SsaOp) -> Option<Bound> {
-        if let Some(address) = self.facts.address(self.graph, op.dest?) {
+        // Only the distinguished layout pointers are invariant across located
+        // stores. Other fixed loads can read different values on either side of one.
+        if let Some(address) = self
+            .facts
+            .address(self.graph, op.dest?)
+            .filter(|address| self.layout.extent(address.word).is_some())
+        {
             return Some(Bound {
-                word: Some(address.word),
+                base: Some((address.word, 1)),
                 lo: address.offset,
                 hi: address.offset,
             });
@@ -185,7 +208,7 @@ impl<'a> AddressBounds<'a> {
             }
             (Engine::Alu | Engine::Valu, code, [a, b]) => match code {
                 Opcode::Eq | Opcode::Lt => Some(Bound {
-                    word: None,
+                    base: None,
                     lo: 0,
                     hi: 1,
                 }),
@@ -196,7 +219,7 @@ impl<'a> AddressBounds<'a> {
                         .filter(|&value| value >= 0)
                         .min()?;
                     Some(Bound {
-                        word: None,
+                        base: None,
                         lo: 0,
                         hi: mask,
                     })
@@ -323,7 +346,7 @@ mod tests {
         let graph = SsaGraph::new(&ops, &groups);
         let layout = MemoryLayout::problem_with_tree(15, 8);
         let facts = ValueFacts::compute(&graph, None, &layout, &[]);
-        let bounds = AddressBounds::compute(&graph, &facts);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
         let range = bounds.reg(lane).unwrap();
         assert_eq!(
             range.array_access(&layout, 1),
@@ -331,7 +354,76 @@ mod tests {
         );
         assert!(range.array_access(&layout, 8).is_none());
         assert!(bounds.reg(unknown).is_none());
+
+        // A fixed tree-word load can vary across stores and cannot serve as a
+        // common symbolic base, even when the value facts track its address.
+        let mut ops = ops;
+        ops[0].srcs[0] = Operand::Imm(8);
+        ops[0].produces_constant = Some(8);
+        let graph = SsaGraph::new(&ops, &groups);
+        let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+        assert_eq!(
+            facts.address(&graph, pointer),
+            Some(Address { word: 8, offset: 0 })
+        );
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        assert!(bounds.reg(pointer).is_none());
     }
+
+    #[test]
+    fn carried_tree_pointer_keeps_whole_window_inside_tree() {
+        const TREE_WORD: i64 = 4;
+        const HEIGHT: usize = 10;
+        let n_nodes = (1 << (HEIGHT + 1)) - 1;
+        let layout = MemoryLayout::problem_with_tree(n_nodes, 256);
+        let tree = Bound {
+            base: Some((TREE_WORD, 1)),
+            lo: 0,
+            hi: 0,
+        };
+        let bit = Bound {
+            base: None,
+            lo: 0,
+            hi: 1,
+        };
+        let negative_tree = tree.scale(-1).unwrap();
+        for lane in [0, VLEN - 1] {
+            let lane = lane as i64;
+            let width = if lane == 0 { 1 } else { VLEN as i64 };
+            let bias = Bound::integer(lane + 2).add(negative_tree).unwrap();
+            let step = bias.add(bit.scale(-1).unwrap()).unwrap();
+            let mut pointer = tree
+                .add(Bound {
+                    base: None,
+                    lo: (1 << 8) - 1 - lane,
+                    hi: (1 << 9) - 2 - lane,
+                })
+                .unwrap();
+
+            for depth in 8..=HEIGHT {
+                let min = (1 << depth) - 1 - lane;
+                let span = (1 << depth) + width - 1;
+                assert_eq!(
+                    pointer.array_access(&layout, width),
+                    Some((
+                        Address {
+                            word: TREE_WORD,
+                            offset: min
+                        },
+                        span
+                    ))
+                );
+                let doubled = pointer.scale(2).unwrap();
+                assert!(doubled.array_access(&layout, width).is_none());
+                if depth < HEIGHT {
+                    pointer = doubled.add(step).unwrap();
+                }
+            }
+            // An access one word wider would cross into the indices at the deepest level.
+            assert!(pointer.array_access(&layout, width + 1).is_none());
+        }
+    }
+
     #[test]
     fn refuses_immediates_as_scratch_values_and_invalid_load_offset_lanes() {
         let vector = VReg::vector(1);

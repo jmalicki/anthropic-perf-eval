@@ -241,7 +241,10 @@ EMISSION_DEFAULTS = {
     "route_lane_site": None,
     "route_lane_sites": None,
     "pack_xor_prefix": None,
+    "packet_grandchild_bank_limit": None,
     "shared_route": None,
+    "deep_pointer_mode": "off",
+    "deep_pointer_prefix": None,
     "pure_cse_classes": None,
     "pure_cse_signature": None,
 }
@@ -252,7 +255,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "route-lanes-bank-sites", "pure-cse", "pack-xor", "shared-route"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -395,6 +398,12 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "classes while keeping the emitted program.")
     group.add_argument("--pure-cse-signature",
                        help="SSA signature from discovery, required with nonempty --pure-cse-classes.")
+    group.add_argument("--deep-pointer-mode", choices=["off", "window", "window-flow", "scalar"],
+                       help="Carry node or window pointers across consecutive gathers")
+    group.add_argument("--deep-pointer-prefix", nargs="+", type=int, metavar="COUNT",
+                       help="Number of eligible groups to begin a pointer chain per round")
+    group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
+                       help="Maximum number of discovered packet-grandchild-bank sites")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
                        help="Number of discovered pack-xor sites to apply in each consumer round")
     group.add_argument("--shared-route", type=int, nargs=3, metavar=("FAMILY", "MASK", "SHARE"),
@@ -490,8 +499,24 @@ def emission_options(get) -> dict:
             raise ValueError("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site")
         route_sites = list(route_sites)
     options["route_lane_sites"] = route_sites
+    for name in ("deep_pointer_mode", "deep_pointer_prefix"):
+        value = get(name, None)
+        if value is None and isinstance(plan, dict):
+            value = plan.get(name, plan.get("build_options", {}).get(name))
+        options[name] = EMISSION_DEFAULTS[name] if value is None else value
+    if options["deep_pointer_mode"] not in ("off", "window", "window-flow", "scalar"):
+        raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
         options["pack_xor_prefix"] = plan.get("pack_xor_prefix")
+    bank_limit = options["packet_grandchild_bank_limit"]
+    if bank_limit is None and isinstance(plan, dict):
+        bank_limit = plan.get("packet_grandchild_bank_limit")
+    if bank_limit is not None:
+        if type(bank_limit) is not int or bank_limit < 0:
+            raise ValueError("packet_grandchild_bank_limit must be a nonnegative integer")
+        if "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError("packet_grandchild_bank_limit requires the packet-grandchild-bank transform")
+    options["packet_grandchild_bank_limit"] = bank_limit
     prefix = options["pack_xor_prefix"]
     if prefix is not None:
         if "pack-xor" not in (options["transform"] or []):

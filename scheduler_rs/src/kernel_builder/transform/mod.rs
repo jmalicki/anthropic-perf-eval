@@ -52,6 +52,7 @@ pub mod mirror_index;
 pub mod prune_index;
 pub(crate) mod pure_cse;
 pub(crate) mod pack_xor;
+pub(crate) mod packet_grandchild_bank;
 pub mod report;
 pub mod rule;
 pub(crate) mod route_produced_lanes;

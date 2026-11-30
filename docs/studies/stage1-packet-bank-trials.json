@@ -1,0 +1,993 @@
+{
+  "original_wavefront_calibration": [
+    {
+      "width": 0,
+      "coverage": 0,
+      "cycles": 935,
+      "schedule": 933,
+      "peak": 1513,
+      "slots": {
+        "alu": 11058,
+        "valu": 5554,
+        "load": 1793,
+        "store": 47,
+        "flow": 814
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 33,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "0350965955c14fa699c7d5548e48592b1e33e95216b4360faccae46a2ce06868"
+    },
+    {
+      "width": 4,
+      "coverage": 0,
+      "cycles": 939,
+      "schedule": 937,
+      "peak": 1521,
+      "slots": {
+        "alu": 11106,
+        "valu": 5576,
+        "load": 1778,
+        "store": 63,
+        "flow": 826
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "5e3ed2fa01740ac6b56700753055e3c29c851d749008975ba4bc94e12d9988bc"
+    },
+    {
+      "width": 4,
+      "coverage": 1,
+      "cycles": 1112,
+      "schedule": 1110,
+      "peak": 1473,
+      "slots": {
+        "alu": 9371,
+        "valu": 5791,
+        "load": 1781,
+        "store": 95,
+        "flow": 826
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 1
+      },
+      "digest": "f3b4ac5f3de7780c15c632bfb60fa5682f9353c868f41fd083480c73a17eee96"
+    },
+    {
+      "width": 4,
+      "coverage": 4,
+      "cycles": 1102,
+      "schedule": 1100,
+      "peak": 1493,
+      "slots": {
+        "alu": 8369,
+        "valu": 5911,
+        "load": 1785,
+        "store": 191,
+        "flow": 825
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 4
+      },
+      "digest": "4f243fadd7d85cdbd66a5ab07bdff61b26fe818dc93b6e6d6c963327d9d7c80c"
+    },
+    {
+      "width": 8,
+      "coverage": 0,
+      "cycles": 942,
+      "schedule": 940,
+      "peak": 1529,
+      "slots": {
+        "alu": 11098,
+        "valu": 5585,
+        "load": 1746,
+        "store": 63,
+        "flow": 838
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "1179feaca4ea7e3374420a3abe7a85550499d77127b2fc56279ee67893233c72"
+    },
+    {
+      "width": 8,
+      "coverage": 1,
+      "cycles": 1128,
+      "schedule": 1126,
+      "peak": 1477,
+      "slots": {
+        "alu": 9227,
+        "valu": 5817,
+        "load": 1749,
+        "store": 95,
+        "flow": 838
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 1
+      },
+      "digest": "5d80c5998efb0d9f468c51aa45d128fcd068fc0cbd35add9c63d1ce647f6b597"
+    },
+    {
+      "width": 8,
+      "coverage": 8,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=2965 > budget=1536', 2965, 1536)"
+    },
+    {
+      "width": 16,
+      "coverage": 0,
+      "cycles": 951,
+      "schedule": 949,
+      "peak": 1514,
+      "slots": {
+        "alu": 10810,
+        "valu": 5637,
+        "load": 1682,
+        "store": 63,
+        "flow": 862
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "591535ffe3aec8fb0ede3addd4d99618138de8b9e2f98f24dc66a0e19249a49b"
+    },
+    {
+      "width": 16,
+      "coverage": 1,
+      "cycles": 961,
+      "schedule": 959,
+      "peak": 1522,
+      "slots": {
+        "alu": 10395,
+        "valu": 5687,
+        "load": 1685,
+        "store": 95,
+        "flow": 862
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 1
+      },
+      "digest": "4c50f6f6849398650039490fc2d2c96c1a2e3780e164b01bd1578403528a73fa"
+    },
+    {
+      "width": 16,
+      "coverage": 16,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=3036 > budget=1536', 3036, 1536)"
+    },
+    {
+      "width": 24,
+      "coverage": 0,
+      "cycles": 1026,
+      "schedule": 1024,
+      "peak": 1497,
+      "slots": {
+        "alu": 8874,
+        "valu": 5895,
+        "load": 1618,
+        "store": 63,
+        "flow": 886
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "c8344ba3396de19782d71da356697f61f69ecfeb1e2de6d7e879901e559ac2d6"
+    },
+    {
+      "width": 24,
+      "coverage": 1,
+      "cycles": 1141,
+      "schedule": 1139,
+      "peak": 1516,
+      "slots": {
+        "alu": 8787,
+        "valu": 5904,
+        "load": 1621,
+        "store": 95,
+        "flow": 886
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 1
+      },
+      "digest": "679af0fafe643ce56a59465123a534ecb59161628559b978a26525f564950024"
+    },
+    {
+      "width": 24,
+      "coverage": 24,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=3365 > budget=1536', 3365, 1536)"
+    },
+    {
+      "width": 32,
+      "coverage": 0,
+      "cycles": 1021,
+      "schedule": 1019,
+      "peak": 1520,
+      "slots": {
+        "alu": 9209,
+        "valu": 5868,
+        "load": 1553,
+        "store": 63,
+        "flow": 910
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "c1628a676d01cedb979cec1b7e919b07e82e9dbc5046e8f7a63a9b1968740697"
+    },
+    {
+      "width": 32,
+      "coverage": 1,
+      "cycles": 1146,
+      "schedule": 1144,
+      "peak": 1515,
+      "slots": {
+        "alu": 9106,
+        "valu": 5879,
+        "load": 1556,
+        "store": 95,
+        "flow": 910
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 1
+      },
+      "digest": "a91f3a386a303d17c0bbdeb8109003bbb021ecb688a55473278c142328c78f7a"
+    },
+    {
+      "width": 32,
+      "coverage": 32,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=2517 > budget=1536', 2517, 1536)"
+    }
+  ],
+  "ranked_calibration": [
+    [
+      0,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      4,
+      1
+    ],
+    [
+      4,
+      4
+    ],
+    [
+      8,
+      0
+    ],
+    [
+      8,
+      1
+    ],
+    [
+      8,
+      4
+    ],
+    [
+      8,
+      8
+    ],
+    [
+      16,
+      0
+    ],
+    [
+      16,
+      1
+    ],
+    [
+      16,
+      4
+    ],
+    [
+      16,
+      16
+    ],
+    [
+      24,
+      0
+    ],
+    [
+      24,
+      1
+    ],
+    [
+      24,
+      4
+    ],
+    [
+      24,
+      24
+    ],
+    [
+      32,
+      0
+    ],
+    [
+      32,
+      1
+    ],
+    [
+      32,
+      4
+    ],
+    [
+      32,
+      32
+    ]
+  ],
+  "stage1_proposals": [
+    {
+      "width": 4,
+      "coverage": 4,
+      "estimate": 928
+    },
+    {
+      "width": 8,
+      "coverage": 8,
+      "estimate": 927
+    },
+    {
+      "width": 16,
+      "coverage": 16,
+      "estimate": 929
+    },
+    {
+      "width": 24,
+      "coverage": 24,
+      "estimate": 929
+    },
+    {
+      "width": 32,
+      "coverage": 32,
+      "estimate": 929
+    },
+    {
+      "width": 0,
+      "coverage": 0,
+      "estimate": 925
+    },
+    {
+      "width": 8,
+      "coverage": 7,
+      "estimate": 927
+    },
+    {
+      "width": 8,
+      "coverage": 6,
+      "estimate": 928
+    },
+    {
+      "width": 8,
+      "coverage": 5,
+      "estimate": 928
+    },
+    {
+      "width": 4,
+      "coverage": 3,
+      "estimate": 928
+    },
+    {
+      "width": 32,
+      "coverage": 31,
+      "estimate": 929
+    },
+    {
+      "width": 32,
+      "coverage": 30,
+      "estimate": 929
+    },
+    {
+      "width": 24,
+      "coverage": 23,
+      "estimate": 929
+    },
+    {
+      "width": 24,
+      "coverage": 22,
+      "estimate": 929
+    },
+    {
+      "width": 24,
+      "coverage": 21,
+      "estimate": 929
+    },
+    {
+      "width": 16,
+      "coverage": 15,
+      "estimate": 929
+    },
+    {
+      "width": 16,
+      "coverage": 14,
+      "estimate": 929
+    }
+  ],
+  "ranked_trials": [
+    {
+      "width": 0,
+      "coverage": 0,
+      "estimate": 925,
+      "cycles": 935,
+      "schedule": 933,
+      "peak": 1513,
+      "slots": {
+        "alu": 11058,
+        "valu": 5554,
+        "load": 1793,
+        "store": 47,
+        "flow": 814
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 33,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "0350965955c14fa699c7d5548e48592b1e33e95216b4360faccae46a2ce06868"
+    },
+    {
+      "width": 4,
+      "coverage": 0,
+      "cycles": 939,
+      "schedule": 937,
+      "peak": 1521,
+      "slots": {
+        "alu": 11106,
+        "valu": 5576,
+        "load": 1778,
+        "store": 63,
+        "flow": 826
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "5e3ed2fa01740ac6b56700753055e3c29c851d749008975ba4bc94e12d9988bc"
+    },
+    {
+      "width": 4,
+      "coverage": 1,
+      "cycles": 940,
+      "schedule": 938,
+      "peak": 1529,
+      "slots": {
+        "alu": 11107,
+        "valu": 5574,
+        "load": 1781,
+        "store": 95,
+        "flow": 826
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 1
+      },
+      "digest": "a88d9d9d8bf6b21c71a598d7d5a7e941c19d2b013089d8fb9854b83ffb0cb64f"
+    },
+    {
+      "width": 4,
+      "coverage": 4,
+      "estimate": 928,
+      "cycles": 940,
+      "schedule": 938,
+      "peak": 1529,
+      "slots": {
+        "alu": 11089,
+        "valu": 5571,
+        "load": 1783,
+        "store": 191,
+        "flow": 827
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 4
+      },
+      "digest": "43f227cca994547977dbdd6a49615a383d9889c9cb0945bdb62f063586a1e068"
+    },
+    {
+      "width": 8,
+      "coverage": 0,
+      "cycles": 942,
+      "schedule": 940,
+      "peak": 1529,
+      "slots": {
+        "alu": 11098,
+        "valu": 5585,
+        "load": 1746,
+        "store": 63,
+        "flow": 838
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "1179feaca4ea7e3374420a3abe7a85550499d77127b2fc56279ee67893233c72"
+    },
+    {
+      "width": 8,
+      "coverage": 1,
+      "cycles": 946,
+      "schedule": 944,
+      "peak": 1531,
+      "slots": {
+        "alu": 10931,
+        "valu": 5604,
+        "load": 1749,
+        "store": 95,
+        "flow": 838
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 1
+      },
+      "digest": "8fd69ced7426425b27f61c74e55896c351435bb4fd636f39f585d58b4dd80bf7"
+    },
+    {
+      "width": 8,
+      "coverage": 4,
+      "cycles": 945,
+      "schedule": 943,
+      "peak": 1530,
+      "slots": {
+        "alu": 10921,
+        "valu": 5600,
+        "load": 1751,
+        "store": 191,
+        "flow": 839
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 4
+      },
+      "digest": "e9696a94310e8fcb29839a60fca6a47a09e1abea2cac56e4edd105258f35cef1"
+    },
+    {
+      "width": 8,
+      "coverage": 8,
+      "estimate": 927,
+      "cycles": 945,
+      "schedule": 943,
+      "peak": 1531,
+      "slots": {
+        "alu": 10753,
+        "valu": 5605,
+        "load": 1756,
+        "store": 319,
+        "flow": 838
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 8
+      },
+      "digest": "e3b613bb1c39fa51f2bc39e2de67d9411e96bc3f002db206023f04de3f2222d3"
+    },
+    {
+      "width": 16,
+      "coverage": 0,
+      "cycles": 951,
+      "schedule": 949,
+      "peak": 1514,
+      "slots": {
+        "alu": 10810,
+        "valu": 5637,
+        "load": 1682,
+        "store": 63,
+        "flow": 862
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "591535ffe3aec8fb0ede3addd4d99618138de8b9e2f98f24dc66a0e19249a49b"
+    },
+    {
+      "width": 16,
+      "coverage": 1,
+      "cycles": 953,
+      "schedule": 951,
+      "peak": 1526,
+      "slots": {
+        "alu": 10699,
+        "valu": 5649,
+        "load": 1685,
+        "store": 95,
+        "flow": 862
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 1
+      },
+      "digest": "bd428125d6e6ed5e37b6890da21ef02ea5a43f3d8fef4737a6ca26888eab75ba"
+    },
+    {
+      "width": 16,
+      "coverage": 4,
+      "cycles": 951,
+      "schedule": 949,
+      "peak": 1530,
+      "slots": {
+        "alu": 10769,
+        "valu": 5635,
+        "load": 1687,
+        "store": 191,
+        "flow": 863
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 4
+      },
+      "digest": "5f3a1b3a1edb873ceebfa31ab82ad0f87205656a93a813ed8c0c3934bb30b952"
+    },
+    {
+      "width": 16,
+      "coverage": 16,
+      "estimate": 929,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1572 > budget=1536', 1572, 1536)"
+    },
+    {
+      "width": 24,
+      "coverage": 0,
+      "cycles": 1026,
+      "schedule": 1024,
+      "peak": 1497,
+      "slots": {
+        "alu": 8874,
+        "valu": 5895,
+        "load": 1618,
+        "store": 63,
+        "flow": 886
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "c8344ba3396de19782d71da356697f61f69ecfeb1e2de6d7e879901e559ac2d6"
+    },
+    {
+      "width": 24,
+      "coverage": 1,
+      "cycles": 1025,
+      "schedule": 1023,
+      "peak": 1490,
+      "slots": {
+        "alu": 8915,
+        "valu": 5888,
+        "load": 1621,
+        "store": 95,
+        "flow": 886
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 1
+      },
+      "digest": "2bb34879a5c1929104b5a226c74a57818b625047b5a289e32a8992d43ce8b110"
+    },
+    {
+      "width": 24,
+      "coverage": 4,
+      "cycles": 1030,
+      "schedule": 1028,
+      "peak": 1506,
+      "slots": {
+        "alu": 9025,
+        "valu": 5869,
+        "load": 1623,
+        "store": 191,
+        "flow": 887
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 4
+      },
+      "digest": "82bac40177a7690d149aad5faf311a2fa1198e17609db7e557e84e84885a42c8"
+    },
+    {
+      "width": 24,
+      "coverage": 24,
+      "estimate": 929,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1828 > budget=1536', 1828, 1536)"
+    },
+    {
+      "width": 32,
+      "coverage": 0,
+      "cycles": 1021,
+      "schedule": 1019,
+      "peak": 1520,
+      "slots": {
+        "alu": 9209,
+        "valu": 5868,
+        "load": 1553,
+        "store": 63,
+        "flow": 910
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66
+      },
+      "digest": "c1628a676d01cedb979cec1b7e919b07e82e9dbc5046e8f7a63a9b1968740697"
+    },
+    {
+      "width": 32,
+      "coverage": 1,
+      "cycles": 981,
+      "schedule": 979,
+      "peak": 1520,
+      "slots": {
+        "alu": 10098,
+        "valu": 5755,
+        "load": 1556,
+        "store": 95,
+        "flow": 910
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 1
+      },
+      "digest": "2e0b553875af8b6b153678dd719ecdddc9bc03f47a60a4f3f71047e4da50114c"
+    },
+    {
+      "width": 32,
+      "coverage": 4,
+      "cycles": 1026,
+      "schedule": 1024,
+      "peak": 1513,
+      "slots": {
+        "alu": 9184,
+        "valu": 5864,
+        "load": 1558,
+        "store": 191,
+        "flow": 911
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 4
+      },
+      "digest": "56029cc8bedacd9e3d360dd7eef42a85ab948ed0b046bcc4476b881f0fdfa6c9"
+    },
+    {
+      "width": 32,
+      "coverage": 32,
+      "estimate": 929,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=2084 > budget=1536', 2084, 1536)"
+    },
+    {
+      "width": 8,
+      "coverage": 7,
+      "estimate": 927,
+      "cycles": 941,
+      "schedule": 939,
+      "peak": 1505,
+      "slots": {
+        "alu": 11081,
+        "valu": 5568,
+        "load": 1755,
+        "store": 287,
+        "flow": 838
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 7
+      },
+      "digest": "50fed64d817c52cd1333606d00ca4e3cd06b60b94e1f088280cd55ab38c03a2a"
+    },
+    {
+      "width": 8,
+      "coverage": 6,
+      "estimate": 928,
+      "cycles": 1001,
+      "schedule": 999,
+      "peak": 1445,
+      "slots": {
+        "alu": 9297,
+        "valu": 5795,
+        "load": 1754,
+        "store": 255,
+        "flow": 838
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 6
+      },
+      "digest": "950cf7cefa522e4e19abdb07b31278343a45fbf4a3777d48445d568af0267d78"
+    },
+    {
+      "width": 8,
+      "coverage": 5,
+      "estimate": 928,
+      "cycles": 943,
+      "schedule": 941,
+      "peak": 1529,
+      "slots": {
+        "alu": 11089,
+        "valu": 5575,
+        "load": 1752,
+        "store": 223,
+        "flow": 839
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 5
+      },
+      "digest": "c2e075faf718227367e2c2f8fc5bd345059eb92cdcce1e9b719345bf34d58ea2"
+    },
+    {
+      "width": 4,
+      "coverage": 3,
+      "estimate": 928,
+      "cycles": 940,
+      "schedule": 938,
+      "peak": 1521,
+      "slots": {
+        "alu": 11119,
+        "valu": 5569,
+        "load": 1782,
+        "store": 159,
+        "flow": 827
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 3
+      },
+      "digest": "60e2ce14102702d37416f3ec7c9d12612d15b880c274aedc07eb7bc0291d098b"
+    },
+    {
+      "width": 32,
+      "coverage": 31,
+      "estimate": 929,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=2052 > budget=1536', 2052, 1536)"
+    },
+    {
+      "width": 32,
+      "coverage": 30,
+      "estimate": 929,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=2020 > budget=1536', 2020, 1536)"
+    },
+    {
+      "width": 24,
+      "coverage": 23,
+      "estimate": 929,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1796 > budget=1536', 1796, 1536)"
+    },
+    {
+      "width": 24,
+      "coverage": 22,
+      "estimate": 929,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1764 > budget=1536', 1764, 1536)"
+    },
+    {
+      "width": 24,
+      "coverage": 21,
+      "estimate": 929,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1732 > budget=1536', 1732, 1536)"
+    },
+    {
+      "width": 16,
+      "coverage": 15,
+      "estimate": 929,
+      "refused": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1540 > budget=1536', 1540, 1536)"
+    },
+    {
+      "width": 16,
+      "coverage": 14,
+      "estimate": 929,
+      "cycles": 1017,
+      "schedule": 1015,
+      "peak": 1508,
+      "slots": {
+        "alu": 9025,
+        "valu": 5813,
+        "load": 1698,
+        "store": 511,
+        "flow": 862
+      },
+      "applied": {
+        "coalesce-loads": 4,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 66,
+        "packet-grandchild-bank": 14
+      },
+      "digest": "5ef7d602e7b055ddc1b867fda5c8184984eae2c55618d036494d6d7d69d07a35"
+    }
+  ]
+}

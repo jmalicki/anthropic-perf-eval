@@ -282,6 +282,45 @@ pub fn level_last_index(depth: usize) -> i64 {
     (1i64 << (depth + 1)) - 2
 }
 
+/// Carried pointer representation for a suffix of consecutive tree gathers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DeepPointerMode {
+    #[default]
+    Off,
+    /// Put the node in lane 7 for either header, adjusting the recurrence addend.
+    Window,
+    /// Select the portable recurrence addend on the flow engine.
+    WindowFlow,
+    /// Layout-specialized reference recurrence. Lane 7 can overread indices[0].
+    Window7,
+    /// Layout-specialized reference recurrence. The node is lane 7.
+    Window8,
+    /// Carry the actual node address, with a runtime header-dependent addend.
+    Scalar,
+}
+
+impl DeepPointerMode {
+    pub(crate) fn from_options(name: &str, research_header: Option<usize>) -> Result<Self, String> {
+        match (name, research_header) {
+            ("off", None) => Ok(Self::Off),
+            ("window", None) => Ok(Self::Window),
+            ("window-flow", None) => Ok(Self::WindowFlow),
+            ("window", Some(7)) => Ok(Self::Window7),
+            ("window", Some(8)) => Ok(Self::Window8),
+            ("scalar", None) => Ok(Self::Scalar),
+            _ => Err(format!("invalid deep_pointer_mode {name} with research header {research_header:?}")),
+        }
+    }
+
+    pub fn window_lane(self) -> Option<usize> {
+        match self {
+            Self::Window | Self::WindowFlow | Self::Window8 => Some(7),
+            Self::Window7 => Some(6),
+            Self::Off | Self::Scalar => None,
+        }
+    }
+}
+
 /// Emission concern: what program to generate.
 ///
 /// Controls problem dimensions and emission behavior — which ops are
@@ -367,6 +406,9 @@ pub struct ProblemSpec {
     /// loaded node, `val ^ (node ^ K) = (val ^ K) ^ node` (`R16-gather-xor-reassociation`),
     /// so one XOR instead of two follows the load. Same op count. Default false.
     pub reassociate_gather_xor: bool,
+    pub deep_pointer_mode: DeepPointerMode,
+    /// Number of eligible groups to start carrying at each round. None selects all.
+    pub deep_pointer_prefix: Option<Vec<usize>>,
     /// See [`IndexEarlyTerms`]. Default `None`.
     pub index_early_terms: IndexEarlyTerms,
     /// See [`SelectXorPushdown`]. Default `None`.
@@ -406,6 +448,8 @@ impl Default for ProblemSpec {
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
             reassociate_gather_xor: false,
+            deep_pointer_mode: DeepPointerMode::Off,
+            deep_pointer_prefix: None,
             index_early_terms: IndexEarlyTerms::None,
             select_xor_pushdown: SelectXorPushdown::None,
         }
@@ -574,6 +618,51 @@ impl ProblemSpec {
             && (mode == CachedSelect::BitsFlow || (mode == CachedSelect::Bits && tree_depth >= 2))
     }
 
+    /// Find gather suffixes that can discard their mirrored index on exit.
+    ///
+    /// Every selected group stays in the same representation until wrap or the
+    /// end of a values-only build. Candidate starts can overlap; selection
+    /// visits earlier starts first and skips groups already covered.
+    pub fn deep_pointer_plan(&self) -> (Vec<Vec<bool>>, Vec<usize>, Vec<usize>) {
+        let mut available = vec![0; self.rounds];
+        let mut chosen = vec![0; self.rounds];
+        if self.deep_pointer_mode == DeepPointerMode::Off {
+            return (Vec::new(), available, chosen);
+        }
+        let mut active = vec![vec![false; self.n_groups()]; self.rounds];
+        let first_depth = self.deep_pointer_mode.window_lane().map_or(1, |lane| {
+            (lane + 1).next_power_of_two().ilog2() as usize
+        });
+        for start in 0..self.rounds {
+            let depth = self.round_depth(start);
+            let end = (start + self.tree_height() - depth).min(self.rounds);
+            if depth < first_depth || end - start < 2 {
+                continue;
+            }
+            let cap = self.deep_pointer_prefix.as_ref().map_or(self.n_groups(), |p| p[start]);
+            for group in 0..self.n_groups() {
+                let legal = (start..end).all(|round| {
+                    self.access_encoding(round, self.round_depth(round), group) == AccessEncoding::Gather
+                        && !self.packet_visit(round).is_some_and(|(table, count, levels)| {
+                            group < count && self.round_depth(round) < table.depth
+                                + self.packet_levels_for_group(levels, group)
+                        })
+                });
+                if !legal {
+                    continue;
+                }
+                available[start] += 1;
+                if chosen[start] < cap && !active[start][group] {
+                    for row in &mut active[start..end] {
+                        row[group] = true;
+                    }
+                    chosen[start] += 1;
+                }
+            }
+        }
+        (active, available, chosen)
+    }
+
     /// Reject critical-path rewrite options (docs/CRITICAL_PATH.md) that would be silent
     /// no-ops for this problem, so a direct Rust caller gets the same errors as the CLI.
     ///
@@ -586,6 +675,28 @@ impl ProblemSpec {
     pub fn check_critical_path_options(&self) -> Result<(), String> {
         // `is_first_pass_round` counts the first pass from round 0 at depth 0.
         assert_eq!(self.round_depth(0), 0, "round 0 must visit depth 0 (the root)");
+        if let Some(prefix) = &self.deep_pointer_prefix {
+            if self.deep_pointer_mode == DeepPointerMode::Off
+                || prefix.len() != self.rounds
+                || prefix.iter().any(|&count| count > self.n_groups())
+            {
+                return Err("deep_pointer_prefix requires an active mode and one valid group count per round".into());
+            }
+        }
+        if self.deep_pointer_mode != DeepPointerMode::Off {
+            if !self.values_only || self.index_form != IndexForm::Mirrored
+                || self.enable_partition_stores || self.enable_lazy_partition || self.enable_trace_ids
+            {
+                return Err("deep pointer mode needs untraced values-only mirrored traversal without partitioning".into());
+            }
+            if self.batch_size == 0
+                || self.forest_height >= 31
+                || self.n_nodes != (1usize << (self.forest_height + 1)) - 1
+            {
+                return Err("deep pointer mode needs the complete tree and a nonempty batch".into());
+            }
+        }
+
         // A final-only rewrite has no live site when the output contract drops indices.
         // It is safe to reuse a full-output plan with that contract.
         let dead_final = self.values_only && self.index_early_terms == IndexEarlyTerms::Final;
@@ -1057,6 +1168,7 @@ pub struct CompilerConfig {
     /// Ordered catalog ordinals for an atomic scratch route, or an empty list to discover.
     pub route_lane_sites: Option<Vec<usize>>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
+    pub packet_grandchild_bank_limit: Option<usize>,
     pub pack_xor_prefix: Option<Vec<usize>>,
     pub shared_route: Option<[usize; 3]>,
     /// Explicit pure CSE class mask. None shares all when the rule is enabled.
@@ -1134,6 +1246,7 @@ pub enum TransformKind {
     /// Reuse an earlier identical pure expression.
     PureCse,
     PackXor,
+    PacketGrandchildBank,
     SharedRoute,
 }
 
@@ -1146,7 +1259,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 24] = [
+    pub const ALL: [TransformKind; 25] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1170,6 +1283,7 @@ impl TransformKind {
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
         TransformKind::PackXor,
+        TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
     ];
 
@@ -1213,6 +1327,7 @@ impl TransformKind {
             TransformKind::AffinePacketAddress => "affine-packet-address",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
+            TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
         }
@@ -1277,6 +1392,7 @@ impl Default for CompilerConfig {
             transform_n_nodes: None,
             transform_access_plan: None,
             route_lane_site: None,
+            packet_grandchild_bank_limit: None,
             route_lane_sites: None,
             pack_xor_prefix: None,
             shared_route: None,
@@ -1492,6 +1608,12 @@ impl KernelConfig {
     /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
+        if self.spec.deep_pointer_mode != DeepPointerMode::Off
+            && self.compiler.transforms.contains(&TransformKind::TreeAccess)
+        {
+            return Err("deep pointer mode cannot instantiate a separate tree access plan".into());
+        }
+
         if let Some(sites) = &self.compiler.route_lane_sites {
             if self.compiler.route_lane_site.is_some()
                 || self.compiler.transforms.last() != Some(&TransformKind::RouteLanesScratchOne)
@@ -1511,6 +1633,11 @@ impl KernelConfig {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
             }
+        }
+        if self.compiler.packet_grandchild_bank_limit.is_some()
+            && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+        {
+            return Err("packet_grandchild_bank_limit requires packet-grandchild-bank".into());
         }
         if self.compiler.pack_xor_prefix.is_some() && !self.compiler.transforms.contains(&TransformKind::PackXor) {
             return Err("pack_xor_prefix requires the pack-xor transform".into());

@@ -35,6 +35,8 @@ input values with the raw root, cancelling the two matching XOR masks. It defaul
 When the build enables the early-branch-bit transform, the optional top-level
 `early_branch_bit_groups` list chooses its group prefix in each producing round.
 `affine_packet_limit` caps the number of eligible affine packet address rewrites.
+`packet_grandchild_bank_limit` caps the finished-SSA packet selection trees placed
+in temporary memory when the packet-grandchild-bank transform is enabled.
 The build driver intersects those prefixes with the finished SSA matches.
 
 Other keys (e.g. "comment", "predicted") are kept for the reader and ignored here. Encodings:
