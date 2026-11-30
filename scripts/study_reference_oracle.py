@@ -121,22 +121,60 @@ def experiments(anchor, coverage):
         yield label, plan_document(rows, 10, build_options=opts)
 
 
+def neighbors(options):
+    for bank in (8, 16, 24, 28, 30, 31):
+        yield f"bank{bank}", {"packet_grandchild_bank_limit": bank}
+    for start, quotas in ((8, (8, 16, 24, 28, 30, 31)), (9, (16, 32))):
+        for quota in quotas:
+            prefix = [quota if r == start else 0 for r in range(16)]
+            yield f"pointer{start}-{quota}", {"deep_pointer_prefix": prefix}
+    for bank, quota in product((24, 28, 30), repeat=2):
+        prefix = [quota if r == 8 else 0 for r in range(16)]
+        yield f"joint-{bank}-{quota}", {"packet_grandchild_bank_limit": bank, "deep_pointer_prefix": prefix}
+    for shallow in (16, 24, 28, 30):
+        pack_prefix = list(options["pack_xor_prefix"])
+        pack_prefix[4] = shallow
+        yield f"shallow{shallow}", {"shallow_packet_groups": [shallow, 32], "pack_xor_prefix": pack_prefix}
+    for cap in (0, 8, 16, 24, 32, 48, 64, None):
+        suffix = "-all" if cap is None else str(cap)
+        yield f"affine{suffix}", {"affine_packet_limit": cap}
+
+
+def measure_neighbors(out, plan, best):
+    out.mkdir(exist_ok=True)
+    options = plan["build_options"]
+    rows = {}
+    for label, overrides in neighbors(options):
+        candidate = plan | {"build_options": options | overrides}
+        row = measure(out, candidate)
+        if row.get("cycles", float("inf")) < best:
+            best = row["cycles"]
+            row = measure(out, candidate, save=label)
+        rows[label] = {"overrides": overrides, **row}
+        print(label, row, flush=True)
+    write(out / "trials.json", rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("kernel", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--neighbors", action="store_true", help="also measure nearby full-bank options")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     kernel = json.loads(args.kernel.read_text())
     coverage = reference_access(args.source, kernel)
     rows = {}
-    for label, plan in experiments(json.loads(INCUMBENT.read_text()), coverage):
+    plans = dict(experiments(json.loads(INCUMBENT.read_text()), coverage))
+    for label, plan in plans.items():
         row = measure(args.out, plan, save=label)
         print(label, row, flush=True)
         rows[label] = {"options": plan["build_options"], **row}
     write(args.out / "projection.json", {"reference": coverage, "reference_contract": reference_contract(kernel),
                                          "measurements": rows})
+    if args.neighbors:
+        measure_neighbors(args.out / "neighbors", plans["full-bank-flow"], rows["full-bank-flow"]["cycles"])
 
 
 if __name__ == "__main__":

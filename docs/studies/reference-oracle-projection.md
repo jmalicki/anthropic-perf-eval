@@ -42,6 +42,12 @@ Archived 950, 935 and 934 plans retain the same SSA, scheduled identities, cycle
 
 The 919 plan passed strict upstream checks and symbolic machine-to-SSA replay on both headers. Ordered SSA equivalence proved the 919 plan against the matched 935 full-coverage pointer-only control on both layouts, for all output values and the memory frame outside indices.
 
+## Near the full-coverage point
+
+The best of 35 nearby configurations runs in **918 simulator cycles and 916 scheduled**. It increases the affine address quota from 28 to 32, using 1,389 peak live words, 6,808.5 arithmetic equivalents and 1,677 load slots. The 908-cycle issue floor still exceeds the target. The actual gap to 880 is 267.25 arithmetic equivalents and 47 fewer loads. Relative to issue capacity, the remaining arithmetic excess is 208.5 equivalents. [918 plan](stage1-reference-oracle-918-plan.json) · [Neighbor trials](stage1-reference-oracle-neighbors.json)
+
+Affine caps 32, 48, 64 and omitted all apply to exactly 32 sites and produce 918 cycles. The final four sites add 12 round-14 flow selects and eliminate four multiply-adds each from rounds 12 and 13. The matcher requires an exclusive positive three-bit packet path. A wider cap does not cover the shared round-3 chain or the five-bit round-5 address. Reducing first-visit shallow coverage to 16–30 groups, reducing the full bank or pointer quotas, and combining lower bank and pointer quotas all failed to beat the full point.
+
 ## Reproduction
 
 Use a local copy of the pinned builder. The study checks its SHA-256 and issue stream, then runs each accepted projected kernel on both layouts.
@@ -49,7 +55,7 @@ Use a local copy of the pinned builder. The study checks its SHA-256 and issue s
 ```sh
 sh scripts/build_scheduler_rs.sh --release
 uv run python -m scripts.capture_public_kernel "$PUBLIC_BUILDER" --out "$STUDY_DIR/reference.json"
-uv run python -m scripts.study_reference_oracle "$PUBLIC_BUILDER" "$STUDY_DIR/reference.json" "$STUDY_DIR/projection"
+uv run python -m scripts.study_reference_oracle "$PUBLIC_BUILDER" "$STUDY_DIR/reference.json" "$STUDY_DIR/projection" --neighbors
 sh scripts/check_upstream.sh --strict --kernel "$STUDY_DIR/projection/full-bank-flow.kernel.json"
 uv run python -m verification.kernel_dataflow \
   --kernel "$STUDY_DIR/projection/full-bank-flow.kernel.json" \
