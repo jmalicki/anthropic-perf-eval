@@ -11,7 +11,8 @@ This is a **VLIW SIMD Kernel Optimization Challenge**. The goal is to minimize e
 **Performance Status** (16 rounds, batch 256, the benchmark size; written as schedule cycles / cycles on the simulator; speedups use simulator cycles):
 - Baseline: 147,734 cycles (`scripts/measure_baseline.py`).
 - Target: 1,487 cycles (100x). Passed, as is the lowest upstream threshold (`cycles() < 1363` in `upstream/tests/submission_tests.py`).
-- **Best kernel: 1,012 / 1,014 (145.7x)**, path bits: emission plan `docs/emission_plans/path_flow90.json` with `--select-bit-source path`, the critical-path rewrites (R16 to R18) and `--greedy-justify 10`. Best index-bit kernel: 1,033 / 1,035 (142.7x) on `flow90.json`. Both store values and indices, are PROVED (dataflow replay) and PASSED (validation), pass `./scripts/check_upstream.sh --strict`, and are pinned by `tests/test_justify_on_best_pin.py` (CI's ci-only step). Commands and the sweep around them: [docs/CRITICAL_PATH.md](docs/CRITICAL_PATH.md), "Justification on the best kernels".
+- **Benchmark, 2026-11-30, in simulator cycles: 902 in open PR #131 (stacked on #129), 935 on main.** Both are values-only Stage 1 plans (`scripts/emission_structure.py refine`) scheduled by the shaped greedy. The 902 kernel runs on both header layouts and passes `./scripts/check_upstream.sh --strict`. The best kernel that also stores final indices is 971 on main. Current numbers, the PR stack and reproduction: [docs/PROGRESS.md](docs/PROGRESS.md). Pipeline and the intended two-model CP-SAT design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The public 880 kernel: [docs/REFERENCE_880_KERNEL.md](docs/REFERENCE_880_KERNEL.md). Docs index: [docs/README.md](docs/README.md).
+- Earlier best from generator flags, pinned in CI: **1,012 / 1,014 (145.7x)**, path bits: emission plan `docs/emission_plans/path_flow90.json` with `--select-bit-source path`, the critical-path rewrites (R16 to R18) and `--greedy-justify 10`. Best index-bit kernel: 1,033 / 1,035 (142.7x) on `flow90.json`. Both store values and indices, are PROVED (dataflow replay) and PASSED (validation), pass `./scripts/check_upstream.sh --strict`, and are pinned by `tests/test_justify_on_best_pin.py` (CI's ci-only step). Commands and the sweep around them: [docs/CRITICAL_PATH.md](docs/CRITICAL_PATH.md), "Justification on the best kernels".
 - These are **greedy development figures** (`--use-greedy`), not recorded CP-SAT results (see "Scheduler Selection Guide"). No whole-program CP-SAT solve at 16 rounds has improved on its greedy start, and no CP-SAT run has produced a shorter validated kernel (reduced-model window probes found small gains that the full model did not confirm, [docs/WINDOW_OPTIMALITY_PROBE.md](docs/WINDOW_OPTIMALITY_PROBE.md)): with a deterministic-time budget of 60 and `--cpsat-split-shift-hint` it returned the 1,314-cycle start unchanged ([docs/GREEDY_SHAPE_ABLATION.md](docs/GREEDY_SHAPE_ABLATION.md) section 6, measured before #79, #84 and #92 changed the model and the section check). The justified 1,012 and 1,033 schedules are solutions of the CP-SAT model (all-fixed window-probe check, run from the #92 branch); no whole-program CP-SAT solve from them is recorded. See [docs/STARTUP_WINDOW_PROBE.md](docs/STARTUP_WINDOW_PROBE.md) part B for the windowed runs on them.
 - How the figure came down, each step keeping the full output:
 
@@ -298,9 +299,11 @@ Emission options (change which ops the kernel contains; all off by default, each
 - All full 4-round tests (and 16-round when applicable) **must pass with CP-SAT** when recording results or benchmarking. Do not use `--use-greedy` for recorded results.
 - CP-SAT is required to find a **valid feasible schedule** that respects engine slot limits (ALU 12, VALU 6, Load 2, Store 2, **Flow 1**). The model enforces Flow capacity 1 via cumulative + NoOverlap; after solve we validate per-cycle slot counts. **If slot limits are ever violated in a CP-SAT solution, that indicates a serious bug in the constraints** and must be fixed.
 - **Per-section feasibility**: When greedy exceeds scratch budget for a section, a per-section CP-SAT run automatically finds a feasible schedule within budget. This adds a few cycles but ensures correctness.
-- **Recorded progress** (options run, cycles, peak liveness, before/after treeselect): see **[docs/4-round-phase-results.md](docs/4-round-phase-results.md)**.
+- **4-round history** (February phases: options run, cycles, peak liveness, before/after treeselect): see [docs/4-round-phase-results.md](docs/4-round-phase-results.md). Current 16-round numbers are in [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Architecture Overview
+
+The full pipeline (Stage 1 plan search, emission and transforms, greedy and CP-SAT scheduling, address assignment) and the intended two-model CP-SAT design are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The diagram below shows the Rust kernel builder's entry points only.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -427,7 +430,12 @@ Full explanation: [verification/README.md](verification/README.md) § "Z3 vs CP-
 | `scheduler_rs/src/types.rs` | SsaOp struct, PrecedenceOffset trait, Engine/Opcode enums |
 | `solver/kernel_builder/ssa_wrapper.py` | Python wrapper (SSAKernelBuilder) calling build_tick_tock_kernel_ssa |
 | `docs/ISA_REFERENCE.md` | Complete instruction set documentation |
-| `docs/4-round-phase-results.md` | Recorded 4-round optimization progress |
+| `docs/README.md` | Documentation index |
+| `docs/PROGRESS.md` | Current benchmark number (simulator cycles), main versus open PRs, reproduction, the gap to 880 |
+| `docs/ARCHITECTURE.md` | Today's pipeline, and the macro/micro CP-SAT design with implemented and design-only parts separated |
+| `docs/REFERENCE_880_KERNEL.md` | The public 880 kernel: rounds, packets, stores, pointer recurrence, frame, what we reproduce |
+| `scripts/emission_structure.py` | Stage 1: count model, `solve`, `measure`, `refine` (the plan search behind every current best), `loop` |
+| `docs/4-round-phase-results.md` | February 4-round optimization phases (history) |
 | `docs/CRITICAL_PATH.md` | Critical-path rewrites R16 to R18, the justified sweep and the commands for the best 16-round kernels (1,012 path, 1,033 index) |
 | `docs/EMISSION_STRUCTURE_MODEL.md` | Solver-chosen tree-access encoding per group and round (emission plans in `docs/emission_plans/`) |
 | `docs/TRANSFORM_PIPELINE_DESIGN.md`, `docs/TRANSFORM_RULE_CATALOGUE.md`, `docs/TRANSFORM_PIPELINE_AS_BUILT.md` | Emission options as transforms on finished SSA: design, rule catalogue, and where the implementation departs from the design |
