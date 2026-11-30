@@ -833,3 +833,34 @@ fn test_transform_names_round_trip() {
     let err = TransformKind::from_str("nope").unwrap_err();
     assert!(err.contains("'reassociate-gather-xor'") && err.contains("'select-xor-pushdown-all'"), "{}", err);
 }
+
+#[test]
+fn test_early_branch_bit_matches_the_hash_tail_without_tags() {
+    use super::critical_path::{apply_early_branch_bit, EarlyBranchBitRule};
+
+    let spec = small();
+    let mut baseline = raw_program(&spec);
+    for op in &mut baseline.ops {
+        op.region = None;
+    }
+    let (rewritten, report) = apply_early_branch_bit(clone_program(&baseline), |_| true).unwrap();
+    assert!(report.n_sites() > 0);
+    assert_same_outputs(&baseline, &rewritten, &spec, "untagged early branch bit");
+    let (_, second) = apply_early_branch_bit(rewritten, |_| true).unwrap();
+    assert_eq!(second.n_sites(), 0);
+
+    let graph = graph(&baseline);
+    let candidate = EarlyBranchBitRule.propose(&graph).into_iter()
+        .find(|p| EarlyBranchBitRule.match_site(&graph, p).is_ok()).unwrap();
+    let (shift, mask) = {
+        let bit = &graph.ops[candidate.ops[0]];
+        let hash = graph.def_op(bit.srcs[0].as_vreg().unwrap()).unwrap();
+        let shift = hash.srcs.iter().filter_map(|s| graph.def_index(s.as_vreg()?))
+            .find(|&i| graph.ops[i].opcode == Opcode::Shr).unwrap();
+        (shift, bit.srcs[1].clone())
+    };
+    drop(graph);
+    baseline.ops[shift].srcs[1] = mask;
+    let graph = self::graph(&baseline);
+    assert!(EarlyBranchBitRule.match_site(&graph, &candidate).is_err());
+}

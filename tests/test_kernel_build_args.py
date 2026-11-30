@@ -47,6 +47,34 @@ def test_explicit_values_only_rule_removes_emitted_stores(tmp_path):
     assert indices_unobserved_after_build(False, args.transform, stats)
 
 
+def test_pure_cse_class_mask_from_plan_and_cli():
+    import argparse
+
+    from kernel_build_args import add_kernel_build_args
+
+    plan = {
+        "access": ["bits"] * 2,
+        "pure_cse_classes": [0, 2],
+        "pure_cse_signature": "pure-cse/1:test",
+    }
+    common = dict(forest_height=3, batch_size=8, rounds=2, emission_plan=plan, use_git_sha=False)
+    disabled = args_to_build_kwargs(None, **common)
+    assert disabled["pure_cse_classes"] is None
+    assert disabled["pure_cse_signature"] is None
+
+    planned = args_to_build_kwargs(None, transform=["pure-cse"], **common)
+    assert planned["pure_cse_classes"] == [0, 2]
+    assert planned["pure_cse_signature"] == "pure-cse/1:test"
+
+    parser = argparse.ArgumentParser()
+    add_kernel_build_args(parser)
+    args = parser.parse_args(["--transform", "pure-cse", "--pure-cse-classes", "1",
+                              "--pure-cse-signature", "pure-cse/1:override"])
+    explicit = args_to_build_kwargs(args, **common)
+    assert explicit["pure_cse_classes"] == [1]
+    assert explicit["pure_cse_signature"] == "pure-cse/1:override"
+
+
 def test_greedy_barriers_flag_reaches_kwargs_and_run_options():
     """--greedy-barriers defaults to 'round' and is passed to the binding and recorded."""
     import argparse
@@ -413,3 +441,46 @@ def test_saved_contract_replay_uses_metadata_or_explicit_override(tmp_path, monk
                         lambda *args, values_only, **kwargs: seen.append(values_only) or True)
     assert generate_ssa_kernel.run_validate_only(kernel, 2, 8, 1, 123, values_only=override) == 0
     assert seen == [expected]
+
+
+def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(monkeypatch, tmp_path):
+    import generate_ssa_kernel
+
+    def export(name, mode, ordinal=None):
+        output = tmp_path / f"{name}.json"
+        argv = [
+            "generate_ssa_kernel.py", "--use-greedy", "-q",
+            "--forest-height", "4", "--batch-size", "32", "--rounds", "5",
+            "--shallow-packet-groups", "4", "--index-form", "mirrored",
+            "--no-validate", "--no-dataflow-check", "--output-json", str(output),
+        ]
+        if mode:
+            argv.extend(["--transform", mode])
+        if ordinal is not None:
+            argv.extend(["--route-lane-site", str(ordinal)])
+        monkeypatch.setattr(sys, "argv", argv)
+        generate_ssa_kernel.main()
+        return json.loads(output.read_text())
+
+    baseline = export("baseline", None)
+    assert "route_lane_report" not in baseline
+    discovered = export("discovered", "route-lanes-bank-sites")["route_lane_report"]
+    candidates = discovered["candidates"]
+    assert len(candidates) == 4
+    assert all(round_number == 4 for _, round_number, _ in candidates)
+    assert discovered == {
+        "discover": True, "candidates": candidates, "requested": None,
+        "selected": None, "selected_source": None, "refused": None,
+    }
+
+    selected = export("selected", "route-lanes-bank-one", 2)["route_lane_report"]
+    assert selected == {
+        "discover": False, "candidates": candidates, "requested": 2,
+        "selected": 2, "selected_source": candidates[2], "refused": None,
+    }
+
+    unavailable = export("unavailable", "route-lanes-bank-one", 8)["route_lane_report"]
+    assert unavailable == {
+        "discover": False, "candidates": candidates, "requested": 8,
+        "selected": None, "selected_source": None, "refused": "site 8 is unavailable",
+    }

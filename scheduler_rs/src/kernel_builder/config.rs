@@ -7,6 +7,8 @@
 
 use crate::types::ConstEncodingFlags;
 
+use super::packet_setup::PacketTable;
+
 /// Hash stage definition: (op1, constant, op2, op3, shift)
 /// Each stage computes: result = (val op1 constant) op2 (val op3 shift)
 pub const HASH_STAGES: [(char, i64, char, char, i64); 6] = [
@@ -348,9 +350,15 @@ pub struct ProblemSpec {
     /// `depth4_select_after_wrap_only` for the choice of tree access (`access_encoding`);
     /// check it with `check_access_plan`. Default `None`: the emission is unchanged.
     pub access_plan: Option<Vec<Vec<AccessEncoding>>>,
-    /// Prefix of groups fetching depth 5 and 6 from shared three-word subtree packets.
+    /// Prefix of groups fetching the depth-5 band from shared subtree records.
     /// Zero uses the ordinary gather encoding throughout the band.
     pub packet_groups: usize,
+    /// Number of heap levels stored per deep record.
+    pub packet_levels: usize,
+    /// Cap depth-7 reuse at min(packet_groups, cap). None uses all deep packet groups.
+    pub packet_third_level_groups: Option<usize>,
+    /// Align each deep record to one vector.
+    pub align_packets: bool,
     /// Round-zero groups using the raw input and raw root.
     pub raw_root_groups: usize,
     /// Prefix of packet groups for each complete depth-3/4 visit.
@@ -392,6 +400,9 @@ impl Default for ProblemSpec {
             depth4_select_after_wrap_only: false,
             access_plan: None,
             packet_groups: 0,
+            packet_levels: 2,
+            packet_third_level_groups: None,
+            align_packets: false,
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
             reassociate_gather_xor: false,
@@ -467,9 +478,46 @@ impl ProblemSpec {
         }
     }
 
-    /// Separate the two tables including the five unused trailing words of a vload.
-    pub(super) fn shallow_packet_offset(&self) -> usize {
-        if self.packet_groups > 0 { 104 } else { 0 }
+    pub(super) fn deep_packet_table(&self) -> PacketTable {
+        PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets }
+    }
+
+    pub(super) fn shallow_packet_table(&self) -> PacketTable {
+        let offset = match (self.packet_groups > 0, self.packet_levels, self.align_packets) {
+            (false, _, _) => 0,
+            // Preserve the original placement for the default three-word table.
+            (true, 2, false) => self.deep_packet_table().read_end().next_multiple_of(VLEN),
+            // Only the trailing, unused vload lanes may read into the shallow table.
+            (true, _, _) => self.deep_packet_table().stored_words(),
+        };
+        PacketTable { depth: 3, levels: 2, offset, aligned: false }
+    }
+
+    /// Match a producer and its consumers inside the same tree visit.
+    pub(super) fn packet_visit(&self, rnd: usize) -> Option<(PacketTable, usize, usize)> {
+        let depth = self.round_depth(rnd);
+        for (table, count) in [
+            (self.shallow_packet_table(), self.shallow_packet_count(rnd, depth)),
+            (self.deep_packet_table(), self.packet_groups),
+        ] {
+            if count == 0 || !(table.depth..table.depth + table.levels).contains(&depth) {
+                continue;
+            }
+            let parent_round = rnd - (depth - table.depth);
+            let levels = table.levels.min(self.rounds - parent_round);
+            if levels >= 2 {
+                return Some((table, count, levels));
+            }
+        }
+        None
+    }
+
+    pub(super) fn packet_levels_for_group(&self, levels: usize, group: usize) -> usize {
+        if self.packet_third_level_groups.is_some_and(|limit| group >= limit) {
+            levels.min(2)
+        } else {
+            levels
+        }
     }
 
     /// How group `g` fetches its node in round `rnd`, which visits `tree_depth`.
@@ -616,6 +664,12 @@ impl ProblemSpec {
         if self.raw_root_groups > self.n_groups() || (self.rounds == 0 && self.raw_root_groups > 0) {
             return Err("raw_root_groups requires a round and must fit the batch group count".into());
         }
+        if !matches!(self.packet_levels, 2 | 3) {
+            return Err("packet_levels requires 2 or 3".into());
+        }
+        if self.packet_third_level_groups.is_some_and(|count| self.packet_levels != 3 || count > self.n_groups()) {
+            return Err(format!("packet_third_level_groups requires packet_levels=3 and a count from 0 to {}", self.n_groups()));
+        }
         if !self.shallow_packet_groups.is_empty() {
             let visits = if self.rounds >= 5 && self.forest_height >= 4 {
                 1 + (self.rounds - 5) / self.tree_height()
@@ -625,7 +679,7 @@ impl ProblemSpec {
                 return Err(format!("shallow_packet_groups requires {visits} counts from 0 to {}", self.n_groups()));
             }
             if self.shallow_packet_groups.iter().any(|&n| n > 0) {
-                let required = self.shallow_packet_offset() + 32;
+                let required = self.shallow_packet_table().read_end().next_multiple_of(VLEN);
                 if self.n_nodes < 31 || self.batch_size < required || self.batch_size % VLEN != 0 || self.enable_partition_stores {
                     return Err(format!("shallow packets require 31 tree nodes, {required} index words, an aligned batch and no partition stores"));
                 }
@@ -635,12 +689,14 @@ impl ProblemSpec {
             if self.packet_groups > self.n_groups() {
                 return Err(format!("packet_groups exceeds the {} vector groups", self.n_groups()));
             }
-            if self.forest_height < 6 || self.n_nodes < 127 || self.rounds < 7 {
-                return Err("packet_groups requires a complete depth-5/6 band (height >= 6, n_nodes >= 127, rounds >= 7)".into());
+            let table = self.deep_packet_table();
+            let max_depth = table.depth + table.levels - 1;
+            if self.forest_height < max_depth || self.n_nodes < table.tree_end() || self.rounds <= max_depth {
+                return Err(format!("packet_groups requires a complete depth-{} to {max_depth} band (height >= {max_depth}, n_nodes >= {}, rounds >= {})", table.depth, table.tree_end(), max_depth + 1));
             }
-            // The last packet starts at word 93. Its vector load reads words 93..101.
-            if self.batch_size < 101 || self.batch_size % VLEN != 0 {
-                return Err("packet_groups requires at least 104 index words and a vector-aligned batch".into());
+            let required = table.read_end().next_multiple_of(VLEN);
+            if self.batch_size < required || self.batch_size % VLEN != 0 {
+                return Err(format!("packet_groups requires at least {required} index words and a vector-aligned batch"));
             }
             // Packet reads still consume the staging stores when the final index output is dead.
             if self.enable_partition_stores {
@@ -980,6 +1036,8 @@ pub struct CompilerConfig {
     /// options, because they read only the program, never emitter state (except
     /// `TransformKind::TreeAccess`, whose alternatives the emitter builds; see there).
     pub transforms: Vec<TransformKind>,
+    /// Group prefix by branch production round for EarlyBranchBit. None selects all matches.
+    pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Batch size of the problem, for the transforms' memory layout facts (where the indices
     /// array ends). Set by the kernel builder from `ProblemSpec::batch_size`; `None` makes
     /// `prune-index` and `values-only` refuse to run.
@@ -992,6 +1050,12 @@ pub struct CompilerConfig {
     /// encodings, as `ProblemSpec::access_plan`. `Some` exactly when that transform is in
     /// `transforms` (`KernelConfig::check_transforms`). Default `None`.
     pub transform_access_plan: Option<Vec<Vec<AccessEncoding>>>,
+    /// Optional zero-based ordinal for the terminal one-site lane routing transform.
+    pub route_lane_site: Option<usize>,
+    /// Explicit pure CSE class mask. None shares all when the rule is enabled.
+    pub pure_cse_classes: Option<Vec<usize>>,
+    /// Signature of the SSA that produced the class IDs.
+    pub pure_cse_signature: Option<String>,
 }
 
 /// A rewrite rule the pipeline can apply to the finished program (`--transform`).
@@ -1030,6 +1094,8 @@ pub enum TransformKind {
     SelectXorPushdownFirstPass,
     /// The same in every round: the program `select_xor_pushdown = All` emits.
     SelectXorPushdownAll,
+    /// Compute the branch bit feeding a nearby load independently of the last hash XOR.
+    EarlyBranchBit,
     /// The tree access of every round and group as `CompilerConfig::transform_access_plan`
     /// says (`transform::apply`, catalogue rules 10, 10a and 15): the program
     /// `ProblemSpec::access_plan` emits. Unlike the other rules its alternatives are not built
@@ -1040,6 +1106,24 @@ pub enum TransformKind {
     /// transform, on a program that comes from the kernel builder
     /// (`KernelConfig::check_transforms`).
     TreeAccess,
+    /// Forward a preceding store of the same value width to an in-bounds load.
+    MemoryForward,
+    /// Share one in-bounds vector read among adjacent scalar loads.
+    CoalesceLoads,
+    /// Consider a vector select backed by restored output memory under the conservative cost policy.
+    MemoryBankSelect,
+    /// Materialize one legal vector select regardless of cost, for experiments.
+    MemoryBankSelectForceOne,
+    /// Route one eligible select's producer lanes into a scratch vector group.
+    RouteLanesScratchOne,
+    /// Route one eligible select's producer lanes through a restored output slice.
+    RouteLanesBankOne,
+    /// Load an in-tree window and fold lane extraction into the first XOR.
+    FusedLoadWindow,
+    /// Discover legal bank route sites without changing SSA.
+    RouteLanesBankSites,
+    /// Reuse an earlier identical pure expression.
+    PureCse,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1051,7 +1135,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 11] = [
+    pub const ALL: [TransformKind; 21] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1062,7 +1146,17 @@ impl TransformKind {
         TransformKind::IndexEarlyFirstGather,
         TransformKind::SelectXorPushdownFirstPass,
         TransformKind::SelectXorPushdownAll,
+        TransformKind::EarlyBranchBit,
         TransformKind::TreeAccess,
+        TransformKind::MemoryForward,
+        TransformKind::CoalesceLoads,
+        TransformKind::MemoryBankSelect,
+        TransformKind::MemoryBankSelectForceOne,
+        TransformKind::RouteLanesScratchOne,
+        TransformKind::RouteLanesBankOne,
+        TransformKind::FusedLoadWindow,
+        TransformKind::RouteLanesBankSites,
+        TransformKind::PureCse,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1093,7 +1187,17 @@ impl TransformKind {
             TransformKind::IndexEarlyFirstGather => "index-early-first-gather",
             TransformKind::SelectXorPushdownFirstPass => "select-xor-pushdown-first-pass",
             TransformKind::SelectXorPushdownAll => "select-xor-pushdown-all",
+            TransformKind::EarlyBranchBit => "early-branch-bit",
             TransformKind::TreeAccess => "tree-access",
+            TransformKind::MemoryForward => "memory-forward",
+            TransformKind::CoalesceLoads => "coalesce-loads",
+            TransformKind::MemoryBankSelect => "memory-bank-select",
+            TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
+            TransformKind::RouteLanesScratchOne => "route-lanes-scratch-one",
+            TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
+            TransformKind::FusedLoadWindow => "fused-load-window",
+            TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
+            TransformKind::PureCse => "pure-cse",
         }
     }
 }
@@ -1150,9 +1254,13 @@ impl Default for CompilerConfig {
             cpsat_scratch_constraint: true,
             scratch_model: ScratchModel::default(),
             transforms: Vec::new(),
+            early_branch_bit_groups: None,
             transform_batch_size: None,
             transform_n_nodes: None,
             transform_access_plan: None,
+            route_lane_site: None,
+            pure_cse_classes: None,
+            pure_cse_signature: None,
         }
     }
 }
@@ -1363,6 +1471,22 @@ impl KernelConfig {
     /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
+        if let Some(prefix) = &self.compiler.early_branch_bit_groups {
+            if !self.compiler.transforms.contains(&TransformKind::EarlyBranchBit) {
+                return Err("early_branch_bit_groups needs --transform early-branch-bit".into());
+            }
+            if prefix.len() != self.spec.rounds || prefix.iter().any(|&n| n > self.spec.n_groups()) {
+                return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
+                    self.spec.rounds, self.spec.n_groups()));
+            }
+        }
+        let pure_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::PureCse).count();
+        if pure_cse_count > 1 {
+            return Err("--transform pure-cse may be given only once".into());
+        }
+        if pure_cse_count == 0 && (self.compiler.pure_cse_classes.is_some() || self.compiler.pure_cse_signature.is_some()) {
+            return Err("a pure-cse mask requires --transform pure-cse".into());
+        }
         if self.compiler.transforms.contains(&TransformKind::SelectXorPushdownFirstPass)
             && full_tree_height(self.spec.n_nodes)? != self.spec.forest_height
         {

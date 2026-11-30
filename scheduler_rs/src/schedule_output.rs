@@ -326,6 +326,8 @@ pub fn write_schedule_output_to_path(
 
 #[derive(Serialize)]
 struct SsaScheduleOutput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    route_lane_report: Option<serde_json::Value>,
     total_cycles: usize,
     total_ops: usize,
     vreg_count: u32,
@@ -394,6 +396,8 @@ struct SsaScheduleOutput {
     /// True when `scratch_size` exceeds the machine's or the CP-SAT model had no scratch
     /// constraint: this run is an analysis reference, never a recorded result.
     scratch_relaxed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Scratch budget of the full-kernel CP-SAT model (0 = no scratch constraint). CP-SAT only.
     #[serde(skip_serializing_if = "Option::is_none")]
     cpsat_scratch_budget: Option<usize>,
@@ -759,7 +763,20 @@ pub fn write_ssa_schedule_json(
         None
     };
 
+    let route = &result.route_lane_report;
+    let route_lane_report = (route.discover || route.requested.is_some()
+        || route.selected.is_some() || route.refused.is_some())
+        .then(|| serde_json::json!({
+            "discover": route.discover,
+            "candidates": route.candidates,
+            "requested": route.requested,
+            "selected": route.selected,
+            "selected_source": route.selected_source(),
+            "refused": route.refused,
+        }));
+
     let output = SsaScheduleOutput {
+        route_lane_report,
         total_cycles: result.cycles,
         total_ops: result.ops.len(),
         vreg_count: result.vreg_count,
@@ -798,6 +815,7 @@ pub fn write_ssa_schedule_json(
         lb_scope: result.lb_cycles.map(|_| "emission"),
         scratch_size: result.address_result.budget,
         scratch_relaxed: result.scratch_relaxed,
+        pure_cse: result.pure_cse.clone(),
         cpsat_scratch_budget: result.cpsat_scratch_budget,
         vector_group_lanes: result
             .vector_group_lanes
