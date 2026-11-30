@@ -135,8 +135,9 @@ scratch with a safety margin of more than 3 words, would not have offered the 89
 
 **H, the exploratory ranking hypothesis (CONJECTURE).** It concerns ordering and approximation
 quality, not exactness. The exact criterion is the first section. H targets the optimal *value*
-within a tolerance; keeping *every* optimal schedule is out of reach for any front that prunes
-(section 11, R1 THEOREM 8). Fix the site classes of the 902-frontier plan (first three-bit address and its
+within a tolerance. Keeping *every* optimal schedule is not something dominance alone can promise
+across contexts (section 11.1, mechanism (a)). It needs per-instance certified exclusions or proved
+symmetry (mechanisms (b) and (c)). Fix the site classes of the 902-frontier plan (first three-bit address and its
 carry, shared child/grandchild bank, shallow overlap). For each site, let Stage 1 compute an
 epsilon-Pareto set over the demand vector
 
@@ -265,7 +266,8 @@ not shown that such a context is realisable by legal ops of this ISA.
 
 **OBSERVATION (by inspection of the definitions, not measured).** Condition 1 forces `A`'s ops into
 cycles where `B` had ops. Between structurally different alternatives (different op graphs, as in
-every site class of the 902 plan) it essentially never holds. So **exact, context-free pruning
+every site class of the 902 plan) we expect it to hold rarely, if at all. No pair has been tested
+(R3 proposes an embedding check). So **exact, context-free pruning
 removes almost nothing**. Real pruning must be **scoped**: to a context class (a pinned window, a
 known boundary), or to a proxy objective (the floor). That scope must travel with the front entry.
 Placement-wise substitution is not the only sound exclusion for cycles. Given a validated feasible
@@ -579,7 +581,10 @@ All offline, on saved artifacts. No full-kernel solver runs.
 
 Costs (**CONJECTURE**, estimates): per slice, ground truth is at most `k^n` window solves (`k <= 4`,
 `n <= 4`: 256 x 30 s, about 2 hours single-threaded); the front run should be one tenth of that.
-Stage 1 per site is `N + 1` small solves (6.1).
+Stage 1 per site is `N + 1` small solves (6.1). Split-against-monolith ratios (for example PPD's
+3 to 6x, or "Stage 1 at 61 to 71 percent of the monolith") compare different scopes unless both
+sides use exactly the same model, bounds and pins. Quote them with their scope, never as a general
+speed-up.
 
 Falsifiers:
 
@@ -756,7 +761,7 @@ Part 3: all-optima criterion on witness (a); projection = site choices (e.g. 'PP
 Three reviewers examined this note independently, each on its own branch, before reading the
 others. The question put to them: if Stage 2 may choose only Pareto-optimal Stage 1 choices, does
 it recover every optimal schedule, or at least the optimal value? Their signed verdicts follow,
-shortened, with two coordinator corrections applied. The full reviews are on their branches and are
+shortened, with two coordinator corrections applied, organised by the mechanism each is about. The full reviews are on their branches and are
 not part of this PR.
 
 | Review | Branch | Commit | File |
@@ -765,54 +770,90 @@ not part of this PR.
 | R2 adversarial | `research/pareto-review-r2-adversarial` | `6fc122a8` | `docs/research/pareto_review/r2_adversarial.md`, `scripts/research/pareto_review/r2_adversarial.py` |
 | R3 applicability | `research/pareto-review-r3-applicability` | `0e7aaf07` | `docs/research/pareto_review/r3_applicability.md` |
 
-### 11.1 Verdicts
+### 11.1 Three mechanisms of exclusion
 
-**R1, formal (reviewer 1, rs-uncertainty).**
+The verdicts below are about three mechanisms. They have different guarantees, so they are kept
+apart.
 
-- A Pareto restriction cannot recover every optimal schedule in general. That target needs strict
-  monotonicity of cycles in the Stage 1 coordinates. Any context with slack forces "prune nothing"
-  (THEOREM 8).
+- **(a) Context-independent, Pareto-only exclusion.** Drop a choice because another dominates it in
+  the Stage 1 coordinates, and apply that one retained set in every context.
+  - It keeps the optimal value and one optimal witness only where cycles are weakly monotone in the
+    coordinates (R1 THEOREM 6), or in every context for a substitution order (R1 THEOREM 9,
+    section 3).
+  - It offers no general all-optima guarantee. All the "no" verdicts below are about (a).
+- **(b) Instance-specific certified exclusion.** Drop a choice family on one instance because a
+  proof shows it has no schedule with cycles `<= U`, for a validated `U`. The proofs that qualify:
+  - a family lower bound `LB_family > U`;
+  - a strict non-optimality proof;
+  - exact expansion of the discarded representation into a retained one.
+
+  Per instance this keeps *every* optimal schedule: it is exactly the first section's UNSAT
+  `Q_le(R, U)`. With a threshold that excludes at `>= U`, only the value is kept.
+- **(c) Reversible symmetry.** Keep one representative per *proved* automorphism class (R1 THEOREM
+  5; `scheduler_rs/src/cpsat_scheduler/group_symmetry.rs`). The others are regenerated by applying
+  the automorphisms. This keeps all optima up to regeneration (first section, "Many-to-one
+  projections"). Equal vectors are not a proved symmetry (R1 THEOREM 4).
+
+**OBSERVATION (MEASURED, SCOPED).** One measurement of mechanism (b) is reported by ppd-oracle,
+branch `research/ppd-l5`, commit `843db966`. On all 6 adversarial PPD instances, the tie-preserving
+PPD prune with a validated `U` left open exactly the oracle's optimal macro-state set: the same set,
+not just the same count. The scope is those 6 instances in the PPD instance model. It is not a
+statement about the kernel. I did not re-run it.
+
+### 11.2 Verdicts
+
+**R1, formal (reviewer 1, rs-uncertainty), commit `c580c5e8`.**
+
+- Under mechanism (a), Pareto restriction does not in general recover every optimal schedule.
+- Qualifications, as the theorems state them:
+  - **THEOREM 7** gives strict monotonicity as *sufficient* for all-optima on one instance, not
+    necessary. By R1 THEOREM 2, the exact per-instance condition is that every optimal choice is in
+    the retained set.
+  - **THEOREM 8** ("prune nothing") assumes two things:
+    - one *fixed* retained set used in all contexts of a family;
+    - a context in that family where every choice has the same best makespan (slack for every
+      choice).
+
+    It says nothing against mechanism (b), whose retained set is per instance.
 - It can keep the optimal value and one optimal witness, which are the same target for an exact
   Stage 2 (THEOREM 1):
-  - per instance, when cycles are weakly monotone in the coordinates (THEOREM 6);
-  - in every context, only for a substitution order such as section 3 (THEOREM 9).
+  - per instance, under weak monotonicity (THEOREM 6);
+  - in every context, for a substitution order (THEOREM 9).
 - Aggregate coordinates are not a substitution order (counterexample 3, which is witness (b)).
-- Fronts must keep every choice per vector, or one per proved automorphism class (THEOREMS 4, 5).
-- Fronts must declare sharing and cross-site rows (counterexamples 4, 5).
+- Fronts keep every choice per vector, or one per proved automorphism class (THEOREMS 4, 5, i.e.
+  mechanism (c)).
+- Fronts declare sharing and cross-site rows (counterexamples 4, 5).
 
-**R2, adversarial (reviewer 2, l2-materialise).**
+**R2, adversarial (reviewer 2, l2-materialise), commit `6fc122a8`, re-signed.**
 
-- No: dominance drops the optimal schedules of dominated choices even when the value survives
-  (example (b): 3 of 6 kept).
+- Under mechanism (a), dominance drops the optimal schedules of dominated choices even when the
+  value survives (example (b): 3 of 6 kept).
 - It can lose the value itself when the coordinates miss an interface quantity (example (a), 4
   against 3).
 - A one-witness-per-vector front loses either one, depending on the tie-break (examples (c), (c')).
-- Correction 2 applied: **Pareto dominance *alone* offers no general all-optima guarantee.** The
-  reviewer's earlier "never schedule-complete" was too strong. A restriction becomes
-  schedule-complete with a proof that each excluded choice has no schedule with cycles `<= U` (for
-  example a family-specific lower bound `> U`, or a strict non-optimality proof), or with exact
-  expansion of the discarded representations. Either one is the first section's UNSAT
-  `Q_le(R, U)`, by another route.
+- Re-signed wording (correction 2): **"Pareto dominance ALONE offers no general all-optima
+  guarantee."** Schedule-completeness needs a proof that each excluded choice has no schedule with
+  cycles `<= U` (for example a family `LB > U`), or exact expansion. That is mechanism (b).
 
-**R3, applicability (reviewer 3, cap-880).**
+**R3, applicability (reviewer 3, cap-880), commit `0e7aaf07`.**
 
-- Restricting Stage 2 to aggregate-Pareto choices is not proved lossless in our compiler. Aggregate
-  coordinates omit latency and time-local supply, and scratch is a schedule output.
-- Use fronts, and the idle and supply profiles, to *rank* Stage 2 work and to choose which slices
-  to enumerate.
-- Correction 3 applied. Exclusion is valid with any proof over all completions:
-  - **A family bound.** Given a validated feasible `U`, a family-specific `LB_family > U` excludes
-    that family and keeps every tie. `U` need not be below every family's floor, only below the
-    excluded family's bound.
-  - **A strict non-optimality proof.**
-  - **Exact expansion** of the discarded representation.
-  - **Placement-wise substitution** (section 3).
-- Placement-wise substitution is therefore *not* the only cycle-sound relation. "The floor excludes
-  nothing" is a statement about today's bounds, not about the rule. The 902-class family floors R3
-  checked are at most 895, against `U = 897`, so none excludes yet. A tighter family bound would
-  have to be proved first.
+- Restricting Stage 2 to aggregate-Pareto choices (mechanism (a)) is not proved lossless in our
+  compiler. Aggregate coordinates omit latency and time-local supply, and scratch is a schedule
+  output.
+- Revised (correction 3): exclusion is valid with any proof over all completions. Mechanism (b)
+  qualifies:
+  - Given a validated `U`, `LB_family > U` excludes a family and keeps every tie.
+  - `U` need not be below every family's floor, only below the excluded family's bound.
+- Placement-wise substitution is therefore not the only cycle-sound relation.
+- Today's 902-class family floors (at most 895) are below `U = 897`, so nothing is excluded *yet*.
+  The rule is sound.
+- Use fronts and the idle and supply profiles to *rank* Stage 2 work and to choose slices to
+  enumerate.
+- R3 also cites PPD's Stage 1 at 61 to 71 percent of the monolith's size, and a best case of 3 to
+  6x. Those numbers compare PPD's scopes. They carry over only to a comparison with the same model,
+  bounds and pins (section 8).
 
-### 11.2 Evidence from our builds (EMPIRICAL)
+### 11.3 Evidence from our builds (EMPIRICAL)
 
 **OBSERVATION** (R3, from local uncommitted enumeration artifacts):
 
@@ -826,7 +867,7 @@ not part of this PR.
   offered the 897 choice on this slice. It does not prove that any restriction loses a global
   optimum.
 
-### 11.3 One verified example: ties keep the value and lose schedules (R2 example (b))
+### 11.4 One verified example: ties keep the value and lose schedules (R2 example (b))
 
 - `A` is one `V` op. `B` is two chained `V` ops.
 - In (V ops, F ops, longest path), `(1,0,1) < (2,0,2)`, so `B` is strictly dominated and pruned.
@@ -835,7 +876,7 @@ not part of this PR.
   - `A` has 3 optimal schedules (`x` at cycle 0, 1 or 2).
   - `B` has 3 (`y1 < y2` within cycles 0 to 2: `(0,1)`, `(0,2)`, `(1,2)`).
   - The restriction keeps the value 3 and 3 of the 6 optimal schedules.
-- This is THEOREM 8's slack context in its smallest form. It is also the first section's criterion
+- This is mechanism (a) failing for all-optima in a slack context (R1 THEOREM 8, smallest form). It is also the first section's criterion
   failing: `Q_le({A}, 3)` is SAT, through any `B` schedule.
 
 Check: `scripts/research/pareto_review/r2_adversarial.py` at `6fc122a8`. It enumerates each case
@@ -862,12 +903,15 @@ and exits non-zero on any failed check.
    OK   restriction keeps 3 of 6 optimal schedules
 ```
 
-### 11.4 What changed in this note as a result
+### 11.5 What changed in this note as a result
 
 - **Section 1.** H targets the value within a tolerance. All-optima is the first section's exact
-  criterion.
-- **Section 3.** Family bounds `> U`, strict non-optimality proofs and exact expansion are sound
-  exclusions besides substitution (R3, R2).
+  criterion, reached by mechanisms (b) and (c), not by dominance alone.
+- **Section 3.**
+  - Family bounds `> U`, strict non-optimality proofs and exact expansion are sound exclusions
+    besides substitution (R3, R2).
+  - "Essentially never holds" is softened to an untested expectation.
+- **Section 8.** Split-against-monolith ratios are quoted only with their scope.
 - **Section 4.** The composition theorem needs no cross-site rows. It does not apply to section
   10's Z3 model (R1).
 - **Section 6.2.**
