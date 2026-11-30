@@ -8,6 +8,8 @@ Part 1: frontier of a two-site plan space in (arithmetic, FLOW).
   - Plan objective vector f(x) = sum of the two site vectors.
 Part 2: the totals frontier is complete, yet a schedule shows the off-frontier plan wins
   (witness (b) of the note: the R17 shape, bit released at cycle 2).
+Part 3: the exact all-optima criterion (the note's first section) on witness (a): full schedules
+  (site choices plus issue cycles), projection = site choices, retained sets of projections.
 """
 from z3 import And, Distinct, If, Int, Not, Or, Solver, sat
 
@@ -142,3 +144,85 @@ for name in "AB":
         r = s.check()
         times = sorted((str(d), s.model()[d].as_long()) for d in s.model()) if r == sat else "-"
         print("    plan %s makespan <= %d: %s %s" % (name, T, r, times))
+
+# ---------------------------------------------------------------- part 3: exact all-optima criterion
+# Witness (a): three sites, each P (one F op) or Q (two chained V ops); one V and one F slot per
+# cycle; unit latency. A full schedule = site choices + issue cycles. Projection pi = site choices.
+print()
+print("Part 3: all-optima criterion on witness (a); projection = site choices (e.g. 'PPQ')")
+SITES, HZ = 3, 6
+isq = [Int("q%d" % i) for i in range(SITES)]  # 1 = Q, 0 = P
+tp = [Int("p%d" % i) for i in range(SITES)]
+t1 = [Int("q1_%d" % i) for i in range(SITES)]
+t2 = [Int("q2_%d" % i) for i in range(SITES)]
+mk = Int("makespan")
+
+
+def full_schedules():
+    s = Solver()
+    for i in range(SITES):
+        s.add(Or(isq[i] == 0, isq[i] == 1))
+        for t in (tp[i], t1[i], t2[i]):
+            s.add(0 <= t, t < HZ)
+        # absent ops sit at cycle 0, so each schedule has one representation
+        s.add(If(isq[i] == 1, And(tp[i] == 0, t2[i] >= t1[i] + 1),
+                 And(t1[i] == 0, t2[i] == 0)))
+    ends = [If(isq[i] == 1, t2[i] + 1, tp[i] + 1) for i in range(SITES)]
+    s.add(*[mk >= e for e in ends], Or(*[mk == e for e in ends]))  # makespan = max end
+    for i in range(SITES):
+        for j in range(i + 1, SITES):
+            s.add(Or(isq[i] == 1, isq[j] == 1, tp[i] != tp[j]))  # F: one slot per cycle
+            for ti in (t1[i], t2[i]):  # V: one slot per cycle (a Q chain is ordered already)
+                for tj in (t1[j], t2[j]):
+                    s.add(Or(isq[i] == 0, isq[j] == 0, ti != tj))
+    return s
+
+
+def proj(m):
+    return "".join("Q" if m[q].as_long() else "P" for q in isq)
+
+
+def not_retained(retained):
+    return And(*[Not(And(*[isq[i] == (1 if r[i] == "Q" else 0) for i in range(SITES)]))
+                 for r in retained])
+
+
+s = full_schedules()
+s.add(mk <= 2)
+assert s.check() == sat
+U = 2
+print("    validated upper bound U = %d from plan %s" % (U, proj(s.model())))
+s = full_schedules()
+s.add(mk <= 1)
+print("    any schedule with makespan <= 1:", s.check(), "(so U = OPT = 2)")
+
+opt = {}
+s = full_schedules()
+s.add(mk <= U)
+while s.check() == sat:
+    m = s.model()
+    key = tuple(m[v].as_long() for v in isq + tp + t1 + t2)
+    opt.setdefault(proj(m), []).append(key)
+    s.add(Or(*[v != m[v] for v in isq + tp + t1 + t2]))
+print("    all optimal schedules: %d, projections: %s"
+      % (sum(len(v) for v in opt.values()), {k: len(v) for k, v in sorted(opt.items())}))
+
+
+def query(retained, strict):
+    s = full_schedules()
+    s.add(not_retained(retained), mk < U if strict else mk <= U)
+    r = s.check()
+    return r, (proj(s.model()) + " makespan %d" % s.model()[mk].as_long()) if r == sat else "-"
+
+
+for retained in (["PPQ", "PQP", "QPP"], ["PPQ"], ["PPP"]):
+    for strict in (False, True):
+        r, w = query(retained, strict)
+        print("    retained %-17s cycles %s U: %-5s %s"
+              % ("{" + ",".join(retained) + "}", "< " if strict else "<=", r, w))
+
+# The "only if" direction needs U = OPT: with a looser bound the query can be SAT although every
+# optimum is retained.
+U = 3
+r, w = query(["PPQ", "PQP", "QPP"], False)
+print("    loose bound U = 3, retained {PPQ,PQP,QPP} cycles <= U: %s %s" % (r, w))

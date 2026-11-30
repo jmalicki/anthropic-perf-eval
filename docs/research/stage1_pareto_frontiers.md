@@ -19,6 +19,95 @@ Every claim carries one label:
 One objective stays primary throughout: **simulator cycles** of the whole stitched kernel. Every
 coordinate below is a proxy for it. No front, floor or score replaces it.
 
+## Exact all-optima criterion (stated first, separately from the hypothesis)
+
+This criterion is exact. The hypothesis in section 1 is not: it is about ranking and approximation.
+
+**Setting.**
+
+- `S` is the set of full schedules: every Stage 1 and Stage 2 decision, down to issue cycles.
+- `c(s)` is the simulator cycle count of schedule `s`. `OPT` is the minimum of `c` over `S`.
+- `pi(s)` is the Stage 1 projection of `s`: the choices Stage 1 makes (site encodings, a front entry
+  per site).
+- `R` is the set of projections Stage 1 retains. Stage 2 searches `pi^{-1}(R)`, the schedules whose
+  projection is retained.
+- `U` is a validated upper bound: `U = c(s0)` for a schedule `s0` that has been simulated and checked.
+
+**Query.** `Q_le(R, U)`: does there exist `s` in `S` with `pi(s)` not in `R` and `c(s) <= U`?
+`Q_lt(R, U)` is the same query with `c(s) < U`.
+
+**THEOREM (all optima).**
+
+1. If `Q_le(R, U)` is UNSAT, every optimal schedule has its projection in `R`. Stage 2 restricted to
+   `R` can then reach every optimal schedule.
+2. Conversely, if `U = OPT` and every optimal schedule has its projection in `R`, then `Q_le` is
+   UNSAT. So when `U = OPT`, the condition is exact: UNSAT if and only if all optima are retained.
+3. If `U > OPT`, UNSAT is still sufficient but no longer necessary. A retained-everything `R` can
+   still give SAT, through a non-optimal schedule with `c <= U` outside `R`.
+
+*Sketch.*
+
+1. An optimal `s` has `c(s) = OPT <= U`. If `pi(s)` were not in `R`, `s` would satisfy the query.
+2. When `U = OPT`, any `s` that satisfies the query is optimal, so it would be an optimum outside `R`.
+3. The test below gives a counterexample with `U = 3`.
+
+**THEOREM (strict query preserves the value, not the ties).** If `Q_lt(R, U)` is UNSAT, then every
+schedule with `c < U` has its projection in `R`.
+
+- If `OPT < U`, every optimum is retained.
+- If `OPT = U`, optima outside `R` can exist, so tied optimal schedules can be lost. The optimal
+  *value* is still held, but by the incumbent `s0`, which need not lie in `pi^{-1}(R)`.
+- So the value is preserved by "Stage 2 over `R`, plus the incumbent", not by the restriction alone.
+
+*Sketch.* Same argument with `<`.
+
+**Many-to-one projections.** `pi` may map many schedules to one projection (here: every ordering of
+issue cycles maps to one choice string). The criterion is then over projections. "Every optimal
+schedule" means every optimal schedule **up to regeneration**: Stage 2 must be able to regenerate
+every schedule in `pi^{-1}(p)` for each retained `p`.
+
+- **SCOPED GUARANTEE.** The guarantee is only as strong as that regeneration.
+- If Stage 2 adds pins, windows or caps of its own, it searches a subset of `pi^{-1}(R)`. The
+  criterion then says nothing about what those pins remove (uncertainty note, D6).
+
+**Statuses.** SAT returns a schedule outside `R` that can be checked. UNSAT is a proof relative to
+the encoded `S`, `c` and `pi`. UNKNOWN proves nothing (uncertainty note, D5). Every guarantee above
+is conditional on `S` being modelled exactly, which is why the test uses a small instance.
+
+**Exact test** (Part 3 of `docs/research/stage1_pareto_z3_demo.py`, z3 4.15.8; full output in
+section 10).
+
+- The instance is witness (a), section 5.1: three sites, each `P` (one `F` op) or `Q` (two chained
+  `V` ops), with one `V` and one `F` slot per cycle.
+- A full schedule is the site choices plus issue cycles. `pi` is the choice string.
+- `U = 2` comes from a model schedule. Makespan `<= 1` is UNSAT, so `U = OPT`.
+- Z3 enumerates all 6 optimal schedules: 2 each for projections `PPQ`, `PQP` and `QPP`.
+
+```text
+Part 3: all-optima criterion on witness (a); projection = site choices (e.g. 'PPQ')
+    validated upper bound U = 2 from plan QPP
+    any schedule with makespan <= 1: unsat (so U = OPT = 2)
+    all optimal schedules: 6, projections: {'PPQ': 2, 'PQP': 2, 'QPP': 2}
+    retained {PPQ,PQP,QPP}     cycles <= U: unsat -
+    retained {PPQ,PQP,QPP}     cycles <  U: unsat -
+    retained {PPQ}             cycles <= U: sat   PQP makespan 2
+    retained {PPQ}             cycles <  U: unsat -
+    retained {PPP}             cycles <= U: sat   QPP makespan 2
+    retained {PPP}             cycles <  U: unsat -
+    loose bound U = 3, retained {PPQ,PQP,QPP} cycles <= U: sat PPP makespan 3
+```
+
+Reading the output:
+
+- **Full retained set `{PPQ, PQP, QPP}`.** `<= U` is UNSAT, so every optimum is retained.
+- **Too-small set `{PPQ}`.**
+  - `<= U` is SAT and returns the lost tied optimum `PQP` (makespan 2).
+  - `< U` is UNSAT. The strict query does not notice the loss.
+- **Set `{PPP}`, which contains no optimum.** `< U` is still UNSAT. The value 2 survives only
+  through the incumbent, since Stage 2 over `{PPP}` alone gives 3 (section 5.1).
+- **Loose bound `U = 3`.** `<= U` is SAT through `PPP` even though every optimum is retained.
+  This is part 3 of the theorem.
+
 ## 0. Motivation
 
 **OBSERVATION** (local measurements from uncommitted experiment artifacts; not reproducible from
@@ -39,9 +128,10 @@ the repository):
 This is the shape the hypothesis is about. A Stage 1 that ranks by one score, or that prunes on
 scratch with a safety margin of more than 3 words, would not have offered the 897's choices.
 
-## 1. The hypothesis
+## 1. The exploratory ranking hypothesis
 
-**H (CONJECTURE).** Fix the site classes of the 902-frontier plan (first three-bit address and its
+**H, the exploratory ranking hypothesis (CONJECTURE).** It concerns ordering and approximation
+quality, not exactness. The exact criterion is the first section. Fix the site classes of the 902-frontier plan (first three-bit address and its
 carry, shared child/grandchild bank, shallow overlap). For each site, let Stage 1 compute an
 epsilon-Pareto set over the demand vector
 
@@ -566,6 +656,7 @@ non-dominated: without it, `AB = (5,5)` would dominate it.
    is complete: coverage is UNSAT, so `B = (3,3)` is off the front. With `bit` released at cycle 2
    and one V slot per cycle, plan `A` cannot finish in 3 cycles (UNSAT), and plan `B` can (SAT). This
    is a reversal in the sense of section 9, found by Stage 2 and invisible to the totals.
+5. **All-optima criterion.** Part 3 runs the exact test of the first section on witness (a).
 
 Output (z3 4.15.8; run twice, identical):
 
@@ -601,6 +692,18 @@ Part 2: witness (b). Totals (V ops, longest path): A=(2,2), B=(3,3)
     plan A makespan <= 4: sat [('a1', 2), ('a2', 3)]
     plan B makespan <= 3: sat [('b1', 1), ('b2', 2), ('c', 0)]
     plan B makespan <= 4: sat [('b1', 1), ('b2', 2), ('c', 0)]
+
+Part 3: all-optima criterion on witness (a); projection = site choices (e.g. 'PPQ')
+    validated upper bound U = 2 from plan QPP
+    any schedule with makespan <= 1: unsat (so U = OPT = 2)
+    all optimal schedules: 6, projections: {'PPQ': 2, 'PQP': 2, 'QPP': 2}
+    retained {PPQ,PQP,QPP}     cycles <= U: unsat -
+    retained {PPQ,PQP,QPP}     cycles <  U: unsat -
+    retained {PPQ}             cycles <= U: sat   PQP makespan 2
+    retained {PPQ}             cycles <  U: unsat -
+    retained {PPP}             cycles <= U: sat   QPP makespan 2
+    retained {PPP}             cycles <  U: unsat -
+    loose bound U = 3, retained {PPQ,PQP,QPP} cycles <= U: sat PPP makespan 3
 ```
 
 **What the proofs mean, and do not.**
