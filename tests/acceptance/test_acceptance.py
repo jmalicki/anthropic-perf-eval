@@ -137,3 +137,116 @@ from .producers import env_producers  # noqa: E402
 def test_acceptance_lane_a(producer):
     rep = accept(producer)
     print(f"\nACCEPTANCE lane A {producer.name}: optimum {rep['optimum']}, {rep['n_optimal']}/{rep['n_assignments']}")
+
+
+# ---------------------------------------------------------------------------------------------
+# Check C pieces: implements (H1) and the memory comparison (H2), without a build
+# ---------------------------------------------------------------------------------------------
+def _fake_sched(sel_lowering, const_lowering):
+    """A minimal scheduler JSON: one select_choice (id 5) and one const_choice (id 6)."""
+    ssa = [dict(id=5, opcode="select_choice", engine="flow", select_fma_vector_ops=1),
+           dict(id=6, opcode="const_choice", engine="load")]
+    ops = [dict(opcode=o, from_select_choice=5) for o in sel_lowering]
+    ops += [dict(opcode=o, from_const_choice=6) for o in const_lowering]
+    return dict(ssa_ops=ssa, ops=ops)
+
+
+def test_implements_accepts_the_selection_and_rejects_the_default():
+    from solver.count_bounds import replay
+    sched = _fake_sched(["vselect"], ["const"])
+    out = replay.implements(sched, {"5": "vselect", "6": "load"})
+    assert sorted(out["checked"]) == ["5", "6"]
+    # the default kernel against a NON-default selection must fail
+    with pytest.raises(replay.ReplayFailure, match="selected 'fma', kernel lowered 'vselect'"):
+        replay.implements(sched, {"5": "fma", "6": "load"})
+    with pytest.raises(replay.ReplayFailure, match="selected 'add_imm'"):
+        replay.implements(sched, {"5": "vselect", "6": "add_imm"})
+    # the fma path lowers to one multiply_add (select_fma_vector_ops = 1)
+    assert replay.implements(_fake_sched(["multiply_add"], ["add_imm"]), {"5": "fma", "6": "add_imm"})
+
+
+def test_implements_is_not_vacuous():
+    from solver.count_bounds import replay
+    with pytest.raises(replay.ReplayFailure, match="vacuous"):
+        replay.implements(_fake_sched(["vselect"], ["const"]), {"not_an_ssa_id": "a"})
+    with pytest.raises(replay.ReplayFailure, match="not checkable"):
+        replay.implements(_fake_sched(["vselect"], ["const"]), {"5": "vselect", "x": "a"}, require_all=True)
+
+
+def test_memory_comparison_checks_indices_unless_values_only():
+    from solver.count_bounds import replay
+    expected = [0] * 10 + [1, 2, 3, 4]         # indices at 4..7, values from 10
+    mem = list(expected)
+    assert replay.memory_matches(mem, expected, 4, 10, values_only=False)
+    mem[5] = 99                                  # wrong index
+    assert not replay.memory_matches(mem, expected, 4, 10, values_only=False)
+    assert replay.memory_matches(mem, expected, 4, 10, values_only=True)   # not compared when values_only
+    mem2 = list(expected)
+    mem2[11] = 7                                 # wrong value: fails either way
+    assert not replay.memory_matches(mem2, expected, 4, 10, values_only=True)
+    assert not replay.memory_matches(mem2, expected, 4, 10, values_only=False)
+
+
+@pytest.mark.skipif(not (KERNEL and SSA), reason="set ACCEPTANCE_KERNEL and ACCEPTANCE_SSA")
+def test_replay_compares_indices_when_the_kernel_does_not_say_values_only(tmp_path):
+    """A values-only kernel stores no indices: relabelled as not values_only, replay must fail."""
+    from solver.count_bounds import replay
+    k = json.loads(Path(KERNEL).read_text())
+    assert k["values_only"] is True
+    k["values_only"] = False
+    path = tmp_path / "k.json"
+    path.write_text(json.dumps(k))
+    with pytest.raises(replay.ReplayFailure, match="values and indices"):
+        replay.replay(path, SSA, dataflow=False)
+
+
+# ---------------------------------------------------------------------------------------------
+# Check C on a kernel the test builds itself (runs in CI: no env vars)
+# ---------------------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def built_2r16(tmp_path_factory):
+    """(kernel path, scheduler path) of the 2-round, batch-16 greedy kernel. A subprocess:
+    scheduler_rs and the OR-Tools Python package cannot share one process."""
+    import subprocess
+    import sys
+    import importlib.util
+    if importlib.util.find_spec("scheduler_rs") is None:  # never import it here: it segfaults next to ortools
+        pytest.skip("scheduler_rs is not installed")
+    root = Path(__file__).resolve().parent.parent.parent
+    d = tmp_path_factory.mktemp("acc_kernel")
+    sched, kernel = d / "sched.json", d / "k.json"
+    subprocess.run([sys.executable, str(root / "generate_ssa_kernel.py"), "--rounds", "2", "--batch-size", "16",
+                    "--use-greedy", "-q", "--output-json", str(sched), "--save-kernel", str(kernel)],
+                   cwd=root, check=True, capture_output=True, timeout=300)
+    return kernel, sched
+
+
+def _source_encoding_of(sched_path):
+    from solver.count_bounds.from_ssa import _source_encoding
+    d = json.loads(sched_path.read_text())
+    return {str(o["id"]): _source_encoding(o, d["ops"])[0] for o in d["ssa_ops"]
+            if o["opcode"] in ("select_choice", "const_choice")}
+
+
+def test_built_kernel_implements_its_own_encoding_and_not_a_flipped_one(built_2r16):
+    from solver.count_bounds import replay
+    _, sched = built_2r16
+    enc = _source_encoding_of(sched)
+    assert enc, "the 2r16 kernel has no choice ops"
+    out = replay.implements(sched, enc)
+    assert len(out["checked"]) == len(enc)
+    flip = {"vselect": "fma", "fma": "vselect", "load": "add_imm", "add_imm": "load"}
+    sid = sorted(enc)[0]
+    wrong = dict(enc, **{sid: flip[enc[sid]]})
+    with pytest.raises(replay.ReplayFailure, match="does not implement"):
+        replay.implements(sched, wrong)
+
+
+def test_built_kernel_replays_at_its_own_size(built_2r16):
+    """Tiny size (height 10 is the default but rounds=2, batch=16): the size comes from the kernel."""
+    from solver.count_bounds import replay
+    kernel, sched = built_2r16
+    k = json.loads(kernel.read_text())
+    assert (k["rounds"], k["batch_size"]) == (2, 16)
+    out = replay.replay(kernel, sched)
+    assert "PROVED" in out["dataflow"] and out["cycles"] > 0

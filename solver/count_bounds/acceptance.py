@@ -7,14 +7,17 @@ instance:
   O  the exhaustive oracle (``oracle.py``: every assignment, solved exactly, independent
      formulation) and the unrestricted Stage 2 agree on the optimum AND on the full set of optimal
      assignments (this validates Stage 2 itself against the oracle);
-  A  for each way of getting U, every optimal assignment satisfies the Stage 1 certificate
-     (every proved endpoint and restriction), and U >= optimum. Ties are included: the oracle's set is
-     the full set of optima;
+  A  for each way of getting U, EVERY assignment with a schedule of cost <= U (the oracle solves all of
+     them, not only the optimal ones) satisfies the Stage 1 certificate (every proved endpoint and
+     restriction), and U >= optimum. Ties are included;
   B  the Stage 2 selection with the certificate folded in is OPTIMAL, its value equals the oracle
      optimum, its schedule validates against the ORIGINAL instance, its assignment is in the
      oracle's optimal set, and the reduced model's set of optimal assignments equals the oracle's;
-  C  when a materialiser is given, the kernel replays correctly (``replay.replay``: simulator on both
-     header layouts and two seeds, plus ``verification.kernel_dataflow``).
+  C  when a materialiser is given, for each distinct Stage 2 selection: the kernel's scheduler JSON
+     lowered every checkable choice site as selected (``replay.implements``; a kernel that ignores the
+     selection fails), and the kernel replays (``replay.replay``: simulator on both header layouts and
+     two seeds at the kernel's own problem size, values and, unless values_only, indices, plus
+     ``verification.kernel_dataflow``).
 
 Independence limits. The oracle shares with Stage 2 (a) the instance format and its reading
 (``validate.required``), (b) the ``validate`` checker, and (c) the scratch rule: values are rectangles
@@ -73,6 +76,7 @@ def accept(producer: Producer, time_limit=60.0) -> dict:
                                 f"only oracle {sorted(opt_set - {_key(v) for v in s2_vecs})[:3]}")
     report["checks"].append("O")
 
+    selections = {}  # distinct Stage 2 selections over the U methods (C materialises each)
     for upper in producer.uppers:
         cert = bounds.derive(inst, upper, time_limit=time_limit)
         tag = f"U[{upper}]"
@@ -83,10 +87,15 @@ def accept(producer: Producer, time_limit=60.0) -> dict:
             continue
         if cert["U"] < opt:
             raise AcceptanceFailure(f"A {tag}: U={cert['U']} below the optimum {opt}: the 'feasible' schedule is not")
-        for enc in orc["optimal"]:
+        # the theorem covers EVERY assignment that has a schedule of cost <= U, not only the optimal ones
+        within = [dict(k) for k, v in orc["values"].items() if v is not None and not isinstance(v, str)
+                  and v <= cert["U"]]
+        for enc in within:
             bad = bounds.violations(cert, enc)
             if bad:
-                raise AcceptanceFailure(f"A {tag}: optimal assignment {enc} violates the certificate: {bad[:3]}")
+                raise AcceptanceFailure(f"A {tag}: assignment {enc} (value {orc['values'][_key(enc)]} <= U) "
+                                        f"violates the certificate: {bad[:3]}")
+        report.setdefault("A_assignments_within_U", {})[upper] = len(within)
         report["checks"].append(f"A[{upper}]")
         # B
         fi, fb, rep = fold.fold(inst, cert["restrictions"])
@@ -106,15 +115,17 @@ def accept(producer: Producer, time_limit=60.0) -> dict:
                                     f"({len(red_vecs)} vs {len(opt_set)})")
         report["checks"].append(f"B[{upper}]")
         report[tag] = dict(U=cert["U"], restrictions=cert["restrictions"], selected=r["schedule"]["encoding"])
-        selected = (r["schedule"], inst)
+        selections[_key(r["schedule"]["encoding"])] = r["schedule"]
 
     # C
     if producer.materialise is not None:
         from . import replay
-        if not producer.uppers or "selected" not in locals():
+        if not selections:
             raise AcceptanceFailure("C: no Stage 2 selection to materialise")
-        sched, inst_ = selected
-        kernel, ssa = producer.materialise(inst_, sched["encoding"], sched)
-        report["replay"] = replay.replay(kernel, ssa)
+        report["replay"] = []
+        for sched in selections.values():
+            kernel, ssa = producer.materialise(inst, sched["encoding"], sched)
+            impl = replay.implements(ssa, sched["encoding"])  # the kernel IS the selection (H1)
+            report["replay"].append(dict(encoding=sched["encoding"], implements=impl, **replay.replay(kernel, ssa)))
         report["checks"].append("C")
     return report

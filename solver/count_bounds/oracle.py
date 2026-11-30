@@ -38,7 +38,7 @@ def assignments(inst):
         yield dict(zip(sids, combo))
 
 
-def solve_assignment(inst, enc, upper=None, time_limit=60.0):
+def solve_assignment(inst, enc, upper=None, time_limit=60.0, det_time=60.0):
     """Exact optimum of one fixed assignment, ``(status, makespan, schedule)``.
 
     ``upper``: add ``makespan <= upper`` (inclusive); INFEASIBLE then means "worse than upper"."""
@@ -137,6 +137,7 @@ def solve_assignment(inst, enc, upper=None, time_limit=60.0):
     s.parameters.num_workers = 1
     s.parameters.random_seed = 0
     s.parameters.max_time_in_seconds = time_limit
+    s.parameters.max_deterministic_time = det_time
     st = s.Solve(m)
     name = s.StatusName(st)
     if name == "INFEASIBLE":
@@ -150,27 +151,33 @@ def solve_assignment(inst, enc, upper=None, time_limit=60.0):
     return name, s.Value(mk), sched
 
 
-def exhaustive(inst, time_limit=60.0, max_assignments=5000):
-    """``dict(optimum, optimal (list of encodings), per_assignment {key: value|None}, schedules)``.
+def exhaustive(inst, time_limit=60.0, det_time=60.0, max_assignments=5000, full=True):
+    """``dict(optimum, optimal, values, schedules, n_assignments)``.
 
-    Every assignment is solved (with ``makespan <= best so far`` as a cutoff, which cannot lose a
-    tie: the bound is inclusive). A kept schedule is validated against the instance."""
+    ``full`` (default): every assignment is solved to its own optimum, so ``values[key]`` is that
+    value for EVERY assignment (needed to check a certificate against every assignment of value <= U,
+    not only the optimal ones). ``full=False``: each solve is cut off at the best value so far
+    (inclusive, so ties are kept) and ``values`` holds ``">best"`` for the worse ones; faster, and the
+    optimal set is the same. Every kept schedule is validated against the instance. Solves are
+    bounded by a deterministic-time budget; a solve that hits any budget raises ``Unproved``."""
     all_enc = list(assignments(inst))
     if len(all_enc) > max_assignments:
         raise ValueError(f"{len(all_enc)} assignments exceed max_assignments={max_assignments}")
     best, optimal, schedules, values = None, [], {}, {}
     for enc in all_enc:
-        st, v, sched = solve_assignment(inst, enc, best, time_limit)
+        st, v, sched = solve_assignment(inst, enc, None if full else best, time_limit, det_time)
         key = tuple(sorted(enc.items()))
         if st == "INFEASIBLE":
-            values[key] = None if best is None else f">{best}"
+            values[key] = None if full else (None if best is None else f">{best}")
             continue
         check = validate(inst, sched, v)
         if not check["ok"]:
             raise AssertionError(f"oracle schedule for {enc} invalid: {check['errors']}")
         values[key] = v
-        if best is None or v < best:
-            best, optimal, schedules = v, [], {}
-        optimal.append(enc)
         schedules[key] = sched
+        if best is None or v < best:
+            best, optimal = v, []
+        if v == best:
+            optimal.append(enc)
+    schedules = {k: v for k, v in schedules.items() if values[k] == best}
     return dict(optimum=best, optimal=optimal, values=values, schedules=schedules, n_assignments=len(all_enc))
