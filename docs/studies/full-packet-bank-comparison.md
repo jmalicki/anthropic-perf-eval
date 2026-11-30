@@ -31,3 +31,40 @@ uv run python -m scripts.packet_bank_rounds \
   --ours 934 "$SSA_934" "$KERNEL_934" --ours 937 "$SSA_937" "$KERNEL_937" \
   --out "$STUDY_DIR/packet-group-trace.json"
 ```
+
+## What blocked full width
+
+On the original compiler, applying 16, 24 and 32 packed grandchild-bank sites reported peaks of 1,572, 1,828 and 2,084 words. Changing the in-flight setting from 32 to 8 and disabling justification left the 32-site peak at 2,084. The address allocator retained a cycle-zero interval for each entirely unused vector alias left in the group map after DCE. Each grandchild-bank rewrite removed four old input packs and therefore added 32 phantom scratch words to that accounting. The allocator correction excludes dead aliases while keeping definitions, lane uses and reserved locations. With that correction and the full portable reference-shaped layout, all 32 grandchild-bank sites fit in 1,373 words and run in **919 cycles**. The matched full-width shape with both bank and deep-pointer recurrences disabled takes 944 cycles. All four compared 934, 937, 919 and 944 points preserve the visible non-index memory frame.
+
+The original wavefront scheduler also joins chains connected by memory orders, which can make the in-flight setting ineffective. A tested alternative admits the exact prerequisites of each selected chain, leaves terminal restoration stores out of admission counts, and honors every RAW, WAR and WAW at issue. At the 919 seed, it reaches 918 cycles with 1,429 live words. The cap-32 affine-address plan already reaches 918 with 1,389 words under the original scheduler. Applying directional admission to that graph ties 918 and lowers peak scratch to 1,325 words. Directional admission did not improve the best measured cycle count. [Trial trace](full-packet-bank-followup-trials.json)
+
+## Two-way child bank experiment
+
+The portable 919 graph uses 16 scalar XORs and one select at every depth-6 site. The experiment matches both XOR packs and the shared incoming vector in finished SSA. It checks that the two raw payloads and the four grandchild payloads come from the same per-lane packet loads. A separate pool of restored bank/sink pairs receives eight default writes and eight conditional overrides, then reloads a single vector and applies the XOR once. Different pairs for children and grandchildren allow their memory lifetimes to overlap in source order. The parent graph keeps the original four-write grandchild lowering.
+
+| Requested and applied child sites | Simulator cycles | Peak live words | ALU / VALU / load / store / flow slots |
+|---:|---:|---:|---|
+| 0 | **919** | 1,373 | 10,868 / 5,458 / 1,677 / 1,087 / 614 |
+| 1 | **919** | 1,405 | 10,878 / 5,458 / 1,676 / 1,103 / 616 |
+| 8 | 975 | 1,508 | 10,092 / 5,556 / 1,684 / 1,215 / 615 |
+| 16 | 988 | 1,500 | 9,604 / 5,609 / 1,692 / 1,343 / 615 |
+| 24 | 1,005 | 1,500 | 9,004 / 5,676 / 1,700 / 1,471 / 615 |
+| 32 | 1,010 | 1,500 | 8,652 / 5,712 / 1,708 / 1,599 / 615 |
+
+The stage-one experiment calibrated six coverages and used CP-SAT to select eight further child prefixes. One and five sites tied the matched 919 control and used more scratch. At all 32 sites, arithmetic demand falls by 23 vector-equivalents, but the fixed VALU issue floor grows from 910 to 952 cycles as the scheduler shifts fewer operations to ALU. This leaves a 1,010-cycle complete schedule and a 906-cycle capacity floor when the two arithmetic engines are pooled. The 918 affine-cap follow-up similarly retained its zero-child control, even when tested with directional admission. The next comparison would need to isolate the effect of banking only later or dispersed cohorts and measure actual issue overlap.
+
+Both the one-site and full-coverage child-bank plans passed temporal SSA equivalence against the 919 control on both header layouts with zero Z3 queries. Both also passed independent machine replay and the strict frozen harness. The lower-scratch directional 918 plan passed machine replay and the strict frozen harness.
+
+The measurement driver is on the experimental branch at `acbfbb8`. It uses the full-width 919 plan as its seed and keeps the original layout, pointer and grandchild options fixed. Compile that revision and run the phases in separate processes.
+
+```sh
+sh scripts/build_scheduler_rs.sh --release
+uv run python -m scripts.study_packet_child_bank calibrate "$STUDY_DIR" --seed "$PLAN_919"
+uv run python -m scripts.study_packet_child_bank propose "$STUDY_DIR" --budget 8
+uv run python -m scripts.study_packet_child_bank evaluate "$STUDY_DIR" --seed "$PLAN_919"
+uv run python -m verification.ssa_equivalence "$STUDY_DIR/control.ssa.json" \
+  "$STUDY_DIR/active.ssa.json" --values-only --temporal-memory
+uv run python -m verification.kernel_dataflow --kernel "$STUDY_DIR/active.kernel.json" \
+  --scheduler "$STUDY_DIR/active.ssa.json"
+sh scripts/check_upstream.sh --strict --kernel "$STUDY_DIR/active.kernel.json"
+```

@@ -1,0 +1,2541 @@
+{
+  "stage1_child_bank_on_919": [
+    {
+      "requested": 0,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1373,
+      "slots": {
+        "alu": 10868,
+        "valu": 5458,
+        "load": 1677,
+        "store": 1087,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "e256d795a79c3e5fbc8b93c33dbc1a0b9c8654c1d68c1bd39bd827fbe71350e0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 1,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1405,
+      "slots": {
+        "alu": 10878,
+        "valu": 5458,
+        "load": 1676,
+        "store": 1103,
+        "flow": 616
+      },
+      "arithmetic_equivalents": 6817.75,
+      "capacity_floor": 910,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 1,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "73fd13d2d4b31258e1bb9e045e8f2e0950ff0154826479027abaa7eee386d5b1",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 8,
+      "cycles": 975,
+      "schedule": 973,
+      "peak": 1508,
+      "slots": {
+        "alu": 10092,
+        "valu": 5556,
+        "load": 1684,
+        "store": 1215,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6817.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 8,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "2e40b43564ac511ec91f0a8a0d006dce86bb9848049747c5bc14e2b2152d7d70",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 16,
+      "cycles": 988,
+      "schedule": 986,
+      "peak": 1500,
+      "slots": {
+        "alu": 9604,
+        "valu": 5609,
+        "load": 1692,
+        "store": 1343,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6809.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 16,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "6b021bb214fea908a27f27bcef31fade8e789339cd4d93852e32d6c7ad746d7d",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 24,
+      "cycles": 1005,
+      "schedule": 1003,
+      "peak": 1500,
+      "slots": {
+        "alu": 9004,
+        "valu": 5676,
+        "load": 1700,
+        "store": 1471,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6801.5,
+      "capacity_floor": 907,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 24,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "ef8aa7a8befa5bc9152f6cf39ee9f54482d7929eacdb60e35efb9b6d619c8142",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 32,
+      "cycles": 1010,
+      "schedule": 1008,
+      "peak": 1500,
+      "slots": {
+        "alu": 8652,
+        "valu": 5712,
+        "load": 1708,
+        "store": 1599,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6793.5,
+      "capacity_floor": 906,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 32,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "4f2c3169eafaf39be5974d3f9213efebcdee08db2d006cafaf33969b37c44869",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 2,
+      "estimated": 927.0,
+      "cycles": 920,
+      "schedule": 918,
+      "peak": 1453,
+      "slots": {
+        "alu": 10888,
+        "valu": 5458,
+        "load": 1677,
+        "store": 1119,
+        "flow": 616
+      },
+      "arithmetic_equivalents": 6819.0,
+      "capacity_floor": 910,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 2,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "c4d78b440e702cd1c0992b93780af79269f26e7b43042375d57d299ee8278352",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 3,
+      "estimated": 935.0,
+      "cycles": 921,
+      "schedule": 919,
+      "peak": 1440,
+      "slots": {
+        "alu": 10906,
+        "valu": 5457,
+        "load": 1678,
+        "store": 1135,
+        "flow": 616
+      },
+      "arithmetic_equivalents": 6820.25,
+      "capacity_floor": 910,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 3,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "9e6e0e64992e91231722083967cba1f7ef0e366e1d00a3d25f40f11f0ae988fa",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 4,
+      "estimated": 943.0,
+      "cycles": 920,
+      "schedule": 918,
+      "peak": 1496,
+      "slots": {
+        "alu": 10876,
+        "valu": 5462,
+        "load": 1679,
+        "store": 1151,
+        "flow": 616
+      },
+      "arithmetic_equivalents": 6821.5,
+      "capacity_floor": 910,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 4,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "6c3e663e8cdf17c2a6bb33e8a03339f1f482888b5e79210fea78d26b99021e25",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 5,
+      "estimated": 951.0,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1501,
+      "slots": {
+        "alu": 10884,
+        "valu": 5460,
+        "load": 1681,
+        "store": 1167,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6820.5,
+      "capacity_floor": 910,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 5,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "7f4ee0953db777f20c2cc5c750e10f3a61294a326a110c9b84866d55523670ec",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 6,
+      "estimated": 959.0,
+      "cycles": 920,
+      "schedule": 918,
+      "peak": 1525,
+      "slots": {
+        "alu": 10876,
+        "valu": 5460,
+        "load": 1683,
+        "store": 1183,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6819.5,
+      "capacity_floor": 910,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 6,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "8d71a2ec944bfd205f4ece0aa014e19ca38251c78f06d0a1e43607347538cadf",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 7,
+      "estimated": 967.0,
+      "cycles": 974,
+      "schedule": 972,
+      "peak": 1490,
+      "slots": {
+        "alu": 10068,
+        "valu": 5560,
+        "load": 1684,
+        "store": 1199,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6818.5,
+      "capacity_floor": 910,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 7,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "5cefd3c5cc1137d6021451d0d2ada0eec2272da1ea89c0c4a49685aa9e046861",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 9,
+      "estimated": 976.62,
+      "cycles": 977,
+      "schedule": 975,
+      "peak": 1500,
+      "slots": {
+        "alu": 9972,
+        "valu": 5570,
+        "load": 1685,
+        "store": 1231,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 9,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "5b04ad44d96ce0b60a8d52fc3d8cefadd65ca245950e8123c5aff45f306fb438",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 10,
+      "estimated": 978.25,
+      "cycles": 979,
+      "schedule": 977,
+      "peak": 1500,
+      "slots": {
+        "alu": 9924,
+        "valu": 5575,
+        "load": 1686,
+        "store": 1247,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6815.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-child-bank": 10,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "5ca155738828e10a86b8479ffa540d6125fbcf09cdccc4e99c95d69549a5ce9a",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    }
+  ],
+  "child_bank_calibration_on_918": [
+    {
+      "requested": 0,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1389,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1677,
+        "store": 1087,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "2ceef0dec409bc7438e04f19c310ec4be215b17011779226bf78e1fadff0f402",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 1,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1445,
+      "slots": {
+        "alu": 10870,
+        "valu": 5451,
+        "load": 1676,
+        "store": 1103,
+        "flow": 628
+      },
+      "arithmetic_equivalents": 6809.75,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 1,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "6f2fd1a132e85976759655b7e3bea42f90354025c0759b15fbc0b15053932fcc",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 8,
+      "cycles": 973,
+      "schedule": 971,
+      "peak": 1508,
+      "slots": {
+        "alu": 10060,
+        "valu": 5552,
+        "load": 1684,
+        "store": 1215,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6809.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 8,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "7818478b7ad6a504f709e45607c14669801054fc0382ed875f5f5e86993d81e5",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 16,
+      "cycles": 985,
+      "schedule": 983,
+      "peak": 1500,
+      "slots": {
+        "alu": 9596,
+        "valu": 5602,
+        "load": 1692,
+        "store": 1343,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6801.5,
+      "capacity_floor": 907,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 16,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "370c99f7a38c5ce73c3dcdbc4efedd84cebe8784312b7662db74c9d3cf0ba1a7",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 24,
+      "cycles": 1002,
+      "schedule": 1000,
+      "peak": 1500,
+      "slots": {
+        "alu": 9004,
+        "valu": 5668,
+        "load": 1700,
+        "store": 1471,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6793.5,
+      "capacity_floor": 906,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 24,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "d67f9c300ee4f6df9a350ad272feb9074af364eb9b10ae4d018147fabe9be703",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "requested": 32,
+      "cycles": 1007,
+      "schedule": 1005,
+      "peak": 1500,
+      "slots": {
+        "alu": 8660,
+        "valu": 5703,
+        "load": 1708,
+        "store": 1599,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6785.5,
+      "capacity_floor": 905,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 32,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "a83b172bbca016ee45783ce5286ed923082e60909d860c23efb0f13941975bcf",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    }
+  ],
+  "child_bank_with_scheduler_variants_on_918": [
+    {
+      "cap": 0,
+      "priority": "wavefront-banks",
+      "window": 16,
+      "flow": "chain-first",
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1325,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "95f8f691647e691a8d5b2dcded255e4ff812c0e339269ed5c3f05700c7cced8d",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 1,
+      "priority": "wavefront-banks",
+      "window": 16,
+      "flow": "chain-first",
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1341,
+      "slots": {
+        "alu": 10870,
+        "valu": 5451,
+        "load": 1676,
+        "store": 1103,
+        "flow": 628
+      },
+      "arithmetic_equivalents": 6809.75,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 1,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "860eedb4c4dde835da17c7a99cf796e75bdb5219113c4a341aa7e55872817ada",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 4,
+      "priority": "wavefront-banks",
+      "window": 16,
+      "flow": "chain-first",
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1357,
+      "slots": {
+        "alu": 10876,
+        "valu": 5454,
+        "load": 1679,
+        "store": 1151,
+        "flow": 628
+      },
+      "arithmetic_equivalents": 6813.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 4,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "0912d56ad489221e917171cccda6f3cddd04873f5fa8fdfdb68ab277042c03fa",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 8,
+      "priority": "wavefront-banks",
+      "window": 16,
+      "flow": "chain-first",
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1534,
+      "slots": {
+        "alu": 10860,
+        "valu": 5452,
+        "load": 1684,
+        "store": 1215,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6809.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 8,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "0dc07077ba9af337ef580b3747e70999bf114f28220e4bc41f7e9894a87fc571",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 16,
+      "priority": "wavefront-banks",
+      "window": 16,
+      "flow": "chain-first",
+      "cycles": 1016,
+      "schedule": 1014,
+      "peak": 1496,
+      "slots": {
+        "alu": 9100,
+        "valu": 5664,
+        "load": 1693,
+        "store": 1343,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6801.5,
+      "capacity_floor": 907,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 16,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "8d4722bcc61f71ffac817bfd44c5c12a5b66a496bbaa68a04eaf91d2427751b4",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 32,
+      "priority": "wavefront-banks",
+      "window": 16,
+      "flow": "chain-first",
+      "cycles": 954,
+      "schedule": 952,
+      "peak": 1496,
+      "slots": {
+        "alu": 10252,
+        "valu": 5504,
+        "load": 1708,
+        "store": 1599,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6785.5,
+      "capacity_floor": 905,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 32,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "02c56c141782be7a16ae22ee07647977c7ca4b51ec738ffae79479264c9ef5b6",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 4,
+      "priority": "wavefront-banks",
+      "window": 24,
+      "flow": "chain-first",
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1445,
+      "slots": {
+        "alu": 10876,
+        "valu": 5454,
+        "load": 1678,
+        "store": 1151,
+        "flow": 629
+      },
+      "arithmetic_equivalents": 6813.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 4,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "e967ccbbc237e63fa38b3da8df755bdb586f3be41268a08b2a4ae6020cc28f9e",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 8,
+      "priority": "wavefront-banks",
+      "window": 24,
+      "flow": "chain-first",
+      "cycles": 964,
+      "schedule": 962,
+      "peak": 1478,
+      "slots": {
+        "alu": 9868,
+        "valu": 5576,
+        "load": 1685,
+        "store": 1215,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6809.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 8,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "a7f16cc5b68ed77262ddf28d0b00311f1e5b4d7926e43e6f443f167c698b11dd",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 32,
+      "priority": "wavefront-banks",
+      "window": 24,
+      "flow": "chain-first",
+      "cycles": 989,
+      "schedule": 987,
+      "peak": 1488,
+      "slots": {
+        "alu": 9468,
+        "valu": 5602,
+        "load": 1708,
+        "store": 1599,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6785.5,
+      "capacity_floor": 905,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 32,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "55dd59b0f80d0a9f8ff4d0d195e18f0f1c83deab6a5e89bf6bf8fb56c6d65402",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 4,
+      "priority": "wavefront",
+      "window": 32,
+      "flow": "feeds-load-first",
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1480,
+      "slots": {
+        "alu": 10860,
+        "valu": 5456,
+        "load": 1679,
+        "store": 1151,
+        "flow": 628
+      },
+      "arithmetic_equivalents": 6813.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 4,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "176819415bf8e00c8fb12359ab3b7052be2de750770082dfbd99fe3a2901f8d8",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 8,
+      "priority": "wavefront",
+      "window": 32,
+      "flow": "feeds-load-first",
+      "cycles": 973,
+      "schedule": 971,
+      "peak": 1508,
+      "slots": {
+        "alu": 10060,
+        "valu": 5552,
+        "load": 1684,
+        "store": 1215,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6809.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 8,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "667bcd5322753b5ab9b6640e412ac4cceb26cad8fd6ecaae8beea88b4d76c98a",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "cap": 32,
+      "priority": "wavefront",
+      "window": 32,
+      "flow": "feeds-load-first",
+      "cycles": 997,
+      "schedule": 995,
+      "peak": 1500,
+      "slots": {
+        "alu": 9076,
+        "valu": 5651,
+        "load": 1708,
+        "store": 1599,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6785.5,
+      "capacity_floor": 905,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-child-bank": 32,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "1306638b71340c015e77d14a68e3bdfb8010b5f872821568a491cac9626ea3ff",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    }
+  ],
+  "directional_admission_on_919": [
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 32,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1373,
+      "slots": {
+        "alu": 10868,
+        "valu": 5458,
+        "load": 1677,
+        "store": 1087,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "e256d795a79c3e5fbc8b93c33dbc1a0b9c8654c1d68c1bd39bd827fbe71350e0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 4,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1373,
+      "slots": {
+        "alu": 10868,
+        "valu": 5458,
+        "load": 1677,
+        "store": 1087,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "e256d795a79c3e5fbc8b93c33dbc1a0b9c8654c1d68c1bd39bd827fbe71350e0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 8,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1373,
+      "slots": {
+        "alu": 10868,
+        "valu": 5458,
+        "load": 1677,
+        "store": 1087,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "e256d795a79c3e5fbc8b93c33dbc1a0b9c8654c1d68c1bd39bd827fbe71350e0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 12,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1373,
+      "slots": {
+        "alu": 10868,
+        "valu": 5458,
+        "load": 1677,
+        "store": 1087,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "e256d795a79c3e5fbc8b93c33dbc1a0b9c8654c1d68c1bd39bd827fbe71350e0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 16,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1373,
+      "slots": {
+        "alu": 10868,
+        "valu": 5458,
+        "load": 1677,
+        "store": 1087,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "e256d795a79c3e5fbc8b93c33dbc1a0b9c8654c1d68c1bd39bd827fbe71350e0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 20,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1373,
+      "slots": {
+        "alu": 10868,
+        "valu": 5458,
+        "load": 1677,
+        "store": 1087,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "e256d795a79c3e5fbc8b93c33dbc1a0b9c8654c1d68c1bd39bd827fbe71350e0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 24,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1373,
+      "slots": {
+        "alu": 10868,
+        "valu": 5458,
+        "load": 1677,
+        "store": 1087,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "e256d795a79c3e5fbc8b93c33dbc1a0b9c8654c1d68c1bd39bd827fbe71350e0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 14,
+      "window": 16,
+      "cycles": 921,
+      "schedule": 919,
+      "peak": 1389,
+      "slots": {
+        "alu": 10836,
+        "valu": 5462,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "221c923bba5b32ac4a7a1a7030f48715b27205699149a5e7cd2bf88b5636d503",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 16,
+      "window": 20,
+      "cycles": 923,
+      "schedule": 921,
+      "peak": 1429,
+      "slots": {
+        "alu": 10804,
+        "valu": 5466,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "e1c2513f5aa4161d4cbd9b68ebbef5c0505a1c4a0dbaf5c0c3b922934cab6324",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 20,
+      "window": 24,
+      "cycles": 924,
+      "schedule": 922,
+      "peak": 1405,
+      "slots": {
+        "alu": 10756,
+        "valu": 5472,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "818236e4cb07c47901fc648c74eb567c5380b4e5d033195d3ee534d868c97e03",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 32,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1397,
+      "slots": {
+        "alu": 10868,
+        "valu": 5458,
+        "load": 1677,
+        "store": 1087,
+        "flow": 614
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "776b81867dccb94619110f7bae27af4f43d3adfde579d756712d1943a67eb075",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 4,
+      "cycles": 932,
+      "schedule": 930,
+      "peak": 1407,
+      "slots": {
+        "alu": 10436,
+        "valu": 5512,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "5b5e7e8f5a6d6e1f38754030e7aa3c29ae02b673478fbb47a639f4e319dd702f",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 8,
+      "cycles": 933,
+      "schedule": 931,
+      "peak": 1479,
+      "slots": {
+        "alu": 10516,
+        "valu": 5502,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "6b48e98ae95ae3468bc4aee1d59d593bee9e4143ec64ac86d67569fec73ee4ed",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 12,
+      "cycles": 924,
+      "schedule": 922,
+      "peak": 1477,
+      "slots": {
+        "alu": 10732,
+        "valu": 5475,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "c94c361139f1a1c38af1fe93fd5aa182464b4739ba0495b32237c71570f68b65",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 16,
+      "cycles": 919,
+      "schedule": 917,
+      "peak": 1357,
+      "slots": {
+        "alu": 10876,
+        "valu": 5457,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "1a676ee8c1a87de8d129f308dd85182c2d19a2a6246e43325cc92111813d5fe4",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 20,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1445,
+      "slots": {
+        "alu": 10876,
+        "valu": 5457,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "a21e6ee7c57c5e939df557e868cc70cacd4c4f0ecbf7ed1a73274c27611cf0a0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 24,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1429,
+      "slots": {
+        "alu": 10868,
+        "valu": 5458,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "34f6c472ebeda66f26adcf36e6730961f8fd34528b1d0060dfcda50d1ef0616b",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 14,
+      "window": 16,
+      "cycles": 921,
+      "schedule": 919,
+      "peak": 1429,
+      "slots": {
+        "alu": 10860,
+        "valu": 5459,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "2da8ee1f14ddb68e0f73248c7263a8b06cd5d63565aaaeee0de7021b5f51bb0c",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 16,
+      "window": 20,
+      "cycles": 925,
+      "schedule": 923,
+      "peak": 1413,
+      "slots": {
+        "alu": 10700,
+        "valu": 5479,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "a9c38805a35b69dd7bbd7d855ece2589c4b73d2693f1d1949a702df977d63a08",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 20,
+      "window": 24,
+      "cycles": 929,
+      "schedule": 927,
+      "peak": 1298,
+      "slots": {
+        "alu": 10620,
+        "valu": 5489,
+        "load": 1676,
+        "store": 1087,
+        "flow": 615
+      },
+      "arithmetic_equivalents": 6816.5,
+      "capacity_floor": 909,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 28,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "00e96e727061dff8f8481b4fec78d3dcbb48c196c0b2dbae0636f2a090ac73d0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    }
+  ],
+  "directional_admission_on_918": [
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 32,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1389,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1677,
+        "store": 1087,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "2ceef0dec409bc7438e04f19c310ec4be215b17011779226bf78e1fadff0f402",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 4,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1389,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1677,
+        "store": 1087,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "2ceef0dec409bc7438e04f19c310ec4be215b17011779226bf78e1fadff0f402",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 8,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1389,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1677,
+        "store": 1087,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "2ceef0dec409bc7438e04f19c310ec4be215b17011779226bf78e1fadff0f402",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 12,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1389,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1677,
+        "store": 1087,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "2ceef0dec409bc7438e04f19c310ec4be215b17011779226bf78e1fadff0f402",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 16,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1389,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1677,
+        "store": 1087,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "2ceef0dec409bc7438e04f19c310ec4be215b17011779226bf78e1fadff0f402",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 20,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1389,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1677,
+        "store": 1087,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "2ceef0dec409bc7438e04f19c310ec4be215b17011779226bf78e1fadff0f402",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 9,
+      "window": 24,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1389,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1677,
+        "store": 1087,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "2ceef0dec409bc7438e04f19c310ec4be215b17011779226bf78e1fadff0f402",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 14,
+      "window": 16,
+      "cycles": 921,
+      "schedule": 919,
+      "peak": 1389,
+      "slots": {
+        "alu": 10804,
+        "valu": 5458,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "19dd281c39610df81168719c983bcf879aec69055dbf280ccf6303f130958d96",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 16,
+      "window": 20,
+      "cycles": 922,
+      "schedule": 920,
+      "peak": 1381,
+      "slots": {
+        "alu": 10844,
+        "valu": 5453,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "b3820232c709884c142f4ecb9d2031041ae491942d783cb14f871cd0f96e7997",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront",
+      "stagger": 20,
+      "window": 24,
+      "cycles": 922,
+      "schedule": 920,
+      "peak": 1501,
+      "slots": {
+        "alu": 10828,
+        "valu": 5455,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "33aa8fd3fae468abed2b196649038ee2e0b1fe836eafd9decd1fe8e3aeb6c037",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 32,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1405,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1677,
+        "store": 1087,
+        "flow": 626
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "bae18cd0fc809909907a271c6713b4a9aa83e978c21d3467a9c45d554c21c140",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 4,
+      "cycles": 950,
+      "schedule": 948,
+      "peak": 1536,
+      "slots": {
+        "alu": 9700,
+        "valu": 5596,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "74e3b4635607ce52eedb3b515f6905a5e077f1196fe73cb3fc428aa127935468",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 8,
+      "cycles": 932,
+      "schedule": 930,
+      "peak": 1446,
+      "slots": {
+        "alu": 10340,
+        "valu": 5516,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "de18f66f4fe2473c590052d1b55360f8b0d30a5cbbf7fff2ad6101aa656bf089",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 12,
+      "cycles": 922,
+      "schedule": 920,
+      "peak": 1525,
+      "slots": {
+        "alu": 10812,
+        "valu": 5457,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "222962aee705b772d70886ee32f5ec49bab9d9019af2eccdf611c5494f3e948f",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 16,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1325,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "95f8f691647e691a8d5b2dcded255e4ff812c0e339269ed5c3f05700c7cced8d",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 20,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1397,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "3cb7a7fc5743c4cb263b8b9e931cee0aedf1808de482974cbbd6b72d1f9a42c8",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 9,
+      "window": 24,
+      "cycles": 918,
+      "schedule": 916,
+      "peak": 1389,
+      "slots": {
+        "alu": 10860,
+        "valu": 5451,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "0ccdad8f280c41031ad1de450962b5f2cf8a57dab573610b504e745ff7d3ceb0",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 14,
+      "window": 16,
+      "cycles": 920,
+      "schedule": 918,
+      "peak": 1389,
+      "slots": {
+        "alu": 10844,
+        "valu": 5453,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "f5291b347d2548143f0823e81a94099a1b7fe1370eac58c7e1a1756b478adebc",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 16,
+      "window": 20,
+      "cycles": 922,
+      "schedule": 920,
+      "peak": 1405,
+      "slots": {
+        "alu": 10796,
+        "valu": 5459,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "0c8d4213f296afad2594a2c8be7d7946f6c51a65d8c91c492593c8ca6773c08b",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    },
+    {
+      "priority": "wavefront-banks",
+      "stagger": 20,
+      "window": 24,
+      "cycles": 924,
+      "schedule": 922,
+      "peak": 1437,
+      "slots": {
+        "alu": 10780,
+        "valu": 5461,
+        "load": 1676,
+        "store": 1087,
+        "flow": 627
+      },
+      "arithmetic_equivalents": 6808.5,
+      "capacity_floor": 908,
+      "floor_binding": [
+        "valu+alu"
+      ],
+      "applied": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32
+      },
+      "digest": "a43a9115f80d9474052b0c65ae3684818a438ad427490f8b0d0803762457c5fa",
+      "pointer_available": {
+        "8": 32,
+        "9": 32
+      },
+      "pointer_selected": {
+        "8": 32
+      }
+    }
+  ]
+}
