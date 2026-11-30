@@ -68,6 +68,56 @@ every schedule of cost at most U, ties included. In particular, it keeps every o
 vector. A proof holds only for the instance named by its sha256, at that U, and for these two models.
 It is not a bound on any kernel.
 
+## Compiler slice: `generate_ssa_kernel.py --count-bounds`
+
+```bash
+uv run generate_ssa_kernel.py --rounds 2 --batch-size 16 --const-choice load --count-bounds \
+    --cpsat-workers 1 --cpsat-greedy-alap-slack none --cpsat-deterministic-time 500
+```
+
+1. **Incumbent.** The generator builds the greedy schedule of the same options. It must stay
+   within the scratch budget, pass the kernel dataflow proof, and pass the simulator. Its makespan
+   is U. If it does not replay, the build stops. If it exceeds the scratch budget, nothing is
+   restricted.
+2. **Stage 1.** `python -m solver.count_bounds.pipeline` runs in a child process. It cuts the
+   WHOLE program from the incumbent's scheduler JSON (`from_ssa.cut(..., target="scheduler")`, no
+   window and no pins), derives bounds at `makespan <= U`, checks the incumbent against them, and
+   writes `<output-json>.count_bounds.json`.
+3. **Stage 2.** The proved restrictions go into the scheduler's own CP-SAT model through
+   `--choice-restrictions` (`CpsatTuning.choice_restrictions`). There, `fix_not` and count rows
+   become constraints on its `fma_chosen` literals (model.rs section 6c-ter). The greedy warm
+   start bounds domains only if it satisfies them. Empty restrictions leave the model unchanged.
+   The restrictions and their scope are recorded under `run_options.cpsat_tuning.choice_restrictions`.
+4. **Materialisation and replay.** The selected forms are lowered and given addresses by the
+   existing code; the kernel dataflow proof and the simulator then run as for any build.
+
+**Premises for the scheduler's model.** Stage 1 must contain every schedule of that model of cost
+`<= U`:
+
+- Every alternative the model offers at a site is in the instance. A free ConstChoice is refused
+  (the model also has an ALU-derived form), so the slice fixes `--const-choice`. An FMA path with
+  a possibly shared SUB is refused.
+- Latency 1 everywhere: vbroadcast elimination (latency 0) is refused.
+- The model's lane-wise timing of shifted ops keeps every lane at or after the op's latency-1 head
+  and tail.
+- Makespan is 1 + the last issue cycle.
+
+**Acceptance (MEASURED, 2 rounds, batch 16, `--const-choice load`, 1 worker,
+`--cpsat-greedy-alap-slack none`)** (`tests/test_count_bounds_slice.py`, deep tier):
+
+- U = 46, the replayed greedy incumbent. Stage 1 proves nothing at this U for the 2 SelectChoice
+  sites, so the restrictions are empty and the model is unchanged.
+- The `--count-bounds` build reaches 34 cycles, proved optimal for this model (`lb_cycles ==
+  total_cycles`), with one vselect and one fma.
+- Each of the 4 SelectChoice assignments, forced and solved to optimality: vselect/vselect 35,
+  vselect/fma 34, fma/vselect 34, fma/fma 34. The selection is one of the 3 tied optima, and all 3
+  satisfy the restrictions.
+- Every build passes the dataflow proof and the simulator.
+- `check_upstream.sh` is not run: it checks the 16-round benchmark only.
+
+"Optimal" is within the scheduler's CP-SAT model for these options, with these forms. Nothing here
+is a claim about the benchmark kernel; 880 is the public reference, never a cutoff.
+
 ## Instances cut from the compiler (`from_ssa.py`, SCOPED)
 
 `--window T0:T1` cuts an instance from the source cycles `[T0, T1)` of a scheduler output JSON:
@@ -104,7 +154,11 @@ It is not a bound on any kernel.
   - split shifts, eliminated broadcasts, memory edges and non-slot engines are refused;
   - the objective is the window's local makespan, under the later consumers' deadlines.
 
-## Tests (`tests/test_count_bounds.py`)
+## Tests (`tests/count_bounds_cases.py`, run in a child process by `tests/test_count_bounds.py`)
+
+The pip OR-Tools package cannot share a process with `scheduler_rs`, because importing both
+segfaults. The cases therefore run in a child pytest.
+
 
 For each case, the test proves the unrestricted and the reduced Stage 2 optimal. It then enumerates
 every optimal encoding vector of each model with no-goods until the solve is INFEASIBLE, validates

@@ -91,6 +91,13 @@ def main():
                         help="Diagnostic: also print the schedule length and how it relates to the cycle count "
                              "(the two pause bundles, empty bundles). Cycles is always the simulator count.")
 
+    parser.add_argument("--count-bounds", action="store_true",
+                        help="Compiler slice (off by default): build and replay the greedy incumbent of these options, "
+                             "prove encoding bounds at makespan <= its cycles over a relaxation "
+                             "(python -m solver.count_bounds.pipeline, Stage 1), and pass the proved restrictions to "
+                             "the full-kernel CP-SAT (--choice-restrictions). Needs CP-SAT (not --use-greedy). "
+                             "Certificate: <output-json>.count_bounds.json. docs/research/count_bounds.md")
+
     args = parser.parse_args()
     # Validate-only: load kernel and run validation, then exit
     if args.validate_only:
@@ -106,6 +113,14 @@ def main():
 
     if getattr(args, "values_only", None) is False and "values-only" in (args.transform or []):
         parser.error("--full-output cannot be combined with --transform values-only")
+    if args.count_bounds:
+        if args.use_greedy:
+            parser.error("--count-bounds restricts the CP-SAT model; drop --use-greedy")
+        if getattr(args, "choice_restrictions", None) is not None:
+            parser.error("--count-bounds derives the restrictions; drop --choice-restrictions")
+        status = count_bounds_stage1(args)
+        if status:
+            return status
     use_cpsat = not args.use_greedy
     verbose = not args.quiet  # Show Rust scheduler progress by default
 
@@ -314,6 +329,55 @@ def main():
     if accounting_error:
         print(f"\n  !! {accounting_error}")
         return 1
+    return 0
+
+
+def count_bounds_stage1(args):
+    """--count-bounds: incumbent -> replay -> Stage 1 certificate -> args.choice_restrictions.
+
+    The incumbent is the greedy schedule of the same options, which must be within the scratch
+    budget and pass the kernel dataflow proof and the simulator; U is its makespan. Stage 1 runs in
+    a subprocess (scheduler_rs and the OR-Tools Python package cannot share a process). Anything
+    other than a certificate leaves the CP-SAT model unrestricted, with the reason printed.
+
+    Returns a non-zero exit status when the incumbent itself is not valid, else 0.
+    """
+    import copy
+    import subprocess
+
+    out_json = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
+    base = os.path.splitext(out_json)[0]
+    inc_json, cert_path = base + ".count_bounds_incumbent.json", base + ".count_bounds.json"
+    g = copy.copy(args)
+    g.use_greedy = True
+    print(f"count bounds: building the greedy incumbent ({inc_json})...")
+    instrs, stats = build_kernel_with_args(g, verbose=False, output_json=inc_json)
+    if stats.get("budget_exceeded"):
+        print("count bounds: the greedy incumbent exceeds the scratch budget; it is not a feasible "
+              "incumbent, so nothing is restricted")
+        return 0
+    with open(inc_json) as f:
+        values_only = json.load(f).get("run_options", {}).get("values_only", True)
+    print("count bounds: replaying the incumbent (kernel dataflow, simulator)...")
+    if not check_kernel_dataflow(instrs, inc_json) or not validate_kernel(
+            instrs, args.forest_height, args.batch_size, args.rounds, args.seed, values_only=values_only):
+        print("count bounds: the greedy incumbent does not replay; refusing to build")
+        return 1
+    r = subprocess.run([sys.executable, "-m", "solver.count_bounds.pipeline", inc_json, "--out", cert_path],
+                       cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, text=True)
+    print(r.stdout.rstrip())
+    if r.returncode != 0:
+        print(r.stderr.rstrip()[-2000:])
+        print("count bounds: no certificate; the CP-SAT model is not restricted")
+        return 0
+    with open(cert_path) as f:
+        cert = json.load(f)
+    restr = cert.get("restrictions") or {}
+    args.choice_restrictions = {
+        **{k: restr[k] for k in ("fix_not", "count_rows") if restr.get(k)},
+        "scope": f"{cert.get('scope')}; certificate {cert_path}; instance sha256 {cert.get('instance_sha256')}; "
+                 f"U={cert.get('U')} ({cert.get('U_source')})",
+    }
     return 0
 
 

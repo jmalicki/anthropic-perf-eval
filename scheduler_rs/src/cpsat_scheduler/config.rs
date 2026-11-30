@@ -389,6 +389,89 @@ pub struct CpsatTuning {
     /// Reproducible parallel search requires deterministic interleaving and a solve that
     /// finishes before the wall-clock limit.
     pub random_seed: Option<i32>,
+    /// Certified encoding restrictions (default: none, which builds the unchanged model). They are
+    /// constraints on the model's own choice literals, produced by `solver/count_bounds` and proved
+    /// to keep every schedule of cost <= its validated incumbent. See [`ChoiceRestrictions`].
+    pub choice_restrictions: ChoiceRestrictions,
+}
+
+/// Encoding restrictions on SelectChoice sites, keyed by SSA op id (decimal string, as in the
+/// certificate of `solver/count_bounds`). Encodings: `"vselect"` (FLOW) and `"fma"` (the
+/// multiply-add path). Every site must be a SelectChoice op of the model, and the select mode must
+/// be `optimize`; anything else is an error, never silently ignored.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChoiceRestrictions {
+    /// Site -> encodings it may not take.
+    pub fix_not: std::collections::BTreeMap<String, Vec<String>>,
+    /// `lo <= (number of sites taking enc) <= hi`.
+    pub count_rows: Vec<ChoiceCountRow>,
+    /// Certificate scope and digest, recorded with the run; never read by the model.
+    pub scope: Option<String>,
+}
+
+/// One count row of [`ChoiceRestrictions`].
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChoiceCountRow {
+    /// Name from the certificate (for messages).
+    #[serde(default)]
+    pub name: Option<String>,
+    pub sites: Vec<String>,
+    pub enc: String,
+    pub lo: i64,
+    pub hi: i64,
+}
+
+/// Encodings a SelectChoice site can take in [`ChoiceRestrictions`].
+pub const SELECT_ENCODINGS: [&str; 2] = ["vselect", "fma"];
+
+impl ChoiceRestrictions {
+    /// True when nothing is restricted (the model is unchanged).
+    pub fn is_empty(&self) -> bool {
+        self.fix_not.values().all(|v| v.is_empty()) && self.count_rows.is_empty()
+    }
+
+    /// Check names and ranges the types do not express.
+    pub fn validate(&self) -> Result<(), String> {
+        let site = |s: &str| s.parse::<usize>().map_err(|_| format!("choice_restrictions: site {:?} is not an SSA op id", s));
+        let enc = |e: &str| {
+            if SELECT_ENCODINGS.contains(&e) {
+                Ok(())
+            } else {
+                Err(format!("choice_restrictions: unknown encoding {:?} (known: {:?})", e, SELECT_ENCODINGS))
+            }
+        };
+        for (s, encs) in &self.fix_not {
+            site(s)?;
+            for e in encs {
+                enc(e)?;
+            }
+        }
+        for row in &self.count_rows {
+            enc(&row.enc)?;
+            for s in &row.sites {
+                site(s)?;
+            }
+            if row.lo > row.hi {
+                return Err(format!("choice_restrictions: row {:?} has lo {} > hi {}", row.name, row.lo, row.hi));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a SelectChoice decision (op id -> takes the FMA path) satisfies every restriction.
+    pub fn admits(&self, fma: &dyn Fn(usize) -> bool) -> bool {
+        let takes = |s: &str, e: &str| {
+            let id: usize = s.parse().unwrap_or(usize::MAX);
+            (e == "fma") == fma(id)
+        };
+        self.fix_not.iter().all(|(s, encs)| encs.iter().all(|e| !takes(s, e)))
+            && self.count_rows.iter().all(|row| {
+                let k = row.sites.iter().filter(|s| takes(s, &row.enc)).count() as i64;
+                row.lo <= k && k <= row.hi
+            })
+    }
 }
 
 impl Default for CpsatTuning {
@@ -413,6 +496,7 @@ impl Default for CpsatTuning {
             makespan_rows: MakespanRows::None,
             symmetry_rows: SymmetryRows::Declared,
             random_seed: None,
+            choice_restrictions: ChoiceRestrictions::default(),
         }
     }
 }
@@ -490,6 +574,7 @@ impl CpsatTuning {
                 ));
             }
         }
+        self.choice_restrictions.validate()?;
         // CP-SAT rejects num_workers above 10,000 with MODEL_INVALID (parameters_validation.cc,
         // kMaxReasonableParallelism), which would surface as "no solution"; say so here instead.
         if self.workers > MAX_CPSAT_WORKERS {

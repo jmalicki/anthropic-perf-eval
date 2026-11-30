@@ -141,6 +141,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_symmetry_rows", "symmetry_rows"),
     ("cpsat_random_seed", "random_seed"),
+    ("choice_restrictions", "choice_restrictions"),
 ]
 
 # Tuning keys whose value "none" is an enum variant, not "switched off" (JSON null).
@@ -149,6 +150,23 @@ ENUM_TUNING_KEYS = {"makespan_rows", "symmetry_rows"}
 CPSAT_LANE_MODELS = ["free", "sorted", "pinned", "sorted-pinned"]
 
 CUMULATIVE_PROPAGATORS = ["overload_checker", "timetable_edge_finding", "hard_precedences"]
+
+
+def _choice_restrictions_file(path: str) -> dict:
+    """argparse type: a count-bounds certificate (or its restrictions) -> ChoiceRestrictions JSON."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
+    restr = data.get("restrictions", data)
+    scope = data.get("scope")
+    if "instance_sha256" in data:
+        scope = f"{scope}; instance sha256 {data['instance_sha256']}; U={data.get('U')} ({data.get('U_source')})"
+    out = {k: restr[k] for k in ("fix_not", "count_rows") if restr.get(k)}
+    if scope or restr.get("scope"):
+        out["scope"] = scope or restr.get("scope")
+    return out
 
 
 def _propagator_list(text: str) -> list:
@@ -712,6 +730,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "energy rows from static longest-path heads and tails. bucketed: static plus "
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
                             "See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
+    group.add_argument("--choice-restrictions", type=_choice_restrictions_file, default=None, metavar="PATH",
+                       help="Certified encoding restrictions for the full-kernel CP-SAT (JSON: a certificate of "
+                            "python -m solver.count_bounds, or its 'restrictions' object). Forbidden encodings "
+                            "per SelectChoice SSA id and count rows become constraints on the model's choice "
+                            "literals. See docs/research/count_bounds_interface.md.")
     group.add_argument("--cpsat-random-seed", type=int, default=None, metavar="N",
                        help="Set the CP-SAT solver seed (default: CP-SAT's own). Reproducible parallel search "
                             "requires deterministic interleaving and must finish before the wall-clock limit.")
