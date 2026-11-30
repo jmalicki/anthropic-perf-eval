@@ -1529,6 +1529,9 @@ def _print_counts(label, counts):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["shared-route"]:
+        from scripts import emission_shared_route
+        return emission_shared_route.main(argv[1:])
     if argv[:1] == ["refine"]:
         from scripts import emission_refine
         return emission_refine.main(argv[1:])

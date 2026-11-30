@@ -11,6 +11,7 @@ use std::ops::Range;
 
 use super::super::SsaProgram;
 use super::graph::SsaGraph;
+use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::rule::Rejection;
 use super::values::{Address, MemoryLayout, ValueFacts};
 use crate::types::{MemLocation, MemOffset, MemRegion, Opcode, VLEN};
@@ -27,6 +28,9 @@ pub struct TemporaryLease {
 struct Access {
     index: usize,
     address: Option<Address>,
+    bounded: Option<(Address, i64)>,
+    before_indices: bool,
+    opcode: Opcode,
     footprint: Option<MemLocation>,
     width: i64,
     writes: bool,
@@ -37,6 +41,7 @@ pub struct TemporaryMemory {
     layout: MemoryLayout,
     accesses: Vec<Access>,
     op_count: usize,
+    infer_bounds: bool,
 }
 
 impl TemporaryMemory {
@@ -46,6 +51,23 @@ impl TemporaryMemory {
         program: &SsaProgram,
         n_nodes: usize,
         batch_size: usize,
+    ) -> Result<Self, Rejection> {
+        Self::analyze_with_bounds(program, n_nodes, batch_size, false)
+    }
+
+    pub(super) fn analyze_bounded(
+        program: &SsaProgram,
+        n_nodes: usize,
+        batch_size: usize,
+    ) -> Result<Self, Rejection> {
+        Self::analyze_with_bounds(program, n_nodes, batch_size, true)
+    }
+
+    fn analyze_with_bounds(
+        program: &SsaProgram,
+        n_nodes: usize,
+        batch_size: usize,
+        infer_bounds: bool,
     ) -> Result<Self, Rejection> {
         // The larger of the two headers is eight words. Keep every in-array pointer
         // representable under the ISA's 32-bit address arithmetic on either layout.
@@ -63,9 +85,18 @@ impl TemporaryMemory {
                 "temporary memory requires straight-line SSA".into(),
             ));
         }
+        if infer_bounds {
+            if let Some(op) = program.ops.iter().find(|op| !valid_operand_kinds(op)) {
+                return Err(Rejection(format!(
+                    "op {} ({}) does not have supported scratch and literal operands",
+                    op.id, op.opcode.as_str(),
+                )));
+            }
+        }
         let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+        let bounds = infer_bounds.then(|| AddressBounds::compute(&graph, &facts));
         let mut accesses = Vec::new();
         for (index, op) in program
             .ops
@@ -87,9 +118,23 @@ impl TemporaryMemory {
                     .and_then(|s| s.as_vreg())
                     .and_then(|v| facts.address(&graph, v)),
             };
+            let bounded = bounds.as_ref().and_then(|bounds| {
+                let reg = op.srcs.first()?.as_vreg()?;
+                // A LoadOffset uses a specific source lane; the union across all
+                // lanes safely bounds it as well.
+                bounds.reg(reg)?.array_access(&layout, width)
+            });
+            let before_indices = op.opcode != Opcode::LoadOffset
+                && op.srcs.first().and_then(|src| match src {
+                    crate::types::Operand::VReg(reg) => facts.value(&graph, *reg),
+                    _ => None,
+                }).is_some_and(|start| start + width <= 7 + n_nodes as i64);
             accesses.push(Access {
                 index,
                 address,
+                bounded,
+                before_indices,
+                opcode: op.opcode,
                 footprint: op.mem_loc,
                 width,
                 writes: op.writes_memory(),
@@ -99,6 +144,7 @@ impl TemporaryMemory {
             layout,
             accesses,
             op_count: program.ops.len(),
+            infer_bounds,
         })
     }
 
@@ -113,6 +159,30 @@ impl TemporaryMemory {
         offsets.sort_unstable();
         offsets.dedup();
         offsets
+    }
+
+    /// Check original access bounds also support the scheduler's footprints.
+    /// Fixed addresses before the indices on both layouts cannot touch either eligible array.
+    fn checked_footprint(&self, access: &Access, backing: MemLocation, address: Address) -> bool {
+        if access.before_indices {
+            return true;
+        }
+        let Some((base, len)) = access.bounded
+            .or_else(|| access.address.map(|a| (a, access.width))) else {
+            return false;
+        };
+        if !self.layout.located(base, len) {
+            return false;
+        }
+        if !self.layout.may_overlap(Some(address), i64::from(backing.width), Some(base), len) {
+            return true;
+        }
+        let Some(footprint) = access.footprint else { return false; };
+        if matches!(footprint.offset, MemOffset::Pair { .. }) {
+            return false;
+        }
+        let (start, end) = footprint.word_range();
+        footprint.region == backing.region && start <= base.offset && end >= base.offset + len
     }
 
     /// Proposed first write occurs immediately before original op `active.start`, and the
@@ -152,6 +222,16 @@ impl TemporaryMemory {
             ));
         }
 
+        if self.infer_bounds {
+            if let Some(access) = self.accesses.iter()
+                .find(|a| !self.checked_footprint(a, backing, address))
+            {
+                return Err(Rejection(format!(
+                    "op {} ({}) lacks a proven physical footprint for the temporary lease",
+                    access.index, access.opcode.as_str(),
+                )));
+            }
+        }
         let first = self.accesses.partition_point(|a| a.index < active.start);
         // A mislabelled fixed access could bypass the scheduler's anti/output edges
         // into the first temporary write, even when the source-order borrow is legal.
@@ -168,10 +248,12 @@ impl TemporaryMemory {
             }
         }
         for access in &self.accesses[first..] {
-            if !self
-                .layout
-                .may_overlap(Some(address), width, access.address, access.width)
-            {
+            if self.infer_bounds && access.before_indices {
+                continue;
+            }
+            let (other, other_width) = access.bounded
+                .map_or((access.address, access.width), |(a, w)| (Some(a), w));
+            if !self.layout.may_overlap(Some(address), width, other, other_width) {
                 continue;
             }
             if access.index >= active.end && access.writes {

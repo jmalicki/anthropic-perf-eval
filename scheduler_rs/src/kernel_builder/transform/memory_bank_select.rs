@@ -24,6 +24,19 @@ struct Placement {
     sink: i64,
 }
 
+pub(super) fn proven_bit(graph: &SsaGraph, facts: &ValueFacts, cond: VReg) -> bool {
+    facts.value(graph, cond).is_some_and(|value| value <= 1)
+        || graph.def_op(cond).is_some_and(|c| {
+            c.engine == Engine::Valu
+                && c.srcs.len() == 2
+                && (matches!(c.opcode, Opcode::Eq | Opcode::Lt)
+                    || c.opcode == Opcode::And
+                        && c.srcs.iter().any(|s| {
+                            s.as_vreg().and_then(|v| facts.value(graph, v)) == Some(1)
+                        }))
+        })
+}
+
 pub(super) fn select_site(graph: &SsaGraph, facts: &ValueFacts, index: usize) -> Option<Site> {
     let op = &graph.ops[index];
     let dest = op.dest.filter(|v| v.is_vector())?;
@@ -40,17 +53,7 @@ pub(super) fn select_site(graph: &SsaGraph, facts: &ValueFacts, index: usize) ->
         Opcode::Vselect if op.engine == Engine::Flow => {}
         Opcode::SelectChoice => {
             // The FMA interpretation equals vselect only for a bit and the actual delta.
-            let bit = facts.value(graph, *cond).is_some_and(|value| value <= 1)
-                || graph.def_op(*cond).is_some_and(|c| {
-                    c.engine == Engine::Valu
-                        && c.srcs.len() == 2
-                        && (matches!(c.opcode, Opcode::Eq | Opcode::Lt)
-                            || c.opcode == Opcode::And
-                                && c.srcs.iter().any(|s| {
-                                    s.as_vreg().and_then(|v| facts.value(graph, v)) == Some(1)
-                                }))
-                });
-            if !bit {
+            if !proven_bit(graph, facts, *cond) {
                 return None;
             }
             if let Some(delta) = op.delta_vreg {

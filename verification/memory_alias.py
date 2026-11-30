@@ -166,6 +166,9 @@ class AliasTerms(Terms):
         if ca is not None and cb is not None and cc is not None:
             return self.const(ca * cb + cc)
         for cond, delta in ((a, b), (b, a)):
+            step = self.const_value(delta)
+            if step is not None and cc is not None and self.is_bool(cond):
+                return self.select(cond, self.const(cc + step), c)
             dterm = self.defs[delta]
             if dterm[0] == "-" and dterm[2] == c and self.is_bool(cond):
                 return self.select(cond, dterm[1], c)
