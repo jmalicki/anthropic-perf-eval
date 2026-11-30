@@ -8,6 +8,7 @@ import ast
 import hashlib
 import json
 import math
+import random
 import re
 from collections import Counter, defaultdict
 from itertools import product
@@ -42,8 +43,7 @@ def reference_rows(path, machine):
                    if isinstance(node, ast.Assign)}
     plan = ast.literal_eval(assignments["_ISSUE_PLAN"])
     seen = Counter()
-    rounds = Counter()
-    phases = Counter()
+    tagged = Counter()
     for fn in module.body:
         if not isinstance(fn, ast.FunctionDef) or not fn.name.startswith("_emit_"):
             continue
@@ -69,10 +69,9 @@ def reference_rows(path, machine):
                     group = dest_round.value
                 else:
                     group = coordinates[fields.index(dest_round.id)]
-                rounds[group] += arithmetic(engine)
-                phases[fn.name] += arithmetic(engine)
+                tagged[fn.name, group, engine, opcode, key] += 1
     check_counts(seen, machine, "public annotations vs capture by cycle/engine/opcode")
-    return phases, rounds
+    return tagged
 
 
 def lowered_source(op, definitions):
@@ -105,18 +104,110 @@ def local_rows(schedule, kernel):
             for opcode, *args in slots:
                 expected[(cycle, engine, opcode, *args)] += 1
     seen = Counter()
-    phases = Counter()
-    rounds = Counter()
+    tagged = Counter()
     for op in schedule["ops"]:
         source = lowered_source(op, definitions)["source_info"]
         seen[(op["cycle"], op["engine"], op["opcode"], *map(int, op["slot"][1:]))] += 1
         phase = source["phase"]
-        value = arithmetic(op["engine"])
-        phases[phase] += value
         group = source["round"] if phase in {"tree_access", "xor", "branch", "hash"} else None
-        rounds["setup/banks/output" if group is None else group] += value
+        group = "setup/banks/output" if group is None else group
+        tagged[phase, group, op["engine"], op["opcode"], None] += 1
     check_counts(seen, expected, "our schedule vs emitted operands")
+    return tagged
+
+
+def arithmetic_tags(tagged):
+    phases, rounds = Counter(), Counter()
+    for (phase, group, engine, _, _), count in tagged.items():
+        value = count * arithmetic(engine)
+        phases[phase] += value
+        rounds[group] += value
     return phases, rounds
+
+
+def detailed_slots(kernel, machine, tagged):
+    """Keep whole-kernel counts separate from the source annotations."""
+    slots = Counter()
+    for (_, engine, opcode), count in machine.items():
+        slots[engine, opcode] += count
+    annotations = [
+        dict(phase=phase, source_round=group if isinstance(group, int) else None,
+             engine=engine, opcode=opcode, count=count, issue_family=family)
+        for (phase, group, engine, opcode, family), count in tagged.items()
+    ]
+    return {
+        "cycles": len({cycle for cycle, _, _ in machine}),
+        "bundles": len(kernel["instrs"]),
+        "engine_opcode": [
+            dict(engine=engine, opcode=opcode, count=count)
+            for (engine, opcode), count in sorted(slots.items())
+        ],
+        "annotations": annotations,
+    }
+
+
+def layout_memory_audit(module, kernel, seed):
+    """Run the captured bundles and report temporary writes and final changes by region."""
+    writes = Counter()
+    fault_load = None
+
+    class StoreRecorder(module.Machine):
+        def load(self, core, *slot):
+            nonlocal fault_load
+            try:
+                super().load(core, *slot)
+            except IndexError:
+                if slot[0] in {"load", "vload"}:
+                    fault_load = {"opcode": slot[0], "base": core.scratch[slot[2]]}
+                raise
+
+        def store(self, core, opcode, addr, src):
+            start = core.scratch[addr]
+            super().store(core, opcode, addr, src)
+            width = module.VLEN if opcode == "vstore" else 1
+            writes.update(range(start, start + width))
+
+    random.seed(seed)
+    tree = module.Tree.generate(kernel["forest_height"])
+    batch = kernel["batch_size"]
+    inputs = module.Input.generate(tree, batch, kernel["rounds"])
+    initial = module.build_mem_image(tree, inputs)
+    tree_start, indices, values = initial[4:7]
+    expected = list(module.reference_kernel2(initial.copy(), {}))[-1]
+    machine = StoreRecorder(initial.copy(), kernel["instrs"], module.DebugInfo(scratch_map={}),
+                            n_cores=module.N_CORES, trace=False)
+    machine.enable_pause = machine.enable_debug = False
+    error = None
+    try:
+        machine.run()
+    except IndexError as exc:
+        error = f"{type(exc).__name__}: {exc}"
+    regions = {
+        "header": (0, tree_start),
+        "tree": (tree_start, indices),
+        "indices": (indices, values),
+        "values": (values, values + batch),
+        "extra": (values + batch, len(initial)),
+    }
+    return {
+        "seed": seed,
+        "cycles": machine.cycle,
+        "error": error,
+        "fault_bundle": machine.cores[0].pc - 1 if error else None,
+        "fault_load": fault_load,
+        "changed_header_addresses": [i for i in range(tree_start) if initial[i] != machine.mem[i]],
+        "value_mismatches": sum(expected[i] != machine.mem[i] for i in range(values, values + batch)),
+        "regions": {
+            name: {
+                "start": start,
+                "end_exclusive": end,
+                "issued_word_writes": sum(writes[i] for i in range(start, end)),
+                "distinct_written_words": sum(i in writes for i in range(start, end)),
+                "final_changed_words": sum(initial[i] != machine.mem[i] for i in range(start, end)),
+            }
+            for name, (start, end) in regions.items()
+        },
+    }
 
 
 def packet_copy_consumers(schedule, *, include_sites=False):
@@ -197,13 +288,35 @@ def main():
     for arg in ("kernel", "schedule", "reference-kernel", "reference-source"):
         parser.add_argument(f"--{arg}", type=Path, required=True)
     parser.add_argument("--trace-dir", type=Path)
+    parser.add_argument("--details-json", type=Path, help="export issued slots by engine, opcode and source")
+    parser.add_argument("--memory-seed", type=int, help="also audit memory on both simulator layouts (requires --details-json)")
     args = parser.parse_args()
+    if args.memory_seed is not None and args.details_json is None:
+        parser.error("--memory-seed requires --details-json")
     ours = json.loads(args.kernel.read_text())
     ours_machine = machine_slots(ours)
-    theirs_machine = machine_slots(json.loads(args.reference_kernel.read_text()))
+    reference = json.loads(args.reference_kernel.read_text())
+    theirs_machine = machine_slots(reference)
     schedule = json.loads(args.schedule.read_text())
-    ours_phases, ours_rounds = local_rows(schedule, ours)
-    reference_phases, theirs_rounds = reference_rows(args.reference_source, theirs_machine)
+    local_annotations = local_rows(schedule, ours)
+    reference_annotations = reference_rows(args.reference_source, theirs_machine)
+    ours_phases, ours_rounds = arithmetic_tags(local_annotations)
+    reference_phases, theirs_rounds = arithmetic_tags(reference_annotations)
+    if args.details_json:
+        details = {
+            "local": detailed_slots(ours, ours_machine, local_annotations),
+            "reference": detailed_slots(reference, theirs_machine, reference_annotations),
+        }
+        if args.memory_seed is not None:
+            import problem
+            from upstream.tests import frozen_problem
+
+            for name, kernel in (("local", ours), ("reference", reference)):
+                details[name]["memory"] = {
+                    module_name: layout_memory_audit(module, kernel, args.memory_seed)
+                    for module_name, module in (("frozen", frozen_problem), ("local", problem))
+                }
+        args.details_json.write_text(json.dumps(details, indent=2) + "\n")
     print("Arithmetic by opcode (ours, reference, difference in vector equivalents)")
     totals = defaultdict(lambda: [0, 0])
     for index, counts in enumerate((ours_machine, theirs_machine)):
