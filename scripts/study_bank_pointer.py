@@ -25,20 +25,36 @@ class Trial:
     unsigned_cse: bool = False
 
 
+def trial_options(options, trial):
+    opts = options.copy()
+    old_shape = options.get("packet_third_level_groups") if options.get("packet_levels") == 3 else 0
+    if old_shape is None:
+        old_shape = options["packet_groups"]
+    opts.update(packet_levels=3 if trial.third_level_groups else 2,
+                packet_third_level_groups=trial.third_level_groups or None)
+    transforms = [rule for rule in (options.get("transform") or []) if rule != BANK]
+    if trial.bank_limit:
+        transforms.append(BANK)
+    opts.update(transform=transforms or None, packet_grandchild_bank_limit=trial.bank_limit or None)
+    prefix = None
+    if trial.pointer_limit:
+        prefix = [trial.pointer_limit if trial.pointer_start in (None, r) else 0
+                  for r in range(16)]
+    opts.update(deep_pointer_mode=trial.pointer_mode, deep_pointer_prefix=prefix)
+    old_pointer = (options.get("deep_pointer_mode") or "off"), options.get("deep_pointer_prefix")
+    if (old_shape != trial.third_level_groups
+            or options.get("packet_levels", 2) != opts["packet_levels"]
+            or old_pointer != (trial.pointer_mode, prefix)
+            or transforms != list(options.get("transform") or ())
+            or trial.unsigned_cse):
+        opts.update(pure_cse_classes=None, pure_cse_signature=None)
+    return opts
+
+
 def plan_for(trial):
     plan = json.loads(SEED.read_text())
-    opts = plan["build_options"]
-    if trial.third_level_groups:
-        opts.update(packet_levels=3, packet_third_level_groups=trial.third_level_groups)
-    if trial.third_level_groups or trial.unsigned_cse:
-        opts.update(pure_cse_classes=None, pure_cse_signature=None)
-    if trial.bank_limit:
-        opts["transform"].append(BANK)
-        opts["packet_grandchild_bank_limit"] = trial.bank_limit
-    if trial.pointer_limit:
-        opts["deep_pointer_mode"] = trial.pointer_mode
-        opts["deep_pointer_prefix"] = [trial.pointer_limit if trial.pointer_start in (None, r) else 0
-                                       for r in range(16)]
+    opts = trial_options(plan["build_options"], trial)
+    plan["build_options"] = opts
     for name, value in opts.items():
         if name in plan or name in ("packet_grandchild_bank_limit", "deep_pointer_mode", "deep_pointer_prefix"):
             plan[name] = value
@@ -99,7 +115,7 @@ def measure(out, plan, save=None):
                arithmetic_equivalents=slots["valu"] + slots["alu"] / 8,
                capacity_floor=floor["cycles"], floor_binding=floor["binding"],
                applied=dict(stats["transform_sites"]), digest=digest)
-    if options.get("deep_pointer_mode", "off") != "off":
+    if (options.get("deep_pointer_mode") or "off") != "off":
         for key in ("available", "selected"):
             counts = stats[f"deep_pointer_{key}"]
             row[f"pointer_{key}"] = {str(r): count for r, count in enumerate(counts) if count}

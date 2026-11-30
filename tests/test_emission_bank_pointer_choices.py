@@ -1,0 +1,59 @@
+import json
+import multiprocessing
+
+from scripts.emission_bank_pointer_choices import CALIBRATION, calibration_matches, calibration_tables, measured_rank, propose
+from scripts.study_bank_pointer import BANK, Trial, trial_options
+from solver.emission_plan import expand_plan
+
+
+def test_cp_sat_selects_both_representations_from_separate_calibration_arms():
+    rows = json.loads(CALIBRATION.read_text())
+    # The test removes all joint measurements. A joint result needs to combine two
+    # independently legal, shape-matched arms.
+    rows = [row for row in rows if not (row["pointer_limit"] and row["bank_limit"])]
+    tables = calibration_tables(rows, 8)
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        first = pool.apply(propose, (tables, [(0, 0, 0, -1, 0)]))
+        second = pool.apply(propose, (tables, [first["point"]], True))
+    assert first["point"] == (0, 0, 3, 9, 16)
+    assert first["predicted_cycles"] == 934
+    assert second["solver_status"] == "OPTIMAL"
+    shape, bank, mode, start, quota = second["point"]
+    assert 0 < bank <= shape <= 8
+    assert mode > 0 and 0 <= start < 16 and quota > 0
+
+
+def test_apply_choice_keeps_fixed_rewrites_and_clears_graph_scoped_mask():
+    seed = {
+        "packet_groups": 32, "packet_levels": 2, "transform": ["pure-cse", "pack-xor"],
+        "pure_cse_classes": [0], "pure_cse_signature": "signed",
+    }
+    assert trial_options(seed, Trial(0))["pure_cse_signature"] == "signed"
+    chosen = trial_options(seed, Trial(8, 7, "window-flow", 16, 9, True))
+    assert chosen["transform"] == seed["transform"] + [BANK]
+    assert chosen["packet_third_level_groups"] == 8
+    assert chosen["packet_grandchild_bank_limit"] == 7
+    assert chosen["deep_pointer_prefix"] == [0] * 9 + [16] + [0] * 6
+    assert chosen["pure_cse_classes"] is chosen["pure_cse_signature"] is None
+    off = trial_options(chosen, Trial(0))
+    assert off["transform"] == seed["transform"]
+    assert off["packet_levels"] == 2
+    assert off["packet_grandchild_bank_limit"] is off["deep_pointer_prefix"] is None
+    assert off["deep_pointer_mode"] == "off"
+    signed_pointer = chosen | {"pure_cse_classes": [0], "pure_cse_signature": "pointer"}
+    same_width_off = trial_options(signed_pointer, Trial(8, 7))
+    assert same_width_off["pure_cse_signature"] is None
+
+
+def test_calibration_reports_changed_fixed_settings_as_extrapolation():
+    anchor = json.loads(CALIBRATION.with_name("stage1-packet-935-plan.json").read_text())
+    rows = expand_plan(anchor, 16, 32, 10)
+    assert calibration_matches(rows, anchor["build_options"])
+    assert not calibration_matches(rows, anchor["build_options"] | {"greedy_stagger_cycles": 10})
+
+
+def test_measured_ties_keep_seed_and_then_prefer_less_scratch():
+    seed = dict(cycles=935, peak=1513)
+    assert measured_rank(seed, seed) < measured_rank(dict(cycles=935, peak=1490), seed)
+    assert measured_rank(dict(cycles=934, peak=1536), seed) < measured_rank(seed, seed)
+    assert measured_rank(dict(cycles=934, peak=1497), seed) < measured_rank(dict(cycles=934, peak=1522), seed)

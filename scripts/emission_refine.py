@@ -14,7 +14,8 @@ import tempfile
 from scripts import emission_structure as es
 from scripts import justify_on_best_sweep as pinned
 from scripts.emission_memory_choices import (
-    PLAN_KEYS, ROUTE_SITE, ROUTE_SUBSET, scratch_routes_applied, seed_memory_options, without_graph_choices,
+    PLAN_KEYS, ROUTE_SITE, ROUTE_SUBSET, SHARED_ROUTE_RULE, TERMINALS,
+    scratch_routes_applied, seed_memory_options, without_graph_choices,
 )
 from scripts.emission_packet_choice import seed_packet_options
 from scripts.emission_rewrite_choices import seed_rewrites
@@ -47,6 +48,8 @@ def main(argv=None):
     parser.add_argument("--memory-budget", type=int, default=0,
                         help="joint measured CP-SAT proposals for available emission rules and packet coverage "
                              "after access selection, including experimental single-site rules")
+    parser.add_argument("--bank-pointer-budget", type=int, default=0,
+                        help="joint CP-SAT packet bank and carried-pointer proposals after other phases")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
     args = parser.parse_args(argv)
     from scripts.emission_tree_prefixes import AXES
@@ -61,6 +64,10 @@ def main(argv=None):
         parser.error("--packet-budget must be nonnegative")
     if args.memory_budget < 0:
         parser.error("--memory-budget must be nonnegative")
+    if args.bank_pointer_budget < 0:
+        parser.error("--bank-pointer-budget must be nonnegative")
+    if args.bank_pointer_budget and not args.values_only:
+        parser.error("--bank-pointer-budget requires values-only output")
     if args.budget < 0:
         parser.error("--budget must be nonnegative")
     if args.max_changed_rounds < 1:
@@ -220,6 +227,19 @@ def main(argv=None):
             raise RuntimeError("joint memory search did not reproduce the access plan")
         best = memory["best_cycles"]
         trace.append({"source": "memory", "plan": doc.copy(), **memory})
+    if args.bank_pointer_budget:
+        from scripts.emission_bank_pointer_choices import search
+        if not options.get("packet_groups") or options.get("packet_layout", "packed") != "packed":
+            parser.error("--bank-pointer-budget requires a packed packet plan")
+        terminal_rewrites = (*TERMINALS, "route-lanes-bank-sites", SHARED_ROUTE_RULE)
+        if any(rule in terminal_rewrites for rule in options.get("transform") or ()):
+            parser.error("--bank-pointer-budget requires a seed without a terminal memory rewrite")
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        options, bank_pointer = search(rows, pinned.SHAPED | options, args.bank_pointer_budget)
+        if bank_pointer["seed_cycles"] != best:
+            raise RuntimeError("bank/pointer search did not reproduce the seed")
+        best = bank_pointer["best_cycles"]
+        trace.append({"source": "bank_pointer", "plan": doc.copy(), **bank_pointer})
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options
