@@ -33,7 +33,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::types::{PrecedenceOffset, SsaOp};
+use crate::types::{MemEdgeKind, MemOffset, Opcode, PrecedenceOffset, SsaOp, VLEN};
 
 /// Ready-queue order of the greedy scheduler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -119,7 +119,58 @@ impl Wavefront {
         early: Option<EarlyStagger>,
     ) -> Result<Self, String> {
         let n = ops.len();
-        let order = topological_order(ops, consumers, id_to_idx)?;
+        // Conditional scalar stores can pass a produced vector through a
+        // fixed reload. Rank the latest complete bank write as a value chain.
+        // RAW from older, killed definitions and WAR/WAW still gate issue.
+        let mut routing_consumers: Option<Vec<Vec<usize>>> = None;
+        for (target, op) in ops.iter().enumerate() {
+            let Some(bank) = op.mem_loc.filter(|bank| {
+                op.opcode == Opcode::Vload && bank.width == VLEN as u32
+                    && matches!(bank.offset, MemOffset::Const(_)) && !skipped.contains(&target)
+            }) else {
+                continue;
+            };
+            let (start, _) = bank.word_range();
+            let mut sources: Vec<_> = op.mem_deps.iter()
+                .filter(|(_, edge)| *edge == MemEdgeKind::Raw)
+                .filter_map(|(id, _)| id_to_idx.get(id).copied())
+                .filter(|source| !skipped.contains(source))
+                .collect();
+            sources.sort_unstable_by(|a, b| b.cmp(a));
+            let mut covered = [false; VLEN];
+            let mut conditional = false;
+            let mut rank_sources = Vec::new();
+            for source in sources {
+                let Some(location) = ops[source].mem_loc else { continue; };
+                if !location.may_alias(&bank) {
+                    continue;
+                }
+                rank_sources.push(source);
+                match location.offset {
+                    MemOffset::Pair { .. } if ops[source].opcode == Opcode::Store => {
+                        conditional = true;
+                    }
+                    MemOffset::Const(_) => {
+                        let (lo, hi) = location.word_range();
+                        for (lane, covered) in covered.iter_mut().enumerate() {
+                            *covered |= (lo..hi).contains(&(start + lane as i64));
+                        }
+                    }
+                    _ => {}
+                }
+                if covered.iter().all(|&lane| lane) {
+                    if conditional {
+                        let edges = routing_consumers.get_or_insert_with(|| consumers.to_vec());
+                        for source in rank_sources {
+                            edges[source].push(target);
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        let consumers = routing_consumers.as_deref().unwrap_or(consumers);
+        let order = topological_order(consumers)?;
 
         // Longest dependency path to each op (its earliest cycle on an unlimited machine).
         let mut depth = vec![0i64; n];
@@ -359,16 +410,12 @@ fn find_root(parent: &mut [usize], mut x: usize) -> usize {
 }
 
 /// Op indices in dependency order (Kahn's algorithm, lowest index first among ready ops).
-fn topological_order(
-    ops: &[SsaOp],
-    consumers: &[Vec<usize>],
-    id_to_idx: &HashMap<usize, usize>,
-) -> Result<Vec<usize>, String> {
-    let n = ops.len();
-    let mut pending: Vec<usize> = ops
-        .iter()
-        .map(|op| op.dep_ids.iter().filter(|dep| id_to_idx.contains_key(dep)).count())
-        .collect();
+fn topological_order(consumers: &[Vec<usize>]) -> Result<Vec<usize>, String> {
+    let n = consumers.len();
+    let mut pending = vec![0; n];
+    for &consumer in consumers.iter().flatten() {
+        pending[consumer] += 1;
+    }
     let mut ready: std::collections::BTreeSet<usize> = (0..n).filter(|&i| pending[i] == 0).collect();
     let mut order = Vec::with_capacity(n);
     while let Some(idx) = ready.pop_first() {
