@@ -9,6 +9,10 @@ Terminology for witnesses, certificates and scope follows the uncertainty note (
 Stage 1 compute, per site or per region, the set of *trade-offs* between demand coordinates, and
 leave the choice among them to Stage 2?
 
+Companion note: [pareto_bound_sets.md](pareto_bound_sets.md) gives the two-sided bound contract
+`L(B) <= opt(B) <= U(B)` per family and its published sources. Its use here is the subsection
+"Two-sided bounds" below.
+
 Every claim carries one label:
 
 - **THEOREM**: holds in general. A proof sketch follows it.
@@ -22,6 +26,9 @@ coordinate below is a proxy for it. No front, floor or score replaces it.
 ## Exact all-optima criterion (stated first, separately from the hypothesis)
 
 This criterion is exact. The hypothesis in section 1 is not: it is about ranking and approximation.
+Section 11.1 separates three kinds of exclusion. This criterion is what mechanisms (b) (certified
+exclusion, including the two-sided bounds below) and (c) (proved symmetry) satisfy, and what
+mechanism (a) (dominance alone) does not guarantee.
 
 **Setting.**
 
@@ -61,6 +68,38 @@ schedule with `c < U` has its projection in `R`.
 - So the value is preserved by "Stage 2 over `R`, plus the incumbent", not by the restriction alone.
 
 *Sketch.* Same argument with `<`.
+
+**Two-sided bounds (mechanism (b); [pareto_bound_sets.md](pareto_bound_sets.md)).** For each
+family or branch `B` of Stage 1 choices, Stage 1 may certify `L(B) <= opt(B) <= U(B)`, where
+`opt(B)` is the best simulator cycle count over all legal completions of `B`.
+
+- `L(B)` comes from a proved relaxation: every completion of `B` satisfies it.
+- `U(B)` comes from a validated feasible completion inside `B`, or from a proof that a construction
+  always yields one within the bound. A global incumbent bounds only the families that contain it.
+- Both are scoped to the stated instance, interface, context and pins. An endpoint proved under pins
+  holds only while the pins hold. An unproved endpoint stays open.
+
+**THEOREM (exclusion by two-sided bounds).** If `U(A) < L(B)` for some family `A`, then excluding
+`B` keeps every optimal schedule. If `U(A) = L(B)`, `B` must be kept.
+
+*Sketch.* Every completion of `B` has at least `L(B) > U(A)` cycles, and `A` holds a completion of at
+most `U(A)` cycles. So `OPT <= U(A)`, and no schedule of `B` has `c <= U(A)`. With `U = U(A)`, `B`
+contributes nothing to `Q_le(R, U)`. This is the first part of the all-optima theorem, applied one
+family at a time. With equality, a completion of `B` can attain `U(A) = OPT` and be a tied optimum.
+
+Excluding at `U(A) <= L(B)` is the strict query's case: it keeps the value, not the ties. This is
+the `floor > U` form of section 6.2's rule 3 and R3's `LB_family > U` (section 11).
+
+**Pareto bound sets.** With several resource coordinates the endpoints become sets.
+
+- **Upper-bound vectors must be jointly feasible.** Each must be attained by one witness completion,
+  not assembled coordinate by coordinate. Two schedules at (arithmetic, FLOW) `(8,5)` and `(12,2)` do
+  not certify `(8,2)`. This is section 4's unattainable ideal point.
+- **Lower-bound sets come from relaxations.** Every feasible completion's vector lies componentwise
+  above at least one member.
+- **Resource bounds exclude nothing about cycles on their own.** Section 2's point is that a resource
+  vector is not cycles. A resource lower-bound set excludes a family only after it is turned into a
+  certified cycle floor `L(B)` and compared with a feasible cycle ceiling, as above.
 
 **Many-to-one projections.** `pi` may map many schedules to one projection (here: every ordering of
 issue cycles maps to one choice string). The criterion is then over projections. "Every optimal
@@ -134,7 +173,8 @@ scratch with a safety margin of more than 3 words, would not have offered the 89
 ## 1. The exploratory ranking hypothesis
 
 **H, the exploratory ranking hypothesis (CONJECTURE).** It concerns ordering and approximation
-quality, not exactness. The exact criterion is the first section. H targets the optimal *value*
+quality, not exactness. The exact criterion is the first section, and the certified two-sided
+bounds that can serve it are in [pareto_bound_sets.md](pareto_bound_sets.md). H targets the optimal *value*
 within a tolerance. Keeping *every* optimal schedule is not something dominance alone can promise
 across contexts (section 11.1, mechanism (a)). It needs per-instance certified exclusions or proved
 symmetry (mechanisms (b) and (c)). Fix the site classes of the 902-frontier plan (first three-bit address and its
@@ -783,7 +823,8 @@ apart.
   - It offers no general all-optima guarantee. All the "no" verdicts below are about (a).
 - **(b) Instance-specific certified exclusion.** Drop a choice family on one instance because a
   proof shows it has no schedule with cycles `<= U`, for a validated `U`. The proofs that qualify:
-  - a family lower bound `LB_family > U`;
+  - a family lower bound `LB_family > U`, or in two-sided form `U(A) < L(B)` (first section,
+    "Two-sided bounds"; [pareto_bound_sets.md](pareto_bound_sets.md));
   - a strict non-optimality proof;
   - exact expansion of the discarded representation into a retained one.
 
