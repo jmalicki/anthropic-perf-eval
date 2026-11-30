@@ -276,3 +276,37 @@ def test_packet_address_reuse_rejects_prefix_outside_existing_loads():
             packet_address_reuse_prefix=prefix, output_json=os.devnull,
             use_git_sha=False, verbose=False,
         )
+
+
+def test_reuse_connects_unequal_packet_strides_and_deep_pointer_entry(tmp_path):
+    height, batch, rounds = 9, 256, 10
+    prefix = [0] * rounds
+    prefix[5] = prefix[8] = 4
+    pointer_prefix = [0] * rounds
+    pointer_prefix[8] = 4
+    options = dict(
+        forest_height=height, batch_size=batch, rounds=rounds, use_greedy=True,
+        merge_hash_stages=True, index_form="mirrored", select_bit_source="path",
+        packet_groups=4, packet_levels=3, shallow_packet_groups=[4], values_only=True,
+        deep_pointer_mode="window-flow", deep_pointer_prefix=pointer_prefix,
+        use_git_sha=False, verbose=False,
+    )
+    path = tmp_path / "reuse.json"
+    instrs, stats = build_kernel_with_args(
+        **options, packet_address_reuse_prefix=prefix, output_json=str(path),
+    )
+    assert not stats["budget_exceeded"]
+    program = json.loads(json.dumps(list(instrs)))
+
+    rng = random.Random(702)
+    tree = isa.Tree(height, [rng.getrandbits(32) for _ in range(2 ** (height + 1) - 1)])
+    inp = edge_covering_input(tree, batch, rounds)
+    for simulator in (isa, dev_isa):
+        mem = simulator.build_mem_image(tree, inp)
+        index_base, value_base = mem[5:7]
+        expected = list(simulator.reference_kernel2(mem.copy(), {}))[-1]
+        machine = simulator.Machine(mem, program, simulator.DebugInfo({}))
+        machine.enable_pause = machine.enable_debug = False
+        machine.run()
+        assert machine.mem[:index_base] == expected[:index_base]
+        assert machine.mem[value_base:] == expected[value_base:]

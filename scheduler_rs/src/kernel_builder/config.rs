@@ -562,14 +562,19 @@ impl ProblemSpec {
     /// Match consecutive packet producers within a single tree traversal.
     pub(super) fn packet_address_reuse_source(&self, round: usize) -> Option<(usize, PacketTable)> {
         let prefix = *self.packet_address_reuse_prefix.as_ref()?.get(round)?;
-        let (next, count, _) = self.packet_visit(round)?;
-        if prefix == 0 || self.round_depth(round) != next.depth || prefix > count {
+        let depth = self.round_depth(round);
+        if prefix == 0 {
             return None;
         }
-        (round - next.depth..round).rev().find_map(|prior| {
+        if self.packet_visit(round)
+            .is_some_and(|(table, count, _)| table.depth != depth || prefix > count)
+        {
+            return None;
+        }
+        (round - depth..round).rev().find_map(|prior| {
             let (old, eligible, levels) = self.packet_visit(prior)?;
             (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.stride() == next.stride() && prefix <= eligible)
+                && old.stride() % 2 == 1 && prefix <= eligible)
                 .then_some((prior, old))
         })
     }
@@ -693,17 +698,6 @@ impl ProblemSpec {
     pub fn check_critical_path_options(&self) -> Result<(), String> {
         // `is_first_pass_round` counts the first pass from round 0 at depth 0.
         assert_eq!(self.round_depth(0), 0, "round 0 must visit depth 0 (the root)");
-        if let Some(prefix) = &self.packet_address_reuse_prefix {
-            if self.index_form != IndexForm::Mirrored || self.enable_lazy_partition
-                || self.enable_partition_stores || self.enable_trace_ids
-                || prefix.len() != self.rounds
-                || prefix.iter().enumerate().any(|(round, &count)| {
-                    count > self.n_groups() || (count != 0 && self.packet_address_reuse_source(round).is_none())
-                })
-            {
-                return Err("packet_address_reuse_prefix needs untraced mirrored traversal and valid group counts at consecutive equal-stride packet producers".into());
-            }
-        }
         if let Some(prefix) = &self.deep_pointer_prefix {
             if self.deep_pointer_mode == DeepPointerMode::Off
                 || prefix.len() != self.rounds
@@ -723,6 +717,33 @@ impl ProblemSpec {
                 || self.n_nodes != (1usize << (self.forest_height + 1)) - 1
             {
                 return Err("deep pointer mode needs the complete tree and a nonempty batch".into());
+            }
+        }
+
+        if let Some(prefix) = &self.packet_address_reuse_prefix {
+            let (active, _, _) = self.deep_pointer_plan();
+            let ordinary_pointer = matches!(
+                self.deep_pointer_mode,
+                DeepPointerMode::Window | DeepPointerMode::WindowFlow | DeepPointerMode::Scalar
+            );
+            if self.index_form != IndexForm::Mirrored || self.enable_lazy_partition
+                || self.enable_partition_stores || self.enable_trace_ids
+                || prefix.len() != self.rounds
+                || prefix.iter().enumerate().any(|(round, &count)| {
+                    if count == 0 {
+                        return false;
+                    }
+                    if count > self.n_groups() || self.packet_address_reuse_source(round).is_none() {
+                        return true;
+                    }
+                    self.packet_visit(round).is_none() && (
+                        !ordinary_pointer || (0..count).any(|group| {
+                            !active[round][group] || active[round - 1][group]
+                        })
+                    )
+                })
+            {
+                return Err("packet_address_reuse_prefix needs untraced mirrored traversal and groups with an odd-stride source at the next packet or deep pointer start".into());
             }
         }
 
