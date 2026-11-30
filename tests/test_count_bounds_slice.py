@@ -54,6 +54,21 @@ def selection(d):
     return {s: ("vselect" if lowered[s] == "vselect" else "fma") for s in sites}
 
 
+def test_saved_count_bounds_certificate_requires_fresh_derivation(tmp_path):
+    path = tmp_path / "saved_certificate.json"
+    path.write_text(json.dumps({
+        "instance_sha256": "previous-emission",
+        "model_options": {"select_choice": "optimize"},
+        "restrictions": {"fix_not": {"123": ["fma"]}},
+    }))
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "generate_ssa_kernel.py"), *COMMON,
+         "--choice-restrictions", str(path)], cwd=ROOT, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 2
+    assert "saved count-bounds certificates cannot be verified against this emission" in result.stderr
+
+
 @pytest.mark.deep
 def test_count_bounds_slice_is_optimal_within_scope_and_replays(tmp_path):
     d, out = build(tmp_path, "slice", ["--count-bounds"])

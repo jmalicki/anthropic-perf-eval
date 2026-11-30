@@ -153,30 +153,22 @@ CUMULATIVE_PROPAGATORS = ["overload_checker", "timetable_edge_finding", "hard_pr
 
 
 def _choice_restrictions_file(path: str) -> dict:
-    """argparse type: a full-program count-bounds certificate -> ChoiceRestrictions JSON.
-
-    A certificate (it has ``instance_sha256``) goes through solver/count_bounds/producers.py, which
-    refuses window certificates, refused or contradicted ones, and kinds without a materialiser; its
-    ``model_options`` are checked against this build in args_to_build_kwargs. A bare object with
-    ``fix_not`` / ``count_rows`` is a manual forcing (oracle enumeration), recorded as such."""
-    from solver.count_bounds.producers import to_scheduler
-
+    """Parse a manual forcing for oracle enumeration."""
     try:
         with open(path) as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
         raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
-    if "instance_sha256" in data or "refused" in data:
-        try:
-            out = to_scheduler(data)
-        except ValueError as e:
-            raise argparse.ArgumentTypeError(f"{path}: {e}")
-        out["_model_options"] = data.get("model_options") or {}
-        return out
+    if not isinstance(data, dict):
+        raise argparse.ArgumentTypeError(f"{path}: expected a JSON object")
+    if {"instance_sha256", "refused", "restrictions"} & data.keys():
+        raise argparse.ArgumentTypeError(
+            f"{path}: saved count-bounds certificates cannot be verified against this emission; "
+            "use --count-bounds to derive a fresh certificate")
     unknown = set(data) - {"fix_not", "count_rows", "scope"}
     if unknown:
         raise argparse.ArgumentTypeError(f"{path}: unknown keys {sorted(unknown)}")
-    return {"scope": "manual forcing (not certified)", **data}
+    return {**data, "scope": "manual forcing (not certified)"}
 
 
 def _propagator_list(text: str) -> list:
@@ -741,8 +733,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
                             "See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
     group.add_argument("--choice-restrictions", type=_choice_restrictions_file, default=None, metavar="PATH",
-                       help="Certified encoding restrictions for the full-kernel CP-SAT (JSON: a certificate of "
-                            "python -m solver.count_bounds, or its 'restrictions' object). Forbidden encodings "
+                       help="Manual encoding restrictions for the full-kernel CP-SAT (JSON with 'fix_not' or "
+                            "'count_rows'). Use --count-bounds to derive certified restrictions. Forbidden encodings "
                             "per SelectChoice SSA id and count rows become constraints on the model's choice "
                             "literals. See docs/research/count_bounds_interface.md.")
     group.add_argument("--cpsat-random-seed", type=int, default=None, metavar="N",

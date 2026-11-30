@@ -90,8 +90,8 @@ A producer registers, per site kind, how a chosen or forbidden encoding reaches 
 scheduler (`solver/count_bounds/producers.py`, `MATERIALISERS`). For the existing kinds, the
 restrictions go into the Rust CP-SAT model as constraints on its own choice literals: forbidden or
 forced encodings per SSA id, and count rows. This is the same way `forced_shifts` enters the
-binding. Lowering, address assignment and replay are then the existing ones. In practice they are written to the
-scheduler as `--choice-restrictions` (`CpsatTuning.choice_restrictions`: `fix_not` per SSA id and
+binding. Lowering, address assignment and replay are then the existing ones. The generator passes
+the restrictions as `CpsatTuning.choice_restrictions` (`fix_not` per SSA id and
 `count_rows`, encodings `vselect`/`fma`; any other site or encoding is an error). A new producer
 must provide an equivalent per-site switch in the emitter and in the model's choice literals
 before its sites can be folded. Until then its sites can be described (Stage 1) but not
@@ -101,8 +101,10 @@ restricted.
 
 - A window certificate (PINNED boundary) never constrains the full-kernel model.
   `producers.to_scheduler` refuses it.
-- A full-program certificate (`solver/count_bounds/pipeline.py`) records `model_options` (emission,
-  choice modes, shift, scratch). The generator refuses it for a build with different options.
+- The generator applies only full-program certificates produced by `--count-bounds` in the same
+  invocation. It checks their recorded `model_options` (emission, choice modes, shift, scratch).
+  Saved certificates lack a verified identity for the new emission. The `--choice-restrictions`
+  CLI accepts explicitly manual constraints for oracle enumeration.
 - The v1 cut for the scheduler refuses:
   - VALU->ALU shifting of any kind (per-lane cycles, split shifts, forced shifts): use
     `--valu-shift valu`;
