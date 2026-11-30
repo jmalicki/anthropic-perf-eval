@@ -128,7 +128,7 @@ Against the reference, the 902 kernel issues about 149.5 more arithmetic equival
 
 ## Reproduce
 
-Use a local copy of the pinned builder as `$PUBLIC_BUILDER`. The scripts check its hash.
+Use a local copy of the pinned builder as `$PUBLIC_BUILDER`, and set `STUDY_DIR` to an output directory. `capture_public_kernel.py` does not check the builder's hash; `scripts/attribute_kernel_gap.py` (`REFERENCE_HASH`) and `scripts/study_reference_oracle.py` do.
 
 ```sh
 uv run python -I scripts/capture_public_kernel.py "$PUBLIC_BUILDER" --out "$STUDY_DIR/880.kernel.json"

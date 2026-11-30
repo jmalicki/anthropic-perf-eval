@@ -6,14 +6,14 @@ For each item: the source that supersedes it, the evidence that must stay reprod
 
 ## Root-level tracked artifacts (January–February 2026)
 
-25 files at the repository root are early scheduler outputs and notes. Inbound references were counted with `git grep` on the file name.
+26 files at the repository root are early scheduler outputs and notes. Inbound references were counted with `git grep` on the file name.
 
 | Paths | Superseded by | Evidence to keep | Recommendation |
 |---|---|---|---|
 | `COMMIT_PLAN.md` | The PR workflow | None. No inbound references. | Archive |
 | `investigation_summary.md`, `high_impact_ops_analysis.md`, `completion_cycle_vs_alap_explanation.md`, `cascading_optimization_results.md`, `cascading_optimization_analysis.py` | [GREEDY_SCHEDULER_DESIGN.md](GREEDY_SCHEDULER_DESIGN.md), [ASAP_ALAP_PRECEDENCE_OFFSETS.md](ASAP_ALAP_PRECEDENCE_OFFSETS.md) | The notes and the script that produced the results file. No other inbound references. | Archive together |
 | `baseline_slot_util.{json,svg}`, `optimized_slot_util.{json,svg}`, `slot_utilization.{json,svg}`, `current.{json,svg}`, `baseline_schedule.json`, `prefix_sum_schedule.json`, `trace.json` | `scripts/schedule_report.py`, `scripts/slot_usage_by_decile.py` | The snapshots. Today's emitter cannot regenerate them. | Archive. `current.json` is tracked although `.gitignore` lists it. |
-| `optimization_run.log`, `optimized_with_lp_params.json`, `schedule_analysis.json` | | Cited by [CPSAT_VARIABLE_MODELLING_REVIEW.md](CPSAT_VARIABLE_MODELLING_REVIEW.md). `schedule_analysis.json` is tracked although `.gitignore` lists it. | Archive next to that doc and update its links |
+| `optimization_run.log`, `optimized_with_lp_params.json`, `schedule_analysis.json` | | `optimization_run.log` is cited by [CPSAT_VARIABLE_MODELLING_REVIEW.md](CPSAT_VARIABLE_MODELLING_REVIEW.md) and names `optimized_with_lp_params.json`; `schedule_analysis.json` has no inbound references. `schedule_analysis.json` is tracked although `.gitignore` lists it. | Archive next to that doc and update its links |
 | `ablation_log_*.txt` (4), `ablation_results.json`, `ablation_results_3r_64b_1800s.json` | | Cited by `ABLATION_3R_64B_1800S.md`, `ABLATION_4ARM_2R_64B_600S.md` and the `use-ablation-analysis` skill. `scripts/run_asap_alap_ablation.py` and `scripts/analyze_ablation_results.py` default to `ablation_results.json`. | **Keep** until the script defaults move with them |
 
 ## Duplicated or superseded docs
@@ -43,7 +43,7 @@ These record designs and bug hunts from before the November restart. Each needs 
 
 - `docs/studies/*.json`: plans and trial traces. Exact replays and the matched controls depend on them. Example: the 902 proof uses the 906 plan as its equivalence control.
 - `docs/emission_plans/*.json`, `docs/window_probe/*`: plans and probe reports cited by their docs.
-- The study scripts (`scripts/study_*.py`, `scripts/replay_packet_overlap.py`, `scripts/measure_packet_grandchild_bank.py`, `scripts/probe_packet_windows.py`, `scripts/attribute_kernel_gap.py`, `scripts/capture_public_kernel.py`): each is the reproduction path of a study. A short `scripts/README.md` index (there are 109 scripts and no index) would help more than moving them.
+- The study scripts (`scripts/study_*.py`, `scripts/replay_packet_overlap.py`, `scripts/measure_packet_grandchild_bank.py`, `scripts/probe_packet_windows.py`, `scripts/attribute_kernel_gap.py`, `scripts/capture_public_kernel.py`): each is the reproduction path of a study. A short `scripts/README.md` index (there are 109 entries in `scripts/`, 103 of them Python files, and no index) would help more than moving them.
 
 ## Order of work, if accepted
 

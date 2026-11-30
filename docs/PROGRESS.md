@@ -1,6 +1,6 @@
 # Benchmark progress
 
-Status as of 2026-11-30. Every number on this page is **benchmark simulator cycles** (`machine.cycle`). The benchmark is 16 rounds, batch 256, height 10. Schedule lengths are diagnostics and do not appear here. [PR #132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) ("Report the simulator count as the headline cycle number") makes this the only number the tools report.
+Status as of 2026-11-30. Every number on this page is **benchmark simulator cycles** (`machine.cycle`). The benchmark is 16 rounds, batch 256, height 10. Schedule lengths are diagnostics and do not appear here. [PR #132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) ("Report the simulator count as the headline cycle number", merged) made this the only number the tools report.
 
 All comparisons on this page use the **frozen benchmark**: the unmodified upstream harness and simulator, with the 7-word header (`./scripts/check_upstream.sh --strict`). That is where the public 880 is measured. Our portable kernels (902 and the others) are also verified separately on the local 8-word layout. The 880 kernel faults there with an IndexError, so it has no local number ([REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md#frame-and-portability)).
 
@@ -9,8 +9,8 @@ All comparisons on this page use the **frozen benchmark**: the unmodified upstre
 | | Cycles | Where | Plan | Study |
 |---|---:|---|---|---|
 | Original scalar baseline | 147,734 | main | `scripts/measure_baseline.py` | [BASELINE_TO_BEST_GAP.md](BASELINE_TO_BEST_GAP.md) |
-| Best on main | **935** | main (merged at `4aef10e6`) | [stage1-packet-935-plan.json](studies/stage1-packet-935-plan.json) | [composed-packet-plans.md](studies/composed-packet-plans.md) |
-| Best in an open PR | **902** | [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) (open) | [stage1-portable-address-902-plan.json](studies/stage1-portable-address-902-plan.json) | [stage1-portable-address-carry.md](studies/stage1-portable-address-carry.md) |
+| Previous best on main | 935 | main (merged at `4aef10e6`) | [stage1-packet-935-plan.json](studies/stage1-packet-935-plan.json) | [composed-packet-plans.md](studies/composed-packet-plans.md) |
+| Best on main | **902** | main, from [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) (merged) | [stage1-portable-address-902-plan.json](studies/stage1-portable-address-902-plan.json) | [stage1-portable-address-carry.md](studies/stage1-portable-address-carry.md) |
 | Public reference (Sakauma) | 880 | not ours | [pinned source](https://github.com/Sakauma/my_original_performance_takehome/tree/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d) | [REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md) |
 
 The 902 kernel:
@@ -20,29 +20,29 @@ The 902 kernel:
 - leaves memory outside the index array unchanged on both layouts;
 - was proved by machine-to-SSA replay and by temporal SSA equivalence against the matched 906 control, on both layouts. [Source](studies/stage1-portable-address-carry.md#reproduction)
 
-The 935 and 902 kernels are **values-only**. They store the final values, not the final indices. The upstream tests compare only values. The best kernel that also stores indices is 971 on main ([EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md#choosing-a-two-level-packet-band), plan `docs/emission_plans/packet26.json`).
+The 935 and 902 kernels are **values-only**. They store the final values, not the final indices. The upstream tests compare only values. The best kernel that also stores indices is 971 ([EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md#choosing-a-two-level-packet-band), plan `docs/emission_plans/packet26.json`).
 
 All of these come from **Stage 1** plan search (`scripts/emission_structure.py refine`), with every proposal scheduled by the shaped greedy. No whole-program CP-SAT schedule produced any of them. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## What is on main and what is in open PRs
+## How the 902 work reached main
 
-The open PRs are not one linear stack. #129 and #130 each base on main. #131 bases on #129 and merges in #130, so it needs both. #132 and this docs PR (#133) both base on #131.
+All five PRs below are merged into main (2026-11-30). They were not one linear stack: #129 and #130 each based on main; #131 based on #129 and merged in #130; #132 and this docs PR (#133) based on #131 and were retargeted to main after it landed.
 
 ```text
 main ─┬─ #129 study/joint-bank-pointer-sol ──┬─ #131 study/iter2-measured-improvements ─┬─ #132 fix/benchmark-cycle-headline
       └─ #130 fix/dead-vector-alias-allocation ┘   (base #129, merges #130)              └─ #133 docs/resume-guide
 ```
 
-Heads move as commits land, so this page names PRs by number and title only.
+This page names PRs by number and title only.
 
-| PR | Title | Base | Adds |
+| PR | Title | Base when opened | Adds |
 |---|---|---|---|
-| main | | | Stage 1 to 935 ([composed-packet-plans.md](studies/composed-packet-plans.md)). Merged at `4aef10e6`. |
-| [#129](https://github.com/jmalicki/anthropic-perf-eval/pull/129) | Study packet banks and carried deep pointers in Stage 1 | main | Packet grandchild banks and portable carried deep pointers: 934 ([stage1-bank-pointer.md](studies/stage1-bank-pointer.md), [deep-pointer-chains.md](studies/deep-pointer-chains.md)) |
-| [#130](https://github.com/jmalicki/anthropic-perf-eval/pull/130) | Exclude dead vector aliases from scratch allocation | main | Allocator fix: dead vector aliases no longer take scratch |
-| [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) | Find a portable 902-cycle kernel in Stage 1 | #129, merges #130 | Reference projection (919, 918), two-bit paths (913), physical address carry (906, 902) |
-| [#132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) | Report the simulator count as the headline cycle number | #131 | The simulator count becomes the only cycle number. Emitted kernels unchanged. |
-| [#133](https://github.com/jmalicki/anthropic-perf-eval/pull/133) | Docs: resume guide with progress, architecture, 880 reference and cleanup proposal | #131 | This page and the other entry points |
+| main before these | | | Stage 1 to 935 ([composed-packet-plans.md](studies/composed-packet-plans.md)), at `4aef10e6`. |
+| [#129](https://github.com/jmalicki/anthropic-perf-eval/pull/129) (merged) | Study packet banks and carried deep pointers in Stage 1 | main | Packet grandchild banks and portable carried deep pointers: 934 ([stage1-bank-pointer.md](studies/stage1-bank-pointer.md), [deep-pointer-chains.md](studies/deep-pointer-chains.md)) |
+| [#130](https://github.com/jmalicki/anthropic-perf-eval/pull/130) (merged) | Exclude dead vector aliases from scratch allocation | main | Allocator fix: dead vector aliases no longer take scratch |
+| [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) (merged) | Find a portable 902-cycle kernel in Stage 1 | #129, merges #130 | Reference projection (919, 918), two-bit paths (913), physical address carry (906, 902) |
+| [#132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) (merged) | Report the simulator count as the headline cycle number | #131 | The simulator count becomes the only cycle number. Emitted kernels unchanged. |
+| [#133](https://github.com/jmalicki/anthropic-perf-eval/pull/133) (merged) | Docs: resume guide with progress, architecture, 880 reference and cleanup proposal | #131 | This page and the other entry points |
 
 ## How the number came down
 
@@ -68,7 +68,7 @@ Earlier history, written as "schedule / simulator" from before the one-number ru
 
 ## Reproduce 902
 
-Run from a checkout of `study/iter2-measured-improvements` (#131).
+Run from a checkout of main. Set `STUDY_DIR` to an output directory first (for example `STUDY_DIR=$(mktemp -d)`).
 
 ```sh
 sh scripts/build_scheduler_rs.sh --release
@@ -99,7 +99,7 @@ An overlap experiment ran locally today. Its results are not in any PR, so they 
 
 ## Pause bundles: measured scratch-only variants, not shipped
 
-**902 stays the shipped result (#131).** The rows below were measured on 2026-11-30 on the 902 kernel by editing only its pause bundles. The emitter was not changed. They are not results, and the variants are not checked in.
+**902 stays the shipped result (#131, on main).** The rows below were measured on 2026-11-30 on the 902 kernel by editing only its pause bundles. The emitter was not changed. They are not results, and the variants are not checked in.
 
 "Strict" is `./scripts/check_upstream.sh --strict` (the frozen harness). "Per-yield" is the local interface in `perf_takehome.py`, which checks memory after each `reference_kernel2` yield.
 
