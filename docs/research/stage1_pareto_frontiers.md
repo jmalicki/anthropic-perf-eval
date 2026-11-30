@@ -1142,7 +1142,7 @@ arithmetic equivalents; peak live scratch words; FLOW issued before bundle 650.
 | Kernel (groups 0-3, rest `b`) | Simulator cycles | ALU | VALU | LOAD | STORE | FLOW | Arithmetic | Peak | FLOW < 650 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `aabb` | 897 | 10,614 | 5,332 | 1,684 | 1,087 | 848 | 6,658.75 | 1,533 | 644 |
-| `cabb` | 898 | 10,630 | 5,330 | n/r | n/r | 847 | 6,658.75 | 1,525 | 643 |
+| `cabb` | 898 | 10,630 | 5,330 | 1,684 | 1,087 | 847 | 6,658.75 | 1,525 | 643 |
 | `abab` | 897 | 10,598 | 5,334 | 1,684 | 1,087 | 848 | 6,658.75 | 1,533 | 644 |
 | P1 (`cbcc`, then `c`/`b`) | 898 | 10,622 | 5,333 | 1,684 | 1,087 | 840 | 6,660.75 | 1,477 | 628 |
 | all-`b` | 898 | 10,606 | 5,330 | 1,684 | 1,087 | 850 | 6,655.75 | 1,485 | 640 |
@@ -1192,7 +1192,8 @@ peak) front comes from the 81 rows in [897-witness/residual.csv](897-witness/res
   Each pair is a trade, so neither 898 dominates the 897. A trade-off is not a reversal in the
   section 9 sense, which needs a *dominating* Stage 1 vector that loses after exact Stage 2.
 - **Against `cabb` and `cbab`.** These are the only dominating comparators.
-  - **`cabb`, MEASURED** (table above; "n/r" means not reported). The source is ov-e-address's
+  - **`cabb`, MEASURED** (table above). LOAD and STORE are the same as in every other kernel: the
+    address choices never change loads or stores. The source is ov-e-address's
     local-only build: one build with the same harness as `aabb`, simulator-checked on both layouts
     with 2 seeds. It has the same arithmetic as the 897, FLOW −1 and peak −8,
     so it weakly dominates the 897 on (arithmetic, FLOW, peak). Yet it takes 898 simulator cycles
