@@ -109,6 +109,8 @@ and 16d5766a.
 
 ## 16 rounds
 
+**Current numbers are on [PROGRESS.md](PROGRESS.md)**, in simulator cycles only. They include the Stage 1 plans from 995 down to 902, all on main. The rows below are the earlier greedy and CP-SAT history, in their original "schedule / simulator" form.
+
 Added 2026-11 from the documents named in the last column. Re-measured 2026-11-28 on `main` at
 `09b455c`: the first seven rows (the GREEDY rows down to 1,012 / 1,014), each unchanged, PROVED,
 PASSED and passing `--strict` (the default-greedy row was not run on upstream `--strict`). The

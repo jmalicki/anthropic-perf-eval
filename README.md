@@ -1,0 +1,20 @@
+# VLIW SIMD kernel optimization
+
+[![CI](https://github.com/jmalicki/anthropic-perf-eval/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jmalicki/anthropic-perf-eval/actions/workflows/ci.yml)
+
+This repository is a compiler and scheduler for a performance take-home. It generates a tree-traversal and hashing kernel for a custom VLIW SIMD machine (`problem.py`), with the goal of the fewest cycles. The benchmark is 16 rounds, batch 256, tree height 10. Cycles are always benchmark simulator cycles, one number per kernel. The original scalar baseline takes 147,734.
+
+**Current status, 2026-11-30: 902 cycles on main** (from #131; the previous best on main was 935). Both pass the unmodified upstream tests (`./scripts/check_upstream.sh --strict`).
+
+## Start here
+
+- **Status:** [docs/PROGRESS.md](docs/PROGRESS.md). The 902 kernel, how it reached main, how to reproduce it, the gap to 880, and the next planned trials.
+- **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How a kernel is built today, and the macro/micro CP-SAT design, with implemented parts kept apart from design-only parts.
+- **The 880 kernel:** [docs/REFERENCE_880_KERNEL.md](docs/REFERENCE_880_KERNEL.md). The public kernel we compare against, round by round, and what we reproduce.
+- **Proposed cleanup:** [docs/DOCS_CLEANUP_PROPOSAL.md](docs/DOCS_CLEANUP_PROPOSAL.md). Which docs and artifacts to keep, consolidate or archive. Nothing has been moved.
+
+## Also
+
+- [docs/README.md](docs/README.md): index of all documentation.
+- [CLAUDE.md](CLAUDE.md): build, test and CI commands, generator options, and project skills.
+- [BUGS.md](BUGS.md): known bugs.

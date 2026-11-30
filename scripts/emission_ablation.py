@@ -38,7 +38,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != _HERE]
 sys.path.insert(0, ROOT)
 
-from generate_ssa_kernel import indices_unobserved_after_build, save_kernel_to_json, simulator_cycles, validate_kernel  # noqa: E402
+from generate_ssa_kernel import cycle_counts, indices_unobserved_after_build, save_kernel_to_json, validate_kernel  # noqa: E402
 from kernel_build_args import build_kernel_with_args  # noqa: E402
 from scripts import schedule_report as sr  # noqa: E402
 from verification.kernel_dataflow import check  # noqa: E402
@@ -195,6 +195,7 @@ def run_config(name, options, args, workdir):
     except Exception as e:  # the simulator rejects the kernel, e.g. a write outside the scratch space
         print(f"  {name}: kernel crashed in the simulator: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
         passed = False
+    accounted = cycle_counts(instrs, stats["cycles"])
     row = {
         "name": name,
         "options": options,
@@ -207,8 +208,9 @@ def run_config(name, options, args, workdir):
         "floor": rep["floor"]["cycles"],
         "floor_best_select_split": best_select_split_floor(sched, rep),
         "floor_binds": rep["floor"].get("binding"),
-        "cycles": stats["cycles"],
-        "simulator_cycles": simulator_cycles(instrs)[0],
+        # Cycle format 2 (scripts/cycle_metric.py): "cycles" is the simulator count.
+        **{k: accounted[k] for k in ("cycles", "scheduled_cycles", "cycle_format")},
+        "simulator_cycles": accounted["cycles"],
         "peak_live": stats.get("peak_live"),
         "budget_exceeded": stats["budget_exceeded"],
         "proved": proved,
@@ -230,7 +232,7 @@ def _yes(flag):
 
 def format_table(rows, markdown):
     """Render rows as an aligned text table or a Markdown table."""
-    header = ["Configuration", "Vector-op equiv.", "Loads", "Flow", "Floor", "Binds", "Floor, best split", "Cycles (sched / sim)",
+    header = ["Configuration", "Vector-op equiv.", "Loads", "Flow", "Floor", "Binds", "Floor, best split", "Cycles",
               "Peak live", "PROVED", "PASSED", "Upstream"]
     body = []
     for r in rows:
@@ -240,7 +242,7 @@ def format_table(rows, markdown):
         body.append([
             r["name"], f"{r['vector_op_equivalents']:,.2f}", f"{r['loads']:,}", f"{r['flow']:,}", f"{r['floor']:,}",
             "+".join(r["floor_binds"] or []), f"{r['floor_best_select_split']:,}",
-            f"{r['cycles']:,} / {r['simulator_cycles']:,}"
+            f"{r['cycles']:,}"
             + (" (over budget)" if r["budget_exceeded"] else ""),
             str(r["peak_live"]), _yes(r["proved"]), _yes(r["passed"]) + (" (values only)" if r["validated"] == "values only" else ""),
             _yes(r["upstream"]),

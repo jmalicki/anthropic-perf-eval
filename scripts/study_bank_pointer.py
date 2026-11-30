@@ -92,7 +92,7 @@ def simulator_check(instrs):
 
 def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
     import scheduler_rs
-    from generate_ssa_kernel import save_kernel_to_json
+    from generate_ssa_kernel import check_executed_cycles, cycle_counts, save_kernel_to_json
     from kernel_build_args import build_kernel_with_args
     from scripts.emission_structure import choice_floor, emission_counts
 
@@ -115,7 +115,11 @@ def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
     floor = choice_floor(counts)
     slots = {engine: sum(len(bundle.get(engine, ())) for bundle in instrs) for engine in ENGINES}
     digest = hashlib.sha256(json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    row = dict(cycles=cycles, schedule=stats["cycles"], peak=stats["peak_live"], slots=slots,
+    accounted = cycle_counts(instrs, stats["cycles"])
+    check_executed_cycles(cycles, instrs, "the local and upstream simulators")
+    # Cycle format 2 (scripts/cycle_metric.py): "cycles" is the executed simulator count; rows
+    # saved before the format held the schedule length under "schedule".
+    row = dict(cycles=cycles, scheduled_cycles=accounted["scheduled_cycles"], cycle_format=accounted["cycle_format"], peak=stats["peak_live"], slots=slots,
                arithmetic_equivalents=slots["valu"] + slots["alu"] / 8,
                capacity_floor=floor["cycles"], floor_binding=floor["binding"],
                applied=dict(stats["transform_sites"]), digest=digest)

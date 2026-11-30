@@ -19,7 +19,7 @@ def write(path, result):
 
 def measure(out, width, coverage, save=None):
     import scheduler_rs
-    from generate_ssa_kernel import save_kernel_to_json, simulator_cycles, validate_kernel
+    from generate_ssa_kernel import cycle_counts, save_kernel_to_json, validate_kernel
     from kernel_build_args import build_kernel_with_args
 
     seed = json.loads(SEED.read_text())
@@ -46,7 +46,8 @@ def measure(out, width, coverage, save=None):
     if not validate_kernel(ops, 10, 256, 16, 123, values_only=True):
         raise ValueError(f"simulator validation failed for {row}")
     digest = hashlib.sha256(json.dumps(ops, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    row.update(cycles=simulator_cycles(ops)[0], schedule=stats["cycles"], peak=stats["peak_live"],
+    accounted = cycle_counts(ops, stats["cycles"])
+    row.update(cycles=accounted["cycles"], scheduled_cycles=accounted["scheduled_cycles"], cycle_format=accounted["cycle_format"], peak=stats["peak_live"],
                slots={e: sum(len(bundle.get(e, ())) for bundle in ops) for e in ENGINES},
                applied=dict(stats["transform_sites"]), digest=digest)
     if save:

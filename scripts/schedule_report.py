@@ -349,16 +349,23 @@ def static_clause(rep):
             f"explains {sbd['explained_cycles']} of them")
 
 
-def format_report(rep, verbose_rounds=True):
+def format_report(rep, verbose_rounds=True, scheduled=True):
+    """The whole report. `scheduled=False` (generate_ssa_kernel.py without
+    --show-scheduled-cycles) leaves out every line that states a count in scheduled cycles
+    (the schedule length, the gap to the floor, round spans), so the run's only cycle number
+    is the simulator count it prints itself; engine use, emitted ops, floors and bounds stay."""
     run, f, g, em = rep["run"], rep["floor"], rep["gap"], rep["emission"]
     out = []
-    out.append(f"Schedule: {run['cycles']} cycles, scheduler={run['scheduler']}, rounds={run['rounds']}, "
+    length = f"{run['cycles']} cycles, " if scheduled else ""
+    out.append(f"Schedule: {length}scheduler={run['scheduler']}, rounds={run['rounds']}, "
                f"batch={run['batch_size']}, lowered ops={run['total_ops']}, sha={run['git_sha']}")
     out.append("")
     out.append("Engine   ops    cap  slots   util   floor=ceil(ops/cap)")
     for e in ENGINES:
         x = rep["engines"][e]
         out.append(f"{e:<6} {x['ops']:>6} {x['capacity']:>5} {x['slots']:>6} {x['utilisation_pct']:>5.1f}% {x['floor']:>6}")
+    if scheduled:
+        out.append(f"  (slots and util over {run['cycles']} scheduled cycles)")
     out.append("")
     ns = "" if em["non_shiftable_vector_ops"] is None else f", {em['non_shiftable_vector_ops']} of them not shiftable"
     out.append(f"Emitted: {em['vector_ops']} vector ops ({em['vector_ops_on_valu']} on valu + "
@@ -370,28 +377,32 @@ def format_report(rep, verbose_rounds=True):
     out.append(f"  binds: {_binding(f)}. Terms: alu+valu {t['alu+valu']} (with {f['shift_at_floor']} vector ops shifted: "
                f"valu {f['valu_cycles_at_floor']}, alu {f['alu_cycles_at_floor']}), load {t['load']}, flow {t['flow']}, store {t['store']}")
     out.append(f"  encodings (const, select) as chosen in this run; precedence and scratch ignored")
-    out.append(f"Gap: achieved {run['cycles']} - floor {f['cycles']} = {g['cycles']} cycles ({g['pct_of_floor']:.1f}% above the floor)")
+    if scheduled:
+        out.append(f"Gap: achieved {run['cycles']} - floor {f['cycles']} = {g['cycles']} cycles "
+                   f"({g['pct_of_floor']:.1f}% above the floor)")
     sbd = rep.get("static_bound")
     if sbd is not None:
         r, a = sbd["run"], sbd["any"]
         out.append(f"Static head/tail bound for this emission: {r['bound']} (t + q + ceil(W/cap), row {r['engine']}, "
                    f"t={r['t']} = head >= t, q={r['q']} = tail >= q, W={r['work']})")
-        out.append(f"  explains {sbd['explained_cycles']} of the {g['cycles']}-cycle gap ({sbd['explained_pct']:.1f}%); "
-                   f"achieved - bound = {sbd['gap_cycles']}. Best head row {r['head_row'][0]} ({r['head_row'][1]}), "
+        explained = (f"explains {sbd['explained_cycles']} of the {g['cycles']}-cycle gap ({sbd['explained_pct']:.1f}%); "
+                     f"achieved - bound = {sbd['gap_cycles']}. " if scheduled else "")
+        out.append(f"  {explained}Best head row {r['head_row'][0]} ({r['head_row'][1]}), "
                    f"best tail row {r['tail_row'][0]} ({r['tail_row'][1]}), critical path {r['critical_path']}")
         out.append(f"  any encoding (min work over const/select choices, what a CP-SAT row may use): {a['bound']} "
                    f"({a['engine']}, t={a['t']}, q={a['q']}). {static_bounds.SCOPE_NOTE}")
     if run["solver_bound_for_emission"] is not None:
         lb = run["solver_bound_for_emission"]
         status = "optimal for this emission" if lb == run["cycles"] else "not proven optimal for this emission"
-        out.append(f"CP-SAT bound for this emission (lb_cycles): {lb} ({status}; not a bound on the problem)")
+        out.append(f"CP-SAT bound for this emission (lb_cycles): {lb} ({status}; not a bound on the problem)"
+                   if scheduled else f"CP-SAT bound for this emission (lb_cycles): {lb} (not a bound on the problem)")
     sc = rep.get("scratch")
     if sc is not None:
         out.append(f"Scratch: {sc['words_used']} words used above the reserved addresses (highest address {sc['max_addr']}); "
                    f"liveness needs {sc['peak_words']} (peak of 8*vectors + scalars), "
                    f"fragmentation {sc['fragmentation_words']}; "
                    f"8*{sc['peak_vectors']} + {sc['peak_scalars']} = {sc['split_words']} (allocator's upper bound)")
-    if rep["rounds"] and verbose_rounds:
+    if rep["rounds"] and verbose_rounds and scheduled:
         out.append("")
         out.append("Round  first   last  span  overlap  vector  scalar   load   flow")
         for r in rep["rounds"]:
