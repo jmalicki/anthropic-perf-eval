@@ -26,7 +26,8 @@ ROUTE_RULES = ("route-lanes-scratch-one", "route-lanes-bank-one")
 ROUTE_SITE = "route_lane_site"
 AFFINE_RULE = "affine-packet-address"
 AFFINE_LIMIT = "affine_packet_limit"
-PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, CSE_CLASSES, CSE_SIGNATURE, PACK_XOR_PREFIX, AFFINE_LIMIT, PACKET_BANK_LIMIT)
+PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, CSE_CLASSES, CSE_SIGNATURE,
+             PACK_XOR_PREFIX, AFFINE_LIMIT, PACKET_BANK_LIMIT, "deep_pointer_mode", "deep_pointer_prefix")
 
 
 def seed_memory_options(plan, defaults, rules):
