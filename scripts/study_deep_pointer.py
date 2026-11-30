@@ -7,7 +7,7 @@ from pathlib import Path
 from solver.emission_plan import expand_plan
 
 SEED = Path("docs/studies/stage1-packet-935-plan.json")
-MODES = ("window", "scalar", "window-7", "window-8")
+MODES = ("window", "scalar", "window-flow", "window-7", "window-8")
 ENGINES = ("alu", "valu", "load", "store", "flow")
 
 
@@ -94,7 +94,10 @@ def calibrate(out):
         catalog = build(out, mode)
         for start, cap in enumerate(catalog["available"]):
             if cap:
-                for count in sorted({1, cap}):
+                counts = {1, cap}
+                if mode == "window-flow":
+                    counts.add(max(1, cap // 2))
+                for count in sorted(counts):
                     row = build(out, mode, start, count)
                     rows.append(row)
                     print(row, flush=True)
@@ -110,14 +113,16 @@ def propose(out):
         matched = [r for r in calibration if r["mode"] == mode and "cycles" in r]
         points = []
         for start in sorted({r["start"] for r in matched}):
-            measurements = [r for r in matched if r["start"] == start]
-            first = min(measurements, key=lambda r: r["count"])
-            full = max(measurements, key=lambda r: r["count"])
-            cap = full["count"]
+            measurements = sorted((r for r in matched if r["start"] == start), key=lambda r: r["count"])
+            cap = measurements[-1]["count"]
             for quota in sorted({cap, *(q for q in (2, 4, 8, 16, 24, 28) if q < cap)}):
+                lo = max((r for r in measurements if r["count"] <= quota),
+                         key=lambda r: r["count"])
+                hi = min((r for r in measurements if r["count"] >= quota),
+                         key=lambda r: r["count"])
                 slots = {
-                    e: first["slots"][e] + round((full["slots"][e] - first["slots"][e])
-                                                 * (quota - 1) / max(1, cap - 1))
+                    e: lo["slots"][e] + round((hi["slots"][e] - lo["slots"][e])
+                                              * (quota - lo["count"]) / max(1, hi["count"] - lo["count"]))
                     for e in ENGINES
                 }
                 demands = ((slots["alu"] + 8 * slots["valu"], 60), (slots["load"], 2),
