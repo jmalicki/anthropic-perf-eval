@@ -1576,6 +1576,111 @@ impl SsaTickTockKernelBuilder {
         (stride, self.emit.emit_vbroadcast(base))
     }
 
+    /// Rebase A from an odd-stride packet into the next address space.
+    ///
+    /// A = I + O + old_stride*p, and p' = 2^k*p + 2^k - 1 - q for the
+    /// suffix q of left-child bits. Choose M with M*old_stride = 2^k*stride
+    /// modulo 2^32. Then the new address is M*A + (B + O' - M*(I+O))
+    /// + stride*(2^k - 1 - q), where B is the dynamic target memory base.
+    fn packet_address_reuse_terms(
+        &mut self,
+        old: PacketTable,
+        depth: usize,
+        target_base: VReg,
+        offset: u32,
+        stride: u32,
+    ) -> (VReg, Vec<VReg>, Vec<VReg>) {
+        let k = depth - old.depth;
+        let span = 1u32 << k;
+        let old_stride = old.stride() as u32;
+        // Newton iteration doubles the number of correct low bits each step.
+        let mut inverse = 1u32;
+        for _ in 0..5 {
+            inverse = inverse.wrapping_mul(2u32.wrapping_sub(old_stride.wrapping_mul(inverse)));
+        }
+        let multiplier = span.wrapping_mul(stride).wrapping_mul(inverse);
+        let bias = offset
+            .wrapping_add(stride * (span - 1))
+            .wrapping_sub(multiplier.wrapping_mul(old.offset as u32));
+        let index_base = self.ctx.idx_p.unwrap();
+        let factor = multiplier.wrapping_sub(u32::from(index_base == target_base));
+        let factor = self.emit.emit_const_choice(factor as i64);
+        let product = self.emit.emit_alu(Opcode::Mul, index_base, factor);
+        let mut adjusted_bias = |offset| {
+            let constant = self.emit.emit_const_choice(offset as i64);
+            let input = if index_base == target_base {
+                constant
+            } else {
+                self.emit.emit_alu(Opcode::Add, target_base, constant)
+            };
+            let scalar = self.emit.emit_alu(Opcode::Sub, input, product);
+            self.emit.emit_vbroadcast(scalar)
+        };
+        // A three-bit entry into ordinary tree memory can trade two more flow
+        // slots for a vector FMA. Its final left bit is an ordinary subtract.
+        let wide = self.config.spec.packet_address_flow_bias
+            && index_base != target_base && k == 3 && stride == 1;
+        let biases = if wide {
+            (0..4)
+                .map(|prefix| adjusted_bias(bias.wrapping_sub(stride * (prefix << 1))))
+                .collect()
+        } else {
+            let left = adjusted_bias(bias.wrapping_sub(stride * (span / 2)));
+            let right = adjusted_bias(bias);
+            vec![right, left]
+        };
+        let scale = self.v_constant(multiplier as i64);
+        let tail = if wide {
+            Vec::new()
+        } else {
+            (0..k - 1).rev().map(|bit| self.v_constant(-((stride as i64) << bit))).collect()
+        };
+        (scale, biases, tail)
+    }
+
+    fn emit_reused_packet_address(
+        &mut self,
+        group: usize,
+        prior: usize,
+        depth: usize,
+        terms: &(VReg, Vec<VReg>, Vec<VReg>),
+    ) -> VReg {
+        let (old_round, old_address) = self.ctx.packet_address[group].unwrap();
+        debug_assert_eq!(old_round, prior);
+        let (scale, biases, tail) = terms;
+        let path = &self.ctx.path_bits[group];
+        let bias = match biases.as_slice() {
+            [right, left] => self.emit.emit_vselect(path[depth], *left, *right),
+            [rr, rl, lr, ll] => {
+                let right = self.emit.emit_vselect(path[depth + 1], *rl, *rr);
+                let left = self.emit.emit_vselect(path[depth + 1], *ll, *lr);
+                self.emit.emit_vselect(path[depth], left, right)
+            }
+            _ => unreachable!("packet address bias cardinality"),
+        };
+        let mut address = self.emit.emit_fma(old_address, *scale, bias);
+        if biases.len() == 4 {
+            address = self.emit.emit_valu(Opcode::Sub, address, path[depth + 2]);
+        } else {
+            for (&bit, &weight) in path[depth + 1..].iter().zip(tail) {
+                address = self.emit.emit_fma(bit, weight, address);
+            }
+        }
+        address
+    }
+
+    /// Keep the original address as the live one while the earlier transforms
+    /// prove memory leases against it. The equal alternative takes its place
+    /// afterwards, preserving every user, footprint, and address lane.
+    fn defer_packet_address(&mut self, original: VReg, alternative: VReg) -> VReg {
+        let op = self.emit.ops.last_mut().unwrap();
+        assert_eq!(op.dest, Some(original));
+        assert!(op.keep_live.is_none());
+        op.keep_live = Some(vec![alternative]);
+        op.packet_address_alternative = true;
+        original
+    }
+
     /// Transpose only the demanded words, even if the full vector load
     /// also touches the next record or the next table.
     fn emit_packet_parent(
@@ -1583,10 +1688,8 @@ impl SsaTickTockKernelBuilder {
         g: usize,
         table: PacketTable,
         levels: usize,
-        stride: crate::types::VReg,
-        base: crate::types::VReg,
+        addr: VReg,
     ) {
-        let addr = self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base);
         let addresses = self.emit.decompose_vector(addr);
         let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
         let (mixed, values) = self.emit.fresh_vector_group();
@@ -1725,6 +1828,22 @@ impl SsaTickTockKernelBuilder {
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));
         let forest_p = self.ctx.forest_p.unwrap();
+        let defer_packet_reuse = !self.config.compiler.transforms.is_empty();
+        let packet_reuse = self.emit.current_round
+            .and_then(|round| self.config.spec.packet_address_reuse_source(round))
+            .map(|(prior, old)| {
+                let round = self.emit.current_round.unwrap();
+                let prefix = self.config.spec.packet_address_reuse_prefix.as_ref().unwrap()[round];
+                let (target_base, offset, stride) = match packet {
+                    Some((next, _, _)) => (self.ctx.idx_p.unwrap(), next.offset as u32, next.stride() as u32),
+                    None => {
+                        let lane = self.config.spec.deep_pointer_mode.window_lane().unwrap_or(0);
+                        (forest_p, (level_last_index(tree_depth) / 2 - lane as i64) as u32, 1)
+                    }
+                };
+                let terms = self.packet_address_reuse_terms(old, tree_depth, target_base, offset, stride);
+                (prior, old.depth, prefix, terms)
+            });
         let mirrored = self.mirrored_index();
         let v_base = if mirrored {
             self.emit.set_next_var_type(VarType::Constant);
@@ -1764,8 +1883,23 @@ impl SsaTickTockKernelBuilder {
                 });
                 if let Some((table, levels)) = group_packet {
                     if let Some((stride, base)) = packet_terms {
-                        self.ctx.last_gather_round[g] = self.emit.current_round;
-                        self.emit_packet_parent(g, table, levels, stride, base);
+                        let round = self.emit.current_round.unwrap();
+                        self.ctx.last_gather_round[g] = Some(round);
+                        let addr = if let Some((prior, depth, _, terms)) =
+                            packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix)
+                        {
+                            let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms);
+                            if defer_packet_reuse {
+                                let original = self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base);
+                                self.defer_packet_address(original, alternative)
+                            } else {
+                                alternative
+                            }
+                        } else {
+                            self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base)
+                        };
+                        self.ctx.packet_address[g] = Some((round, addr));
+                        self.emit_packet_parent(g, table, levels, addr);
                     } else {
                         let children = std::mem::take(&mut self.ctx.packet_children[g]);
                         // emit_branch_bit is one on the left branch.
@@ -1792,6 +1926,19 @@ impl SsaTickTockKernelBuilder {
                         == crate::kernel_builder::config::IndexEarlyTerms::FirstGather;
                 let v_addr = if let Some(pointer) = self.ctx.deep_pointer[g].filter(|_| carried) {
                     pointer
+                } else if let Some((prior, depth, _, terms)) =
+                    packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && packet.is_none())
+                {
+                    let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms);
+                    if defer_packet_reuse {
+                        let base = pointer_start_base.unwrap_or(v_base);
+                        let idx = self.ctx.all_idx[g].unwrap();
+                        self.emit.set_next_var_type(VarType::Address);
+                        let original = self.emit.emit_valu(Opcode::Sub, base, idx);
+                        self.defer_packet_address(original, alternative)
+                    } else {
+                        alternative
+                    }
                 } else {
                     let base = pointer_start_base.filter(|_| carried).unwrap_or(v_base);
                     let idx = self.ctx.all_idx[g].unwrap();

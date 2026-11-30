@@ -966,8 +966,11 @@ def check_select_forms(ctx=None) -> tuple[str, str, float, dict]:
 
     select(c, t, t) = t for every c; for cond in {0, 1}, multiply_add(cond, d, f) =
     select(cond, f + d, f) (R4 with t = f + d, R5) and cond * d = select(cond, d, 0).
+    A select over constants is f + c * (t - f) when c is a bit.
+    For two bits c and f, the shifted path is select(c, select(f, 3, 2), f).
     """
     c, t, f, d = _bv("c"), _bv("t"), _bv("f"), _bv("d")
+    tt, tf, ft, ff = map(_bv, ("tt", "tf", "ft", "ff"))
     boolean = Or(c == _const(0), c == _const(1))
 
     def sel(cond, if_true, if_false):
@@ -978,6 +981,11 @@ def check_select_forms(ctx=None) -> tuple[str, str, float, dict]:
         sel(c, t, t) != t,
         And(boolean, c * d + f != sel(c, f + d, f)),
         And(boolean, c * d != sel(c, d, _const(0))),
+        And(boolean, f + c * (t - f) != sel(c, t, f)),
+        And(boolean, Or(d == _const(0), d == _const(1)), tt - tf == ft - ff,
+            ff + c * (tf - ff) + d * (ft - ff) != sel(c, sel(d, tt, tf), sel(d, ft, ff))),
+        And(boolean, Or(f == _const(0), f == _const(1)),
+            _const(2) * c + f != sel(c, sel(f, _const(3), _const(2)), f)),
         ctx=ctx,
     )
 

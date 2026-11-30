@@ -35,9 +35,14 @@ input values with the raw root, cancelling the two matching XOR masks. It defaul
 When the build enables the early-branch-bit transform, the optional top-level
 `early_branch_bit_groups` list chooses its group prefix in each producing round.
 `affine_packet_limit` caps the number of eligible affine packet address rewrites.
+`two_bit_path_prefix` caps the eligible two-bit index updates in each producing round.
 `packet_grandchild_bank_limit` caps the finished-SSA packet selection trees placed
 in temporary memory when the packet-grandchild-bank transform is enabled.
-The build driver intersects those prefixes with the finished SSA matches.
+The build driver intersects those transform prefixes with the finished SSA matches.
+`packet_address_reuse_prefix` sets the number of groups that carry a physical
+packet address at each eligible target round. `packet_address_flow_bias` chooses
+the wider FLOW bias lookup for eligible three-bit packet-to-tree addresses and
+defaults to false.
 
 Other keys (e.g. "comment", "predicted") are kept for the reader and ignored here. Encodings:
 

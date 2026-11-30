@@ -117,6 +117,7 @@ pub struct PipelineContext {
     /// Per transform applied by `TransformPass`, in order: its name and the sites it rewrote
     /// (0 when it matched nothing or refused the program).
     pub transform_sites: Vec<(String, usize)>,
+    pub two_bit_path_candidates: Vec<(u32, usize)>,
     pub early_branch_bit_sites: Vec<(u32, u32)>,
     pub shared_route_report: Option<crate::kernel_builder::transform::shared_route::SharedRouteReport>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
@@ -186,6 +187,7 @@ impl PipelineContext {
             zero_vreg,
             vector_group_lanes,
             transform_sites: Vec::new(),
+            two_bit_path_candidates: Vec::new(),
             early_branch_bit_sites: Vec::new(),
             shared_route_report: None,
             route_lane_report: Default::default(),
@@ -517,6 +519,7 @@ impl PipelineContext {
             vector_group_lanes: self.vector_group_lanes,
             section_check_peak: self.section_check_peak,
             transform_sites: self.transform_sites,
+            two_bit_path_candidates: self.two_bit_path_candidates,
             early_branch_bit_sites: self.early_branch_bit_sites,
             shared_route_report: self.shared_route_report,
             route_lane_report: self.route_lane_report,

@@ -222,6 +222,48 @@ def test_fma_with_non_boolean_factor_is_not_a_select():
     assert T.defs[T.fma(bit, b, a)][0] == "sel"
 
 
+def test_constant_select_arms_require_a_bit_to_be_affine():
+    T, layout = _terms()
+    raw = T.mem(T.const(layout.values_p))
+    bit = T.binop("&", raw, T.const(1))
+    true, false = T.const(0xFFFF_FFFF), T.const(2)
+    selected = T.select(bit, true, false)
+    assert T.defs[selected][0] == "sel"  # A temporal store still sees the decision tree.
+    assert T.linear(0, [(selected, 1)]) == T.linear(2, [(bit, -3)])
+    unrestricted = T.select(raw, true, false)
+    assert T.linear(0, [(unrestricted, 1)]) == unrestricted
+
+
+def test_affine_lut_requires_both_bits_and_equal_inner_differences():
+    T, layout = _terms()
+    a, b = T.mem(T.const(layout.values_p)), T.mem(T.const(layout.values_p + 1))
+    first, second = (T.binop("&", term, T.const(1)) for term in (a, b))
+
+    def lut(c, d, tt):
+        return T.select(c, T.select(d, T.const(tt), T.const(4)),
+                        T.select(d, T.const(6), T.const(8)))
+
+    good = lut(first, second, 2)
+    assert T.defs[good][0] == "sel"
+    assert T.linear(0, [(good, 1)]) == T.linear(8, [(first, -4), (second, -2)])
+    for rejected in (lut(a, second, 2), lut(first, b, 2), lut(first, second, 3)):
+        assert T.linear(0, [(rejected, 1)]) == rejected
+
+
+def test_guarded_two_bit_path_select_normalizes_to_mirror_update():
+    T, layout = _terms()
+    a, b = T.mem(T.const(layout.values_p)), T.mem(T.const(layout.values_p + 1))
+    one, two, three = (T.const(n) for n in (1, 2, 3))
+    first, second = T.binop("&", a, one), T.binop("&", b, one)
+
+    def path(c, f):
+        return T.select(c, T.select(f, three, two), f)
+
+    assert path(first, second) == T.fma(first, two, second)
+    assert T.defs[path(a, second)][0] == "sel"
+    assert T.defs[path(first, b)][0] == "sel"
+
+
 def test_precondition_folding_matches_layout():
     T, layout = _terms()
     assert T.const_value(T.mem(T.const(4))) == layout.forest_p

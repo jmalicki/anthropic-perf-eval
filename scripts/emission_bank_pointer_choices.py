@@ -11,7 +11,9 @@ from scripts.study_bank_pointer import BANK, Trial, measure, trial_options
 from solver.emission_plan import expand_plan, plan_document
 
 CALIBRATION = Path(__file__).resolve().parents[1] / "docs/studies/stage1-bank-pointer-trials.json"
+COVERAGE_CALIBRATION = CALIBRATION.with_name("stage1-packet-coverage-calibration.json")
 MODES = ("off", "scalar", "window", "window-flow")
+PROFILE_OPTIONS = ("raw_root_groups", "shallow_packet_groups", "pack_xor_prefix", "affine_packet_limit")
 VARIED_OPTIONS = frozenset((
     "packet_levels", "packet_third_level_groups", "packet_grandchild_bank_limit",
     "deep_pointer_mode", "deep_pointer_prefix", "pure_cse_classes", "pure_cse_signature", "transform",
@@ -45,7 +47,7 @@ def calibration_tables(rows, packet_groups):
     ]
 
 
-def propose(tables, seen, require_both=False):
+def propose(tables, seen, require_both=False, profile_count=0):
     """Solve the shared shape, bank cap and pointer policy under matched single-axis costs."""
     from ortools.sat.python import cp_model
 
@@ -55,13 +57,14 @@ def propose(tables, seen, require_both=False):
     mode = model.NewIntVar(0, len(MODES) - 1, "pointer_mode")
     start = model.NewIntVar(-1, 15, "pointer_start")
     quota = model.NewIntVar(0, 32, "pointer_quota")
-    knobs = [shape, bank, mode, start, quota]
+    profile = [model.NewIntVar(0, profile_count - 1, "coverage_profile")] if profile_count else []
+    knobs = [*profile, shape, bank, mode, start, quota]
     scores = []
     for axes, rows, name in zip(([shape], [shape, bank], [shape, mode, start, quota]),
                                 tables, ("control", "bank", "pointer")):
         cycles = model.NewIntVar(0, max(row[-2] for row in rows), f"{name}_cycles")
         peak = model.NewIntVar(0, max(row[-1] for row in rows), f"{name}_peak")
-        model.AddAllowedAssignments([*axes, cycles, peak], rows)
+        model.AddAllowedAssignments([*profile, *axes, cycles, peak], rows)
         scores.append((cycles, peak))
     if seen:
         model.AddForbiddenAssignments(knobs, seen)
@@ -111,7 +114,25 @@ def calibration_matches(rows, options):
     transforms = [rule for rule in options.get("transform") or () if rule != BANK]
     return (rows == expand_plan(anchor, 16, 32, 10)
             and transforms == fixed["transform"]
+            and not any(options.get("packet_address_reuse_prefix") or ())
+            and not options.get("packet_address_flow_bias")
             and all(options.get(key) == value for key, value in fixed.items() if key not in VARIED_OPTIONS))
+
+
+def coverage_tables(rows, options):
+    """Load only coverage profiles matched to the fixed access and scheduler configuration."""
+    archive = COVERAGE_CALIBRATION.read_bytes()
+    profiles = json.loads(archive)
+    anchor = json.loads(CALIBRATION.with_name("stage1-packet-935-plan.json").read_text())["build_options"]
+    fixed_options = {key: anchor[key] for key in PROFILE_OPTIONS}
+    if not calibration_matches(rows, options | fixed_options):
+        return None
+    controls, banks, pointers = [], [], []
+    for index, profile in enumerate(profiles):
+        tables = calibration_tables(profile["trials"], options["packet_groups"])
+        for output, table in zip((controls, banks, pointers), tables):
+            output.extend((index, *row) for row in table)
+    return archive, profiles, (controls, banks, pointers)
 
 
 def measured_rank(measurement, seed):
@@ -121,11 +142,20 @@ def measured_rank(measurement, seed):
 
 def search(rows, options, budget):
     """Return the best simulator-checked options and the bounded proposal trace."""
-    calibration = CALIBRATION.read_bytes()
-    tables = calibration_tables(json.loads(calibration), options["packet_groups"])
+    coverage = coverage_tables(rows, options)
+    if coverage is None:
+        calibration = CALIBRATION.read_bytes()
+        profiles = []
+        tables = calibration_tables(json.loads(calibration), options["packet_groups"])
+    else:
+        calibration, profiles, tables = coverage
     if not all(tables):
         raise ValueError("bank/pointer calibration must include matched controls and both choice tables")
     initial_point = seed_point(options)
+    if initial_point is not None and profiles:
+        profile_id = next((i for i, profile in enumerate(profiles)
+                           if all(options.get(k) == v for k, v in profile["options"].items())), None)
+        initial_point = (profile_id, *initial_point)
     seen = [initial_point] if initial_point is not None and None not in initial_point else []
     history = []
 
@@ -141,16 +171,28 @@ def search(rows, options, budget):
         with multiprocessing.get_context("spawn").Pool(1) as pool:
             for i in range(budget):
                 require_both = i % 2 == 1
-                result = pool.apply(propose, (tables, seen, require_both))
+                result = pool.apply(propose, (tables, seen, require_both, len(profiles)))
                 if result is None and require_both:
                     require_both = False
-                    result = pool.apply(propose, (tables, seen, require_both))
+                    result = pool.apply(propose, (tables, seen, require_both, len(profiles)))
                 if result is None:
                     break
-                shape, bank, mode, start, quota = result["point"]
                 seen.append(result["point"])
+                point = result["point"]
+                base = options
+                if profiles:
+                    profile_id, *point = point
+                    profile = profiles[profile_id]
+                    result["coverage"] = profile["options"]
+                    if any(options.get(k) != v for k, v in profile["options"].items()):
+                        base = options | profile["options"] | {"pure_cse_classes": None, "pure_cse_signature": None}
+                        if "packet_address_reuse_prefix" in base:
+                            base["packet_address_reuse_prefix"] = None
+                            if "packet_address_flow_bias" in base:
+                                base["packet_address_flow_bias"] = False
+                shape, bank, mode, start, quota = point
                 trial = Trial(shape, bank, MODES[mode], quota, None if start == -1 else start, bool(mode))
-                opts = trial_options(options, trial)
+                opts = trial_options(base, trial)
                 actual = score(tmp, opts)
                 applied = actual.get("applied", {})
                 if "cycles" in actual and ((bank > 0 and not applied.get(BANK))
@@ -162,6 +204,7 @@ def search(rows, options, budget):
                         and measured_rank(actual, seed) < measured_rank(best, seed)):
                     best, winner = actual, opts
     return winner, {"seed_cycles": seed["cycles"], "best_cycles": best["cycles"],
-                    "calibration": CALIBRATION.name, "calibration_sha256": hashlib.sha256(calibration).hexdigest(),
-                    "calibration_matches": calibration_matches(rows, options),
+                    "calibration": (COVERAGE_CALIBRATION if profiles else CALIBRATION).name,
+                    "calibration_sha256": hashlib.sha256(calibration).hexdigest(),
+                    "calibration_matches": bool(profiles) or calibration_matches(rows, options),
                     "proposals": history}

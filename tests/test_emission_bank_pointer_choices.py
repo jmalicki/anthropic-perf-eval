@@ -1,7 +1,9 @@
 import json
 import multiprocessing
 
-from scripts.emission_bank_pointer_choices import CALIBRATION, calibration_matches, calibration_tables, measured_rank, propose
+from scripts.emission_bank_pointer_choices import (
+    CALIBRATION, calibration_matches, calibration_tables, coverage_tables, measured_rank, propose,
+)
 from scripts.study_bank_pointer import BANK, Trial, trial_options
 from solver.emission_plan import expand_plan
 
@@ -50,6 +52,23 @@ def test_calibration_reports_changed_fixed_settings_as_extrapolation():
     rows = expand_plan(anchor, 16, 32, 10)
     assert calibration_matches(rows, anchor["build_options"])
     assert not calibration_matches(rows, anchor["build_options"] | {"greedy_stagger_cycles": 10})
+    assert not calibration_matches(rows, anchor["build_options"] | {
+        "packet_address_reuse_prefix": [0] * 5 + [1] + [0] * 10})
+
+
+def test_calibrated_coverage_can_propose_full_reference_geometry():
+    seed_path = CALIBRATION.with_name("stage1-pointer-934-round9-plan.json")
+    seed = json.loads(seed_path.read_text())
+    rows = expand_plan(seed, 16, 32, 10)
+    _, profiles, tables = coverage_tables(rows, seed["build_options"])
+    assert any(profile["options"]["shallow_packet_groups"] == [8, 32] for profile in profiles)
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        first = pool.apply(propose, (tables, [], True, len(profiles)))
+    profile, width, banks, mode, start, count = first["point"]
+    assert (width, banks, mode, start, count) == (32, 32, 3, 8, 32)
+    assert profiles[profile]["options"]["raw_root_groups"] == 32
+    assert profiles[profile]["options"]["shallow_packet_groups"] == [32, 32]
+    assert coverage_tables(rows, seed["build_options"] | {"greedy_stagger_cycles": 10}) is None
 
 
 def test_measured_ties_keep_seed_and_then_prefer_less_scratch():

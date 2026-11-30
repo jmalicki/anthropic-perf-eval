@@ -42,12 +42,16 @@ def trial_options(options, trial):
                   for r in range(16)]
     opts.update(deep_pointer_mode=trial.pointer_mode, deep_pointer_prefix=prefix)
     old_pointer = (options.get("deep_pointer_mode") or "off"), options.get("deep_pointer_prefix")
-    if (old_shape != trial.third_level_groups
-            or options.get("packet_levels", 2) != opts["packet_levels"]
-            or old_pointer != (trial.pointer_mode, prefix)
-            or transforms != list(options.get("transform") or ())
-            or trial.unsigned_cse):
+    changed_graph = (old_shape != trial.third_level_groups
+                     or options.get("packet_levels", 2) != opts["packet_levels"]
+                     or old_pointer != (trial.pointer_mode, prefix)
+                     or transforms != list(options.get("transform") or ()))
+    if changed_graph or trial.unsigned_cse:
         opts.update(pure_cse_classes=None, pure_cse_signature=None)
+    if changed_graph and "packet_address_reuse_prefix" in opts:
+        opts["packet_address_reuse_prefix"] = None
+        if "packet_address_flow_bias" in opts:
+            opts["packet_address_flow_bias"] = False
     return opts
 
 
@@ -86,7 +90,7 @@ def simulator_check(instrs):
     return cycles.pop()
 
 
-def measure(out, plan, save=None):
+def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
     import scheduler_rs
     from generate_ssa_kernel import save_kernel_to_json
     from kernel_build_args import build_kernel_with_args
@@ -119,6 +123,8 @@ def measure(out, plan, save=None):
         for key in ("available", "selected"):
             counts = stats[f"deep_pointer_{key}"]
             row[f"pointer_{key}"] = {str(r): count for r, count in enumerate(counts) if count}
+    if report_pointer_start_prefix:
+        row["pointer_start_prefix"] = stats["deep_pointer_start_prefix"]
     if save:
         save_kernel_to_json(instrs, out / f"{save}.kernel.json", 10, 256, 16, 123)
         ssa_path.replace(out / f"{save}.ssa.json")

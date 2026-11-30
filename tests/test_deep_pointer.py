@@ -45,6 +45,8 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
     assert not stats["budget_exceeded"]
     assert stats["deep_pointer_available"][3] == 2
     assert sum(stats["deep_pointer_selected"]) == 1
+    assert stats["deep_pointer_start_prefix"][3] == 1
+    assert sum(stats["deep_pointer_start_prefix"]) == 1
     machine = isa.Machine(memory, instructions, isa.DebugInfo({}))
     machine.enable_pause = machine.enable_debug = False
     machine.run()

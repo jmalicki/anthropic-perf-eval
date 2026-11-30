@@ -228,6 +228,7 @@ EMISSION_DEFAULTS = {
     "shallow_packet_groups": [],
     "early_branch_bit_groups": None,
     "affine_packet_limit": None,
+    "two_bit_path_prefix": None,
     "reassociate_gather_xor": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
@@ -245,6 +246,8 @@ EMISSION_DEFAULTS = {
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
+    "packet_address_reuse_prefix": None,
+    "packet_address_flow_bias": False,
     "pure_cse_classes": None,
     "pure_cse_signature": None,
 }
@@ -255,7 +258,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -391,6 +394,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "Use any memory-bank-select or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")
+    group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
+                       help="Maximum eligible --transform two-bit-path sites per producing round.")
     group.add_argument("--affine-packet-limit", type=_non_negative_int, metavar="COUNT",
                        help="Maximum eligible sites for --transform affine-packet-address. Omit to use all sites.")
     group.add_argument("--pure-cse-classes", type=_non_negative_int, nargs="*",
@@ -398,6 +403,11 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "classes while keeping the emitted program.")
     group.add_argument("--pure-cse-signature",
                        help="SSA signature from discovery, required with nonempty --pure-cse-classes.")
+    group.add_argument("--packet-address-reuse-prefix", nargs="+", type=_non_negative_int,
+                       default=argparse.SUPPRESS, metavar="COUNT",
+                       help="Groups reusing an earlier packet address, one count per target round.")
+    group.add_argument("--packet-address-flow-bias", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Use a wider FLOW bias lookup when reusing a packet address for a three-bit tree entry.")
     group.add_argument("--deep-pointer-mode", choices=["off", "window", "window-flow", "scalar"],
                        help="Carry node or window pointers across consecutive gathers")
     group.add_argument("--deep-pointer-prefix", nargs="+", type=int, metavar="COUNT",
@@ -504,6 +514,22 @@ def emission_options(get) -> dict:
         if value is None and isinstance(plan, dict):
             value = plan.get(name, plan.get("build_options", {}).get(name))
         options[name] = EMISSION_DEFAULTS[name] if value is None else value
+    reuse_prefix = get("packet_address_reuse_prefix", missing)
+    if reuse_prefix is missing:
+        reuse_prefix = plan.get("packet_address_reuse_prefix", plan.get("build_options", {}).get(
+            "packet_address_reuse_prefix")) if isinstance(plan, dict) else None
+    if reuse_prefix is not None and (
+        not isinstance(reuse_prefix, (list, tuple)) or any(type(n) is not int or n < 0 for n in reuse_prefix)
+    ):
+        raise ValueError("packet_address_reuse_prefix must be a list of nonnegative counts")
+    options["packet_address_reuse_prefix"] = reuse_prefix
+    flow_bias = get("packet_address_flow_bias", missing)
+    if flow_bias is missing:
+        flow_bias = plan.get("packet_address_flow_bias", plan.get("build_options", {}).get(
+            "packet_address_flow_bias", False)) if isinstance(plan, dict) else False
+    if type(flow_bias) is not bool:
+        raise ValueError("packet_address_flow_bias must be a boolean")
+    options["packet_address_flow_bias"] = flow_bias
     if options["deep_pointer_mode"] not in ("off", "window", "window-flow", "scalar"):
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
@@ -532,6 +558,16 @@ def emission_options(get) -> dict:
         if "affine-packet-address" not in (options["transform"] or []):
             raise ValueError("affine_packet_limit requires --transform affine-packet-address")
     options["affine_packet_limit"] = affine_limit
+    path_prefix = get("two_bit_path_prefix", None)
+    if path_prefix is None and isinstance(plan, dict):
+        path_prefix = plan.get("two_bit_path_prefix")
+    if path_prefix is not None:
+        if ("two-bit-path" not in (options["transform"] or [])
+                or not isinstance(path_prefix, (list, tuple))
+                or len(path_prefix) != get("rounds", 16)
+                or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in path_prefix)):
+            raise ValueError("two_bit_path_prefix requires two-bit-path and one valid group limit per round")
+        options["two_bit_path_prefix"] = list(path_prefix)
     if isinstance(plan, dict) and options["shared_route"] is None:
         options["shared_route"] = plan.get("shared_route")
     if isinstance(plan, dict) and "pure-cse" in (options["transform"] or []):

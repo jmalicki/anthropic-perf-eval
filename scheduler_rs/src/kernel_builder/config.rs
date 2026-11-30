@@ -402,6 +402,10 @@ pub struct ProblemSpec {
     pub raw_root_groups: usize,
     /// Prefix of packet groups for each complete depth-3/4 visit.
     pub shallow_packet_groups: Vec<usize>,
+    /// Prefix of groups reusing an earlier packet load address at each round.
+    pub packet_address_reuse_prefix: Option<Vec<usize>>,
+    /// Choose the wider flow-select bias at a three-bit tree-pointer entry.
+    pub packet_address_flow_bias: bool,
     /// Gather rounds: XOR the deferred hash constant into the value instead of into the
     /// loaded node, `val ^ (node ^ K) = (val ^ K) ^ node` (`R16-gather-xor-reassociation`),
     /// so one XOR instead of two follows the load. Same op count. Default false.
@@ -447,6 +451,8 @@ impl Default for ProblemSpec {
             align_packets: false,
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
+            packet_address_reuse_prefix: None,
+            packet_address_flow_bias: false,
             reassociate_gather_xor: false,
             deep_pointer_mode: DeepPointerMode::Off,
             deep_pointer_prefix: None,
@@ -554,6 +560,26 @@ impl ProblemSpec {
             }
         }
         None
+    }
+
+    /// Match consecutive packet producers within a single tree traversal.
+    pub(super) fn packet_address_reuse_source(&self, round: usize) -> Option<(usize, PacketTable)> {
+        let prefix = *self.packet_address_reuse_prefix.as_ref()?.get(round)?;
+        let depth = self.round_depth(round);
+        if prefix == 0 {
+            return None;
+        }
+        if self.packet_visit(round)
+            .is_some_and(|(table, count, _)| table.depth != depth || prefix > count)
+        {
+            return None;
+        }
+        (round - depth..round).rev().find_map(|prior| {
+            let (old, eligible, levels) = self.packet_visit(prior)?;
+            (self.round_depth(prior) == old.depth && prior + levels == round
+                && old.stride() % 2 == 1 && prefix <= eligible)
+                .then_some((prior, old))
+        })
     }
 
     pub(super) fn packet_levels_for_group(&self, levels: usize, group: usize) -> usize {
@@ -695,6 +721,46 @@ impl ProblemSpec {
             {
                 return Err("deep pointer mode needs the complete tree and a nonempty batch".into());
             }
+        }
+
+        if let Some(prefix) = &self.packet_address_reuse_prefix {
+            let (active, _, _) = self.deep_pointer_plan();
+            let ordinary_pointer = matches!(
+                self.deep_pointer_mode,
+                DeepPointerMode::Window | DeepPointerMode::WindowFlow | DeepPointerMode::Scalar
+            );
+            if self.index_form != IndexForm::Mirrored || self.enable_lazy_partition
+                || self.enable_partition_stores || self.enable_trace_ids
+                || prefix.len() != self.rounds
+                || prefix.iter().enumerate().any(|(round, &count)| {
+                    if count == 0 {
+                        return false;
+                    }
+                    if count > self.n_groups() || self.packet_address_reuse_source(round).is_none() {
+                        return true;
+                    }
+                    self.packet_visit(round).is_none() && (
+                        !ordinary_pointer || (0..count).any(|group| {
+                            !active[round][group] || active[round - 1][group]
+                        })
+                    )
+                })
+            {
+                return Err("packet_address_reuse_prefix needs untraced mirrored traversal and groups with an odd-stride source at the next packet or deep pointer start".into());
+            }
+        }
+
+        if self.packet_address_flow_bias
+            && !self.packet_address_reuse_prefix.as_ref().is_some_and(|prefix| {
+                prefix.iter().enumerate().any(|(round, &count)| {
+                    count != 0 && self.packet_visit(round).is_none()
+                        && self.packet_address_reuse_source(round).is_some_and(|(_, table)| {
+                            self.round_depth(round) == table.depth + 3
+                        })
+                })
+            })
+        {
+            return Err("packet_address_flow_bias needs a three-bit packet-to-tree address carry".into());
         }
 
         // A final-only rewrite has no live site when the output contract drops indices.
@@ -1151,6 +1217,8 @@ pub struct CompilerConfig {
     pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Maximum number of eligible affine packet address sites to rewrite.
     pub affine_packet_limit: Option<usize>,
+    /// Maximum eligible two-bit path sites by producer round.
+    pub two_bit_path_prefix: Option<Vec<usize>>,
     /// Batch size of the problem, for the transforms' memory layout facts (where the indices
     /// array ends). Set by the kernel builder from `ProblemSpec::batch_size`; `None` makes
     /// `prune-index` and `values-only` refuse to run.
@@ -1241,6 +1309,8 @@ pub enum TransformKind {
     FusedLoadWindow,
     /// Compute a terminal packed-tree address through flow selects of shared offsets.
     AffinePacketAddress,
+    /// Compute a two-bit path update through vector flow selects.
+    TwoBitPath,
     /// Discover legal bank route sites without changing SSA.
     RouteLanesBankSites,
     /// Reuse an earlier identical pure expression.
@@ -1259,7 +1329,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 25] = [
+    pub const ALL: [TransformKind; 26] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1280,6 +1350,7 @@ impl TransformKind {
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
         TransformKind::AffinePacketAddress,
+        TransformKind::TwoBitPath,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
         TransformKind::PackXor,
@@ -1325,6 +1396,7 @@ impl TransformKind {
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
             TransformKind::AffinePacketAddress => "affine-packet-address",
+            TransformKind::TwoBitPath => "two-bit-path",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
@@ -1388,6 +1460,7 @@ impl Default for CompilerConfig {
             transforms: Vec::new(),
             early_branch_bit_groups: None,
             affine_packet_limit: None,
+            two_bit_path_prefix: None,
             transform_batch_size: None,
             transform_n_nodes: None,
             transform_access_plan: None,
@@ -1641,6 +1714,15 @@ impl KernelConfig {
         }
         if self.compiler.pack_xor_prefix.is_some() && !self.compiler.transforms.contains(&TransformKind::PackXor) {
             return Err("pack_xor_prefix requires the pack-xor transform".into());
+        }
+        let path_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::TwoBitPath).count();
+        if path_count > 1 || (path_count == 0 && self.compiler.two_bit_path_prefix.is_some()) {
+            return Err("two_bit_path_prefix requires exactly one --transform two-bit-path".into());
+        }
+        if let Some(prefix) = &self.compiler.two_bit_path_prefix {
+            if prefix.len() != self.spec.rounds || prefix.iter().any(|&n| n > self.spec.n_groups()) {
+                return Err("two_bit_path_prefix needs one valid group limit per round".into());
+            }
         }
         let affine_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::AffinePacketAddress).count();
         if affine_count > 1 || (affine_count == 0 && self.compiler.affine_packet_limit.is_some()) {

@@ -409,6 +409,31 @@ class NormTerms(Terms):
             return term[1], {}
         if term[0] == "lin":
             return term[1], dict(term[2])
+        if term[0] == "sel" and self.is_bool(term[1]):
+            _, cond, yes, no = term
+            t_const, f_const = self.const_value(yes), self.const_value(no)
+            bit_weights = None
+            if t_const is not None and f_const is not None:
+                bit_weights = [(cond, t_const - f_const)]
+            else:
+                # R24: a two-level constant LUT is affine if its inner
+                # difference is independent of the outer bit.
+                y, n = self.defs[yes], self.defs[no]
+                if y[0] == n[0] == "sel" and y[1] == n[1] and self.is_bool(y[1]):
+                    tt, tf, ft, ff = (self.const_value(v) for v in (y[2], y[3], n[2], n[3]))
+                    if None not in (tt, tf, ft, ff) and (tt - tf - (ft - ff)) % MOD == 0:
+                        f_const = ff
+                        bit_weights = [(cond, tf - ff), (y[1], ft - ff)]
+            if bit_weights is not None:
+                # Keep original selects visible to temporal stores; only their
+                # arithmetic users need this affine form.
+                coeffs = {}
+                for bit, weight in bit_weights:
+                    base, atoms = self._lin_parts(bit)
+                    f_const += weight * base
+                    for a, k in atoms.items():
+                        coeffs[a] = (coeffs.get(a, 0) + weight * k) % MOD
+                return f_const, {a: k for a, k in coeffs.items() if k}
         return 0, {t: 1}
 
     def linear(self, c: int, parts: list[tuple[int, int]]) -> int:
@@ -478,6 +503,12 @@ class NormTerms(Terms):
             return f
         if t == f:
             return t
+        # R24: two selectors encode an affine two-bit path only when
+        # both conditions are known to be 0 or 1.
+        inner = self.defs[t]
+        if inner[0] == "sel" and inner[1] == f and self.is_bool(c) and self.is_bool(f):
+            if self.const_value(inner[2]) == 3 and self.const_value(inner[3]) == 2:
+                return self.linear(0, [(c, 2), (f, 1)])
         # XOR distributes over a select (R18). Share factors that both arms
         # already carry so the factored and unfactored expressions intern alike.
         if self.defs[t][0] != "xor" or self.defs[f][0] != "xor":

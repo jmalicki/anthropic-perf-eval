@@ -231,3 +231,95 @@ def test_third_level_cap_follows_deep_packet_prefix_override(deep_groups):
 
     # Stage-one probes change only the deep prefix, including its zero-group baseline.
     assert build() == build(packet_third_level_groups=deep_groups)
+
+
+def test_reuse_actual_packet_address_with_both_headers_and_after_wrap(tmp_path):
+    height, batch, rounds = 7, 136, 15
+    prefix = [0] * rounds
+    prefix[5], prefix[13] = 2, 1
+    options = dict(
+        forest_height=height, batch_size=batch, rounds=rounds, use_greedy=True,
+        merge_hash_stages=True, index_form="mirrored", select_bit_source="path",
+        packet_groups=3, shallow_packet_groups=[2, 1], values_only=False,
+        use_git_sha=False, verbose=False,
+    )
+    programs = []
+    for name, reuse in (("control", None), ("reuse", prefix)):
+        path = tmp_path / f"{name}.json"
+        instrs, stats = build_kernel_with_args(
+            **options, packet_address_reuse_prefix=reuse, output_json=str(path),
+        )
+        assert not stats["budget_exceeded"]
+        programs.append(json.loads(json.dumps(list(instrs))))
+    assert programs[0] != programs[1]
+
+    rng = random.Random(819)
+    tree = isa.Tree(height, [rng.getrandbits(32) for _ in range(2 ** (height + 1) - 1)])
+    inp = edge_covering_input(tree, batch, rounds)
+    for simulator in (isa, dev_isa):
+        mem = simulator.build_mem_image(tree, inp)
+        expected = list(simulator.reference_kernel2(mem.copy(), {}))[-1]
+        for program in programs:
+            machine = simulator.Machine(mem, program, simulator.DebugInfo({}))
+            machine.enable_pause = machine.enable_debug = False
+            machine.run()
+            assert machine.mem == expected
+
+
+def test_packet_address_reuse_rejects_prefix_outside_existing_loads():
+    prefix = [0] * 7
+    prefix[5] = 3
+    with pytest.raises((ValueError, RuntimeError), match="packet_address_reuse_prefix"):
+        build_kernel_with_args(
+            forest_height=7, batch_size=136, rounds=7, use_greedy=True,
+            index_form="mirrored", packet_groups=3, shallow_packet_groups=[2],
+            packet_address_reuse_prefix=prefix, output_json=os.devnull,
+            use_git_sha=False, verbose=False,
+        )
+
+
+@pytest.mark.parametrize("flow_bias", [False, True])
+def test_reuse_connects_unequal_packet_strides_and_deep_pointer_entry(tmp_path, flow_bias):
+    height, batch, rounds = 9, 256, 10
+    prefix = [0] * rounds
+    prefix[5] = prefix[8] = 4
+    pointer_prefix = [0] * rounds
+    pointer_prefix[8] = 4
+    options = dict(
+        forest_height=height, batch_size=batch, rounds=rounds, use_greedy=True,
+        merge_hash_stages=True, index_form="mirrored", select_bit_source="path",
+        packet_groups=4, packet_levels=3, shallow_packet_groups=[4], values_only=True,
+        deep_pointer_mode="window-flow", deep_pointer_prefix=pointer_prefix,
+        packet_address_flow_bias=flow_bias, transform=["coalesce-loads"],
+        use_git_sha=False, verbose=False,
+    )
+    path = tmp_path / "reuse.json"
+    instrs, stats = build_kernel_with_args(
+        **options, packet_address_reuse_prefix=prefix, output_json=str(path),
+    )
+    assert not stats["budget_exceeded"]
+    assert ("packet-address-reuse", 8) in stats["transform_sites"]
+    program = json.loads(json.dumps(list(instrs)))
+
+    rng = random.Random(702)
+    tree = isa.Tree(height, [rng.getrandbits(32) for _ in range(2 ** (height + 1) - 1)])
+    inp = edge_covering_input(tree, batch, rounds)
+    for simulator in (isa, dev_isa):
+        mem = simulator.build_mem_image(tree, inp)
+        index_base, value_base = mem[5:7]
+        expected = list(simulator.reference_kernel2(mem.copy(), {}))[-1]
+        machine = simulator.Machine(mem, program, simulator.DebugInfo({}))
+        machine.enable_pause = machine.enable_debug = False
+        machine.run()
+        assert machine.mem[:index_base] == expected[:index_base]
+        assert machine.mem[value_base:] == expected[value_base:]
+
+
+
+def test_packet_address_flow_bias_requires_a_tree_entry():
+    with pytest.raises((ValueError, RuntimeError), match="packet_address_flow_bias"):
+        build_kernel_with_args(
+            forest_height=7, batch_size=136, rounds=7, use_greedy=True,
+            index_form="mirrored", packet_address_flow_bias=True,
+            output_json=os.devnull, use_git_sha=False, verbose=False,
+        )

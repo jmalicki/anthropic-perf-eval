@@ -25,6 +25,7 @@
 use crate::kernel_builder::config::{AccessEncoding, TransformKind};
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 use crate::kernel_builder::transform::affine_packet_address::apply_affine_packet_address;
+use crate::kernel_builder::transform::two_bit_path::apply_two_bit_path;
 use crate::kernel_builder::transform::coalesce_loads::apply_coalesce_loads;
 use crate::kernel_builder::transform::route_produced_lanes::{apply_selected, RouteSelection};
 use crate::kernel_builder::transform::{
@@ -171,6 +172,10 @@ pub fn apply_transform_with(
             );
         }
         TransformKind::FusedLoadWindow => rule_outcome(apply_fused_load_window(program, layout()?)?),
+        TransformKind::TwoBitPath => {
+            let (program, report, _) = apply_two_bit_path(program, layout()?, None)?;
+            rule_outcome((program, report))
+        }
         TransformKind::AffinePacketAddress => rule_outcome(apply_affine_packet_address(program, layout()?, None)?),
         TransformKind::TreeAccess => {
             return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
@@ -317,6 +322,14 @@ impl Pass for TransformPass {
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
                     |nodes| MemoryLayout::problem_with_tree(nodes, batch));
                 rule_outcome(apply_affine_packet_address(program, layout, ctx.config.compiler.affine_packet_limit)?)
+            } else if t == TransformKind::TwoBitPath {
+                let batch = batch_size.ok_or("two-bit path requires the batch size")?;
+                let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
+                    |nodes| MemoryLayout::problem_with_tree(nodes, batch));
+                let (program, report, candidates) =
+                    apply_two_bit_path(program, layout, ctx.config.compiler.two_bit_path_prefix.as_deref())?;
+                ctx.two_bit_path_candidates = candidates;
+                rule_outcome((program, report))
             } else if t == TransformKind::SharedRoute {
                 let nodes = n_nodes.ok_or("shared-route needs the tree size")?;
                 let batch = batch_size.ok_or("shared-route needs the batch size")?;
@@ -341,7 +354,9 @@ impl Pass for TransformPass {
                 && outcome.refused.is_none();
             let has_zero_affine_limit = t == TransformKind::AffinePacketAddress
                 && ctx.config.compiler.affine_packet_limit == Some(0);
-            if outcome.sites == 0 && !discovering && !has_zero_affine_limit && !matches!(t, TransformKind::RouteLanesBankSites | TransformKind::SharedRoute) {
+            let discovering_two_bit = t == TransformKind::TwoBitPath && outcome.refused.is_none()
+                && ctx.config.compiler.two_bit_path_prefix.as_ref().is_some_and(|p| p.iter().all(|&n| n == 0));
+            if outcome.sites == 0 && !discovering && !has_zero_affine_limit && !discovering_two_bit && !matches!(t, TransformKind::RouteLanesBankSites | TransformKind::SharedRoute) {
                 // Always shown: a requested rewrite that does nothing is usually a configuration
                 // mistake (the flag it stands for is also set, or, for prune-index, the mirrored
                 // index form, which has no zero-based update to prune).
@@ -380,6 +395,7 @@ impl Pass for TransformPass {
                             | TransformKind::RouteLanesBankOne
                             | TransformKind::RouteLanesBankSites,
                         ) => String::new(),
+                        (None, TransformKind::TwoBitPath) => " (no live proven two-bit index update)".into(),
                         (None, TransformKind::AffinePacketAddress) => " (no exclusive three-bit packet address)".into(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
@@ -407,6 +423,64 @@ impl Pass for TransformPass {
             }
             summaries.push(summary);
         }
+        if ctx.ops.iter().any(|op| op.packet_address_alternative) {
+            let program = SsaProgram {
+                ops: ctx.ops.clone(),
+                vreg_def: ctx.vreg_def.clone(),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: ctx.const_alternatives.clone(),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes.clone(),
+            };
+            let (program, sites) = install_packet_addresses(program)?;
+            ctx.ops = program.ops;
+            ctx.vreg_def = program.vreg_def;
+            ctx.vector_group_lanes = program.vector_group_lanes;
+            ctx.transform_sites.push(("packet-address-reuse".into(), sites));
+            summaries.push(format!("packet address reuse: installed {sites} equal addresses"));
+        }
         Ok(summaries.join("; "))
+    }
+}
+
+/// Activate the emitter's exact modular recurrences after the memory passes.
+/// Only the computation of the address vector changes. Every memory op retains
+/// its address VReg and footprint, including the inferred bank ordering edges.
+fn install_packet_addresses(program: SsaProgram) -> Result<(SsaProgram, usize), String> {
+    use crate::kernel_builder::transform::graph::SsaGraph;
+    use crate::kernel_builder::transform::surgery::{Finished, Stamp, Surgery};
+    use crate::types::{Engine, Opcode, SsaOp};
+
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let mut replacements = Vec::new();
+    for (index, op) in program.ops.iter().enumerate() {
+        if !op.packet_address_alternative {
+            continue;
+        }
+        let [alternative] = op.keep_live.as_deref().unwrap_or_default() else {
+            return Err("missing equal packet address".into());
+        };
+        let alternative_index = graph.def_index(*alternative)
+            .filter(|&definition| definition < index)
+            .ok_or("equal packet address no longer dominates its use")?;
+        let alternative = &program.ops[alternative_index];
+        if op.engine != Engine::Valu || !matches!(op.opcode, Opcode::MultiplyAdd | Opcode::Sub)
+            || alternative.engine != Engine::Valu || !matches!(alternative.opcode, Opcode::MultiplyAdd | Opcode::Sub)
+        {
+            return Err("equal packet address changed shape before substitution".into());
+        }
+        replacements.push((index, SsaOp::new(
+            0, alternative.engine, alternative.opcode, op.dest, alternative.srcs.clone(),
+        ), Stamp::of(op)));
+    }
+    let sites = replacements.len();
+    let mut edit = Surgery::new(program)?;
+    for (index, replacement, stamp) in replacements {
+        edit.insert_before(index, replacement, &stamp);
+        edit.remove(index);
+    }
+    match edit.finish_or_refuse()? {
+        Finished::Done(program, _) => Ok((program, sites)),
+        Finished::Refused(_, reason) => Err(format!("late packet address reuse: {reason}")),
     }
 }
