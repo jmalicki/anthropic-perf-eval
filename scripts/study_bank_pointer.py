@@ -88,8 +88,8 @@ def measure(out, plan, save=None):
         return {"refused": "scratch budget exceeded"}
     try:
         cycles = simulator_check(instrs)
-    except (IndexError, ValueError) as err:
-        return {"invalid": str(err), "applied": dict(stats["transform_sites"])}
+    except (AssertionError, IndexError, ValueError) as err:
+        return {"invalid": repr(err), "applied": dict(stats["transform_sites"])}
 
     counts = emission_counts(json.loads(ssa_path.read_text()))
     floor = choice_floor(counts)
@@ -174,7 +174,8 @@ def run(out, phase, modes):
                             for trial in pointer_samples:
                                 record(Trial(groups, bank_limit, mode, trial.pointer_limit, trial.pointer_start))
     valid = [trial for trial, row in measured.items() if "cycles" in row]
-    winner = min(valid, key=lambda trial: trial_rank(measured[trial]))
+    incumbent = Trial(0)
+    winner = min(valid, key=lambda trial: (measured[trial]["cycles"], trial != incumbent, measured[trial]["peak"]))
     record(winner, save="winner")
     if phase == "control":
         return
