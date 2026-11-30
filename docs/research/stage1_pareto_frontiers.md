@@ -134,7 +134,9 @@ scratch with a safety margin of more than 3 words, would not have offered the 89
 ## 1. The exploratory ranking hypothesis
 
 **H, the exploratory ranking hypothesis (CONJECTURE).** It concerns ordering and approximation
-quality, not exactness. The exact criterion is the first section. Fix the site classes of the 902-frontier plan (first three-bit address and its
+quality, not exactness. The exact criterion is the first section. H targets the optimal *value*
+within a tolerance; keeping *every* optimal schedule is out of reach for any front that prunes
+(section 11, R1 THEOREM 8). Fix the site classes of the 902-frontier plan (first three-bit address and its
 carry, shared child/grandchild bank, shallow overlap). For each site, let Stage 1 compute an
 epsilon-Pareto set over the demand vector
 
@@ -266,6 +268,10 @@ cycles where `B` had ops. Between structurally different alternatives (different
 every site class of the 902 plan) it essentially never holds. So **exact, context-free pruning
 removes almost nothing**. Real pruning must be **scoped**: to a context class (a pinned window, a
 known boundary), or to a proxy objective (the floor). That scope must travel with the front entry.
+Placement-wise substitution is not the only sound exclusion for cycles. Given a validated feasible
+`U`, a family-specific lower bound `LB_family > U` proved for all completions of that family
+excludes it while keeping every tied optimum. So does a strict non-optimality proof, or exact
+expansion of the discarded representation into a retained one (section 11, R3 and R2).
 
 ## 4. Joint correlations: the ideal point is usually out of reach
 
@@ -281,9 +287,14 @@ componentwise maximum over the front.
   demands. A per-coordinate interval box `[min_k, max_k]` cannot express "fewer FLOW here forces
   more scratch there" (the uncertainty note's counterexample A is the same effect for counts).
 - **THEOREM (additive coordinates compose).** If a composite coordinate is the sum of per-site
-  coordinates, with independent choices and no shared charges, then every non-dominated composite
+  coordinates, with independent choices, **no constraint coupling the choices of different sites**,
+  and no shared charges, then every non-dominated composite
   uses only per-site non-dominated alternatives. Sketch: replacing a dominated site choice with
-  its dominator dominates the composite.
+  its dominator keeps the plan feasible (no coupling) and dominates the composite. Without the
+  coupling premise it fails: if site 1's dominator needs a layout that site 2's only option
+  forbids, the per-site front leaves no feasible plan (section 11, R1 counterexample 5). The Z3
+  model of section 10 has such a row (`A` and `B` share a table layout), so this theorem does not
+  apply to it; that model computes the composite front directly, and its results stand.
 - **THEOREM (the converse fails, and so does the theorem for max and timing).** A sum of per-site
   non-dominated points can be dominated. Example: site 1 has `{(0,3), (1,0)}`, site 2 has
   `{(0,1), (3,0)}`, all non-dominated per site. The composite `(0,3) + (3,0) = (3,3)` is dominated
@@ -480,14 +491,16 @@ not compute*.
 - The **ledger** partitions the (discretised) coordinate space of each site into boxes. Each box is
   in one state: `open` (not examined), `point` (a non-dominated alternative found, with its
   envelope), `empty` (proved: no alternative of this site has `d` in the box, within the proof's
-  scope), `dominated` (inside the cone of a found point), or `unknown` (a solve hit its budget).
+  scope), `dominated` (inside the *strict* dominance cone of a found point; a box holding vectors equal to a
+  found point is a tie class and stays with that point), or `unknown` (a solve hit its budget).
 - **Rule 1.** A ranking may choose *which* open box to examine next. It may not change any box's
   state.
 - **Rule 2.** `unknown` is never `empty` (uncertainty note, D5).
 - **Rule 3.** A box may be closed without examination only by a sound bound against the primary
-  objective: e.g. every program using an alternative in this box has a floor at or above the
-  current incumbent's simulator cycles. (The floor is a valid lower bound for the ops of that
-  emission; `scripts/schedule_report.py`.)
+  objective: e.g. every program using an alternative in this box has a floor strictly above the
+  validated incumbent's simulator cycles `U`. (The floor is a valid lower bound for the ops of that
+  emission; `scripts/schedule_report.py`.) With `floor > U` every tied optimum is kept. A rule
+  with `floor >= U` keeps only the value, through the incumbent (first section, strict query).
 - **THEOREM (recall invariant).** Under rules 1 to 3, every non-dominated alternative of the site
   lies in a `point` box's epsilon neighbourhood, or in an `open` or `unknown` box, or in a box
   closed by rule 3 (and then cannot beat the incumbent). Sketch: induction over ledger updates;
@@ -537,6 +550,7 @@ A front entry must carry:
 | Certified envelope | `[lo, hi]` per coordinate: arithmetic, FLOW, LOAD, STORE, private scratch peak, and the **input-to-output latency matrix**. Each with its scope: the model it was proved in, pins, target | Witness (b): one depth number is not enough. 2.2: envelopes, not points |
 | Setup | Shared definitions (broadcasts, constants, bank addresses) with a sharing key, charged once by Stage 2 | README "Cover and price": charge an invariant exactly once |
 | Witness | An SSA fragment, its equivalence proof reference (`verification/ssa_equivalence.py`), and one local placement that attains the `hi` end of the envelope | A certificate without a witness may be empty; a witness without a proof may be wrong |
+| Every choice per vector | All choices that share the entry's vector, or one per *proved* automorphism class, or a ledger box for the unlisted ones | Equal vectors can have different best makespans, so one representative per vector can lose even the optimal value (section 11, R1 THEOREM 4, R2 example (c)) |
 | Ledger | The site's open and unknown boxes | 6.2: Stage 2 must know what was not explored, and may request expansion of a box |
 
 **SCOPED GUARANTEE.** If every entry's equivalence proof holds and Stage 2 validates the stitched
@@ -718,12 +732,15 @@ Part 3: all-optima criterion on witness (a); projection = site choices (e.g. 'PP
   - Nondomination (item 2) is strict: `<=` everywhere and `!=` somewhere. Two plans with equal
     vectors do not dominate each other.
   - Coverage (item 3) is weak: a vector equal to a listed point counts as covered.
-  - The front is a set of vectors, so duplicate vectors count once.
+  - The front is a set of vectors, so duplicate vectors count once *as vectors*. The choices behind
+    a vector must all be kept (next bullet).
 - **Vectors, not realisations.** The proofs are about objective *vectors*. Many plans can map to
   one vector: `(3,8)` is both `AC` and `CA`, and `(8,3)` is both `BC` and `CB`. A complete front of
   vectors says nothing about which realisation Stage 2 needs. In a real context `AC` and `CA` place
-  the cheap site differently, and only one may fit. A front entry therefore carries a witness, not
-  a proof that the witness is the right one (section 7).
+  the cheap site differently, and only one may fit. One witness per vector is therefore not
+  enough: equal vectors can have different best makespans, and a one-representative front can lose
+  even one optimal witness (section 11, R1 THEOREM 4 and counterexample 1; R2 example (c)). A front
+  entry keeps every choice per vector, or one per proved automorphism class (section 7).
 - **Statuses.** SAT comes with a model, which can be checked independently. UNSAT is a proof
   relative to the encoded constraints. UNKNOWN (a timeout or an incomplete theory) proves nothing
   (uncertainty note, D5). None of these runs returned UNKNOWN.
@@ -734,7 +751,137 @@ Part 3: all-optima criterion on witness (a); projection = site choices (e.g. 'PP
 - **OBSERVATION.** The weighted-sum scan picks only the two extremes. `(3,8)`, `(6,6)` and `(8,3)`
   are all unsupported (each has `arith + flow > 10`), so the scan misses three of the five points.
 
-## 11. Open questions
+## 11. Independent reviews (consolidated)
+
+Three reviewers examined this note independently, each on its own branch, before reading the
+others. The question put to them: if Stage 2 may choose only Pareto-optimal Stage 1 choices, does
+it recover every optimal schedule, or at least the optimal value? Their signed verdicts follow,
+shortened, with two coordinator corrections applied. The full reviews are on their branches and are
+not part of this PR.
+
+| Review | Branch | Commit | File |
+|---|---|---|---|
+| R1 formal | `research/pareto-review-r1-formal` | `c580c5e8` | `docs/research/pareto_review/r1_formal.md` |
+| R2 adversarial | `research/pareto-review-r2-adversarial` | `6fc122a8` | `docs/research/pareto_review/r2_adversarial.md`, `scripts/research/pareto_review/r2_adversarial.py` |
+| R3 applicability | `research/pareto-review-r3-applicability` | `0e7aaf07` | `docs/research/pareto_review/r3_applicability.md` |
+
+### 11.1 Verdicts
+
+**R1, formal (reviewer 1, rs-uncertainty).**
+
+- A Pareto restriction cannot recover every optimal schedule in general. That target needs strict
+  monotonicity of cycles in the Stage 1 coordinates. Any context with slack forces "prune nothing"
+  (THEOREM 8).
+- It can keep the optimal value and one optimal witness, which are the same target for an exact
+  Stage 2 (THEOREM 1):
+  - per instance, when cycles are weakly monotone in the coordinates (THEOREM 6);
+  - in every context, only for a substitution order such as section 3 (THEOREM 9).
+- Aggregate coordinates are not a substitution order (counterexample 3, which is witness (b)).
+- Fronts must keep every choice per vector, or one per proved automorphism class (THEOREMS 4, 5).
+- Fronts must declare sharing and cross-site rows (counterexamples 4, 5).
+
+**R2, adversarial (reviewer 2, l2-materialise).**
+
+- No: dominance drops the optimal schedules of dominated choices even when the value survives
+  (example (b): 3 of 6 kept).
+- It can lose the value itself when the coordinates miss an interface quantity (example (a), 4
+  against 3).
+- A one-witness-per-vector front loses either one, depending on the tie-break (examples (c), (c')).
+- Correction 2 applied: **Pareto dominance *alone* offers no general all-optima guarantee.** The
+  reviewer's earlier "never schedule-complete" was too strong. A restriction becomes
+  schedule-complete with a proof that each excluded choice has no schedule with cycles `<= U` (for
+  example a family-specific lower bound `> U`, or a strict non-optimality proof), or with exact
+  expansion of the discarded representations. Either one is the first section's UNSAT
+  `Q_le(R, U)`, by another route.
+
+**R3, applicability (reviewer 3, cap-880).**
+
+- Restricting Stage 2 to aggregate-Pareto choices is not proved lossless in our compiler. Aggregate
+  coordinates omit latency and time-local supply, and scratch is a schedule output.
+- Use fronts, and the idle and supply profiles, to *rank* Stage 2 work and to choose which slices
+  to enumerate.
+- Correction 3 applied. Exclusion is valid with any proof over all completions:
+  - **A family bound.** Given a validated feasible `U`, a family-specific `LB_family > U` excludes
+    that family and keeps every tie. `U` need not be below every family's floor, only below the
+    excluded family's bound.
+  - **A strict non-optimality proof.**
+  - **Exact expansion** of the discarded representation.
+  - **Placement-wise substitution** (section 3).
+- Placement-wise substitution is therefore *not* the only cycle-sound relation. "The floor excludes
+  nothing" is a statement about today's bounds, not about the rule. The 902-class family floors R3
+  checked are at most 895, against `U = 897`, so none excludes yet. A tighter family bound would
+  have to be proved first.
+
+### 11.2 Evidence from our builds (EMPIRICAL)
+
+**OBSERVATION** (R3, from local uncommitted enumeration artifacts):
+
+- All 81 choices of `{a, b, c}` at four address sites were built with the shaped greedy: 897 twice,
+  898 77 times, 899 twice.
+- The (cycles, peak scratch) front has two points: `(897, 1,533)` and `(898, 1,461)`.
+- These are **greedy cycles, not proved optima**. The 897 rows containing `a` at group 0, against
+  `cabb` at 898, are a *reversal candidate* in the sense of section 9, not a reversal: section 9
+  needs Stage 2 proved optimal on both sides.
+- This shows that particular filters (one score, or a scratch margin above 3 words) would not have
+  offered the 897 choice on this slice. It does not prove that any restriction loses a global
+  optimum.
+
+### 11.3 One verified example: ties keep the value and lose schedules (R2 example (b))
+
+- `A` is one `V` op. `B` is two chained `V` ops.
+- In (V ops, F ops, longest path), `(1,0,1) < (2,0,2)`, so `B` is strictly dominated and pruned.
+- A context `F` chain `k0 -> k1 -> k2` fixes the makespan at 3 for either choice.
+- By hand:
+  - `A` has 3 optimal schedules (`x` at cycle 0, 1 or 2).
+  - `B` has 3 (`y1 < y2` within cycles 0 to 2: `(0,1)`, `(0,2)`, `(1,2)`).
+  - The restriction keeps the value 3 and 3 of the 6 optimal schedules.
+- This is THEOREM 8's slack context in its smallest form. It is also the first section's criterion
+  failing: `Q_le({A}, 3)` is SAT, through any `B` schedule.
+
+Check: `scripts/research/pareto_review/r2_adversarial.py` at `6fc122a8`. It enumerates each case
+twice, once exhaustively in Python and once with Z3 blocking clauses, asserts that the two agree,
+and exits non-zero on any failed check.
+
+- I extracted it with `git show` and ran it twice: identical output, exit 0, `ALL CHECKS PASSED`.
+- The section for this example, verbatim:
+
+```text
+== (b) ties: dominance keeps the optimal value, drops optimal schedules
+   choice A: Stage 1 vector (1, 0, 1) [PARETO]  best makespan 3  optimal schedules 3
+        k0@0 k1@1 k2@2 x@0
+        k0@0 k1@1 k2@2 x@1
+        k0@0 k1@1 k2@2 x@2
+   choice B: Stage 1 vector (2, 0, 2) [dominated]  best makespan 3  optimal schedules 3
+        k0@0 k1@1 k2@2 y1@0 y2@1
+        k0@0 k1@1 k2@2 y1@0 y2@2
+        k0@0 k1@1 k2@2 y1@1 y2@2
+   optimum 3; restricted to Pareto choices: 3; optimal schedules kept 3 of 6
+   OK   Pareto set = {A}
+   OK   optimal value 3 is kept by the restriction
+   OK   3 optimal schedules each (A: x at 0/1/2; B: y1<y2 in 3 cycles)
+   OK   restriction keeps 3 of 6 optimal schedules
+```
+
+### 11.4 What changed in this note as a result
+
+- **Section 1.** H targets the value within a tolerance. All-optima is the first section's exact
+  criterion.
+- **Section 3.** Family bounds `> U`, strict non-optimality proofs and exact expansion are sound
+  exclusions besides substitution (R3, R2).
+- **Section 4.** The composition theorem needs no cross-site rows. It does not apply to section
+  10's Z3 model (R1).
+- **Section 6.2.**
+  - `dominated` boxes use strict dominance and keep tie classes (R1).
+  - Rule 3 uses `floor > U`, so ties are kept (R3).
+- **Sections 7 and 10.** Keep every choice per vector, or one per proved automorphism class (R1,
+  R2).
+
+Not changed: R1 observes that section 9's three premises (complete coordinates, scope,
+monotonicity) collapse into one property, weak monotonicity of cycles in the coordinates in that
+context. The section 9 theorem remains correct as stated. Read its three premises as causes of that
+one failure.
+
+## 12. Open questions
 
 1. Can the converse of the substitution theorem (section 3) be proved for contexts made of legal
    ops of this ISA, including 8-word alignment and memory ordering?
