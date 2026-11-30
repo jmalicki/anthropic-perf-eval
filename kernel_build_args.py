@@ -248,7 +248,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "route-lanes-bank-sites", "fused-load-window", "pure-cse"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "route-lanes-bank-sites", "pure-cse"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
