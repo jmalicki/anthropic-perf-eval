@@ -465,7 +465,7 @@ fn install_packet_addresses(program: SsaProgram) -> Result<(SsaProgram, usize), 
             .ok_or("equal packet address no longer dominates its use")?;
         let alternative = &program.ops[alternative_index];
         if op.engine != Engine::Valu || !matches!(op.opcode, Opcode::MultiplyAdd | Opcode::Sub)
-            || alternative.engine != Engine::Valu || alternative.opcode != Opcode::MultiplyAdd
+            || alternative.engine != Engine::Valu || !matches!(alternative.opcode, Opcode::MultiplyAdd | Opcode::Sub)
         {
             return Err("equal packet address changed shape before substitution".into());
         }

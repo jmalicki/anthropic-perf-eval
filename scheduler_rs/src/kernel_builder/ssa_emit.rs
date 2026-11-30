@@ -1589,7 +1589,7 @@ impl SsaTickTockKernelBuilder {
         target_base: VReg,
         offset: u32,
         stride: u32,
-    ) -> (VReg, VReg, VReg, Vec<VReg>) {
+    ) -> (VReg, Vec<VReg>, Vec<VReg>) {
         let k = depth - old.depth;
         let span = 1u32 << k;
         let old_stride = old.stride() as u32;
@@ -1616,11 +1616,25 @@ impl SsaTickTockKernelBuilder {
             let scalar = self.emit.emit_alu(Opcode::Sub, input, product);
             self.emit.emit_vbroadcast(scalar)
         };
-        let left = adjusted_bias(bias.wrapping_sub(stride * (span / 2)));
-        let right = adjusted_bias(bias);
+        // A three-bit entry into ordinary tree memory can trade two more flow
+        // slots for a vector FMA. Its final left bit is an ordinary subtract.
+        let wide = index_base != target_base && k == 3;
+        let biases = if wide {
+            (0..4)
+                .map(|prefix| adjusted_bias(bias.wrapping_sub(stride * (prefix << 1))))
+                .collect()
+        } else {
+            let left = adjusted_bias(bias.wrapping_sub(stride * (span / 2)));
+            let right = adjusted_bias(bias);
+            vec![right, left]
+        };
         let scale = self.v_constant(multiplier as i64);
-        let tail = (0..k - 1).rev().map(|bit| self.v_constant(-((stride as i64) << bit))).collect();
-        (scale, left, right, tail)
+        let tail = if wide {
+            Vec::new()
+        } else {
+            (0..k - 1).rev().map(|bit| self.v_constant(-((stride as i64) << bit))).collect()
+        };
+        (scale, biases, tail)
     }
 
     fn emit_reused_packet_address(
@@ -1628,16 +1642,28 @@ impl SsaTickTockKernelBuilder {
         group: usize,
         prior: usize,
         depth: usize,
-        terms: &(VReg, VReg, VReg, Vec<VReg>),
+        terms: &(VReg, Vec<VReg>, Vec<VReg>),
     ) -> VReg {
         let (old_round, old_address) = self.ctx.packet_address[group].unwrap();
         debug_assert_eq!(old_round, prior);
-        let (scale, left, right, tail) = terms;
+        let (scale, biases, tail) = terms;
         let path = &self.ctx.path_bits[group];
-        let bias = self.emit.emit_vselect(path[depth], *left, *right);
+        let bias = match biases.as_slice() {
+            [right, left] => self.emit.emit_vselect(path[depth], *left, *right),
+            [rr, rl, lr, ll] => {
+                let right = self.emit.emit_vselect(path[depth + 1], *rl, *rr);
+                let left = self.emit.emit_vselect(path[depth + 1], *ll, *lr);
+                self.emit.emit_vselect(path[depth], left, right)
+            }
+            _ => unreachable!("packet address bias cardinality"),
+        };
         let mut address = self.emit.emit_fma(old_address, *scale, bias);
-        for (&bit, &weight) in path[depth + 1..].iter().zip(tail) {
-            address = self.emit.emit_fma(bit, weight, address);
+        if biases.len() == 4 {
+            address = self.emit.emit_valu(Opcode::Sub, address, path[depth + 2]);
+        } else {
+            for (&bit, &weight) in path[depth + 1..].iter().zip(tail) {
+                address = self.emit.emit_fma(bit, weight, address);
+            }
         }
         address
     }
