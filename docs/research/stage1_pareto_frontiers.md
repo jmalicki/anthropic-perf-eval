@@ -966,8 +966,11 @@ from it):
   and leaves arithmetic unchanged, because the remaining `a` (group 1, or group 2 in `abab`) still
   reads the broadcast of 3. That gives
   about `(6,658.75, 847)` against the 897's `(6,658.75, 848)`.
-- This vector is **DERIVED** from catalog counts, not measured: residual.csv records only cycles and
-  peak.
+- For `cabb` the vector is now **measured** (ov-e-address, one build with the same harness as
+  `aabb`, simulator-checked on both layouts with 2 seeds; local-only, see 11.6). The measurement
+  matches the catalog in arithmetic and FLOW: `(6,658.75, 847)`, with a 1,525-word peak. So `cabb`
+  weakly dominates the 897 on (arithmetic, FLOW, peak), and is slower: 898 against 897. For `cbab`
+  the vector is still **DERIVED** from catalog counts; residual.csv records only cycles and peak.
 - So `aabb` against `cabb`, and `abab` against `cbab`, are *reversal candidates* only. Section 9
   also needs Stage 2 proved optimal on both sides, and these are greedy cycles.
 - This shows that particular filters (one score, or a scratch margin above 3 words) would not have
@@ -1139,6 +1142,7 @@ arithmetic equivalents; peak live scratch words; FLOW issued before bundle 650.
 | Kernel (groups 0-3, rest `b`) | Simulator cycles | ALU | VALU | LOAD | STORE | FLOW | Arithmetic | Peak | FLOW < 650 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `aabb` | 897 | 10,614 | 5,332 | 1,684 | 1,087 | 848 | 6,658.75 | 1,533 | 644 |
+| `cabb` | 898 | 10,630 | 5,330 | n/r | n/r | 847 | 6,658.75 | 1,525 | 643 |
 | `abab` | 897 | 10,598 | 5,334 | 1,684 | 1,087 | 848 | 6,658.75 | 1,533 | 644 |
 | P1 (`cbcc`, then `c`/`b`) | 898 | 10,622 | 5,333 | 1,684 | 1,087 | 840 | 6,660.75 | 1,477 | 628 |
 | all-`b` | 898 | 10,606 | 5,330 | 1,684 | 1,087 | 850 | 6,655.75 | 1,485 | 640 |
@@ -1187,11 +1191,18 @@ peak) front comes from the 81 rows in [897-witness/residual.csv](897-witness/res
 
   Each pair is a trade, so neither 898 dominates the 897. A trade-off is not a reversal in the
   section 9 sense, which needs a *dominating* Stage 1 vector that loses after exact Stage 2.
-- **Against `cabb` and `cbab`.** These are the only dominating comparators. Their Stage 1 vector
-  is about `(6,658.75, 847)`, DERIVED from catalog counts and not measured (11.3). Both measured 898
-  simulator cycles. Against them the 897 rows are **reversal candidates**, labelled EMPIRICAL. Both
-  sides are greedy cycles, not proved optima, so this does not prove that any restriction loses a
-  global optimum. P1 and all-`b` are trade-offs, not reversal candidates.
+- **Against `cabb` and `cbab`.** These are the only dominating comparators.
+  - **`cabb`, measured** (table above; "n/r" means not reported). It has the same arithmetic as the 897, FLOW −1 and peak −8,
+    so it weakly dominates the 897 on (arithmetic, FLOW, peak). Yet it takes 898 simulator cycles
+    against 897: the dominated point is the faster one.
+  - **The engine split differs.** The catalog's per-site claim (`c` dominates `a` at group 0) and
+    the whole-kernel totals agree on arithmetic and FLOW. But VALU is −2 and ALU +16, through the
+    greedy's shift decisions. Count dominance, local or global, does not imply cycle dominance here.
+  - **`cbab`.** Its vector is still DERIVED, about `(6,658.75, 847)`.
+  - **Status.** Against these comparators the 897 rows are **reversal candidates**, labelled
+    EMPIRICAL. Both sides are greedy cycles, not exact Stage 2 optima, so this does not meet section
+    9's definition of a reversal, and it does not prove that any restriction loses a global optimum.
+  - P1 and all-`b` are trade-offs, not reversal candidates.
 
 **5. Two-sided bounds: site granularity binds, cohort granularity is vacuous.**
 
