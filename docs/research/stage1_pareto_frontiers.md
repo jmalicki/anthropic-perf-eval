@@ -101,6 +101,38 @@ the `floor > U` form of section 6.2's rule 3 and R3's `LB_family > U` (section 1
   vector is not cycles. A resource lower-bound set excludes a family only after it is turned into a
   certified cycle floor `L(B)` and compared with a feasible cycle ceiling, as above.
 
+**Count intervals for Stage 2 (the quota use case; mechanism (b)).** Bounding a family's *best*
+cost differs from bounding a *free* Stage 2 variable over every competitive completion. Take a
+count `k`, for example the number of sites of one cohort on encoding `b`. Let `S_U` be the set of
+schedules with `c <= U`, for a validated `U`.
+
+**THEOREM (count interval).** Let `M` be a relaxation that contains every schedule in `S_U`. Suppose
+it is proved that `min k >= k_lo` and `max k <= k_hi` over `M` with `c <= U`. Then adding
+`k_lo <= k <= k_hi` to Stage 2 removes no schedule of cost `<= U`, ties included.
+
+*Proof.* Every schedule in `S_U` lies in `M` and so satisfies both proved endpoints. ∎
+
+Example: if `6 <= k <= 10` is proved this way, both rows can be passed to Stage 2.
+
+- **Caution (witnesses are inner examples).** Two witness schedules with `k = 6` and `k = 10` are
+  *inner* examples. They are not safe outer limits: a schedule in `S_U` may have `k = 5` or `k = 11`.
+- One feasible schedule certifies an upper bound on the minimum *cost*. It is not a bound on `k` for
+  every competitive schedule.
+- **SCOPED GUARANTEE.** Endpoints proved under pins hold only while those pins hold (uncertainty
+  note, D6; [pareto_bound_sets.md](pareto_bound_sets.md)).
+- The per-cohort intervals are true together but do not express their coupling (uncertainty note,
+  counterexample A).
+
+**Precedent: optimization-based bound tightening (OBBT).** OBBT minimises and maximises each
+variable over a relaxation with an objective cutoff `<= U`. That is the count-interval procedure
+above, with `k` as the variable. Sources, as provided by the coordinator (I checked that both links
+resolve, and the first page's title; nothing more):
+
+- Gleixner, Berthold, Müller, Weltge, "Three Enhancements for Optimization-Based Bound Tightening":
+  <https://optimization-online.org/2016/03/5356/>
+- For the explicit min/max formulation with an incumbent cutoff: the SCIP 8 MINLP paper, §2.7:
+  <https://optimization-online.org/wp-content/uploads/2022/12/scip8_minlp.pdf#page=17>
+
 **Many-to-one projections.** `pi` may map many schedules to one projection (here: every ordering of
 issue cycles maps to one choice string). The criterion is then over projections. "Every optimal
 schedule" means every optimal schedule **up to regeneration**: Stage 2 must be able to regenerate
