@@ -23,5 +23,6 @@ def test_acceptance_cases():
 
 
 @pytest.mark.deep
+@pytest.mark.timeout(1800)  # the repo default (120 s) is shorter than the deep tier's child run
 def test_acceptance_cases_deep():
     _run("deep")
