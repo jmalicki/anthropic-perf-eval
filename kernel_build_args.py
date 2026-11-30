@@ -239,8 +239,8 @@ EMISSION_DEFAULTS = {
 # Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
-                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access", "memory-forward",
-                   "coalesce-loads"]
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "tree-access",
+                   "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -358,7 +358,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "built next to each site, and the transform selects among them. It must be the first "
                             "transform, needs --index-form mirrored (so it cannot be combined with mirror-index), "
                             "and is an error with --emission-plan, --cached-select, --depth4-select-rounds, "
-                            "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default")
+                            "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default. "
+                            "memory-bank-select keeps qualifying vector selects under the conservative cost policy. "
+                            "memory-bank-select-force-one materializes one qualifying site for experiments. "
+                            "Either mode must be the last transform.")
     group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
                        help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
                             "required with that transform, an error without it)")

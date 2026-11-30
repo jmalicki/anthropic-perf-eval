@@ -89,7 +89,10 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             TransformKind::SelectXorPushdownAll => s.select_xor_pushdown = SelectXorPushdown::All,
             // Not a flag: the plan is the caller's (`tests_tree_access.rs`).
             TransformKind::TreeAccess => {}
-            TransformKind::MemoryForward | TransformKind::CoalesceLoads => panic!("memory rewrite has no equivalent emission flag"),
+            TransformKind::MemoryForward
+            | TransformKind::CoalesceLoads
+            | TransformKind::MemoryBankSelect
+            | TransformKind::MemoryBankSelectForceOne => panic!("memory rewrite has no equivalent emission flag"),
         }
     }
     s

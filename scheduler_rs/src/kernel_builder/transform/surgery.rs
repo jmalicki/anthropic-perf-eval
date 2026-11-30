@@ -424,12 +424,23 @@ impl Surgery {
         }
     }
 
+    /// Return the scalar lanes of a vector, staging a read-group alias if needed.
+    pub fn vector_lanes(&mut self, vector: VReg) -> Vec<VReg> {
+        assert!(vector.is_vector());
+        if let Some(lanes) = self.program.vector_group_lanes.get(&vector)
+            .or_else(|| self.new_decompositions.get(&vector))
+        {
+            return lanes.clone();
+        }
+        let lanes: Vec<_> = (0..crate::types::VLEN).map(|_| self.fresh(false)).collect();
+        self.new_decompositions.insert(vector, lanes.clone());
+        lanes
+    }
+
     /// Allocate a vector result and the scalar aliases of its lanes.
     pub fn fresh_decomposed_vector(&mut self) -> (VReg, Vec<VReg>) {
         let vector = self.fresh(true);
-        let lanes: Vec<_> = (0..crate::types::VLEN).map(|_| self.fresh(false)).collect();
-        self.new_decompositions.insert(vector, lanes.clone());
-        (vector, lanes)
+        (vector, self.vector_lanes(vector))
     }
 
     /// Insert `op` right before original op `at` (after earlier insertions there).

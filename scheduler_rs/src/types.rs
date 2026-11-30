@@ -1622,6 +1622,8 @@ pub enum MemOffset {
     /// A data-dependent offset known to lie in `[lo, hi)` (e.g. a tree gather at node index
     /// `idx` with `0 <= idx < n_nodes`).
     Range { lo: i64, hi: i64 },
+    /// A data-dependent offset with exactly two possible starts in the same region.
+    Pair { first: i64, second: i64 },
 }
 
 /// Main-memory words an op accesses: a region, the first word's offset in it and the number
@@ -1656,14 +1658,23 @@ impl MemLocation {
         match self.offset {
             MemOffset::Const(k) => (k, k + w),
             MemOffset::Range { lo, hi } => (lo, hi - 1 + w),
+            MemOffset::Pair { first, second } => (first.min(second), first.max(second) + w),
         }
     }
 
     /// Whether the two accesses can touch a common word: same region and overlapping word
-    /// ranges. Different regions never alias (see [`MemRegion`]).
+    /// footprints. Different regions never alias (see [`MemRegion`]).
     pub fn may_alias(&self, other: &MemLocation) -> bool {
         if self.region != other.region {
             return false;
+        }
+        if let MemOffset::Pair { first, second } = self.offset {
+            return [first, second].into_iter().any(|offset| {
+                Self::block(self.region, offset, self.width).may_alias(other)
+            });
+        }
+        if matches!(other.offset, MemOffset::Pair { .. }) {
+            return other.may_alias(self);
         }
         let (a0, a1) = self.word_range();
         let (b0, b1) = other.word_range();
