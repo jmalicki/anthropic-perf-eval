@@ -91,6 +91,7 @@ def measure(plan, point=None, *, discover=False, output=None):
         "point": point,
         "simulator_cycles": accounted["cycles"],
         "scheduled_cycles": accounted["scheduled_cycles"],
+        "cycle_format": accounted["cycle_format"],
         "peak_live": stats["peak_live"],
         "slot_counts": {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ENGINES},
         "instruction_sha256": hashlib.sha256(json.dumps(instrs, sort_keys=True).encode()).hexdigest(),

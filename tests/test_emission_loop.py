@@ -11,6 +11,7 @@ docs/EMISSION_STRUCTURE_MODEL.md section 10). 16 rounds, 4 groups.
 """
 
 import itertools
+from dataclasses import asdict
 import json
 import os
 import random
@@ -109,8 +110,10 @@ def test_builds_are_proved_and_rows_stay_below_cycles(built):
     assert len(built.builds) == 3
     for b in built.builds.values():
         assert b["valid"] and b["proved"] and b["passed"] and b["counts_match"]
-        assert max(b["predicted_floor"], built.rowtable.bound(b["rows"])["bound"]) <= b["cycles"]
-        assert b["rows_bound_after_merge"] <= b["cycles"]
+        assert max(b["predicted_floor"], built.rowtable.bound(b["rows"])["bound"]) <= b["scheduled_cycles"]
+        assert b["rows_bound_after_merge"] <= b["scheduled_cycles"]
+        # Format 2: "cycles" is the simulator count (scheduled + 2 pauses - empty bundles).
+        assert b["cycle_format"] == 2 and b["cycles"] == b["simulator_cycles"] <= b["scheduled_cycles"] + 2
 
 
 def test_row_table_reports_a_plan_below_it(built):
@@ -220,9 +223,10 @@ def test_only_the_typed_budget_error_is_a_plan_outcome(table, tmp_path, monkeypa
 # Review follow-ups: canonical no-goods, sound rows cut, reproducibility records
 # ----------------------------------------------------------------------------
 def _fake_build(rows, cycles=1000):
-    return {"name": "fake", "plan": "fake", "rows": [list(r) for r in rows], "valid": True, "cycles": cycles,
-            "simulator_cycles": cycles, "predicted_floor": 900, "rows_bound_before_merge": 0,
-            "rows_bound_after_merge": 0}
+    """A format-2 build record: `cycles` scheduled, plus the two pause bundles in "cycles"."""
+    return {"name": "fake", "plan": "fake", "rows": [list(r) for r in rows], "valid": True, "cycles": cycles + 2,
+            "simulator_cycles": cycles + 2, "scheduled_cycles": cycles, "cycle_format": 2,
+            "predicted_floor": 900, "rows_bound_before_merge": 0, "rows_bound_after_merge": 0}
 
 
 def _non_canonical(rows):
@@ -566,3 +570,50 @@ def test_report_refuses_extra_state_with_other_greedy_options(table, tmp_path):
     with pytest.raises(SystemExit):
         el.main(["report", "--batch-size", "32", "--state", paths[0], "--extra-state", paths[1],
                  "--table", str(table_path)])
+
+
+# ----------------------------------------------------------------------------
+# Cycle record format (scripts/cycle_metric.py)
+# ----------------------------------------------------------------------------
+# Two builds whose orders differ by metric: A has the shorter schedule, B (empty bundles in its
+# schedule) the fewer simulator cycles. Format-1 states stored the schedule as "cycles".
+LEGACY_BUILDS = {
+    "a": {"name": "A", "valid": True, "cycles": 1000, "simulator_cycles": 1002},
+    "b": {"name": "B", "valid": True, "cycles": 1001, "simulator_cycles": 990},
+    "c": {"name": "C", "valid": False, "cycles": None, "simulator_cycles": None},
+}
+
+
+def _legacy_best(builds):
+    """The selection rule before the format change, verbatim: min by (cycles, simulator_cycles)."""
+    ok = [b for b in builds.values() if b["valid"]]
+    return min(ok, key=lambda b: (b["cycles"], b["simulator_cycles"]))
+
+
+def test_legacy_state_migrates_and_selects_the_same_plan(table, tmp_path):
+    """A format-1 loop state read through migrate_state ranks exactly as before, and its records
+    now carry the simulator count under "cycles" and the schedule under "scheduled_cycles"."""
+    state = {"context": asdict(table.context), "greedy_extra": {}, "scheduler": {"extension_sha256": "legacy"},
+             "builds": LEGACY_BUILDS, "row_table": el.RowTable(table.context, {}, 0).to_json(),
+             "trace": [{"mode": "nogood", "iter": 0, "built": True, "feedback": "", "cycles": 1000,
+                        "simulator_cycles": 1002}]}
+    path = tmp_path / "legacy.json"
+    path.write_text(json.dumps(state))
+    stage2 = el.Stage2(table, str(tmp_path), str(path), log=None, check_scheduler=False)
+    assert _legacy_best(LEGACY_BUILDS)["name"] == stage2.best()["name"] == "A"
+    a = stage2.builds["a"]
+    assert (a["cycles"], a["scheduled_cycles"], a["cycle_format"]) == (1002, 1000, 2)
+    assert stage2.builds["c"]["cycles"] is None and stage2.builds["c"]["scheduled_cycles"] is None
+    assert stage2.trace[0]["cycles"] == 1002 and stage2.trace[0]["scheduled_cycles"] == 1000
+    # Reading the legacy "cycles" as if it were already the simulator count would pick B instead:
+    misread = min((b for b in LEGACY_BUILDS.values() if b["valid"]), key=lambda b: b["simulator_cycles"])
+    assert misread["name"] == "B"
+
+
+def test_new_format_builds_rank_by_schedule_length():
+    """Format-2 records rank by "scheduled_cycles" (the floor bounds the schedule), ties by cycles."""
+    builds = [{"name": "A", "valid": True, "cycles": 1002, "scheduled_cycles": 1000, "cycle_format": 2},
+              {"name": "B", "valid": True, "cycles": 990, "scheduled_cycles": 1001, "cycle_format": 2},
+              {"name": "A2", "valid": True, "cycles": 1001, "scheduled_cycles": 1000, "cycle_format": 2}]
+    assert el.best_build(builds)["name"] == "A2"
+    assert el.migrate_state({"builds": {str(i): b for i, b in enumerate(builds)}})[0]["0"] is builds[0]

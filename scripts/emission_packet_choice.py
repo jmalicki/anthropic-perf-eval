@@ -96,7 +96,7 @@ def measure(rows, options, count):
         raise ValueError(f"packet_groups={count} failed simulator validation (values_only={trial['values_only']})")
     accounted = cycle_counts(instrs, stats["cycles"])
     slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "flow", "store", "alu", "valu")}
-    return {"simulator_cycles": accounted["cycles"], "scheduled_cycles": accounted["scheduled_cycles"],
+    return {"simulator_cycles": accounted["cycles"], "scheduled_cycles": accounted["scheduled_cycles"], "cycle_format": accounted["cycle_format"],
             "peak_live": stats.get("peak_live"), "transform_sites": stats.get("transform_sites", []),
             **{key: stats[key] for key in ("early_branch_bit_sites", "route_lane_sites", "route_lane_requested",
                                           "route_lane_selected", "route_lane_selected_source",

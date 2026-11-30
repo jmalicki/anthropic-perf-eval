@@ -56,6 +56,8 @@ def main(argv=None):
     parser.add_argument("--packet-address-budget", type=int, default=0,
                         help="measured packet-address carries on the best and alternate packet plans")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
+    parser.add_argument("--show-scheduled-cycles", action="store_true",
+                        help="diagnostic: also print the winner's schedule length (cycles are always simulator cycles)")
     args = parser.parse_args(argv)
     from scripts.emission_tree_prefixes import AXES
     axes = args.tree_prefix_axes.split(",")
@@ -121,10 +123,11 @@ def main(argv=None):
         except scheduler_rs.ScratchBudgetExceeded:
             cycles = None
         trace.append({"source": source, "plan": plan_document(rows, ctx.forest_height, build_options=dict(trial)),
-                      "simulator_cycles": cycles, "scheduled_cycles": None if counts is None else counts["scheduled_cycles"],
+                      "cycles": cycles, "simulator_cycles": cycles,
+                      "scheduled_cycles": None if counts is None else counts["scheduled_cycles"], "cycle_format": 2,
                       "issue_offsets": offsets, "solves": result["solves"] if result else [],
                       "model_objective": result["objective"] if result else None})
-        print(f"{source}: {cycles if cycles is not None else 'over budget'} simulator cycles", flush=True)
+        print(f"{source}: {cycles if cycles is not None else 'over budget'} cycles", flush=True)
         return cycles, offsets
 
     # The Python and Rust OR-Tools libraries must live in separate processes. Reuse the
@@ -291,5 +294,7 @@ def main(argv=None):
         if verified.get("simulator_cycles") != best:
             raise RuntimeError(f"winning score {best} did not reproduce: {verified}")
     es.write_json_atomic(args.out, doc)
-    print(f"Validated {best} cycles (simulator; {cycle_breakdown(verified)}). Wrote {args.out}")
+    print(f"Validated {best} cycles. Wrote {args.out}")
+    if args.show_scheduled_cycles:
+        print(f"  [diagnostic] {cycle_breakdown(verified)}")
     return 0

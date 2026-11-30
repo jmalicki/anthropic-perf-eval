@@ -328,7 +328,7 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
 
     monkeypatch.setitem(sys.modules, "generate_ssa_kernel", SimpleNamespace(
         cycle_counts=lambda instrs, scheduled: {"cycles": instrs.cycles, "scheduled_cycles": scheduled,
-                                                "pause_bundles": 2, "empty_bundles": 0},
+                                                "empty_bundles": 0, "verified_shape": True, "cycle_format": 2},
         cycle_breakdown=generate_ssa_kernel.cycle_breakdown))
     table = SimpleNamespace(to_json=lambda: {}, predict=lambda rows: {})
     monkeypatch.setattr(refine.es, "load_or_calibrate", lambda *args: table)
@@ -369,8 +369,8 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
                 doc = json.loads(open(options["emission_plan"]).read())
                 cycles, _ = score(expand_plan(doc, 16, 32, 10), doc["build_options"])
                 assert all(doc[key] == options[key] for key in ("transform", *selectors))
-                return {"simulator_cycles": cycles, "scheduled_cycles": cycles - 2, "pause_bundles": 2,
-                        "empty_bundles": 0}
+                return {"cycles": cycles, "simulator_cycles": cycles, "scheduled_cycles": cycles - 2,
+                        "empty_bundles": 0, "verified_shape": True, "cycle_format": 2}
 
             def search(rows, options, *_):
                 assert rows == seed and score(rows, options)[0] == 105

@@ -17,7 +17,7 @@ def write(path, value):
 
 def build(out, mode, start=None, count=0, save=None):
     import scheduler_rs
-    from generate_ssa_kernel import cycle_counts, save_kernel_to_json, validate_kernel
+    from generate_ssa_kernel import check_executed_cycles, cycle_counts, save_kernel_to_json, validate_kernel
     from kernel_build_args import args_to_build_kwargs
 
     seed = json.loads(SEED.read_text())
@@ -65,13 +65,12 @@ def build(out, mode, start=None, count=0, save=None):
         values = memory[6]
         if machine.mem[values:values + batch] != result[values:values + batch]:
             raise ValueError(f"upstream validation failed for {row}")
-        if machine.cycle != cycles:
-            raise RuntimeError(f"CYCLE COUNT MISMATCH: upstream counted {machine.cycle}, the bundles give {accounted}")
+        check_executed_cycles(machine.cycle, instructions, "the upstream simulator")
     digest = hashlib.sha256(json.dumps(instructions, sort_keys=True).encode()).hexdigest()
     row |= {
         "available": stats["deep_pointer_available"],
         "selected": stats["deep_pointer_selected"],
-        "cycles": cycles, "scheduled_cycles": accounted["scheduled_cycles"], "peak": stats["peak_live"],
+        "cycles": cycles, "scheduled_cycles": accounted["scheduled_cycles"], "cycle_format": accounted["cycle_format"], "peak": stats["peak_live"],
         "slots": {e: sum(len(bundle.get(e, ())) for bundle in instructions) for e in ENGINES},
         "vloads": sum(op[0] == "vload" for bundle in instructions for op in bundle.get("load", ())),
         "digest": digest,

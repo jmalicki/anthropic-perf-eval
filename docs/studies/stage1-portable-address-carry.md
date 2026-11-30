@@ -1,21 +1,21 @@
 # Portable Stage 1 address carry
 
-The saved 902-cycle plan uses 900 scheduled bundles and 1,485 peak scratch words. It keeps all 32 packet grandchild banks and carries the physical packet address through rounds 5 and 8 for all 32 groups at each transition. Thirty round-1 groups use the two-bit path lowering. The plan runs on both header layouts and preserves memory outside the index array. [902 plan](stage1-portable-address-902-plan.json) · [906 plan with narrow bias](stage1-portable-address-906-plan.json) · [Stage 1 trace](stage1-portable-address-trials.json)
+The saved 902-cycle plan uses 1,485 peak scratch words. It keeps all 32 packet grandchild banks and carries the physical packet address through rounds 5 and 8 for all 32 groups at each transition. Thirty round-1 groups use the two-bit path lowering. The plan runs on both header layouts and preserves memory outside the index array. [902 plan](stage1-portable-address-902-plan.json) · [906 plan with narrow bias](stage1-portable-address-906-plan.json) · [Stage 1 trace](stage1-portable-address-trials.json)
 
 ## Matched measurements
 
 The [934 seed](stage1-pointer-934-round9-plan.json) reproduces its score and issue positions after the allocator repair. Its physical scratch register assignments change. The repair removes dead vector aliases from address assignment and makes full packet coverage fit. [Allocator diagnosis and shape trials](reference-oracle-projection.md)
 
-| Plan | Simulator / scheduled cycles | Peak scratch | ALU | VALU | LOAD | STORE | FLOW |
+| Plan | Cycles | Peak scratch | ALU | VALU | LOAD | STORE | FLOW |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Round-9 pointer seed | 934 / 932 | 1,497 | 11,028 | 5,544 | 1,794 | 47 | 830 |
-| Full geometry, banks and pointers, affine cap 28 | 919 / 917 | 1,373 | 10,868 | 5,458 | 1,677 | 1,087 | 614 |
-| Same geometry with 32 affine sites | 918 / 916 | 1,389 | 10,860 | 5,451 | 1,677 | 1,087 | 626 |
-| Same plus 30 two-bit path sites | 913 / 911 | 1,429 | 10,820 | 5,427 | 1,677 | 1,087 | 686 |
-| Same plus 64 physical address carries | 906 / 904 | 1,421 | 10,722 | 5,382 | 1,684 | 1,087 | 750 |
-| Same carries with wider FLOW bias | **902 / 900** | 1,485 | 10,646 | 5,360 | 1,684 | 1,087 | 814 |
+| Round-9 pointer seed | 934 | 1,497 | 11,028 | 5,544 | 1,794 | 47 | 830 |
+| Full geometry, banks and pointers, affine cap 28 | 919 | 1,373 | 10,868 | 5,458 | 1,677 | 1,087 | 614 |
+| Same geometry with 32 affine sites | 918 | 1,389 | 10,860 | 5,451 | 1,677 | 1,087 | 626 |
+| Same plus 30 two-bit path sites | 913 | 1,429 | 10,820 | 5,427 | 1,677 | 1,087 | 686 |
+| Same plus 64 physical address carries | 906 | 1,421 | 10,722 | 5,382 | 1,684 | 1,087 | 750 |
+| Same carries with wider FLOW bias | **902** | 1,485 | 10,646 | 5,360 | 1,684 | 1,087 | 814 |
 
-The headline is the simulator count, the benchmark number. Scheduled cycles exclude the two `pause` bundles the builder wraps around every kernel; both simulators count them, so each pair differs by exactly 2 (no plan here has an empty bundle). FLOW counts include the two pause bundles. The 906 and 902 arms use equal carry and bank coverage. The wider mode chooses among four precomputed biases using the first two branch bits, then subtracts the final bit in the tree-pointer entry. The normal Stage 1 search measures both forms at matching quotas and keeps the fastest simulator-validated plan. During emission the address carry replaces the original address computation after the memory passes certify their leases. The memory operations keep their address virtual registers, widths, footprints and ordering edges.
+Cycles are simulator cycles, the benchmark number (`machine.cycle`), as everywhere in the Stage 1 output. FLOW counts include the two pause bundles. The 906 and 902 arms use equal carry and bank coverage. The wider mode chooses among four precomputed biases using the first two branch bits, then subtracts the final bit in the tree-pointer entry. The normal Stage 1 search measures both forms at matching quotas and keeps the fastest simulator-validated plan. During emission the address carry replaces the original address computation after the memory passes certify their leases. The memory operations keep their address virtual registers, widths, footprints and ordering edges.
 
 The other full-carry pairs measured 910 and 906 cycles with 32 affine sites and 911 and 907 cycles with 28 affine sites. Both pairs used the original branch update. The 906 narrow-bias control with the two-bit path uses less scratch than the other 906 candidate.
 

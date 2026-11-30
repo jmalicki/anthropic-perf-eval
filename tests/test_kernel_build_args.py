@@ -287,9 +287,9 @@ def _machine_cycles(module, instrs, enable_pause):
 
 
 def test_cycle_counts_is_what_both_simulators_count():
-    """The headline cycle count (cycle_counts()["cycles"]) is machine.cycle on this repo's
-    problem.py and on upstream's frozen_problem.py, with pauses enabled or not, and is the
-    scheduled cycles plus the two pause bundles minus empty bundles."""
+    """On the builder's kernel shape the cycle count (cycle_counts()["cycles"]) is machine.cycle on
+    this repo's problem.py and on upstream's frozen_problem.py, with pauses enabled or not, and is
+    the scheduled cycles plus the two pause bundles minus empty bundles (this kernel has one)."""
     import importlib.util
 
     from generate_ssa_kernel import PAUSE_BUNDLES, cycle_counts
@@ -303,54 +303,76 @@ def test_cycle_counts_is_what_both_simulators_count():
 
     instrs, stats = _build(2047)
     counts = cycle_counts(instrs, stats["cycles"])
+    assert counts["verified_shape"] and counts["cycle_format"] == 2
     assert counts["scheduled_cycles"] == stats["cycles"]
-    assert counts["pause_bundles"] == PAUSE_BUNDLES
+    assert counts["empty_bundles"] >= 1, "the 2-round greedy schedule has an empty bundle: not always +2"
     assert counts["cycles"] == stats["cycles"] + PAUSE_BUNDLES - counts["empty_bundles"]
-    assert instrs[0] == {"flow": [["pause"]]} and instrs[-1] == {"flow": [["pause"]]}
     for module in (problem, frozen):
         for enable_pause in (False, True):
             assert _machine_cycles(module, instrs, enable_pause) == counts["cycles"], (module, enable_pause)
 
 
-def test_cycle_counts_reports_unaccounted_bundles():
-    """A kernel that is not scheduled cycles + 2 pause bundles raises, never reports quietly."""
-    from generate_ssa_kernel import CycleAccountingError, cycle_counts
+def test_schedule_relation_is_asserted_only_on_the_verified_shape():
+    """scheduled + 2 pause bundles is asserted only for one linear schedule between exactly one
+    leading and one trailing pause bundle; other shapes are counted, not related to the schedule."""
+    from generate_ssa_kernel import CycleAccountingError, cycle_counts, linear_pause_wrapped
 
     instrs, stats = _build(2047)
     with pytest.raises(CycleAccountingError, match="CYCLE COUNT MISMATCH"):
-        cycle_counts(instrs, stats["cycles"] - 1)
+        cycle_counts(instrs, stats["cycles"] - 1)  # verified shape, wrong schedule length
+    pause = {"flow": [["pause"]]}
+    others = {
+        "no trailing pause": instrs[:-1],
+        "no pauses": instrs[1:-1],
+        "a pause inside": instrs[:3] + [pause] + instrs[3:],
+        "a halt inside": instrs[:3] + [{"flow": [["halt"]]}] + instrs[3:],
+        "pause shares its bundle": [dict(instrs[1], flow=[["pause"]])] + instrs[2:],
+    }
+    for what, kernel in others.items():
+        assert not linear_pause_wrapped(kernel), what
+        counts = cycle_counts(kernel, stats["cycles"] - 7)  # no relation asserted, so no raise
+        assert not counts["verified_shape"], what
+
+
+def test_executed_count_mismatch_is_reported(capsys):
+    """Off the verified shape the count is checked by execution: a halt inside the kernel makes
+    the simulator count fewer cycles than the bundles, and validation reports it loudly."""
+    from generate_ssa_kernel import CycleAccountingError, check_executed_cycles, validate_kernel
+
+    instrs, _ = _build(2047)
+    halted = instrs[:5] + [{"flow": [["halt"]]}] + instrs[5:]
+    assert not validate_kernel(halted, 10, 16, 2, 123)
+    assert "CYCLE COUNT MISMATCH" in capsys.readouterr().out
     with pytest.raises(CycleAccountingError, match="CYCLE COUNT MISMATCH"):
-        cycle_counts(instrs[1:] + [{"alu": []}], stats["cycles"])
+        check_executed_cycles(3, instrs)
+    assert validate_kernel(instrs, 10, 16, 2, 123)
 
 
-def test_scheduled_cycles_of_reads_legacy_row_keys():
-    from generate_ssa_kernel import scheduled_cycles_of
-
-    assert scheduled_cycles_of({"cycles": 902, "scheduled_cycles": 900}) == 900
-    for key in ("schedule", "scheduled", "schedule_cycles"):
-        assert scheduled_cycles_of({"cycles": 902, key: 900}) == 900
-    assert scheduled_cycles_of({"cycles": 902}) is None
-
-
-def test_cli_headline_is_the_simulator_count(tmp_path, monkeypatch, capsys):
-    """generate_ssa_kernel.py's 'Cycles:' line is the simulator count; the schedule length is
-    printed as 'Scheduled cycles:' with the pause and empty bundles that relate the two."""
+def test_cli_prints_one_cycle_number(tmp_path, monkeypatch, capsys):
+    """generate_ssa_kernel.py prints one cycle number, the simulator count, and the speedup from
+    it; the schedule length appears only with --show-scheduled-cycles."""
     import re
 
     import generate_ssa_kernel
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", ["generate_ssa_kernel.py", "--use-greedy", "-q", "--rounds", "2",
-                                      "--batch-size", "16", "--validate", "--no-dataflow-check",
-                                      "--save-kernel", "k.json"])
+    argv = ["generate_ssa_kernel.py", "--use-greedy", "-q", "--rounds", "2", "--batch-size", "16",
+            "--validate", "--no-dataflow-check", "--save-kernel", "k.json"]
+    monkeypatch.setattr(sys, "argv", argv)
     assert generate_ssa_kernel.main() == 0
     out = capsys.readouterr().out
-    headline = int(re.search(r"^  Cycles: (\d+)", out, re.M).group(1))
-    scheduled = int(re.search(r"^  Scheduled cycles: (\d+)", out, re.M).group(1))
+    assert len(re.findall(r"^  Cycles: ", out, re.M)) == 1
+    assert "cheduled cycles" not in out and "[diagnostic]" not in out and "!!" not in out
+    headline = int(re.search(r"^  Cycles: (\d+)$", out, re.M).group(1))
     instrs, _ = generate_ssa_kernel.load_kernel_from_json("k.json")
     assert headline == simulator_cycles(instrs)[0]
-    assert len(instrs) == scheduled + 2
     assert f"Speedup: {generate_ssa_kernel.BASELINE / headline:.1f}x" in out
+
+    monkeypatch.setattr(sys, "argv", argv + ["--show-scheduled-cycles"])
+    assert generate_ssa_kernel.main() == 0
+    out = capsys.readouterr().out
+    line = re.search(r"\[diagnostic\] (\d+) scheduled cycles \+ 2 pause bundles - (\d+) empty bundle", out)
+    assert int(line.group(1)) + 2 - int(line.group(2)) == headline
 
 
 def test_relaxed_scratch_flags_reach_kwargs_and_run_options():

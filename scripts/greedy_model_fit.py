@@ -46,7 +46,8 @@ sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != _HERE]
 sys.path.insert(0, ROOT)
 
 from scripts import emission_structure as es  # noqa: E402
-from scripts.emission_loop import pearson, spearman  # noqa: E402
+from scripts.cycle_metric import CYCLE_FORMAT, migrate  # noqa: E402
+from scripts.emission_loop import migrate_state, pearson, spearman  # noqa: E402
 
 DATA = os.path.join(ROOT, "docs", "emission_plans", "greedy_model_data.json")
 # (a_load, flow0, b_flow, a_floor): the grid the constants were chosen from.
@@ -103,7 +104,9 @@ def load(path=DATA, judge="default"):
         raise ValueError(f"judge {judge!r}; one of {sorted(JUDGES)}")
     with open(path) as f:
         data = json.load(f)
-    data["builds"] = [b for b in data["builds"] if b.get("judge", "default") == judge]
+    # The dataset predates the cycle record format: its "cycles" is the schedule length the model
+    # fits (scripts/cycle_metric.py, legacy="scheduled"); the fit reads "scheduled_cycles".
+    data["builds"] = [migrate(b, legacy="scheduled") for b in data["builds"] if b.get("judge", "default") == judge]
     for b in data["builds"]:
         b["features"] = features(b["counts"])
     data["judge"] = judge
@@ -113,8 +116,8 @@ def load(path=DATA, judge="default"):
 def analyse(data) -> dict:
     builds = data["builds"]
     train = [b for b in builds if b["use"] == "loop" and b["bit_source"] == "index"
-             and b["cycles"] < TRAIN_MAX_CYCLES]
-    errs = np.stack([np.abs(predict_grid(b["features"]) - b["cycles"]) for b in train], axis=1)
+             and b["scheduled_cycles"] < TRAIN_MAX_CYCLES]
+    errs = np.stack([np.abs(predict_grid(b["features"]) - b["scheduled_cycles"]) for b in train], axis=1)
     total = errs.sum(axis=1)
     th = GRID[int(np.argmin(total))]  # first minimum in GRID order, as a sequential search
     loo_err, loo_pred = [], []
@@ -122,10 +125,10 @@ def analyse(data) -> dict:
         th_i = GRID[int(np.argmin(total - errs[:, i]))]
         p = predict(b["features"], th_i)
         loo_pred.append(p)
-        loo_err.append(p - b["cycles"])
+        loo_err.append(p - b["scheduled_cycles"])
     out = {"train_plans": len(train), "fit": as_model(th), "fit_tuple": th,
            "loo_mae": round(float(np.mean(np.abs(loo_err))), 1), "loo_max": int(round(max(map(abs, loo_err))))}
-    y = [b["cycles"] for b in train]
+    y = [b["scheduled_cycles"] for b in train]
     near = [i for i, v in enumerate(y) if v <= min(y) + NEAR]
     out["loo_spearman"] = {"all": spearman(loo_pred, y), "near": spearman([loo_pred[i] for i in near],
                                                                           [y[i] for i in near]),
@@ -134,7 +137,7 @@ def analyse(data) -> dict:
     for src in ("index", "path"):
         loop = [b for b in builds if b["use"] == "loop" and b["bit_source"] == src]
         x = [predict(b["features"], th) for b in loop]
-        yy = [b["cycles"] for b in loop]
+        yy = [b["scheduled_cycles"] for b in loop]
         nr = [i for i, v in enumerate(yy) if v <= min(yy) + NEAR]
         lp = [i for i, b in enumerate(loop) if not b["name"].startswith("seed")]
         ranks[src] = {"n_all": len(loop), "spearman_all": spearman(x, yy), "pearson_all": pearson(x, yy),
@@ -142,11 +145,11 @@ def analyse(data) -> dict:
                       "n_near": len(nr), "spearman_near": spearman([x[i] for i in nr], [yy[i] for i in nr])}
     out["in_sample"] = ranks
     out["out_of_sample"] = [{"name": b["name"], "bit_source": b["bit_source"], "predicted": predict(b["features"], th),
-                             "cycles": b["cycles"], "error": predict(b["features"], th) - b["cycles"]}
+                             "scheduled_cycles": b["scheduled_cycles"], "error": predict(b["features"], th) - b["scheduled_cycles"]}
                             for b in builds if b["use"] == "out_of_sample"]
     summary = {}
     for src in ("index", "path"):
-        err = [o["error"] for o in out["out_of_sample"] if o["bit_source"] == src and o["cycles"] < TRAIN_MAX_CYCLES]
+        err = [o["error"] for o in out["out_of_sample"] if o["bit_source"] == src and o["scheduled_cycles"] < TRAIN_MAX_CYCLES]
         if err:
             summary[src] = {"n": len(err), "mae": round(float(np.mean(np.abs(err))), 1),
                             "mean_error": round(float(np.mean(err)), 1)}
@@ -184,7 +187,7 @@ def report(res):
     print("out of sample (plans built after the fit: default judge, stage 1 chose them with the model; "
           "stall-0.98, the top-k rerun):")
     for o in res["out_of_sample"]:
-        print(f"  {o['name']} ({o['bit_source']}): predicted {o['predicted']:.0f}, ran {o['cycles']} "
+        print(f"  {o['name']} ({o['bit_source']}): predicted {o['predicted']:.0f}, ran {o['scheduled_cycles']} scheduled "
               f"(error {o['error']:+.0f})")
     for src, s in res.get("out_of_sample_summary", {}).items():
         print(f"out of sample {src}, under {TRAIN_MAX_CYCLES} cycles: {s['n']} plans, MAE {s['mae']}, "
@@ -198,7 +201,9 @@ NOTE = ("Builds behind es.GREEDY_MODEL (judge 'default') and es.GREEDY_MODEL_STA
 
 
 # Fields `analyse` reads from an out-of-sample record (`--measured`).
-MEASURED_FIELDS = ("name", "bit_source", "counts", "cycles")
+MEASURED_FIELDS = ("name", "bit_source", "counts")
+"""Plus a schedule length: "scheduled_cycles" (cycle format 2) or, in a record without
+"cycle_format", "cycles" (format 1, whose "cycles" was the schedule length)."""
 
 
 def collect(states, measured, out, judge="default"):
@@ -212,18 +217,22 @@ def collect(states, measured, out, judge="default"):
         with open(path) as f:
             st = json.load(f)
         ctx = es.Context(**st["context"])
-        for key, b in st["builds"].items():
+        for key, b in migrate_state(st)[0].items():
             if not b.get("valid") or (ctx.select_bit_source, key) in seen:
                 continue
             seen.add((ctx.select_bit_source, key))
             builds.append({"name": b["name"], "use": "loop", "bit_source": ctx.select_bit_source,
                            "source": os.path.basename(path), "plan": b["plan"], "rows": b["rows"],
-                           "counts": b["counts"], "cycles": b["cycles"], "simulator_cycles": b["simulator_cycles"],
+                           "counts": b["counts"], "cycles": b["cycles"], "simulator_cycles": b["cycles"],
+                           "scheduled_cycles": b["scheduled_cycles"], "cycle_format": CYCLE_FORMAT,
                            "greedy_extra": st.get("greedy_extra"), "judge": judge})
     for path in measured:
         with open(path) as f:
             for i, m in enumerate(json.load(f)):
                 missing = [k for k in MEASURED_FIELDS if k not in m]
+                m = migrate(m, legacy="scheduled")
+                if m.get("scheduled_cycles") is None:
+                    missing.append("scheduled_cycles (or a format-1 cycles)")
                 if missing:
                     raise ValueError(f"{path}: record {i} ({m.get('name', 'unnamed')}) lacks "
                                      f"{', '.join(missing)}; the fit reads {', '.join(MEASURED_FIELDS)}")

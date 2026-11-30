@@ -47,7 +47,7 @@ def measure(out, width, coverage, save=None):
         raise ValueError(f"simulator validation failed for {row}")
     digest = hashlib.sha256(json.dumps(ops, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     accounted = cycle_counts(ops, stats["cycles"])
-    row.update(cycles=accounted["cycles"], scheduled_cycles=accounted["scheduled_cycles"], peak=stats["peak_live"],
+    row.update(cycles=accounted["cycles"], scheduled_cycles=accounted["scheduled_cycles"], cycle_format=accounted["cycle_format"], peak=stats["peak_live"],
                slots={e: sum(len(bundle.get(e, ())) for bundle in ops) for e in ENGINES},
                applied=dict(stats["transform_sites"]), digest=digest)
     if save:

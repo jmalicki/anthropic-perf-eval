@@ -59,7 +59,7 @@ def build(access, opts, out, name):
     accounted = cycle_counts(instrs, stats["cycles"])
     stream = json.dumps(instrs, separators=(",", ":"), sort_keys=True)
     counts = {e: sum(len(b.get(e, ())) for b in instrs) for e in ("alu", "valu", "flow", "load", "store")}
-    return {"cycles": accounted["cycles"], "scheduled_cycles": accounted["scheduled_cycles"],
+    return {"cycles": accounted["cycles"], "scheduled_cycles": accounted["scheduled_cycles"], "cycle_format": accounted["cycle_format"],
             "peak": stats["peak_live"], "slots": counts, "digest": hashlib.sha256(stream.encode()).hexdigest()}
 
 

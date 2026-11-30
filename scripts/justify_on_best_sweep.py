@@ -28,6 +28,8 @@ import argparse  # noqa: E402
 import json  # noqa: E402
 import tempfile  # noqa: E402
 
+from scripts.cycle_metric import migrate  # noqa: E402
+
 DATA = os.path.join(ROOT, "docs", "emission_plans", "justify_on_best_sweep.json")
 
 SHAPED = dict(rounds=16, use_greedy=True, greedy_barriers="none", greedy_priority="wavefront", greedy_split_shift=True,
@@ -89,10 +91,10 @@ def command(options: dict) -> str:
 
 
 def build(options: dict, *, save_kernel: str | None = None) -> dict:
-    """Build, prove and validate one row; {"simulator_cycles" (the benchmark count),
-    "scheduled_cycles" (schedule length, without the pause bundles), "pause_bundles",
-    "empty_bundles", "peak_live", "justify"} or {"fail": message}. Rows recorded before
-    "scheduled_cycles" existed hold the schedule length under "cycles" (see outcome)."""
+    """Build, prove and validate one row: a format-2 record (scripts/cycle_metric.py) with
+    "cycles" (simulator cycles, the benchmark number; also under "simulator_cycles"),
+    "scheduled_cycles", "empty_bundles", "verified_shape", "peak_live", "justify"; or
+    {"fail": message}."""
     import scheduler_rs
     from generate_ssa_kernel import cycle_counts, indices_unobserved_after_build, save_kernel_to_json, validate_kernel
     from kernel_build_args import build_kernel_with_args
@@ -120,8 +122,7 @@ def build(options: dict, *, save_kernel: str | None = None) -> dict:
     if save_kernel:
         save_kernel_to_json(instrs, save_kernel, 10, 256, 16, 123, values_only=values_only)
     counts = cycle_counts(instrs, stats["cycles"])
-    return {"simulator_cycles": counts["cycles"], "scheduled_cycles": counts["scheduled_cycles"],
-            "pause_bundles": counts["pause_bundles"], "empty_bundles": counts["empty_bundles"],
+    return {**counts, "simulator_cycles": counts["cycles"],
             "peak_live": stats.get("peak_live"), "justify": stats.get("greedy_justify_summary")}
 
 
@@ -136,8 +137,7 @@ def run(tables=None, log=print) -> dict:
             options = options | {"values_only": False}
             res = build(options)
             out[table].append({"row": label, "command": command(options), **res})
-            log(f"  {table}: {label}: {outcome(res)} scheduled / {res.get('simulator_cycles')} simulator cycles"
-                if "fail" not in res else f"  {table}: {label}: {res['fail']}")
+            log(f"  {table}: {label}: {res.get('cycles', res.get('fail'))}")
     return out
 
 
@@ -150,17 +150,19 @@ def compare(res: dict, recorded: dict) -> list:
             for t, rows in res.items() if t in recorded and len(rows) != len(recorded[t])]
     if out:
         return out
-    return [f"CHANGED {t}: {a['row']}: recorded {outcome(b)}, now {outcome(a)}" for t, rows in res.items()
+    return [f"CHANGED {t}: {a['row']}: recorded {outcome(b)}, now {outcome(a)} (scheduled cycles)"
+            for t, rows in res.items()
             for a, b in zip(rows, recorded[t], strict=True) if outcome(a) != outcome(b)]
 
 
 def outcome(row: dict):
-    """The recorded comparison key of a sweep row: its scheduled cycles (the sweep was recorded
-    in scheduled cycles; "cycles" is the key rows written before "scheduled_cycles" use), or
-    "fail"."""
+    """What a rebuilt row must reproduce: its schedule length, or "fail". The sweep was recorded
+    and is compared in scheduled cycles (the reproducibility check is on the schedule; the doc's
+    simulator figures follow from it). Recorded rows without a cycle_format are format 1, whose
+    "cycles" held the schedule length (scripts/cycle_metric.py, legacy="scheduled")."""
     if "fail" in row:
         return "fail"
-    return row.get("scheduled_cycles", row.get("cycles"))
+    return migrate(row, legacy="scheduled")["scheduled_cycles"]
 
 
 def main(argv=None) -> int:

@@ -437,3 +437,19 @@ def test_tie_break_hints_survive_an_unknown_floor_solve(tmp_path):
     script.write_text(_UNKNOWN_SCRIPT)
     out = subprocess.run([sys.executable, str(script), root], capture_output=True, text=True, timeout=120)
     assert out.returncode == 0 and "OK" in out.stdout, out.stdout + out.stderr
+
+
+def test_measure_report_has_one_cycle_column():
+    """The ordinary `measure` table shows one cycle number per row, the simulator count ("cycles",
+    cycle format 2); the schedule length only with --show-scheduled-cycles."""
+    row = {"name": "p", "predicted_floor": 880, "emitted_floor": 880, "counts_match": True,
+           "scheduled_floor": 878, "scheduled_floor_binds": ["valu"], "cycles": 902, "simulator_cycles": 902,
+           "scheduled_cycles": 900, "cycle_format": 2, "peak_live": 1485, "proved": True, "passed": True,
+           "upstream": True, "upstream_strict": True}
+    header, _, line = es.format_rows([row]).splitlines()
+    assert [c.strip() for c in header.split("|")].count("Cycles") == 1
+    assert "cheduled cycles" not in header
+    cells = [c.strip() for c in line.split("|")]
+    assert "902" in cells and "900" not in cells
+    diag_header, _, diag_line = es.format_rows([row], show_scheduled=True).splitlines()
+    assert "Scheduled cycles (diagnostic)" in diag_header and "900" in [c.strip() for c in diag_line.split("|")]
