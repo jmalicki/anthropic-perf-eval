@@ -227,6 +227,7 @@ EMISSION_DEFAULTS = {
     "raw_root_groups": 0,
     "shallow_packet_groups": [],
     "early_branch_bit_groups": None,
+    "affine_packet_limit": None,
     "reassociate_gather_xor": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
@@ -249,7 +250,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "route-lanes-bank-sites", "pure-cse", "pack-xor"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "route-lanes-bank-sites", "pure-cse", "pack-xor"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -385,6 +386,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "Use any memory-bank-select or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")
+    group.add_argument("--affine-packet-limit", type=_non_negative_int, metavar="COUNT",
+                       help="Maximum eligible sites for --transform affine-packet-address. Omit to use all sites.")
     group.add_argument("--pure-cse-classes", type=_non_negative_int, nargs="*",
                        help="IDs of expression classes to share. Supply an empty list to discover "
                             "classes while keeping the emitted program.")
@@ -476,6 +479,15 @@ def emission_options(get) -> dict:
             raise ValueError("pack_xor_prefix requires the pack-xor transform")
         if not isinstance(prefix, (list, tuple)) or any(type(n) is not int or n < 0 for n in prefix):
             raise ValueError("pack_xor_prefix must be a list of nonnegative counts")
+    affine_limit = get("affine_packet_limit", None)
+    if affine_limit is None and isinstance(plan, dict):
+        affine_limit = plan.get("affine_packet_limit")
+    if affine_limit is not None:
+        if type(affine_limit) is not int or affine_limit < 0:
+            raise ValueError("affine_packet_limit must be a nonnegative integer")
+        if "affine-packet-address" not in (options["transform"] or []):
+            raise ValueError("affine_packet_limit requires --transform affine-packet-address")
+    options["affine_packet_limit"] = affine_limit
     if isinstance(plan, dict) and "pure-cse" in (options["transform"] or []):
         for name in ("pure_cse_classes", "pure_cse_signature"):
             if options[name] is None:
