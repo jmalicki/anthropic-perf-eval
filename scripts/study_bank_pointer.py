@@ -131,16 +131,36 @@ def run(out, phase, modes):
             print(row, flush=True)
         return row
 
-    shapes = (0, 4, 8, 16, 32)
+    shapes = (0, 4, 8) if phase == "flow" else (0, 4, 8, 16, 32)
     for groups in shapes:
         record(Trial(groups), save="incumbent" if groups == 0 else None)
         if phase == "control":
             continue
         if groups == 0:
             record(Trial(0, unsigned_cse=True))
+        if phase == "flow":
+            if groups == 0:
+                record(Trial(0, pointer_mode="window-flow", pointer_limit=16, pointer_start=9, unsigned_cse=True))
+            pointer = []
+            for limit in (8, 16, 24, 32):
+                trial = Trial(groups, pointer_mode="window-flow", pointer_limit=limit,
+                              pointer_start=8, unsigned_cse=groups == 0)
+                row = record(trial)
+                if "cycles" in row and row.get("pointer_selected"):
+                    pointer.append((limit, row))
+            if groups and pointer:
+                fastest = min(pointer, key=lambda item: trial_rank(item[1]))[0]
+                for bank_limit in (1, groups - 1, groups):
+                    record(Trial(groups, bank_limit))
+                    for limit in sorted({16, fastest}):
+                        record(Trial(groups, bank_limit, "window-flow", limit, 8))
+            if groups == 4:
+                record(Trial(groups, pointer_mode="window-flow", pointer_limit=16, pointer_start=9))
+                record(Trial(groups, groups, "window-flow", 16, 9))
+            continue
         bank = []
         if groups:
-            for limit in sorted({1, groups // 2, groups, 64}):
+            for limit in sorted({1, groups // 2, groups - 1, groups, 64}):
                 bank.append((limit, record(Trial(groups, bank_limit=limit))))
         pointer = []
         for mode in modes:
@@ -199,7 +219,7 @@ def run(out, phase, modes):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("control", "single", "joint", "replay"))
+    parser.add_argument("phase", choices=("control", "single", "joint", "flow", "replay"))
     parser.add_argument("out", type=Path)
     parser.add_argument("--pointer-mode", action="append", default=[])
     parser.add_argument("--plan", type=Path)
