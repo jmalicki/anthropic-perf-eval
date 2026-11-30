@@ -35,6 +35,14 @@ def test_legacy_simulator_rows(key):
     assert migrate({"cycles": 902}, legacy="simulator")["scheduled_cycles"] is None
 
 
+def test_legacy_simulator_rows_keyed_simulator_cycles():
+    # emission_packet_choice / emission_shared_route kept the count only as "simulator_cycles".
+    row = migrate({"simulator_cycles": 902, "schedule_cycles": 900}, legacy="simulator")
+    assert row["cycles"] == 902
+    assert row["simulator_cycles"] == 902
+    assert row["scheduled_cycles"] == 900
+
+
 def test_meaning_is_required():
     with pytest.raises(ValueError):
         migrate({"cycles": 1}, legacy="guess")

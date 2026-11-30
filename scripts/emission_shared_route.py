@@ -89,6 +89,7 @@ def measure(plan, point=None, *, discover=False, output=None):
                             values_only=options["values_only"])
     return {
         "point": point,
+        "cycles": accounted["cycles"],
         "simulator_cycles": accounted["cycles"],
         "scheduled_cycles": accounted["scheduled_cycles"],
         "cycle_format": accounted["cycle_format"],

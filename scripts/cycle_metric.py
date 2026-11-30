@@ -19,6 +19,9 @@ so a reader must say which producer wrote the file (``legacy=``):
   ``measure_packet_grandchild_bank``, ``emission_packet_choice``, ``emission_shared_route``,
   ``study_reference_oracle``).
 
+``scripts/run_cpsat_ablation.py`` results are not cycle records either: their ``"cycles"`` is the
+schedule length, compared with ``lb_cycles`` and the solver's incumbent makespans.
+
 The binding's in-memory ``stats["cycles"]`` and the scheduler JSON's ``"cycles"`` are the schedule
 length; they are not records in this sense and are converted with
 ``generate_ssa_kernel.cycle_counts`` before anything is persisted.
@@ -55,7 +58,7 @@ def migrate(record: dict, legacy: str) -> dict:
         simulator = record.get("simulator_cycles")
     else:
         scheduled = next((record[k] for k in LEGACY_SCHEDULED_KEYS if k in record), None)
-        simulator = record.get("cycles")
+        simulator = record.get("cycles", record.get("simulator_cycles"))
     if "cycles" in record or scheduled is not None or simulator is not None:
         out["cycles"] = simulator
         out["scheduled_cycles"] = scheduled
