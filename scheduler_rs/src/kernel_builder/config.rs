@@ -1163,6 +1163,7 @@ pub struct CompilerConfig {
     /// Optional zero-based ordinal for the terminal one-site lane routing transform.
     pub route_lane_site: Option<usize>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
+    pub packet_grandchild_bank_limit: Option<usize>,
     pub pack_xor_prefix: Option<Vec<usize>>,
     pub shared_route: Option<[usize; 3]>,
     /// Explicit pure CSE class mask. None shares all when the rule is enabled.
@@ -1240,6 +1241,7 @@ pub enum TransformKind {
     /// Reuse an earlier identical pure expression.
     PureCse,
     PackXor,
+    PacketGrandchildBank,
     SharedRoute,
 }
 
@@ -1252,7 +1254,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 24] = [
+    pub const ALL: [TransformKind; 25] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1276,6 +1278,7 @@ impl TransformKind {
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
         TransformKind::PackXor,
+        TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
     ];
 
@@ -1319,6 +1322,7 @@ impl TransformKind {
             TransformKind::AffinePacketAddress => "affine-packet-address",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
+            TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
         }
@@ -1383,6 +1387,7 @@ impl Default for CompilerConfig {
             transform_n_nodes: None,
             transform_access_plan: None,
             route_lane_site: None,
+            packet_grandchild_bank_limit: None,
             pack_xor_prefix: None,
             shared_route: None,
             pure_cse_classes: None,
@@ -1611,6 +1616,11 @@ impl KernelConfig {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
             }
+        }
+        if self.compiler.packet_grandchild_bank_limit.is_some()
+            && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+        {
+            return Err("packet_grandchild_bank_limit requires packet-grandchild-bank".into());
         }
         if self.compiler.pack_xor_prefix.is_some() && !self.compiler.transforms.contains(&TransformKind::PackXor) {
             return Err("pack_xor_prefix requires the pack-xor transform".into());

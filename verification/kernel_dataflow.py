@@ -14,8 +14,7 @@ program never does.
 
 Scalar stores and programs that reload written memory use separate functional memories
 for the SSA and bundle executions. With full-tree benchmark shape metadata, both layouts are checked
-under their header and zero-index assumptions. A scalar store may select between two
-fixed words. The portable replay supports writes through the output values on each layout.
+under their header and zero-index assumptions. A scalar store address may be a tree of selects over fixed words. The portable replay supports writes through the output values on each layout.
 Simultaneous writes with overlapping possible targets fail replay.
 
 What it does not prove: that the SSA program equals the reference kernel (run --validate
@@ -33,6 +32,7 @@ import argparse
 import json
 import sys
 from dataclasses import dataclass, field
+from functools import cache
 
 VLEN = 8
 MASK = 2**32
@@ -421,7 +421,7 @@ def _near_miss(terms: Terms, ssa: SsaValues, tid: int) -> str:
 
 
 class _WrittenMemory:
-    """Functional word memory for fixed writes and two-way scalar store addresses."""
+    """Functional word memory for fixed writes and scalar selections among fixed words."""
 
     def __init__(self, terms, header):
         from verification.memory_alias import ValueSets
@@ -436,16 +436,18 @@ class _WrittenMemory:
             self.words.update(dict.fromkeys(range(header[5], header[6]), terms.const(0)))
 
     def destinations(self, address, scalar=True):
-        dest = self.terms.const_value(address)
-        if dest is not None:
-            words = (dest,)
-        else:
-            term = self.terms.defs[address]
-            if not scalar or term[0] != "sel":
-                raise ValueError("symbolic stores require a scalar select between two fixed words")
-            words = tuple(self.terms.const_value(arm) for arm in term[2:])
-            if None in words or self.end is None:
+        def fixed_words(term):
+            dest = self.terms.const_value(term)
+            if dest is not None:
+                return {dest}
+            node = self.terms.defs[term]
+            if not scalar or node[0] != "sel":
+                raise ValueError("symbolic stores require a scalar select between fixed words")
+            if self.end is None:
                 raise ValueError("conditional stores require a known layout and fixed address arms")
+            return fixed_words(node[2]) | fixed_words(node[3])
+
+        words = tuple(sorted(fixed_words(address)))
         if self.end is not None and any(word >= self.end for word in words):
             raise ValueError(f"store outside the supported memory range [0, {self.end}): {words}")
         return words
@@ -456,11 +458,29 @@ class _WrittenMemory:
         if len(words) == 1:
             self.words[words[0]] = value
             return
-        cond = self.terms.defs[address][1]
-        true_word, false_word = words
-        # AliasTerms.select already folds equal arms into a fixed address.
-        self.words[true_word] = self.terms.select(cond, value, self.load(self.terms.const(true_word)))
-        self.words[false_word] = self.terms.select(cond, self.load(self.terms.const(false_word)), value)
+        terms = self.terms
+
+        @cache
+        def restrict(term, condition, truth):
+            node = terms.defs[term]
+            if node[0] != "sel":
+                return term
+            _, cond, yes, no = node
+            if cond == condition:
+                return restrict(yes if truth else no, condition, truth)
+            return terms.select(cond, restrict(yes, condition, truth), restrict(no, condition, truth))
+
+        def update(target, word, old):
+            dest = terms.const_value(target)
+            if dest is not None:
+                return value if dest == word else old
+            _, cond, yes, no = terms.defs[target]
+            return terms.select(cond,
+                                update(yes, word, restrict(old, cond, True)),
+                                update(no, word, restrict(old, cond, False)))
+
+        for word in words:
+            self.words[word] = update(address, word, self.load(terms.const(word)))
 
     def load(self, address):
         dest = self.terms.const_value(address)

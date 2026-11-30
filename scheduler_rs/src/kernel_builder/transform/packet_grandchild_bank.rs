@@ -1,0 +1,352 @@
+//! Lower an exclusive two-predicate tree over four packet lane packs into
+//! ordered writes and a single contiguous reload.
+
+use std::collections::{BTreeMap, HashSet};
+
+use super::super::{pipeline::passes::transform::TransformOutcome, SsaProgram};
+use super::graph::SsaGraph;
+use super::memory_bank_select::{fixed_address, fixed_windows, select_site, Site, Window};
+use super::route_produced_lanes::unpack;
+use super::surgery::{Finished, Stamp, Surgery};
+use super::temporary_memory::TemporaryMemory;
+use super::values::{MemoryLayout, ValueFacts};
+use crate::types::{Engine, MemLocation, MemOffset, Opcode, Operand, SsaOp, VReg, VLEN};
+
+struct PacketChoice {
+    root: Site,
+    first: VReg,
+    /// Order indexed by (second predicate, first predicate).
+    payloads: [Vec<VReg>; 4],
+}
+
+impl PacketChoice {
+    fn find(graph: &SsaGraph, facts: &ValueFacts, at: usize, zero: VReg) -> Option<Self> {
+        let plain_select = |index| {
+            let op: &SsaOp = &graph.ops[index];
+            if op.keep_live.is_some()
+                || op.trace_id.is_some()
+                || (op.opcode == Opcode::SelectChoice
+                    && (op.engine != Engine::Flow
+                        || !op.needs_subtraction
+                        || op.delta_vreg.is_some()
+                        || !op.sub_temp_vreg.is_some_and(|v| v.is_vector())))
+            {
+                return None;
+            }
+            select_site(graph, facts, index)
+        };
+        let root = plain_select(at)?;
+        let branch = |v| {
+            let index = graph.def_index(v)?;
+            if graph.readers(index) != [at] || graph.is_kept_live(v) {
+                return None;
+            }
+            plain_select(index)
+        };
+        let f = branch(root.when_false)?;
+        let t = branch(root.when_true)?;
+        if f.cond != t.cond {
+            return None;
+        }
+        let packs = [f.when_false, f.when_true, t.when_false, t.when_true];
+        // Each input pack must be independently removable and backed by the
+        // same per-lane packet loads. Derive the record word mapping from SSA.
+        let mut seen = HashSet::new();
+        let mut packed_lanes = HashSet::new();
+        for vector in [root.cond, f.cond] {
+            packed_lanes.extend(graph.group_lanes(vector).into_iter().flatten().copied());
+        }
+        for pack in packs {
+            if !seen.insert(pack)
+                || !graph
+                    .group_lanes(pack)?
+                    .iter()
+                    .all(|&v| v.is_scalar() && packed_lanes.insert(v))
+            {
+                return None;
+            }
+        }
+        let payloads = [
+            unpack(graph, packs[0], f.index, zero)?,
+            unpack(graph, packs[1], f.index, zero)?,
+            unpack(graph, packs[2], t.index, zero)?,
+            unpack(graph, packs[3], t.index, zero)?,
+        ];
+        let words = |lane: usize| -> Option<[(VReg, usize); 4]> {
+            Some([
+                graph.element_of(payloads[0][lane])?,
+                graph.element_of(payloads[1][lane])?,
+                graph.element_of(payloads[2][lane])?,
+                graph.element_of(payloads[3][lane])?,
+            ])
+        };
+        let offsets = words(0)?.map(|(_, i)| i);
+        if offsets.into_iter().collect::<HashSet<_>>().len() != 4 {
+            return None;
+        }
+        let mut loads = HashSet::new();
+        for lane in 0..VLEN {
+            let words = words(lane)?;
+            let packet = words[0].0;
+            if !loads.insert(packet)
+                || words != offsets.map(|offset| (packet, offset))
+                || !graph
+                    .def_op(packet)
+                    .is_some_and(|op| op.engine == Engine::Load && op.opcode == Opcode::Vload)
+            {
+                return None;
+            }
+        }
+        Some(Self {
+            root,
+            first: f.cond,
+            payloads,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct BankPair {
+    bank: Window,
+    sink: Window,
+}
+
+impl BankPair {
+    fn disjoint(self, other: Self) -> bool {
+        [self.bank, self.sink].into_iter().all(|a| {
+            [other.bank, other.sink]
+                .into_iter()
+                .all(|b| !a.location.may_alias(&b.location))
+        })
+    }
+}
+
+struct Addresses {
+    bank: VReg,
+    bank_lanes: VReg,
+    sink_lanes: VReg,
+}
+
+fn addresses(edit: &mut Surgery, window: Window, at: usize, stamp: &Stamp) -> (VReg, VReg) {
+    let start = window.location.word_range().0;
+    let (vector, lanes) = edit.fresh_decomposed_vector();
+    let first = fixed_address(edit, at, window.base, start, stamp);
+    let zero = edit.constant(0, at - 1, stamp);
+    for (lane, dest) in lanes.into_iter().enumerate() {
+        let offset = if lane == 0 {
+            zero
+        } else {
+            edit.constant(lane as i64, at - 1, stamp)
+        };
+        edit.insert_before(
+            at,
+            SsaOp::new(
+                0,
+                Engine::Alu,
+                Opcode::Add,
+                Some(dest),
+                vec![Operand::VReg(first), Operand::VReg(offset)],
+            ),
+            stamp,
+        );
+    }
+    (first, vector)
+}
+
+fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addresses) {
+    let at = site.root.index;
+    let stamp = Stamp {
+        symmetry_hint: None,
+        ..Stamp::of(&edit.ops()[at])
+    };
+    let mut choose = |cond, when_true| {
+        let dest = edit.fresh(true);
+        edit.insert_before(
+            at,
+            SsaOp::new(
+                0,
+                Engine::Flow,
+                Opcode::Vselect,
+                Some(dest),
+                [cond, when_true, shared.sink_lanes]
+                    .into_iter()
+                    .map(Operand::VReg)
+                    .collect(),
+            ),
+            &stamp,
+        );
+        dest
+    };
+    // The bank receives default FF, TF on the first predicate, FT on the second
+    // predicate, and TT only on both. Every other write goes to the lane's sink.
+    let first = choose(site.first, shared.bank_lanes);
+    let second = choose(site.root.cond, shared.bank_lanes);
+    let both = choose(site.root.cond, first);
+    let region = pair.bank.location.region;
+    let bank = pair.bank.location.word_range().0;
+    let sink = pair.sink.location.word_range().0;
+    for (index, (target, data)) in [shared.bank_lanes, first, second, both]
+        .into_iter()
+        .zip(site.payloads)
+        .enumerate()
+    {
+        for (lane, (target, value)) in edit.vector_lanes(target).into_iter().zip(data).enumerate() {
+            let mut store = SsaOp::new(
+                0,
+                Engine::Store,
+                Opcode::Store,
+                None,
+                vec![Operand::VReg(target), Operand::VReg(value)],
+            );
+            let lane = lane as i64;
+            let mut location = MemLocation::word(region, bank + lane);
+            if index != 0 {
+                location.offset = MemOffset::Pair {
+                    first: bank + lane,
+                    second: sink + lane,
+                };
+            }
+            store.mem_loc = Some(location);
+            edit.insert_before(at, store, &stamp);
+        }
+    }
+    let mut read = SsaOp::new(
+        0,
+        Engine::Load,
+        Opcode::Vload,
+        Some(site.root.dest),
+        vec![Operand::VReg(shared.bank)],
+    );
+    read.mem_loc = Some(pair.bank.location);
+    edit.insert_before(at, read, &stamp);
+    edit.remove(at);
+}
+
+/// Apply a prefix of discovered sites with existing physical lease checks.
+/// Keep several disjoint pairs and reuse them in source order so fixed pointer
+/// vectors amortize across readers while their memory effects remain ordered.
+pub(crate) fn apply(
+    program: SsaProgram,
+    n_nodes: usize,
+    batch_size: usize,
+    limit: Option<usize>,
+) -> Result<(SsaProgram, TransformOutcome), String> {
+    let unchanged = |program, summary: String, refused| {
+        Ok((
+            program,
+            TransformOutcome {
+                sites: 0,
+                summary,
+                refused,
+            },
+        ))
+    };
+    Surgery::check(&program)?;
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let Some(zero) = program.zero_vreg.filter(|&v| {
+        v.is_scalar() && graph.def_index(v).is_none() && graph.element_of(v).is_none()
+    }) else {
+        let reason = "requires an unwritten scalar zero".to_string();
+        return unchanged(program, reason.clone(), Some(reason));
+    };
+    let memory = match TemporaryMemory::analyze_bounded(&program, n_nodes, batch_size) {
+        Ok(memory) => memory,
+        Err(reason) => return unchanged(program, reason.0.clone(), Some(reason.0)),
+    };
+    let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
+    let facts = ValueFacts::compute(&graph, Some(zero), &layout, &[]);
+    let matched: Vec<_> = graph
+        .live()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(at, live)| {
+            live.then(|| PacketChoice::find(&graph, &facts, at, zero))
+                .flatten()
+        })
+        .collect();
+    let mut pairs = Vec::<BankPair>::new();
+    let mut uses = Vec::<usize>::new();
+    let mut selected = Vec::new();
+    let mut eligible = 0;
+    for site in matched {
+        let at = site.root.index;
+        let windows: Vec<_> = fixed_windows(&graph, &facts, &memory, &layout, at).collect();
+        let available = |window: Window| {
+            windows
+                .iter()
+                .any(|w| w.location == window.location && w.base == window.base)
+        };
+        // Use at most four concurrent banks, avoiding a fixed pointer vector
+        // pair per producer group. Only reuse a bank when both point leases
+        // are valid again on the original graph.
+        if pairs.len() < 4 {
+            if let Some(pair) = windows.iter().enumerate().find_map(|(i, &bank)| {
+                windows[i + 1..]
+                    .iter()
+                    .copied()
+                    .filter(|sink| {
+                        bank.base == sink.base && !bank.location.may_alias(&sink.location)
+                    })
+                    .map(|sink| BankPair { bank, sink })
+                    .find(|&pair| pairs.iter().all(|&previous| pair.disjoint(previous)))
+            }) {
+                pairs.push(pair);
+                uses.push(0);
+            }
+        }
+        if let Some(index) = (0..pairs.len())
+            .filter(|&i| available(pairs[i].bank) && available(pairs[i].sink))
+            .min_by_key(|&i| uses[i])
+        {
+            eligible += 1;
+            if limit.is_none_or(|limit| selected.len() < limit) {
+                selected.push((site, index));
+                uses[index] += 1;
+            }
+        }
+    }
+    let sites = selected.len();
+    let summary = format!("packet grandchild bank: {eligible} legal sites, applying {sites}");
+    if sites == 0 {
+        return unchanged(program, summary, None);
+    }
+    let original_count = program.vreg_count;
+    let mut edit = Surgery::new(program)?;
+    let mut shared = BTreeMap::new();
+    for (site, i) in selected {
+        let pair = pairs[i];
+        let pointers = shared.entry(i).or_insert_with(|| {
+            let at = site.root.index;
+            let stamp = Stamp {
+                symmetry_hint: None,
+                ..Stamp::of(&edit.ops()[at])
+            };
+            let (bank, bank_lanes) = addresses(&mut edit, pair.bank, at, &stamp);
+            let (_, sink_lanes) = addresses(&mut edit, pair.sink, at, &stamp);
+            Addresses {
+                bank,
+                bank_lanes,
+                sink_lanes,
+            }
+        });
+        lower(&mut edit, site, pair, pointers);
+    }
+    match edit.finish_or_refuse()? {
+        Finished::Done(program, report) => Ok((
+            program,
+            TransformOutcome {
+                sites,
+                summary: format!(
+                    "{summary}; {} bank pairs, {} dead producer operations",
+                    shared.len(),
+                    report.cascaded.len()
+                ),
+                refused: None,
+            },
+        )),
+        Finished::Refused(mut program, reason) => {
+            program.vreg_count = original_count;
+            unchanged(program, reason.clone(), Some(reason))
+        }
+    }
+}

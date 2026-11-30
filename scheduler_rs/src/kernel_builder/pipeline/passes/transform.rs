@@ -39,6 +39,7 @@ use crate::kernel_builder::transform::{
 use crate::kernel_builder::transform::{memory_forward::apply_memory_forward, MemoryLayout};
 use crate::kernel_builder::transform::fused_load_window::apply_fused_load_window;
 use crate::kernel_builder::transform::pack_xor::apply_pack_xor;
+use crate::kernel_builder::transform::packet_grandchild_bank;
 use crate::kernel_builder::transform::pure_cse::apply_pure_cse;
 use crate::kernel_builder::SsaProgram;
 
@@ -99,6 +100,12 @@ pub fn apply_transform_with(
         TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
+        TransformKind::PacketGrandchildBank => packet_grandchild_bank::apply(
+            program,
+            n_nodes.ok_or("packet-grandchild-bank needs the tree size")?,
+            batch_size.ok_or("packet-grandchild-bank needs the batch size")?,
+            None,
+        )?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
         TransformKind::PureCse => {
@@ -292,6 +299,13 @@ impl Pass for TransformPass {
                 let (program, outcome, report) = apply_selected(program, nodes, batch, selection, 1)?;
                 ctx.route_lane_report = report;
                 (program, outcome)
+            } else if t == TransformKind::PacketGrandchildBank {
+                packet_grandchild_bank::apply(
+                    program,
+                    n_nodes.ok_or("packet-grandchild-bank needs the tree size")?,
+                    batch_size.ok_or("packet-grandchild-bank needs the batch size")?,
+                    ctx.config.compiler.packet_grandchild_bank_limit,
+                )?
             } else if t == TransformKind::PackXor {
                 let b = batch_size.ok_or("pack-xor needs the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(b), |n| MemoryLayout::problem_with_tree(n, b));
@@ -367,6 +381,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::AffinePacketAddress) => " (no exclusive three-bit packet address)".into(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
+                        (None, TransformKind::PacketGrandchildBank) => format!(" ({})", outcome.summary),
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
                         (None, TransformKind::SharedRoute) => String::new(),
                         (None, TransformKind::PureCse) => " (no eligible duplicate pure expressions)".into(),
