@@ -251,7 +251,7 @@ def main(argv=None):
         best = bank_pointer["best_cycles"]
         trace.append({"source": "bank_pointer", "plan": doc.copy(), **bank_pointer})
         if args.packet_address_budget:
-            address_parents.extend((proposal["plan"]["build_options"], proposal["measured"]["slots"])
+            address_parents.extend(proposal["plan"]["build_options"]
                                    for proposal in bank_pointer["proposals"]
                                    if "cycles" in proposal["measured"] and "refused" not in proposal["measured"])
     if args.two_bit_budget:

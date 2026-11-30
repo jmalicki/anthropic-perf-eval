@@ -90,7 +90,7 @@ def simulator_check(instrs):
     return cycles.pop()
 
 
-def measure(out, plan, save=None):
+def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
     import scheduler_rs
     from generate_ssa_kernel import save_kernel_to_json
     from kernel_build_args import build_kernel_with_args
@@ -123,6 +123,8 @@ def measure(out, plan, save=None):
         for key in ("available", "selected"):
             counts = stats[f"deep_pointer_{key}"]
             row[f"pointer_{key}"] = {str(r): count for r, count in enumerate(counts) if count}
+    if report_pointer_start_prefix:
+        row["pointer_start_prefix"] = stats["deep_pointer_start_prefix"]
     if save:
         save_kernel_to_json(instrs, out / f"{save}.kernel.json", 10, 256, 16, 123)
         ssa_path.replace(out / f"{save}.ssa.json")

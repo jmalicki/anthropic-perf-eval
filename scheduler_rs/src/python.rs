@@ -1607,7 +1607,13 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         .spec
         .check_critical_path_options()
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let (_, deep_pointer_available, deep_pointer_selected) = config.spec.deep_pointer_plan();
+    let (pointer_active, deep_pointer_available, deep_pointer_selected) = config.spec.deep_pointer_plan();
+    let mut deep_pointer_start_prefix = vec![0; rounds];
+    for (round, states) in pointer_active.windows(2).enumerate() {
+        deep_pointer_start_prefix[round + 1] = states[0].iter().zip(&states[1])
+            .take_while(|(previous, current)| !**previous && **current)
+            .count();
+    }
     let scratch_relaxed = config.compiler.is_relaxed_scratch();
     if scratch_relaxed {
         // Keep the protected names in sync with kernel_build_args.NORMAL_KERNEL_PATHS.
@@ -1823,6 +1829,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     stats.set_item("transform_sites", transform_sites)?;
     stats.set_item("deep_pointer_available", deep_pointer_available)?;
     stats.set_item("deep_pointer_selected", deep_pointer_selected)?;
+    stats.set_item("deep_pointer_start_prefix", deep_pointer_start_prefix)?;
     stats.set_item("two_bit_path_candidates", &result.two_bit_path_candidates)?;
     stats.set_item("early_branch_bit_sites", &result.early_branch_bit_sites)?;
     let route = &result.route_lane_report;

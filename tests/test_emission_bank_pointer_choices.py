@@ -52,6 +52,8 @@ def test_calibration_reports_changed_fixed_settings_as_extrapolation():
     rows = expand_plan(anchor, 16, 32, 10)
     assert calibration_matches(rows, anchor["build_options"])
     assert not calibration_matches(rows, anchor["build_options"] | {"greedy_stagger_cycles": 10})
+    assert not calibration_matches(rows, anchor["build_options"] | {
+        "packet_address_reuse_prefix": [0] * 5 + [1] + [0] * 10})
 
 
 def test_calibrated_coverage_can_propose_full_reference_geometry():

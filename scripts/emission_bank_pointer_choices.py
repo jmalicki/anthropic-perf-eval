@@ -114,6 +114,8 @@ def calibration_matches(rows, options):
     transforms = [rule for rule in options.get("transform") or () if rule != BANK]
     return (rows == expand_plan(anchor, 16, 32, 10)
             and transforms == fixed["transform"]
+            and not any(options.get("packet_address_reuse_prefix") or ())
+            and not options.get("packet_address_flow_bias")
             and all(options.get(key) == value for key, value in fixed.items() if key not in VARIED_OPTIONS))
 
 

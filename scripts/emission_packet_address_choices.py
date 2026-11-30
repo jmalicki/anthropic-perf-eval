@@ -12,21 +12,16 @@ from scripts.study_bank_pointer import measure
 from solver.emission_plan import plan_document
 
 
-def carry_bounds(options):
+def carry_bounds(options, pointer_start_prefix):
     """Compute available prefixes for this benchmark's first two packet transitions."""
     deep = options.get("packet_groups") or 0
     shallow = (options.get("shallow_packet_groups") or [0])[0]
     target = 5 + (options.get("packet_levels") or 2)
-    pointer = options.get("deep_pointer_prefix") or [0] * 16
     if options.get("packet_layout", "packed") != "packed" or options.get("index_form") != "mirrored":
         return 0, target, 0
     if not deep or target not in (7, 8):
         return 0, target, 0
-    window = 0
-    if (options.get("deep_pointer_mode") in ("scalar", "window", "window-flow")
-            and not any(pointer[7:target])):
-        window = min(deep, pointer[target])
-    return min(shallow, deep), target, window
+    return min(shallow, deep), target, min(deep, pointer_start_prefix[target])
 
 
 def propose(packet_cap, pointer_cap, slots):
@@ -57,13 +52,13 @@ def candidates(parents, pool):
     """Try the connected scope on promising parents before isolated transitions."""
     seen = []
     for packet_enabled, pointer_enabled in ((True, True), (False, True), (True, False)):
-        for parent, slots in parents:
-            packet, target, pointer = carry_bounds(parent)
+        for parent, measured in parents:
+            packet, target, pointer = carry_bounds(parent, measured["pointer_start_prefix"])
             packet = packet if packet_enabled else 0
             pointer = pointer if pointer_enabled else 0
             if not (packet or pointer):
                 continue
-            packet, pointer, floor = pool.apply(propose, (packet, pointer, slots))
+            packet, pointer, floor = pool.apply(propose, (packet, pointer, measured["slots"]))
             prefix = [0] * 16
             prefix[5] = packet
             prefix[target] = pointer
@@ -87,15 +82,22 @@ def search(rows, options, alternatives, budget):
         raise ValueError("address carry search requires the 16-round, 256-lane benchmark")
     with tempfile.TemporaryDirectory() as work:
         def evaluate(trial):
-            return measure(Path(work), plan_document(rows, 10, build_options=trial))
+            return measure(Path(work), plan_document(rows, 10, build_options=trial),
+                           report_pointer_start_prefix=True)
 
         control = evaluate(options)
         if "cycles" not in control:
             raise ValueError(f"address carry control did not validate: {control}")
         best, winner = control, options
         proposals = []
+        parents = [(options, control)]
+        for parent in alternatives:
+            if any(parent == existing for existing, _ in parents):
+                continue
+            matched = evaluate(parent)
+            if "cycles" in matched:
+                parents.append((parent, matched))
         with multiprocessing.get_context("spawn").Pool(1) as pool:
-            parents = [(options, control["slots"]), *alternatives]
             for trial, floor in islice(candidates(parents, pool), budget):
                 row = evaluate(trial)
                 applied = row.get("applied", {}).get("packet-address-reuse")
