@@ -13,6 +13,7 @@ import tempfile
 
 from scripts import emission_structure as es
 from scripts import justify_on_best_sweep as pinned
+from scripts.emission_memory_choices import PLAN_KEYS, ROUTE_SITE, seed_memory_options, without_graph_choices
 from scripts.emission_packet_choice import seed_packet_options
 from scripts.emission_rewrite_choices import seed_rewrites
 from solver.emission_plan import expand_plan, load_plan, plan_document
@@ -20,7 +21,7 @@ from solver.emission_plan import expand_plan, load_plan, plan_document
 
 def main(argv=None):
     from generate_ssa_kernel import simulator_cycles
-    from kernel_build_args import build_kernel_with_args
+    from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES, build_kernel_with_args
     import scheduler_rs
 
     parser = argparse.ArgumentParser(prog="emission_structure refine", description=__doc__)
@@ -41,6 +42,9 @@ def main(argv=None):
                         help="joint CP-SAT prefix search after ordinary access selection (extra proposals)")
     parser.add_argument("--tree-prefix-axes", default="deep,root,shallow",
                         help="comma-separated prefix families to vary: deep, root, shallow (per complete visit)")
+    parser.add_argument("--memory-budget", type=int, default=0,
+                        help="joint measured CP-SAT proposals for available emission rules and packet coverage "
+                             "after access selection, including experimental single-site rules")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
     args = parser.parse_args(argv)
     from scripts.emission_tree_prefixes import AXES
@@ -53,6 +57,8 @@ def main(argv=None):
         parser.error("--joint-packet-budget needs a nonnegative budget and a fixed-prefix --packet-budget")
     if args.packet_budget < 0:
         parser.error("--packet-budget must be nonnegative")
+    if args.memory_budget < 0:
+        parser.error("--memory-budget must be nonnegative")
     if args.budget < 0:
         parser.error("--budget must be nonnegative")
     if args.max_changed_rounds < 1:
@@ -67,13 +73,22 @@ def main(argv=None):
     seed = load_plan(args.seed_plan) if args.seed_plan else None
     options.update(seed_rewrites(seed))
     options.update(seed_packet_options(seed))
+    try:
+        options.update(seed_memory_options(seed, EMISSION_DEFAULTS, TRANSFORM_RULES))
+    except ValueError as exc:
+        parser.error(str(exc))
+    if not ctx.values_only and "values-only" in (options.get("transform") or []):
+        parser.error("the values-only transform conflicts with --full-output")
     trace = []
 
-    def evaluate(rows, source, result=None):
+    def evaluate(rows, source, trial, result=None):
         offsets = None
         try:
             instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=os.devnull, verbose=False,
-                                                   **pinned.SHAPED, **options)
+                                                   **(pinned.SHAPED | trial))
+            requested = trial.get(ROUTE_SITE)
+            if requested is not None and stats.get("route_lane_selected") != requested:
+                raise ValueError(f"route lane site {requested} did not apply to the seed graph")
             cycles = None if stats["budget_exceeded"] else simulator_cycles(instrs)[0]
             if cycles is not None:
                 # Include pause bundles, which consume flow issue slots on the frozen machine.
@@ -83,7 +98,7 @@ def main(argv=None):
                 offsets = {k: v - predicted[k] for k, v in demand.items()}
         except scheduler_rs.ScratchBudgetExceeded:
             cycles = None
-        trace.append({"source": source, "plan": plan_document(rows, ctx.forest_height, build_options=dict(options)),
+        trace.append({"source": source, "plan": plan_document(rows, ctx.forest_height, build_options=dict(trial)),
                       "simulator_cycles": cycles, "issue_offsets": offsets, "solves": result["solves"] if result else [],
                       "model_objective": result["objective"] if result else None})
         print(f"{source}: {cycles if cycles is not None else 'over budget'} simulator cycles", flush=True)
@@ -98,11 +113,11 @@ def main(argv=None):
 
         if args.seed_plan:
             winner = expand_plan(seed, ctx.rounds, ctx.n_groups, ctx.forest_height)
-            best, offsets = evaluate(winner, "seed")
+            best, offsets = evaluate(winner, "seed", options)
         else:
             initial = solve()
             winner = initial["rows"]
-            best, offsets = evaluate(winner, "global", initial)
+            best, offsets = evaluate(winner, "global", options, initial)
         seen = []
         if winner == es.canonical_rows(winner, ctx):
             seen.append(es.plan_model_key(winner, ctx))
@@ -119,14 +134,29 @@ def main(argv=None):
                 continue
             rows = result["rows"]
             seen.append(es.plan_model_key(rows, ctx))
-            cycles, measured_offsets = evaluate(rows, f"local {i+1} (step {step})", result)
+            trial = without_graph_choices(options) if rows != winner else options
+            cycles, measured_offsets = evaluate(rows, f"local {i+1} (step {step})", trial, result)
             if cycles is not None and (best is None or cycles < best):
-                winner, best, offsets = rows, cycles, measured_offsets
+                winner, best, offsets, options = rows, cycles, measured_offsets, trial
 
     if best is None:
         raise RuntimeError("no proposed plan fit the scratch budget")
     doc = plan_document(winner, ctx.forest_height)
-    if args.place:
+    incumbent = (doc, options, best)
+    legacy_options = without_graph_choices(options)
+    legacy_requested = args.place or args.rewrites or args.packet_budget or args.tree_prefix_budget
+    if (args.packet_budget or args.tree_prefix_budget) and legacy_options.get("packet_layout") == "aligned":
+        # The legacy coverage models do not constrain occupancy of the index
+        # buffer. Packed records leave room for both packet tables.
+        legacy_options["packet_layout"] = "packed"
+    unbound_legacy = legacy_requested and legacy_options != options
+    if unbound_legacy:
+        # The legacy helpers compare proposals against their own fixed control.
+        # Keep the exact graph-bound incumbent until that trajectory beats it.
+        options = legacy_options
+        best, _ = evaluate(winner, "legacy unbound control", options)
+    run_legacy = best is not None
+    if run_legacy and args.place:
         from scripts.calibrated_group_placement import search
         doc, placement = search(doc, distances=(2, 3, 4, 6), per_distance=10, passes=1,
                                 build_options=pinned.SHAPED | options)
@@ -134,7 +164,7 @@ def main(argv=None):
             raise RuntimeError("placement did not reproduce the count plan")
         best = placement["best_cycles"]
         trace.append({"source": "placement", "plan": doc, **placement})
-    if args.rewrites:
+    if run_legacy and args.rewrites:
         from scripts.emission_rewrite_choices import search
         rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
         options, rewrites = search(rows, pinned.SHAPED | options)
@@ -142,7 +172,7 @@ def main(argv=None):
             raise RuntimeError("rewrite selection did not reproduce the access plan")
         best = rewrites["best_cycles"]
         trace.append({"source": "rewrites", **rewrites})
-    if args.packet_budget:
+    if run_legacy and args.packet_budget:
         from scripts.emission_packet_choice import search
         rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
         options, packets = search(rows, pinned.SHAPED | options, args.packet_budget)
@@ -167,7 +197,7 @@ def main(argv=None):
             if paired["best_cycles"] < best:
                 best, options = paired["best_cycles"], paired_options
                 doc = plan_document(paired_rows, ctx.forest_height, packet_groups=options["packet_groups"])
-    if args.tree_prefix_budget:
+    if run_legacy and args.tree_prefix_budget:
         from scripts.emission_tree_prefixes import search
         rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
         options, prefixes = search(rows, pinned.SHAPED | options, args.tree_prefix_budget, axes, ctx.forest_height)
@@ -175,7 +205,18 @@ def main(argv=None):
             raise RuntimeError("joint prefix search did not reproduce the access plan")
         best = prefixes["best_cycles"]
         trace.append({"source": "tree_prefixes", **prefixes})
+    if unbound_legacy and (best is None or best >= incumbent[2]):
+        doc, options, best = incumbent
+    if args.memory_budget:
+        from scripts.emission_memory_choices import search
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        options, memory = search(rows, pinned.SHAPED | options, args.memory_budget, axes, ctx.forest_height)
+        if memory["seed_cycles"] != best:
+            raise RuntimeError("joint memory search did not reproduce the access plan")
+        best = memory["best_cycles"]
+        trace.append({"source": "memory", **memory})
     doc.update(seed_packet_options({"build_options": options}))
+    doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options
     if args.trace:
         es.write_json_atomic(args.trace, trace)

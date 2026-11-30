@@ -1331,3 +1331,55 @@ python generate_ssa_kernel.py --use-greedy --forest-height 10 --batch-size 256 -
   --output-json packet-schedule.json --save-kernel packet-kernel.json
 sh scripts/check_upstream.sh --strict --kernel packet-kernel.json
 ```
+
+### Joint empirical memory choices
+
+`refine --memory-budget N` asks stage-one CP-SAT for up to N measured
+proposals after access selection. The selected 16-round access rows stay fixed
+for this phase on the pinned 256-lane, height-10 benchmark. The existing
+`--tree-prefix-axes` flag controls which deep, raw-root, and per-visit shallow
+prefixes may change. When the compiler supports deep packet layouts, CP-SAT
+also chooses the record layout, number of tree levels, and third-level
+coverage. An aligned deep table occupies the entire index buffer, and the
+third-level prefix must fit within the deep prefix.
+
+When the compiler exposes per-round early branch-bit selection, CP-SAT can
+choose a different group prefix for each producing round. A zero prefix skips
+the round. A positive prefix enables matches from group zero up to that
+count. The compiler still verifies that each candidate matches an eligible
+producer and consumer. The selected prefixes are stored in
+`early_branch_bit_groups`, with the default all-sites policy still available
+when explicitly enabling `early-branch-bit` without prefixes.
+
+Memory forwarding, load-window fusion, and load coalescing are whole-kernel
+policy switches over their proved matches. The final rewrite can be
+conservative bank-select, force-one bank-select, force-one scratch routing,
+or force-one bank routing. Each routing proposal changes at most one
+site. When the compiler provides a route site selector, CP-SAT may choose
+another ordinal from the sites the compiler reported for that same build
+configuration. An omitted ordinal preserves the original first-site
+policy. Force-one bank-select chooses its own qualifying site. Rules and
+layouts enter the proposal domain when the compiler exposes them.
+
+Pure CSE runs after the other nonterminal rewrites and before terminal
+memory rules. When the compiler exposes expression classes, CP-SAT uses one
+share-or-recompute variable per discovered class in that exact build
+configuration. It can compare the original recomputation policy, sharing
+all classes, and mixed sharing masks. Mixed proposals include an
+unrestricted rank and probes near a quarter, half, and three quarters of
+the discovered classes. The initial ranking hints credit saved ALU
+operations and account for a wider or longer-lived representative. Actual
+schedules provide measured feedback. If sharing all exceeds scratch, a
+no-share discovery build consumes one proposal. A winning mixed plan records
+its class IDs and the compiler's graph signature for replay.
+
+An initial portion of the budget measures single-policy changes at incumbent
+coverage. The fitted cycle and engine-demand estimates use those measurements
+to rank unseen combinations. Memory proposal ranking and its feasibility fallback use a single CP-SAT
+worker and a deterministic work limit. A solve can stop before finding a
+proposal. Replaying a saved winner builds its recorded options directly.
+Validation and measured simulator cycles decide whether a proposal
+replaces the seed. The output plan records the winning
+packet settings, ordered transforms, and early prefixes. `--trace` records
+predicted and measured cycles, along with the requested early coverage and
+the actual sites the compiler applied.
