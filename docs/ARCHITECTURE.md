@@ -37,7 +37,13 @@ Every result on [PROGRESS.md](PROGRESS.md) comes from this loop. In practice the
 
 The design for scale is one optimization split into two bounded CP-SAT models. Both optimize execution cycles and exchange interface constraints. The split exists to limit solve size.
 
-This section summarises the "Astra" plan, the 902-to-880 trial plan. It is local commits `15b3f09`, `48ad8fae` and `2a38b49` (final), file `docs/studies/902-frontier/README.md`. They are not pushed, so this page does not link them. Their evidence scripts read captures that are not in the repository. Everything in this section is **design**, except the rows marked implemented in the table at the end.
+Source: the Astra plan (local commit `2a38b49`, not yet pushed). This page summarises it in its own words and does not link it. Everything in this section is **design**, except the rows marked implemented in the table at the end.
+
+The plan's main addition is that the two models form **one bounded optimization**, not a pipeline of stages:
+- Both models optimize the same objective, execution cycles.
+- They exchange interface constraints in both directions.
+- The macro model leaves instruction realization open for the micro model to decide.
+- Splitting into windows only limits solve size. It does not change the question being solved.
 
 ### Macro model: what to compute
 
@@ -46,7 +52,7 @@ This section summarises the "Astra" plan, the 902-to-880 trial plan. It is local
 - **It jointly selects a cover.** Each implementation is a Boolean. Every demanded semantic value gets exactly one compatible provider. Selecting an implementation demands its inputs. Alternative covers of the same effect are mutually exclusive. A shared table's layout is coupled to all its readers.
 - **It counts shared work once.** A shared definition is active when any consumer needs it, including unchanged external readers. It is then charged once, whether it is a bias vector, a broadcast, a retained intermediate, a routed address or a packet load. This stops two consumers both claiming credit for removing the same op, and stops a rewrite from silently deleting a value used elsewhere.
 - **Its objective is a coarse makespan.** It is estimated from separate flow, load and store capacities, legal ALU/VALU encodings, dependency length and per-window demand, with the pause bundles charged consistently. Only proved bounds become hard cuts. Unconfirmed scratch pressure and sampled timing are penalties.
-- **Its output is a proposal:** the cover, its boundary values, representations and layouts, effect order, and coarse resource and timing allowances. Up to four distinct portfolios are proposed across two rounds of feedback, using no-goods on the exact selection.
+- **Its output is a proposal:** the cover, its boundary values, representations and layouts, effect order, and coarse resource and timing allowances. A small, bounded number of distinct portfolios is proposed, using no-goods on the exact selection or on distinct resource profiles.
 
 ### Micro model: when and where
 
@@ -57,7 +63,7 @@ This section summarises the "Astra" plan, the 902-to-880 trial plan. It is local
   - issue cycles.
 - It enforces per-bundle capacities, precedences and latencies, scratch alignment, all eight words of every vector read and write, memory RAW/WAR/WAW edges, and live ranges crossing the boundary.
 - It minimises the makespan, or the boundary completion times that constrain the whole kernel.
-- Budget: about 30 s with one worker per window. No whole-kernel register solve is needed.
+- Each window solve has a short, deterministic budget. No whole-kernel register solve is needed.
 
 ### Rules between the two models
 
@@ -82,7 +88,9 @@ This section summarises the "Astra" plan, the 902-to-880 trial plan. It is local
 | Sequential refinement with conditional sub-catalogues | **Design only.** The window probe's rolling pass refines schedules only, with no feedback to plan choice. | |
 | Greedy as incumbent and hint, no must-win gate | **Partial.** CP-SAT takes the greedy as warm start and horizon. Stage 1 still ranks proposals by greedy-scheduled simulator cycles. | |
 
-The first regions the plan targets, and its capacity arithmetic, are summarised on [PROGRESS.md](PROGRESS.md#next-planned-trials-design-not-measured).
+The first regions the plan targets are listed on [PROGRESS.md](PROGRESS.md#next-planned-trials-design-not-measured).
+
+> **TODO (coordinator):** link the Astra plan (local commit `2a38b49`, `docs/studies/902-frontier/README.md`, not yet pushed) once it is on a branch this page's base can reach.
 
 ## Further reading
 

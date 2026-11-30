@@ -1,14 +1,16 @@
 # Benchmark progress
 
-Status as of 2026-11-30. Every number on this page is **benchmark simulator cycles**: `machine.cycle` on the local `problem.Machine` and on the frozen upstream Machine. The benchmark is 16 rounds, batch 256, height 10. Schedule lengths are diagnostics and do not appear here. [PR #132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) makes this the only number the tools report.
+Status as of 2026-11-30. Every number on this page is **benchmark simulator cycles** (`machine.cycle`). The benchmark is 16 rounds, batch 256, height 10. Schedule lengths are diagnostics and do not appear here. [PR #132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) ("Report the simulator count as the headline cycle number") makes this the only number the tools report.
+
+All comparisons on this page use the **frozen benchmark**: the unmodified upstream harness and simulator, with the 7-word header (`./scripts/check_upstream.sh --strict`). That is where the public 880 is measured. Our portable kernels (902 and the others) are also verified separately on the local 8-word layout. The 880 kernel faults there with an IndexError, so it has no local number ([REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md#frame-and-portability)).
 
 ## Where things stand
 
 | | Cycles | Where | Plan | Study |
 |---|---:|---|---|---|
 | Original scalar baseline | 147,734 | main | `scripts/measure_baseline.py` | [BASELINE_TO_BEST_GAP.md](BASELINE_TO_BEST_GAP.md) |
-| Best on main | **935** | main `4aef10e6` | [stage1-packet-935-plan.json](studies/stage1-packet-935-plan.json) | [composed-packet-plans.md](studies/composed-packet-plans.md) |
-| Best in an open PR | **902** | [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) head `8abd0443` | [stage1-portable-address-902-plan.json](studies/stage1-portable-address-902-plan.json) | [stage1-portable-address-carry.md](studies/stage1-portable-address-carry.md) |
+| Best on main | **935** | main (merged at `4aef10e6`) | [stage1-packet-935-plan.json](studies/stage1-packet-935-plan.json) | [composed-packet-plans.md](studies/composed-packet-plans.md) |
+| Best in an open PR | **902** | [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) (open) | [stage1-portable-address-902-plan.json](studies/stage1-portable-address-902-plan.json) | [stage1-portable-address-carry.md](studies/stage1-portable-address-carry.md) |
 | Public reference (Sakauma) | 880 | not ours | [pinned source](https://github.com/Sakauma/my_original_performance_takehome/tree/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d) | [REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md) |
 
 The 902 kernel:
@@ -24,15 +26,23 @@ All of these come from **Stage 1** plan search (`scripts/emission_structure.py r
 
 ## What is on main and what is in open PRs
 
-The open PRs form one stack. Each row lists the PR's head commit.
+The open PRs are not one linear stack. #129 and #130 each base on main. #131 bases on #129 and merges in #130, so it needs both. #132 and this docs PR (#133) both base on #131.
 
-| PR | Branch | Head | Base | Adds |
-|---|---|---|---|---|
-| main | `main` | `4aef10e6` | | Stage 1 to 935 ([composed-packet-plans.md](studies/composed-packet-plans.md)) |
-| [#129](https://github.com/jmalicki/anthropic-perf-eval/pull/129) | `study/joint-bank-pointer-sol` | `5dad022c` | main | Packet grandchild banks and portable carried deep pointers: 934 ([stage1-bank-pointer.md](studies/stage1-bank-pointer.md), [deep-pointer-chains.md](studies/deep-pointer-chains.md)) |
-| [#130](https://github.com/jmalicki/anthropic-perf-eval/pull/130) | `fix/dead-vector-alias-allocation` | `47cc9fda` | main | Allocator fix: dead vector aliases no longer take scratch |
-| [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) | `study/iter2-measured-improvements` | `8abd0443` | #129 | Includes #130. Reference projection (919, 918), two-bit paths (913), physical address carry (906, 902) |
-| [#132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) | `fix/benchmark-cycle-headline` | `0e3c0ec0` | #131 | Reports the simulator count as the only cycle number. Emitted kernels unchanged |
+```text
+main ─┬─ #129 study/joint-bank-pointer-sol ──┬─ #131 study/iter2-measured-improvements ─┬─ #132 fix/benchmark-cycle-headline
+      └─ #130 fix/dead-vector-alias-allocation ┘   (base #129, merges #130)              └─ #133 docs/resume-guide
+```
+
+Heads move as commits land, so this page names PRs by number and title only.
+
+| PR | Title | Base | Adds |
+|---|---|---|---|
+| main | | | Stage 1 to 935 ([composed-packet-plans.md](studies/composed-packet-plans.md)). Merged at `4aef10e6`. |
+| [#129](https://github.com/jmalicki/anthropic-perf-eval/pull/129) | Study packet banks and carried deep pointers in Stage 1 | main | Packet grandchild banks and portable carried deep pointers: 934 ([stage1-bank-pointer.md](studies/stage1-bank-pointer.md), [deep-pointer-chains.md](studies/deep-pointer-chains.md)) |
+| [#130](https://github.com/jmalicki/anthropic-perf-eval/pull/130) | Exclude dead vector aliases from scratch allocation | main | Allocator fix: dead vector aliases no longer take scratch |
+| [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) | Find a portable 902-cycle kernel in Stage 1 | #129, merges #130 | Reference projection (919, 918), two-bit paths (913), physical address carry (906, 902) |
+| [#132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) | Report the simulator count as the headline cycle number | #131 | The simulator count becomes the only cycle number. Emitted kernels unchanged. |
+| [#133](https://github.com/jmalicki/anthropic-perf-eval/pull/133) | Docs: resume guide with progress, architecture, 880 reference and cleanup proposal | #131 | This page and the other entry points |
 
 ## How the number came down
 
@@ -85,30 +95,31 @@ An overlap experiment ran locally today. Its results are not in any PR, so they 
 - **Round 15, group 1.** Splicing the overlap consumer into the 902 schedule is proved infeasible as a local change. Flow slots block it, and ALU slots block it independently.
 - **Round 15, group 3.** The splice fits. The kernel still runs at **902 cycles**. ALU slots go from 10,646 to 10,638 and flow slots from 814 to 815. **There is no cycle gain.**
 
-A ranked plan for the next trials, written against the verified 902 and 880 captures, is summarised below.
+## Pause bundles: measured scratch-only variants, not shipped
+
+**902 stays the shipped result (#131).** The rows below were measured on 2026-11-30 on the 902 kernel by editing only its pause bundles. The emitter was not changed. They are not results, and the variants are not checked in.
+
+"Strict" is `./scripts/check_upstream.sh --strict` (the frozen harness). "Per-yield" is the local interface in `perf_takehome.py`, which checks memory after each `reference_kernel2` yield.
+
+| Kernel | Pause ops | Cycles | Strict | Per-yield |
+|---|---|---:|---|---|
+| Public 880 (Sakauma `cb2e0554`, captured with `scripts/capture_public_kernel.py`) | 0 | 880 | passes | fails: frozen simulator at yield 1; local simulator IndexError (8-word header) |
+| 902 as shipped | 2, both standalone (bundles 0 and 901) | 902 | passes | passes |
+| 902, both pauses removed | 0 | 900 | passes | fails at yield 1 |
+| 902, trailing pause co-issued into the last bundle, leading pause standalone | 2 | 901 | passes | passes on both simulators |
+
+- The leading pause cannot be co-issued in this schedule. Bundle 1's flow slot is taken, and no bundle before the first store (bundle 45) has a free flow slot.
+- **Why pauses cost cycles.** The frozen harness sets `enable_pause = False` and calls `run()` once (`upstream/tests/submission_tests.py:41-43`). A disabled pause is still a flow slot, so its bundle counts as a cycle (`problem.py:219-221`, `321-322`).
+- **Why the shipped kernel keeps them.** The local interface calls `run()` once per `reference_kernel2` yield (`perf_takehome.py:61-62`). It therefore needs a pause before the first values store and one at the end.
 
 ## Next planned trials (design, not measured)
 
-This summarises the "Astra" plan: local commits `15b3f09`, `48ad8fae` and `2a38b49` (final), file `docs/studies/902-frontier/README.md`. It is not pushed, and its audit scripts read captures that are not in the repository, so it is not linked. All numbers below are the plan's per-site estimates, made before setup or scheduling effects. **No combined schedule and no 880 result has been demonstrated.** The plan has the macro model choose among these regions jointly ([ARCHITECTURE.md](ARCHITECTURE.md#2-the-intended-design-two-cp-sat-models)).
+The next trials are planned in the Astra plan (local commit `2a38b49`, not yet pushed). It names three candidate changes on the 902 kernel:
 
-1. **First three-bit packet address and its carry (A, B).** Select one of four shared offsets from the first two bits, then add the last bit in one FMA.
-   - At 30 sites this saves 1 equivalent for 1 flow slot each (A ≤ 30).
-   - At the two FMA-form sites it saves 2 for 3 flow slots each (B ≤ 2).
-   - The gross envelope is −34 equivalents and +36 flow slots.
-2. **Shared child and grandchild bank (C).** Reuse one restored bank and one predicate address for the round-6 child and the round-7 grandchild.
-   - Each site saves 1 equivalent and 1 flow slot. It adds 1 load and 16 stores (C ≤ 32).
-   - The capture shows no free load slot in group 30's critical interval. A fixed splice therefore fails, and neighbouring loads must be able to move.
-   - An earlier disjoint-pool child bank regressed to 1,010 ([full-packet-bank-comparison.md](studies/full-packet-bank-comparison.md#two-way-child-bank-experiment)).
-3. **Shallow overlap (S).** Each site saves 1 equivalent for 1 flow slot (S ≤ 64). Only one site (round 15, group 3) has a whole-kernel feasibility witness. It is the no-gain local result above.
+1. Re-form the first three-bit packet address and its later carry with shared offsets.
+2. Share one restored bank and one predicate address between the round-6 child and the round-7 grandchild. An earlier disjoint-pool child bank regressed ([full-packet-bank-comparison.md](studies/full-packet-bank-comparison.md#two-way-child-bank-experiment)).
+3. Add shallow overlap only at sites shown feasible.
 
-Savings total S + C + A + 2B. Against the 105.75-equivalent shortfall:
+The plan has the macro model choose among them jointly ([ARCHITECTURE.md](ARCHITECTURE.md#2-the-intended-design-two-cp-sat-models)). No combined schedule has been built. This page quotes none of the plan's estimates, because no checked-in document states them.
 
-| Case | Gross equivalents saved | Added flow | Arithmetic capacity left at 880 |
-|---|---:|---:|---:|
-| 32 shallow, 32 shared banks, all addresses | 98 | 36 | −7.75 |
-| 48 shallow, 24 shared banks, all addresses | 106 | 60 | +0.25 |
-| 64 shallow, 32 shared banks, all addresses | 130 | 68 | +24.25 |
-
-- Even with every bank and address site, at least 40 shallow sites are needed at perfect packing.
-- The last row also needs two flow slots reclaimed, for example by re-encoding two constant `add_imm`s as loads.
-- The 902 greedy schedule leaves 59.25 arithmetic equivalents unused. Even the full-coverage case must recover 35 of those.
+> **TODO (coordinator):** link the Astra plan (local commit `2a38b49`, `docs/studies/902-frontier/README.md`, not yet pushed) once it is on a branch this page's base can reach.
