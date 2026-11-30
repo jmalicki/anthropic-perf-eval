@@ -324,8 +324,8 @@ The conditions behind R1 and R2, spelled out:
 2. **Shared or dominated objective.** If `g` and `f` differ by a known monotone map (for example
    simulator cycles = schedule makespan + a constant), certificates transfer through the map.
    **CONJECTURE**: in this repo the offset between model makespan and simulator cycles is constant
-   across encodings of one family. Each kernel of this pipeline includes two standalone pause
-   bundles, counted in its simulator cycles. Test in section 6.
+   across encodings of one family. Every figure in this note is simulator cycles, including the
+   two standalone pause bundles that every kernel of this pipeline carries. Test in section 6.
 3. **Targets match.** A certificate at `T` says nothing at `T + 1`. Count intervals widen as `T` grows.
 4. **No pins.** See T3.
 
@@ -549,13 +549,13 @@ In the 897 and all-b kernels, every other site takes `b`.
 | Kernel | Groups 0-3 | Simulator cycles | FLOW | Arithmetic (vector-op equivalents) | Peak live words (of 1,536) | FLOW before bundle 650 |
 |---|---|---:|---:|---:|---:|---:|
 | 897, first | `a a b b` | 897 | 848 | 6,658.75 | 1,533 | 644 |
-| 897, second | `a b a b` | 897 | 848 | 6,658.75 | 1,533 | (644, assumed) |
+| 897, second | `a b a b` | 897 | 848 | 6,658.75 | 1,533 | n/d |
 | all-b | `b b b b` | 898 | 850 | 6,655.75 | 1,485 | 640 |
 | P1 | `c b c c` (also `c` at groups 4-5, `b` elsewhere) | 898 | 840 | 6,660.75 | 1,477 | 628 |
 | 902 control | `a` everywhere | 902 | 814 | 6,690.75 | 1,485 | 613 |
 
 The second 897 has the same counts of `a` and `b` as the first, so its FLOW and arithmetic follow.
-Its FLOW before bundle 650 is assumed equal to the first's; no artifact backs that cell.
+Its FLOW before bundle 650 was not measured (n/d).
 
 Both kernels run in 897 simulator cycles, including two standalone pauses.
 Against all-b, the 897 switches two
@@ -576,8 +576,8 @@ Read in this note's terms, each stage produced a different kind of statement.
    any dominance. Comparing such vectors is the
    topic of PR #135, not of this note.
 2. **The micro's OPTIMAL holds only under its pins (D6, T3, T4).** In every kernel above, FLOW is
-   full, 67 of 67 slots, in bundles 11 to 77 of the 897, all-b and 902 kernels. P1 has 5 free
-   slots there. The `a a b b` choice needs 6 more FLOW ops than the
+   full, 67 of 67 slots, in bundles 11 to 77 of the 897, all-b and 902 kernels. P1 uses 62 of the
+   67 there. The `a a b b` choice needs 6 more FLOW ops than the
    micro's base program (`c c c c`, then `b`). FLOW has spare slots only after about bundle 650. A window ending at cycle 74,
    whose after-block may move by at most 4 cycles, can see that extra FLOW only as lateness.
    **OBSERVATION:** with `a a b b` fixed under the same window and pins, micro returned INFEASIBLE in
@@ -591,11 +591,20 @@ Read in this note's terms, each stage produced a different kind of statement.
    899. Each kernel was built, verified and simulated, so it is a witness of the exact problem. The
    enumeration proves nothing below 897, even inside the residual. Each choice was realized by the
    compiler's heuristic schedule, not by an exact solve, and the other 28 sites were fixed.
-   The other side of the bracket is separate. `scripts/schedule_report.py` on the 897's SSA program
-   gives two lower bounds for its emitted ops. With the two pause bundles added, the capacity floor
-   is 890 simulator cycles. The static head/tail bound (row ALU+VALU, also 890 schedule cycles for
-   any encoding) is 892. Both hold for that emission only, not for the problem. So that emission's
-   optimum lies in [892, 897], and neither end is known to be tight. The quotas `a = 2, b = 30, c = 0` describe the
+   The other side of the bracket is separate. Three lower bounds apply, all in simulator cycles,
+   each including the two standalone pauses. Each is **SCOPED** to the 897's emitted ops (this
+   family), not to the problem.
+   - **Capacity floor, shifts free: 890.** `ceil(6,658.75 pooled equivalents / 7.5 per cycle) =
+     888`, plus 2 pauses. This is `scripts/schedule_report.py`'s capacity floor.
+   - **VALU-only floor, engine assignment fixed: 891.** `ceil(5,332 VALU ops / 6) = 889`, plus 2
+     pauses. It holds only while this realization's shift decisions stay fixed. PR #135's witness
+     README quotes it.
+   - **Static head/tail bound, shifts and encodings free: 892.** `schedule_report.py` reports 890
+     (row ALU+VALU, one cycle of head and one of tail, pooled work), plus 2 pauses. Its soundness
+     argument is `verification/makespan_rows.py`.
+
+   The strongest bound that holds with shifts free is 892. So the optimum for these emitted ops
+   lies in [892, 897], and neither end is known to be tight. The quotas `a = 2, b = 30, c = 0` describe the
    observed winners, not a certified count interval (D3): no probe proved them. PR #135 ships the
    897 witness: the kernel, the 81-row enumeration CSV and a README. See PR #135,
    `docs/research/897-witness/`, once merged.
