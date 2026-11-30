@@ -50,6 +50,7 @@ pub mod mirror_index;
 pub mod prune_index;
 pub mod report;
 pub mod rule;
+pub(crate) mod route_produced_lanes;
 pub mod select_bits;
 pub mod surgery;
 pub mod temporary_memory;

@@ -9,12 +9,12 @@ use super::temporary_memory::TemporaryMemory;
 use super::values::{Address, MemoryLayout, ValueFacts};
 use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
-struct Site {
-    index: usize,
-    dest: VReg,
-    cond: VReg,
-    when_true: VReg,
-    when_false: VReg,
+pub(super) struct Site {
+    pub index: usize,
+    pub dest: VReg,
+    pub cond: VReg,
+    pub when_true: VReg,
+    pub when_false: VReg,
 }
 
 struct Placement {
@@ -24,7 +24,7 @@ struct Placement {
     sink: i64,
 }
 
-fn select_site(graph: &SsaGraph, facts: &ValueFacts, index: usize) -> Option<Site> {
+pub(super) fn select_site(graph: &SsaGraph, facts: &ValueFacts, index: usize) -> Option<Site> {
     let op = &graph.ops[index];
     let dest = op.dest.filter(|v| v.is_vector())?;
     let [Operand::VReg(cond), Operand::VReg(when_true), Operand::VReg(when_false)] =
@@ -80,6 +80,46 @@ fn select_site(graph: &SsaGraph, facts: &ValueFacts, index: usize) -> Option<Sit
     })
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Window {
+    pub base: VReg,
+    pub location: MemLocation,
+}
+
+pub(super) fn fixed_windows<'a>(
+    graph: &'a SsaGraph<'a>,
+    facts: &'a ValueFacts,
+    memory: &'a TemporaryMemory,
+    layout: &'a MemoryLayout,
+    at: usize,
+) -> impl Iterator<Item = Window> + 'a {
+    [
+        (MemRegion::Indices, layout.indices_word),
+        (MemRegion::Values, layout.values_word),
+    ]
+    .into_iter()
+    .filter_map(move |(region, word)| {
+        graph.ops[..at]
+            .iter()
+            .filter_map(|op| op.dest)
+            .find(|&v| facts.address(graph, v) == Some(Address { word, offset: 0 }))
+            .map(|base| (region, word, base))
+    })
+    .flat_map(move |(region, word, base)| {
+        memory
+            .vector_lease_offsets(word, at)
+            .into_iter()
+            .filter_map(move |offset| {
+                let location = MemLocation::block(region, offset, VLEN as u32);
+                let lease = memory.lease(location, at..at).ok()?;
+                // The covering store is a DCE root and the dependency pass needs its physical footprint.
+                // Earlier source accesses retain the emitter contract for their footprints.
+                (graph.ops[lease.overwrite_index].mem_loc == Some(location))
+                    .then_some(Window { base, location })
+            })
+    })
+}
+
 fn find_placement(
     graph: &SsaGraph,
     facts: &ValueFacts,
@@ -87,42 +127,49 @@ fn find_placement(
     layout: &MemoryLayout,
     at: usize,
 ) -> Option<Placement> {
-    for (region, word) in [
-        (MemRegion::Indices, layout.indices_word),
-        (MemRegion::Values, layout.values_word),
-    ] {
-        let base = graph.ops[..at]
-            .iter()
-            .filter_map(|op| op.dest)
-            .find(|&v| facts.address(graph, v) == Some(Address { word, offset: 0 }));
-        let Some(base) = base else { continue };
-        let mut first = None;
-        for offset in memory.vector_lease_offsets(word, at) {
-            let loc = MemLocation::block(region, offset, VLEN as u32);
-            let Ok(lease) = memory.lease(loc, at..at) else {
-                continue;
-            };
-            // The covering store is a DCE root, and its physical footprint must match what
-            // the dependency pass uses. Earlier source accesses retain the existing emitter
-            // contract for their footprints.
-            if graph.ops[lease.overwrite_index].mem_loc != Some(loc) {
-                continue;
+    let mut first: Option<Window> = None;
+    for window in fixed_windows(graph, facts, memory, layout, at) {
+        let loc = window.location;
+        if let Some(bank) = first.filter(|first| first.location.region == loc.region) {
+            if !bank.location.may_alias(&loc) {
+                return Some(Placement {
+                    region: loc.region,
+                    base: window.base,
+                    bank: bank.location.word_range().0,
+                    sink: loc.word_range().0,
+                });
             }
-            if let Some(bank) = first {
-                if offset - bank >= VLEN as i64 {
-                    return Some(Placement {
-                        region,
-                        base,
-                        bank,
-                        sink: offset,
-                    });
-                }
-            } else {
-                first = Some(offset);
-            }
+        } else {
+            first = Some(window);
         }
     }
     None
+}
+
+pub(super) fn fixed_address(
+    edit: &mut Surgery,
+    at: usize,
+    base: VReg,
+    offset: i64,
+    stamp: &Stamp,
+) -> VReg {
+    if offset == 0 {
+        return base;
+    }
+    let constant = edit.constant(offset, at - 1, stamp);
+    let addr = edit.fresh(false);
+    edit.insert_before(
+        at,
+        SsaOp::new(
+            0,
+            Engine::Alu,
+            Opcode::Add,
+            Some(addr),
+            vec![Operand::VReg(base), Operand::VReg(constant)],
+        ),
+        stamp,
+    );
+    addr
 }
 
 /// Apply the experiment policy to finished SSA, before computing memory edges.
@@ -190,25 +237,7 @@ pub fn apply(
     let cond = edit.vector_lanes(site.cond);
     let when_true = edit.vector_lanes(site.when_true);
     let at = site.index;
-    let mut address = |offset: i64| {
-        if offset == 0 {
-            return backing.base;
-        }
-        let constant = edit.constant(offset, at - 1, &stamp);
-        let addr = edit.fresh(false);
-        edit.insert_before(
-            at,
-            SsaOp::new(
-                0,
-                Engine::Alu,
-                Opcode::Add,
-                Some(addr),
-                vec![Operand::VReg(backing.base), Operand::VReg(constant)],
-            ),
-            &stamp,
-        );
-        addr
-    };
+    let mut address = |offset| fixed_address(&mut edit, at, backing.base, offset, &stamp);
     let bank: Vec<_> = (0..VLEN)
         .map(|i| address(backing.bank + i as i64))
         .collect();
