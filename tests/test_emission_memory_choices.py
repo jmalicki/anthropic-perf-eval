@@ -339,3 +339,37 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
                         lambda **_: (Schedule(100), {"budget_exceeded": False, "route_lane_selected": None}))
     with pytest.raises(ValueError, match="route lane site 0 did not apply"):
         refine.main(["--seed-plan", str(seed_path), "--out", str(tmp_path / "refused.json"), "--budget", "0"])
+
+
+def test_pack_xor_seed_round_trips_and_clears_with_graph_choices(monkeypatch):
+    import kernel_build_args
+
+    rows = [["bits" if i in (0, 11) else "gather"] * 32 for i in range(16)]
+    prefix = [0, 0, 0, 0, 0, 0, 16]
+    options = {
+        "transform": [memory.CSE_RULE, memory.PACK_XOR_RULE],
+        memory.PACK_XOR_PREFIX: prefix,
+        memory.CSE_CLASSES: [2],
+        memory.CSE_SIGNATURE: "discovery",
+    }
+    doc = plan_document(rows, 10, build_options=options, **options)
+    seed = memory.seed_memory_options(doc, kernel_build_args.EMISSION_DEFAULTS, kernel_build_args.TRANSFORM_RULES)
+    assert seed == options
+    emitted = kernel_build_args.emission_options({"emission_plan": doc}.get)
+    assert emitted[memory.PACK_XOR_PREFIX] == prefix
+
+    def measure(_, opts, deep):
+        assert opts == seed
+        return {
+            "simulator_cycles": 945,
+            "pure_cse_selected": [2],
+            "pure_cse_signature": "discovery",
+            "pure_cse_candidates": [(2, 1, 1, 1)],
+        }
+
+    monkeypatch.setattr(memory, "measure", measure)
+    winner, trace = memory.search(rows, seed, 0)
+    assert winner == seed
+    assert trace["best_cycles"] == 945
+    assert memory.without_graph_choices(winner) == dict.fromkeys(options)
+    assert winner[memory.PACK_XOR_PREFIX] == prefix

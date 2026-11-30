@@ -222,7 +222,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
         raise ValueError("memory search needs a nonnegative budget and axes chosen from deep, root, shallow")
     groups = len(rows[0])
     visits = sum(round_depth(r, forest_height) == 4 for r in range(len(rows)))
-    rules = tuple(rule for rule in (*REWRITES, *TERMINALS) if rule in TRANSFORM_RULES)
+    rules = tuple(rule for rule in (*REWRITES, *TERMINALS) if rule in TRANSFORM_RULES
+                  and (rule != PACK_XOR_RULE or rule in (options.get("transform") or [])))
     early_rounds = len(rows) if EARLY_RULE in rules and EARLY_GROUPS in EMISSION_DEFAULTS else 0
     scalar_rules = tuple(rule for rule in rules if not early_rounds or rule != EARLY_RULE)
     memory = MemoryChoices(groups, visits, scalar_rules, all(key in EMISSION_DEFAULTS for key in PACKET_MODES),

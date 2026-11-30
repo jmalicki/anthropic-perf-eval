@@ -478,6 +478,16 @@ class NormTerms(Terms):
             return f
         if t == f:
             return t
+        # XOR distributes over a select (R18). Share factors that both arms
+        # already carry so the factored and unfactored expressions intern alike.
+        if self.defs[t][0] != "xor" or self.defs[f][0] != "xor":
+            return self._intern(("sel", c, t, f))
+        ct, at = self._xor_parts(t)
+        cf, af = self._xor_parts(f)
+        common_c, common_a = ct & cf, at & af
+        if common_c or common_a:
+            common = self.xor([self.const(common_c), *sorted(common_a)])
+            return self.xor([common, self._intern(("sel", c, self.xor([t, common]), self.xor([f, common])))])
         return self._intern(("sel", c, t, f))
 
     # ---- the Terms interface used by kernel_dataflow.ssa_values -------------------------
