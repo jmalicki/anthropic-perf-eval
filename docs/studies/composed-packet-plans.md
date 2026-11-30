@@ -28,6 +28,24 @@ The 935 plan issues **11,058 ALU, 5,554 VALU, 1,793 load, 47 store and 814 flow 
 
 Extending a third packet level to eight groups did meet the load budget. With both rewrites at full coverage, it issued 1,746 loads and took 945 cycles. Comparing the extra arithmetic and live ranges at those newly covered groups is a concrete next experiment. The large remaining arithmetic target also motivates testing address-state carry across consecutive deep reads. Either direction needs an end-to-end net reduction after setup and extraction are counted. [Baseline attribution](950-to-880-attribution.md)
 
+## Direct comparison of the 935 and 880 programs
+
+The 935 plan issues 6,936.25 arithmetic vector-equivalents. The 880 program issues 6,541.25. At a joint arithmetic rate of 7.5 equivalents per cycle, their 55-cycle difference consists of 52⅔ cycles of additional issued arithmetic and 2⅓ cycles of additional unused arithmetic capacity. This is an exact accounting identity across the two *whole programs*. The slot differences (935 minus 880) are +640 ALU, +315 VALU, +69 loads, −1,544 stores and −29 flow. The hash bodies differ by just one equivalent (5,120 versus 5,121).
+
+| Producer rounds | Arithmetic in 935 | Arithmetic in 880 | Excess |
+|---|---:|---:|---:|
+| 5–7 | 1,378.25 | 1,229 | 149.25 |
+| 8–10 | 1,379.375 | 1,280 | 99.375 |
+| All remaining rounds, setup and output | 4,178.625 | 4,032.25 | 146.375 |
+| Total | 6,936.25 | 6,541.25 | 395 |
+
+Counts use the source-tagged producer round. Operations can prepare a later round, and some reference bank support is grouped with setup. The attribution script checks the counts against the machine captures. It found zero remaining matched add-zero packet-lane copies in the 935 kernel.
+
+* **Round 7 gets its nodes from different places.** The 935 winner loads three-word records in round 5, consumes the children in round 6, and issues 256 scalar tree loads plus 32 vector address subtractions in round 7. The 880 builder loads seven-word records in round 5. Two explicit round-7 store families each issue 256 branch-addressed scalar writes using words already in those records. The round-7 node input comes from 32 vector bank loads. Earlier packet stores and flow address choices are part of the cost. [Packet selection and reload](https://github.com/Sakauma/my_original_performance_takehome/blob/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d/perf_takehome.py#L1257-L1277) · [Bank writes](https://github.com/Sakauma/my_original_performance_takehome/blob/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d/perf_takehome.py#L1736-L1755)
+* **Rounds 8–10 use the same number of node reads.** Both issue 768. Ours uses scalar reads, 96 vector address subtractions (32 per round), and 64 index-update FMAs across rounds 8 and 9. The reference establishes its first deep pointer in round 7. At depths 8–10 it issues vector-window reads and consumes word 6 in the XOR with the current state. For depths 9 and 10, 64 FMAs update the pointer directly from the preceding pointer and true hash parity. There is no separate index-to-address subtraction in those two transitions. The initial pointer conversion, parity production and XOR-state conversion are still charged in the reference counts. [Deep reads, pointer updates and consumers](https://github.com/Sakauma/my_original_performance_takehome/blob/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d/perf_takehome.py#L1278-L1324)
+
+To reproduce the arithmetic breakdown, pass the saved 935 kernel and its scheduler JSON to the [attribution script](../../scripts/attribute_kernel_gap.py) with the pinned public source and its 880-bundle capture. The paired instructions above establish what to represent in the compiler. Cycle savings from enabling either alternative in isolation require a matched scheduled build.
+
 ## Reproduction
 
 Build the native extension from this branch and run these commands from the repository root. The driver keeps Python CP-SAT and native kernel compilation in separate processes.
