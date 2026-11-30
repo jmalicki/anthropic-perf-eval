@@ -153,20 +153,30 @@ CUMULATIVE_PROPAGATORS = ["overload_checker", "timetable_edge_finding", "hard_pr
 
 
 def _choice_restrictions_file(path: str) -> dict:
-    """argparse type: a count-bounds certificate (or its restrictions) -> ChoiceRestrictions JSON."""
+    """argparse type: a full-program count-bounds certificate -> ChoiceRestrictions JSON.
+
+    A certificate (it has ``instance_sha256``) goes through solver/count_bounds/producers.py, which
+    refuses window certificates, refused or contradicted ones, and kinds without a materialiser; its
+    ``model_options`` are checked against this build in args_to_build_kwargs. A bare object with
+    ``fix_not`` / ``count_rows`` is a manual forcing (oracle enumeration), recorded as such."""
+    from solver.count_bounds.producers import to_scheduler
+
     try:
         with open(path) as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
         raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
-    restr = data.get("restrictions", data)
-    scope = data.get("scope")
-    if "instance_sha256" in data:
-        scope = f"{scope}; instance sha256 {data['instance_sha256']}; U={data.get('U')} ({data.get('U_source')})"
-    out = {k: restr[k] for k in ("fix_not", "count_rows") if restr.get(k)}
-    if scope or restr.get("scope"):
-        out["scope"] = scope or restr.get("scope")
-    return out
+    if "instance_sha256" in data or "refused" in data:
+        try:
+            out = to_scheduler(data)
+        except ValueError as e:
+            raise argparse.ArgumentTypeError(f"{path}: {e}")
+        out["_model_options"] = data.get("model_options") or {}
+        return out
+    unknown = set(data) - {"fix_not", "count_rows", "scope"}
+    if unknown:
+        raise argparse.ArgumentTypeError(f"{path}: unknown keys {sorted(unknown)}")
+    return {"scope": "manual forcing (not certified)", **data}
 
 
 def _propagator_list(text: str) -> list:
@@ -1089,6 +1099,14 @@ def args_to_build_kwargs(
         for dest, key in CPSAT_TUNING_OPTIONS
         if get(dest) is not None
     }
+    cert_model_options = None
+    if "choice_restrictions" in cpsat_tuning:
+        restr = dict(cpsat_tuning["choice_restrictions"])
+        cert_model_options = restr.pop("_model_options", None)
+        cpsat_tuning["choice_restrictions"] = restr
+        if (restr.get("fix_not") or restr.get("count_rows")) and cpsat_tuning.get("symmetry_rows") != "none":
+            raise ValueError("--choice-restrictions with restrictions needs --cpsat-symmetry-rows none: the declared "
+                             "ordering rows are not invariant under a per-site restriction")
     cpsat_tuning_json = json.dumps(cpsat_tuning) if cpsat_tuning else None
     cpsat_tuning_effective = json.loads(scheduler_rs.resolve_cpsat_tuning(cpsat_tuning_json))
 
@@ -1164,6 +1182,10 @@ def args_to_build_kwargs(
     }
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
+    if cert_model_options:
+        diff = {k: (v, run_options.get(k)) for k, v in cert_model_options.items() if run_options.get(k) != v}
+        if diff:
+            raise ValueError(f"the count-bounds certificate is about other model options (certificate, this build): {diff}")
 
     return {
         **emission,

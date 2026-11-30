@@ -38,22 +38,70 @@ def load(path) -> dict:
     return inst
 
 
+# Keys each level of the format may carry (interface v1). Anything else is rejected: a field the
+# models silently dropped would leave validate and Stage 2 looser than the producer's real problem.
+# "Informational" keys are never read by any model (provenance, producer-private `ext`, etc.).
+KEYS = {
+    "instance": {"name", "resources", "scratch_words", "horizon", "inputs", "setup", "sites", "background",
+                 "_sha256",
+                 # informational
+                 "provenance", "schema", "producer", "objective", "scope", "ext"},
+    "site": {"id", "cohort_key", "alts", "readers", "baseline",
+             # informational ("eligible" must equal the alternatives)
+             "eligible", "group", "kind", "ext"},
+    "alt": {"ops", "out", "ext"},
+    "op": {"id", "engine", "preds", "release", "shiftable", "words"},
+    "reader": {"id", "engine", "deadline", "release", "words"},
+    "setup": {"engine", "words", "release", "external_readers"},
+    "input": {"ready", "words", "addr"},
+    "background": {"usage", "scratch_blocks"},
+    "resources": {"alu", "valu", "load", "store", "flow"},
+}
+ENGINES = {"alu", "valu", "load", "store", "flow"}
+
+
+def _keys(level, d, where):
+    bad = sorted(set(d) - KEYS[level])
+    if bad:
+        raise ValueError(f"{where}: unknown {level} key(s) {bad} (interface v1 whitelist; see "
+                         "docs/research/count_bounds_interface.md, refused-in-v1 list)")
+
+
 def check_format(inst):
-    """Reject what the three models (Stage 1, Stage 2, validate) would read differently."""
+    """Reject what the three models (Stage 1, Stage 2, validate) would read differently, and every key
+    outside the v1 whitelist, at every level."""
+    _keys("instance", inst, "instance")
+    _keys("resources", inst["resources"], "resources")
+    _keys("background", inst.get("background", {}), "background")
+    if inst.get("objective") not in (None,) and (inst["objective"] or {}).get("kind", "makespan") != "makespan":
+        raise ValueError("only the makespan objective is modelled")
+    for name, d in inst.get("inputs", {}).items():
+        _keys("input", d, f"input {name}")
+    for name, d in inst.get("setup", {}).items():
+        _keys("setup", d, f"setup {name}")
+        if d["engine"] not in ENGINES:
+            raise ValueError(f"setup {name}: engine {d['engine']}")
     for site in inst["sites"]:
+        _keys("site", site, f"site {site.get('id')}")
+        if "eligible" in site and sorted(site["eligible"]) != sorted(site["alts"]):
+            raise ValueError(f"site {site['id']}: eligible {site['eligible']} differs from its alternatives")
+        if "baseline" in site and site["baseline"] not in site["alts"]:
+            raise ValueError(f"site {site['id']}: baseline {site['baseline']} is not an alternative")
         for a, alt in site["alts"].items():
+            _keys("alt", alt, f"site {site['id']}.{a}")
             for o in alt["ops"]:
-                for k in ("guard", "lease", "order"):
-                    if k in o:
-                        raise ValueError(f"site {site['id']}.{a}.{o['id']}: '{k}' facts are not modelled (interface v1)")
+                _keys("op", o, f"site {site['id']}.{a}.{o.get('id')}")
+                if o["engine"] not in ENGINES:
+                    raise ValueError(f"site {site['id']}.{a}.{o['id']}: engine {o['engine']} (alternative ops need a slot engine)")
                 if o.get("shiftable") and o["engine"] != "valu":
                     raise ValueError(f"site {site['id']}.{a}.{o['id']}: shiftable is only defined for valu ops "
                                      f"(engine {o['engine']})")
             if alt["out"] not in {o["id"] for o in alt["ops"]}:
                 raise ValueError(f"site {site['id']}.{a}: out {alt['out']} is not one of its ops")
         for r in site.get("readers", []):
-            if r.get("shiftable"):
-                raise ValueError(f"site {site['id']} reader {r['id']}: readers cannot be shiftable")
+            _keys("reader", r, f"site {site['id']} reader {r.get('id')}")
+            if r["engine"] not in ENGINES | {"none"}:
+                raise ValueError(f"site {site['id']} reader {r['id']}: engine {r['engine']}")
 
 
 def ckey(k) -> str:

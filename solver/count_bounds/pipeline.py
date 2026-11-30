@@ -23,6 +23,12 @@ import sys
 
 from . import bounds, from_ssa
 
+# run_options a full-program certificate depends on (emission, choice modes, shift, scratch budget)
+MODEL_OPTIONS = ("forest_height", "n_nodes", "batch_size", "rounds", "values_only", "const_choice", "select_choice",
+                 "valu_shift", "enable_valu_shift", "enable_vbroadcast_elimination", "greedy_split_shift",
+                 "tree_reduce_max_depth", "cached_select", "index_form", "merge_hash_stages", "emission_plan",
+                 "transform", "scratch_size", "scratch_model", "enable_cse_groups")
+
 
 def stage1(sched, time_limit=10.0, det_time=5.0):
     """Certificate for a scheduler output JSON (dict). Raises ``from_ssa.CutRefused``."""
@@ -33,7 +39,13 @@ def stage1(sched, time_limit=10.0, det_time=5.0):
     cert["scope"] = ("SCOPED: the scheduler's CP-SAT model of this emission (SSA ids of git_sha "
                      f"{sched.get('git_sha')}, these run options), SelectChoice/ConstChoice forms as listed in "
                      "the instance; cutoff makespan <= U of the replayed incumbent; no window, no pins")
-    cert["program"] = dict(ops=rep["ops"], choice_sites=rep["choice_sites"], source_makespan=rep["source_makespan"])
+    cert["program"] = dict(ops=rep["ops"], choice_sites=rep["choice_sites"], source_makespan=rep["source_makespan"],
+                           kinds={str(o["id"]): o["opcode"] for o in sched["ssa_ops"]
+                                  if str(o["id"]) in rep["choice_sites"]})
+    opts = sched.get("run_options") or {}
+    # the model options the certificate is about; a consumer must refuse a build that differs
+    cert["model_options"] = {k: opts.get(k) for k in MODEL_OPTIONS}
+    cert["git_sha"] = sched.get("git_sha")
     if cert["U"] is not None:
         bounds.check_contains(cert, source["encoding"])
     return cert

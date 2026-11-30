@@ -118,6 +118,9 @@ def main():
             parser.error("--count-bounds restricts the CP-SAT model; drop --use-greedy")
         if getattr(args, "choice_restrictions", None) is not None:
             parser.error("--count-bounds derives the restrictions; drop --choice-restrictions")
+        if getattr(args, "cpsat_symmetry_rows", None) != "none":
+            parser.error("--count-bounds needs --cpsat-symmetry-rows none (declared ordering rows are not invariant "
+                         "under per-site restrictions)")
         status = count_bounds_stage1(args)
         if status:
             return status
@@ -233,6 +236,17 @@ def main():
         output_json=output_json_path,
     )
     build_time = time.time() - start_time
+    restricted = (getattr(args, "choice_restrictions", None) or {})
+    if args.count_bounds and (restricted.get("fix_not") or restricted.get("count_rows")):
+        with open(output_json_path) as f:
+            sched = json.load(f)
+        if sched.get("lb_cycles") != sched.get("total_cycles"):
+            # fail open: a restricted solve that is not proved optimal gives the default kernel
+            print("count bounds: the restricted CP-SAT solve is not proved optimal; rebuilding without "
+                  "restrictions (default kernel)")
+            args.choice_restrictions = None
+            instrs, stats = build_kernel_with_args(args, verbose=verbose, output_json=output_json_path)
+            build_time = time.time() - start_time
 
     try:
         counts = cycle_counts(instrs, stats["cycles"])
@@ -361,8 +375,9 @@ def count_bounds_stage1(args):
     print("count bounds: replaying the incumbent (kernel dataflow, simulator)...")
     if not check_kernel_dataflow(instrs, inc_json) or not validate_kernel(
             instrs, args.forest_height, args.batch_size, args.rounds, args.seed, values_only=values_only):
-        print("count bounds: the greedy incumbent does not replay; refusing to build")
-        return 1
+        print("count bounds: WARNING the greedy incumbent does not replay; it is not a valid incumbent, so "
+              "nothing is restricted (default kernel)")
+        return 0
     r = subprocess.run([sys.executable, "-m", "solver.count_bounds.pipeline", inc_json, "--out", cert_path],
                        cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, text=True)
     print(r.stdout.rstrip())
@@ -370,14 +385,18 @@ def count_bounds_stage1(args):
         print(r.stderr.rstrip()[-2000:])
         print("count bounds: no certificate; the CP-SAT model is not restricted")
         return 0
+    from solver.count_bounds.producers import to_scheduler
+
     with open(cert_path) as f:
         cert = json.load(f)
-    restr = cert.get("restrictions") or {}
-    args.choice_restrictions = {
-        **{k: restr[k] for k in ("fix_not", "count_rows") if restr.get(k)},
-        "scope": f"{cert.get('scope')}; certificate {cert_path}; instance sha256 {cert.get('instance_sha256')}; "
-                 f"U={cert.get('U')} ({cert.get('U_source')})",
-    }
+    try:
+        restr = to_scheduler(cert)
+    except ValueError as e:
+        print(f"count bounds: certificate not applied ({e}); default kernel")
+        return 0
+    restr["scope"] += f"; certificate {cert_path}"
+    restr["_model_options"] = cert.get("model_options") or {}
+    args.choice_restrictions = restr
     return 0
 
 

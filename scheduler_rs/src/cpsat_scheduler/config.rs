@@ -575,6 +575,11 @@ impl CpsatTuning {
             }
         }
         self.choice_restrictions.validate()?;
+        if !self.choice_restrictions.is_empty() && self.symmetry_rows != SymmetryRows::None {
+            // A per-site restriction is not invariant under the vector-group permutations the
+            // ordering rows assume; together they can remove every optimal representative.
+            return Err("cpsat tuning: choice_restrictions need symmetry_rows none".to_string());
+        }
         // CP-SAT rejects num_workers above 10,000 with MODEL_INVALID (parameters_validation.cc,
         // kMaxReasonableParallelism), which would surface as "no solution"; say so here instead.
         if self.workers > MAX_CPSAT_WORKERS {

@@ -345,3 +345,36 @@ def test_cli_refused_window_imposes_nothing(kernel_2r16, tmp_path):
     assert main(["bounds", str(src), "--window", f"{t0}:{t1}", "--out", str(out)]) == 2
     res = json.loads(out.read_text())
     assert res["restrictions"] == {} and "ALU-derived" in res["refused"]
+
+
+
+def test_only_full_program_certificates_reach_the_scheduler():
+    from solver.count_bounds.producers import force_vector, to_scheduler
+    window = {"instance_sha256": "x", "scope": "SCOPED to window [0, 3) ... PINNED boundary", "restrictions": {}}
+    with pytest.raises(ValueError, match="full-program"):
+        to_scheduler(window)
+    with pytest.raises(ValueError, match="refused"):
+        to_scheduler({"refused": "why", "restrictions": {}})
+    prog = {"instance_sha256": "x", "scope": "SCOPED: model", "U": 5, "U_source": "s",
+            "program": {"kinds": {"7": "select_choice", "9": "const_choice"}},
+            "restrictions": {"fix_not": {"7": ["fma"]}}}
+    assert to_scheduler(prog)["fix_not"] == {"7": ["fma"]}
+    with pytest.raises(ValueError, match="no materialiser"):
+        to_scheduler(dict(prog, restrictions={"fix_not": {"9": ["load"]}}))
+    assert force_vector({"7": "select_choice"}, {"7": "vselect"})["fix_not"] == {"7": ["fma"]}
+
+
+def test_unknown_keys_are_rejected_at_every_level(tmp_path):
+    base = json.loads((INSTANCE_DIR / "iso4.json").read_text())
+    for path in (("not_after",), ("sites", 0, "order"), ("sites", 0, "alts", "a", "lease"),
+                 ("sites", 0, "alts", "a", "ops", 0, "lat"), ("sites", 0, "readers", 0, "tail"),
+                 ("setup", "bcast3", "window"), ("inputs", "two", "lease")):
+        bad = copy.deepcopy(base)
+        node = bad
+        for k in path[:-1]:
+            node = node[k]
+        node[path[-1]] = 1
+        f = tmp_path / "bad.json"
+        f.write_text(json.dumps(bad))
+        with pytest.raises(ValueError, match="unknown"):
+            load(f)

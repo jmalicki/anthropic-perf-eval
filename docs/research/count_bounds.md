@@ -71,8 +71,9 @@ It is not a bound on any kernel.
 ## Compiler slice: `generate_ssa_kernel.py --count-bounds`
 
 ```bash
-uv run generate_ssa_kernel.py --rounds 2 --batch-size 16 --const-choice load --count-bounds \
-    --cpsat-workers 1 --cpsat-greedy-alap-slack none --cpsat-deterministic-time 500
+uv run generate_ssa_kernel.py --rounds 2 --batch-size 16 --const-choice load --valu-shift valu \
+    --cpsat-symmetry-rows none --count-bounds --cpsat-workers 1 --cpsat-greedy-alap-slack none \
+    --cpsat-deterministic-time 500
 ```
 
 1. **Incumbent.** The generator builds the greedy schedule of the same options. It must stay
@@ -102,8 +103,15 @@ uv run generate_ssa_kernel.py --rounds 2 --batch-size 16 --const-choice load --c
   and tail.
 - Makespan is 1 + the last issue cycle.
 
-**Acceptance (MEASURED, 2 rounds, batch 16, `--const-choice load`, 1 worker,
-`--cpsat-greedy-alap-slack none`)** (`tests/test_count_bounds_slice.py`, deep tier):
+**v1 refusals.** For the scheduler, the cut refuses VALU->ALU shifting (use `--valu-shift valu`),
+vbroadcast elimination, a free ConstChoice, the 2-op FMA path and memory edges. Restrictions with
+content require `--cpsat-symmetry-rows none`. A window certificate is never applied to the kernel.
+Fail-open: a refused cut, no U, a contradiction, an incumbent that does not replay, or a restricted
+solve that is not proved optimal each give the default kernel (deep test:
+`test_fail_open_refused_cut_gives_the_default_kernel`, byte-identical kernels).
+
+**Acceptance (MEASURED, 2 rounds, batch 16, `--const-choice load --valu-shift valu
+--cpsat-symmetry-rows none`, 1 worker, `--cpsat-greedy-alap-slack none`)** (`tests/test_count_bounds_slice.py`, deep tier):
 
 - U = 46, the replayed greedy incumbent. Stage 1 proves nothing at this U for the 2 SelectChoice
   sites, so the restrictions are empty and the model is unchanged.

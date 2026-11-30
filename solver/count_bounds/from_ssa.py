@@ -138,6 +138,13 @@ def cut(d, t0, t1, name=None, target="window"):
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
     if opts.get("enable_vbroadcast_elimination"):
         raise CutRefused("vbroadcast elimination (latency-0 edges) is not modelled")
+    if target == "scheduler":
+        # v1: refuse every scheduler-model feature Stage 1 does not relax (review S1b)
+        if shift_on or opts.get("valu_shift", "optimize") == "alu":
+            raise CutRefused("VALU->ALU shifting (per-lane cycles, split shifts, forced shifts) is not relaxed in v1; "
+                             "use --valu-shift valu")
+        if any(o["engine"] == "shifted_valu" for o in d["ssa_ops"]):
+            raise CutRefused("shifted vector ops present")
     ssa = {o["id"]: o for o in d["ssa_ops"] if o["engine"] != "barrier"}
     if any(o.get("mem_deps") for o in ssa.values()):
         raise CutRefused("memory edges are not modelled")
@@ -228,6 +235,8 @@ def cut(d, t0, t1, name=None, target="window"):
                            "scope": (f"SCOPED to window [{t0}, {t1}) of one scheduler output (git_sha "
                                      f"{d.get('git_sha')}) with a PINNED boundary: input ready times, reader "
                                      "deadlines and background slot usage are copied from the source schedule. "
+                                     "Deadlines use each later consumer's SSA cycle (for an FMA select that is its "
+                                     "madd, so its earlier sub may read sooner than the deadline says). "
                                      "Window model: scratch of window values only; no ConstChoice ALU-derive "
                                      "alternative. A statement about this window under these pins, not about "
                                      "the kernel.")}}

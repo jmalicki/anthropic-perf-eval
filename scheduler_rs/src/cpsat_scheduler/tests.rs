@@ -7103,8 +7103,11 @@ mod tuning_tests {
     #[test]
     fn test_choice_restrictions_parse_validate_and_admit() {
         assert!(CpsatTuning::default().choice_restrictions.is_empty());
+        // declared ordering rows plus a per-site restriction are refused
+        let err = CpsatTuning::from_json(Some(r#"{"choice_restrictions": {"fix_not": {"7": ["fma"]}}}"#)).unwrap_err();
+        assert!(err.contains("symmetry_rows"), "{}", err);
         let t = CpsatTuning::from_json(Some(
-            r#"{"choice_restrictions": {"fix_not": {"7": ["fma"]},
+            r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"7": ["fma"]},
                 "count_rows": [{"name": "n", "sites": ["7", "9"], "enc": "vselect", "lo": 1, "hi": 1}],
                 "scope": "SCOPED: test"}}"#,
         ))
@@ -7119,9 +7122,9 @@ mod tuning_tests {
         let scoped = CpsatTuning::from_json(Some(r#"{"choice_restrictions": {"scope": "x"}}"#)).unwrap();
         assert!(scoped.choice_restrictions.is_empty());
         for bad in [
-            r#"{"choice_restrictions": {"fix_not": {"7": ["load"]}}}"#,
-            r#"{"choice_restrictions": {"fix_not": {"seven": ["fma"]}}}"#,
-            r#"{"choice_restrictions": {"count_rows": [{"sites": ["7"], "enc": "fma", "lo": 2, "hi": 1}]}}"#,
+            r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"7": ["load"]}}}"#,
+            r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"seven": ["fma"]}}}"#,
+            r#"{"symmetry_rows": "none", "choice_restrictions": {"count_rows": [{"sites": ["7"], "enc": "fma", "lo": 2, "hi": 1}]}}"#,
             r#"{"choice_restrictions": {"forbid": {}}}"#,
         ] {
             assert!(CpsatTuning::from_json(Some(bad)).is_err(), "{}", bad);

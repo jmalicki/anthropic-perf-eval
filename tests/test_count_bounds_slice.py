@@ -4,7 +4,14 @@ incumbent (greedy, replayed) -> Stage 1 certificate -> restrictions in the sched
 materialisation (lowering, address assignment) -> replay (kernel dataflow proof, simulator).
 
 Instance: 2 rounds, batch 16, --const-choice load (ConstChoice fixed: the scheduler's free
-ConstChoice has an ALU-derived form that Stage 1 does not describe), SelectChoice free.
+ConstChoice has an ALU-derived form that Stage 1 does not describe), --valu-shift valu (v1 does not
+relax per-lane shift timing), --cpsat-symmetry-rows none (declared ordering rows are not invariant
+under per-site restrictions), SelectChoice free.
+
+Which oracle established what: the forced-assignment enumeration below runs the SAME Rust CP-SAT
+model (it checks the restrictions against the Stage 2 model, the scope of "optimal"); p-lane's
+independent time-indexed oracle (solver/count_bounds/oracle.py, research/acceptance-harness) checks
+the count_bounds instances separately.
 Scope of "optimal": the scheduler's CP-SAT model for these options with --cpsat-greedy-alap-slack
 none, solved to a proved optimum (lb_cycles == total_cycles). The exhaustive check forces every
 SelectChoice assignment through the same model (fix_not restrictions) and solves each to optimality.
@@ -20,8 +27,11 @@ from pathlib import Path
 
 import pytest
 
+from solver.count_bounds.producers import force_vector
+
 ROOT = Path(__file__).resolve().parent.parent
-COMMON = ["--rounds", "2", "--batch-size", "16", "--const-choice", "load", "--cpsat-workers", "1",
+COMMON = ["--rounds", "2", "--batch-size", "16", "--const-choice", "load", "--valu-shift", "valu",
+          "--cpsat-symmetry-rows", "none", "--cpsat-workers", "1",
           "--cpsat-greedy-alap-slack", "none", "--cpsat-time-limit", "600", "--cpsat-deterministic-time", "500",
           "-q"]
 
@@ -61,8 +71,9 @@ def test_count_bounds_slice_is_optimal_within_scope_and_replays(tmp_path):
     for combo in itertools.product(("vselect", "fma"), repeat=len(sites)):
         forced = dict(zip(sites, combo))
         path = tmp_path / ("force_" + "_".join(combo) + ".json")
-        path.write_text(json.dumps({"fix_not": {s: [e for e in ("vselect", "fma") if e != f]
-                                                for s, f in forced.items()}}))
+        restr = force_vector({s: "select_choice" for s in sites}, forced)
+        restr.pop("scope")
+        path.write_text(json.dumps(restr))
         df, _ = build(tmp_path, "force_" + "_".join(combo), ["--choice-restrictions", str(path)])
         assert selection(df) == forced
         value[combo] = df["total_cycles"]
@@ -90,3 +101,43 @@ def test_restriction_on_a_non_select_site_is_an_error(tmp_path):
                         str(path), "--output-json", str(tmp_path / "o.json"), "--save-kernel", str(tmp_path / "k.json")],
                        cwd=ROOT, capture_output=True, text=True, timeout=1800)
     assert r.returncode != 0 and "not a SelectChoice op" in (r.stdout + r.stderr)
+
+
+def drop(args, flag):
+    """``args`` without ``flag`` and its value."""
+    i = args.index(flag)
+    return args[:i] + args[i + 2:]
+
+
+def kernel(tmp, tag, extra, common=COMMON):
+    out, kern = tmp / f"{tag}.json", tmp / f"{tag}_kernel.json"
+    r = subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), *common, *extra,
+                        "--output-json", str(out), "--save-kernel", str(kern)],
+                       cwd=ROOT, capture_output=True, text=True, timeout=1800)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    return json.loads(kern.read_text())["instrs"], r.stdout
+
+
+@pytest.mark.deep
+def test_fail_open_refused_cut_gives_the_default_kernel(tmp_path):
+    """V6/V7: with VALU shifting on, the whole-program cut is refused; --count-bounds then builds
+    exactly the default kernel. An empty restriction file also builds the default kernel."""
+    common = drop(COMMON, "--valu-shift")
+    default, _ = kernel(tmp_path, "default", [], common)
+    refused, out = kernel(tmp_path, "refused", ["--count-bounds"], common)
+    assert "refused" in out and refused == default
+    empty = tmp_path / "empty.json"
+    empty.write_text("{}")
+    same, _ = kernel(tmp_path, "empty", ["--choice-restrictions", str(empty)], common)
+    assert same == default
+
+
+@pytest.mark.deep
+def test_declared_symmetry_rows_with_restrictions_are_refused(tmp_path):
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps({"fix_not": {"123": ["fma"]}}))
+    common = drop(COMMON, "--cpsat-symmetry-rows")
+    r = subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), *common, "--choice-restrictions",
+                        str(path), "--output-json", str(tmp_path / "o.json")],
+                       cwd=ROOT, capture_output=True, text=True, timeout=600)
+    assert r.returncode != 0 and "symmetry-rows none" in (r.stdout + r.stderr)

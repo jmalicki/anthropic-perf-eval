@@ -125,7 +125,9 @@ def restrictions_from(inst, recs):
             continue
         rows.append(dict(name=name, sites=list(rec["sites"]), enc=a,
                          lo=forced if lo is None else lo, hi=possible if hi is None else hi))
-    # with two encodings left at every site of a row, the row on one encoding implies the other's
+    # with two encodings left at every site of a row, the row on one encoding implies the other's:
+    # both are OBBT endpoints at the same U over the same sites, so the kept interval is exactly the
+    # complement (|sites| - k) of the dropped one; dropping a row only relaxes in any case
     kept = []
     for row in rows:
         twin = next((r for r in kept if r["sites"] == row["sites"] and r["enc"] != row["enc"]), None)

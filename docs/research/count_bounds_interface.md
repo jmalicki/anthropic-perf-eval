@@ -15,6 +15,12 @@ out of contract.
   consumer must reject a certificate whose emission does not match.
 - In an instance JSON, `sites[].id` is the decimal SSA id. `cohort_key` is the matcher's kind (for
   example `select_choice`), never a hand-chosen group.
+- A compound producer key, such as lane B's select id + (round, group), maps to the single SSA id.
+  Every SSA op already has its own id, distinct for each round and group. The compound part goes
+  in the informational `kind`/`ext` fields; no model reads it.
+- Every key at every level must be in the v1 whitelist (`instance.KEYS`), or `check_format`
+  rejects the instance. A field the models silently dropped would leave `validate` and Stage 2
+  looser than the producer's real problem.
 
 ## 2. Alternatives
 
@@ -49,7 +55,7 @@ out of contract.
 - `out`: the op whose result the site's readers and dependent sites read.
 - `readers[]`: ops that read `out` whatever the encoding, with optional `deadline` and `release`.
 
-## 4. Guard, lease and order facts
+## 4. Guard, lease and order facts (not in v1)
 
 - Not modelled in v1. An ordering fact must be expressed as a pred edge (latency 1). A producer
   whose correctness needs a guard or a lease (a value that must stay unclobbered for a window, a
@@ -78,7 +84,7 @@ out of contract.
 | `restrictions` | `fix_not {site: [enc]}`, `count_rows [{sites, enc, lo, hi}]` |
 | `contradiction` | present if a proof contradicts the incumbent; then `restrictions` is empty |
 
-## 7. Materialisation
+## 7. Materialisation (implemented for SelectChoice)
 
 A producer registers, per site kind, how a chosen or forbidden encoding reaches the emitter and
 scheduler (`solver/count_bounds/producers.py`, `MATERIALISERS`). For the existing kinds, the
@@ -90,3 +96,43 @@ scheduler as `--choice-restrictions` (`CpsatTuning.choice_restrictions`: `fix_no
 must provide an equivalent per-site switch in the emitter and in the model's choice literals
 before its sites can be folded. Until then its sites can be described (Stage 1) but not
 restricted.
+
+### Scope rules for restricting the scheduler
+
+- A window certificate (PINNED boundary) never constrains the full-kernel model.
+  `producers.to_scheduler` refuses it.
+- A full-program certificate (`solver/count_bounds/pipeline.py`) records `model_options` (emission,
+  choice modes, shift, scratch). The generator refuses it for a build with different options.
+- The v1 cut for the scheduler refuses:
+  - VALU->ALU shifting of any kind (per-lane cycles, split shifts, forced shifts): use
+    `--valu-shift valu`;
+  - vbroadcast elimination;
+  - a free ConstChoice;
+  - the 2-op FMA path;
+  - memory edges.
+- Restrictions with content need `--cpsat-symmetry-rows none`; Rust `CpsatTuning::validate` rejects
+  the declared ordering rows together with any restriction.
+- Fail-open: a refused cut, no U, a contradiction, an incumbent that does not replay, or a
+  restricted solve that is not proved optimal each give the default kernel.
+
+## 8. Producer needs refused in v1 (each says what v2 needs)
+
+| Need (producer) | v1 | v2 needs |
+|---|---|---|
+| Latency-0 "not after" edge, same bundle allowed (lane A root reads; lane B WAR read-before-commit) | refused (unknown key) | per-edge preds `{op, lat: 0, kind: RAW/WAR/WAW}`; Stage 1 head/tail with latency 0; Stage 2 and validate allow the same cycle only for those edges; adversarial test where it binds |
+| Latency 2 (the 2-op FMA path, no delta) | refused (the select is cut out) | a SUB shared per CSE group: a setup entry with one presence literal (R2), then the 2-op chain |
+| Multi-op output without a join (lane A: 8 scalar XORs) | refused (`out` is one op) | `out: [ids]`, reader head = max + 1, per-op scratch lifetimes |
+| Several output groups per site (lane A roots) | refused | `outputs: {name: {ops, readers}}`, `site:<id>/<name>` preds, a tail per group |
+| Alternatives with different consumer sets | refused (readers are common to every alternative) | readers per alternative |
+| Lease windows, two layouts, shared bank-window literal (lane B v2 proposal, R1 to R3) | refused | `lease` per alternative, shared `window:<w>` literal (words 0), pairwise NoOverlap in Stage 2 and validate; Stage 1 lower bounds with the weakest legal WAW form (R1) |
+| Nested choices (lane B trees) | refused | flattened alternatives or a nested site kind |
+| Lowering through a transform (lane B `pack_select_bank`) | no materialiser | a materialiser whose output is proved by `verification/ssa_equivalence.py` |
+| ConstChoice ALU-derive (preds on other live values, which extend their lifetimes) | refused (fix `--const-choice`) | the derive alternative with its operand preds |
+| Hoisted or shared startup constants (p-loop) | expressible as `setup` (presence = OR of readers) | a materialiser that hoists or shares in the emitter |
+| Pause placement (p-hash): a WHEN-choice with global effect | not expressible as a site | an op with a placement window in the schedule (pause as an op), not a site alternative |
+| Split shifts, per-lane cycles, forced shifts | refused (`--valu-shift valu`) | Stage 1 lane rows that relax per-lane timing (60 lane slots per cycle already hold) |
+| Eliminated broadcasts (latency 0) | refused | latency-0 edges (see the first row) |
+| Memory edges | refused | memory edges with their latencies |
+| Window boundary pins; scratch of values live across a window | window certificates only (PINNED); never applied to the kernel | a cut that models live-across values as background scratch blocks |
+| Record-order literal (lane A; engine none, 0 words) | refused: a setup entry needs a slot engine | allow engine `none` for setup |
+| Guard `cond01`, allocator offset-linked vregs (lane A) | refused | guard facts; linked-address constraints in Stage 2 scratch |
