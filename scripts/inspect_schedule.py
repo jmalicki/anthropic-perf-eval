@@ -23,7 +23,7 @@ from inside scripts/):
   uv run python -m scripts.inspect_schedule /tmp/s.json --kernel /tmp/k.json slot 28 117
 
 Cycles are schedule cycles (the `cycle` fields of the JSON). The kernel has one leading
-`pause` bundle, so kernel bundle index = schedule cycle + 1; pass --bundle to give CYCLE as a
+`pause` bundle, so kernel bundle index = schedule cycle + 1 (cycle + 0 for a `--no-pause` build, read from run_options.emit_pauses); pass --bundle to give CYCLE as a
 bundle index (what `verification.kernel_dataflow` reports).
 
 Intervals are [def, last_use]: the value is written at the end of cycle `def` and last read
@@ -43,7 +43,7 @@ VLEN = 8
 SHIFT_LANE_FACTOR = 1000  # shifted VALU op: ssa_id * 1000 + lane
 SELECT_FMA_OFFSET = 1_000_000  # multiply_add of a select lowered to the vector ALU
 CSE_SHARED_SUB_PREFIX = 0xC5E0_0000  # shared subtract of a CSE group of selects
-KERNEL_LEADING_BUNDLES = 1  # the kernel starts with one pause bundle
+KERNEL_LEADING_BUNDLES = 1  # the kernel starts with one pause bundle (0 for a --no-pause build; set per scheduler JSON in main)
 
 _VREG_KEY = re.compile(r"id:\s*(\d+),\s*width:\s*(\w+)")
 _VALUE_NAME = re.compile(r"^v?(\d+)(?:_([vs]))?$")
@@ -577,6 +577,9 @@ def main(argv: list[str] | None = None) -> int:
     if not sched.get("ssa_ops"):
         print("Scheduler JSON has no ssa_ops; regenerate it with the current scheduler_rs.", file=sys.stderr)
         return 1
+    global KERNEL_LEADING_BUNDLES
+    # A --no-pause build has no leading pause bundle: kernel bundle index = schedule cycle.
+    KERNEL_LEADING_BUNDLES = 1 if (sched.get("run_options") or {}).get("emit_pauses", True) else 0
     s = Schedule(sched, load(args.kernel) if args.kernel else None)
     cycle = getattr(args, "cycle", None)
     if cycle is not None and getattr(args, "bundle", False):

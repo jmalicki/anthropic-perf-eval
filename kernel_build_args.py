@@ -282,6 +282,11 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "not loaded; the wrap round shares one zero vector. Output unchanged (proof: "
                             "R12-index-update-from-root). No effect with --index-form mirrored, which has none "
                             "of this work")
+    group.add_argument("--no-pause", dest="emit_pauses", action="store_false", default=True,
+                       help="Do not wrap the schedule in the leading and trailing `pause` bundles (default: emit "
+                            "them). Both simulators count a bundle holding only a pause as a cycle, so the kernel is "
+                            "2 cycles shorter; the upstream tests run with enable_pause=False and need no pause. The "
+                            "enable_pause=True debug harness (perf_takehome yields) does not step a pause-free kernel")
     output = group.add_mutually_exclusive_group()
     output.add_argument("--values-only", dest="values_only", action="store_true", default=argparse.SUPPRESS,
                         help="produce output values and eliminate dead final index stores (benchmark default)")
@@ -1138,6 +1143,7 @@ def args_to_build_kwargs(
         "scratch_constraint": scratch_constraint,
         "relaxed_scratch": relaxed,
         "scratch_model": get("scratch_model", "words"),
+        "emit_pauses": get("emit_pauses", True),
     }
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
@@ -1207,6 +1213,7 @@ def args_to_build_kwargs(
         "scratch_size": scratch_size,
         "scratch_constraint": scratch_constraint,
         "scratch_model": get("scratch_model", "words"),
+        "emit_pauses": get("emit_pauses", True),
     }
 
 

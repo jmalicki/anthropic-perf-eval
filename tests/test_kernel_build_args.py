@@ -632,3 +632,76 @@ def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(mo
     assert invalid["route_lane_report"]["refused"] == "site 8 is unavailable"
     assert invalid["route_lane_report"]["selected_sites"] == []
     assert invalid["total_ops"] == baseline["total_ops"]
+
+
+def test_no_pause_kernel_is_two_cycles_shorter_and_validates():
+    """emit_pauses=False drops the leading and trailing pause bundles: the same schedule, 2 fewer
+    simulator cycles on both simulators, validated and dataflow-proved; the default and the
+    enable_pause=True debug path are unchanged."""
+    import importlib.util
+
+    from generate_ssa_kernel import cycle_counts, validate_kernel
+    from verification import kernel_dataflow
+
+    def build(emit_pauses):
+        instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
+            emit_pauses=emit_pauses, output_json=f"/tmp/no_pause_test_{emit_pauses}.json")
+        return json.loads(json.dumps(list(instrs))), stats
+
+    paused, paused_stats = build(True)
+    bare, bare_stats = build(False)
+    assert paused_stats["emit_pauses"] is True and bare_stats["emit_pauses"] is False
+    assert paused_stats["cycles"] == bare_stats["cycles"]
+    assert bare == paused[1:-1]
+    assert not any("pause" in [s[0] for s in b.get("flow", [])] for b in bare)
+
+    paused_counts = cycle_counts(paused, paused_stats["cycles"], emit_pauses=True)
+    bare_counts = cycle_counts(bare, bare_stats["cycles"], emit_pauses=False)
+    assert paused_counts["pause_bundles"] == 2 and bare_counts["pause_bundles"] == 0
+    assert bare_counts["verified_shape"] and bare_counts["cycles"] == bare_stats["cycles"] - bare_counts["empty_bundles"]
+    assert paused_counts["cycles"] - bare_counts["cycles"] == 2
+
+    spec = importlib.util.spec_from_file_location(
+        "frozen_problem", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                       "upstream", "tests", "frozen_problem.py"))
+    frozen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(frozen)
+    import problem
+
+    for module in (problem, frozen):
+        assert _machine_cycles(module, bare, False) == bare_counts["cycles"], module
+        assert _machine_cycles(module, paused, False) == paused_counts["cycles"], module
+        # The enable_pause=True debug harness still steps a paused kernel through the yields.
+        assert _machine_cycles(module, paused, True) == paused_counts["cycles"], module
+    assert validate_kernel(bare, 10, 16, 2, 123, values_only=True)
+
+    for instrs, path in ((paused, "/tmp/no_pause_test_True.json"), (bare, "/tmp/no_pause_test_False.json")):
+        with open(path) as f:
+            sched = json.load(f)
+        assert kernel_dataflow.check(instrs, sched).ok, path
+
+
+def test_no_pause_kernel_breaks_the_per_yield_debug_harness():
+    """The pauses are a contract with reference_kernel2's two yields: with enable_pause=True and one
+    run() per yield (perf_takehome / test_optimized style), the default kernel matches the
+    reference memory at the first yield and a --no-pause kernel does not (it has run to the end).
+    --no-pause is therefore opt-in and documented as breaking that harness."""
+    import problem
+
+    def first_yield_matches(instrs):
+        random.seed(123)
+        forest = problem.Tree.generate(10)
+        mem = problem.build_mem_image(forest, problem.Input.generate(forest, 16, 2))
+        machine = problem.Machine(mem, instrs, problem.DebugInfo(scratch_map={}), n_cores=problem.N_CORES)
+        machine.enable_pause = True
+        machine.enable_debug = False
+        ref = next(iter(problem.reference_kernel2(mem)))  # memory at the first yield
+        machine.run()
+        return machine.mem[:len(ref)] == ref[:len(ref)]
+
+    for emit_pauses, expect in ((True, True), (False, False)):
+        instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
+            emit_pauses=emit_pauses)
+        assert first_yield_matches(json.loads(json.dumps(list(instrs)))) is expect, emit_pauses
