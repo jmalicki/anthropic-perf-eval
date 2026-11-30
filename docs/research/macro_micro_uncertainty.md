@@ -324,9 +324,8 @@ The conditions behind R1 and R2, spelled out:
 2. **Shared or dominated objective.** If `g` and `f` differ by a known monotone map (for example
    simulator cycles = schedule makespan + a constant), certificates transfer through the map.
    **CONJECTURE**: in this repo the offset between model makespan and simulator cycles is constant
-   across encodings of one family. (Measurement, not a result: on the P1 kernel the model's
-   makespan is 896 and the simulator gives 898.) Test in
-   section 6.
+   across encodings of one family. Each kernel of this pipeline includes two standalone pause
+   bundles, counted in its simulator cycles. Test in section 6.
 3. **Targets match.** A certificate at `T` says nothing at `T + 1`. Count intervals widen as `T` grows.
 4. **No pins.** See T3.
 
@@ -495,7 +494,7 @@ gives joint witnesses that partly repair T5.
 | Q1. Is there a macro objective that is a valid lower bound (max of engine floors, critical path, windowed energy) and still ranks plans usefully? **CONJECTURE: yes for this family.** | Replace the estimate by `g = max(valid floors)`; recompute the four calibration plans; minutes. | Check `g <= measured` on every measured kernel; compare rank order with measured order. | A measured kernel with `g > f` (then `g` is not a lower bound: a bug); or rank order no better than the incumbent order. |
 | Q2. How wide are certified count intervals at `T = incumbent - 1` for the address family? **CONJECTURE: narrow (width <= 4) for most cohorts.** | 24 macro solves with a valid `g`; seconds. | Every verified kernel's counts lie inside the intervals. | A verified kernel outside an interval: R1 or R2 is violated. |
 | Q3. Does a residual budget sized by width (5.4) contain the better kernels found by enumeration? **CONJECTURE.** | Q2 plus one materialization; minutes. | Check that the sites where 897 differs from the plan are open in the residual. | A better kernel that differs on a site the certificates fixed. |
-| Q4. Is the offset between model makespan and simulator cycles constant across encodings of one family? **CONJECTURE.** | Simulate a handful of existing kernels; minutes. | Compare `simulated - scheduled` across them. | Two encodings of the same family with different offsets. |
+| Q4. Is the pause count the same in every kernel of one family, so that model makespan and simulator cycles differ by a constant? **CONJECTURE.** | Count standalone pause bundles in a handful of existing kernels; minutes. | Compare the counts across encodings. | Two kernels of the same family with different pause counts. |
 | Q5. How often do conditional no-goods from a pinned window survive when the pins move by a few cycles? **CONJECTURE: rarely, when the pinned op is a shared definition.** | Re-prove each no-good with pins widened by +-delta; one solve each. | Count survivors per delta. | Most no-goods survive at moderate delta: then pinned no-goods are more reusable than this note assumes. |
 | Q6. Does `keep_all_feasible_solutions_in_presolve` make macro presolve fixings useful at acceptable cost? **CONJECTURE: fixings stay weak; cost small at macro size.** | Two presolve-only runs per macro; seconds. | Compare fixings and presolve time with and without it. | No fixings either way (then the option buys nothing here). |
 | Q7. Do count-model classes survive if time enters only as coarse buckets (deadline buckets)? **CONJECTURE: they split into the bucket classes, no further.** | Recompute automorphisms of the bucketed macro; seconds. | Run an automorphism check on the bucketed macro, as `scheduler_rs/src/cpsat_scheduler/group_symmetry.rs` does for vector groups. | A bucketed macro that is not symmetric within a bucket. |
@@ -542,20 +541,24 @@ as observations only. Nothing in sections 1 to 6 depends on them.
 ## 8. The 897 as a worked uncertainty example
 
 **OBSERVATION.** These are decoded facts from the same experiment. They come from local experiment
-branches (the enumeration lane is local branch `pilot/l5-experiment` at commit 7d9af967). Neither
-the kernels nor the replays are on GitHub. The 902 control is the kernel of main (commit 8abd0443,
-contained in main 4c4cff73). Only simulator replays were run. Site groups 0 to 3 are the residual.
+branches (the enumeration lane is local branch `pilot/l5-experiment` at commit 7d9af967). Until
+PR #135 merges, neither the kernels nor the replays are on GitHub. The 902 control is the kernel
+of main (commit 8abd0443, contained in main 4c4cff73). Only simulator replays were run. Site groups 0 to 3 are the residual.
 In the 897 and all-b kernels, every other site takes `b`.
 
 | Kernel | Groups 0-3 | Simulator cycles | FLOW | Arithmetic (vector-op equivalents) | Peak live words (of 1,536) | FLOW before bundle 650 |
 |---|---|---:|---:|---:|---:|---:|
 | 897, first | `a a b b` | 897 | 848 | 6,658.75 | 1,533 | 644 |
-| 897, second | `a b a b` | 897 | 848 | 6,658.75 | 1,533 | 644 |
+| 897, second | `a b a b` | 897 | 848 | 6,658.75 | 1,533 | (644, assumed) |
 | all-b | `b b b b` | 898 | 850 | 6,655.75 | 1,485 | 640 |
 | P1 | `c b c c` (also `c` at groups 4-5, `b` elsewhere) | 898 | 840 | 6,660.75 | 1,477 | 628 |
 | 902 control | `a` everywhere | 902 | 814 | 6,690.75 | 1,485 | 613 |
 
-Both kernels run in 897 simulator cycles, including two standalone pauses. Against all-b, the 897 switches two
+The second 897 has the same counts of `a` and `b` as the first, so its FLOW and arithmetic follow.
+Its FLOW before bundle 650 is assumed equal to the first's; no artifact backs that cell.
+
+Both kernels run in 897 simulator cycles, including two standalone pauses.
+Against all-b, the 897 switches two
 early sites from `b` to `a`. That costs 2 fewer FLOW ops and 3 more arithmetic equivalents: the
 broadcast of 3 comes back, because only `a` sites read it. The changes sit at about cycles 26 to 70.
 
@@ -573,7 +576,8 @@ Read in this note's terms, each stage produced a different kind of statement.
    any dominance. Comparing such vectors is the
    topic of PR #135, not of this note.
 2. **The micro's OPTIMAL holds only under its pins (D6, T3, T4).** In every kernel above, FLOW is
-   full, 67 of 67 slots, in SSA cycles 11 to 77. The `a a b b` choice needs 6 more FLOW ops than the
+   full, 67 of 67 slots, in bundles 11 to 77 of the 897, all-b and 902 kernels. P1 has 5 free
+   slots there. The `a a b b` choice needs 6 more FLOW ops than the
    micro's base program (`c c c c`, then `b`). FLOW has spare slots only after about bundle 650. A window ending at cycle 74,
    whose after-block may move by at most 4 cycles, can see that extra FLOW only as lateness.
    **OBSERVATION:** with `a a b b` fixed under the same window and pins, micro returned INFEASIBLE in
@@ -587,10 +591,11 @@ Read in this note's terms, each stage produced a different kind of statement.
    899. Each kernel was built, verified and simulated, so it is a witness of the exact problem. The
    enumeration proves nothing below 897, even inside the residual. Each choice was realized by the
    compiler's heuristic schedule, not by an exact solve, and the other 28 sites were fixed.
-   The other side of the bracket is separate. The lower bound from fixed engine work alone, with
-   2 exclusive pauses, is 891 for the 897's emitted ops (890 in the pooled variant). That bound
-   holds for that emission only, not for the problem. So that emission's optimum lies in
-   [891, 897], and neither end is known to be tight. The quotas `a = 2, b = 30, c = 0` describe the
+   The other side of the bracket is separate. `scripts/schedule_report.py` on the 897's SSA program
+   gives two lower bounds for its emitted ops. With the two pause bundles added, the capacity floor
+   is 890 simulator cycles. The static head/tail bound (row ALU+VALU, also 890 schedule cycles for
+   any encoding) is 892. Both hold for that emission only, not for the problem. So that emission's
+   optimum lies in [892, 897], and neither end is known to be tight. The quotas `a = 2, b = 30, c = 0` describe the
    observed winners, not a certified count interval (D3): no probe proved them. PR #135 ships the
    897 witness: the kernel, the 81-row enumeration CSV and a README. See PR #135,
    `docs/research/897-witness/`, once merged.
