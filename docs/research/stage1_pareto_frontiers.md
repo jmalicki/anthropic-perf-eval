@@ -1201,8 +1201,9 @@ peak) front comes from the 81 rows in [897-witness/residual.csv](897-witness/res
   - **The engine split differs.** The catalog's per-site claim (`c` dominates `a` at group 0) and
     the whole-kernel totals agree on arithmetic and FLOW. But VALU is −2 and ALU +16, through the
     greedy's shift decisions. Count dominance, local or global, does not imply cycle dominance here.
-  - **Use pooled arithmetic.** The per-engine split depends on the schedule. So compare pooled
-    arithmetic equivalents (VALU + ALU / 8), never a VALU-only bound.
+  - **Use pooled arithmetic.** The per-engine split depends on the schedule. So, across kernels,
+    compare pooled arithmetic (VALU + ALU / 8); a VALU-only bound holds only with the engine
+    assignment fixed (as for L = 891).
   - **Consequence for pruning.** "`c` dominates `a` at group 0", used as a prune, would have removed
     the 897's own choice. It is a count fact, not a cycle-preserving prune.
   - **`cbab`.** It stays DERIVED, about `(6,658.75, 847)`. Its row is in residual.csv (898 simulator
