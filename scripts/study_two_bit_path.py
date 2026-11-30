@@ -24,7 +24,7 @@ def configure(seed, prefix):
 
 def measure(seed, out, save=None):
     import scheduler_rs
-    from generate_ssa_kernel import save_kernel_to_json, simulator_cycles, validate_kernel
+    from generate_ssa_kernel import cycle_counts, save_kernel_to_json, validate_kernel
     from kernel_build_args import build_kernel_with_args
 
     rounds, groups, height = (seed[key] for key in ("rounds", "groups", "forest_height"))
@@ -47,12 +47,15 @@ def measure(seed, out, save=None):
     if selected is not None and selected != sum(min(prefix[r], n) for r, n in candidates.items()):
         raise ValueError("two-bit path compiler hits differ from requested eligible prefixes")
     row = {
-        PREFIX: prefix, "cycles": simulator_cycles(instrs)[0], "scheduled": stats["cycles"],
+        PREFIX: prefix, **cycle_counts(instrs, stats["cycles"]),
         "peak": stats["peak_live"], "candidates": candidates, "selected": selected or 0,
         "slots": {key: sum(len(bundle.get(key, ())) for bundle in instrs) for key in ENGINES},
     }
     if save:
-        save_kernel_to_json(instrs, out / f"{save}.kernel.json", height, groups * 8, rounds, 123)
+        save_kernel_to_json(
+            instrs, out / f"{save}.kernel.json", height, groups * 8, rounds, 123,
+            values_only=options.get("values_only", True),
+        )
     return row, instrs
 
 
@@ -157,7 +160,7 @@ if __name__ == "__main__":
     if args.budget < 0:
         parser.error("--budget must be nonnegative")
     seed = json.loads(args.seed.read_text())
-    if RULE in seed.get("transform", seed["build_options"].get("transform", ())) or []:
+    if RULE in (seed.get("transform", seed["build_options"].get("transform")) or []):
         parser.error("the seed must precede the two-bit path transform")
     args.out.mkdir(parents=True, exist_ok=True)
     search(seed, args.out, args.budget)

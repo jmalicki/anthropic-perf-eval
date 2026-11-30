@@ -71,7 +71,7 @@ def test_preserve_packet_seed_even_if_zero_exceeds_scratch(monkeypatch):
 
 
 @pytest.mark.parametrize("values_only", [True, False])
-def test_refine_preserves_joint_winner_when_paired_search_is_slower(tmp_path, monkeypatch, values_only):
+def test_refine_preserves_joint_winner_when_paired_search_is_slower(tmp_path, monkeypatch, capsys, values_only):
     import json
     from types import SimpleNamespace
     import kernel_build_args
@@ -92,7 +92,8 @@ def test_refine_preserves_joint_winner_when_paired_search_is_slower(tmp_path, mo
     def build_seed(**kwargs):
         assert kwargs["values_only"] is values_only
         assert kwargs["packet_groups"] == 3
-        return [{"flow": [("pause",)]}] * 10, {"budget_exceeded": False}
+        pause = {"flow": [("pause",)]}
+        return [pause] + [{"alu": [("+", 1, 0, 0)]}] * 8 + [pause], {"budget_exceeded": False, "cycles": 8}
 
     monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build_seed)
     monkeypatch.setattr(emission_packet_choice, "search", lambda rows, opts, budget:
@@ -105,12 +106,20 @@ def test_refine_preserves_joint_winner_when_paired_search_is_slower(tmp_path, mo
     def verify(opts, **kwargs):
         assert opts["values_only"] is values_only
         assert opts["packet_groups"] == 4
-        return {"cycles": 6, "simulator_cycles": 8}
+        return {"cycles": 8, "simulator_cycles": 8, "scheduled_cycles": 6, "empty_bundles": 0,
+                "verified_shape": True, "cycle_format": 2}
 
     monkeypatch.setattr(refine.pinned, "build", verify)
     refine.main(["--seed-plan", str(seed), "--out", str(out), "--budget", "0", "--packet-budget", "1",
                  "--joint-packet-budget", "1", "--paired-packet-proposals", "1"] + ([] if values_only else ["--full-output"]))
     result = json.loads(out.read_text())
+    # One cycle number in the ordinary output; the schedule length only behind the flag.
+    printed = capsys.readouterr().out
+    assert f"Validated 8 cycles. Wrote {out}" in printed and "schedul" not in printed
+    refine.main(["--seed-plan", str(seed), "--out", str(out), "--budget", "0", "--packet-budget", "1",
+                 "--joint-packet-budget", "1", "--paired-packet-proposals", "1", "--show-scheduled-cycles"]
+                + ([] if values_only else ["--full-output"]))
+    assert "[diagnostic] 6 scheduled cycles + 2 pause bundles" in capsys.readouterr().out
     assert result["build_options"]["values_only"] is values_only
     assert result["build_options"]["packet_groups"] == result["packet_groups"] == 4
     assert expand_plan(result, 16, 32, 10) == chosen

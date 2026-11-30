@@ -28,6 +28,8 @@ import argparse  # noqa: E402
 import json  # noqa: E402
 import tempfile  # noqa: E402
 
+from scripts.cycle_metric import migrate  # noqa: E402
+
 DATA = os.path.join(ROOT, "docs", "emission_plans", "justify_on_best_sweep.json")
 
 SHAPED = dict(rounds=16, use_greedy=True, greedy_barriers="none", greedy_priority="wavefront", greedy_split_shift=True,
@@ -89,10 +91,12 @@ def command(options: dict) -> str:
 
 
 def build(options: dict, *, save_kernel: str | None = None) -> dict:
-    """Build, prove and validate one row; {"cycles", "simulator_cycles", "peak_live",
-    "justify"} or {"fail": message}."""
+    """Build, prove and validate one row: a format-2 record (scripts/cycle_metric.py) with
+    "cycles" (simulator cycles, the benchmark number; also under "simulator_cycles"),
+    "scheduled_cycles", "empty_bundles", "verified_shape", "peak_live", "justify"; or
+    {"fail": message}."""
     import scheduler_rs
-    from generate_ssa_kernel import indices_unobserved_after_build, save_kernel_to_json, simulator_cycles, validate_kernel
+    from generate_ssa_kernel import cycle_counts, indices_unobserved_after_build, save_kernel_to_json, validate_kernel
     from kernel_build_args import build_kernel_with_args
     from verification.kernel_dataflow import check
 
@@ -117,7 +121,8 @@ def build(options: dict, *, save_kernel: str | None = None) -> dict:
         raise AssertionError(f"validation failed: {command(options)}")
     if save_kernel:
         save_kernel_to_json(instrs, save_kernel, 10, 256, 16, 123, values_only=values_only)
-    return {"cycles": stats["cycles"], "simulator_cycles": simulator_cycles(instrs)[0],
+    counts = cycle_counts(instrs, stats["cycles"])
+    return {**counts, "simulator_cycles": counts["cycles"],
             "peak_live": stats.get("peak_live"), "justify": stats.get("greedy_justify_summary")}
 
 
@@ -145,12 +150,19 @@ def compare(res: dict, recorded: dict) -> list:
             for t, rows in res.items() if t in recorded and len(rows) != len(recorded[t])]
     if out:
         return out
-    return [f"CHANGED {t}: {a['row']}: recorded {outcome(b)}, now {outcome(a)}" for t, rows in res.items()
+    return [f"CHANGED {t}: {a['row']}: recorded {outcome(b)}, now {outcome(a)} (scheduled cycles)"
+            for t, rows in res.items()
             for a, b in zip(rows, recorded[t], strict=True) if outcome(a) != outcome(b)]
 
 
 def outcome(row: dict):
-    return row.get("cycles", "fail" if "fail" in row else None)
+    """What a rebuilt row must reproduce: its schedule length, or "fail". The sweep was recorded
+    and is compared in scheduled cycles (the reproducibility check is on the schedule; the doc's
+    simulator figures follow from it). Recorded rows without a cycle_format are format 1, whose
+    "cycles" held the schedule length (scripts/cycle_metric.py, legacy="scheduled")."""
+    if "fail" in row:
+        return "fail"
+    return migrate(row, legacy="scheduled")["scheduled_cycles"]
 
 
 def main(argv=None) -> int:

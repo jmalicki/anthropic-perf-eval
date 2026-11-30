@@ -1734,7 +1734,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
 
     if verbose {
         println!(
-            "SSA kernel: {} cycles, {} ops, {} VRegs, peak_live={}, max_addr={}, valu_shifted={}",
+            "SSA kernel: schedule length {} (scheduled cycles, without the pause bundles; not the benchmark count), {} ops, {} VRegs, peak_live={}, max_addr={}, valu_shifted={}",
             result.cycles,
             result.ops.len(),
             result.vreg_count,
@@ -1753,19 +1753,19 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             let rest = empty.len().saturating_sub(MAX_SHOW);
             if rest > 0 {
                 println!(
-                    "  Empty cycles: {} at {} (suboptimal; first {} shown)",
+                    "  Empty scheduled cycles: {} at {} (suboptimal; first {} shown)",
                     empty.len(),
                     show.join(", ") + &format!(" ... and {} more", rest),
                     MAX_SHOW
                 );
             } else {
-                println!("  Empty cycles: {} at {}", empty.len(), show.join(", "));
+                println!("  Empty scheduled cycles: {} at {}", empty.len(), show.join(", "));
             }
             if let (Some(ec), Some(true)) = (result.empty_cycle_count, result.makespan_driven_by_capacity) {
                 if ec > 0 {
                     let last_op_cycle_plus_one = result.cycles.saturating_sub(ec);
                     println!(
-                        "  Makespan is driven by capacity lower bound ({}); last op cycle+1 = {}.",
+                        "  Scheduled makespan is driven by capacity lower bound ({}); last op cycle+1 = {}.",
                         result.cycles, last_op_cycle_plus_one
                     );
                 }

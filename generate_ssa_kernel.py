@@ -87,6 +87,9 @@ def main():
                         help="Random seed for validation (default: 123)")
     parser.add_argument("-q", "--quiet", action="store_true",
                         help="Suppress verbose output from Rust scheduler")
+    parser.add_argument("--show-scheduled-cycles", action="store_true",
+                        help="Diagnostic: also print the schedule length and how it relates to the cycle count "
+                             "(the two pause bundles, empty bundles). Cycles is always the simulator count.")
 
     args = parser.parse_args()
     # Validate-only: load kernel and run validation, then exit
@@ -216,7 +219,13 @@ def main():
     )
     build_time = time.time() - start_time
 
-    cycles = stats["cycles"]
+    try:
+        counts = cycle_counts(instrs, stats["cycles"])
+        accounting_error = None
+    except CycleAccountingError as e:
+        counts = None
+        accounting_error = str(e)
+    cycles = counts["cycles"] if counts else simulator_cycles(instrs)[0]
     speedup = BASELINE / cycles
     indices_unobserved = indices_unobserved_after_build(build_kwargs["values_only"], build_kwargs["transform"], stats)
     if "values-only" in (args.transform or []) and not indices_unobserved:
@@ -227,10 +236,14 @@ def main():
     print(f"  Build time: {build_time:.1f}s")
     print(f"  Cycles: {cycles}")
     print(f"  Speedup: {speedup:.1f}x over baseline ({BASELINE})")
-    print(f"  Instructions: {len(instrs)}")
-    sim_cycles, empty_bundles = simulator_cycles(instrs)
-    print(f"  Simulator cycles: {sim_cycles} (what problem.Machine and the test harness count: "
-          f"{len(instrs)} bundles including the 2 pause bundles, minus {empty_bundles} with no ops)")
+    if counts and args.show_scheduled_cycles:
+        print(f"  [diagnostic] {len(instrs)} bundles: {cycle_breakdown(counts)}")
+    if counts and not counts["verified_shape"]:
+        print("  !! The kernel is not one linear schedule between a leading and a trailing pause bundle: "
+              "the cycle count is the static bundle count" + ("; validation checks it by execution."
+                                                              if args.validate else ", not checked by execution."))
+    if accounting_error:
+        print(f"\n  !! {accounting_error}\n  !! The kernel is still saved and validated, and the run exits 1.\n")
     print(f"  VRegs: {stats.get('vreg_count', 'N/A')}")
     print(f"  Peak live: {stats.get('peak_live', 'N/A')} words")
     print(f"  Budget exceeded: {stats.get('budget_exceeded', False)}")
@@ -247,7 +260,7 @@ def main():
         print("  Use CP-SAT scheduler (default) for correct results.")
 
     print(f"\n  Schedule JSON written to: {output_json_path}")
-    print_schedule_report(output_json_path, full=verbose)
+    print_schedule_report(output_json_path, full=verbose, diagnostics=args.show_scheduled_cycles)
 
     # Always save kernel before validating so failures can be analyzed without re-running.
     kernel_path = args.save_kernel
@@ -298,6 +311,9 @@ def main():
             print(f"  FAILED - kernel produces incorrect output")
             return 1
 
+    if accounting_error:
+        print(f"\n  !! {accounting_error}")
+        return 1
     return 0
 
 
@@ -320,20 +336,24 @@ def passed_message(values_only):
     return "PASSED - kernel produces correct output"
 
 
-def print_schedule_report(scheduler_json_path, full):
-    """Print the capacity floor for the ops this run emitted, what binds it and the gap.
+def print_schedule_report(scheduler_json_path, full, diagnostics=False):
+    """Print the schedule report: the summary under -q, the whole report (engine use, emitted
+    ops, floors, utilisation; scripts/schedule_report.py) otherwise.
 
-    Three lines with -q, the whole report (scripts/schedule_report.py) otherwise. The floor
-    is conditional on the emission; it is not a bound on the problem."""
+    Lines that state a count in scheduled cycles (the schedule length, the gap to the floor,
+    round spans) are diagnostics, printed only with `diagnostics` (--show-scheduled-cycles):
+    the run's one cycle number is the simulator count. The floor is conditional on the
+    emission; it is not a bound on the problem."""
     try:
         from scripts import schedule_report
 
         with open(scheduler_json_path) as f:
             report = schedule_report.analyze(json.load(f))
         if full:
-            lines = schedule_report.format_report(report).splitlines()
+            lines = schedule_report.format_report(report, scheduled=diagnostics).splitlines()
         else:
-            lines = schedule_report.summary_lines(report)
+            lines = [line for line in schedule_report.summary_lines(report)
+                     if diagnostics or not line.startswith("Gap to floor")]
     except Exception as e:  # advisory output: must never abort the build or skip the kernel save
         print(f"\n  (schedule report skipped: {type(e).__name__}: {e})")
         return
@@ -391,18 +411,92 @@ def load_kernel_from_json(path):
     return instrs, params
 
 
-def simulator_cycles(instrs):
-    """Cycles problem.Machine counts for a kernel, and the number of bundles it does not count.
+PAUSE_BUNDLES = 2
+"""Pause bundles in the kernel shape the Rust builder emits (scheduler_rs/src/python.rs): the
+scheduled bundles with one `{"flow": [("pause",)]}` bundle before them and one after, matching the
+two `yield`s of reference_kernel2. Both Machines (problem.py and upstream's frozen_problem.py)
+count every executed bundle with a non-debug slot, and `pause` is a flow slot, so both pauses
+count whether `enable_pause` is True or False."""
 
-    The scheduler's `cycles` is the schedule length. The simulator executes every bundle but
-    only counts those with at least one non-debug slot, and the kernel is wrapped in two
-    `pause` bundles (which count). So simulator cycles = schedule cycles + 2 - empty bundles;
-    e.g. the 16-round greedy kernel is 2007 schedule cycles and 1994 simulator cycles.
+CONTROL_OPS = frozenset({"pause", "halt", "jump", "cond_jump", "cond_jump_rel", "jump_indirect"})
+"""Flow ops that stop the core or move the pc: with any of them inside a kernel, executed
+bundles need not be the bundles in the list."""
+
+
+class CycleAccountingError(RuntimeError):
+    """A builder-shaped kernel's bundles are not its scheduled cycles plus the two pause bundles,
+    or a simulator executed a different number of counted cycles than the kernel's bundles give."""
+
+
+def simulator_cycles(instrs):
+    """The benchmark cycle count of a straight-line kernel, and the bundles it does not count.
+
+    The simulators execute every bundle of a kernel without control flow and count those with at
+    least one non-debug slot; this counts the same bundles without running them. It is
+    `machine.cycle` exactly when execution runs every bundle once (see linear_pause_wrapped);
+    validate_kernel checks the executed count against it.
 
     Returns (simulator_cycles, empty_bundles).
     """
     counted = sum(1 for bundle in instrs if any(engine != "debug" for engine in bundle))
     return counted, len(instrs) - counted
+
+
+def _ops(bundle, engine):
+    return [op[0] for op in bundle.get(engine, ())]
+
+
+def linear_pause_wrapped(instrs):
+    """True for the shape the builder emits and whose accounting is verified: bundle 0 and the
+    last bundle are each exactly one `pause`, and no other bundle has a pause or any other
+    control op. Only then are the bundles between the pauses the schedule."""
+    def pause_only(bundle):
+        return list(bundle) == ["flow"] and _ops(bundle, "flow") == ["pause"]
+
+    if len(instrs) < 2 or not (pause_only(instrs[0]) and pause_only(instrs[-1])):
+        return False
+    return not any(op in CONTROL_OPS for bundle in instrs[1:-1] for op in _ops(bundle, "flow"))
+
+
+def cycle_counts(instrs, scheduled_cycles):
+    """The benchmark cycle count of a built kernel, as a format-2 record fragment.
+
+    Returns {"cycles": the simulator count (the benchmark number), "scheduled_cycles": the
+    builder's stats["cycles"], "empty_bundles", "verified_shape", "cycle_format": 2}.
+
+    On the verified shape (linear_pause_wrapped) the kernel must be exactly `scheduled_cycles`
+    bundles between the two pauses, and the count is then scheduled + 2 - empty bundles (empty
+    bundles occur in greedy schedules: the default 16-round greedy is 2005 scheduled and 1992
+    simulator cycles); anything else raises CycleAccountingError. On any other shape no relation
+    to the schedule is asserted, "verified_shape" is False, and the static count is only
+    trustworthy once a simulator run confirms it (validate_kernel, check_executed_cycles).
+    """
+    cycles, empty = simulator_cycles(instrs)
+    verified = linear_pause_wrapped(instrs)
+    if verified and len(instrs) != scheduled_cycles + PAUSE_BUNDLES:
+        raise CycleAccountingError(
+            f"CYCLE COUNT MISMATCH: {len(instrs)} bundles for {scheduled_cycles} scheduled cycles between "
+            f"one leading and one trailing pause bundle (simulator count {cycles}, empty bundles {empty})")
+    return {"cycles": cycles, "scheduled_cycles": scheduled_cycles, "empty_bundles": empty,
+            "verified_shape": verified, "cycle_format": 2}
+
+
+def check_executed_cycles(executed, instrs, where="simulator"):
+    """Raise CycleAccountingError unless a simulator's `machine.cycle` equals the static count."""
+    counted = simulator_cycles(instrs)[0]
+    if executed != counted:
+        raise CycleAccountingError(f"CYCLE COUNT MISMATCH: {where} counted {executed} cycles, "
+                                   f"the kernel's bundles give {counted}")
+
+
+def cycle_breakdown(counts):
+    """Diagnostic only (--show-scheduled-cycles): how the schedule length relates to the count."""
+    if not counts["verified_shape"]:
+        return (f"{counts['scheduled_cycles']} scheduled cycles; kernel is not one linear schedule between "
+                f"two pause bundles, so no relation is asserted")
+    empty = counts["empty_bundles"]
+    return (f"{counts['scheduled_cycles']} scheduled cycles + {PAUSE_BUNDLES} pause bundles"
+            + (f" - {empty} empty bundle{'s' if empty > 1 else ''} (not counted by the simulator)" if empty else ""))
 
 
 def simulator_scratch_size(scratch_size, max_addr):
@@ -525,6 +619,14 @@ def validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only
                 else:
                     print(f"  addr={addr}, val={val}")
         raise
+
+    # The headline count is computed from the bundles (simulator_cycles); it must equal what the
+    # Machine counted while executing them (it would not if the kernel ever branched).
+    try:
+        check_executed_cycles(machine.cycle, instrs)
+    except CycleAccountingError as e:
+        print(f"\n  !! {e}")
+        return False
 
     # Verify against reference
     ref_mem = list(reference_kernel2(mem))[-1]

@@ -37,7 +37,9 @@ def test_out_of_sample_plans_are_predicted_too_low():
     oos = {o["name"]: o for o in res["out_of_sample"]}
     assert set(oos) == {"gm_idx", "gm_idx_d1bits", "gm_path", "gm_path_r4bits"}
     assert all(o["error"] <= -20 for o in oos.values())
-    assert (oos["gm_idx"]["cycles"], oos["gm_idx_d1bits"]["cycles"]) == (1051, 1058)
+    # The checked-in dataset is cycle format 1 ("cycles" = schedule length), read through
+    # scripts/cycle_metric.migrate: the fit and these out-of-sample figures are unchanged.
+    assert (oos["gm_idx"]["scheduled_cycles"], oos["gm_idx_d1bits"]["scheduled_cycles"]) == (1051, 1058)
 
 
 def test_es_formula_is_the_fitted_formula():

@@ -14,7 +14,7 @@ def test_joint_search_can_win_when_both_single_axes_lose(monkeypatch):
         if left == groups:
             return {"scratch_exceeded": True}
         score = 100 + raw + left + right - 6 * min(raw, max(left, right))
-        return {"simulator_cycles": score, "schedule_cycles": score - 2,
+        return {"simulator_cycles": score, "scheduled_cycles": score - 2,
                 "demand": dict.fromkeys(prefixes.CAPACITY, 20)}
 
     monkeypatch.setattr(prefixes, "measure", measure)

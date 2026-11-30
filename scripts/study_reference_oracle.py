@@ -85,7 +85,7 @@ def reference_contract(kernel):
             regions = ("header", "tree", "indices", "values", "extra")
             changes = {region: sum(a != b for a, b in zip(machine.mem[lo:hi], expected[lo:hi]))
                        for region, lo, hi in zip(regions, ends, ends[1:])}
-            results[model.__name__] = {"cycles": machine.cycle, "different_words": changes}
+            results[model.__name__] = {"cycles": machine.cycle, "cycle_format": 2, "different_words": changes}
     return results
 
 

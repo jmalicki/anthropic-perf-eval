@@ -92,6 +92,8 @@ def main():
     load = lambda path: json.loads(Path(path).read_text())
     report = {"reference": reference_trace(args.reference_source, load(args.reference_kernel))}
     for label, schedule, kernel in args.ours:
+        if label in report:
+            parser.error(f"--ours label {label!r} is reserved or repeated")
         report[label] = local_trace(load(schedule), load(kernel))
     args.out.write_text(json.dumps(report, indent=2) + "\n")
 

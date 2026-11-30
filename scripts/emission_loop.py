@@ -58,6 +58,7 @@ sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != _HERE]
 sys.path.insert(0, ROOT)
 
 from scripts import emission_structure as es  # noqa: E402
+from scripts.cycle_metric import CYCLE_FORMAT, migrate  # noqa: E402
 from solver.emission_plan import describe_plan, expand_plan, load_plan  # noqa: E402
 
 CAPPABLE = ("load", "flow", "valu")
@@ -413,6 +414,21 @@ def schedule_summary(sched: Mapping) -> dict:
     }
 
 
+def migrate_state(state: Mapping) -> tuple[dict, list]:
+    """(builds, trace) of a loop state file in cycle format 2 (scripts/cycle_metric.py).
+    States written before the format marker stored the schedule length as "cycles" and the
+    simulator count as "simulator_cycles" (legacy="scheduled")."""
+    builds = {key: migrate(b, legacy="scheduled") for key, b in state["builds"].items()}
+    trace = [migrate(e, legacy="scheduled") for e in state.get("trace", [])]
+    return builds, trace
+
+
+def best_build(builds) -> dict | None:
+    """The valid build with the shortest schedule ("scheduled_cycles"), ties by simulator cycles."""
+    ok = [b for b in builds if b["valid"]]
+    return min(ok, key=lambda b: (b["scheduled_cycles"], math.inf if b["cycles"] is None else b["cycles"])) if ok else None
+
+
 class Stage2:
     """Builds plans (each at most once), proves and validates them, and keeps what the loop
     needs in a state file so that later runs reuse the builds."""
@@ -453,9 +469,8 @@ class Stage2:
                                  f"installed {self.scheduler}: they are not comparable; use a new --state")
             if not check_scheduler and recorded is not None:
                 self.scheduler = recorded
-            self.builds = state["builds"]
+            self.builds, self.trace = migrate_state(state)
             self.rowtable = RowTable.from_json(state["row_table"])
-            self.trace = state.get("trace", [])
 
     def save(self):
         if self.state_path:
@@ -465,8 +480,10 @@ class Stage2:
                                                    "trace": self.trace})
 
     def best(self) -> dict | None:
-        ok = [b for b in self.builds.values() if b["valid"]]
-        return min(ok, key=lambda b: (b["cycles"], b["simulator_cycles"])) if ok else None
+        """The valid build with the shortest schedule (ties: fewest simulator cycles). The loop
+        ranks by schedule length on purpose: its incumbent bound "floor < best" compares the
+        capacity floor, a lower bound on the schedule, not on the pause bundles."""
+        return best_build(self.builds.values())
 
     def _failed(self, rows, name: str, key: str, error: str, peak_live: int | None = None) -> dict:
         """Record a plan the scheduler could not build within the scratch budget
@@ -476,7 +493,8 @@ class Stage2:
             "name": name, "plan": describe_plan(rows), "rows": [list(r) for r in rows],
             "group_counts": counts_key(rows, self.ctx), "counts": counts,
             "predicted_floor": es.choice_floor(counts)["cycles"], "emitted_floor": None,
-            "counts_match": None, "cycles": None, "simulator_cycles": None, "proved": False, "passed": False,
+            "counts_match": None, "cycles": None, "simulator_cycles": None, "scheduled_cycles": None,
+            "cycle_format": CYCLE_FORMAT, "proved": False, "passed": False,
             "valid": False, "peak_live": peak_live, "budget_exceeded": True,
             "error": error[:2000], "summary": None, "row_violations_on_merge": [], "kernel": None,
         }
@@ -514,8 +532,9 @@ class Stage2:
             "name": name, "plan": describe_plan(rows), "rows": [list(r) for r in rows],
             "group_counts": counts_key(rows, self.ctx), "counts": counts,
             "predicted_floor": row["predicted_floor"], "emitted_floor": row["emitted_floor"],
-            "counts_match": row["counts_match"], "cycles": row["cycles"],
-            "simulator_cycles": row["simulator_cycles"], "proved": row["proved"], "passed": row["passed"],
+            "counts_match": row["counts_match"], "cycles": row["cycles"], "simulator_cycles": row["cycles"],
+            "scheduled_cycles": row["scheduled_cycles"], "cycle_format": CYCLE_FORMAT,
+            "proved": row["proved"], "passed": row["passed"],
             "valid": bool(row["counts_match"] and row["proved"] and row["passed"]),
             "peak_live": row["peak_live"], "max_addr": row.get("max_addr"),
             "budget_exceeded": row["budget_exceeded"],
@@ -534,7 +553,7 @@ class Stage2:
                 os.unlink(row["kernel"])
         self.save()
         self.log(f"    built {name}: {rec['plan']} -> floor {rec['predicted_floor']}, "
-                 f"{rec['cycles']} / {rec['simulator_cycles']} cycles, peak live {rec['peak_live']}, "
+                 f"{rec['cycles']} cycles, peak live {rec['peak_live']}, "
                  f"proved={rec['proved']} passed={rec['passed']}")
         return rec, True
 
@@ -556,7 +575,8 @@ def _record(stage2: Stage2, mode: str, it: int, res: dict, rec: dict | None, bui
              "solves": res.get("solves", []), "tie_break": res.get("tie_break")}
     if rec is not None:
         entry.update(plan=rec["plan"], floor=rec["predicted_floor"], cycles=rec["cycles"],
-                     simulator_cycles=rec["simulator_cycles"], proved=rec["proved"], passed=rec["passed"])
+                     simulator_cycles=rec["cycles"], scheduled_cycles=rec["scheduled_cycles"],
+                     cycle_format=CYCLE_FORMAT, proved=rec["proved"], passed=rec["passed"])
     if "objective" in res:
         entry["objective"] = res["objective"]
         entry["capped_cycles"] = res["capped_cycles"]
@@ -585,20 +605,20 @@ def loop_nogood(stage2: Stage2, budget: int, patience: int, time_limit: float,
     best = stage2.best()
     stale = 0
     for it in range(budget):
-        incumbent = best["cycles"] if best and not max_util else None
+        incumbent = best["scheduled_cycles"] if best and not max_util else None
         res = solve(stage2, nogoods=_built_nogoods(stage2), incumbent=incumbent, time_limit=time_limit,
                     max_util=dict(max_util or {}))
         if res["status"] == "infeasible":
             _record(stage2, mode, it, res, None, False, "exhausted: no unbuilt plan with floor < incumbent")
             break
         rec, built = stage2.evaluate(res["rows"], f"{mode}{it}")
-        improved = rec["valid"] and (best is None or rec["cycles"] < best["cycles"])
+        improved = rec["valid"] and (best is None or rec["scheduled_cycles"] < best["scheduled_cycles"])
         best = rec if improved else best
         stale = 0 if improved else stale + 1
         _record(stage2, mode, it, res, rec, built,
                 "no-good on this plan" + (f"; caps {dict(max_util)}" if max_util else
                                           "; no valid incumbent yet, no cut" if best is None else
-                                          f"; incumbent floor < {best['cycles']}")
+                                          f"; incumbent floor < {best['scheduled_cycles']} scheduled")
                 + (" (new best)" if improved else ""))
         if stale >= patience:
             break
@@ -718,7 +738,7 @@ def loop_topk(stage2: Stage2, k: int, time_limit: float, objective: str, per_lev
         at_level += 1
         rec, built = stage2.evaluate(res["rows"], f"{mode}{it}")
         builds += 1
-        improved = rec["valid"] and (best is None or rec["cycles"] < best["cycles"])
+        improved = rec["valid"] and (best is None or rec["scheduled_cycles"] < best["scheduled_cycles"])
         best = rec if improved else best
         _record(stage2, mode, it, res, rec, built,
                 f"score {level} ({objective}), level {levels_seen} of this run, plan {at_level} at that level"
@@ -780,7 +800,7 @@ def loop_caps(stage2: Stage2, budget: int, patience: int, time_limit: float, ste
     for it in range(budget):
         res = solve(stage2, max_util=caps, time_limit=time_limit)
         rec, built = stage2.evaluate(res["rows"], f"{mode}{it}")
-        improved = rec["valid"] and (best_rec is None or rec["cycles"] < best_rec["cycles"])
+        improved = rec["valid"] and (best_rec is None or rec["scheduled_cycles"] < best_rec["scheduled_cycles"])
         if improved:
             best_rec, best_caps, tried, stale = rec, dict(caps), set(), 0
         else:
@@ -840,7 +860,7 @@ def loop_rows(stage2: Stage2, budget: int, patience: int, time_limit: float, cut
     for it in range(budget):
         table_then = RowTable.from_json(stage2.rowtable.to_json())
         specs = table_then.window_specs(base)
-        incumbent = best["cycles"] if best else None
+        incumbent = best["scheduled_cycles"] if best else None
         margin = rows_overestimate(stage2) if cut == "heuristic" else None
         res = solve(stage2, windows=specs, nogoods=_built_nogoods(stage2), time_limit=time_limit,
                     floor_incumbent=incumbent,
@@ -855,13 +875,14 @@ def loop_rows(stage2: Stage2, budget: int, patience: int, time_limit: float, cut
         rec, built = stage2.evaluate(res["rows"], f"rows{it}")
         # The plan's own classes against the table its plan was solved with.
         violations = rec["row_violations_on_merge"] if built else []
-        improved = rec["valid"] and (best is None or rec["cycles"] < best["cycles"])
+        improved = rec["valid"] and (best is None or rec["scheduled_cycles"] < best["scheduled_cycles"])
         best = rec if improved else best
         stale = 0 if improved else stale + 1
         _record(stage2, "rows", it, res, rec, built,
                 f"no-good on this plan; row table refined from it; "
                 + ("no valid incumbent yet, no cut" if best is None else
-                   f"floor < {best['cycles']}" if cut == "sound" else f"M < {best['cycles']} + overestimate")
+                   f"floor < {best['scheduled_cycles']} scheduled" if cut == "sound"
+                   else f"M < {best['scheduled_cycles']} scheduled + overestimate")
                 + (" (new best)" if improved else ""),
                 {"windows": len(specs), "rows_bound": predicted["bound"], "rows_window": [predicted["t"], predicted["q"]],
                  "violations": len(violations),
@@ -905,7 +926,8 @@ def spearman(xs, ys) -> float | None:
 
 
 def surrogates(stage2: Stage2, caps: Mapping[str, float] | None) -> list[dict]:
-    """Per valid build: each candidate objective next to its scheduled cycles."""
+    """Per valid build: each candidate objective next to its scheduled cycles (the surrogates
+    model the schedule), and its simulator cycles under "cycles"."""
     out = []
     for b in stage2.builds.values():
         if not b["valid"]:
@@ -913,7 +935,7 @@ def surrogates(stage2: Stage2, caps: Mapping[str, float] | None) -> list[dict]:
         rows = b["rows"]
         rb = stage2.rowtable.bound(rows)
         out.append({
-            "plan": b["plan"], "name": b["name"], "cycles": b["cycles"],
+            "plan": b["plan"], "name": b["name"], "cycles": b["cycles"], "scheduled_cycles": b["scheduled_cycles"],
             "floor": b["predicted_floor"],
             "floor_plus_rows": max(b["predicted_floor"], rb["bound"]),
             "capped_floor": capped_floor(b["counts"], caps) if caps else None,
@@ -921,7 +943,7 @@ def surrogates(stage2: Stage2, caps: Mapping[str, float] | None) -> list[dict]:
             "static_bound_any": b["summary"]["static_bound_any"],
             # Calibrated heuristic of the load-tail greedy's cycles (es.GREEDY_MODEL), not a bound.
             "greedy_model": es.greedy_model_cycles(b["counts"]),
-            "rows_le_cycles": max(b["predicted_floor"], rb["bound"]) <= b["cycles"],
+            "rows_le_cycles": max(b["predicted_floor"], rb["bound"]) <= b["scheduled_cycles"],
             "peak_live": b.get("peak_live"), "max_addr": b.get("max_addr"),
             # Post-build diagnostic, not a stage-1 surrogate: vector work the greedy left on the
             # VALU (native vector ops not shifted, plus selects lowered to multiply_adds on the
@@ -945,7 +967,7 @@ def correlation_table(points: Sequence[Mapping], subset: str = "all") -> list[di
     rows = []
     for name in ("floor", "floor_plus_rows", "capped_floor", "capped_floor_flow90", "static_bound_any",
                  "greedy_model", "valu_after_greedy_shift"):
-        pts = [(p[name], p["cycles"]) for p in points if p.get(name) is not None]
+        pts = [(p[name], p["scheduled_cycles"]) for p in points if p.get(name) is not None]
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         rows.append({"surrogate": name, "subset": subset, "n": len(pts), "pearson": pearson(xs, ys),
                      "spearman": spearman(xs, ys)})
@@ -960,10 +982,10 @@ def format_correlations(rows) -> str:
 
 
 def format_trace(trace) -> str:
-    lines = ["| Mode | Iter | Plan | Floor | Objective | Cycles (sched / sim) | Built | Feedback |",
+    lines = ["| Mode | Iter | Plan | Floor | Objective | Cycles | Built | Feedback |",
              "|---|---|---|---|---|---|---|---|"]
     for e in trace:
-        cyc = f"{e['cycles']} / {e['simulator_cycles']}" if "cycles" in e else "-"
+        cyc = e.get("cycles") if e.get("cycles") is not None else "-"
         lines.append(f"| {e['mode']} | {e['iter']} | {e.get('plan', '-')} | {e.get('floor', '-')} | "
                      f"{e.get('objective', '-')} | {cyc} | {'yes' if e['built'] else 'no'} | {e['feedback']} |")
     return "\n".join(lines)
@@ -1188,7 +1210,7 @@ def main(argv=None) -> int:
     points = surrogates(stage2, caps_found)
     loop_names = [p for p in points if not p["name"].startswith("seed")]
     best = stage2.best()
-    near = [p for p in points if best and p["cycles"] <= best["cycles"] + args.near]
+    near = [p for p in points if best and p["scheduled_cycles"] <= best["scheduled_cycles"] + args.near]
     corr = (correlation_table(points, "all builds") + correlation_table(loop_names, "loop plans")
             + correlation_table(near, f"within {args.near} of best"))
     failed = failed_builds(stage2)
@@ -1214,7 +1236,7 @@ def main(argv=None) -> int:
     for b in failed:
         print(f"  {b['name']}: {b['plan']} (floor {b['floor']}, peak {b['peak_live']}): {b['error'][:160]}")
     if best:
-        print(f"best: {best['plan']} -> {best['cycles']} / {best['simulator_cycles']} cycles "
+        print(f"best: {best['plan']} -> {best['cycles']} cycles "
               f"(floor {best['predicted_floor']}, kernel {best['kernel']})")
     if args.json:
         with open(args.json, "w") as f:
