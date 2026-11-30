@@ -238,6 +238,7 @@ EMISSION_DEFAULTS = {
     # binding expanded); None without that transform.
     "transform_plan": None,
     "route_lane_site": None,
+    "pack_xor_prefix": None,
     "pure_cse_classes": None,
     "pure_cse_signature": None,
 }
@@ -248,7 +249,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "route-lanes-bank-sites", "pure-cse"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "route-lanes-bank-sites", "pure-cse", "pack-xor"]
 
 
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
@@ -389,6 +390,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "classes while keeping the emitted program.")
     group.add_argument("--pure-cse-signature",
                        help="SSA signature from discovery, required with nonempty --pure-cse-classes.")
+    group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
+                       help="Number of discovered pack-xor sites to apply in each consumer round")
     group.add_argument("--transform-plan", default=EMISSION_DEFAULTS["transform_plan"], metavar="PATH",
                        help="The plan --transform tree-access applies (same JSON format as --emission-plan; "
                             "required with that transform, an error without it)")
@@ -465,6 +468,14 @@ def emission_options(get) -> dict:
     ):
         raise ValueError("route_lane_site requires a terminal one-site lane routing transform")
     options["route_lane_site"] = route_site
+    if options["pack_xor_prefix"] is None and isinstance(plan, dict):
+        options["pack_xor_prefix"] = plan.get("pack_xor_prefix")
+    prefix = options["pack_xor_prefix"]
+    if prefix is not None:
+        if "pack-xor" not in (options["transform"] or []):
+            raise ValueError("pack_xor_prefix requires the pack-xor transform")
+        if not isinstance(prefix, (list, tuple)) or any(type(n) is not int or n < 0 for n in prefix):
+            raise ValueError("pack_xor_prefix must be a list of nonnegative counts")
     if isinstance(plan, dict) and "pure-cse" in (options["transform"] or []):
         for name in ("pure_cse_classes", "pure_cse_signature"):
             if options[name] is None:
