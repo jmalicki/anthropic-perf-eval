@@ -222,6 +222,18 @@ def test_fma_with_non_boolean_factor_is_not_a_select():
     assert T.defs[T.fma(bit, b, a)][0] == "sel"
 
 
+def test_constant_select_arms_require_a_bit_to_be_affine():
+    T, layout = _terms()
+    raw = T.mem(T.const(layout.values_p))
+    bit = T.binop("&", raw, T.const(1))
+    true, false = T.const(0xFFFF_FFFF), T.const(2)
+    selected = T.select(bit, true, false)
+    assert T.defs[selected][0] == "sel"  # A temporal store still sees the decision tree.
+    assert T.linear(0, [(selected, 1)]) == T.linear(2, [(bit, -3)])
+    unrestricted = T.select(raw, true, false)
+    assert T.linear(0, [(unrestricted, 1)]) == unrestricted
+
+
 def test_guarded_two_bit_path_select_normalizes_to_mirror_update():
     T, layout = _terms()
     a, b = T.mem(T.const(layout.values_p)), T.mem(T.const(layout.values_p + 1))

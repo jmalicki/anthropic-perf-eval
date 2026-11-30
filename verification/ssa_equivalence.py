@@ -409,6 +409,15 @@ class NormTerms(Terms):
             return term[1], {}
         if term[0] == "lin":
             return term[1], dict(term[2])
+        if term[0] == "sel" and self.is_bool(term[1]):
+            _, cond, yes, no = term
+            t_const, f_const = self.const_value(yes), self.const_value(no)
+            if t_const is not None and f_const is not None:
+                # R24. Keep the select itself visible to temporal stores.
+                # Only its arithmetic users need the affine representation.
+                base, atoms = self._lin_parts(cond)
+                delta = t_const - f_const
+                return f_const + delta * base, {a: delta * coeff for a, coeff in atoms.items()}
         return 0, {t: 1}
 
     def linear(self, c: int, parts: list[tuple[int, int]]) -> int:
