@@ -482,7 +482,66 @@ Falsifiers:
   than one slice out of five. Then the evaluation itself is not measuring the right thing, and
   the result is inconclusive.
 
-## 9. Open questions
+## 9. Counterexample-guided diagnostic
+
+What to conclude when a plan Stage 1 left off the front wins.
+
+**Definition.** A **reversal** is a pair of plans `X` and `Y` with all of the following:
+
+- Stage 1 left `X` off the front because `Y` dominated it, in Stage 1's coordinates and scope;
+- both are realised in the **same external context** (same surrounding kernel and the same pins);
+- Stage 2 solved each to **proved optimality** (not FEASIBLE, not a timeout);
+- `X` is **verified**: proved against its SSA program and passing simulation
+  (`verification/kernel_dataflow.py`, `scripts/check_upstream.sh --strict`);
+- `X` takes strictly fewer simulator cycles than `Y`.
+
+If `X` beats every front plan, each of its dominators gives such a pair.
+
+**THEOREM.** A reversal shows that at least one of these assumptions failed for that pair:
+
+- the dominance coordinates are **incomplete** (they miss a quantity that matters);
+- the dominance **scope** does not cover this context;
+- cycles are **not monotone** in the coordinates.
+
+*Sketch.* If the coordinates were complete, the scope covered the context and cycles were
+monotone, then `d(Y) <= d(X)` would give `opt(Y) <= opt(X)`, contradicting `opt(X) < opt(Y)`.
+Witness (b), context 1, is a reversal: `X = B`, `Y = A`, and the coordinates are incomplete.
+
+**THEOREM (things that are not reversals).**
+
+- **A missed unsupported point.** Here `X` is not dominated by any plan, but a weighted sum never
+  picked it (section 6.1). That is a frontier-discovery failure, not a reversal. If `X` lay in a box
+  the ledger had closed, the recall invariant of section 6.2 was broken. That is a bug in Stage 1,
+  not evidence about the coordinates.
+- **A timeout.** If Stage 2 stopped on its budget for `Y`, then `Y`'s cycles are only an upper bound
+  on `opt(Y)`. `X` winning shows nothing about dominance (uncertainty note, D5).
+- **An epsilon loss.** Here `X` was epsilon-covered by `Y` but not dominated. If `X` wins by no more
+  than the stated approximation allows, that is the declared epsilon error. It is not a reversal.
+
+Sketch: in each case one premise of the definition is missing.
+
+**Procedure on a reversal (SCOPED GUARANTEE: it changes only Stage 1's coordinates or scope, never
+the objective).**
+
+1. **Log the pair.** Record the winner `X`, the front plan `Y` that dominated it, both envelopes,
+   both Stage 2 witnesses and the context.
+2. **Find what changed.** Look for a context fact or a coordinate that separates them: an input
+   arrival time, a window with no free slots, a scratch word, a shared definition. Compare the two
+   placements cycle by cycle against the conditions of section 3. The first condition that fails
+   points to the missing quantity.
+3. **Add the smallest fix.** Propose the smallest missing variable or conditional interface that
+   would have kept `X` on the front. For witness (b) this is the input-to-output latency matrix.
+   Prefer a conditional field (valid only when a stated context holds) to a new global coordinate.
+4. **Validate it on held-out pairs.** Check pairs not used to find the fix: the new coordinate must
+   prevent the reversal there without new reversals appearing.
+5. **Watch the cost.** Measure front size per site and Stage 1 solve cost before and after. Every
+   new coordinate raises the size bound of section 6.3. A fix that inflates fronts past `K` counts
+   against hypothesis H (section 1, falsifier 2).
+
+Keep the single objective: simulator cycles. A reversal is evidence about the proxies, not a
+reason to change the objective. Change the objective only if the problem itself changes.
+
+## 10. Open questions
 
 1. Can the converse of the substitution theorem (section 3) be proved for contexts made of legal
    ops of this ISA, including 8-word alignment and memory ordering?
