@@ -15,7 +15,7 @@ from scripts.verify_address_execution_contracts import PLAN
 from solver.emission_plan import expand_plan
 
 
-def lease(schedule, offsets):
+def lease(schedule, records):
     """Check the fixed external frame and all possible record keys on both headers."""
     ops = schedule["ssa_ops"]
     defs = {int(o["dest"][1:-2]): o for o in ops if o.get("dest")}
@@ -50,6 +50,7 @@ def lease(schedule, offsets):
             return max(a[0] for a in args), sum(a[1] for a in args)
         return None
 
+    depths = {r["depth"] for r in records}
     writes = []
     inputs = []
     outputs = []
@@ -69,16 +70,18 @@ def lease(schedule, offsets):
             inputs.append((t, base[1]))
         elif tag == "store_data" and op == "vstore" and base and base[0] == 6:
             outputs.append((t, base[1]))
-        elif op == "vload" and tag == "tree_access" and src["round"] % 11 in offsets:
+        elif op == "vload" and tag == "tree_access" and src["round"] % 11 in depths:
             lookups.append((t, src["round"] % 11))
         elif o["engine"] == "store":
             other.append(o["id"])
-    if other or len(writes) != 63 or len(inputs) != 32 or len(outputs) != 32:
+    if other or len(inputs) != 32 or len(outputs) != 32:
         raise ValueError(
             f"unsupported access inventory: {len(writes)}/{len(inputs)}/{len(outputs)}, other {other}"
         )
+    extent = max(r["offset"] + (3 + int("anchor" in r)) * (1 << r["depth"]) for r in records)
     if (
-        {a for _, a in writes} != set(range(0, 504, 8))
+        len(writes) != (extent + 7) // 8
+        or {a for _, a in writes} != set(range(0, extent, 8))
         or {a for _, a in inputs} != set(range(0, 256, 8))
         or {a for _, a in outputs} != set(range(0, 256, 8))
     ):
@@ -90,12 +93,16 @@ def lease(schedule, offsets):
     if any(r > w for r, a in inputs for w, b in writes if overlaps(256 + a, b)):
         raise ValueError("setup may overwrite an unconsumed input")
     by_depth = Counter(d for _, d in lookups)
-    if by_depth != {3: 512, 5: 256, 7: 256}:
+    if by_depth != {d: 256 * len(range(d, 16, 11)) for d in depths}:
         raise ValueError(f"unexpected lookup groups {by_depth}")
-    for depth, base in offsets.items():
+    for record in records:
+        depth, base = record["depth"], record["offset"]
+        width = 3 + int("anchor" in record)
+        if record.get("lookbehind"):
+            base -= 8 - width
         # The source emitter uses native node order. Both memory contracts
         # place V=I+256; every eight-word read fits within the two arrays.
-        starts = range(base, base + 3 * (1 << depth), 3)
+        starts = range(base, base + width * (1 << depth), width)
         if min(starts) < 0 or max(starts) + 8 > 512:
             raise ValueError("read outside the storage contract")
         first = min(t for t, d in lookups if d == depth)
@@ -117,7 +124,7 @@ def lease(schedule, offsets):
                 min(t for t, k in lookups if k == d),
                 max(t for t, k in lookups if k == d),
             ]
-            for d in offsets
+            for d in sorted(depths)
         },
     }
 
@@ -175,7 +182,7 @@ def main():
                 **simulator_check(tape),
                 "peak": stats["peak_live"],
                 "slots": dict(Counter(o["engine"] for o in graph["ops"])),
-                "lease": lease(graph, offsets),
+                "lease": lease(graph, opts["packet_records"]),
             }
             if form == "initial":
                 sites = sorted(
@@ -196,6 +203,32 @@ def main():
                         graph,
                     )
                 )
+    for name, anchor, consume in [
+        ("packed", False, False),
+        ("pointer-ignored", True, False),
+        ("pointer-used", True, True),
+    ]:
+        source = {"depth": 5, "offset": 0, "fields": [0, 1, 2]}
+        target = {"depth": 7, "offset": 128 if anchor else 96, "fields": [0, 1, 2],
+                  "lookbehind": True, "lease_values": True}
+        if anchor:
+            source["anchor"] = {"field": 3, "target_depth": 7}
+        if consume:
+            target["lookup"] = "anchor"
+        records = [source, target]
+        opts = options | {"packet_records": records, "deep_pointer_mode": "off",
+                          "deep_pointer_prefix": None, "packet_address_reuse_prefix": None}
+        ssa = args.out / (name + ".ssa.json")
+        tape, stats = build_kernel_with_args(emission_plan=emission, output_json=str(ssa.resolve()),
+                                             verbose=False, **opts)
+        graph = json.loads(ssa.read_bytes())
+        save_kernel_to_json(tape, str(args.out / (name + ".kernel.json")), 10, 256, 16, 123)
+        result[name] = {
+            **simulator_check(tape),
+            "peak": stats["peak_live"],
+            "slots": dict(Counter(o["engine"] for o in graph["ops"])),
+            "lease": lease(graph, records),
+        }
     (args.out / "summary.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
 
