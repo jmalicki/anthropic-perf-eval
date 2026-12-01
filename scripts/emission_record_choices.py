@@ -18,10 +18,12 @@ def control(options):
 def discover(schedule, *, rows, options):
     proposals = propose(options | {"emission_plan": rows})
     if not proposals:
-        return None, {}
+        return None, {}, {}
     # Candidate depths borrow the same index storage. Model one lease, including
     # its producer and consumer together, instead of combining overlapping cuts.
-    return proposals[min(proposals)]
+    depth = min(proposals)
+    problem, recipes = proposals[depth]
+    return problem, recipes, {"record_depth": depth, "uncompared_depths": sorted(proposals.keys() - {depth})}
 
 
 def candidate(cover, recipes, source, options):
@@ -44,26 +46,36 @@ def verify_lookup_edges(schedule, choices):
     for op in ops.values():
         if dest := op.get("dest"):
             definitions[dest] = op
-        region = op.get("region", {})
+        region = op.get("region") or {}
         if op["opcode"] == "vload" and region.get("kind", "").startswith("tree_access:"):
-            loads[region["round"], region["depth"], region["group"]].append(op)
+            # Native SSA emits these reads in original lane order. Issue-time
+            # order can differ and isn't used here.
+            loads[region.get("round"), region.get("depth"), region.get("group")].append(op)
+
+    def input_id(op, index):
+        srcs = op.get("srcs", ())
+        return srcs[index].get("VReg", {}).get("id") if index < len(srcs) else None
+
+    def lane_id(group, index):
+        group_lanes = lanes.get(group, ())
+        return group_lanes[index] if index < len(group_lanes) else None
 
     def uses_anchor(load, prior, field, lane):
-        if len(load["dep_ids"]) != 1:
+        predecessors = load.get("dep_ids", ())
+        if len(predecessors) != 1:
             return False
-        fma = ops[load["dep_ids"][0]]
-        if fma["opcode"] != "multiply_add":
+        fma = ops.get(predecessors[0], {})
+        if fma.get("opcode") != "multiply_add":
             return False
-        dest = fma["dest"][1:-2]
-        addend_group = str(fma["srcs"][2]["VReg"]["id"])
-        source_group = prior["dest"][1:-2]
-        addend = definitions.get(f"v{lanes[addend_group][lane]}_s") if addend_group in lanes else None
+        address = lane_id((fma.get("dest") or "")[1:-2], lane)
+        source = lane_id((prior.get("dest") or "")[1:-2], field)
+        anchor = lane_id(str(input_id(fma, 2)), lane)
+        addend = definitions.get(f"v{anchor}_s", {})
         return (
-            dest in lanes and lanes[dest][lane] == load["srcs"][0]["VReg"]["id"]
-            and addend is not None and addend["opcode"] == "+"
-            and addend["dep_ids"] == [prior["id"]]
-            and addend["srcs"][0]["VReg"]["id"] == lanes[source_group][field]
-            and addend["srcs"][1]["VReg"]["id"] == 0
+            address is not None and address == input_id(load, 0)
+            and source is not None and addend.get("opcode") == "+"
+            and addend.get("dep_ids") == [prior["id"]]
+            and source == input_id(addend, 0) and input_id(addend, 1) == 0
         )
 
     height = schedule["run_options"]["forest_height"]

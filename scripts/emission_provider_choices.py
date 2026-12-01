@@ -35,7 +35,7 @@ def discover(schedule, *, rows, options):
     # Fixed issue outside the cover can change on a rebuild, so it is not
     # counted as an invariant part of the Stage 1 lower-bound model.
     problem = Problem(tuple(sorted(inputs)), tuple(demanded), tuple(providers), tuple(baseline))
-    return problem, recipes
+    return problem, recipes, {}
 
 
 def candidate(cover, recipes, source, options):

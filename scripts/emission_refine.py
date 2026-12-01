@@ -333,13 +333,17 @@ def main(argv=None):
                 trace.append({"source": "providers", "status": "UNRESOLVED", "reason": "source exceeds scratch"})
             else:
                 source = json.loads(capture.read_text())
-                problem, recipes = adapter.discover(source, rows=rows, options=source_options)
-                if not recipes:
-                    trace.append({"source": "providers", "status": "NO_MATCH"})
-                else:
+                discovery = {"source": "providers", "family": args.provider_family}
+                try:
+                    problem, recipes, scope = adapter.discover(source, rows=rows, options=source_options)
+                except ValueError as exc:
+                    if args.provider_family == "address":
+                        raise
+                    recipes, scope = {}, {"status": "UNRESOLVED", "reason": str(exc)}
+                if recipes:
                     with multiprocessing.get_context("spawn").Pool(1) as pool:
                         selection = pool.apply(solve_providers, (problem,), {"tie_limit": args.provider_budget})
-                    trace.append({"source": "providers", **selection})
+                    trace.append(discovery | scope | selection)
                     for cover in selection["covers"]:
                         trial, choices = adapter.candidate(cover, recipes, source, options)
                         if trial == options:
@@ -356,6 +360,8 @@ def main(argv=None):
                         trace[-1]["cover"] = cover
                         if cycles is not None and cycles < best:
                             options, best = trial, cycles
+                else:
+                    trace.append(discovery | {"status": "NO_MATCH"} | scope)
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options

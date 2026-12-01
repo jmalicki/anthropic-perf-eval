@@ -8,6 +8,11 @@ The same typed cover includes the storage provider, its setup charge and the
 consumer. Requiring the anchor port prevents pairing the anchor consumer with
 three-word storage.
 
+The provider already borrows the index array, so multiple eligible record
+depths cannot be combined in this cut. The normal command scores the
+shallowest discovered depth and records any unexamined depths in the trace.
+An incompatible seed keeps its verified incumbent and records the refusal.
+
 ```sh
 out=$(mktemp -d)
 uv run python -m scripts.emission_structure refine \
