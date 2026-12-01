@@ -217,7 +217,7 @@ The compiler change is in #257, made during build slot B. A bits-flow pair's `hi
 
 Verdict: **LOSE by 1 → MATCH**. Cycles to ready are CP-SAT optimal in all three rows.
 
-These numbers come from a build made while the slot was held. Its `--build` path is exercised in `setup_fragment.py`. The rung's own subprocess build has not been run here, because the slot was released.
+The rung's own build, as checked in (`--cached-pair-high broadcast`), was run in slot A from the #257 tree: **MATCH**, 20 against 20 cycles, ALU/VALU/LOAD/STORE/FLOW 235/120/3/0/1 on both sides.
 
 **Reduced builds.** r2/b16, r3/b64, r4/b64 and r4/b256 all change by −9, −27, −27 and −27 lanes, with no change in cycles or peak scratch. Each is PROVED, PASSED and SSA-equivalent to the old form.
 
