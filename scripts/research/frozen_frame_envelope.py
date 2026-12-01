@@ -128,7 +128,9 @@ def analyze(
     if any(value is not None and not 0 <= value <= MASK for value in entry):
         raise ValueError("entry value outside the machine word range")
     memory = [None if value is None else singleton(value) for value in entry]
-    scratch = [ZERO] * frozen_problem.SCRATCH_SIZE
+    if scratch_size <= 0:
+        raise ValueError("scratch size must be positive")
+    scratch = [ZERO] * scratch_size
     for word, value in (scratch_entry or {}).items():
         if not 0 <= word < len(scratch) or (value is not None and not 0 <= value <= MASK):
             raise ValueError('invalid abstract scratch entry')
