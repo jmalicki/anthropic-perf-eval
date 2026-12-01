@@ -33,6 +33,17 @@ def selected_trial(row, sections=SECTIONS):
     return matches[0]
 
 
+def validate_ownership(receipt, digest):
+    if receipt["schema"] != "sampled-whole-tape-exterior/v1":
+        raise ValueError("unknown ownership receipt schema")
+    seeds = receipt["seeds"]
+    if (not seeds or len(seeds) != len(set(seeds))
+            or {str(seed) for seed in seeds} != receipt["trials"].keys()):
+        raise ValueError("ownership receipt needs one trial entry per seed")
+    if receipt["public_sha256"] != digest:
+        raise ValueError("ownership receipt belongs to a different tape")
+
+
 def selected_membership(row, field, index):
     return {tuple(site) for group in row["membership"][field]
             if int(group["mask"], 16) & (1 << index) for site in group["issues"]}
@@ -270,11 +281,17 @@ def replay(code, patched, capture, seed, extra_cycles, *, perturb=False, restore
                                                            if not ENTRY < pc <= ENTRY + extra_cycles]:
         raise ValueError("relocation changed donor control path")
     extra = candidate.ports.keys() - base.ports.keys()
-    restored_words = {a: val for site in extra for a, val in candidate.ports[site]}
-    if (not base.ports.keys() <= candidate.ports.keys()
-            or any(engine != "store" for _, engine, _ in extra)
-            or restored_words != {address: memory[address] for address in restored}):
-        raise ValueError("unexpected added memory issue or bad restored word")
+    restored_words = set(restored)
+    if not base.ports.keys() <= candidate.ports.keys() or any(engine != "store" for _, engine, _ in extra):
+        raise ValueError("unexpected added memory issue")
+    written = set()
+    for site in extra:
+        for address, value in candidate.ports[site]:
+            if address not in restored_words or memory[address] != value:
+                raise ValueError("unexpected address or value in restore write")
+            written.add(address)
+    if written != restored_words:
+        raise ValueError("missing restore write")
     changed = Counter()
     for site, before in base.ports.items():
         after = candidate.ports[site]
@@ -297,7 +314,7 @@ def replay(code, patched, capture, seed, extra_cycles, *, perturb=False, restore
     if (candidate.mem[:12] != pending_frame[:12]
             or any(a != b for i, (a, b) in enumerate(zip(base.mem, candidate.mem, strict=True))
                    if i >= 12 and i not in watched and i not in restored_words)
-            or any(candidate.mem[address] != value for address, value in restored_words.items())):
+            or any(candidate.mem[address] != memory[address] for address in restored_words)):
         raise ValueError("relocation changed the outside frame")
     if candidate.mem[values:values + 256] != [
         capture["reference"][15, i, "hashed_val"] for i in range(256)
@@ -316,14 +333,8 @@ def main():
     code, digest = read(args.public, PINS[861])
     with gzip.open(args.receipt, "rt") as stream:
         receipt = json.load(stream)
-    if receipt["schema"] != "sampled-whole-tape-exterior/v1":
-        raise ValueError("unknown ownership receipt schema")
+    validate_ownership(receipt, digest)
     seeds = receipt["seeds"]
-    if (not seeds or len(seeds) != len(set(seeds))
-            or {str(seed) for seed in seeds} != receipt["trials"].keys()):
-        raise ValueError("ownership receipt needs one trial entry per seed")
-    if receipt["public_sha256"] != digest:
-        raise ValueError("ownership receipt belongs to a different tape")
     native = None
     if args.woven:
         native, _ = read(args.woven, receipt["woven_sha256"], file_sha=WOVEN_FILE_SHA)

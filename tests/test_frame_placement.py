@@ -21,7 +21,7 @@ def test_placement_guards_donor_memory_and_scratch_and_honors_read_before_commit
     calendar = FrameCalendar(
         {"load": 1, "alu": 1, "store": 1},
         [{"load": 1}, {}, {}],
-        donor_live_after=[set(), {64}, set()],
+        donor_live_after=[set(), set(), {64}],
         donor_scratch_writes=[set(), set(), set()],
         donor_last_memory_touch={19: 1},
     )
@@ -40,6 +40,7 @@ def test_placement_guards_donor_memory_and_scratch_and_honors_read_before_commit
     assert state == "OPTIMAL"
     assert assignment["capture"][0] == 1
     assert assignment["decode"][0] == 2
+    assert assignment["decode"][1].slot[1] == 65
     assert assignment["last_read"][0] == assignment["restore"][0] == 3
 
 
@@ -53,3 +54,10 @@ def test_residence_rejects_a_donor_clobber_between_save_and_restore():
         Resident("save", "use", scratch=frozenset({64}), donor_clobbers=(1,)),
     ])
     assert state == "INFEASIBLE"
+
+
+def test_restore_must_follow_the_last_donor_memory_touch():
+    calendar = FrameCalendar({"store": 1}, [{}, {}], donor_last_memory_touch={19: 1})
+    restore = Encoding("store", ("store", 41, 65), 1, 2, memory_writes=frozenset({19}))
+    assert not calendar.accepts(1, restore)
+    assert calendar.accepts(2, restore)
