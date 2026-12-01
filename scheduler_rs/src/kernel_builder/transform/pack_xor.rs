@@ -596,7 +596,11 @@ mod tests {
                 &[(4, 3, mask)],
             )
             .unwrap();
-            assert!(report.summary.contains("(1 banked, 0 routed)"), "{}", report.summary);
+            assert!(
+                report.summary.contains("(1 banked, 0 routed)"),
+                "{}",
+                report.summary
+            );
             assert_eq!(
                 stores(&trial),
                 stores(&original) + VLEN * mask.count_ones() as usize
@@ -640,7 +644,11 @@ mod tests {
             &[(4, 2, ROUTE_MASK), (4, 3, ROUTE_MASK)],
         )
         .unwrap();
-        assert!(report.summary.contains("(0 banked, 2 routed)"), "{}", report.summary);
+        assert!(
+            report.summary.contains("(0 banked, 2 routed)"),
+            "{}",
+            report.summary
+        );
         // two sites: 16 stores and one reload each; the address vectors are shared
         assert_eq!(
             count(&trial, Engine::Store, Opcode::Store),
