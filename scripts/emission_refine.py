@@ -65,6 +65,8 @@ def main(argv=None):
                         help="measured packet-address carries on the best and alternate packet plans")
     parser.add_argument("--provider-budget", type=int, default=0,
                         help="number of compatible Stage 1 provider covers to materialize and score")
+    parser.add_argument("--provider-family", choices=("address", "packet-records"), default="address",
+                        help="native provider discovery to apply with --provider-budget")
     parser.add_argument("--terminal-payload", action="store_true",
                         help="try one solver-selected terminal scalar payload plan and preserve the measured incumbent")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
@@ -128,7 +130,7 @@ def main(argv=None):
     trace = []
 
     def evaluate(rows, source, trial, result=None, *, capture=None, validator=None):
-        offsets = counts = None
+        offsets = counts = measurement = None
         refused = None
         try:
             instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=str(capture or os.devnull), verbose=False,
@@ -144,7 +146,8 @@ def main(argv=None):
             cycles = None if counts is None else counts["cycles"]
             if cycles is not None:
                 if validator is not None:
-                    measured_cycles = validator(instrs)
+                    measurement = validator(instrs)
+                    measured_cycles = measurement["cycles"]
                     if counts["verified_shape"] and measured_cycles != cycles:
                         raise ValueError("linear provider rebuild disagrees with simulator cycle metric")
                     cycles = measured_cycles
@@ -168,6 +171,8 @@ def main(argv=None):
                       "static_nonempty_bundles": None if counts is None else counts.get("static_nonempty_bundles"),
                       "issue_offsets": offsets, "solves": result["solves"] if result else [],
                       "model_objective": result["objective"] if result else None})
+        if measurement is not None:
+            trace[-1]["replay_measurement"] = measurement
         if refused is not None:
             trace[-1]["refused"] = refused
         qualifier = " (sampled maximum, not proven worst)" if counts and counts.get("score_kind") == "sampled_max_not_proven_worst" else ""
@@ -328,12 +333,15 @@ def main(argv=None):
         trace.append({"source": "packet_address", "plan": doc.copy(), **address})
     encoded_parents = [(options, best)]
     if args.provider_budget:
-        from scripts.emission_provider_choices import candidate, discover, verify
+        if args.provider_family == "packet-records":
+            from scripts import emission_record_choices as adapter
+        else:
+            from scripts import emission_provider_choices as adapter
         from solver.count_bounds.providers import solve as solve_providers
         from solver.count_bounds.replay import ReplayFailure
 
         rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
-        source_options = pinned.SHAPED | options | {"address_forms": None}
+        source_options = adapter.control(pinned.SHAPED | options)
         with tempfile.TemporaryDirectory() as tmp:
             capture = Path(tmp) / "schedule.json"
             try:
@@ -345,25 +353,25 @@ def main(argv=None):
                 trace.append({"source": "providers", "status": "UNRESOLVED", "reason": "source exceeds scratch"})
             else:
                 source = json.loads(capture.read_text())
-                problem, recipes = discover(source)
-                if not recipes:
-                    trace.append({"source": "providers", "status": "NO_MATCH"})
-                else:
+                discovery = {"source": "providers", "family": args.provider_family}
+                try:
+                    problem, recipes, scope = adapter.discover(source, rows=rows, options=source_options)
+                except ValueError as exc:
+                    if args.provider_family == "address":
+                        raise
+                    recipes, scope = {}, {"status": "UNRESOLVED", "reason": str(exc)}
+                if recipes:
                     with multiprocessing.get_context("spawn").Pool(1) as pool:
                         selection = pool.apply(solve_providers, (problem,), {"tie_limit": args.provider_budget})
-                    trace.append({"source": "providers", **selection})
+                    trace.append(discovery | scope | selection)
                     for cover in selection["covers"]:
-                        patch, choices = candidate(cover, recipes, source)
-                        previous = {str(k): v for k, v in (options.get("address_forms") or {}).items()}
-                        proposed = {str(k): v for k, v in patch["address_forms"].items()}
-                        trial = options | {"address_forms": previous | proposed}
-                        changed = any(previous.get(k, "a") != v for k, v in proposed.items())
-                        if not changed:
+                        trial, choices = adapter.candidate(cover, recipes, source, options)
+                        if trial == options:
                             continue
 
                         def check_candidate(instrs):
                             try:
-                                return verify(capture, source, choices, instrs, ctx, trial)
+                                return adapter.verify(capture, source, choices, instrs, ctx, trial)
                             except ReplayFailure as exc:
                                 raise ValueError(str(exc)) from exc
 
@@ -374,6 +382,8 @@ def main(argv=None):
                             encoded_parents.append((trial, cycles))
                         if cycles is not None and cycles < best:
                             options, best = trial, cycles
+                else:
+                    trace.append(discovery | {"status": "NO_MATCH"} | scope)
     if args.encoded_gather_choice is not None:
         from scripts.emission_encoded_gather_choices import search
         rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)

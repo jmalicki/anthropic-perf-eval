@@ -293,6 +293,12 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
                           unresolved_paths=("compile-time path-guard coverage is unresolved",))
     status = solver.Solve(model)
     result["status"] = solver.StatusName(status)
+    model_proto = model.Proto()
+    result["model_sizes"] = {
+        "variables": len(model_proto.variables),
+        "constraints": len(model_proto.constraints),
+        "intervals": sum(ct.has_interval() for ct in model_proto.constraints),
+    }
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return result
 

@@ -14,7 +14,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import scheduler_rs  # noqa: E402
-from verification.kernel_dataflow import Terms, check, explain_cycle  # noqa: E402
+from verification.kernel_dataflow import Terms, _WrittenMemory, check, explain_cycle  # noqa: E402
+from verification.memory_alias import AliasTerms  # noqa: E402
 
 
 def _build(tmp_path_factory, name, **kwargs):
@@ -53,6 +54,17 @@ def test_clean_greedy_kernel_is_proved(greedy):
     report = check(kernel, sched)
     assert report.ok, report.findings[:3]
     assert report.ssa_values > 1000
+
+
+def test_fully_covered_symbolic_load_retains_finite_value_set():
+    terms = AliasTerms()
+    memory = _WrittenMemory(terms, ())
+    selector = terms.binop("&", terms.mem(terms.const(1)), terms.const(1))
+    address = terms.select(selector, terms.const(10), terms.const(11))
+    memory.store(terms.const(10), terms.const(100))
+    assert memory.possible.get(memory.load(address)) is None
+    memory.store(terms.const(11), terms.const(101))
+    assert memory.possible.get(memory.load(address)) == {100, 101}
 
 
 # Shallow on purpose: one of the two CP-SAT smoke tests every PR runs (CLAUDE.md, test tiers).

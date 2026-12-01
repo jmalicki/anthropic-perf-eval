@@ -234,6 +234,17 @@ def test_constant_select_arms_require_a_bit_to_be_affine():
     assert T.linear(0, [(unrestricted, 1)]) == unrestricted
 
 
+def test_temporal_address_sets_keep_wrapped_offsets_and_cap_products():
+    terms, layout = _terms()
+    addresses = [*range(layout.forest_p, layout.forest_p + layout.n_nodes), *layout.value_words()]
+    bits = [terms.binop("&", terms.mem(terms.const(address)), terms.const(1))
+            for address in addresses[:13]]
+    possible = se._TemporalValueSets(terms)
+    assert possible.get(terms.linear(1, [(bits[0], -3)])) == {1, 0xFFFF_FFFE}
+    many = terms.linear(0, [(bit, 1 << i) for i, bit in enumerate(bits)])
+    assert possible.get(many) is None
+
+
 def test_affine_lut_requires_both_bits_and_equal_inner_differences():
     T, layout = _terms()
     a, b = T.mem(T.const(layout.values_p)), T.mem(T.const(layout.values_p + 1))

@@ -1,0 +1,108 @@
+"""Materialize jointly chosen record storage and lookup in normal refine."""
+
+import json
+from collections import defaultdict
+from pathlib import Path
+
+from scripts.emission_memory_choices import without_graph_choices
+from solver.count_bounds.record_layouts import propose, recipe_for, verify_shape
+from solver.count_bounds.replay import ReplayFailure, simulate_samples
+from solver.emission_plan import round_depth
+from verification.kernel_dataflow import check
+
+
+def control(options):
+    return without_graph_choices(options) | {"packet_records": None}
+
+
+def discover(schedule, *, rows, options):
+    proposals = propose(options | {"emission_plan": rows})
+    if not proposals:
+        return None, {}, {}
+    # Candidate depths borrow the same index storage. Model one lease, including
+    # its producer and consumer together, instead of combining overlapping cuts.
+    depth = min(proposals)
+    problem, recipes = proposals[depth]
+    return problem, recipes, {"record_depth": depth, "uncompared_depths": sorted(proposals.keys() - {depth})}
+
+
+def candidate(cover, recipes, source, options):
+    records = recipe_for(cover, recipes)["packet_records"]
+    if records == (options.get("packet_records") or []):
+        return options, records
+    return control(options) | {"packet_records": records or None}, records
+
+
+def verify_lookup_edges(schedule, choices):
+    """Check that a claimed anchor is the actual addend for each lane address."""
+    targets = {r["depth"] for r in choices if r.get("lookup") == "anchor"}
+    if not targets:
+        return
+    sources = {r["anchor"]["target_depth"]: r["anchor"]["field"] for r in choices if r.get("anchor")}
+    definitions, loads = {}, defaultdict(list)
+    ops = {op["id"]: op for op in schedule["ssa_ops"]}
+    lanes = schedule["vector_group_lanes"]
+    rounds, groups = schedule["run_options"]["rounds"], schedule["run_options"]["batch_size"] // 8
+    for op in ops.values():
+        if dest := op.get("dest"):
+            definitions[dest] = op
+        region = op.get("region") or {}
+        if op["opcode"] == "vload" and region.get("kind", "").startswith("tree_access:"):
+            # Native SSA emits these reads in original lane order. Issue-time
+            # order can differ and isn't used here.
+            loads[region.get("round"), region.get("depth"), region.get("group")].append(op)
+
+    def input_id(op, index):
+        srcs = op.get("srcs", ())
+        return srcs[index].get("VReg", {}).get("id") if index < len(srcs) else None
+
+    def lane_id(group, index):
+        group_lanes = lanes.get(group, ())
+        return group_lanes[index] if index < len(group_lanes) else None
+
+    def uses_anchor(load, prior, field, lane):
+        predecessors = load.get("dep_ids", ())
+        if len(predecessors) != 1:
+            return False
+        fma = ops.get(predecessors[0], {})
+        if fma.get("opcode") != "multiply_add":
+            return False
+        address = lane_id((fma.get("dest") or "")[1:-2], lane)
+        source = lane_id((prior.get("dest") or "")[1:-2], field)
+        anchor = lane_id(str(input_id(fma, 2)), lane)
+        addend = definitions.get(f"v{anchor}_s", {})
+        return (
+            address is not None and address == input_id(load, 0)
+            and source is not None and addend.get("opcode") == "+"
+            and addend.get("dep_ids") == [prior["id"]]
+            and source == input_id(addend, 0) and input_id(addend, 1) == 0
+        )
+
+    height = schedule["run_options"]["forest_height"]
+    for rnd in range(rounds - 1):
+        depth = round_depth(rnd, height)
+        if depth not in targets:
+            continue
+        for group in range(groups):
+            prior = loads[rnd - 2, depth - 2, group]
+            current = loads[rnd, depth, group]
+            if len(prior) != 8 or len(current) != 8 or any(
+                not uses_anchor(load, prev, sources[depth], lane)
+                for lane, (load, prev) in enumerate(zip(current, prior))
+            ):
+                raise ReplayFailure(f"round {rnd} group {group}: selected anchor field is absent from the lookup")
+
+
+def verify(schedule, source, choices, instrs, ctx, options):
+    materialized = json.loads(Path(schedule).read_text())
+    if (materialized["run_options"].get("packet_records") or []) != choices:
+        raise ReplayFailure("materialized record plan differs from the typed provider cover")
+    verify_shape(materialized, choices)
+    verify_lookup_edges(materialized, choices)
+    report = check(instrs, materialized)
+    if not report.ok:
+        raise ReplayFailure(report.findings[0].message)
+    return simulate_samples({
+        "instrs": instrs, "forest_height": ctx.forest_height, "batch_size": 8 * ctx.n_groups,
+        "rounds": ctx.rounds, "values_only": options.get("values_only", True),
+    })

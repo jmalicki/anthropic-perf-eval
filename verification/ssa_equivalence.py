@@ -107,6 +107,7 @@ if __package__ in (None, ""):
 
 from problem import HASH_STAGES  # noqa: E402
 from verification.kernel_dataflow import _FOLD, _WrittenMemory, VLEN, Terms, ssa_values  # noqa: E402
+from verification.memory_alias import PRODUCT_CAP, SET_CAP, ValueSets  # noqa: E402
 
 MOD = 1 << 32
 MASK = MOD - 1
@@ -792,12 +793,47 @@ def final_memory(sched: dict, image) -> dict[int, int]:
     return {addr: val[0] for addr, (val, _) in stores.items()}
 
 
+class _TemporalValueSets(ValueSets):
+    """Bounded address sets over the temporal checker's normalized terms."""
+
+    def _children(self, tid):
+        term = self.terms.defs[tid]
+        if term[0] == "lin":
+            return tuple(atom for atom, _ in term[2])
+        if term[0] == "sel":
+            return term[2:]
+        return ()
+
+    def _compute(self, tid):
+        term = self.terms.defs[tid]
+        if term[0] == "lin":
+            values = {term[1]}
+            for atom, coefficient in term[2]:
+                child = self.cache[atom]
+                if child is None or len(values) * len(child) > PRODUCT_CAP:
+                    return None
+                values = {(a + coefficient * b) % MOD for a in values for b in child}
+                if len(values) > SET_CAP:
+                    return None
+            return frozenset(values)
+        if term[0] == "sel":
+            yes, no = (self.cache[branch] for branch in term[2:])
+            if yes is not None and no is not None:
+                values = yes | no
+                if len(values) <= SET_CAP:
+                    return values
+            return None
+        lo, hi = self.terms.iv[tid]
+        return frozenset(range(lo, hi + 1)) if hi - lo < 256 else None
+
+
 class _TemporalMemory(_WrittenMemory):
     """A sparse overlay on the normalized terms for the exact initial image."""
 
     def __init__(self, terms: NormTerms):
         super().__init__(terms, ())
         self.end = terms.layout.mem_size
+        self.possible = _TemporalValueSets(terms)
 
     def load(self, address):
         term = self.terms.defs[address]
@@ -835,6 +871,9 @@ class _TemporalMemory(_WrittenMemory):
         return super().load(address)
 
     def candidate_words(self, address):
+        possible = self.possible.get(address)
+        if possible is not None:
+            return self.words.keys() & possible
         lo, hi = self.terms.iv[address]
         return (word for word in self.words if lo <= word <= hi)
 

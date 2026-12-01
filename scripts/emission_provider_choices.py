@@ -7,7 +7,11 @@ from scripts.search_address_forms import project
 from solver.count_bounds.providers import Port, Problem, Provider, Work
 
 
-def discover(schedule):
+def control(options):
+    return options | {"address_forms": None}
+
+
+def discover(schedule, *, rows, options):
     """Turn disjoint native address covers into typed Stage 1 producers."""
     projected = project(schedule)
     ops = {op["id"]: op for op in schedule["ssa_ops"]}
@@ -31,19 +35,24 @@ def discover(schedule):
     # Fixed issue outside the cover can change on a rebuild, so it is not
     # counted as an invariant part of the Stage 1 lower-bound model.
     problem = Problem(tuple(sorted(inputs)), tuple(demanded), tuple(providers), tuple(baseline))
-    return problem, recipes
+    return problem, recipes, {}
 
 
-def candidate(cover, recipes, source):
+def candidate(cover, recipes, source, options):
     selected = dict(recipes[name] for name in cover)
-    return materialise(selected, source), selected
+    patch = materialise(selected, source)
+    previous = {str(k): v for k, v in (options.get("address_forms") or {}).items()}
+    proposed = {str(k): v for k, v in patch["address_forms"].items()}
+    if not any(previous.get(k, "a") != v for k, v in proposed.items()):
+        return options, selected
+    return options | {"address_forms": previous | proposed}, selected
 
 
 def verify(schedule, source, choices, instrs, ctx, options):
-    from solver.count_bounds.replay import simulate
+    from solver.count_bounds.replay import simulate_samples
 
     implements(schedule, choices, source)
-    return simulate({
+    return simulate_samples({
         "instrs": instrs, "forest_height": ctx.forest_height, "batch_size": 8 * ctx.n_groups,
         "rounds": ctx.rounds, "values_only": options.get("values_only", True),
     })
