@@ -154,10 +154,14 @@ def main() -> int:
     ap.add_argument("--address-encoding", default="aa" + "b" * 30,
                     help="address forms per site (plans with address sites); '' = none")
     ap.add_argument("--only", nargs="*", help="restrict to these neighbourhood labels")
-    ap.add_argument("--out", type=Path, default=ROOT / "artifacts" / "neighbourhood")
+    ap.add_argument("--out", type=Path,
+                    help="kernel directory (default artifacts/neighbourhood/<json stem>; runs sharing a "
+                         "directory overwrite each other's kernels)")
     ap.add_argument("--json", type=Path)
     args = ap.parse_args()
 
+    if args.out is None:
+        args.out = ROOT / "artifacts" / "neighbourhood" / (args.json.stem if args.json else "run")
     args.out.mkdir(parents=True, exist_ok=True)
     plan = json.loads(args.plan.read_text())
     control = dict(plan["build_options"])
