@@ -182,11 +182,6 @@ impl Plan {
         self.sites.iter().any(|s| s.idx == idx && s.root == dep_idx)
     }
 
-    /// Indices of the offering broadcasts.
-    pub(crate) fn site_indices(&self) -> BTreeSet<usize> {
-        self.sites.iter().map(|s| s.idx).collect()
-    }
-
     /// The ops with the edges of every alternative removed from the sites (no RAW edge to the
     /// root, none to Derive operands): ASAP/ALAP and tightening computed on it give domains
     /// that contain every schedule of every alternative (fewer edges, wider domains).
