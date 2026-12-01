@@ -19,9 +19,10 @@ remains eligible throughout.
 
 The record alternatives need their index lease. On a seed that already uses
 that memory, `refine` opens a parallel unleased graph and keeps the exact
-original plan. The trace lists the removed graph options and pending seed
+original plan. The [trace](../studies/stage1-mixed-record-trace.json) lists the removed graph options and pending seed
 address choices. The new native layout uses a different address constructor,
-so table-local address choices from the original witness need fresh admission.
+and the reopened 895 graph has zero matching three-bit address sites for
+its 32 original choices.
 
 ## Measured controls
 
@@ -61,3 +62,11 @@ uv run python -m scripts.emission_structure refine \
   --out "$out/plan.json" --save-kernel "$out/kernel.json" --trace "$out/trace.json"
 uv run pytest -q -m deep tests/test_group_record_choices.py
 ```
+
+Use the [exact graded 895 seed](../studies/stage1-graded-address-895-plan.json)
+in the same command to reproduce the eight checked overlays. Use the
+[saved 972 plan](../studies/stage1-mixed-record-972-plan.json) with
+`--budget 0` and no provider budget to replay the mixed kernel directly.
+The trace records both kernel digests. Running the existing `address`
+provider family from the exact 895 seed keeps the live packet producer,
+checks a 900-cycle alternative, and retains 895.
