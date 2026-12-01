@@ -60,6 +60,7 @@ FEATURES = {
     "R15-8": {"extend": {"packet_strided_selects": R15_8}, "set": {"packet_layout": "child-first"}, "dose": "R15"},
     "R15-16": {"extend": {"packet_strided_selects": R15_16}, "set": {"packet_layout": "child-first"}, "dose": "R15"},
     "R4-8": {"extend": {"packet_strided_selects": R4_8}, "set": {"packet_layout": "child-first"}, "all_on_only": True},
+    "TAIL": {"set": {"greedy_load_priority": "tail"}, "extra": True},  # measurement only (ruling)
     "W16": {"extend": {"packet_strided_selects": W16}, "set": {"packet_layout": "child-first"}, "extra": True},
     # W8's memory route (child_arm_banks rows [round, group, 4] + pack-xor) lost badly alone
     # (932-988 against 895; route6-32 overflows scratch): left out of the combined builds.
