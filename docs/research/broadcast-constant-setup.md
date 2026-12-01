@@ -179,6 +179,30 @@ How the native side compares, rung by rung:
 
 The ladder rows are registered in `scripts/reduced_ladder.py` (family `setup-fragment`, cost `light`, about 1.5 s each). `docs/research/reduced-ladder.md` was not regenerated here, because doing so would drop the rows of rungs not run in this checkout.
 
+### 3a. Which constants can come from the header with no LOAD or FLOW slot
+
+This question came from W2: which startup load roots can be freed? The search used ALU ops (`+ - * // << >> ^ & |`) on header words 0..3 (16, 2047, 256, 10), which are the same in both layouts.
+
+- **Small constants: depth ≤ 2** (the scalar is ready in cycle 3 when the header vload issues in cycle 0):
+
+  | Constant | Derivation |
+  |---|---|
+  | 8 | `16 >> (16 // 16)` |
+  | 16896 | `(16 << 10) + (256 + 256)` |
+  | 4097 | `16 // 16 + 16 * 256` |
+  | 19 | `10 ^ 25` |
+  | 33 | `32 + 1` |
+  | 9 | `16 − 7` |
+  | 2, 3, 1 | similar |
+
+  All of these are in `derivations()`, and `tests/test_setup_fragment.py` checks them.
+- **Large hash constants: not reachable.** This covers 2127912214, 3345072700, C5 = 3042594569, 2899272192, and the five address magic numbers. Two searches found no derivation:
+  - an exhaustive search at depth 3 (`+ − ^ *`, both operands up to depth 2);
+  - depth 4 for `+ − ^` over all 5.6 M depth-3 values.
+
+  3925396509 and 4251993797 have depth-4 forms. Byte assembly (`(b3 << 24) | … | b0`) needs at least 5–6 ALU levels, so the vector would be ready by cycle 7–8 at the earliest.
+- **What this means for startup.** The two earliest hash constants (first uses at cycles 6 and 7) must stay `const` loads or `add_imm`. Only C5 (first use 126) and 4251993797 (first use 11) have the slack for an ALU-only source. That source costs about 8–10 ALU lanes each, in idle startup cycles.
+
 ## 4. Compiler changes as solver choices
 
 1. **Optional pair delta** (change #2, first to implement).
