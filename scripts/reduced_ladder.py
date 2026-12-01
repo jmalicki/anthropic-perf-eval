@@ -1202,6 +1202,85 @@ for _native in ("895", "generic"):
 
 
 # ============================================================================
+# Setup fragments: constant vectors and address arms (docs/research/broadcast-constant-setup.md)
+# ============================================================================
+
+SETUP_895 = ROOT / "artifacts" / "nwb"
+
+
+def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
+    def run(ctx: Context) -> Outcome:
+        from scripts.research import setup_fragment as sf
+
+        kernel, ssa = SETUP_895 / "895.kernel.json", SETUP_895 / "895.ssa.json"
+        if not kernel.exists() or not ssa.exists():
+            raise MissingInput(
+                f"{kernel} / {ssa} absent: copy the graded 895 kernel and scheduler JSON "
+                "(docs/research/broadcast-constant-setup.md, Reproduce)"
+            )
+        res = sf.run_fragment(fragment, kernel, ssa)
+        lows = {lw["lowering"]: lw for lw in res["lowerings"]}
+
+        def prog(name):
+            lw = lows[name]
+            m = lw[mode]
+            late = f", {len(m['late'])} live-outs later than the 895's first use" if m.get("late") else ""
+            met = " (met)" if m["cycles"] == m["lower_bound"] else ""
+            return Program(
+                m["cycles"],
+                m["issues"],
+                m["checked"],
+                note=f"{lw['lanes']} arithmetic lanes; {lw['note']}; bound {m['lower_bound']}{met}{late}",
+            )
+
+        bounds = [
+            Bound(
+                lows[n][mode]["lower_bound"],
+                f"{n} op list (fixed ops, any schedule)",
+                "max(critical path, engine ops / width, lanes / 60)",
+            )
+            for n in (native_low, ref_low)
+        ]
+        return Outcome(
+            native=prog(native_low),
+            reference=prog(ref_low),
+            bounds=bounds,
+            note=f"window {res['window']} cycles; mode {mode}",
+        )
+
+    return run
+
+
+_SETUP_MODES = {
+    "alone": "cycles until every live-out is ready, fragment alone",
+    "lane-bound": "fragment + 60 x window pool lanes (a window with no idle lane)",
+    "lane+load-bound": "fragment + 60 x window pool lanes + 2 x window LOAD ops",
+}
+for _frag, _ref, _kind, _modes in (
+    ("addr-arms", "880-staged/w1", "public-motif", ("lane-bound", "lane+load-bound")),
+    ("all-broadcasts", "864-header-derived", "public-motif", ("alone", "lane+load-bound")),
+    ("cached-pairs", "pair-high-bcast", "semantic-spec", ("lane-bound",)),
+):
+    for _mode in _modes:
+        register(
+            Rung(
+                name=f"setup/{_frag}/{_mode}",
+                family="setup-fragment",
+                interface=f"live-outs: {_frag} vectors of the 895 (scratch); live-ins: frozen memory image, scratch zero",
+                machine="full 12/6/2/2/1",
+                contract="live-outs equal the 895's own broadcast values (replay); memory unchanged outside "
+                "declared staging words; seeds 123, 9241",
+                native_how="895 SSA cone of the live-outs, op for op, 895 const/add_imm encodings; list-scheduled",
+                reference_how=f"{_ref} lowering (scripts/research/setup_fragment.py); list-scheduled",
+                reference_kind=_kind,
+                run=_setup(_frag, "native", _ref, _mode),
+                cost="light",
+                doc="docs/research/broadcast-constant-setup.md",
+            )
+        )
+
+
+# ============================================================================
 # Placeholders: interfaces with no runnable side yet (fill them, keep the names)
 # ============================================================================
 
