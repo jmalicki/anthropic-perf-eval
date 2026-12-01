@@ -43,6 +43,10 @@ The build driver intersects those transform prefixes with the finished SSA match
 packet address at each eligible target round. `packet_address_flow_bias` chooses
 the wider FLOW bias lookup for eligible three-bit packet-to-tree addresses and
 defaults to false.
+`deep_pointer_scalar_payload` selects carried terminal visits by `[round, group]`.
+The empty list preserves vector windows. In portable `window-flow` mode the
+selected visit loads the scalar node and groups the payload for a vector XOR.
+The preceding carried address adjusts its bias using the runtime tree pointer.
 
 Other keys (e.g. "comment", "predicted") are kept for the reader and ignored here. Encodings:
 
