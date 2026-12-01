@@ -49,8 +49,7 @@ keeps packed/mirrored and anchored/anchor at count 610. The second shape's
 anchor consumer improves on the matched native schedule by four cycles.
 The largest shape uses 16 groups in flight and native-first scalar ALU
 priority to fit record setup in scratch. Here Stage 1 prefers packed/mirrored
-at count 1335, but both anchored layouts schedule one cycle shorter. The count
-optimum alone does not determine the best schedule.
+at count 1335, but both anchored layouts schedule one cycle shorter. The fastest schedule for this shape comes from a higher-count cover.
 
 Run `./scripts/build_scheduler_rs.sh --release` and
 `uv run pytest -q tests/test_packet_records.py`. The test solves Stage 1,
