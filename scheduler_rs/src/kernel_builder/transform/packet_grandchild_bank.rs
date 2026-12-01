@@ -255,9 +255,21 @@ pub(crate) fn apply(
     };
     let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
     let facts = ValueFacts::compute(&graph, Some(zero), &layout, &[]);
-    let matched: Vec<_> = graph
-        .live()
-        .into_iter()
+    let mut live = graph.live();
+    // A delayed address uses the mirrored definition to prove memory bounds.
+    // Its selected implementation may contain a real four-way pointer route
+    // whose only current path to the observed outputs is through keep_live.
+    let mut saved: Vec<_> = graph.ops.iter().enumerate()
+        .filter(|(i, op)| live[*i] && op.packet_address_alternative)
+        .flat_map(|(_, op)| op.keep_live.iter().flatten().filter_map(|v| graph.def_index(*v)))
+        .collect();
+    while let Some(i) = saved.pop() {
+        if !live[i] {
+            live[i] = true;
+            saved.extend(graph.producers(i));
+        }
+    }
+    let matched: Vec<_> = live.into_iter()
         .enumerate()
         .filter_map(|(at, live)| {
             live.then(|| PacketChoice::find(&graph, &facts, at, zero))
