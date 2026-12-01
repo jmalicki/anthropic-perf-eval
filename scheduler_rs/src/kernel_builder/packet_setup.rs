@@ -404,7 +404,7 @@ impl SsaTickTockKernelBuilder {
         let mut saved = Vec::with_capacity(table.tree_words() / VLEN);
         for offset in (0..table.stored_words()).step_by(VLEN) {
             let (packet_block, lanes) = self.emit.fresh_vector_group();
-            for (i, lane) in lanes.into_iter().enumerate() {
+            for (i, lane) in lanes.iter().copied().enumerate() {
                 let word = offset + i;
                 let parent = word / table.stride();
                 let field = word % table.stride();
@@ -424,6 +424,9 @@ impl SsaTickTockKernelBuilder {
                     let node = record_word.map_or(mask, |word| heap_words[table.heap_offset(parent, word)]);
                     self.emit.emit_alu_into(Opcode::Xor, node, mask, lane);
                 }
+            }
+            if table.depth == 3 && !self.config.spec.shallow_scratch_groups.is_empty() {
+                self.ctx.shallow_packet_words.extend(lanes);
             }
             let (region, offset) = table.storage_at(offset);
             let base = self.packet_storage_base(region);
