@@ -23,10 +23,10 @@ class Issue:
     width: int
 
 
-def trace(code):
+def trace(code, *, scratch_size=SCRATCH_SIZE):
     # A version is (issue index, destination lane). Negative issue represents
     # the initial word, which may remain observable through its last read.
-    latest = [(-1, word) for word in range(SCRATCH_SIZE)]
+    latest = [(-1, word) for word in range(scratch_size)]
     issues, operands, mixed = [], [], set()
     uses, last_read = defaultdict(list), defaultdict(dict)
     for tick, bundle in enumerate(code):
@@ -40,7 +40,7 @@ def trace(code):
                 dest, width = writes[0] if writes else (0, 0)
                 issues.append(Issue(tick, engine, number, slot, dest, width))
                 for base, n in writes + reads:
-                    if base < 0 or base + n > SCRATCH_SIZE:
+                    if base < 0 or base + n > scratch_size:
                         raise ValueError("scratch operand out of bounds")
                 for lane in range(width):
                     word = dest + lane

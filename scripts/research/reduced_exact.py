@@ -119,16 +119,41 @@ def compact_issue_times(times):
     return [clocks[tick] for tick in times]
 
 
-def solve(ops, edges, caps, seconds):
+def solve(ops, edges, caps, seconds, *, issue_window=None, bounds=None, fixed_times=None):
     n = len(ops)
     if not n: raise ValueError('empty region')
     model = cp_model.CpModel()
-    times = [model.NewIntVar(0, n - 1, f't{i}') for i in range(n)]
-    end = model.NewIntVar(1, n, 'end')
+    edges = tuple(edges)
+    if issue_window is None:
+        start = 0
+        bounds = tuple(bounds) if bounds is not None else None
+        fixed_times = tuple(fixed_times) if fixed_times is not None else None
+        latest_anchor = max(0, max(fixed_times or (), default=0),
+                            max((first for first, _ in bounds or ()), default=0))
+        # After the last anchor, gaps can be capped at the largest positive lag
+        # without violating dependencies or upper bounds.
+        max_gap = max(1, max((lag for _, _, lag in edges), default=1))
+        stop = latest_anchor + n * max_gap
+    else:
+        start, stop = issue_window.start, issue_window.stop
+    times = [model.NewIntVar(start, stop - 1, f't{i}') for i in range(n)]
+    end = model.NewIntVar(start + 1, stop, 'end')
+    if bounds is not None:
+        for t, (first, last) in zip(times, bounds, strict=True):
+            model.Add(t >= first)
+            model.Add(t <= last)
+    if fixed_times is not None:
+        for t, original in zip(times, fixed_times, strict=True):
+            model.Add(t == original)
     for i, j, d in edges: model.Add(times[j] >= times[i] + d)
-    for eng, cap in caps.items():
-        intervals = [model.NewIntervalVar(times[i], 1, times[i] + 1, f'i{i}') for i, op in enumerate(ops) if op['engine'] == eng]
-        if intervals: model.AddCumulative(intervals, [1] * len(intervals), cap)
+    intervals = defaultdict(list)
+    for i, op in enumerate(ops):
+        intervals[op['engine']].append(model.new_fixed_size_interval_var(times[i], 1, f'i{i}'))
+    if issue_window is None:
+        for eng, slots in intervals.items():
+            model.AddCumulative(slots, [1] * len(slots), caps[eng])
+    else:
+        issue_window.add_capacity(model, intervals, caps)
     for t in times: model.Add(end >= t + 1)
     model.Minimize(end)
     solver = cp_model.CpSolver()
@@ -137,13 +162,14 @@ def solve(ops, edges, caps, seconds):
     solver.parameters.random_seed = 0
     status = solver.Solve(model)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        if issue_window is not None:
+            return {'status': solver.StatusName(status)}
         raise RuntimeError(f'no feasible solution: {solver.StatusName(status)}')
     schedule = [solver.Value(t) for t in times]
-    # Extracted RAW, WAW and WAR edges have lag one or zero.
-    if all(lag <= 1 for _, _, lag in edges):
+    if issue_window is None and bounds is None and fixed_times is None and all(lag <= 1 for _, _, lag in edges):
         schedule = compact_issue_times(schedule)
-    return {'status': solver.StatusName(status), 'lower_bound': math.ceil(solver.BestObjectiveBound() - 1e-9),
-            'upper_bound': max(schedule) + 1, 'times': schedule}
+    return {'status': solver.StatusName(status), 'lower_bound': math.ceil(solver.BestObjectiveBound() - 1e-9) - start,
+            'upper_bound': max(schedule) + 1 - start, 'times': schedule}
 
 
 def bundles(ops, times):

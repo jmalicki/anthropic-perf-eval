@@ -212,15 +212,38 @@ def bank_route(handoff=False):
     return kernel
 
 
-def schedule(kernel, caps, seconds, *, final_forms=None, workers=8):
-    """Joint native choice, conditional DCE, lane readiness and resource scheduling."""
+def schedule(kernel, caps, seconds, *, final_forms=None, workers=8,
+             issue_window=None, input_windows=None, output_windows=None):
+    """Joint native choice, conditional DCE, lane readiness and resource scheduling.
+
+    The optional port bounds are inclusive absolute issue cycles. An input bound
+    constrains each read. An output bound constrains the writer, whose value is
+    visible from the next cycle. The returned span is measured from the anchor.
+    """
     model = cp_model.CpModel()
-    horizon = sum(max(map(len, site.forms.values())) for site in kernel.choices)
-    makespan = model.new_int_var(1, horizon, "finish")
+    input_windows = input_windows or {}
+    output_windows = output_windows or {}
+    if input_windows.keys() - {
+        (name, lane) for name, lanes in kernel.inputs.items() for lane in range(len(lanes))
+    } or output_windows.keys() - {word for port in kernel.outputs for word in port.words()}:
+        raise ValueError("timing bounds must refer to declared input or output lanes")
+    if issue_window is None:
+        start = 0
+        releases = (first for windows in (input_windows, output_windows)
+                    for first, _ in windows.values())
+        latest_release = max(0, max(releases, default=0))
+        # Idle bundles at or after the last release can be removed without
+        # breaking unit dependencies or port bounds.
+        stop = latest_release + sum(max(map(len, site.forms.values())) for site in kernel.choices)
+    else:
+        start, stop = issue_window.start, issue_window.stop
+    makespan = model.new_int_var(start + 1, stop, "finish")
     readiness = {
-        word: model.new_int_var(1, horizon, f"ready:{word}")
+        word: model.new_int_var(start + 1, stop, f"ready:{word}")
         for site in kernel.choices for word in site.out.words()
     }
+    if output_windows.keys() - readiness.keys():
+        raise ValueError("an output write window requires a fragment writer for that lane")
     demand = defaultdict(list)
     intervals = defaultdict(list)
     used = {}
@@ -238,7 +261,7 @@ def schedule(kernel, caps, seconds, *, final_forms=None, workers=8):
             alt = (name, form)
             chosen = model.new_bool_var(f"{name}.{form}")
             selected.append(chosen)
-            clocks = [model.new_int_var(0, horizon - 1, f"{name}.{form}:{i}")
+            clocks = [model.new_int_var(start, stop - 1, f"{name}.{form}:{i}")
                       for i in range(len(ops))]
             candidates[alt] = chosen, list(zip(clocks, ops, strict=True))
             writers = {}
@@ -259,6 +282,10 @@ def schedule(kernel, caps, seconds, *, final_forms=None, workers=8):
                     for word in port.words():
                         if word in writers:
                             internal_clocks.add(writers[word])
+                        elif word in input_windows:
+                            first, last = input_windows[word]
+                            model.add(time >= first).only_enforce_if(chosen)
+                            model.add(time <= last).only_enforce_if(chosen)
                         elif port.value not in kernel.inputs:
                             external.add(port.value)
                             external_words.add(word)
@@ -279,20 +306,29 @@ def schedule(kernel, caps, seconds, *, final_forms=None, workers=8):
             model.add(active == 1)
         else:
             model.add_max_equality(active, readers or [0])
-    for engine, slots in intervals.items():
-        model.add_cumulative(slots, [1] * len(slots), caps[engine])
+    for word, (first, last) in output_windows.items():
+        model.add(readiness[word] >= first + 1)
+        model.add(readiness[word] <= last + 1)
+    if issue_window is None:
+        for engine, slots in intervals.items():
+            model.add_cumulative(slots, [1] * len(slots), caps[engine])
+    else:
+        issue_window.add_capacity(model, intervals, caps)
     model.minimize(makespan)
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = seconds
     solver.parameters.num_workers = workers
     solver.parameters.random_seed = 0
     status = solver.solve(model)
-    result = {"status": solver.status_name(status), "lower": int(solver.best_objective_bound)}
+    result = {"status": solver.status_name(status)}
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        if issue_window is None:
+            result["lower"] = int(solver.best_objective_bound)
         return result, None
+    result["lower"] = int(solver.best_objective_bound) - start
     selected = {alt: [(solver.value(t), op) for t, op in timed]
                 for alt, (chosen, timed) in candidates.items() if solver.value(chosen)}
-    result["cycles"] = solver.value(makespan)
+    result["cycles"] = solver.value(makespan) - start
     return result, selected
 
 
