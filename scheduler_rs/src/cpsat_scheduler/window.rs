@@ -463,6 +463,11 @@ pub struct WindowProbeSpec {
     /// Generator arguments of the run, recorded in the report so it states the model
     /// settings it was solved with (e.g. `--cpsat-symmetry-rows`). Not interpreted.
     pub generator_args: Vec<String>,
+    /// Superset test: take the reference from this scheduler JSON (another build of the same
+    /// op list, e.g. the control of a feature that only adds alternatives) instead of this
+    /// run's warm start. The all-fixed check then shows whether that schedule, with its
+    /// encodings and shifts, is a solution of this model. Default none.
+    pub reference_schedule: Option<String>,
 }
 
 impl Default for WindowProbeSpec {
@@ -485,6 +490,7 @@ impl Default for WindowProbeSpec {
             prune: true,
             output: String::new(),
             generator_args: Vec::new(),
+            reference_schedule: None,
         }
     }
 }
@@ -627,6 +633,93 @@ pub struct WindowProbeContext<'a> {
 }
 
 impl WindowReference {
+    /// The reference recorded in a scheduler JSON (`--output-json`) of a build with the same
+    /// op list (same op ids in the same order): cycles, shifted ops and lane cycles, the
+    /// SelectChoice encodings and the ConstChoice encodings (an ALU-derived one resolved to
+    /// the alternative whose producers' words are the lowered op's operands). CSE SUB cycles
+    /// are left unknown (free).
+    pub fn from_schedule_json(path: &str, ops: &[SsaOp]) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("reference schedule {}: {}", path, e))?;
+        let d: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("reference schedule: {}", e))?;
+        let ssa = d["ssa_ops"].as_array().ok_or("reference schedule: no ssa_ops")?;
+        if ssa.len() != ops.len()
+            || ssa.iter().zip(ops).any(|(j, o)| j["id"].as_u64() != Some(o.id as u64)
+                || j["opcode"].as_str() != Some(o.opcode.as_str()))
+        {
+            return Err("reference schedule: its op list differs from this model's".to_string());
+        }
+        let cycles: Vec<i32> = ssa.iter().map(|j| j["cycle"].as_i64().unwrap_or(-1) as i32).collect();
+        let mut shifted_alu_cycles = HashMap::new();
+        if let Some(m) = d["shifted_alu_cycles"].as_object() {
+            for (k, v) in m {
+                let id: usize = k.parse().map_err(|_| "reference schedule: bad shifted op id")?;
+                let lanes: Vec<i32> = v.as_array().into_iter().flatten().filter_map(|x| x.as_i64()).map(|x| x as i32).collect();
+                shifted_alu_cycles.insert(id, lanes);
+            }
+        }
+        let shifted_ops: HashSet<usize> = shifted_alu_cycles.keys().copied().collect();
+        let mut addr: HashMap<u64, i64> = HashMap::new();
+        if let Some(m) = d["vreg_to_addr"].as_object() {
+            for (k, v) in m {
+                if let (Some(id), Some(a)) = (k.split("id: ").nth(1).and_then(|r| r.split(',').next()).and_then(|x| x.parse().ok()), v.as_i64()) {
+                    addr.insert(id, a);
+                }
+            }
+        }
+        let dest_id = |j: &serde_json::Value| -> Option<u64> {
+            j["dest"].as_str()?.trim_start_matches('v').split('_').next()?.parse().ok()
+        };
+        let by_id: HashMap<u64, &serde_json::Value> = ssa.iter().filter_map(|j| Some((j["id"].as_u64()?, j))).collect();
+        let mut select_fma_ops = HashSet::new();
+        let mut const_choice_encoding = HashMap::new();
+        for lo in d["ops"].as_array().into_iter().flatten() {
+            if let Some(sel) = lo["from_select_choice"].as_u64() {
+                if lo["opcode"].as_str() == Some("multiply_add") {
+                    select_fma_ops.insert(sel as usize);
+                }
+            }
+            let Some(cc) = lo["from_const_choice"].as_u64() else { continue };
+            let enc = match lo["opcode"].as_str() {
+                Some("const") => continue, // Load (the default)
+                Some("add_imm") => ConstChoiceEncoding::AddImm,
+                Some(sym) => {
+                    let reads: Vec<i64> = lo["slot"].as_array().into_iter().flatten().skip(2).take(2)
+                        .filter_map(|x| x.as_str().and_then(|s| s.parse().ok()).or_else(|| x.as_i64())).collect();
+                    let opcode = Opcode::from_str(sym).ok_or_else(|| format!("reference schedule: opcode {}", sym))?;
+                    let name = match opcode { Opcode::Add => "add", Opcode::Sub => "sub", Opcode::Mul => "mul", Opcode::Shl => "shl", _ => "" };
+                    let op = by_id.get(&cc).ok_or("reference schedule: const choice not found")?;
+                    let found = op["const_encodings"].as_array().into_iter().flatten().find_map(|alt| {
+                        if alt["opcode"].as_str() != Some(name) {
+                            return None;
+                        }
+                        let producers: Vec<u64> = alt["producers"].as_array()?.iter().filter_map(|x| x.as_u64()).collect();
+                        let words: Vec<i64> = producers.iter()
+                            .map(|p| by_id.get(p).and_then(|j| dest_id(j)).and_then(|v| addr.get(&v).copied()))
+                            .collect::<Option<Vec<i64>>>()?;
+                        (words == reads).then(|| (producers[0] as usize, producers[1] as usize))
+                    });
+                    let (l, r) = found.ok_or_else(|| format!(
+                        "reference schedule: ConstChoice {} lowered as {:?} matches none of its ALU alternatives", cc, lo["slot"]))?;
+                    ConstChoiceEncoding::AluDerive(crate::types::AluDeriveInfo {
+                        left_op_id: l, right_op_id: r, opcode, left_lane: 0, right_lane: 0,
+                    })
+                }
+                None => continue,
+            };
+            const_choice_encoding.insert(cc as usize, enc);
+        }
+        Ok(Self {
+            cycles,
+            shifted_alu_cycles,
+            shifted_ops,
+            select_fma_ops,
+            const_choice_encoding,
+            eliminated_vbroadcast_ops: HashSet::new(),
+            dead: Vec::new(),
+            cse_sub_cycles: Vec::new(),
+        })
+    }
+
     /// The reference given by a CP-SAT solution.
     ///
     /// # Arguments
@@ -1066,6 +1159,10 @@ pub fn run_window_probe(
         }
     }
     config.tuning.validate()?;
+    let base = match &spec.reference_schedule {
+        Some(path) => WindowReference::from_schedule_json(path, ops)?,
+        None => base,
+    };
     let dead: Vec<usize> = base.cycles.iter().enumerate().filter(|(_, &c)| c < 0).map(|(i, _)| i).collect();
     let mut base = base;
     base.dead = dead.clone();
