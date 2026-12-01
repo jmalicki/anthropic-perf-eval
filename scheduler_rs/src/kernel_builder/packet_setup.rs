@@ -202,6 +202,11 @@ pub struct PacketRecord {
     pub continue_pointer_flow: bool,
     /// Place records relative to the grandparent record table instead of by stride (part C).
     pub bilinear: Option<BilinearPlacement>,
+    /// Move a single anchor into a vector through one of this many 8-word banks (the
+    /// first value blocks; group g uses bank g mod count): eight scalar stores right after the
+    /// record loads, then one vload, instead of an 8-lane ALU transpose (the 864 form). The
+    /// output stores rewrite the value blocks afterwards.
+    pub anchor_bank_count: Option<usize>,
     /// With an anchor lookup from a single anchor: form the digit 2b + b' with two flow
     /// VSELECTs (`select(b, select(b', 3, 2), b')`, the 864 form) instead of a multiply_add.
     #[serde(default)]

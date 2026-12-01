@@ -1448,6 +1448,15 @@ impl ProblemSpec {
             if record.bilinear.is_some() {
                 self.check_bilinear_record(record, table, capacity)?;
             }
+            if let Some(count) = record.anchor_bank_count {
+                let single = record.anchor.is_some_and(|a| a.width() == 1);
+                let values_observer = self.packet_records.iter().any(|r| r.lease_values || !r.anchor_banks.is_empty())
+                    || self.encoded_gather_depth.is_some();
+                if !single || count == 0 || count > self.n_groups() || values_observer {
+                    return Err(format!("anchor_bank_count needs a single anchor, 1..=groups banks and no other \
+                        value-block tenant, at depth {}", record.depth));
+                }
+            }
             if record.digit_flow && record.lookup != RecordLookup::Anchor {
                 return Err(format!("digit_flow needs an anchor lookup at depth {}", record.depth));
             }
