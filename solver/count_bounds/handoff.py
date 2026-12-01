@@ -100,12 +100,14 @@ def consume(inst, incumbent, graph, interface, envelope, *, provider_selection, 
     expected = verify(inst, incumbent, graph, interface, envelope, provider_selection=provider_selection,
                       bindings=bindings, time_limit=time_limit, det_time=det_time)
     built = stage2.build(inst, branch=expected['restrictions'], upper=expected['upper_bound'])
+    applied_hints = {}
     for sid, state in expected['sites'].items():
         hint = state['proposed_hint']
         if hint is not None and hint in state['allowed_by_site_proof']:
             lit = built.enc[sid][hint]
             if lit is not True and lit is not False:
                 built.model.AddHint(lit, 1)
+                applied_hints[sid] = hint
     result = stage2.run(built, inst, time_limit=time_limit, det_time=det_time)
     if result.get('schedule') is not None and not result['validation']['ok']:
         raise ValueError('Stage 2 returned an invalid witness')
@@ -113,8 +115,7 @@ def consume(inst, incumbent, graph, interface, envelope, *, provider_selection, 
                          'graph_sha256': expected['graph_sha256'],
                          'interface_sha256': expected['interface_sha256'],
                          'lower_bound': expected['lower_bound'], 'upper_bound': expected['upper_bound'],
-                         'hinted_sites': {sid: state['proposed_hint'] for sid, state in expected['sites'].items()
-                                          if state['proposed_hint'] is not None}}
+                         'hinted_sites': applied_hints}
     return result
 
 

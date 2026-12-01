@@ -159,3 +159,14 @@ def test_offline_restrictions_agree_with_independent_endpoints():
     assert endpoints['unproved'] == []
     assert endpoints['U'] == env['upper_bound'] == 3
     assert endpoints['restrictions'] == env['restrictions'] == {'fix_not': {'Q': ['b']}}
+
+
+def test_excluded_hint_is_not_reported_as_applied():
+    args = list(example())
+    args[4] = ['typed-provider-q']
+    args[5] = {'typed-provider-q': {'Q': 'b'}}
+    env = build(args)
+    assert env['sites']['Q']['proposed_hint'] == 'b'
+    result = run(args, env)
+    assert result['schedule']['encoding']['Q'] == 'a'
+    assert result['handoff']['hinted_sites'] == {}
