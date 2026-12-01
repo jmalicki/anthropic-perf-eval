@@ -462,6 +462,71 @@ for (_h, _b) in ((6, 8), (7, 16)):
 
 
 # ============================================================================
+# Public batch slices: a public reference at a reduced batch (h10/r16)
+# ============================================================================
+
+def capacity_floor(issues: dict[str, int]) -> int:
+    return max(-(-issues[e] // FULL_CAPS[e]) for e in ENGINES)
+
+
+def _batch_slice(public: int, batch: int):
+    groups = batch // 8
+
+    def run(ctx: Context) -> Outcome:
+        from scripts.research.public_batch_slice import measure
+
+        tape = json.loads(public_tape(public).read_text())
+        sliced = measure(tape, groups)
+        native = call_isolated("scripts.reduced_ladder:native_cold_row", 10, batch, 16, "packet",
+                               str(ctx.out / "reduced-full"))
+        ref = sliced["rescheduled"]
+        checked_ref = (f"values of items 0..{batch - 1} vs frozen reference on the full b256 image, "
+                       f"{sliced['check_seeds'][2]} inputs; slice closure sampled ({sliced['traced_inputs']} "
+                       "traced inputs, stable for 16)")
+        return Outcome(
+            native=Program(native["cycles"], native["slots"],
+                           "PROVED + PASSED (values only), both layouts, seeds 123/9241",
+                           note="generic native flags (reduced_full_kernels packet mode), greedy; "
+                                "not the 895 configuration"),
+            reference=Program(ref["cycles"], ref["issues"], checked_ref,
+                              note=f"{public} tape slice ({sliced['kept_slots']} slots), greedy-rescheduled; "
+                                   f"original-order thinned program {sliced['thinned']['cycles']} cycles"),
+            bounds=[Bound(capacity_floor(ref["issues"]), "reference slice op multiset", "capacity floor"),
+                    Bound(sliced["graph_critical_path"], "reference slice graph (kept addresses, memory in "
+                          "program order)", "longest latency path"),
+                    Bound(capacity_floor(native["slots"]), "native op multiset", "capacity floor")],
+        )
+    return run
+
+
+def native_cold_row(height: int, batch: int, rounds: int, mode: str, out: str) -> dict:
+    """Build one native cold kernel (reduced_full_kernels.run) and return its row."""
+    from scripts.research.reduced_full_kernels import run as build
+
+    Path(out).mkdir(parents=True, exist_ok=True)
+    row = build(Path(out), height, batch, rounds, mode)
+    if row["status"] != "ok":
+        raise RuntimeError(f"native refused: {row.get('last_error')}")
+    return {"cycles": row["cycles"], "slots": {e: row["slots"][e] for e in ENGINES}}
+
+
+for _public in (880, 864, 865):
+    for _batch in (32, 64, 128):
+        register(Rung(
+            name=f"slice/h10-b{_batch}-r16/{_public}", family="batch-slice",
+            interface=(f"cold h10/r16 kernel on {_batch} items: tree + values[0:{_batch}] (zero indices) -> "
+                       f"final values[0:{_batch}]"),
+            machine="full 12/6/2/2/1",
+            contract=("values only. Native: its own batch-{b} graded layout. Reference: the public tape's fixed "
+                      "b256 frozen addresses (items >= {b} ignored)").format(b=_batch),
+            native_how="generate_ssa_kernel.py greedy, reduced_full_kernels packet mode at h10/b{}/r16".format(_batch),
+            reference_how=(f"scripts/research/public_batch_slice.py: word-level slice of the {_public} tape for "
+                           f"groups 0..{_batch // 8 - 1}, greedy-rescheduled (scripts.reschedule_kernel.greedy)"),
+            reference_kind="public-tape", run=_batch_slice(_public, _batch), cost="medium",
+            doc="docs/research/reduced-ladder.md"))
+
+
+# ============================================================================
 # Placeholders: interfaces with no runnable side yet (fill them, keep the names)
 # ============================================================================
 
@@ -581,10 +646,32 @@ def markdown_table(results: dict, names=None) -> str:
     return "\n".join(rows)
 
 
+FAMILY_NOTES = {
+    "batch-slice": (
+        "The public builders assert h10/b256/r16, so no public kernel can be captured at a reduced shape. "
+        "These rungs keep the public emission and reduce the batch: `scripts/research/public_batch_slice.py` "
+        "executes the tape, records for every written word the words it was computed from (lane-exact; scalar "
+        "operands and addresses feed every lane, memory by concrete address), and keeps every slot that owns a "
+        "word in the backward closure of the final values of items 0..8G-1, unioned over random inputs until 16 "
+        "in a row add nothing. Vector ops shared with other groups stay whole; their other lanes compute "
+        "garbage that nothing reads. The kept slots are rescheduled by `reschedule_kernel.greedy` over exact "
+        "scratch edges and memory ops kept in program order wherever a store is involved (no alias analysis), "
+        "and the result is checked on 128 fresh inputs. The slice closure is sampled, not proved. The "
+        "reference runs on the public tape's fixed b256 addresses, the native on its own b{8G} layout: the same "
+        "function, different ABIs. The native side here is the generic compile (`reduced_full_kernels` packet "
+        "mode), not the 895 configuration; slicing the 895 tape the same way is the like-for-like follow-up."),
+    "public-fragment": (
+        "Retained slices of public tapes replayed in their original bundles. Their spans are not compacted "
+        "programs and are never compared."),
+}
+
+
 def rung_catalogue() -> str:
     lines = []
     for family in dict.fromkeys(r.family for r in RUNGS.values()):
         lines.append(f"### {family}\n")
+        if family in FAMILY_NOTES:
+            lines.append(FAMILY_NOTES[family] + "\n")
         for rung in (r for r in RUNGS.values() if r.family == family):
             lines.append(f"- **`{rung.name}`** ({rung.cost}). Interface: {rung.interface}. Contract: "
                          f"{rung.contract}. Native: {rung.native_how}. Reference: {rung.reference_how}."
