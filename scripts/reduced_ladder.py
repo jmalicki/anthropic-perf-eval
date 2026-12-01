@@ -601,9 +601,12 @@ for _site, _n in LOADED_SITES.items():
         for _native, _ref in LOADED_PAIRS[_site]:
             register(Rung(
                 name=f"nwa-loaded/{_site}/{_tag}/{_native}-vs-{_ref}", family="nwa-child-select",
-                interface=LOADED_INTERFACE + (f"; per group {_bg[0]} extra vselects and {_bg[1]} extra stores stand for "
-                                              "the rest of the kernel's FLOW and STORE; routed groups share one bank"
-                                              if any(_bg) else ""),
+                interface=LOADED_INTERFACE + (
+                    f"; per group {_bg[0]} extra vselects and {_bg[1]} extra stores stand for the rest of the kernel's "
+                    "FLOW and STORE; routed groups share one bank (AS BUILT: the compiler's route lowering)"
+                    if _bg[1] else
+                    (f"; per group {_bg[0]} extra vselects stand for the rest of the kernel's FLOW" if _bg[0] else "")
+                    + "; STORE otherwise free, a bank per routed group (DESIGN TARGET for the route, not the build)"),
                 machine="full 12/6/2/2/1",
                 contract="values in scratch vs Python oracle; scratch enlarged (placement not binding)",
                 native_how=f"scripts/research/child_select_loaded.py {_native}",

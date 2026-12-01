@@ -31,12 +31,18 @@ from pathlib import Path
 import random
 
 from scripts.inspect_schedule import slot_effects
-from scripts.research import reduced_exact
 from scripts.research.child_select_consumer import Trace, instance
 from upstream.tests import frozen_problem as fp
 
-FULL = reduced_exact.BASE
-HALF = reduced_exact.HALF
+# reduced_exact imports OR-Tools at module level: import it lazily (OR-Tools must not load in a
+# process that also loads scheduler_rs, e.g. the main pytest process).
+FULL = {k: fp.SLOT_LIMITS[k] for k in ("alu", "valu", "load", "store", "flow")}
+HALF = {k: max(1, v // 2) for k, v in FULL.items()}
+
+
+def _reduced_exact():
+    from scripts.research import reduced_exact
+    return reduced_exact
 
 
 # ============================================================================
@@ -98,7 +104,7 @@ def tape_fragment(path: Path, rnd: int, group: int, seed: int = 123):
     program = trace.program
     if any(eng == "store" for _, eng, _ in refs):
         raise ValueError("slice routes through memory; the fragment harness supports scratch-only slices")
-    ops, edges = reduced_exact.extract(program, {"slots": refs})
+    ops, edges = _reduced_exact().extract(program, {"slots": refs})
     start = min(o["pc"] for o in ops)
     # full run with per-slot recording over the slice's bundles
     random.seed(seed)
@@ -250,7 +256,7 @@ def rewrite_fragment():
     raw = rewrite_program()
     # extract() wants a tape: one op per bundle in program order
     tape = [{eng: [slot]} for eng, slot in raw]
-    ops, edges = reduced_exact.extract(tape, {"slots": [[i, eng, 0] for i, (eng, _) in enumerate(raw)]})
+    ops, edges = _reduced_exact().extract(tape, {"slots": [[i, eng, 0] for i, (eng, _) in enumerate(raw)]})
     late = []
     for o in ops:
         words = o["reads"]
@@ -290,7 +296,7 @@ def measure(frag, caps, seconds=10, late=None):
     bounds = None
     if late is not None:
         bounds = [(late + 1 if "B" in k else late if "T" in k else 0, 10 ** 4) for k in frag["reads_late"]]
-    solved = reduced_exact.solve(frag["ops"], frag["edges"], caps, seconds, bounds=bounds)
+    solved = _reduced_exact().solve(frag["ops"], frag["edges"], caps, seconds, bounds=bounds)
     code, _ = bundles_at(frag["ops"], solved["times"])
     return solved, code
 
