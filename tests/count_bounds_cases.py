@@ -655,3 +655,26 @@ def test_physical_count_handoff_keeps_source_and_consumer_optimum():
     assert {(r["enc"], len(r["sites"]), r["hi"]) for r in facts["count_rows"]} == {("scalar", 8, 1), ("packed", 8, 7)}
     assert plan["ssa/13398"]["form"] == "packed" and plan["native/883/1"]["form"] == "scalar"
     witnessed_region.validate(region, plan)
+
+
+def test_physical_calendar_requires_complete_binary_lane_provenance(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "docs/research/adaptive-retiming"))
+    from region_machine import load as load_calendar
+
+    kernel = {"instrs": [{"alu": []}, {"alu": []}]}
+    calendar = {"ssa_ops": [{"id": 10, "engine": "valu", "opcode": "^", "cycle": 1, "dest": "v3_v",
+                             "srcs": [{"VReg": {"id": i, "width": "vector"}} for i in (1, 2)]}],
+                "shifted_alu_cycles": {"10": [0] * 6 + [1] * 2},
+                "vreg_to_addr": {f"VReg {{ id: {i}, width: Vector }}": i * 8 for i in range(1, 4)}, "ops": []}
+    for lane, tick in enumerate(calendar["shifted_alu_cycles"]["10"]):
+        slot = ["^", 24 + lane, 8 + lane, 16 + lane]
+        kernel["instrs"][tick]["alu"].append(slot)
+        calendar["ops"].append({"id": 10000 + lane, "cycle": tick, "engine": "alu", "opcode": "^", "slot": slot})
+    kpath, spath = tmp_path / "kernel.json", tmp_path / "ssa.json"
+    kpath.write_text(json.dumps(kernel))
+    spath.write_text(json.dumps(calendar))
+    assert len(load_calendar(kpath, spath)[3]) == 8
+    calendar["ops"][2]["id"] += 1
+    spath.write_text(json.dumps(calendar))
+    with pytest.raises(ValueError, match="unmatched or ambiguous"):
+        load_calendar(kpath, spath)

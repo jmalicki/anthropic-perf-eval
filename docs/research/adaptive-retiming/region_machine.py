@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
+from scripts.inspect_schedule import SHIFT_LANE_FACTOR
 from scripts.kernel_lift import CAP
 from verification.kernel_dataflow import Terms, _execute
 
@@ -62,12 +63,15 @@ def load(kernel_path, scheduler_path, *, boundary_pauses=False):
     splits = {}
     for sid, cycles in schedule["shifted_alu_cycles"].items():
         o = ssa[int(sid)]
-        if o["engine"] != "valu" or o["opcode"] not in ARITH or len(cycles) != 8:
+        if (o["engine"] != "valu" or o["opcode"] not in ARITH or len(cycles) != 8
+                or o["cycle"] != max(cycles) or len(o["srcs"]) != 2
+                or any(src.get("VReg", {}).get("width") != "vector" for src in o["srcs"])):
             raise ValueError(f"unrecognized split vector {sid}")
         vector = [o["opcode"], vregs[int(o["dest"][1:].split("_")[0])],
                   *(vregs[x["VReg"]["id"]] for x in o["srcs"])]
         keys = [key(t, "alu", split_slot(vector, lane)) for lane, t in enumerate(cycles)]
-        if any(k not in source or k in splits for k in keys):
+        if any(k not in source or k in splits or source[k]["id"] != int(sid) * SHIFT_LANE_FACTOR + lane
+               for lane, k in enumerate(keys)):
             raise ValueError(f"split vector {sid} has unmatched or ambiguous physical lanes")
         for k in keys:
             splits[k] = (int(sid), vector, min(cycles))
