@@ -1,0 +1,173 @@
+"""Superset test: is a target schedule a solution of an exported CP-SAT model?
+
+WORKER_RULES "CP-SAT results: more options can never make the optimum worse" asks for this
+check whenever two CP-SAT results are compared, and the restriction audit
+(docs/research/cpsat-search-diagnosis.md) uses it to find which heuristic restriction excludes
+a known-good schedule from a model built around another hint.
+
+Given the model (CPSAT_EXPORT_MODEL) and two scheduler output JSONs on the same op graph, the
+HINT one the model was built from and the TARGET:
+
+1. Map op index -> op id: the model's hint for ``c{idx}`` is compared with the HINT JSON's
+   ``ssa_ops`` cycles by position (the model's op list is the ssa_ops list); the agreement rate
+   is printed and must be 100 %.
+2. Domain check (arithmetic): every target cycle / lane cycle outside its variable's domain is
+   counted. Domains carry the greedy ALAP cap and the ASAP/ALAP tightening, so this attributes
+   exclusions to domains.
+3. Named-row check (arithmetic): linear rows whose variables are all primary (``c``, ``shift``,
+   ``alu_c``) are evaluated on the target; violated rows are reported by name prefix
+   (``sym_ord``, ``sym_lex``, ``prec_raw`` ...).
+4. Optionally (``--solve``) every target primary value is fixed (domains widened to contain it
+   when ``--widen`` is given, i.e. with the cap lifted) and the model is solved for feasibility.
+
+Usage:
+  uv run python scripts/research/cpsat_fix_check.py MODEL.pb HINT.ssa.json TARGET.ssa.json \
+      [--solve --dtime 60 --widen --drop-prefix sym_ord,sym_lex]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections import Counter
+
+sys.path.insert(0, os.path.dirname(__file__))
+from cpsat_proto_ops import (  # noqa: E402
+    domain_contains,
+    drop_named_constraints,
+    index_ops,
+    load_model,
+    set_domain,
+    solve,
+)
+
+
+def target_values(sched: dict) -> tuple[list[dict], dict[int, list[int]]]:
+    ssa = sched["ssa_ops"]
+    lanes = {int(k): v for k, v in sched.get("shifted_alu_cycles", {}).items()}
+    return ssa, lanes
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("model")
+    ap.add_argument("hint_json")
+    ap.add_argument("target_json")
+    ap.add_argument("--solve", action="store_true")
+    ap.add_argument("--widen", action="store_true", help="widen domains to admit the target (cap lifted)")
+    ap.add_argument("--drop-prefix", default="", help="comma list of constraint-name prefixes to drop")
+    ap.add_argument("--dtime", type=float, default=60.0)
+    ap.add_argument("--workers", type=int, default=1)
+    a = ap.parse_args()
+
+    model = load_model(a.model)
+    ops, names = index_ops(model)
+    hint = dict(zip(model.solution_hint.vars, model.solution_hint.values))
+    with open(a.hint_json) as f:
+        hj = json.load(f)
+    with open(a.target_json) as f:
+        tj = json.load(f)
+    hssa, _ = target_values(hj)
+    tssa, tlanes = target_values(tj)
+
+    # 1. mapping
+    agree = sum(1 for idx, ov in ops.items() if ov.c in hint and idx < len(hssa) and hssa[idx]["cycle"] == hint[ov.c])
+    hinted = sum(1 for ov in ops.values() if ov.c in hint)
+    print(f"model: {len(model.variables)} vars, {len(model.constraints)} constraints, {len(ops)} ops; "
+          f"hint JSON {len(hssa)} ssa_ops, target {len(tssa)}")
+    print(f"mapping idx -> ssa_ops position: {agree}/{hinted} hinted c-vars agree with the hint JSON")
+    if hinted == 0 or agree != hinted:
+        print("WARNING: mapping not exact; results below are unreliable")
+    tid = {op["id"]: op for op in tssa}
+
+    # 2. target assignment of primary vars
+    assign: dict[int, int] = {}
+    for idx, ov in ops.items():
+        if idx >= len(hssa):
+            continue
+        op = tid.get(hssa[idx]["id"])
+        if op is None or op.get("cycle") is None:
+            continue
+        shifted = op["id"] in tlanes
+        if ov.shift is not None:
+            assign[ov.shift] = 1 if shifted else 0
+        elif shifted:
+            print(f"op {op['id']} shifted in target but not shiftable in model")
+        if ov.c is not None:
+            assign[ov.c] = op["cycle"]
+        if shifted and ov.lanes:
+            for v, cyc in zip(ov.lanes, tlanes[op["id"]]):
+                assign[v] = cyc
+    out_of_domain = Counter()
+    worst = []
+    for v, val in assign.items():
+        if not domain_contains(model, v, val):
+            nm = model.variables[v].name
+            d = list(model.variables[v].domain)
+            kind = nm.split("_")[0] if not nm.startswith("c") or nm.startswith("completion") else "c"
+            out_of_domain["late" if val > d[-1] else "early"] += 1
+            worst.append((val - d[-1] if val > d[-1] else val - d[0], nm, val, d))
+    print(f"domain check: {sum(out_of_domain.values())} target values outside their domain {dict(out_of_domain)}")
+    worst.sort(key=lambda x: -abs(x[0]))
+    for w in worst[:5]:
+        print("   ", w)
+
+    # 3. linear rows over primary vars only
+    primary = set(assign)
+    viol = Counter()
+    checked = Counter()
+    for c in model.constraints:
+        if c.WhichOneof("constraint") != "linear" or c.enforcement_literal:
+            continue
+        vs = list(c.linear.vars)
+        if not vs or not all(v in primary for v in vs):
+            continue
+        val = sum(co * assign[v] for v, co in zip(vs, c.linear.coeffs))
+        d = c.linear.domain
+        ok = any(d[i] <= val <= d[i + 1] for i in range(0, len(d), 2))
+        prefix = "_".join(c.name.split("_")[:2]) if c.name else "(unnamed)"
+        checked[prefix] += 1
+        if not ok:
+            viol[prefix] += 1
+    print("violated unconditional primary-only rows by name prefix:", dict(viol) or "none",
+          f"(checked {sum(checked.values())} rows)")
+
+    if not a.solve:
+        return 0
+    m = type(model)()
+    m.CopyFrom(model)
+    if a.drop_prefix:
+        n = drop_named_constraints(m, tuple(a.drop_prefix.split(",")))
+        print(f"dropped {n} constraints with prefixes {a.drop_prefix}")
+    widened = 0
+    for v, val in assign.items():
+        if not domain_contains(m, v, val):
+            if not a.widen:
+                continue
+            widened += 1
+        set_domain(m, v, val, val)
+    if a.widen:
+        # auxiliary integer vars (completion, live ends, makespan) may also carry capped domains
+        # (time variables only, by name; capacity variables such as scratch_pool_* are untouched)
+        time_prefixes = ("completion_c", "live_", "delta_read_end_", "select_fma_end_", "init_live_",
+                         "segment_end", "pool_group_", "max_cycle", "makespan", "alu_c", "c")
+        horizon = max(assign.values()) + 3
+        for i, var in enumerate(m.variables):
+            d = var.domain
+            if (i not in assign and len(d) == 2 and d[1] < horizon + 2 and var.name.startswith(time_prefixes)
+                    and not var.name.startswith("const")):
+                d[1] = horizon + 2
+    del m.solution_hint.vars[:]
+    del m.solution_hint.values[:]
+    del m.search_strategy[:]
+    st, obj, bound, resp, _ = solve(m, dtime=a.dtime, workers=a.workers)
+    ms = resp.solution[names["makespan"]] if st in ("OPTIMAL", "FEASIBLE") else None
+    print(f"fixed-target solve: {st}, makespan {ms}, objective {obj}, widened {widened} domains, "
+          f"{resp.deterministic_time:.1f} dtime, {resp.wall_time:.1f}s")
+    return 0 if st in ("OPTIMAL", "FEASIBLE") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
