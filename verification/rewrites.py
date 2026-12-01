@@ -827,7 +827,7 @@ def check_select_xor_pushdown(ctx=None) -> tuple[str, str, float, dict]:
 
 
 def check_signed_branch_offset(ctx=None) -> tuple[str, str, float, dict]:
-    """R28: the lazy hash word OR 0xFFFFFFFE is the signed offset -(1 + true bit).
+    """R31: the lazy hash word OR 0xFFFFFFFE is the signed offset -(1 + true bit).
 
     The public 864/861 form the R4 address multiplier this way: with h the true hash and the
     deferred constant C5 odd, (h ^ C5) | ~1 is -1 when the true bit is 0 and -2 when it is 1.
@@ -836,15 +836,15 @@ def check_signed_branch_offset(ctx=None) -> tuple[str, str, float, dict]:
     h = _bv("h")
     lazy = h ^ _const(STAGE5_XOR_CONST)
     offset = lazy | _const(0xFFFFFFFE)
-    return _refute("R28-signed-branch-offset", offset != -(_const(1) + (h & _const(1))), ctx=ctx)
+    return _refute("R31-signed-branch-offset", offset != -(_const(1) + (h & _const(1))), ctx=ctx)
 
 
 def check_signed_branch_offset_needs_odd_constant(ctx=None) -> tuple[str, str, float, dict]:
-    """R28-needs-odd: with an even deferred constant the offset has the wrong polarity (SAT)."""
+    """R31-needs-odd: with an even deferred constant the offset has the wrong polarity (SAT)."""
     h, c = _bv("h"), _bv("c")
     solver = Solver(ctx=ctx)
     solver.add(c & _const(1) == _const(0), ((h ^ c) | _const(0xFFFFFFFE)) != -(_const(1) + (h & _const(1))))
-    return ("R28-signed-branch-offset-needs-odd-constant", str(solver.check()), 0.0, _stats(solver))
+    return ("R31-signed-branch-offset-needs-odd-constant", str(solver.check()), 0.0, _stats(solver))
 
 
 def check_bilinear_two_bit_step(ctx=None) -> tuple[str, str, float, dict]:
@@ -1199,6 +1199,8 @@ REWRITE_CHECKS = [
     ("R28-hash-tail-fold-general", "The same for any u and constant, either operand order", check_hash_tail_fold_general),
     ("R28-signed-branch-offset", "(h ^ C5) | ~1 is -(1 + true bit) for the odd deferred constant", check_signed_branch_offset),
     ("R28-signed-branch-offset-needs-odd-constant", "With an even constant the signed offset is wrong (SAT)", check_signed_branch_offset_needs_odd_constant),
+    ("R31-signed-branch-offset", "(h ^ C5) | ~1 is -(1 + true bit) for the odd deferred constant", check_signed_branch_offset),
+    ("R31-signed-branch-offset-needs-odd-constant", "With an even constant the signed offset is wrong (SAT)", check_signed_branch_offset_needs_odd_constant),
     ("R29-bilinear-two-bit-step", "p - s_b(1 + t): four distinct record addresses under the stride conditions", check_bilinear_two_bit_step),
     ("R29-bilinear-two-bit-step-needs-distinct-strides", "With s1 = 2*s0 two records collide (SAT)", check_bilinear_two_bit_step_needs_distinct_strides),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
@@ -1232,6 +1234,7 @@ EXPECT_SAT = {
     "R27-xor-pair-cancel-needs-same-constant",
     "R30-header-read-needs-zero-word",
     "R28-signed-branch-offset-needs-odd-constant",
+    "R31-signed-branch-offset-needs-odd-constant",
     "R29-bilinear-two-bit-step-needs-distinct-strides",
 }
 
