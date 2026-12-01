@@ -152,16 +152,11 @@
 //! maturin develop --features cpsat
 //! ```
 
-// Re-imports from crate::types — needed so that test modules' `use super::*` works
-// (in Rust, `use` items are private by default; `pub use` makes them visible to child modules)
-#[allow(unused_imports)]
-pub use std::collections::{HashMap, HashSet, VecDeque};
-#[allow(unused_imports)]
-pub use std::ops::Not;
-#[allow(unused_imports)]
-pub use std::str::FromStr;
-#[allow(unused_imports)]
-pub use crate::types::{Engine, MachineConfig, Op, Opcode, Operand, PrecedenceOffset, SsaOp, VReg, VLEN};
+// Re-imports from std and crate::types that test modules reach through `use super::*`
+// (in Rust, `use` items are private by default; `pub use` makes them visible to child modules).
+// Each one is needed: removing it breaks `cargo check --features cpsat --tests`.
+pub use std::collections::{HashMap, HashSet};
+pub use crate::types::{MachineConfig, SsaOp, VReg};
 
 pub mod config;
 pub mod cse_groups;
