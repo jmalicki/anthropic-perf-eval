@@ -2571,7 +2571,7 @@ fn test_force_schedule_never_exceeds_valu_capacity() {
     let budget = 80; // Very tight: 8 vbroadcasts * 8 words = 64 baseline
     let result = schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         &mut emit.ops,
-        GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, strategy: &AdaptivePolicy::default(), ..Default::default() }, // enable_valu_shift
+        GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, strategy: &AdaptivePolicy::default(), ..Default::default() },
         &mut shifted_ops,
         None,
         None,
@@ -3663,8 +3663,9 @@ fn test_cascade_inflation_in_scheduler() {
     let bounds_policy_only = GreedyBoundsUsage::PolicyOnly { asap: &asap, alap: &alap };
     let result_cascade = schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         &mut emit.ops.clone(),
+        // Tight budget to trigger inflation
         GreedyRunConfig { scratch_budget: 32, bounds_usage: &bounds_policy_only, strategy: &CascadePolicy::default(), ..Default::default() },
-        &mut shifted_ops, // Tight budget to trigger inflation
+        &mut shifted_ops,
         None,
         None,
         None,
