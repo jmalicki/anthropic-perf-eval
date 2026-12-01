@@ -25,6 +25,7 @@ This is executed work on one sampled input (seed 123 by default). Constants do n
 depend on the input; the role assignment is seed-stable for 895/880/864/865
 (lane audit), so one seed suffices here.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,7 +39,14 @@ from scripts import lane_role_attribution as lra
 ALU_W, VALU_W, VLEN = 12, 6, 8
 LANES_PER_CYCLE = ALU_W + VALU_W * VLEN
 SETUP_ROLES = ("broadcast", "constant/setup")
-USE_ORDER = ("hash constant", "node/select table", "gather/packet address", "store address", "parity", "other")
+USE_ORDER = (
+    "hash constant",
+    "node/select table",
+    "gather/packet address",
+    "store address",
+    "parity",
+    "other",
+)
 
 
 def use_class(label: str) -> str:
@@ -57,7 +65,10 @@ def use_class(label: str) -> str:
 
 
 def idle_by_cycle(program):
-    return [LANES_PER_CYCLE - len(b.get("alu", ())) - VLEN * len(b.get("valu", ())) for b in program]
+    return [
+        LANES_PER_CYCLE - len(b.get("alu", ())) - VLEN * len(b.get("valu", ()))
+        for b in program
+    ]
 
 
 def native_ops(schedule_path: Path):
@@ -80,6 +91,7 @@ def census(kernel: Path, seed: int = 123, schedule: Path | None = None):
     ops = consumers = None
     if schedule is not None:
         from scripts.native_lane_attribution import lane_sources
+
         sources = lane_sources(kernel, schedule)
         ops, consumers = native_ops(schedule)
     slots: dict[tuple, dict] = {}
@@ -92,9 +104,17 @@ def census(kernel: Path, seed: int = 123, schedule: Path | None = None):
         if s is None:
             slot = program[pc][eng][si]
             s = slots[key] = {
-                "cycle": pc, "engine": eng, "slot": slot, "opcode": op, "role": role, "round": rnd,
-                "lanes": 0, "uses": Counter(), "taint": lra.taint_name(taint),
-                "idle_lanes": idle[pc], "window": "idle" if idle[pc] > 0 else "full",
+                "cycle": pc,
+                "engine": eng,
+                "slot": slot,
+                "opcode": op,
+                "role": role,
+                "round": rnd,
+                "lanes": 0,
+                "uses": Counter(),
+                "taint": lra.taint_name(taint),
+                "idle_lanes": idle[pc],
+                "window": "idle" if idle[pc] > 0 else "full",
             }
             if sources is not None:
                 src = sources.get((pc, eng, tuple(slot), lane))
@@ -102,22 +122,35 @@ def census(kernel: Path, seed: int = 123, schedule: Path | None = None):
                     phase, ssa_round, ssa_id, _region = src
                     o = ops[ssa_id]
                     cs = consumers.get(ssa_id, [])
-                    s.update(ssa_id=ssa_id, phase=phase, ssa_round=ssa_round,
-                             dest=o.get("dest"),
-                             n_consumers=len(cs),
-                             first_use=min((c["cycle"] for c in cs), default=None),
-                             consumer_kinds=Counter(f"{c['opcode']}@{(c.get('source_info') or {}).get('phase')}"
-                                                    f"/r{(c.get('source_info') or {}).get('round')}"
-                                                    for c in cs).most_common(3),
-                             srcs=o.get("srcs"))
+                    s.update(
+                        ssa_id=ssa_id,
+                        phase=phase,
+                        ssa_round=ssa_round,
+                        dest=o.get("dest"),
+                        n_consumers=len(cs),
+                        first_use=min((c["cycle"] for c in cs), default=None),
+                        consumer_kinds=Counter(
+                            f"{c['opcode']}@{(c.get('source_info') or {}).get('phase')}"
+                            f"/r{(c.get('source_info') or {}).get('round')}"
+                            for c in cs
+                        ).most_common(3),
+                        srcs=o.get("srcs"),
+                    )
         s["lanes"] += 1
         s["uses"][use_class(label)] += 1
-    rows = sorted(slots.values(), key=lambda s: (s["cycle"], s["engine"], str(s["slot"])))
+    rows = sorted(
+        slots.values(), key=lambda s: (s["cycle"], s["engine"], str(s["slot"]))
+    )
     for s in rows:
         s["use"] = max(s["uses"], key=lambda u: (s["uses"][u], -USE_ORDER.index(u)))
         s["uses"] = dict(s["uses"])
-    return {"kernel": str(kernel), "seed": seed, "cycles": len(program), "rows": rows,
-            "summary": summarize(rows)}
+    return {
+        "kernel": str(kernel),
+        "seed": seed,
+        "cycles": len(program),
+        "rows": rows,
+        "summary": summarize(rows),
+    }
 
 
 def summarize(rows):
@@ -133,22 +166,38 @@ def summarize(rows):
             if window == "full":
                 full[u] += v
     n_bcast = sum(1 for s in rows if s["opcode"] == "vbroadcast")
-    n_bcast_full = sum(1 for s in rows if s["opcode"] == "vbroadcast" and s["window"] == "full")
-    return {"lanes_by_use": dict(total), "lanes_by_use_in_full_cycles": dict(full),
-            "lanes": sum(total.values()), "lanes_in_full_cycles": sum(full.values()),
-            "broadcasts": n_bcast, "broadcasts_in_full_cycles": n_bcast_full,
-            "by_role_window": {f"{r}|{w}": dict(c) for (r, w), c in sorted(by.items())}}
+    n_bcast_full = sum(
+        1 for s in rows if s["opcode"] == "vbroadcast" and s["window"] == "full"
+    )
+    return {
+        "lanes_by_use": dict(total),
+        "lanes_by_use_in_full_cycles": dict(full),
+        "lanes": sum(total.values()),
+        "lanes_in_full_cycles": sum(full.values()),
+        "broadcasts": n_bcast,
+        "broadcasts_in_full_cycles": n_bcast_full,
+        "by_role_window": {f"{r}|{w}": dict(c) for (r, w), c in sorted(by.items())},
+    }
 
 
 def markdown(results, names):
-    out = ["| Kernel | broadcasts | (in full cycles) | lanes | (in full cycles) | "
-           + " | ".join(USE_ORDER) + " |", "|---|" + "---:|" * (4 + len(USE_ORDER))]
+    out = [
+        "| Kernel | broadcasts | (in full cycles) | lanes | (in full cycles) | "
+        + " | ".join(USE_ORDER)
+        + " |",
+        "|---|" + "---:|" * (4 + len(USE_ORDER)),
+    ]
     for name, r in zip(names, results):
         s = r["summary"]
-        out.append(f"| {name} | {s['broadcasts']} | {s['broadcasts_in_full_cycles']} | {s['lanes']} | "
-                   f"{s['lanes_in_full_cycles']} | "
-                   + " | ".join(f"{s['lanes_by_use'].get(u, 0)} ({s['lanes_by_use_in_full_cycles'].get(u, 0)})"
-                                for u in USE_ORDER) + " |")
+        out.append(
+            f"| {name} | {s['broadcasts']} | {s['broadcasts_in_full_cycles']} | {s['lanes']} | "
+            f"{s['lanes_in_full_cycles']} | "
+            + " | ".join(
+                f"{s['lanes_by_use'].get(u, 0)} ({s['lanes_by_use_in_full_cycles'].get(u, 0)})"
+                for u in USE_ORDER
+            )
+            + " |"
+        )
     out += ["", "Use cells: all lanes (lanes in cycles with no idle arithmetic lane)."]
     return "\n".join(out)
 
@@ -158,10 +207,17 @@ def rows_markdown(r):
     head = "| cycle | idle | engine | opcode | lanes | role | use | round |"
     if native:
         head += " SSA id | phase | first use | consumers |"
-    out = [head, "|" + "---|" * head.count("|")[:-1] if False else "|" + "---|" * (head.count("|") - 1)]
+    out = [
+        head,
+        "|" + "---|" * head.count("|")[:-1]
+        if False
+        else "|" + "---|" * (head.count("|") - 1),
+    ]
     for s in r["rows"]:
-        line = (f"| {s['cycle']} | {s['idle_lanes']} | {s['engine']} | {s['opcode']} | {s['lanes']} | "
-                f"{s['role']} | {s['use']} | {s['round']} |")
+        line = (
+            f"| {s['cycle']} | {s['idle_lanes']} | {s['engine']} | {s['opcode']} | {s['lanes']} | "
+            f"{s['role']} | {s['use']} | {s['round']} |"
+        )
         if native:
             kinds = ", ".join(f"{k}×{v}" for k, v in s.get("consumer_kinds", []))
             line += f" {s.get('ssa_id')} | {s.get('phase')} | {s.get('first_use')} | {s.get('n_consumers')}: {kinds} |"
@@ -170,13 +226,21 @@ def rows_markdown(r):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("kernel", type=Path, nargs="+")
-    p.add_argument("--native-schedule", type=Path, help="scheduler JSON of the first kernel")
+    p.add_argument(
+        "--native-schedule", type=Path, help="scheduler JSON of the first kernel"
+    )
     p.add_argument("--seed", type=int, default=123)
     p.add_argument("--names", nargs="+")
-    p.add_argument("--markdown", action="store_true", help="summary table across kernels")
-    p.add_argument("--rows", action="store_true", help="per-slot table of each kernel (markdown)")
+    p.add_argument(
+        "--markdown", action="store_true", help="summary table across kernels"
+    )
+    p.add_argument(
+        "--rows", action="store_true", help="per-slot table of each kernel (markdown)"
+    )
     p.add_argument("--json", type=Path, help="write the full result here")
     a = p.parse_args()
     results = []

@@ -30,6 +30,7 @@ The scheduler is a list scheduler (critical path first). Each result carries its
 bound max(critical path, ceil(engine ops / width), ceil(lanes / 60)); when the schedule
 meets it, the schedule is optimal for that op list (proved by the bound, no solver).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -54,8 +55,25 @@ DEFAULT_KERNEL = ROOT / "artifacts" / "nwb" / "895.kernel.json"
 SEEDS = (123, 9241)
 
 # Address-arm broadcasts of the 895 (vselect arms and FMA multipliers of address steps).
-ADDR_ARMS = (24, 1315, 1836, 1839, 1841, 1844, 1847, 3739, 3744, 3747, 3749,
-             7230, 7234, 7238, 7242, 7243, 7253)
+ADDR_ARMS = (
+    24,
+    1315,
+    1836,
+    1839,
+    1841,
+    1844,
+    1847,
+    3739,
+    3744,
+    3747,
+    3749,
+    7230,
+    7234,
+    7238,
+    7242,
+    7243,
+    7253,
+)
 # Cached-level leaf pairs (depth 1 and 2): (base bcast, delta bcast, high = base + delta).
 PAIRS = ((63, 64, 65), (71, 72, 73), (75, 76, 77))
 
@@ -87,7 +105,9 @@ class Op:
 class Lowering:
     name: str
     ops: list[Op]
-    live_outs: dict[str, int]  # vector vreg -> SSA id of the 895 op whose value it must hold
+    live_outs: dict[
+        str, int
+    ]  # vector vreg -> SSA id of the 895 op whose value it must hold
     staging: tuple = ()  # memory words the lowering may write
     note: str = ""
 
@@ -96,6 +116,7 @@ class Lowering:
 # Native cone from the 895 scheduler JSON
 # ============================================================================
 
+
 def load_ssa(path=DEFAULT_SSA):
     d = json.loads(Path(path).read_text())
     ops = {o["id"]: o for o in d["ssa_ops"]}
@@ -103,7 +124,11 @@ def load_ssa(path=DEFAULT_SSA):
     for o in d["ssa_ops"]:
         if o.get("dest"):
             by_dest[int(o["dest"][1:].split("_")[0])] = o
-    enc = {o["from_const_choice"]: o["opcode"] for o in d["ops"] if "from_const_choice" in o}
+    enc = {
+        o["from_const_choice"]: o["opcode"]
+        for o in d["ops"]
+        if "from_const_choice" in o
+    }
     # ALU-derived ConstChoices (`AluDerive`): the alternative whose producers' words (a lane of
     # a vector with known lanes, e.g. the header vload under a declared header shape) are the
     # lowered op's operand addresses -> ("alu", opcode, [(producer op id, lane), ...]).
@@ -115,7 +140,11 @@ def load_ssa(path=DEFAULT_SSA):
     names = {"add": "+", "sub": "-", "mul": "*", "shl": "<<"}
     for o in d["ssa_ops"]:
         lo = lowered.get(o["id"])
-        if o["opcode"] != "const_choice" or lo is None or lo["opcode"] in ("const", "add_imm"):
+        if (
+            o["opcode"] != "const_choice"
+            or lo is None
+            or lo["opcode"] in ("const", "add_imm")
+        ):
             continue
         reads = [int(x) for x in lo["slot"][2:4]]
         chosen = None
@@ -126,7 +155,11 @@ def load_ssa(path=DEFAULT_SSA):
             for pid, value in zip(alt["producers"], alt["reads"]):
                 p = ops[pid]
                 lanes_known = p.get("lane_constants")
-                lane = lanes_known.index(value) if lanes_known and value in lanes_known else 0
+                lane = (
+                    lanes_known.index(value)
+                    if lanes_known and value in lanes_known
+                    else 0
+                )
                 words.append((pid, lane, addr[int(p["dest"][1:].split("_")[0])] + lane))
             if [w[2] for w in words] == reads:
                 chosen = ("alu", lo["opcode"], [(w[0], w[1]) for w in words])
@@ -135,7 +168,7 @@ def load_ssa(path=DEFAULT_SSA):
             # The alu-first greedy may also add any two live constants (not an emitter
             # alternative): resolve each operand word to a constant producer at that word whose
             # values give the constant.
-            target = o["srcs"][0]["Imm"] % 2 ** 32
+            target = o["srcs"][0]["Imm"] % 2**32
             at_word = defaultdict(list)
             for q in d["ssa_ops"]:
                 if q.get("dest") is None:
@@ -144,23 +177,33 @@ def load_ssa(path=DEFAULT_SSA):
                 if base is None:
                     continue
                 if q.get("produces_constant") is not None and q["dest"].endswith("_s"):
-                    at_word[base].append((q["id"], 0, q["produces_constant"] % 2 ** 32))
+                    at_word[base].append((q["id"], 0, q["produces_constant"] % 2**32))
                 elif q["opcode"] == "const_choice":
-                    at_word[base].append((q["id"], 0, q["srcs"][0]["Imm"] % 2 ** 32))
+                    at_word[base].append((q["id"], 0, q["srcs"][0]["Imm"] % 2**32))
                 for k, v in enumerate(q.get("lane_constants") or ()):
                     if v is not None:
                         at_word[base + k].append((q["id"], k, v))
-            fold = {"+": lambda x, y: (x + y) % 2 ** 32, "-": lambda x, y: (x - y) % 2 ** 32,
-                    "*": lambda x, y: (x * y) % 2 ** 32, "<<": lambda x, y: (x << y) % 2 ** 32}[lo["opcode"]]
+            fold = {
+                "+": lambda x, y: (x + y) % 2**32,
+                "-": lambda x, y: (x - y) % 2**32,
+                "*": lambda x, y: (x * y) % 2**32,
+                "<<": lambda x, y: (x << y) % 2**32,
+            }[lo["opcode"]]
             for left in at_word[reads[0]]:
                 for right in at_word[reads[1]]:
                     if fold(left[2], right[2]) == target:
-                        chosen = ("alu", lo["opcode"], [(left[0], left[1]), (right[0], right[1])])
+                        chosen = (
+                            "alu",
+                            lo["opcode"],
+                            [(left[0], left[1]), (right[0], right[1])],
+                        )
                         break
                 if chosen:
                     break
         if chosen is None:
-            raise ValueError(f"ConstChoice {o['id']}: no producer pair matches the lowered slot {lo['slot']}")
+            raise ValueError(
+                f"ConstChoice {o['id']}: no producer pair matches the lowered slot {lo['slot']}"
+            )
         enc[o["id"]] = chosen
     # lane vreg -> (vector vreg, lane): scalars that are lanes of a loaded or assembled vector
     lanes = {}
@@ -198,7 +241,9 @@ def native_ops(roots, ssa=None):
         seen.add(oid)
         for p in ops[oid]["dep_ids"]:
             visit(p)
-        if isinstance(enc.get(oid), tuple):  # ALU-derived constant: its operands' producers
+        if isinstance(
+            enc.get(oid), tuple
+        ):  # ALU-derived constant: its operands' producers
             for p, _lane in enc[oid][2]:
                 visit(p)
         order.append(oid)
@@ -209,13 +254,19 @@ def native_ops(roots, ssa=None):
     for oid in order:
         o = ops[oid]
         dst = vname(int(o["dest"][1:].split("_")[0]))
-        srcs = tuple(lane_name(s["VReg"]["id"], lanes) for s in o["srcs"] if "VReg" in s)
+        srcs = tuple(
+            lane_name(s["VReg"]["id"], lanes) for s in o["srcs"] if "VReg" in s
+        )
         imms = [s["Imm"] for s in o["srcs"] if "Imm" in s]
         opc = o["opcode"]
         if opc == "const_choice" and isinstance(enc[oid], tuple):
             _, sym, operands = enc[oid]
-            srcs = tuple(f"{vname(int(ops[p]['dest'][1:].split('_')[0]))}+{lane}" if lane
-                         else vname(int(ops[p]["dest"][1:].split("_")[0])) for p, lane in operands)
+            srcs = tuple(
+                f"{vname(int(ops[p]['dest'][1:].split('_')[0]))}+{lane}"
+                if lane
+                else vname(int(ops[p]["dest"][1:].split("_")[0]))
+                for p, lane in operands
+            )
             out.append(Op(f"n{oid}", "alu", sym, dst, 1, srcs))
         elif opc == "const_choice":
             if enc[oid] == "const":
@@ -228,7 +279,9 @@ def native_ops(roots, ssa=None):
             out.append(Op(f"n{oid}", "load", "vload", dst, VLEN, srcs))
         elif opc == "vbroadcast":
             out.append(Op(f"n{oid}", "valu", "vbroadcast", dst, VLEN, srcs))
-        elif o["engine"] == "alu" or (o["engine"] == "valu" and o["dest"].endswith("_s")):
+        elif o["engine"] == "alu" or (
+            o["engine"] == "valu" and o["dest"].endswith("_s")
+        ):
             out.append(Op(f"n{oid}", "alu", opc, dst, 1, srcs))
         elif o["engine"] == "valu":
             out.append(Op(f"n{oid}", "valu", opc, dst, VLEN, srcs))
@@ -263,7 +316,9 @@ def broadcast_values(kernel=DEFAULT_KERNEL, seed=123, ssa_path=DEFAULT_SSA):
     d = json.loads(Path(ssa_path).read_text())
     slot_of = {}
     for o in d["ops"]:
-        if o["opcode"] == "vbroadcast" or (o["engine"] == "valu" and o["id"] in {p[2] for p in PAIRS}):
+        if o["opcode"] == "vbroadcast" or (
+            o["engine"] == "valu" and o["id"] in {p[2] for p in PAIRS}
+        ):
             slot_of[(o["cycle"], tuple(o["slot"]))] = o["id"]
     program = json.loads(Path(kernel).read_text())["instrs"]
     m = fp.Machine(memory_image(seed), program, fp.DebugInfo(scratch_map={}), n_cores=1)
@@ -280,14 +335,18 @@ def broadcast_values(kernel=DEFAULT_KERNEL, seed=123, ssa_path=DEFAULT_SSA):
             if slot[0] == "vbroadcast":
                 vals[oid] = core.scratch[slot[2]]
             else:  # + d, a, b on vectors: lane 0 (the pairs are lane-uniform)
-                vals[oid] = (core.scratch[slot[2]] + core.scratch[slot[3]]) % (2 ** 32)
+                vals[oid] = (core.scratch[slot[2]] + core.scratch[slot[3]]) % (2**32)
         orig(instr, core)
 
     m.step = step
     m.run()
-    for base, delta, high in PAIRS:  # high = base + delta (the 895 runs two of these on ALU lanes)
+    for (
+        base,
+        delta,
+        high,
+    ) in PAIRS:  # high = base + delta (the 895 runs two of these on ALU lanes)
         if base in vals and delta in vals and Path(ssa_path) == DEFAULT_SSA:
-            vals[high] = (vals[base] + vals[delta]) % 2 ** 32
+            vals[high] = (vals[base] + vals[delta]) % 2**32
     return vals
 
 
@@ -305,8 +364,12 @@ def record_values(kernel, ssa_path, ids, seed):
         if o["id"] in ids and o.get("writes"):
             # The kernel may hold pause bundles the schedule does not count: find the slot.
             want = [str(x) for x in o["slot"]]
-            pc = next(pc for pc in range(o["cycle"], min(o["cycle"] + 8, len(program)))
-                      if want in [[str(x) for x in sl] for sl in program[pc].get(o["engine"], ())])
+            pc = next(
+                pc
+                for pc in range(o["cycle"], min(o["cycle"] + 8, len(program)))
+                if want
+                in [[str(x) for x in sl] for sl in program[pc].get(o["engine"], ())]
+            )
             by_pc[pc].append(o)
     m = fp.Machine(memory_image(seed), program, fp.DebugInfo(scratch_map={}), n_cores=1)
     m.enable_pause = m.enable_debug = False
@@ -328,12 +391,16 @@ def record_values(kernel, ssa_path, ids, seed):
     m.step = step
     m.run()
     flush(m.cores[0])
-    by_dest = {int(o["dest"][1:].split("_")[0]): o["id"] for o in d["ssa_ops"] if o.get("dest")}
+    by_dest = {
+        int(o["dest"][1:].split("_")[0]): o["id"] for o in d["ssa_ops"] if o.get("dest")
+    }
     for oid in ids:
         if oid not in vals and ops[oid]["opcode"] == "+":
             a, b = (by_dest[s["VReg"]["id"]] for s in ops[oid]["srcs"])
-            vals[oid] = (record_values(kernel, ssa_path, {a, b}, seed)[a]
-                         + record_values(kernel, ssa_path, {a, b}, seed)[b]) % 2 ** 32
+            vals[oid] = (
+                record_values(kernel, ssa_path, {a, b}, seed)[a]
+                + record_values(kernel, ssa_path, {a, b}, seed)[b]
+            ) % 2**32
     return vals
 
 
@@ -341,7 +408,9 @@ def pair_roots(ssa_path):
     """(base, high) SSA ids of every cached-level leaf pair a SelectChoice reads: arms whose
     false operand is a vbroadcast (the lane-uniform node table)."""
     d = json.loads(Path(ssa_path).read_text())
-    by_dest = {int(o["dest"][1:].split("_")[0]): o for o in d["ssa_ops"] if o.get("dest")}
+    by_dest = {
+        int(o["dest"][1:].split("_")[0]): o for o in d["ssa_ops"] if o.get("dest")
+    }
     pairs = set()
     for o in d["ssa_ops"]:
         if o["opcode"] != "select_choice":
@@ -359,18 +428,26 @@ def lowering_pairs_from_build(ssa_path, kernel):
     ops = native_ops(roots, ssa)
     by = {o.name: o for o in ops}
     live = {by[f"n{r}"].dst: f"b:{r}" for r in roots}
-    return Lowering("native-build", ops, live, note=f"compiler build {Path(ssa_path).name}: cone of the pair arms")
+    return Lowering(
+        "native-build",
+        ops,
+        live,
+        note=f"compiler build {Path(ssa_path).name}: cone of the pair arms",
+    )
 
 
 # ============================================================================
 # Lowerings
 # ============================================================================
 
+
 def lowering_native(roots, ssa=None):
     ops = native_ops(roots, ssa)
     by_name = {o.name: o for o in ops}
     live = {by_name[f"n{r}"].dst: r for r in roots}
-    return Lowering("native", ops, live, note="895 SSA cone, 895 const/add_imm encodings")
+    return Lowering(
+        "native", ops, live, note="895 SSA cone, 895 const/add_imm encodings"
+    )
 
 
 def lowering_staged(roots, ssa=None, windows=1, keep=()):
@@ -383,22 +460,47 @@ def lowering_staged(roots, ssa=None, windows=1, keep=()):
     stay broadcasts.
     """
     native = native_ops(roots, ssa)
-    ops = [o for o in native if not (o.opcode == "vbroadcast" and int(o.name[1:]) in roots
-                                     and int(o.name[1:]) not in keep)]
-    staged = [o for o in native if o.opcode == "vbroadcast" and int(o.name[1:]) in roots
-              and int(o.name[1:]) not in keep]
+    ops = [
+        o
+        for o in native
+        if not (
+            o.opcode == "vbroadcast"
+            and int(o.name[1:]) in roots
+            and int(o.name[1:]) not in keep
+        )
+    ]
+    staged = [
+        o
+        for o in native
+        if o.opcode == "vbroadcast"
+        and int(o.name[1:]) in roots
+        and int(o.name[1:]) not in keep
+    ]
     # Staging addresses: idx_p = mem[5] (header word 5, both layouts); window w starts at
     # idx_p + 248 - 8w; lane i at base + i, built as a chain base + 1 + 1 ... on ALU from one
     # const 1 (in the kernel the scalars 1..7 already exist, so only the 8 adds per window and
     # the base constant are new there).
-    ops += [Op("st_c5", "load", "const", "st_c5", 1, (), 5),
-            Op("st_idxp", "load", "load", "st_idxp", 1, ("st_c5",)),
-            Op("st_one", "load", "const", "st_one", 1, (), 1)]
+    ops += [
+        Op("st_c5", "load", "const", "st_c5", 1, (), 5),
+        Op("st_idxp", "load", "load", "st_idxp", 1, ("st_c5",)),
+        Op("st_one", "load", "const", "st_one", 1, (), 1),
+    ]
     for w in range(windows):
         ops.append(Op(f"st_k{w}", "load", "const", f"st_k{w}", 1, (), 248 - 8 * w))
-        ops.append(Op(f"st_a{w}_0", "alu", "+", f"st_a{w}_0", 1, ("st_idxp", f"st_k{w}")))
+        ops.append(
+            Op(f"st_a{w}_0", "alu", "+", f"st_a{w}_0", 1, ("st_idxp", f"st_k{w}"))
+        )
         for i in range(1, VLEN):
-            ops.append(Op(f"st_a{w}_{i}", "alu", "+", f"st_a{w}_{i}", 1, (f"st_a{w}_{i - 1}", "st_one")))
+            ops.append(
+                Op(
+                    f"st_a{w}_{i}",
+                    "alu",
+                    "+",
+                    f"st_a{w}_{i}",
+                    1,
+                    (f"st_a{w}_{i - 1}", "st_one"),
+                )
+            )
     live = {}
     prev_load = {}
     staging = set()
@@ -410,20 +512,42 @@ def lowering_staged(roots, ssa=None, windows=1, keep=()):
         names = []
         for i in range(VLEN):
             nm = f"{b.name}_st{i}"
-            ops.append(Op(nm, "store", "store", None, 0, (f"st_a{w}_{i}", b.srcs[0]),
-                          mem_write=(words[i],), after=after))
+            ops.append(
+                Op(
+                    nm,
+                    "store",
+                    "store",
+                    None,
+                    0,
+                    (f"st_a{w}_{i}", b.srcs[0]),
+                    mem_write=(words[i],),
+                    after=after,
+                )
+            )
             names.append(nm)
-        ld = Op(f"{b.name}_vld", "load", "vload", b.dst, VLEN, (f"st_a{w}_0",),
-                mem_read=words, after=tuple((n, 1) for n in names))
+        ld = Op(
+            f"{b.name}_vld",
+            "load",
+            "vload",
+            b.dst,
+            VLEN,
+            (f"st_a{w}_0",),
+            mem_read=words,
+            after=tuple((n, 1) for n in names),
+        )
         ops.append(ld)
         prev_load[w] = ld.name
         live[b.dst] = int(b.name[1:])
     for b in native:
         if b.opcode == "vbroadcast" and int(b.name[1:]) in keep:
             live[b.dst] = int(b.name[1:])
-    return Lowering(f"880-staged/w{windows}" + (f"/keep{len(keep)}" if keep else ""), ops, live,
-                    staging=tuple(sorted(staging)),
-                    note="vbroadcast -> 8 x store + vload through the index-array tail")
+    return Lowering(
+        f"880-staged/w{windows}" + (f"/keep{len(keep)}" if keep else ""),
+        ops,
+        live,
+        staging=tuple(sorted(staging)),
+        note="vbroadcast -> 8 x store + vload through the index-array tail",
+    )
 
 
 def lowering_pairs_native(ssa=None):
@@ -432,7 +556,12 @@ def lowering_pairs_native(ssa=None):
     by = {o.name: o for o in ops}
     live = {by[f"n{b}"].dst: b for b, _d, _h in PAIRS}
     live.update({by[f"n{h}"].dst: h for _b, _d, h in PAIRS})
-    return Lowering("native", ops, live, note="895: base = bcast(t0), delta = bcast(t1 - t0), high = base + delta")
+    return Lowering(
+        "native",
+        ops,
+        live,
+        note="895: base = bcast(t0), delta = bcast(t1 - t0), high = base + delta",
+    )
 
 
 def lowering_pairs_high_bcast(ssa=None):
@@ -462,12 +591,22 @@ def lowering_pairs_high_bcast(ssa=None):
     return Lowering("pair-high-bcast", ops, live, note="high = bcast(t1); no delta")
 
 
-HEADER_PORTABLE = (0, 1, 2, 3)  # rounds, n_nodes, batch, height: same words in the 7- and 8-word layouts
+HEADER_PORTABLE = (
+    0,
+    1,
+    2,
+    3,
+)  # rounds, n_nodes, batch, height: same words in the 7- and 8-word layouts
 ALU_FUNCS = {
-    "+": lambda a, b: (a + b) % 2 ** 32, "-": lambda a, b: (a - b) % 2 ** 32,
-    "*": lambda a, b: (a * b) % 2 ** 32, "//": lambda a, b: a // b if b else None,
-    "<<": lambda a, b: (a << b) % 2 ** 32 if b < 32 else None, ">>": lambda a, b: a >> b if b < 32 else None,
-    "^": lambda a, b: a ^ b, "&": lambda a, b: a & b, "|": lambda a, b: a | b,
+    "+": lambda a, b: (a + b) % 2**32,
+    "-": lambda a, b: (a - b) % 2**32,
+    "*": lambda a, b: (a * b) % 2**32,
+    "//": lambda a, b: a // b if b else None,
+    "<<": lambda a, b: (a << b) % 2**32 if b < 32 else None,
+    ">>": lambda a, b: a >> b if b < 32 else None,
+    "^": lambda a, b: a ^ b,
+    "&": lambda a, b: a & b,
+    "|": lambda a, b: a | b,
 }
 
 
@@ -478,6 +617,7 @@ def derivations(header, targets):
     Values not reachable in two ALU ops are left out (they keep a const / add_imm).
     """
     import itertools
+
     lvl0 = {header[i]: f"hdr+{i}" for i in HEADER_PORTABLE}
     lvl1 = {}
     for (a, na), (b, nb) in itertools.product(lvl0.items(), repeat=2):
@@ -496,7 +636,9 @@ def derivations(header, targets):
         for (a, sa), (b, sb) in itertools.product(known.items(), repeat=2):
             for op, f in ALU_FUNCS.items():
                 if f(a, b) == t:
-                    found = sa + [x for x in sb if x not in sa] + [(op, name[a], name[b])]
+                    found = (
+                        sa + [x for x in sb if x not in sa] + [(op, name[a], name[b])]
+                    )
                     break
             if found:
                 break
@@ -511,21 +653,32 @@ def lowering_header_derived(roots, ssa=None, seed=123, base=None):
     words (rounds, n_nodes, batch, height) instead of a ``const`` load or ``add_imm``."""
     native = base.ops if base is not None else native_ops(roots, ssa)
     header = memory_image(seed)[:8]
-    targets = sorted({o.imm % 2 ** 32 for o in native if o.opcode in ("const", "add_imm")})
+    targets = sorted(
+        {o.imm % 2**32 for o in native if o.opcode in ("const", "add_imm")}
+    )
     der = derivations(header, targets)
     by_dst = {o.dst: o for o in native}
-    ops = [] if any(o.dst == "hdr" for o in native) else [Op("hdr_vld", "load", "vload", "hdr", VLEN, ("zero",))]
+    ops = (
+        []
+        if any(o.dst == "hdr" for o in native)
+        else [Op("hdr_vld", "load", "vload", "hdr", VLEN, ("zero",))]
+    )
     rename = {}
     made = {}
     for o in native:
-        if o.opcode == "load" and o.srcs and by_dst.get(o.srcs[0]) and by_dst[o.srcs[0]].opcode in ("const", "add_imm") \
-                and by_dst[o.srcs[0]].imm < 8:
+        if (
+            o.opcode == "load"
+            and o.srcs
+            and by_dst.get(o.srcs[0])
+            and by_dst[o.srcs[0]].opcode in ("const", "add_imm")
+            and by_dst[o.srcs[0]].imm < 8
+        ):
             rename[o.dst] = f"hdr+{by_dst[o.srcs[0]].imm}"
     for o in native:
         if o.dst in rename:
             continue
-        if o.opcode in ("const", "add_imm") and (o.imm % 2 ** 32) in der:
-            v = o.imm % 2 ** 32
+        if o.opcode in ("const", "add_imm") and (o.imm % 2**32) in der:
+            v = o.imm % 2**32
             if v not in made:
                 steps = der[v]
                 if not steps:  # a header word itself
@@ -539,29 +692,71 @@ def lowering_header_derived(roots, ssa=None, seed=123, base=None):
             rename[o.dst] = made[v]
             continue
         ops.append(o)
-    ops = [Op(o.name, o.engine, o.opcode, o.dst, o.width, tuple(rename.get(s, s) for s in o.srcs), o.imm,
-              o.mem_write, o.mem_read, o.filler, o.after) for o in ops]
-    live = ({rename.get(v, v): k for v, k in base.live_outs.items()} if base is not None else
-            {o.dst: int(o.name[1:]) for o in native if o.name[1:].isdigit() and int(o.name[1:]) in roots})
+    ops = [
+        Op(
+            o.name,
+            o.engine,
+            o.opcode,
+            o.dst,
+            o.width,
+            tuple(rename.get(s, s) for s in o.srcs),
+            o.imm,
+            o.mem_write,
+            o.mem_read,
+            o.filler,
+            o.after,
+        )
+        for o in ops
+    ]
+    live = (
+        {rename.get(v, v): k for v, k in base.live_outs.items()}
+        if base is not None
+        else {
+            o.dst: int(o.name[1:])
+            for o in native
+            if o.name[1:].isdigit() and int(o.name[1:]) in roots
+        }
+    )
     # drop ops whose results nobody reads and that are not live-outs (e.g. the pointer-load addresses)
     while True:
         used = {s.split("+")[0] for x in ops for s in x.srcs}
-        dead = [o for o in ops if o.dst and o.dst not in used and o.dst not in live and o.dst != "hdr"]
+        dead = [
+            o
+            for o in ops
+            if o.dst and o.dst not in used and o.dst not in live and o.dst != "hdr"
+        ]
         if not dead:
             break
         ops = [o for o in ops if o not in dead]
     if base is not None:
-        return Lowering(base.name + "+header-derived", ops, live,
-                        note=base.note + " + ALU-derived small scalars from header words 0..3")
-    return Lowering("864-header-derived", ops, live,
-                    note="header vload + ALU-derived small constants; big constants keep const/add_imm")
+        return Lowering(
+            base.name + "+header-derived",
+            ops,
+            live,
+            note=base.note + " + ALU-derived small scalars from header words 0..3",
+        )
+    return Lowering(
+        "864-header-derived",
+        ops,
+        live,
+        note="header vload + ALU-derived small constants; big constants keep const/add_imm",
+    )
 
 
 ONES_DERIVATIONS = [  # rule vector-constants (#258, R32): value -> (VALU opcode, operand values)
-    (1, "==", ()), (2, "+", (1, 1)), (3, "+", (1, 2)), (9, "*", (3, 3)), (16, "<<", (2, 3)),
-    (19, "+", (3, 16)), (33, "multiply_add", (2, 16, 1)), (2 ** 32 - 7, "-", (2, 9)), (2 ** 32 - 3, "-", (16, 19)),
+    (1, "==", ()),
+    (2, "+", (1, 1)),
+    (3, "+", (1, 2)),
+    (9, "*", (3, 3)),
+    (16, "<<", (2, 3)),
+    (19, "+", (3, 16)),
+    (33, "multiply_add", (2, 16, 1)),
+    (2**32 - 7, "-", (2, 9)),
+    (2**32 - 3, "-", (16, 19)),
     # extension (hash multipliers that are broadcast only): 256 = 16 * 16, 4097 = 16 * 256 + 1, 16896 = 33 << 9
-    (256, "*", (16, 16)), (4097, "multiply_add", (16, 256, 1)), (16896, "<<", (33, 9)),
+    (256, "*", (16, 16)),
+    (4097, "multiply_add", (16, 256, 1)),
+    (16896, "<<", (33, 9)),
 ]
 
 
@@ -574,13 +769,13 @@ def _dce(ops, live):
         ops = [o for o in ops if o not in dead]
 
 
-NINE = {1, 2, 3, 9, 16, 19, 33, 2 ** 32 - 3, 2 ** 32 - 7}
+NINE = {1, 2, 3, 9, 16, 19, 33, 2**32 - 3, 2**32 - 7}
 # Per-constant rule (proposal): derive a constant only if its chain is ready (VALU depth from
 # cycle 0, + 1) no later than it is first needed when broadcast in the 892 composition kernel
 # (W2, plan/justify10): 1 (1 vs 8), 2 (2 vs 25), 3 (3 vs 25), 9 (4 vs 10), 16 (4 vs 11),
 # 33 (5 vs 7), -3 (6 vs 38), -7 (5 vs 77) derive; 19 (5 vs 5) ties; 4097 (6 vs 4) and
 # 16896 (6 vs 7, but needs 33 and 9 first) and 256 stay broadcasts.
-PER_CONSTANT = {1, 2, 3, 9, 16, 19, 33, 2 ** 32 - 3, 2 ** 32 - 7}
+PER_CONSTANT = {1, 2, 3, 9, 16, 19, 33, 2**32 - 3, 2**32 - 7}
 
 
 def lowering_vector_constants(roots, ssa=None, header_read=False, only=None, name=None):
@@ -592,11 +787,19 @@ def lowering_vector_constants(roots, ssa=None, header_read=False, only=None, nam
     small = {v for v, _, _ in ONES_DERIVATIONS}
     value_of_bcast = {}
     for o in native:
-        if o.opcode == "vbroadcast" and o.name[1:].isdigit() and int(o.name[1:]) in roots:
+        if (
+            o.opcode == "vbroadcast"
+            and o.name[1:].isdigit()
+            and int(o.name[1:]) in roots
+        ):
             src = by_dst.get(o.srcs[0])
-            if (src is not None and src.opcode in ("const", "add_imm") and src.imm % 2 ** 32 in small
-                    and (only is None or src.imm % 2 ** 32 in only)):
-                value_of_bcast[o.name] = src.imm % 2 ** 32
+            if (
+                src is not None
+                and src.opcode in ("const", "add_imm")
+                and src.imm % 2**32 in small
+                and (only is None or src.imm % 2**32 in only)
+            ):
+                value_of_bcast[o.name] = src.imm % 2**32
     need = set()
     stack = list(value_of_bcast.values())
     deriv = {v: (op, srcs) for v, op, srcs in ONES_DERIVATIONS}
@@ -610,27 +813,55 @@ def lowering_vector_constants(roots, ssa=None, header_read=False, only=None, nam
         ops.append(Op("hdr_vld", "load", "vload", "hdr", VLEN, ("zero",)))
     for v, op, srcs in ONES_DERIVATIONS:
         if v in need:
-            operands = ("zero", "zero") if op == "==" else tuple(f"one{s}" for s in srcs)
+            operands = (
+                ("zero", "zero") if op == "==" else tuple(f"one{s}" for s in srcs)
+            )
             ops.append(Op(f"one_op{v}", "valu", op, f"one{v}", VLEN, operands))
     rename = {}
     for o in native:
         if o.name in value_of_bcast:
             rename[o.dst] = f"one{value_of_bcast[o.name]}"
             continue
-        if header_read and o.opcode == "load" and o.srcs and by_dst.get(o.srcs[0]) is not None \
-                and by_dst[o.srcs[0]].opcode in ("const", "add_imm") and 0 <= by_dst[o.srcs[0]].imm < 8:
+        if (
+            header_read
+            and o.opcode == "load"
+            and o.srcs
+            and by_dst.get(o.srcs[0]) is not None
+            and by_dst[o.srcs[0]].opcode in ("const", "add_imm")
+            and 0 <= by_dst[o.srcs[0]].imm < 8
+        ):
             rename[o.dst] = f"hdr+{by_dst[o.srcs[0]].imm}"
             continue
         ops.append(o)
-    ops = [Op(o.name, o.engine, o.opcode, o.dst, o.width, tuple(rename.get(x, x) for x in o.srcs), o.imm,
-              o.mem_write, o.mem_read, o.filler, o.after) for o in ops]
+    ops = [
+        Op(
+            o.name,
+            o.engine,
+            o.opcode,
+            o.dst,
+            o.width,
+            tuple(rename.get(x, x) for x in o.srcs),
+            o.imm,
+            o.mem_write,
+            o.mem_read,
+            o.filler,
+            o.after,
+        )
+        for o in ops
+    ]
     live = {}
     for o in native:
         if o.name[1:].isdigit() and int(o.name[1:]) in roots:
             live[rename.get(o.dst, o.dst)] = int(o.name[1:])
     ops = _dce(ops, set(live) | {"hdr"})
     name = name or ("vector-constants" + ("+header-read" if header_read else ""))
-    return Lowering(name, ops, live, note="#258 ones-vector constants" + (" + #252 header read" if header_read else ""))
+    return Lowering(
+        name,
+        ops,
+        live,
+        note="#258 ones-vector constants"
+        + (" + #252 header read" if header_read else ""),
+    )
 
 
 def lowering_form_b(roots, ssa=None, seed=123, general_sub=False, ones_seed=False):
@@ -658,7 +889,12 @@ def lowering_form_b(roots, ssa=None, seed=123, general_sub=False, ones_seed=Fals
             if 0 <= a <= 512 and 0 <= b <= 512 and b in avail and a <= b:
                 return "+", avail[a], avail[b]
         for sh in range(1, 10):
-            if v % (1 << sh) == 0 and 0 < (v >> sh) <= 256 and (v >> sh) in avail and sh in avail:
+            if (
+                v % (1 << sh) == 0
+                and 0 < (v >> sh) <= 256
+                and (v >> sh) in avail
+                and sh in avail
+            ):
                 return "<<", avail[v >> sh], avail[sh]
         for a in range(2, 17):
             if v % a == 0 and a in avail and v // a in avail and a <= v // a <= 256:
@@ -670,14 +906,30 @@ def lowering_form_b(roots, ssa=None, seed=123, general_sub=False, ones_seed=Fals
         return None
 
     for o in base.ops:
-        o = Op(o.name, o.engine, o.opcode, o.dst, o.width, tuple(rename.get(x, x) for x in o.srcs), o.imm,
-               o.mem_write, o.mem_read, o.filler, o.after)
+        o = Op(
+            o.name,
+            o.engine,
+            o.opcode,
+            o.dst,
+            o.width,
+            tuple(rename.get(x, x) for x in o.srcs),
+            o.imm,
+            o.mem_write,
+            o.mem_read,
+            o.filler,
+            o.after,
+        )
         if o.opcode in ("const", "add_imm"):
-            v = o.imm % 2 ** 32
-            if v in avail and avail[v] != o.dst and not avail[v].startswith("hdr") and avail[v] != "zero":
+            v = o.imm % 2**32
+            if (
+                v in avail
+                and avail[v] != o.dst
+                and not avail[v].startswith("hdr")
+                and avail[v] != "zero"
+            ):
                 rename[o.dst] = avail[v]
                 continue
-            d = find(v) if v < 2 ** 31 else None
+            d = find(v) if v < 2**31 else None
             if d is not None:
                 ops.append(Op(o.name, "alu", d[0], o.dst, 1, (d[1], d[2])))
                 derived[v] = d
@@ -688,7 +940,12 @@ def lowering_form_b(roots, ssa=None, seed=123, general_sub=False, ones_seed=Fals
     stage = "a" + ("+c" if general_sub else "") + ("+b" if ones_seed else "")
     live = dict(base.live_outs)
     ops = _dce(ops, set(live) | {"hdr"})
-    low = Lowering(f"form-B({stage})", ops, live, note=f"#258 + #252 + Form B stage {stage}: derived {sorted(derived)}")
+    low = Lowering(
+        f"form-B({stage})",
+        ops,
+        live,
+        note=f"#258 + #252 + Form B stage {stage}: derived {sorted(derived)}",
+    )
     low.derived = derived
     return low
 
@@ -702,6 +959,7 @@ def value_of(name, header):
 # ============================================================================
 # Scheduling, emission, execution
 # ============================================================================
+
 
 @dataclass
 class Schedule:
@@ -717,7 +975,10 @@ class Schedule:
 
 def fillers(loads):
     """LOAD background: ``loads`` vloads of the header, scheduled after every fragment op."""
-    return [Op(f"l{i}", "load", "vload", f"lfill{i % 4}", VLEN, ("zero",), filler=True) for i in range(loads)]
+    return [
+        Op(f"l{i}", "load", "vload", f"lfill{i % 4}", VLEN, ("zero",), filler=True)
+        for i in range(loads)
+    ]
 
 
 def preds_of(ops):
@@ -781,10 +1042,10 @@ def schedule(ops, live_outs, pool=0, deadlines=None):
         h(n)
     # latest issue cycle from the live-outs' deadlines (value visible by the 895's first use)
     defn0 = {o.dst: o.name for o in ops if o.dst}
-    latest = {n: 10 ** 9 for n in names}
+    latest = {n: 10**9 for n in names}
     if deadlines:
         for v, oid in live_outs.items():
-            latest[defn0[v]] = min(latest[defn0[v]], deadlines.get(oid, 10 ** 9) - 1)
+            latest[defn0[v]] = min(latest[defn0[v]], deadlines.get(oid, 10**9) - 1)
         for n in reversed(topo(names, preds)):
             for p, lat in preds[n]:
                 latest[p] = min(latest[p], latest[n] - lat)
@@ -795,8 +1056,11 @@ def schedule(ops, live_outs, pool=0, deadlines=None):
     c = 0
     while remaining or pool_left > 0:
         used = defaultdict(int)
-        ready = [n for n in remaining
-                 if all(p in cycle and cycle[p] + lat <= c for p, lat in preds[n])]
+        ready = [
+            n
+            for n in remaining
+            if all(p in cycle and cycle[p] + lat <= c for p, lat in preds[n])
+        ]
         ready.sort(key=lambda n: (by[n].filler, latest[n], -tail[n], order[n]))
         for n in ready:
             o = by[n]
@@ -822,8 +1086,10 @@ def schedule(ops, live_outs, pool=0, deadlines=None):
     for o in ops:
         count[o.engine] += 1
     lanes = sum(o.lanes for o in ops) + pool
-    sch.bound_parts = {"critical_path": max(h(n) + 1 for n in names),
-                       "lanes": math.ceil(lanes / (CAPS["alu"] + VLEN * CAPS["valu"]))}
+    sch.bound_parts = {
+        "critical_path": max(h(n) + 1 for n in names),
+        "lanes": math.ceil(lanes / (CAPS["alu"] + VLEN * CAPS["valu"])),
+    }
     for e, k in count.items():
         sch.bound_parts[e] = math.ceil(k / CAPS[e])
     sch.lower_bound = max(sch.bound_parts.values())
@@ -847,7 +1113,9 @@ def cpsat_ready(ops, live_outs, horizon, time_limit=10.0):
             m.add(x[n] >= x[p] + lat)
     by_engine = defaultdict(list)
     for o in ops:
-        by_engine[o.engine].append(m.new_fixed_size_interval_var(x[o.name], 1, f"i_{o.name}"))
+        by_engine[o.engine].append(
+            m.new_fixed_size_interval_var(x[o.name], 1, f"i_{o.name}")
+        )
     for e, iv in by_engine.items():
         m.add_cumulative(iv, [1] * len(iv), CAPS[e])
     defn = {o.dst: o.name for o in ops if o.dst}
@@ -862,8 +1130,12 @@ def cpsat_ready(ops, live_outs, horizon, time_limit=10.0):
     name = solver.status_name(st)
     if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return name, None, None, None
-    return (name, int(solver.objective_value), int(solver.best_objective_bound),
-            {n: solver.value(v) for n, v in x.items()})
+    return (
+        name,
+        int(solver.objective_value),
+        int(solver.best_objective_bound),
+        {n: solver.value(v) for n, v in x.items()},
+    )
 
 
 def allocate(ops):
@@ -885,16 +1157,18 @@ def operand(addr, s):
 
 def emit(ops, sched):
     addr, words = allocate(ops)
-    bundles = [defaultdict(list) for _ in range(sched.makespan)]  # pool may extend past the last op
+    bundles = [
+        defaultdict(list) for _ in range(sched.makespan)
+    ]  # pool may extend past the last op
     for o in ops:
         b = bundles[sched.cycle[o.name]]
         a = [operand(addr, s) for s in o.srcs]
         if o.filler:
             b["load"].append(("vload", addr[o.dst], a[0]))
         elif o.opcode == "const":
-            b["load"].append(("const", addr[o.dst], o.imm % 2 ** 32))
+            b["load"].append(("const", addr[o.dst], o.imm % 2**32))
         elif o.opcode == "add_imm":
-            b["flow"].append(("add_imm", addr[o.dst], 0, o.imm % 2 ** 32))
+            b["flow"].append(("add_imm", addr[o.dst], 0, o.imm % 2**32))
         elif o.opcode == "load":
             b["load"].append(("load", addr[o.dst], a[0]))
         elif o.opcode == "vload":
@@ -935,12 +1209,16 @@ def execute(lowering, sched, expected, seeds=SEEDS):
         sc = m.cores[0].scratch
         for v, oid in lowering.live_outs.items():
             want = expected[seed][oid]
-            got = sc[addr[v]:addr[v] + VLEN]
-            if got != [want % 2 ** 32] * VLEN:
-                raise AssertionError(f"{lowering.name}: {v} = {got}, expected {want} x 8 (seed {seed})")
+            got = sc[addr[v] : addr[v] + VLEN]
+            if got != [want % 2**32] * VLEN:
+                raise AssertionError(
+                    f"{lowering.name}: {v} = {got}, expected {want} x 8 (seed {seed})"
+                )
         changed = {i for i, (x, y) in enumerate(zip(before, m.mem)) if x != y}
         if not changed <= staging_words:
-            raise AssertionError(f"{lowering.name}: memory outside staging changed: {sorted(changed)[:8]}")
+            raise AssertionError(
+                f"{lowering.name}: memory outside staging changed: {sorted(changed)[:8]}"
+            )
         if m.cycle != len(bundles):
             raise AssertionError("cycle count mismatch")
     return bundles, words
@@ -969,35 +1247,67 @@ def evaluate(lowering, window, expected, deadlines=None, cpsat=False):
     counts = defaultdict(int)
     for o in lowering.ops:
         counts[o.engine] += 1
-    out.update(lanes=sum(o.lanes for o in lowering.ops), issues=dict(counts),
-               staging_words=len(lowering.staging))
-    modes = (("alone", lowering.ops, 0),
-             ("lane-bound", lowering.ops, 60 * window),
-             ("lane+load-bound", lowering.ops + fillers(2 * window), 60 * window))
+    out.update(
+        lanes=sum(o.lanes for o in lowering.ops),
+        issues=dict(counts),
+        staging_words=len(lowering.staging),
+    )
+    modes = (
+        ("alone", lowering.ops, 0),
+        ("lane-bound", lowering.ops, 60 * window),
+        ("lane+load-bound", lowering.ops + fillers(2 * window), 60 * window),
+    )
     for mode, ops, pool in modes:
-        s = schedule(ops, lowering.live_outs, pool, None if mode == "alone" else deadlines)
-        bundles, words = execute(Lowering(lowering.name, ops, lowering.live_outs, lowering.staging), s, expected)
-        out[mode] = {"cycles": s.ready if mode == "alone" else s.makespan,
-                     "lower_bound": s.lower_bound, "optimal": s.makespan == s.lower_bound,
-                     "bound_parts": s.bound_parts, "issues": issue_counts(bundles), "scratch_words": words,
-                     "late": sorted(v for v, c in s.ready_by.items()
-                                    if deadlines and c > deadlines.get(lowering.live_outs[v], 10 ** 9)),
-                     "checked": f"live-outs vs 895 replay values, memory outside staging unchanged, "
-                                f"seeds {list(SEEDS)}"}
+        s = schedule(
+            ops, lowering.live_outs, pool, None if mode == "alone" else deadlines
+        )
+        bundles, words = execute(
+            Lowering(lowering.name, ops, lowering.live_outs, lowering.staging),
+            s,
+            expected,
+        )
+        out[mode] = {
+            "cycles": s.ready if mode == "alone" else s.makespan,
+            "lower_bound": s.lower_bound,
+            "optimal": s.makespan == s.lower_bound,
+            "bound_parts": s.bound_parts,
+            "issues": issue_counts(bundles),
+            "scratch_words": words,
+            "late": sorted(
+                v
+                for v, c in s.ready_by.items()
+                if deadlines and c > deadlines.get(lowering.live_outs[v], 10**9)
+            ),
+            "checked": f"live-outs vs 895 replay values, memory outside staging unchanged, "
+            f"seeds {list(SEEDS)}",
+        }
         if mode == "alone" and cpsat:
-            status, best, bound, assign = cpsat_ready(ops, lowering.live_outs, s.ready + 2)
-            out[mode]["cpsat"] = {"status": status, "best": best, "bound": bound,
-                                  "how": "CP-SAT, 1 worker, 10 s, fixed op list"}
+            status, best, bound, assign = cpsat_ready(
+                ops, lowering.live_outs, s.ready + 2
+            )
+            out[mode]["cpsat"] = {
+                "status": status,
+                "best": best,
+                "bound": bound,
+                "how": "CP-SAT, 1 worker, 10 s, fixed op list",
+            }
             if best is not None and best < s.ready:
                 # execute the CP-SAT schedule too; it becomes the reported one
                 cs = Schedule(assign)
                 cs.makespan = max(assign.values()) + 1
                 defn = {o.dst: o.name for o in ops if o.dst}
                 cs.ready = max(assign[defn[v]] for v in lowering.live_outs) + 1
-                bundles, words = execute(Lowering(lowering.name, ops, lowering.live_outs, lowering.staging),
-                                         cs, expected)
-                out[mode].update(cycles=cs.ready, issues=issue_counts(bundles), scratch_words=words,
-                                 schedule="CP-SAT (executed)")
+                bundles, words = execute(
+                    Lowering(lowering.name, ops, lowering.live_outs, lowering.staging),
+                    cs,
+                    expected,
+                )
+                out[mode].update(
+                    cycles=cs.ready,
+                    issues=issue_counts(bundles),
+                    scratch_words=words,
+                    schedule="CP-SAT (executed)",
+                )
             if status == "OPTIMAL" or best == s.lower_bound:
                 out[mode]["optimal"] = True
             out[mode]["lower_bound"] = max(s.lower_bound, bound or 0)
@@ -1015,9 +1325,9 @@ def first_use(ssa_path=DEFAULT_SSA):
     fu = {}
     for o in d["ssa_ops"]:
         for p in o["dep_ids"]:
-            fu[p] = min(fu.get(p, 10 ** 9), o["cycle"])
+            fu[p] = min(fu.get(p, 10**9), o["cycle"])
     for base, delta, high in PAIRS:
-        fu.setdefault(high, fu.get(high, 10 ** 9))
+        fu.setdefault(high, fu.get(high, 10**9))
     return fu
 
 
@@ -1028,26 +1338,44 @@ FRAGMENTS = {
 }
 
 
-def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False, build=None):
+def run_fragment(
+    name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False, build=None
+):
     """``build``: (scheduler JSON, kernel) of a compiler build whose pair arms replace the
     895's as the native side of ``cached-pairs`` (any shape that selects at depths 1 and 2)."""
     ssa = load_ssa(ssa_path)
     expected = {seed: broadcast_values(kernel, seed, ssa_path) for seed in SEEDS}
     deadlines = first_use(ssa_path)
     if name == "addr-arms":
-        lows = [lowering_native(ADDR_ARMS, ssa),
-                lowering_staged(ADDR_ARMS, ssa, windows=1),
-                lowering_staged(ADDR_ARMS, ssa, windows=2)]
+        lows = [
+            lowering_native(ADDR_ARMS, ssa),
+            lowering_staged(ADDR_ARMS, ssa, windows=1),
+            lowering_staged(ADDR_ARMS, ssa, windows=2),
+        ]
         roots = ADDR_ARMS
     elif name == "all-broadcasts":
         roots = all_broadcasts(ssa_path)
-        lows = [lowering_native(roots, ssa), lowering_header_derived(roots, ssa),
-                lowering_vector_constants(roots, ssa), lowering_vector_constants(roots, ssa, header_read=True),
-                lowering_header_derived(roots, ssa, base=lowering_vector_constants(roots, ssa, header_read=True)),
-                lowering_form_b(roots, ssa), lowering_form_b(roots, ssa, general_sub=True),
-                lowering_form_b(roots, ssa, general_sub=True, ones_seed=True),
-                lowering_vector_constants(roots, ssa, only=NINE, name="vector-constants (nine)"),
-                lowering_vector_constants(roots, ssa, only=PER_CONSTANT, name="vector-constants (per-constant rule)")]
+        lows = [
+            lowering_native(roots, ssa),
+            lowering_header_derived(roots, ssa),
+            lowering_vector_constants(roots, ssa),
+            lowering_vector_constants(roots, ssa, header_read=True),
+            lowering_header_derived(
+                roots, ssa, base=lowering_vector_constants(roots, ssa, header_read=True)
+            ),
+            lowering_form_b(roots, ssa),
+            lowering_form_b(roots, ssa, general_sub=True),
+            lowering_form_b(roots, ssa, general_sub=True, ones_seed=True),
+            lowering_vector_constants(
+                roots, ssa, only=NINE, name="vector-constants (nine)"
+            ),
+            lowering_vector_constants(
+                roots,
+                ssa,
+                only=PER_CONSTANT,
+                name="vector-constants (per-constant rule)",
+            ),
+        ]
     elif name == "cached-pairs":
         lows = [lowering_pairs_native(ssa), lowering_pairs_high_bcast(ssa)]
         roots = [h for _b, _d, h in PAIRS]
@@ -1058,14 +1386,20 @@ def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False,
             for seed in SEEDS:
                 got = record_values(b_kernel, b_ssa, ids, seed)
                 if sorted(got.values()) != sorted(expected[seed][i] for i in want):
-                    raise AssertionError(f"build pair values differ from the 895's (seed {seed})")
+                    raise AssertionError(
+                        f"build pair values differ from the 895's (seed {seed})"
+                    )
                 expected[seed].update({f"b:{i}": v for i, v in got.items()})
             lows = [lowering_pairs_from_build(b_ssa, b_kernel)] + lows
     else:
         raise KeyError(name)
     window = max(deadlines[r] for r in roots)
-    return {"fragment": name, "interface": FRAGMENTS[name], "window": window,
-            "lowerings": [evaluate(lw, window, expected, deadlines, cpsat) for lw in lows]}
+    return {
+        "fragment": name,
+        "interface": FRAGMENTS[name],
+        "window": window,
+        "lowerings": [evaluate(lw, window, expected, deadlines, cpsat) for lw in lows],
+    }
 
 
 def cone_reading(ssa_path, kernel):
@@ -1076,7 +1410,9 @@ def cone_reading(ssa_path, kernel):
     ssa = load_ssa(ssa_path)
     roots = all_broadcasts(ssa_path)
     low = lowering_native(roots, ssa)
-    expected = {seed: record_values(kernel, ssa_path, set(roots), seed) for seed in SEEDS}
+    expected = {
+        seed: record_values(kernel, ssa_path, set(roots), seed) for seed in SEEDS
+    }
     s = schedule(low.ops, low.live_outs)
     execute(low, s, expected)
     status, best, bound, assign = cpsat_ready(low.ops, low.live_outs, s.ready + 2)
@@ -1091,9 +1427,16 @@ def cone_reading(ssa_path, kernel):
     counts = defaultdict(int)
     for o in low.ops:
         counts[o.engine] += 1
-    return {"build": str(ssa_path), "broadcasts": len(roots), "lanes": sum(o.lanes for o in low.ops),
-            "issues": dict(counts), "ready": ready, "bound": max(s.lower_bound, bound or 0),
-            "cpsat": status, "checked": f"executed, live-outs vs the build's own broadcast values, seeds {list(SEEDS)}"}
+    return {
+        "build": str(ssa_path),
+        "broadcasts": len(roots),
+        "lanes": sum(o.lanes for o in low.ops),
+        "issues": dict(counts),
+        "ready": ready,
+        "bound": max(s.lower_bound, bound or 0),
+        "cpsat": status,
+        "checked": f"executed, live-outs vs the build's own broadcast values, seeds {list(SEEDS)}",
+    }
 
 
 ONES_DEPTH = {}  # value -> VALU levels from cycle 0 in the ones-vector chain (ready = depth + 1)
@@ -1103,9 +1446,16 @@ for _v, _op, _srcs in ONES_DERIVATIONS:
 
 def lateness(low, sched, deadlines):
     """Per live-out: ready cycle minus the cycle the kernel first uses it (positive = late)."""
-    late = {v: sched.ready_by[v] - deadlines[oid] for v, oid in low.live_outs.items() if oid in deadlines}
-    return {"late": sum(1 for x in late.values() if x > 0), "lateness": sum(max(0, x) for x in late.values()),
-            "max_lateness": max([0, *late.values()])}
+    late = {
+        v: sched.ready_by[v] - deadlines[oid]
+        for v, oid in low.live_outs.items()
+        if oid in deadlines
+    }
+    return {
+        "late": sum(1 for x in late.values() if x > 0),
+        "lateness": sum(max(0, x) for x in late.values()),
+        "max_lateness": max([0, *late.values()]),
+    }
 
 
 def deadline_reading(ssa_path, kernel):
@@ -1120,7 +1470,9 @@ def deadline_reading(ssa_path, kernel):
     ssa = load_ssa(ssa_path)
     roots = all_broadcasts(ssa_path)
     deadlines = first_use(ssa_path)
-    expected = {seed: record_values(kernel, ssa_path, set(roots), seed) for seed in SEEDS}
+    expected = {
+        seed: record_values(kernel, ssa_path, set(roots), seed) for seed in SEEDS
+    }
     # Per-constant rule: derive v only if its chain is ready no later than its first use.
     base = lowering_native(roots, ssa)
     by = {o.name: o for o in base.ops}
@@ -1128,14 +1480,31 @@ def deadline_reading(ssa_path, kernel):
     value_first_use = {}
     for oid in roots:
         o = by.get(f"n{oid}")
-        src = ops_of.get(next((x.name for x in base.ops if x.dst == o.srcs[0]), ""), None) if o else None
+        src = (
+            ops_of.get(next((x.name for x in base.ops if x.dst == o.srcs[0]), ""), None)
+            if o
+            else None
+        )
         if src is not None and src.opcode in ("const", "add_imm"):
-            v = src.imm % 2 ** 32
-            value_first_use[v] = min(value_first_use.get(v, 10 ** 9), deadlines.get(oid, 10 ** 9))
-    rule = {v for v, fu in value_first_use.items() if v in ONES_DEPTH and ONES_DEPTH[v] + 1 <= fu}
-    lows = [base, lowering_vector_constants(roots, ssa, name="vector-constants (all)"),
-            lowering_vector_constants(roots, ssa, only=NINE, name="vector-constants (nine)"),
-            lowering_vector_constants(roots, ssa, only=rule, name="vector-constants (per-constant rule)")]
+            v = src.imm % 2**32
+            value_first_use[v] = min(
+                value_first_use.get(v, 10**9), deadlines.get(oid, 10**9)
+            )
+    rule = {
+        v
+        for v, fu in value_first_use.items()
+        if v in ONES_DEPTH and ONES_DEPTH[v] + 1 <= fu
+    }
+    lows = [
+        base,
+        lowering_vector_constants(roots, ssa, name="vector-constants (all)"),
+        lowering_vector_constants(
+            roots, ssa, only=NINE, name="vector-constants (nine)"
+        ),
+        lowering_vector_constants(
+            roots, ssa, only=rule, name="vector-constants (per-constant rule)"
+        ),
+    ]
     out = []
     for low in lows:
         sch = schedule(low.ops, low.live_outs, 0, deadlines)
@@ -1143,11 +1512,24 @@ def deadline_reading(ssa_path, kernel):
         counts = defaultdict(int)
         for o in low.ops:
             counts[o.engine] += 1
-        out.append({"lowering": low.name, "lanes": sum(o.lanes for o in low.ops), "issues": dict(counts),
-                    "ready_all": sch.ready} | lateness(low, sch, deadlines))
-    return {"build": str(ssa_path), "rule_derives": sorted(v if v < 2 ** 31 else v - 2 ** 32 for v in rule),
-            "first_use": {str(v if v < 2 ** 31 else v - 2 ** 32): fu for v, fu in sorted(value_first_use.items())},
-            "lowerings": out}
+        out.append(
+            {
+                "lowering": low.name,
+                "lanes": sum(o.lanes for o in low.ops),
+                "issues": dict(counts),
+                "ready_all": sch.ready,
+            }
+            | lateness(low, sch, deadlines)
+        )
+    return {
+        "build": str(ssa_path),
+        "rule_derives": sorted(v if v < 2**31 else v - 2**32 for v in rule),
+        "first_use": {
+            str(v if v < 2**31 else v - 2**32): fu
+            for v, fu in sorted(value_first_use.items())
+        },
+        "lowerings": out,
+    }
 
 
 def cp_txt(al):
@@ -1162,33 +1544,60 @@ def cp_txt(al):
 def markdown(results):
     out = []
     for r in results:
-        out += [f"\n### {r['fragment']}\n", f"{r['interface']}. Window = last first-use cycle in the 895 = "
-                f"{r['window']}.\n",
-                "| lowering | lanes | ALU | VALU | LOAD | STORE | FLOW | staging words | ready alone (LB) | "
-                "lane-bound (LB) | lane+load-bound (LB) | late live-outs |",
-                "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        out += [
+            f"\n### {r['fragment']}\n",
+            f"{r['interface']}. Window = last first-use cycle in the 895 = "
+            f"{r['window']}.\n",
+            "| lowering | lanes | ALU | VALU | LOAD | STORE | FLOW | staging words | ready alone (LB) | "
+            "lane-bound (LB) | lane+load-bound (LB) | late live-outs |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
         for lw in r["lowerings"]:
             i = lw["issues"]
             al, lb, ll = lw["alone"], lw["lane-bound"], lw["lane+load-bound"]
-            out.append(f"| {lw['lowering']} | {lw['lanes']} | {i.get('alu', 0)} | {i.get('valu', 0)} | "
-                       f"{i.get('load', 0)} | {i.get('store', 0)} | {i.get('flow', 0)} | {lw['staging_words']} | "
-                       f"{al['cycles']} ({cp_txt(al)}) | {lb['cycles']} ({lb['lower_bound']}) | "
-                       f"{ll['cycles']} ({ll['lower_bound']}) | {len(lb['late'])} / {len(ll['late'])} |")
+            out.append(
+                f"| {lw['lowering']} | {lw['lanes']} | {i.get('alu', 0)} | {i.get('valu', 0)} | "
+                f"{i.get('load', 0)} | {i.get('store', 0)} | {i.get('flow', 0)} | {lw['staging_words']} | "
+                f"{al['cycles']} ({cp_txt(al)}) | {lb['cycles']} ({lb['lower_bound']}) | "
+                f"{ll['cycles']} ({ll['lower_bound']}) | {len(lb['late'])} / {len(ll['late'])} |"
+            )
     return "\n".join(out)
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("--fragment", choices=sorted(FRAGMENTS), action="append")
     p.add_argument("--json", type=Path)
-    p.add_argument("--cpsat", action="store_true", help="exact cycles-to-ready per lowering (1 worker, 10 s)")
-    p.add_argument("--cone-of", nargs=2, type=Path, metavar=("SSA_JSON", "KERNEL"), action="append",
-                   help="cycles-to-ready of the all-broadcast cone of a compiler build (any shape), "
-                        "executed on images of that shape; repeatable")
-    p.add_argument("--deadlines-of", nargs=2, type=Path, metavar=("SSA_JSON", "KERNEL"),
-                   help="setup rung with per-constant first-use deadlines on a compiler build's cone")
-    p.add_argument("--build", nargs=2, type=Path, metavar=("SSA_JSON", "KERNEL"),
-                   help="cached-pairs: also the pair arms of this compiler build (native-build)")
+    p.add_argument(
+        "--cpsat",
+        action="store_true",
+        help="exact cycles-to-ready per lowering (1 worker, 10 s)",
+    )
+    p.add_argument(
+        "--cone-of",
+        nargs=2,
+        type=Path,
+        metavar=("SSA_JSON", "KERNEL"),
+        action="append",
+        help="cycles-to-ready of the all-broadcast cone of a compiler build (any shape), "
+        "executed on images of that shape; repeatable",
+    )
+    p.add_argument(
+        "--deadlines-of",
+        nargs=2,
+        type=Path,
+        metavar=("SSA_JSON", "KERNEL"),
+        help="setup rung with per-constant first-use deadlines on a compiler build's cone",
+    )
+    p.add_argument(
+        "--build",
+        nargs=2,
+        type=Path,
+        metavar=("SSA_JSON", "KERNEL"),
+        help="cached-pairs: also the pair arms of this compiler build (native-build)",
+    )
     a = p.parse_args()
     if a.deadlines_of:
         print(json.dumps(deadline_reading(*a.deadlines_of), indent=1))
@@ -1197,7 +1606,10 @@ def main():
         for ssa_path, kernel in a.cone_of:
             print(json.dumps(cone_reading(ssa_path, kernel)))
         return
-    res = [run_fragment(f, cpsat=a.cpsat, build=a.build) for f in (a.fragment or sorted(FRAGMENTS))]
+    res = [
+        run_fragment(f, cpsat=a.cpsat, build=a.build)
+        for f in (a.fragment or sorted(FRAGMENTS))
+    ]
     if a.json:
         a.json.write_text(json.dumps(res, indent=1))
     print(markdown(res))

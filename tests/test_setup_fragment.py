@@ -1,4 +1,5 @@
 """Harness logic of the setup fragments and the broadcast census (no artifacts needed)."""
+
 from scripts.broadcast_constant_census import use_class
 from scripts.research import setup_fragment as sf
 
@@ -27,8 +28,10 @@ def test_derivations_use_only_portable_header_words():
 
 
 def test_pool_schedule_meets_lane_bound():
-    ops = [sf.Op("c", "load", "const", "c", 1, (), 3),
-           sf.Op("b", "valu", "vbroadcast", "b", 8, ("c",))]
+    ops = [
+        sf.Op("c", "load", "const", "c", 1, (), 3),
+        sf.Op("b", "valu", "vbroadcast", "b", 8, ("c",)),
+    ]
     s = sf.schedule(ops, {"b": 0}, pool=600)
     assert s.makespan == s.lower_bound
     assert s.ready == 2
