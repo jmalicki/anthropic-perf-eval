@@ -92,6 +92,8 @@ def usable(features: dict) -> dict:
 
 
 def instr_sha(instrs) -> str:
+    """Instruction-list sha256 of a SAVED kernel's `instrs` (the in-memory list from the build
+    can hash differently for the same program; always hash what was saved)."""
     return hashlib.sha256(json.dumps(instrs, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
 
 
@@ -111,7 +113,7 @@ def finish_best(arm: str, rows: dict, out: Path, control_rows: dict | None) -> d
                "failed": sorted(k for k in rows if k not in good), "best_setting": best_label,
                "lanes": best["lanes"], "idle_lanes": best["idle_lanes"], "peak_scratch": best["peak_scratch"],
                **counts(instrs), "kernel": best["kernel"], "scheduler_json": best["scheduler_json"],
-               "instr_sha": instr_sha(instrs)}
+               "instr_sha": instr_sha(json.loads(Path(best["kernel"]).read_text())["instrs"])}
     if control_rows and best_label in control_rows and "instrs" in control_rows[best_label]:
         summary["first_divergence"] = first_divergence(control_rows[best_label]["instrs"], instrs)
     strict = subprocess.run(["sh", "scripts/check_upstream.sh", "--strict", "--kernel", best["kernel"]],
