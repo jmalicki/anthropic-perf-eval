@@ -36,6 +36,8 @@ def main():
         # Reconstruct all physical slot reads and writes, including vector lanes.
         # region.load also rejects PC transfer, pause and halt inside an arm.
         _, _, slots, _ = region.load(d / f'{header}.kernel.json', d / f'{header}.ssa.json')
+        if any(len(ops) > region.CAP.get(engine, 0) for bundle in code for engine, ops in bundle.items()):
+            raise ValueError('arm exceeds an engine issue capacity')
         if any(word >= 1534 or word < 0 for slot in slots.values()
                for word in (*slot['reads'], *slot['writes'])):
             raise ValueError('guard overlaps arm scratch')
@@ -45,7 +47,7 @@ def main():
         terms = AliasTerms()
         machine = _check(code, sched, terms, _WrittenMemory(terms, memory_header),
                          _WrittenMemory(terms, memory_header))
-        if not machine.ok:
+        if not machine.ok or machine.unproven_bool_conds:
             raise ValueError(f'{header}-word arm failed machine-to-SSA proof: {machine}')
         layout = Layout.from_params(16, 256, 10, upstream=header == 7)
         equivalent = _check_in_layout(portable, sched, layout, True, 4, 0, 20000, 4000,
