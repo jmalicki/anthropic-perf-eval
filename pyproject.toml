@@ -102,8 +102,6 @@ extend-ignore = [
 "verification/makespan_rows.py" = ["F841"]
 # Dead module awaiting the user's decision (closed PR #237).
 "solver/shift_analysis.py" = ["F401", "F841"]
-# Quoted "z3.ArithRef" annotations without importing z3.
-"verification/fixtures.py" = ["F821"]
 "verification/precedence_fixpoint.py" = ["E722"]
 
 [tool.ruff.format]
@@ -148,7 +146,6 @@ include = [
     "solver/count_bounds/stage2.py",
     "solver/count_bounds/validate.py",
     "solver/witnessed_region.py",
-    "verification/fixtures.py",
     "verification/instruction_ledger.py",
     "verification/kernel_dataflow.py",
     "verification/memory_alias.py",
