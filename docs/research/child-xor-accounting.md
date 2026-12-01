@@ -21,7 +21,7 @@ The signed XOR balances below separate already-counted categories without adding
 | Matched sibling operand excess | +768 | +764 |
 | Other XOR roles, net and not yet attributed | −260 | −263 |
 
-The final row is a signed residual, not an independently matched set of operations. It contains the 256 (861: 255) public depth-8 encode XORs `node ^ C5` that offset the tail correction row ([hash-tail-fold](hash-tail-fold.md)). The sibling differences are gross motif counts: any alternative must jointly price record layout, selected-input construction, setup, dependencies and changes represented in the residual. They are not additional savings beyond the overall gap.
+The final row is a signed residual, not an independently matched set of operations. It contains the 256 public depth-8 encode XORs `node ^ C5` that offset the tail correction row ([hash-tail-fold](hash-tail-fold.md)). The sibling differences are gross motif counts: any alternative must jointly price record layout, selected-input construction, setup, dependencies and changes represented in the residual. They are not additional savings beyond the overall gap.
 
 Reproduce after preparing the public cache and native graded witness as in [the public hash trace](public-hash-traces.md#reproduce). The optional SSA join requires the native matcher from #184:
 

@@ -278,8 +278,7 @@ def check_hash_tail_fold(ctx=None) -> tuple[str, str, float, dict]:
 
 def check_hash_tail_fold_general(ctx=None) -> tuple[str, str, float, dict]:
     """R28-general: (e ^ u) ^ k = (e ^ k) ^ u for every 32-bit e, u and k, in either operand
-    order of both XORs. The transform rule `hash-tail-fold`
-    (scheduler_rs/src/kernel_builder/transform/critical_path.rs) matches any broadcast
+    order of both XORs: the form a finished-SSA rule needs when it matches any broadcast
     constant as k and any u computed from e."""
     e, u, k = _bv("e"), _bv("u"), _bv("k")
     return _refute(

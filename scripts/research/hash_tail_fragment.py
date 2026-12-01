@@ -89,25 +89,27 @@ def schedule(lowering: str, groups: int, stagger: int, time_limit: float = 10.0)
     m.Minimize(makespan)
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit
-    solver.parameters.num_workers = 4
+    solver.parameters.num_workers = 1
     status = solver.Solve(m)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise RuntimeError(f"{lowering} G={groups} stagger={stagger}: CP-SAT {solver.StatusName(status)}")
-    # Lower bound: CP-SAT's, or the chain of the last-released group / VALU capacity.
+    # Lower bound: CP-SAT's, or the chain of the last-released group, or VALU capacity: the
+    # VALU ops need ceil(n/6) cycles and the last store issues at least one cycle after the
+    # last VALU op (it reads that op's result), hence + 1.
     n_valu = sum(op[1] != "vstore" for op in ops)
-    chain = 1 + max(_depth(ops, i) for i in range(len(ops)))
-    static = max(max(release.values()) + chain, -(-n_valu // CAPS["valu"]) + 2)
+    memo = {}
+    chain = 1 + max(_depth(ops, i, memo) for i in range(len(ops)))
+    static = max(max(release.values()) + chain, -(-n_valu // CAPS["valu"]) + 1)
     bound = max(int(solver.BestObjectiveBound()), static)
-    return ops, [solver.Value(s) for s in start], solver.Value(makespan), bound
+    return ops, [solver.Value(s) for s in start], solver.Value(makespan), bound, status == cp_model.OPTIMAL
 
 
-def _depth(ops, i, memo={}):
-    """Levels from the group's x to op i (x at level 0)."""
-    key = (id(ops), i)
-    if key not in memo:
+def _depth(ops, i, memo):
+    """Levels from the group's x to op i (x at level 0); `memo` belongs to one DAG."""
+    if i not in memo:
         producer = {dest: k for k, (dest, _, _) in enumerate(ops)}
-        memo[key] = max((1 + _depth(ops, producer[s]) for s in ops[i][2] if s in producer), default=0)
-    return memo[key]
+        memo[i] = max((1 + _depth(ops, producer[s], memo) for s in ops[i][2] if s in producer), default=0)
+    return memo[i]
 
 
 def kernel(ops, cycles, groups):
@@ -152,12 +154,13 @@ def execute(bundles, addr, groups, cases: int, seed: int = 0) -> int:
 def run(groups: int, stagger: int, cases: int = 64) -> dict:
     rec = {"groups": groups, "stagger": stagger, "machine": "VALU 6, STORE 2 (no scalar shift)"}
     for lowering in LOWERINGS:
-        ops, cycles, makespan, bound = schedule(lowering, groups, stagger)
+        ops, cycles, makespan, bound, optimal = schedule(lowering, groups, stagger)
         bundles, addr = kernel(ops, cycles, groups)
         executed = execute(bundles, addr, groups, cases)
         assert executed == makespan
         rec[lowering] = {
-            "executed_cycles": executed, "lower_bound": bound, "proved_optimal": bound == makespan,
+            "executed_cycles": executed, "lower_bound": bound, "cpsat_optimal": optimal,
+            "proved_optimal": optimal or bound == makespan,
             "valu": sum(op[1] != "vstore" for op in ops), "store": groups,
             "checked": f"{cases} random inputs, every stored word == myhash(x)",
         }
@@ -184,7 +187,8 @@ def main() -> None:
               f"| {fb['executed_cycles']} ({fb['lower_bound']}) | {r['saved']} |")
     print("\nCycles: executed on the frozen simulator, CP-SAT schedule of each DAG "
           f"({a.cases} random inputs per row, every stored word checked against myhash). "
-          "Bound: max(CP-SAT objective bound, last release + chain, VALU capacity); equal = optimal for that DAG.")
+          "Bound: max(CP-SAT objective bound, last release + chain, ceil(VALU/6) + 1); equal (or CP-SAT OPTIMAL) "
+          "= optimal for that DAG.")
 
 
 if __name__ == "__main__":

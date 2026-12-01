@@ -7,7 +7,10 @@ import os
 import subprocess
 import sys
 
+import pytest
 
+
+@pytest.mark.deep  # runs a (tiny) CP-SAT solve: deep tier per CLAUDE.md
 def test_fragment_saves_a_cycle_when_latency_bound():
     # Python OR-Tools and the native extension must not share a process: run it in its own.
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

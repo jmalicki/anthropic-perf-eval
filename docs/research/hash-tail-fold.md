@@ -4,10 +4,12 @@ The [hash trace](public-hash-traces.md) matches 256 lanes of the 895 → 861/864
 
 | Executed XOR lanes with a C5 operand (seeds 123 and 9241, identical) | 895 | 861 | 864 | 865 | 880 |
 |---|---:|---:|---:|---:|---:|
-| Restores of the hash state | 1,024 | 768 (+1 on a broadcast) | 768 | 768 | 1,024 |
-| Raw tree words encoded `node ^ C5` (stored to packet records, reloaded) | 255 | 510 | 511 | 511 | 273 |
-| Levels encoded | 0–7 | 1–8 | 0–8 | 0–8 | 0–7, 18 shallow words twice |
+| Restores of the hash state | 1,024 | 768 | 768 | 768 | 1,024 |
+| Raw tree words encoded `node ^ C5` (stored to packet records, reloaded) | 255 | 511 (510 from VLOADs, the root after a broadcast) | 511 | 511 | 273 |
+| Levels encoded | 0–7 | 0–8 | 0–8 | 0–8 | 0–7, 18 shallow words twice |
 | **Total** | **1,279** | **1,279** | **1,279** | **1,279** | **1,297** |
+
+The 861 encodes its root with one scalar XOR on a broadcast of the root word rather than on a VLOAD lane. Counting that lane as an encode gives 768 restores and 511 encodes, like the 864; a count that leaves it out sees 768 + 510 = 1,278. Checked on seeds 123 and 9241: exactly one C5 XOR lane has the root value as its other operand, at cycle 10.
 
 The provenance tracer follows write provenance through scratch and memory. On round 8, the 864's adjusted node is `vselect(bit, vload(store(alu ^(vload raw, C5))), …)`. That is a scalar XOR of the raw depth-8 word with C5, done once per tree word while building the packet records.
 
@@ -15,7 +17,6 @@ The provenance tracer follows write provenance through scratch and memory. On ro
 
 ## The fold (R28)
 
-Independent cross-checks: W8's per-tree-word lane audit reaches the same conclusion, +23 net lanes against 864 for C5 repair plus tree preprocessing (draft #236, `docs/research/lane-attribution-895-vs-public.md`). W2 certified the drain window for this rewrite ("c5-reassoc"): idle lanes in the last 6 cycles drop from 144 to 116 on the graded 895 graph, which is the bound of the 880/864/865 tapes (draft #241, `scripts/research/endpoint_fill.py`).
 
 What the 864 does differently is where the restore sits on the dependency chain, not how many lanes it costs. Its sole-reader raw-hash fold computes the true word as `(e ^ C5) ^ u` instead of `(e ^ u) ^ C5`, where `u = e >> 16`. `e ^ C5` runs alongside the shift, so the true word is ready one level earlier, at the same op count. This only works when the lazy word `e ^ u` has no other reader. If the branch bit `(e ^ u) & 1` also reads it, folding costs an op.
 
@@ -27,10 +28,10 @@ What the 864 does differently is where the restore sits on the dependency chain,
 | 1 | 0 | 11 | 10 (10) | 9 (9) | 1 |
 | 2 | 1 | 22 | 11 (11) | 10 (10) | 1 |
 | 4 | 2 | 44 | 16 (16) | 15 (15) | 1 |
-| 8 | 0 | 88 | 17 (17) | 17 (17) | 0 |
+| 8 | 0 | 88 | 17 (16) | 17 (16) | 0 |
 | 8 | 2 | 88 | 24 (24) | 23 (23) | 1 |
 
-The fold saves exactly one cycle when the drain is latency-bound and nothing when it is capacity-bound (8 groups released together). Bound is the larger of the CP-SAT objective bound, the last release plus the chain, and VALU capacity. Equal numbers mean optimal for that DAG.
+The fold saves exactly one cycle in every row proved optimal, all latency-bound. With 8 groups released together, both forms schedule at 17 against a bound of 16, unproved, and the fold saves nothing there. Bound is the largest of the CP-SAT objective bound (1 worker, 10 s), the last release plus the chain, and `ceil(VALU / 6) + 1` (the last store reads the last VALU result). A row is optimal when it equals the cycles or CP-SAT reports OPTIMAL.
 
 ## Reproduce
 
