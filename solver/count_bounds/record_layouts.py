@@ -137,7 +137,7 @@ def verify_shape(graph, records):
     stores = {op["id"] for op in ops if op["opcode"] == "vstore"
               and (op.get("source_info") or {}).get("phase") == "load_data"}
     producers = {r["depth"]: r.get("users") for r in records}
-    producers.update({r["depth"] + 2: r.get("shared_users", r.get("users")) for r in records
+    producers.update({r["depth"] + 2: r["shared_users"] if r.get("shared_users") is not None else r.get("users") for r in records
                       if r.get("shared") and r.get("shared_users") != []})
     visits = {(rnd, d) for rnd, d in _visited_accesses(graph) if d in producers}
     lookups = {(r["round"], r["depth"], r["group"]) for op in ops

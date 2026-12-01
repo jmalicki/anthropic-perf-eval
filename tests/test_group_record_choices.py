@@ -37,7 +37,9 @@ def test_mirrored_and_anchor_groups_share_one_native_table(tmp_path):
     native, _ = build_kernel_with_args(**control, output_json=str(original_path), verbose=False)
     mixed, stats = build_kernel_with_args(**trial, output_json=str(mixed_path), verbose=False)
     assert not stats["budget_exceeded"] and mixed != native
-    assert verify(mixed_path, None, records, mixed, ctx, trial) > 0
+    measurement = verify(mixed_path, None, records, mixed, ctx, trial)
+    assert measurement["cycles"] > 0
+    assert measurement["samples"]
     original, rebuilt = (json.loads(path.read_text()) for path in (original_path, mixed_path))
     assert sum(op["opcode"] == "vstore" and (op.get("source_info") or {}).get("phase") == "load_data"
                for op in rebuilt["ssa_ops"]) == 16
