@@ -4,7 +4,9 @@ This note covers one role of the [lane audit](lane-attribution-895-vs-public.md)
 
 It lists every op of that role, records the cycle each op issues in, and asks whether that cycle binds. It then prices the alternatives the public kernels use and checks them on reduced fragments.
 
-Everything here is executed work on sampled inputs (seeds 123 and 9241) or a schedule bounded by simple counting bounds. Nothing was built and no solver was run. No claim is made at the scale of the whole kernel.
+**Headline: 346 of our 492 setup lanes issue in full cycles (no idle arithmetic lane). The 880 has 69 such lanes, the 864 198 and the 861 276.** A setup lane in an idle startup cycle costs nothing. One in a full cycle costs 1/60 of a cycle. That split is the metric used throughout this note.
+
+Everything here is executed work on sampled inputs (seeds 123 and 9241), or fragment schedules with counting bounds and single-worker CP-SAT solves (1 worker, 10 s each). Nothing was built. No claim is made at the scale of the whole kernel.
 
 ## Summary
 
@@ -15,12 +17,13 @@ Everything here is executed work on sampled inputs (seeds 123 and 9241) or a sch
   - The 880 form, broadcast through memory (8 STOREs and 1 vload per vector), removes those lanes.
   - It pays 17 vloads in cycles 0–80, where the 895 already uses every LOAD slot.
   - Rung verdicts: native **LOSE by 2** in a lane-bound window, and native **BEAT by 11** when LOAD is also bound. As specified, it is not a clear win.
+  - **What the 880 has in their place** (section 1c): its address-step vselect arms are mostly constant vectors **loaded back from words it stored**. That is 72 of its 129 constant arm words (9 vectors), against 88 broadcast words in ours. It also has 2 broadcasts (16 words), 16 `const`-loaded and 16 ALU-written lane words, and 8 VALU-derived words. Its address FMA multipliers are 2 stored-and-reloaded vectors, 2 VALU-derived vectors and 2 broadcasts. The 864 does the same with stored record words (56 constant and 32 tree arm words loaded from stored words) and has 2 arm broadcasts. Both pay with LOAD, and both start the staging stores in startup: the 880 issues 127 stores in cycles 0–79.
 - **A free lane saving exists in the cached-level leaf pairs.** The vselect arm `high` is built as `bcast(t0) + bcast(t1 − t0)`, where `bcast(t1)` would do.
   - The delta exists only for the FMA form of the select, and no SelectChoice in the 895 picks the FMA form (352 of 352 lower to vselect).
   - Saving: 27 lanes (3 pairs × 9), with no LOAD, STORE or FLOW cost and 24 fewer scratch words. Rung verdict: native **LOSE by 1**.
 - **Header-derived constants (the 864 form) speed up setup delivery, not lanes.**
   - The 864 vloads header words 0..7 once and derives small constants on ALU.
-  - Applied to the cone of all 38 of our broadcasts: −13 LOAD, −8 FLOW and +30 ALU lanes. Every vector is ready by cycle 10 instead of 13 (bounds 7 and 12). Rung verdict: native **LOSE by 3** (cycles-to-ready).
+  - Applied to the cone of all 38 of our broadcasts: −13 LOAD, −8 FLOW and +30 ALU lanes. Every vector is ready by cycle 9 instead of 13. These are executed schedules: the 864 form's was found by CP-SAT, and the bounds are 7 and 12, neither proved tight. Rung verdict: native **LOSE by 4** (cycles-to-ready).
   - Those ALU lanes and broadcasts would land in the startup cycles, which have idle lanes. That lever belongs to W2 (startup idle). My upper bound for what the startup could absorb is **202 lanes, about 3.4 cycles**: 19 free VALU slots and 50 free ALU slots in cycles 1–6.
 - The 87 scalar adds that compute the R7 bank's store addresses belong to the bank design (W5).
   - Every encoding that removes them costs LOAD or FLOW one-for-one, and at 880 there are only 76 spare LOAD and 34 spare FLOW slots.
@@ -84,6 +87,21 @@ Other public kernels:
 
 The table-build difference against the 864 is about 10–17 lanes. The store-address difference is the R7 bank.
 
+### 1c. What sits where our address-arm broadcasts are
+
+The question is where each kernel's constant (input-independent) operand words come from, for the vselects and multiply_adds that compute gather addresses. This is counted with the shadow machine (seed 123), each producer word once:
+
+| Kernel | vselect arms: broadcast | loaded back from a stored word | `const` load | scalar ALU | VALU arithmetic | flow | Address FMA multipliers |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 895 | 88 + 24 tree | 0 | 0 | 64 + 16 tree | 8 + 8 tree | 0 | 6 broadcasts |
+| 880 | 16 | 72 + 8 tree | 16 | 16 + 24 tree | 8 | 20 tree (vselect) | 2 stored-and-reloaded, 2 VALU-derived, 2 broadcasts; 8 scalar `*` |
+| 864 | 16 | 56 + 32 tree | 0 | 6 + 6 tree | 8 | 2 (add_imm) | 1 stored-and-reloaded, 1 VALU-derived |
+
+- **880.** It stages 9 arm vectors through memory: 76 stores and 13 vloads in all: 9 arm vectors, 2 FMA-multiplier vectors and 2 others. Its stores begin in startup: 127 stores in cycles 0–79. In the 895, the R7-bank address adds sit in the "scalar ALU" column (64 words).
+- **864.** Its arms are words of its own stored records, which it vloads for the group anyway.
+
+So the public answer to our 17 arm broadcasts is memory, paid in LOAD, which the public kernels saturate until about cycle 800. Section 3 prices that for us.
+
 ## 2. Ranked by lanes saved in binding windows
 
 Lanes are counted in full cycles of the 895. One cycle is 60 lanes. Prices are deltas against today's 895.
@@ -93,7 +111,7 @@ Lanes are counted in full cycles of the 895. One cycle is 60 lanes. Prices are d
 
 | # | Change | Lanes out of full cycles | LOAD / STORE / FLOW | Scratch | Frame / contract | Rung verdict (native vs alternative) | Owner |
 |---|---|---:|---|---|---|---|---|
-| 1 | **Build every input-independent constant in the startup.** Small scalars derived on ALU from a header vload (the 864 form); broadcasts placed in the idle VALU slots of cycles 1–6 | ≤ 202 (≤ 3.4 cyc): 19 free VALU and 50 free ALU slots in cycles 1–6 | −13 LOAD, −8 FLOW (all-broadcast cone) | Early lifetimes. Headroom is ≥ 704 words in cycles 0–40 (peak 1,533 is at cycle 642) | Derivations read header words 0..3 only (rounds, n_nodes, batch, height), which are the same words in both layouts. Correct for the benchmark shape only, as the unrolled kernel already is | `setup/all-broadcasts/alone`: **LOSE by 3** (13 vs 10); `…/lane+load-bound`: **LOSE by 5** | **W2** (startup idle), with this census as input |
+| 1 | **Build every input-independent constant in the startup.** Small scalars derived on ALU from a header vload (the 864 form); broadcasts placed in the idle VALU slots of cycles 1–6 | ≤ 202 (≤ 3.4 cyc): 19 free VALU and 50 free ALU slots in cycles 1–6 | −13 LOAD, −8 FLOW (all-broadcast cone) | Early lifetimes. Headroom is ≥ 704 words in cycles 0–40 (peak 1,533 is at cycle 642) | Derivations read header words 0..3 only (rounds, n_nodes, batch, height), which are the same words in both layouts. Correct for the benchmark shape only, as the unrolled kernel already is | `setup/all-broadcasts/alone`: **LOSE by 4** (13 vs 9); `…/lane+load-bound`: **LOSE by 5** | **W2** (startup idle), with this census as input |
 | 2 | **Cached-pair `high` = `bcast(t1)`; delta only if an FMA select uses it** | 27 (24) | 0 / 0 / 0 | −8 words per pair while live | None | `setup/cached-pairs/lane-bound`: **LOSE by 1** (21 vs 20; both meet their bounds) | **Unowned (NW-B)** |
 | 3 | **Address arms through memory** (880 form): 8 × `store s` to a staging window, then `vload` | 128 (17 vectors; 120 net of 8 staging-address adds) | +17 vload (+4 const in the fragment, already present in the kernel) / +136 / 0 | 8 or 16 staging words of memory plus 8 or 16 address scalars | Window `idx_p + 248 … idx_p + 255`. The 895 never writes it (checked: 2302–2309 on 7-word, 2303–2310 on 8-word, both inside the index array). Legal under C1 and under C4, because the index array is disposable | `setup/addr-arms/lane-bound`: **LOSE by 2** (123 vs 121); `…/lane+load-bound`: **BEAT by 11** (128 vs 139). In both, 2 (one window) or 3 (two windows) staged vectors are ready only after the 895's first use | Unowned. Not recommended while early LOAD stays saturated |
 | 4 | Address arms from **loaded record words** (864/861): an arm becomes a field of a record the group already vloads | ≈ 104 (13 vselect-arm broadcasts) + their scalars | No extra loads if the fields fit in records already vloaded. STORE at table build | Record fields | Table layout in the disposable region | No fragment (layout work) | NW-C / W5 |
@@ -127,13 +145,29 @@ The two bound modes bracket the outcome: −2 cycles if LOAD has slack, +11 if i
 - every live-out equals the value the 895 writes, recorded by replaying the 895 kernel, which is an independent source;
 - no memory word outside the declared staging words changes.
 
-**Bounds.** Every result is compared with `max(critical path, engine ops / width, lanes / 60)` for its op list. All bound-mode schedules meet that bound, so they are optimal for their op lists. "Alone" meets it except where noted.
+**Bounds.** Every result is compared with `max(critical path, engine ops / width, lanes / 60)` for its op list. All bound-mode schedules meet that bound, so they are optimal for their op lists.
+
+In "alone" mode each op list is also solved by CP-SAT (`--cpsat`: 1 worker, 10 s, unit ops, engine capacities, RAW latency 1). When CP-SAT beats the list schedule, its schedule is executed and checked in the same way and becomes the reported one.
+
+Alone results:
+
+| Lowering | Cycles-to-ready | Status |
+|---|---:|---|
+| addr-arms native | 9 | counting bound 8; CP-SAT did not prove optimality |
+| addr-arms 880-staged/w1 | 76 | **optimal** (CP-SAT OPTIMAL; the list schedule took 92) |
+| addr-arms 880-staged/w2 | 73 | bound 68; not proved |
+| all-broadcasts native | 13 | bound 12; not proved |
+| all-broadcasts 864-header-derived | 9 | bound 7; not proved (CP-SAT schedule; the list schedule took 10) |
+| cached-pairs native | 8 | **optimal** |
+| cached-pairs pair-high-bcast | 6 | **optimal** |
+
+CP-SAT's own bounds after 10 s were weaker than the counting bounds, so the counting bounds are the proved ones.
 
 | Rung | Native | Alternative | Verdict | Native lanes / LOAD / STORE / FLOW | Alternative lanes / LOAD / STORE / FLOW |
 |---|---:|---:|---|---|---|
 | `setup/addr-arms/lane-bound` (W = 120) | 123 (bound 123) | 880-staged: 121 (121) | **LOSE by 2** | 153 / 16 / 0 / 6 | 25 / 37 / 136 / 6 |
 | `setup/addr-arms/lane+load-bound` | 128 (128) | 139 (139) | **BEAT by 11** | | |
-| `setup/all-broadcasts/alone` | 13 (bound 12) | 864-header-derived: 10 (7) | **LOSE by 3** | 332 / 24 / 0 / 11 | 362 / 11 / 0 / 3 |
+| `setup/all-broadcasts/alone` | 13 (bound 12) | 864-header-derived: 9 (7) | **LOSE by 4** | 332 / 24 / 0 / 11 | 362 / 11 / 0 / 3 |
 | `setup/all-broadcasts/lane+load-bound` (W = 180) | 192 (192) | 187 (187) | **LOSE by 5** | | |
 | `setup/cached-pairs/lane-bound` (W = 19) | 21 (21) | pair-high-bcast: 20 (20) | **LOSE by 1** | 82 / 3 / 0 / 1 | 55 / 3 / 0 / 1 |
 
@@ -176,8 +210,8 @@ The ladder rows are registered in `scripts/reduced_ladder.py` (family `setup-fra
   - every fragment's live-out values and its memory contract.
 - **Bounds.**
   - The fragment schedules meet the bound for their own op lists, which proves them optimal for those lists. It says nothing about other lowerings of the interface.
-  - "Alone" mode: native 13 against bound 12, and 864 form 10 against bound 7, are not proved optimal.
-  - No CP-SAT was run (no build slot).
+  - "Alone" mode: only the cached-pair schedules (8, 6) and 880-staged/w1 (76) are proved optimal. The others are best found, with a gap: native 13 against bound 12, and 864 form 9 against bound 7.
+  - CP-SAT: single-worker solves on fragments only, 10 s each, one at a time. No kernel build or full-model solve was run.
 - **Counted from the 895 kernel.**
   - the free startup slots (19 VALU and 50 ALU in cycles 1–6);
   - the LOAD saturation (0 free LOAD slots in cycles 0–80);

@@ -1214,11 +1214,9 @@ def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
 
         kernel, ssa = SETUP_895 / "895.kernel.json", SETUP_895 / "895.ssa.json"
         if not kernel.exists() or not ssa.exists():
-            raise MissingInput(
-                f"{kernel} / {ssa} absent: copy the graded 895 kernel and scheduler JSON "
-                "(docs/research/broadcast-constant-setup.md, Reproduce)"
-            )
-        res = sf.run_fragment(fragment, kernel, ssa)
+            raise MissingInput(f"{kernel} / {ssa} absent: copy the graded 895 kernel and scheduler JSON "
+                               "(docs/research/broadcast-constant-setup.md, Reproduce)")
+        res = sf.run_fragment(fragment, kernel, ssa, cpsat=(mode == "alone"))
         lows = {lw["lowering"]: lw for lw in res["lowerings"]}
 
         def prog(name):
@@ -1248,6 +1246,12 @@ def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
             note=f"window {res['window']} cycles; mode {mode}",
         )
 
+        bounds = [Bound(lows[n][mode]["lower_bound"], f"{n} op list (fixed ops, any schedule)",
+                        "max(critical path, engine ops / width, lanes / 60"
+                        + (", CP-SAT 1 worker 10 s bound)" if mode == "alone" else ")"))
+                  for n in (native_low, ref_low)]
+        return Outcome(native=prog(native_low), reference=prog(ref_low), bounds=bounds,
+                       note=f"window {res['window']} cycles; mode {mode}")
     return run
 
 
@@ -1262,22 +1266,17 @@ for _frag, _ref, _kind, _modes in (
     ("cached-pairs", "pair-high-bcast", "semantic-spec", ("lane-bound",)),
 ):
     for _mode in _modes:
-        register(
-            Rung(
-                name=f"setup/{_frag}/{_mode}",
-                family="setup-fragment",
-                interface=f"live-outs: {_frag} vectors of the 895 (scratch); live-ins: frozen memory image, scratch zero",
-                machine="full 12/6/2/2/1",
-                contract="live-outs equal the 895's own broadcast values (replay); memory unchanged outside "
-                "declared staging words; seeds 123, 9241",
-                native_how="895 SSA cone of the live-outs, op for op, 895 const/add_imm encodings; list-scheduled",
-                reference_how=f"{_ref} lowering (scripts/research/setup_fragment.py); list-scheduled",
-                reference_kind=_kind,
-                run=_setup(_frag, "native", _ref, _mode),
-                cost="light",
-                doc="docs/research/broadcast-constant-setup.md",
-            )
-        )
+        register(Rung(
+            name=f"setup/{_frag}/{_mode}", family="setup-fragment",
+            interface=f"live-outs: {_frag} vectors of the 895 (scratch); live-ins: frozen memory image, scratch zero",
+            machine="full 12/6/2/2/1",
+            contract="live-outs equal the 895's own broadcast values (replay); memory unchanged outside "
+                     "declared staging words; seeds 123, 9241",
+            native_how="895 SSA cone of the live-outs, op for op, 895 const/add_imm encodings; list-scheduled",
+            reference_how=f"{_ref} lowering (scripts/research/setup_fragment.py); list-scheduled",
+            reference_kind=_kind, run=_setup(_frag, "native", _ref, _mode),
+            cost="medium" if _mode == "alone" else "light",
+            doc="docs/research/broadcast-constant-setup.md"))
 
 
 # ============================================================================

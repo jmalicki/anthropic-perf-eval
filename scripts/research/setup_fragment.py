@@ -545,6 +545,39 @@ def schedule(ops, live_outs, pool=0, deadlines=None):
 POOL_V, POOL_A = VLEN, 3 * VLEN  # pool filler destinations (junk words 8..23, 24..35)
 
 
+def cpsat_ready(ops, live_outs, horizon, time_limit=10.0):
+    """Exact cycles-to-ready of an op list (CP-SAT, 1 worker): every op at one cycle, engine
+    capacities per cycle, RAW latency 1, extra ordering edges as given. Returns
+    (status, best schedule value, proved lower bound)."""
+    from ortools.sat.python import cp_model
+
+    preds = preds_of(ops)
+    m = cp_model.CpModel()
+    x = {o.name: m.new_int_var(0, horizon - 1, o.name) for o in ops}
+    for n, ps in preds.items():
+        for p, lat in ps:
+            m.add(x[n] >= x[p] + lat)
+    by_engine = defaultdict(list)
+    for o in ops:
+        by_engine[o.engine].append(m.new_fixed_size_interval_var(x[o.name], 1, f"i_{o.name}"))
+    for e, iv in by_engine.items():
+        m.add_cumulative(iv, [1] * len(iv), CAPS[e])
+    defn = {o.dst: o.name for o in ops if o.dst}
+    ready = m.new_int_var(0, horizon, "ready")
+    for v in live_outs:
+        m.add(ready >= x[defn[v]] + 1)
+    m.minimize(ready)
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.max_time_in_seconds = time_limit
+    st = solver.solve(m)
+    name = solver.status_name(st)
+    if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return name, None, None, None
+    return (name, int(solver.objective_value), int(solver.best_objective_bound),
+            {n: solver.value(v) for n, v in x.items()})
+
+
 def allocate(ops):
     addr = {"zero": 0}
     nxt = POOL_A + CAPS["alu"]  # words 0..7 stay zero; 8..35 take pool filler results
@@ -633,7 +666,7 @@ def issue_counts(bundles):
     return {e: c[e] for e in CAPS}
 
 
-def evaluate(lowering, window, expected, deadlines=None):
+def evaluate(lowering, window, expected, deadlines=None, cpsat=False):
     """Schedule and execute one lowering three ways.
 
     alone: the lowering by itself (cycles-to-ready).
@@ -663,6 +696,23 @@ def evaluate(lowering, window, expected, deadlines=None):
                                     if deadlines and c > deadlines[lowering.live_outs[v]]),
                      "checked": f"live-outs vs 895 replay values, memory outside staging unchanged, "
                                 f"seeds {list(SEEDS)}"}
+        if mode == "alone" and cpsat:
+            status, best, bound, assign = cpsat_ready(ops, lowering.live_outs, s.ready + 2)
+            out[mode]["cpsat"] = {"status": status, "best": best, "bound": bound,
+                                  "how": "CP-SAT, 1 worker, 10 s, fixed op list"}
+            if best is not None and best < s.ready:
+                # execute the CP-SAT schedule too; it becomes the reported one
+                cs = Schedule(assign)
+                cs.makespan = max(assign.values()) + 1
+                defn = {o.dst: o.name for o in ops if o.dst}
+                cs.ready = max(assign[defn[v]] for v in lowering.live_outs) + 1
+                bundles, words = execute(Lowering(lowering.name, ops, lowering.live_outs, lowering.staging),
+                                         cs, expected)
+                out[mode].update(cycles=cs.ready, issues=issue_counts(bundles), scratch_words=words,
+                                 schedule="CP-SAT (executed)")
+            if status == "OPTIMAL" or best == s.lower_bound:
+                out[mode]["optimal"] = True
+            out[mode]["lower_bound"] = max(s.lower_bound, bound or 0)
     return out
 
 
@@ -690,7 +740,7 @@ FRAGMENTS = {
 }
 
 
-def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA):
+def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False):
     ssa = load_ssa(ssa_path)
     expected = {seed: broadcast_values(kernel, seed, ssa_path) for seed in SEEDS}
     deadlines = first_use(ssa_path)
@@ -709,7 +759,16 @@ def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA):
         raise KeyError(name)
     window = max(deadlines[r] for r in roots)
     return {"fragment": name, "interface": FRAGMENTS[name], "window": window,
-            "lowerings": [evaluate(lw, window, expected, deadlines) for lw in lows]}
+            "lowerings": [evaluate(lw, window, expected, deadlines, cpsat) for lw in lows]}
+
+
+def cp_txt(al):
+    c = al.get("cpsat")
+    if not c or c["best"] is None:
+        return str(al["lower_bound"])
+    if c["status"] == "OPTIMAL" or c["best"] == al["lower_bound"]:
+        return f"optimal {c['best']}"
+    return f"bound {al['lower_bound']}, CP-SAT best {c['best']} not proved"
 
 
 def markdown(results):
@@ -725,7 +784,7 @@ def markdown(results):
             al, lb, ll = lw["alone"], lw["lane-bound"], lw["lane+load-bound"]
             out.append(f"| {lw['lowering']} | {lw['lanes']} | {i.get('alu', 0)} | {i.get('valu', 0)} | "
                        f"{i.get('load', 0)} | {i.get('store', 0)} | {i.get('flow', 0)} | {lw['staging_words']} | "
-                       f"{al['cycles']} ({al['lower_bound']}) | {lb['cycles']} ({lb['lower_bound']}) | "
+                       f"{al['cycles']} ({cp_txt(al)}) | {lb['cycles']} ({lb['lower_bound']}) | "
                        f"{ll['cycles']} ({ll['lower_bound']}) | {len(lb['late'])} / {len(ll['late'])} |")
     return "\n".join(out)
 
@@ -734,8 +793,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--fragment", choices=sorted(FRAGMENTS), action="append")
     p.add_argument("--json", type=Path)
+    p.add_argument("--cpsat", action="store_true", help="exact cycles-to-ready per lowering (1 worker, 10 s)")
     a = p.parse_args()
-    res = [run_fragment(f) for f in (a.fragment or sorted(FRAGMENTS))]
+    res = [run_fragment(f, cpsat=a.cpsat) for f in (a.fragment or sorted(FRAGMENTS))]
     if a.json:
         a.json.write_text(json.dumps(res, indent=1))
     print(markdown(res))
