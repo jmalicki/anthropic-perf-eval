@@ -60,7 +60,6 @@ def test_ordered_store_precedes_aliased_load():
     assert len(program) == 2
 
 
-
 @pytest.mark.parametrize("name", ["warm-word", "warm-packet"])
 def test_warm_outputs_ignore_nonsemantic_memory(name):
     fragment, ports, scratch_size = FIXTURES[name]()
@@ -91,3 +90,19 @@ def test_warm_outputs_ignore_nonsemantic_memory(name):
             actual_loads = [address for loads, _ in machine.accesses for address in loads]
             assert len(actual_loads) == 8
             assert set(actual_loads) == expected_addresses
+
+
+@pytest.mark.parametrize("capacities", [{**FULL, "load": 1.5}, {**FULL, "flow": True},
+                                        {key: value for key, value in FULL.items() if key != "load"}])
+def test_capacity_profiles_require_complete_integer_limits(capacities):
+    fragment, ports, scratch_size = FIXTURES["warm-word"]()
+    with pytest.raises(ValueError, match="invalid engine capacities"):
+        compile_literal(fragment, ports, scratch_size, capacities)
+
+
+def test_scratch_and_ports_require_valid_machine_addresses():
+    fragment = Fragment(("word",), ("word",), ())
+    with pytest.raises(ValueError, match="port addresses"):
+        compile_literal(fragment, {"word": 0.0}, 1, FULL)
+    with pytest.raises(ValueError, match="machine bounds"):
+        compile_literal(fragment, {"word": 0}, 1537, FULL)

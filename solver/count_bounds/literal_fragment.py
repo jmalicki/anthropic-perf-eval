@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Literal
 
-from problem import SLOT_LIMITS, VLEN, Instruction
+from problem import SCRATCH_SIZE, SLOT_LIMITS, VLEN, Instruction
 
 Word = str
 Opcode = Literal["load", "packet", "xor", "and", "select", "constant", "offset", "add", "store"]
@@ -74,13 +74,20 @@ def compile_literal(
     capacities: dict[str, int],
 ) -> list[Instruction]:
     """Lower in declaration order with first-fit scratch and adjacent coissue."""
+    if type(scratch_size) is not int or not 0 <= scratch_size <= SCRATCH_SIZE:
+        raise ValueError("scratch size must be within machine bounds")
     if set(ports) != set(fragment.inputs + fragment.outputs):
         raise ValueError("a physical address is required for every port")
     if len(set(ports.values())) != len(ports) or any(
-        not 0 <= address < scratch_size for address in ports.values()
+        type(address) is not int or not 0 <= address < scratch_size
+        for address in ports.values()
     ):
         raise ValueError("port addresses must be distinct and in scratch")
-    if any(not 0 < capacities[engine] <= limit for engine, limit in SLOT_LIMITS.items() if engine != "debug"):
+    limits = {engine: limit for engine, limit in SLOT_LIMITS.items() if engine != "debug"}
+    if capacities.keys() != limits.keys() or any(
+        type(capacity) is not int or not 1 <= capacity <= limits[engine]
+        for engine, capacity in capacities.items()
+    ):
         raise ValueError("invalid engine capacities")
 
     remaining = Counter(fragment.outputs)
