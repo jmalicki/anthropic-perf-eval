@@ -826,6 +826,58 @@ def check_select_xor_pushdown(ctx=None) -> tuple[str, str, float, dict]:
     return _refute("R18-select-xor-pushdown", val ^ If(cond, hi, lo) != If(cond, val ^ hi, val ^ lo), ctx=ctx)
 
 
+def check_signed_branch_offset(ctx=None) -> tuple[str, str, float, dict]:
+    """R28: the lazy hash word OR 0xFFFFFFFE is the signed offset -(1 + true bit).
+
+    The public 864/861 form the R4 address multiplier this way: with h the true hash and the
+    deferred constant C5 odd, (h ^ C5) | ~1 is -1 when the true bit is 0 and -2 when it is 1.
+    One OR, the same cost as the AND that forms the lazy bit.
+    """
+    h = _bv("h")
+    lazy = h ^ _const(STAGE5_XOR_CONST)
+    offset = lazy | _const(0xFFFFFFFE)
+    return _refute("R28-signed-branch-offset", offset != -(_const(1) + (h & _const(1))), ctx=ctx)
+
+
+def check_signed_branch_offset_needs_odd_constant(ctx=None) -> tuple[str, str, float, dict]:
+    """R28-needs-odd: with an even deferred constant the offset has the wrong polarity (SAT)."""
+    h, c = _bv("h"), _bv("c")
+    solver = Solver(ctx=ctx)
+    solver.add(c & _const(1) == _const(0), ((h ^ c) | _const(0xFFFFFFFE)) != -(_const(1) + (h & _const(1))))
+    return ("R28-signed-branch-offset-needs-odd-constant", str(solver.check()), 0.0, _stats(solver))
+
+
+def check_bilinear_two_bit_step(ctx=None) -> tuple[str, str, float, dict]:
+    """R29: p + select(b, s1, s0) * -(1 + t) reaches four distinct addresses for b, t in {0, 1}.
+
+    The one-FMA d3->d5 step of the public 864: the record for (b, t) must sit at
+    p - s_b * (1 + t). The four addresses are pairwise distinct for every p exactly when
+    s0 != 0, s1 != 0, s0 != s1, s0 != 2*s1, s1 != 2*s0 and 2*(s0 - s1) != 0 (mod 2^32); this
+    check refutes a collision under those conditions. That the table places each record there
+    is a layout obligation of the emitter, not part of this identity.
+    """
+    p, s0, s1 = _bv("p"), _bv("s0"), _bv("s1")
+    two = _const(2)
+
+    def addr(b, t):
+        return p + (s1 if b else s0) * -(_const(1) + _const(t))
+
+    points = [addr(b, t) for b in (0, 1) for t in (0, 1)]
+    pre = And(s0 != _const(0), s1 != _const(0), s0 != s1, s0 != two * s1, s1 != two * s0,
+              two * (s0 - s1) != _const(0))
+    collision = Or(*[points[i] == points[j] for i in range(4) for j in range(i + 1, 4)])
+    return _refute("R29-bilinear-two-bit-step", And(pre, collision), ctx=ctx)
+
+
+def check_bilinear_two_bit_step_needs_distinct_strides(ctx=None) -> tuple[str, str, float, dict]:
+    """R29-needs-distinct: with s1 = 2*s0 two records collide (SAT)."""
+    p, s0 = _bv("p"), _bv("s0")
+    s1 = _const(2) * s0
+    solver = Solver(ctx=ctx)
+    solver.add(s0 != _const(0), p - s0 * _const(2) == p - s1 * _const(1))
+    return ("R29-bilinear-two-bit-step-needs-distinct-strides", str(solver.check()), 0.0, _stats(solver))
+
+
 # =============================================================================
 # Candidate rewrites of docs/TRANSFORM_RULE_CATALOGUE.md ("Candidates found while reading")
 # =============================================================================
@@ -1145,6 +1197,10 @@ REWRITE_CHECKS = [
     ("R19-early-branch-bit-needs-polarity", "The unadjusted constant gives the wrong bit (SAT)", check_early_branch_bit_needs_polarity),
     ("R28-hash-tail-fold", "Deferred constant folded into the hash tail before its last XOR", check_hash_tail_fold),
     ("R28-hash-tail-fold-general", "The same for any u and constant, either operand order", check_hash_tail_fold_general),
+    ("R28-signed-branch-offset", "(h ^ C5) | ~1 is -(1 + true bit) for the odd deferred constant", check_signed_branch_offset),
+    ("R28-signed-branch-offset-needs-odd-constant", "With an even constant the signed offset is wrong (SAT)", check_signed_branch_offset_needs_odd_constant),
+    ("R29-bilinear-two-bit-step", "p - s_b(1 + t): four distinct record addresses under the stride conditions", check_bilinear_two_bit_step),
+    ("R29-bilinear-two-bit-step-needs-distinct-strides", "With s1 = 2*s0 two records collide (SAT)", check_bilinear_two_bit_step_needs_distinct_strides),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
     ("R27-xor-pair-cancel", "(x ^ k) ^ (y ^ k) = x ^ y, also through a broadcast of a scalar XOR", check_xor_pair_cancel),
@@ -1175,6 +1231,8 @@ EXPECT_SAT = {
     "R26-cse-pure-op-needs-commutative",
     "R27-xor-pair-cancel-needs-same-constant",
     "R30-header-read-needs-zero-word",
+    "R28-signed-branch-offset-needs-odd-constant",
+    "R29-bilinear-two-bit-step-needs-distinct-strides",
 }
 
 
