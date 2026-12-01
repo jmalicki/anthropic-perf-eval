@@ -5,12 +5,14 @@ every combination scored by its greedy-neighbourhood min.
         [--rules header-read pointer-increments hash-tail-fold] [--rounds 16] [--json OUT]
 
 Some rules pay only in combination: on the 895 plan header-read alone ties (min 895),
-pointer-increments alone loses (896), the pair gives 894. An additive per-rule model
+pointer-increments alone loses (896), the pair gives 894 (one neighbourhood run per arm,
+docs/research/endpoint-fill.md section 10; the rules land with #252). An additive per-rule model
 (emission_rewrite_choices) misses that, so this search builds every subset of the
 eligible rules (2^k trials; k is small). Each trial appends its rules, in registry order,
 after the plan's own transform list, and is built over the justified points of the
 `greedy_neighbourhood` neighbourhood; its score is the min cycles of PROVED and PASSED
-builds, then total lanes, then the number of points at the min. The empty subset is the
+builds (strict upstream is checked on the chosen kernel, not per trial), then total lanes,
+then the number of points at the min. The empty subset is the
 control. Ties go to the smaller subset.
 
 Rule entries (RULES): `name -> Rule(requires=..., after=...)`.
@@ -28,6 +30,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -63,11 +66,13 @@ def score(rows: dict) -> tuple:
 
 def search(plan: dict, names: list[str], rounds: int, out: Path, encoding: str | None) -> dict:
     base = dict(plan["build_options"])
-    if "execution_contract" not in base and encoding:
+    if encoding:  # same rule as greedy_neighbourhood.main: address forms imply a graded build
         base["execution_contract"] = "graded"
     points = neighbourhood(base, justified_only=True)
     names = eligible(base, names)
     dead: set[str] = set()
+    zero: set[str] = set()
+    failed: set[str] = set()
     trials = {}
     for k in range(len(names) + 1):
         for subset in itertools.combinations(names, k):
@@ -77,8 +82,15 @@ def search(plan: dict, names: list[str], rounds: int, out: Path, encoding: str |
             tag = "+".join(subset) or "control"
             (out / tag).mkdir(parents=True, exist_ok=True)
             rows = run_arm(tag[:40], plan, opts, rounds, out / tag, encoding, points)
+            built = [r for r in rows.values() if "error" not in r]
+            if not built:
+                # Every build failed (e.g. a rule this compiler does not have): an error, not
+                # "zero sites". Record it and stop searching subsets with these rules.
+                failed.add(tag)
+                dead.update(subset)
             for name in subset:
-                if all(r.get("transform_sites", {}).get(name, 0) == 0 for r in rows.values() if "error" not in r):
+                if built and all(r.get("transform_sites", {}).get(name, 0) == 0 for r in built):
+                    zero.add(name)
                     dead.add(name)
             for r in rows.values():
                 r.pop("instrs", None)
@@ -87,7 +99,8 @@ def search(plan: dict, names: list[str], rounds: int, out: Path, encoding: str |
             print(f"{tag:45} min {trials[tag]['score'][0]}  lanes {trials[tag]['score'][1]}  "
                   f"points at min {-trials[tag]['score'][2]}", flush=True)
     best = min(trials.values(), key=lambda t: (t["score"], len(t["rules"])))
-    return {"rules_searched": names, "dropped_zero_sites": sorted(dead), "trials": trials, "best": best}
+    return {"rules_searched": names, "dropped_zero_sites": sorted(zero), "failed_trials": sorted(failed),
+            "trials": trials, "best": best}
 
 
 def main() -> int:
@@ -96,7 +109,8 @@ def main() -> int:
     ap.add_argument("--rules", nargs="*", default=list(RULES))
     ap.add_argument("--rounds", type=int, default=16)
     ap.add_argument("--address-encoding", default="aa" + "b" * 30)
-    ap.add_argument("--out", type=Path, default=ROOT / "artifacts" / "transform-axis")
+    ap.add_argument("--out", type=Path,
+                    default=ROOT / "artifacts" / "transform-axis" / time.strftime("run-%Y%m%d-%H%M%S"))
     ap.add_argument("--json", type=Path)
     args = ap.parse_args()
     unknown = [r for r in args.rules if r not in RULES]
