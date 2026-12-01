@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from . import bounds, fold, from_ssa, offline, stage2
+from . import fold, offline
 from .upper import greedy_schedule
 from .instance import load
 
@@ -20,6 +20,8 @@ def reduced(inst, cert):
 
 def compare(inst, cert, time_limit=30.0):
     """Optimum and optimal encoding vectors of the unrestricted and the reduced model."""
+    from . import stage2
+
     fi, fb, rep = reduced(inst, cert)
     # single-alternative sites are constants on both sides: folding them restricts nothing
     opt_u, vecs_u, sizes_u = stage2.optimal_choice_set(inst, fold_singletons=True, time_limit=time_limit)
@@ -58,11 +60,16 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.proof_in:
         a.offline = True
+    if not a.offline:
+        from . import bounds
+
     if a.offline and a.upper not in (None, "greedy", "source"):
         ap.error("offline proof uses the source placement or greedy witness")
     if a.address_forms and not a.window:
         ap.error("--address-forms requires --window and a baseline scheduler JSON")
     if a.window:
+        from . import from_ssa
+
         t0, t1 = (int(x) for x in a.window.split(":"))
         try:
             inst, source, rep = from_ssa.cut_file(
@@ -119,6 +126,8 @@ def main(argv=None):
                   f"  ({r['min']['status']}/{r['max']['status']})")
         print("restrictions:", json.dumps(cert["restrictions"]))
     elif a.cmd == "solve":
+        from . import stage2
+
         fi, fb, rep = reduced(inst, cert)
         r = stage2.solve(fi, fb, upper=cert["U"] if a.offline else None, fold_singletons=True,
                          check_inst=inst, time_limit=a.time_limit, det_time=a.det_time)

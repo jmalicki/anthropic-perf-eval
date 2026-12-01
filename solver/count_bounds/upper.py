@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import collections
 
-from . import stage2
 from .instance import VEC, site_id
 from .stage1 import analyse
 from .validate import required, validate
@@ -150,6 +149,8 @@ def upper_bound(inst, method="greedy", time_limit=10.0, det_time=None) -> dict:
         else:
             tried.append("greedy found no schedule within the horizon")
     if method in ("exact", "greedy-then-exact"):
+        from . import stage2
+
         r = stage2.solve(inst, time_limit=time_limit, det_time=det_time, first_solution=method == "greedy-then-exact")
         if r.get("validation", {}).get("ok"):
             return dict(U=r["value"], source=f"exact Stage 2 {r['status']} schedule, validated", schedule=r["schedule"])

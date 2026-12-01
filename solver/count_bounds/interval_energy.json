@@ -1,0 +1,19 @@
+{
+  "assumptions": [
+    "One physical mode per present op; each consumes its slots in its issue cycle.",
+    "Every engine price is a nonnegative integer and fixed background counts against capacity.",
+    "Each included op has head <= issue and issue + 1 + tail <= makespan <= inclusive upper.",
+    "Each selected op is counted once; shared setup presence is its consumer OR or external."
+  ],
+  "consequence": "For head >= r and tail >= q, total selected minimum mode charge <= weighted free capacity in [r, upper - q).",
+  "counterexample_sha256_unsat": {
+    "drop-unselected-charge": "dd43b1d1ad69b88b1c905b6c9fdd1cd3c9911453644b3ad8423db44be4e4b5b1",
+    "eligible-issue-contained": "8012730348c24621e16bd77fc035887431a13ecc4cf11c0d23e0454e469e447c",
+    "mode-lower-charge": "fe6102afd1af92b16e464965dc2429124511719076fa52845c12b7f4f46b9fac",
+    "sum-induction": "3519a24aa6deb3cd9a941edb14fcc78d80e3e4c6cba3780e4d1ea330cf080954",
+    "weighted-capacity": "ebca36779f64d1ee7884f085815edc1fae2039aefac2dd02a211a3ace2cb590b"
+  },
+  "rule": "count-bounds/interval-energy@1",
+  "target": "count-bounds-v1, unit issue, latency 1, makespan = last issue + 1",
+  "vector_lanes": 8
+}
