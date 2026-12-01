@@ -1,4 +1,5 @@
 """Compare whole straight-line physical programs by ordered symbolic memory effects."""
+
 from dataclasses import dataclass
 
 from upstream.tests.frozen_problem import SLOT_LIMITS
@@ -21,7 +22,7 @@ class PacketTerms(Terms):
             for i in (1, 2):
                 for j in (1, 2):
                     if left[i] == right[j]:
-                        return self.binop("^", left[i], self.select(cond, left[3-i], right[3-j]))
+                        return self.binop("^", left[i], self.select(cond, left[3 - i], right[3 - j]))
         return super().select(cond, yes, no)
 
 
@@ -35,6 +36,7 @@ def effects(tape, terms, size):
     state = terms._intern(("initial-memory",))
     scratch = [terms._intern(("initial-scratch", i)) for i in range(size)]
     accesses = []
+
     def read(addr):
         if type(addr) is not int or not 0 <= addr < size:
             raise ValueError("scratch outside target")
@@ -68,6 +70,7 @@ def effects(tape, terms, size):
                     accesses.append((name, read(slot[2] + offset)))
                 if engine not in ("alu", "valu", "flow", "load"):
                     raise ValueError("unmodeled engine")
+
                 def read_word(addr):
                     return terms._intern(("read", state, addr))
 

@@ -32,6 +32,7 @@ def test_rejects_incompatible_machine_program():
 
 def test_memory_lane_addresses_do_not_wrap_like_alu_values():
     from verification.packet_layout_frame import PacketTerms
+
     terms = PacketTerms()
     end = terms.const(2**32 - 1)
     assert terms.word_address(end, 1) != terms.binop("+", end, terms.const(1))
