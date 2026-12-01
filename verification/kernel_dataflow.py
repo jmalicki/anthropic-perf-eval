@@ -106,6 +106,10 @@ class Terms:
             aterm = self.defs[a]
             if aterm[0] == "+" and b in aterm[1:]:
                 return aterm[2] if aterm[1] == b else aterm[1]
+        # x == x is 1 whatever x holds: the ones vector `z == z` (rule vector-constants) reads
+        # scratch words 0..8, which hold any values; each lane compares a word with itself.
+        if op == "==" and a == b:
+            return self.const(1)
         if op in COMMUTATIVE and b < a:
             a, b = b, a
         return self._intern((op, a, b))

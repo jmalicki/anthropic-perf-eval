@@ -1706,6 +1706,9 @@ pub enum TransformKind {
     PackXor,
     PacketGrandchildBank,
     SharedRoute,
+    /// Small lane-uniform constant vectors derived from a dependency-free ones vector
+    /// (`z == z`) instead of broadcast from scalar constants.
+    VectorConstants,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1744,6 +1747,7 @@ impl TransformKind {
         TransformKind::PackXor,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
+        TransformKind::VectorConstants,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1790,6 +1794,7 @@ impl TransformKind {
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
+            TransformKind::VectorConstants => "vector-constants",
         }
     }
 }

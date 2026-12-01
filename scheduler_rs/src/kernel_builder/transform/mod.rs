@@ -64,6 +64,7 @@ pub mod temporary_memory;
 pub mod tree_access;
 pub mod values;
 pub mod values_only;
+pub(crate) mod vector_constants;
 
 #[cfg(test)]
 mod tests;
