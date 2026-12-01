@@ -59,11 +59,15 @@ out of contract.
 
 An instance with a `PINNED` scope may declare
 `pinned_windows: {name: {read_before, cover_after, layout_proof}}`. Each entry names
-a fixed memory window with owner read and cover cycles. The `L` layout contract requires
-the window to fit wholly within a single array under both header layouts. The producer must
-check that distinct named windows are disjoint and that no other op touches those words during
-the owner epoch. The instance does not recover a memory footprint from engine usage. See
-`verification/temporary_memory.py` for the word-level store/reload proof and its lease premises.
+a fixed memory window with owner read and cover cycles. For pack-XOR this window is the
+combined bank and sink footprint, including every possible conditional override target.
+`layout_proof: "L"` is the caller's attestation that the combined footprint fits wholly within
+one array under both header layouts. The instance checks the proof name. The caller must also
+ensure that every pair of distinct named windows is disjoint, including bank-to-sink and
+sink-to-sink aliases across sites, and that all other accesses during the owner epoch are
+disjoint from the entire footprint. Sites sharing any leased word must use the same window
+identity and its lease ordering. See `verification/temporary_memory.py` for the word-level
+store/reload proof and its lease premises.
 
 A leasing alternative declares `lease: {window, from, to}`. The `from` list names its first
 stores, every store must transitively follow one of those stores or be a first store, and

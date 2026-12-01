@@ -1,8 +1,10 @@
 """Construct the original and ordered-store forms for a pinned scheduling cut.
 
-The caller supplies the placement of the cut's live-ins and the proven fixed owner
-epoch. The window base and lane addresses are already computed outside the cut.
-Stage 2 selects a form and schedules its operations inside the cut.
+The caller supplies the cut's live-ins, fixed owner epoch, and layout attestation
+for the combined bank and sink footprint. Across sites, distinct named footprints
+must be disjoint, and unrelated memory accesses must be disjoint during the owner
+epoch. The addresses are computed outside the cut. Stage 2 selects a form and
+schedules its operations inside the cut.
 """
 from __future__ import annotations
 

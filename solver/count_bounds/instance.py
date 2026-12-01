@@ -15,10 +15,11 @@ Instance format (ported from the PPD study, ``study/joint-count-bounds`` 3e0c6b5
   ``readers`` of the site's output (common to every alternative; optional ``deadline``).
 - ``background`` (optional): fixed engine usage per cycle and fixed scratch blocks.
 - ``pinned_windows`` (optional): abstract memory windows with fixed owner read/cover cycles
-  and a named layout proof. An alternative can lease one window from its first stores
-  through its final reload. Stage 1 relaxes lease exclusion. Stage 2 and validate enforce it.
-  The producer must establish that the windows are disjoint and that all unmodeled memory accesses
-  are disjoint from the windows within their owner epochs.
+  and a caller-attested layout proof. An alternative can lease its combined bank and sink
+  footprint from its first stores through its final reload. Stage 1 relaxes lease exclusion.
+  Stage 2 and validate enforce it. The caller must establish disjointness between distinct
+  named footprints across sites and from all unmodeled memory accesses during their owner
+  epochs.
 
 Every edge has latency 1: a consumer issues at least one cycle after its producer. The objective is
 the makespan, 1 + the last issue cycle of any op (background excluded).
@@ -126,8 +127,9 @@ def check_format(inst):
                         or len(set(first)) != len(first) or any(x not in ops or ops[x]["engine"] != "store" for x in first) \
                         or last not in ops or ops[last]["engine"] != "load":
                     raise ValueError(f"{where}: expected a declared window, first stores and final reload")
-                # In this slice all memory ops of a leasing alternative access this window.
-                # Every store is at/between a first write and the final reload via unit edges.
+                # The window covers every memory access of this alternative, including
+                # overrides directed to the sink. Unit edges bound every store by a first
+                # write and the final reload.
                 covered = set(first)
                 while True:
                     more = {name for name, op in ops.items() if op["engine"] == "store"
