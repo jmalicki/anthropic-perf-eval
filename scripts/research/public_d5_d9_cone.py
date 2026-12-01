@@ -32,7 +32,7 @@ def donated_counts(nodes):
     return result
 
 
-def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=None):
+def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=None, boundary=False):
     """Replay one path and optionally expose the physical reaching-version graph."""
     state = random.getstate()
     try:
@@ -48,6 +48,8 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
     parents, dependent, geometry_only, load_address = {}, {}, {}, {}
     load_slots = {}
     heads, tails, early, d10_nodes = defaultdict(set), defaultdict(set), set(), defaultdict(set)
+    tail_kind, word_sites, node_mix = {}, {}, defaultdict(list)
+    d9_raw_nodes = defaultdict(set)
     scratch_version, memory_version = {}, {}
     issued_slots, pcs, targets, mix_operands, stores, branch_bits = {}, {}, {}, {}, {}, {}
     select_arms, extra_versions = {}, {}
@@ -121,6 +123,8 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                                     select_arms[token] = tuple(uses)
                                 uses = [uses[0], uses[1 if args[0] else 2]]
                             record(token, uses, initial_input, unknown)
+                            if boundary:
+                                word_sites[token] = (core.pc - 1, slot, dest + lane, args)
                             scratch_pending[dest + lane] = token
                             if engine not in ("alu", "valu"):
                                 continue
@@ -132,10 +136,18 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                                     heads[cell].add(uses[index_of_input])
                                 if name in TAIL:
                                     tails[cell].add(token)
+                                    if boundary and 4 <= rnd <= 9:
+                                        previous = tail_kind.setdefault(token, (cell, name))
+                                        if previous != (cell, name):
+                                            raise ValueError("ambiguous D4–D9 tail identity")
                                 if name in EARLY and rnd < 5:
                                     early.add(token)
                                 if capture is not None and name in EARLY:
                                     branch_bits[token] = name, rnd, item
+                                if boundary and name == "node true and raw" and rnd == 9:
+                                    raw_node = reference[rnd, item, "node_val"]
+                                    index_of_node, = [i for i, arg in enumerate(args) if arg == raw_node]
+                                    d9_raw_nodes[item].add((token, uses[index_of_node]))
                                 if name in NODE and (rnd == 10 or (capture is not None and rnd in (14, 15))):
                                     node = reference[rnd, item, "node_val"]
                                     if name == "node lazy and encoded":
@@ -147,6 +159,8 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                                         )
                                     if rnd == 10:
                                         d10_nodes[item].add(uses[index_of_node])
+                                        if boundary:
+                                            node_mix[item].append((name, token, uses[1 - index_of_node]))
             super().step(bundle, core)
             scratch_version.update(scratch_pending)
             memory_version.update(memory_pending)
@@ -175,6 +189,7 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
         raise ValueError("expected distinct D5–D9 mix words")
 
     address_roots = set()
+    address_by_item = {}
     d10_formats = Counter()
     for item, matches in d10_nodes.items():
         addr = memory[4] + reference[10, item, "idx"]
@@ -185,6 +200,7 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
             (start, opcode, offset), = reads
             if start is not None:
                 address_roots.add(start)
+                address_by_item[item] = start
                 d10_formats[f"{opcode}:{offset}"] += 1
     if len(address_roots) != 256 or sum(d10_formats.values()) != 256:
         raise ValueError("D10 address producers are incomplete or ambiguous")
@@ -207,6 +223,56 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
             "warm_with_d10_starts": donated_counts(with_address),
             "charged_with_setup_candidate": donated_counts(with_setup),
             "protected_words_changed": changed}
+    if boundary:
+        users = defaultdict(list)
+        for consumer, operands in parents.items():
+            for producer in set(operands):
+                users[producer].append(consumer)
+
+        def location(token):
+            pc, slot, word, args = word_sites[token]
+            tick, engine, issue, lane = token
+            return {"tick": tick, "pc": pc, "engine": engine, "issue": issue,
+                    "lane": lane, "word": word, "slot": slot, "operands": args}
+
+        raw_sources = {}
+        for item in range(256):
+            (mix, node), = d9_raw_nodes[item]
+            if heads[9, item] != {mix}:
+                raise ValueError("D9 raw XOR did not reach the exact hash input")
+            raw, _, opcode, lane, store, _ = load_address[node]
+            if raw != memory[4] + reference[9, item, "idx"] or store is not None:
+                raise ValueError("D9 did not read the original raw tree word")
+            (kind, d10_mix, state), = node_mix[item]
+            if (kind != "node true and raw" or heads[10, item] != {d10_mix}
+                    or tail_kind.get(state, (None,))[0] != (9, item)):
+                raise ValueError("D10 raw XOR did not use the exact D9 tail and reach the hash input")
+            raw_sources[item] = {"logical_node": raw - memory[4], "format": f"{opcode}:{lane}",
+                                 "producer": location(node), "consumer": location(mix)}
+
+        result["boundary"] = {
+            "tails": [
+                {"round": rnd, "item": item, "kind": kind, "producer": location(token),
+                 "users": [{"in_cone": use in with_address, **location(use)}
+                           for use in users[token] if use in word_sites]}
+                for token, ((rnd, item), kind) in sorted(tail_kind.items())
+            ],
+            "d10": [
+                {"item": item, "address": location(address_by_item[item]),
+                 "d9_raw_node": raw_sources[item],
+                 "address_inputs": [location(token) for token in parents[address_by_item[item]]],
+                 "address_users": [{"in_cone": token in with_address, **location(token)}
+                                   for token in users[address_by_item[item]] if token in word_sites],
+                 "base_inputs": [location(token)
+                                 for token in parents[parents[address_by_item[item]][0]]],
+                 "base_users": [{"in_cone": token in with_address, **location(token)}
+                                for token in users[parents[address_by_item[item]][0]]
+                                if token in word_sites],
+                 "mix": [{"kind": kind, "consumer": location(token), "state": location(state)}
+                         for kind, token, state in node_mix[item]]}
+                for item in sorted(address_by_item)
+            ],
+        }
     if setup_loads:
         visited_loads = defaultdict(list)
         for token in with_setup:
@@ -246,13 +312,15 @@ def main():
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--score", required=True, type=int, choices=PINS)
     parser.add_argument("--setup-loads", action="store_true")
+    parser.add_argument("--boundary", action="store_true")
     parser.add_argument("--seeds", type=int, nargs="+", default=[1, 123, 9241])
     args = parser.parse_args()
     instrs = json.loads(args.kernel.read_bytes())["instrs"]
     sha = hashlib.sha256(json.dumps(instrs, separators=(",", ":")).encode()).hexdigest()
     if sha != PINS[args.score]:
         raise ValueError("wrong donor")
-    print(json.dumps({"instruction_sha256": sha, "runs": [trace(instrs, args.score, seed, setup_loads=args.setup_loads)
+    print(json.dumps({"instruction_sha256": sha, "runs": [trace(instrs, args.score, seed,
+                                                               setup_loads=args.setup_loads, boundary=args.boundary)
                                                           for seed in args.seeds]}, indent=2))
 
 
