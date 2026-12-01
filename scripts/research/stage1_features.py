@@ -81,7 +81,7 @@ OFFERS = {
         "requires": ["CF"],
         "sites": SITES,
         "note": "W5 CHAINC: chain + overlap at R4/R6/R8/R15 on all groups (R6/R8 are in the coefficient)",
-        "proved": False,  # CHAINC fails kernel_dataflow (W5, 2026-12-01); not operative until it proves
+        "proved": True,  # PROVED (both layouts) and strict upstream 961 (W5, 2026-12-01)
     },
 }
 TARGETS = [
@@ -90,7 +90,7 @@ TARGETS = [
         "fragment_target": 875,
         "fragment_status": "counted (record_fragment.py --chain, simulator-run)",
         "compiler_today": 873,
-        "compiler_status": "NOT PROVED (dataflow replay fails at the bilinear D5 load; values pass numerically): "
+        "compiler_status": "PROVED, strict upstream: "
         "CHAINC build (FOLD, HR, VC, CP; greedy 961): rows 871, cert 873; "
         "joint FLOW/arith bound with SelectChoice free 880 (family all64: 883 rows, 885 joint). "
         "Earlier step CHAIN32-R4R8: 918-922.",
