@@ -37,7 +37,7 @@ The 24 words use three of the width-eight restores in the in-place screen, so 59
 
 ## Reproduce
 
-Apply the frame interpreter from `da41b79e` and the certified layer builder from `999827a8`. The frame and word-demand checks use the pinned donor issue image and the original ownership receipt.
+The frame and word-demand checks use the pinned donor issue image and the original ownership receipt.
 
 ```sh
 python -m scripts.research.cut_frame_effects "$PUBLIC/861.kernel.json" \

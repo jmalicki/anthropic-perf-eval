@@ -84,21 +84,25 @@ def width_cover(addresses, width=8):
     return starts
 
 
-def live_memory_words(capture, sites):
-    """Count retained read versions with pre-bundle observation and end-bundle stores."""
+def version_lifetimes(capture, sites, *, demand=None):
+    """Close each retained memory version at its last pre-bundle observation."""
     indices, values = capture["memory"][5:7]
     reads = defaultdict(list)
     for node, (address, _, _, _, writer, _) in capture["load_address"].items():
-        if node[:3] in sites:
+        if node[:3] in sites and (demand is None or node in demand):
             if writer is None and values <= address < values + 256:
                 reads["initial-values", address, 0].append(node[0])
             elif writer is not None and writer[:3] in sites:
                 region = "protected" if address < indices or address >= values + 256 else "input"
                 reads[region, writer, writer[0] + 1].append(node[0])
+    return {key: max(consumers) for key, consumers in reads.items()}
+
+
+def live_memory_words(capture, sites, *, demand=None):
     changes = defaultdict(Counter)
-    for (region, _, start), consumers in reads.items():
+    for (region, _, start), end in version_lifetimes(capture, sites, demand=demand).items():
         changes[start][region] += 1
-        changes[max(consumers) + 1][region] -= 1
+        changes[end + 1][region] -= 1
     live = Counter()
     peak, tick, breakdown = 0, None, {}
     for at, delta in sorted(changes.items()):
@@ -227,7 +231,7 @@ def rebase(code, indices, mode="literal"):
     return patched, dict(replacements, scratch=registers, extra_cycles=len(bundles))
 
 
-def replay(code, patched, capture, seed, extra_cycles, *, perturb=False):
+def replay(code, patched, capture, seed, extra_cycles, *, perturb=False, restored=()):
     memory = capture["memory"].copy()
     indices, values = memory[5:7]
     if perturb:
@@ -265,8 +269,12 @@ def replay(code, patched, capture, seed, extra_cycles, *, perturb=False):
     if candidate.cycle != base.cycle + extra_cycles or base.path != [pc for pc in candidate.path
                                                            if not ENTRY < pc <= ENTRY + extra_cycles]:
         raise ValueError("relocation changed donor control path")
-    if candidate.ports.keys() != base.ports.keys():
-        raise ValueError("relocation changed memory issue identities")
+    extra = candidate.ports.keys() - base.ports.keys()
+    restored_words = {a: val for site in extra for a, val in candidate.ports[site]}
+    if (not base.ports.keys() <= candidate.ports.keys()
+            or any(engine != "store" for _, engine, _ in extra)
+            or restored_words != {address: memory[address] for address in restored}):
+        raise ValueError("unexpected added memory issue or bad restored word")
     changed = Counter()
     for site, before in base.ports.items():
         after = candidate.ports[site]
@@ -288,7 +296,8 @@ def replay(code, patched, capture, seed, extra_cycles, *, perturb=False):
                     pending_frame[addr] = value
     if (candidate.mem[:12] != pending_frame[:12]
             or any(a != b for i, (a, b) in enumerate(zip(base.mem, candidate.mem, strict=True))
-                   if i >= 12 and i not in watched)):
+                   if i >= 12 and i not in watched and i not in restored_words)
+            or any(candidate.mem[address] != value for address, value in restored_words.items())):
         raise ValueError("relocation changed the outside frame")
     if candidate.mem[values:values + 256] != [
         capture["reference"][15, i, "hashed_val"] for i in range(256)
