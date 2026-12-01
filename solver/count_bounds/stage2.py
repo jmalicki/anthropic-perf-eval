@@ -15,11 +15,13 @@ Branch (all optional): ``fix`` ``{site: enc}``, ``fix_not`` ``{site: [enc]}``, `
 """
 from __future__ import annotations
 
+import collections
+import itertools
 import time
 
 from ortools.sat.python import cp_model
 
-from .instance import VEC, site_id, site_order, site_pred
+from .instance import VEC, check_format, leases, site_id, site_order, site_pred
 from .validate import validate
 
 
@@ -39,6 +41,7 @@ class Built:
 def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
     """``fold_singletons``: a site with one alternative left gets presence True (no literal, no
     optional intervals). ``upper``: ``makespan <= upper`` (inclusive)."""
+    check_format(inst)
     branch = branch or {}
     T = inst["horizon"]
     S = inst.get("scratch_words", 1536)
@@ -183,6 +186,22 @@ def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
             m.AddBoolOr(users + [lit.Not()])
         else:
             m.Add(lit == 0)
+    windows = collections.defaultdict(list)
+    for sid, a, window, first, last in leases(inst):
+        lit = enc[sid][a]
+        owner = inst["pinned_windows"][window]
+        start = m.NewIntVar(0, T - 1, f"lease_start_{sid}_{a}")
+        end = values[last]["start"]
+        m.AddMinEquality(start, [values[name]["start"] for name in first])
+        _enf(m.Add(start >= owner["read_before"]), lit)  # reads precede commits within a bundle
+        _enf(m.Add(end < owner["cover_after"]), lit)
+        windows[window].append((start, end, lit))
+    for intervals in windows.values():
+        for (x0, x1, px), (y0, y1, py) in itertools.combinations(intervals, 2):
+            active = [p for p in (px, py) if p is not True]
+            x_before = m.NewBoolVar("lease_order")
+            m.Add(x1 <= y0).OnlyEnforceIf(active + [x_before])
+            m.Add(y1 <= x0).OnlyEnforceIf(active + [x_before.Not()])
     for row in branch.get("count_rows", []):
         terms = [enc[str(s)][row["enc"]] for s in row["sites"] if row["enc"] in enc[str(s)]]
         const = sum(1 for t in terms if t is True)
@@ -200,6 +219,9 @@ def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
         if demand[e]:
             m.AddCumulative([iv for iv, _ in demand[e]], [d for _, d in demand[e]], cap)
     for name, v in values.items():
+        # A store can anchor memory precedence without defining a scratch value.
+        if v["words"] == 0 and name not in setup_present and name not in inst.get("inputs", {}):
+            continue
         rd = v["readers"]
         if not rd and v["start"] is None:
             continue

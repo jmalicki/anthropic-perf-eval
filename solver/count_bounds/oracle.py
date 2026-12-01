@@ -23,7 +23,7 @@ import itertools
 
 from ortools.sat.python import cp_model
 
-from .instance import VEC, site_id
+from .instance import VEC, check_format, leases, site_id
 from .validate import required, validate
 
 
@@ -42,6 +42,7 @@ def solve_assignment(inst, enc, upper=None, time_limit=60.0, det_time=60.0):
     """Exact optimum of one fixed assignment, ``(status, makespan, schedule)``.
 
     ``upper``: add ``makespan <= upper`` (inclusive); INFEASIBLE then means "worse than upper"."""
+    check_format(inst)
     T = inst["horizon"]
     caps = inst["resources"]
     S = inst.get("scratch_words", 1536)
@@ -98,6 +99,22 @@ def solve_assignment(inst, enc, upper=None, time_limit=60.0, det_time=60.0):
                 src = f"setup_{p}" if kind == "setup" else p
                 m.Add(cyc[n] >= cyc[src] + 1)
                 reads[p].append(cyc[n])
+    # The assignment is fixed. For every pair of leases sharing a window, forbid all
+    # schedules in which neither final read precedes every first write of its successor.
+    windows = collections.defaultdict(list)
+    for _, _, window, first, last in leases(inst, enc):
+        owner = inst["pinned_windows"][window]
+        for name in first:
+            m.Add(cyc[name] >= owner["read_before"])
+        m.Add(cyc[last] < owner["cover_after"])
+        windows[window].append((first, last))
+    for intervals in windows.values():
+        for (first_x, last_x), (first_y, last_y) in itertools.combinations(intervals, 2):
+            x_before = m.NewBoolVar("lease_order")
+            for name in first_y:
+                m.Add(cyc[last_x] <= cyc[name]).OnlyEnforceIf(x_before)
+            for name in first_x:
+                m.Add(cyc[last_y] <= cyc[name]).OnlyEnforceIf(x_before.Not())
     # scratch rectangles
     rx, ry = [], []
     addr = {}

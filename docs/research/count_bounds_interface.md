@@ -46,7 +46,7 @@ out of contract.
     used for pinned boundary readers).
   - `shiftable`: only on `valu` ops. Such an op takes 1 VALU slot or 8 ALU slots (60 lane slots per
     cycle in the arithmetic energy row).
-  - `words`: scratch footprint (8 vector, 1 scalar).
+  - `words`: scratch footprint (8 vector, 1 scalar, 0 for an op that produces no scratch value).
 - The resource vector of an alternative is the sum over its ops. Stage 1 charges each op to its own
   engine; nothing is charged to the site's nominal engine.
 - `preds`: op ids of the same alternative, `inputs` names, `setup` names, or `site:<id>` (the
@@ -55,12 +55,34 @@ out of contract.
 - `out`: the op whose result the site's readers and dependent sites read.
 - `readers[]`: ops that read `out` whatever the encoding, with optional `deadline` and `release`.
 
-## 4. Guard, lease and order facts (not in v1)
+## 4. Pinned temporary-memory leases
 
-- Not modelled in v1. An ordering fact must be expressed as a pred edge (latency 1). A producer
-  whose correctness needs a guard or a lease (a value that must stay unclobbered for a window, a
-  pause that must be observable) must refuse until v2 adds those fields. `check_format` rejects
-  unknown op keys `guard`, `lease`, `order`.
+An instance with a `PINNED` scope may declare
+`pinned_windows: {name: {read_before, cover_after, layout_proof}}`. Each entry names
+a fixed memory window with owner read and cover cycles. For pack-XOR this window is the
+combined bank and sink footprint, including every possible conditional override target.
+`layout_proof: "L"` is the caller's attestation that the combined footprint fits wholly within
+one array under both header layouts. The instance checks the proof name. The caller must also
+ensure that every pair of distinct named windows is disjoint, including bank-to-sink and
+sink-to-sink aliases across sites, and that all other accesses during the owner epoch are
+disjoint from the entire footprint. Sites sharing any leased word must use the same window
+identity and its lease ordering. See `verification/temporary_memory.py` for the word-level
+store/reload proof and its lease premises.
+
+A leasing alternative declares `lease: {window, from, to}`. The `from` list names its first
+stores, every store must transitively follow one of those stores or be a first store, and
+`to` names a reload that depends on every store. The existing unit-latency edges separate
+a default store from its override and separate all stores from the reload.
+
+Stage 2 permits the first store in the owner read's cycle and requires the reload to precede the
+cover. Two active leases of the same window are ordered so one reload issues at or before the
+other lease's first store. Reads precede write commits within a bundle. The independent oracle
+and validator check these same constraints. Stage 1 can ignore the leases because omitting them
+only admits more schedules. Its certificate carries the pinned scope.
+
+The pinned pack-XOR producer uses live-ins for the already-computed addresses. Replaying its
+selection in the compiler requires traced physical windows and a materialiser that carries the
+chosen lease and placement into lowering. Generic guard and explicit order fields are refused.
 
 ## 5. Shared setup
 
@@ -126,7 +148,7 @@ restricted.
 | Multi-op output without a join (lane A: 8 scalar XORs) | refused (`out` is one op) | `out: [ids]`, reader head = max + 1, per-op scratch lifetimes |
 | Several output groups per site (lane A roots) | refused | `outputs: {name: {ops, readers}}`, `site:<id>/<name>` preds, a tail per group |
 | Alternatives with different consumer sets | refused (readers are common to every alternative) | readers per alternative |
-| Lease windows, two layouts, shared bank-window literal (lane B v2 proposal, R1 to R3) | refused | `lease` per alternative, shared `window:<w>` literal (words 0), pairwise NoOverlap in Stage 2 and validate; Stage 1 lower bounds with the weakest legal WAW form (R1) |
+| Lease windows, two layouts, shared bank window | pinned owner cycles supported in Stage 2 (§4) | movable owner ops, traced background footprints, and materialising the window and placement |
 | Nested choices (lane B trees) | refused | flattened alternatives or a nested site kind |
 | Lowering through a transform (lane B `pack_select_bank`) | no materialiser | a materialiser whose output is proved by `verification/ssa_equivalence.py` |
 | ConstChoice ALU-derive (preds on other live values, which extend their lifetimes) | refused (fix `--const-choice`) | the derive alternative with its operand preds |

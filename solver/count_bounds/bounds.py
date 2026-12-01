@@ -164,6 +164,9 @@ def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_e
                 relaxation="count_bounds.stage1 (site granularity, rows R0-R4, scratch dropped)",
                 scope=(inst.get("provenance") or {}).get("scope")
                 or "SCOPED: this instance (sha256 above) at this cutoff; not a bound on any kernel")
+    if inst.get("pinned_windows"):
+        cert["scope"] = inst["scope"]
+        cert["relaxation"] += "; temporary-memory leases dropped"
     if U is None:
         cert.update(endpoints={}, restrictions={}, stage1_sizes=None,
                     note="no validated feasible schedule: nothing proved, nothing restricted")
