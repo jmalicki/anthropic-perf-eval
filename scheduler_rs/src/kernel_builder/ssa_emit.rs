@@ -2113,7 +2113,18 @@ impl SsaTickTockKernelBuilder {
                                 [ll, lr, rl, rr] => {
                                     let first = self.select_2way(left, *ll, *rl);
                                     let second = self.select_2way(left, *lr, *rr);
-                                    self.select_2way(right, first, second)
+                                    let pointer = self.select_2way(right, first, second);
+                                    if self.config.compiler.transforms.contains(&super::config::TransformKind::PacketGrandchildBank) {
+                                        // The table stores exactly the address computed by the
+                                        // mirrored form. Keep its arithmetic footprint until leases
+                                        // are proved, then install the selected pointer value.
+                                        let zero = self.v_constant(0);
+                                        let alias = self.emit.emit_valu(Opcode::Sub, pointer, zero);
+                                        let mirror = self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base);
+                                        self.defer_packet_address(mirror, alias)
+                                    } else {
+                                        pointer
+                                    }
                                 }
                                 _ => unreachable!("validated source record must supply one or four pointers"),
                             }
