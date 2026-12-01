@@ -1577,7 +1577,7 @@ impl SsaTickTockKernelBuilder {
         let width = table.stride() as i64;
         let stride = self.v_constant(if mirrored { -width } else { width });
         let shift = width * ((1i64 << table.depth) - 1);
-        let bias = (table.offset - table.read_prefix()) as i64 + if mirrored { shift } else { -shift };
+        let bias = table.start_offset() as i64 + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
         let idx_p = self.ctx.idx_p.unwrap();
         let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, idx_p, offset);
@@ -1723,6 +1723,59 @@ impl SsaTickTockKernelBuilder {
         self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
         self.ctx.packet_mixed[g] = true;
         self.ctx.all_val[g] = Some(mixed);
+    }
+
+    fn emit_shared_packet(
+        &mut self,
+        group: usize,
+        table: PacketTable,
+        layout: super::packet_setup::SharedRecord,
+    ) {
+        let path = &self.ctx.path_bits[group];
+        let first_bit = path[table.depth];
+        let second_bit = path[table.depth + 1];
+        let (_, address) = self.ctx.packet_address[group].unwrap();
+        let delta = layout.starts[3] as i64 - layout.legacy_start as i64;
+        let offset = self.v_constant(delta);
+        let first_stride = self.v_constant(-(layout.digit_stride[0] as i64));
+        let second_stride = self.v_constant(-(layout.digit_stride[1] as i64));
+        let base = self.emit.emit_valu(Opcode::Add, address, offset);
+        let partial = self.emit.emit_fma(first_bit, first_stride, base);
+        let addresses = self.emit.emit_fma(second_bit, second_stride, partial);
+        let mut required = std::collections::BTreeMap::new();
+        for role in 0..3 {
+            for lane in layout.lanes(role) {
+                required.entry(lane).or_insert_with(|| self.emit.fresh_vector_group());
+            }
+        }
+        let zero = self.zero_vreg.unwrap();
+        for (item, scalar) in self.emit.decompose_vector(addresses).into_iter().enumerate() {
+            self.emit.set_next_mem_loc(table.shared_read_location(layout));
+            let loaded = self.emit.emit_vload(scalar);
+            let words = self.emit.decompose_vector(loaded);
+            for (lane, (_, lanes)) in &required {
+                self.emit.emit_alu_into(Opcode::Add, words[*lane], zero, lanes[item]);
+            }
+        }
+        let payload: Vec<_> = (0..3).map(|role| {
+            let [a, b, c, d] = layout.lanes(role).map(|lane| required[&lane].0);
+            if a == b && a == c && a == d {
+                return a;
+            }
+            if a != b && b == c && b == d {
+                let both_left = self.emit.emit_valu(Opcode::And, first_bit, second_bit);
+                return self.select_2way(both_left, a, b);
+            }
+            let left = if a == b { a } else { self.select_2way(second_bit, a, b) };
+            let right = if c == d { c } else { self.select_2way(second_bit, c, d) };
+            if left == right { left } else { self.select_2way(first_bit, left, right) }
+        }).collect();
+        let incoming = self.ctx.all_val[group].unwrap();
+        let mixed = self.emit.emit_valu(Opcode::Xor, incoming, payload[0]);
+        self.ctx.all_val[group] = Some(mixed);
+        self.ctx.packet_children[group] = payload[1..].to_vec();
+        self.ctx.packet_mixed[group] = true;
+        self.ctx.last_gather_round[group] = self.emit.current_round;
     }
 
     fn deep_pointer_enabled(&self, round: usize, group: usize) -> bool {
@@ -1894,7 +1947,9 @@ impl SsaTickTockKernelBuilder {
                 self.emit.set_iter_group(it, g);
                 let group_packet = packet.and_then(|(table, count, levels)| {
                     let used = self.config.spec.packet_levels_for_group(levels, g);
-                    (g < count && tree_depth < table.depth + used).then_some((table, used))
+                    (g < count && tree_depth < table.depth + used
+                        && self.config.spec.packet_group_reads(table, tree_depth, g))
+                        .then_some((table, used))
                 });
                 if let Some((table, levels)) = group_packet {
                     if let Some((stride, base)) = packet_terms {
@@ -1923,7 +1978,11 @@ impl SsaTickTockKernelBuilder {
                             self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base)
                         };
                         self.ctx.packet_address[g] = Some((round, addr));
-                        self.emit_packet_parent(g, table, levels, addr);
+                        self.emit_packet_parent(g, table, table.levels.min(levels), addr);
+                    } else if let Some(layout) = table.shared.filter(|_| tree_depth == table.depth + 2
+                        && self.config.spec.shared_record_user(table.depth, g))
+                    {
+                        self.emit_shared_packet(g, table, layout);
                     } else {
                         let children = std::mem::take(&mut self.ctx.packet_children[g]);
                         // emit_branch_bit is one on the left branch.
