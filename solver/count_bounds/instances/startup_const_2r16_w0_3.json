@@ -1,0 +1,603 @@
+{
+ "name": "window_0_3",
+ "resources": {
+  "alu": 12,
+  "valu": 6,
+  "load": 2,
+  "store": 2,
+  "flow": 1
+ },
+ "scratch_words": 1536,
+ "horizon": 27,
+ "inputs": {},
+ "setup": {},
+ "sites": [
+  {
+   "id": "0",
+   "cohort_key": "const_choice",
+   "alts": {
+    "load": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "load",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "add_imm": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "flow",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": []
+  },
+  {
+   "id": "1",
+   "cohort_key": "const_choice",
+   "alts": {
+    "load": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "load",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "add_imm": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "flow",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "alu:add:1:1": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "alu",
+       "preds": [
+        "site:0"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "alu:shl:1:1": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "alu",
+       "preds": [
+        "site:0"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": []
+  },
+  {
+   "id": "2",
+   "cohort_key": "const_choice",
+   "alts": {
+    "load": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "load",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "add_imm": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "flow",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "alu:add:2:2": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "alu",
+       "preds": [
+        "site:1"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "alu:shl:2:1": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "alu",
+       "preds": [
+        "site:1",
+        "site:0"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": []
+  },
+  {
+   "id": "14",
+   "cohort_key": "fixed:load",
+   "alts": {
+    "load": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "load",
+       "preds": [
+        "site:2"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": []
+  },
+  {
+   "id": "15",
+   "cohort_key": "const_choice",
+   "alts": {
+    "load": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "load",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "add_imm": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "flow",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "alu:add:1:4": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "alu",
+       "preds": [
+        "site:0",
+        "site:2"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": []
+  },
+  {
+   "id": "16",
+   "cohort_key": "fixed:load",
+   "alts": {
+    "load": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "load",
+       "preds": [
+        "site:15"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": [
+    {
+     "id": "c75",
+     "engine": "none",
+     "deadline": 3
+    },
+    {
+     "id": "c80",
+     "engine": "none",
+     "deadline": 9
+    }
+   ]
+  },
+  {
+   "id": "17",
+   "cohort_key": "const_choice",
+   "alts": {
+    "load": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "load",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "add_imm": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "flow",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "alu:add:1:5": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "alu",
+       "preds": [
+        "site:0",
+        "site:15"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "alu:add:2:4": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "alu",
+       "preds": [
+        "site:1",
+        "site:2"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": []
+  },
+  {
+   "id": "18",
+   "cohort_key": "fixed:load",
+   "alts": {
+    "load": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "load",
+       "preds": [
+        "site:17"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": [
+    {
+     "id": "c76",
+     "engine": "none",
+     "deadline": 3
+    },
+    {
+     "id": "c81",
+     "engine": "none",
+     "deadline": 9
+    },
+    {
+     "id": "c161",
+     "engine": "none",
+     "deadline": 26
+    },
+    {
+     "id": "c163",
+     "engine": "none",
+     "deadline": 26
+    }
+   ]
+  },
+  {
+   "id": "21",
+   "cohort_key": "const_choice",
+   "alts": {
+    "load": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "load",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    },
+    "add_imm": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "flow",
+       "preds": [],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": [
+    {
+     "id": "c36",
+     "engine": "none",
+     "deadline": 3
+    }
+   ]
+  },
+  {
+   "id": "37",
+   "cohort_key": "fixed:valu",
+   "alts": {
+    "valu": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "valu",
+       "preds": [
+        "site:0"
+       ],
+       "words": 8
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": [
+    {
+     "id": "c114",
+     "engine": "none",
+     "deadline": 20
+    },
+    {
+     "id": "c117",
+     "engine": "none",
+     "deadline": 22
+    },
+    {
+     "id": "c121",
+     "engine": "none",
+     "deadline": 26
+    },
+    {
+     "id": "c125",
+     "engine": "none",
+     "deadline": 26
+    }
+   ]
+  },
+  {
+   "id": "38",
+   "cohort_key": "fixed:valu",
+   "alts": {
+    "valu": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "valu",
+       "preds": [
+        "site:1"
+       ],
+       "words": 8
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": [
+    {
+     "id": "c115",
+     "engine": "none",
+     "deadline": 21
+    },
+    {
+     "id": "c116",
+     "engine": "none",
+     "deadline": 22
+    },
+    {
+     "id": "c118",
+     "engine": "none",
+     "deadline": 23
+    },
+    {
+     "id": "c119",
+     "engine": "none",
+     "deadline": 24
+    }
+   ]
+  },
+  {
+   "id": "45",
+   "cohort_key": "fixed:alu",
+   "alts": {
+    "alu": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "alu",
+       "preds": [
+        "site:14"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": [
+    {
+     "id": "c46",
+     "engine": "none",
+     "deadline": 3
+    }
+   ]
+  },
+  {
+   "id": "47",
+   "cohort_key": "fixed:alu",
+   "alts": {
+    "alu": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "alu",
+       "preds": [
+        "site:0",
+        "site:14"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": [
+    {
+     "id": "c48",
+     "engine": "none",
+     "deadline": 3
+    }
+   ]
+  },
+  {
+   "id": "49",
+   "cohort_key": "fixed:alu",
+   "alts": {
+    "alu": {
+     "ops": [
+      {
+       "id": "op",
+       "engine": "alu",
+       "preds": [
+        "site:1",
+        "site:14"
+       ],
+       "words": 1
+      }
+     ],
+     "out": "op"
+    }
+   },
+   "readers": [
+    {
+     "id": "c50",
+     "engine": "none",
+     "deadline": 4
+    }
+   ]
+  }
+ ],
+ "background": {
+  "usage": {
+   "flow": {
+    "3": 1,
+    "4": 1,
+    "5": 1,
+    "6": 1,
+    "7": 1,
+    "8": 1
+   },
+   "valu": {
+    "3": 1,
+    "4": 3,
+    "5": 2,
+    "6": 3,
+    "7": 3,
+    "8": 3,
+    "9": 3,
+    "10": 1,
+    "11": 2,
+    "12": 3,
+    "13": 2,
+    "14": 3,
+    "15": 3,
+    "16": 2,
+    "17": 3,
+    "18": 2,
+    "19": 2,
+    "20": 2,
+    "21": 2,
+    "22": 2,
+    "23": 1,
+    "24": 1,
+    "26": 4
+   },
+   "load": {
+    "3": 2,
+    "4": 2,
+    "5": 2,
+    "6": 2,
+    "7": 2,
+    "10": 2
+   },
+   "alu": {
+    "3": 2,
+    "5": 1,
+    "9": 2,
+    "26": 2
+   }
+  }
+ },
+ "provenance": {
+  "kind": "from-ssa window",
+  "t0": 0,
+  "t1": 3,
+  "git_sha": "94edda2a9daa",
+  "scope": "SCOPED to window [0, 3) of one scheduler output (git_sha 94edda2a9daa) with a PINNED boundary: input ready times, reader deadlines and background slot usage are copied from the source schedule. Window model: scratch of window values only; no ConstChoice ALU-derive alternative. A statement about this window under these pins, not about the kernel."
+ }
+}

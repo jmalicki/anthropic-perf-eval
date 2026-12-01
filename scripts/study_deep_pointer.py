@@ -44,7 +44,7 @@ def build(out, mode, start=None, count=0, save=None):
         return row
     if stats["budget_exceeded"]:
         return row | {"refused": "scratch budget exceeded"}
-    accounted = cycle_counts(instructions, stats["cycles"])
+    accounted = cycle_counts(instructions, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
     cycles = accounted["cycles"]
     if mode != "window-7" and not validate_kernel(instructions, height, batch, rounds, 123):
         raise ValueError(f"local validation failed for {row}")

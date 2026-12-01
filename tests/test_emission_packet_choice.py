@@ -123,3 +123,37 @@ def test_refine_preserves_joint_winner_when_paired_search_is_slower(tmp_path, mo
     assert result["build_options"]["values_only"] is values_only
     assert result["build_options"]["packet_groups"] == result["packet_groups"] == 4
     assert expand_plan(result, 16, 32, 10) == chosen
+
+
+def test_refine_replays_graded_seed_using_simulator_cycles(tmp_path, monkeypatch, capsys):
+    """Replay does not recalibrate and carries the contract to validation and output."""
+    import json
+    from scripts import emission_refine as refine
+    import kernel_build_args
+    from problem import DebugInfo, Machine
+    from solver.emission_plan import plan_document
+
+    rows = refine.es.baseline_rows(refine.es.Context(select_bit_source="path"))
+    seed, out, trace = (tmp_path / n for n in ("seed.json", "out.json", "trace.json"))
+    seed.write_text(json.dumps(plan_document(rows, 10, build_options={"execution_contract": "graded"})))
+    instrs = [{"load": [["const", 1, 7]]}, {}, {"alu": [["+", 2, 1, 1]]}]
+    machine = Machine([], instrs, DebugInfo(scratch_map={}), n_cores=1)
+    machine.enable_pause = False
+    machine.run()
+    assert machine.cycle == 2
+
+    def build(**kwargs):
+        assert kwargs["execution_contract"] == "graded"
+        return instrs, {"budget_exceeded": False, "cycles": 3, "pause_bundles": 0, "pause_ops": 0}
+
+    def verify(options, **kwargs):
+        assert options["execution_contract"] == "graded"
+        return {"simulator_cycles": machine.cycle}
+
+    monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build)
+    monkeypatch.setattr(refine.pinned, "build", verify)
+    monkeypatch.setattr(refine.es, "load_or_calibrate", lambda *a: pytest.fail("replay must not recalibrate"))
+    refine.main(["--seed-plan", str(seed), "--out", str(out), "--trace", str(trace), "--budget", "0"])
+    assert json.loads(out.read_text())["build_options"]["execution_contract"] == "graded"
+    assert json.loads(trace.read_text())[0]["simulator_cycles"] == machine.cycle
+    assert f"Validated {machine.cycle} cycles" in capsys.readouterr().out

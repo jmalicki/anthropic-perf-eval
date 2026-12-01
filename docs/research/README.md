@@ -16,6 +16,7 @@ and those tags are the value of the notes. Read a claim's tag before relying on 
 | [general_decomposition_method.md](general_decomposition_method.md) | The count-relaxation / certified-exclusion / exact-residual method stated domain-independently, with theorem status, preservation guarantees, prior art and a cross-domain evaluation plan |
 | [adaptive-retiming/REGION_API.md](adaptive-retiming/REGION_API.md) | Witnessed scheduling regions, minimum collateral changes, and independent transfer checks on circuit and benchmark inputs |
 | [public-reference-calendars.md](public-reference-calendars.md) | Verified public 861, 864, 865 and 880 instruction streams, scheduling and allocation mechanisms, and reproducible executed censuses |
+| [public-kernels/README.md](public-kernels/README.md) | Pinned public program provenance, license notices and local verification/replay |
 
 Notes on reading them:
 

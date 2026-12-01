@@ -76,3 +76,34 @@ def test_measured_ties_keep_seed_and_then_prefer_less_scratch():
     assert measured_rank(seed, seed) < measured_rank(dict(cycles=935, peak=1490), seed)
     assert measured_rank(dict(cycles=934, peak=1536), seed) < measured_rank(seed, seed)
     assert measured_rank(dict(cycles=934, peak=1497), seed) < measured_rank(dict(cycles=934, peak=1522), seed)
+
+
+def test_bank_pointer_search_preserves_seed_and_clears_address_forms_for_trial(monkeypatch):
+    from scripts import emission_bank_pointer_choices as choices
+    seen = []
+    def measure(work, plan):
+        options = plan["build_options"]
+        seen.append(options.copy())
+        return {"cycles": 100 if len(seen) == 1 else 101, "peak": 100, "applied": {}}
+    class Pool:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def apply(self, fn, args):
+            return {"point": (0, 0, 0, -1, 0), "solver_status": "OPTIMAL"}
+    class Context:
+        def Pool(self, *args): return Pool()
+    monkeypatch.setattr(choices, "coverage_tables", lambda rows, options: None)
+    monkeypatch.setattr(choices, "measure", measure)
+    monkeypatch.setattr(choices.multiprocessing, "get_context", lambda _: Context())
+    monkeypatch.setattr(choices, "calibration_matches", lambda rows, options: False)
+    seed = {"packet_groups": 32, "packet_levels": 2, "address_forms": {"123": "b"}}
+    winner, _ = choices.search([["gather"] * 32 for _ in range(16)], seed, 1)
+    assert seen[0]["address_forms"] == {"123": "b"}
+    assert len(seen) == 2 and seen[1]["address_forms"] is None
+    assert winner == seed
+
+
+def test_trial_options_discards_address_forms_when_graph_changes():
+    seed = {"packet_groups": 32, "packet_levels": 2, "transform": [], "address_forms": {"123": "b"}}
+    assert trial_options(seed, Trial(0))["address_forms"] == {"123": "b"}
+    assert trial_options(seed, Trial(8))["address_forms"] is None

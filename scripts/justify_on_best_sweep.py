@@ -121,7 +121,7 @@ def build(options: dict, *, save_kernel: str | None = None) -> dict:
         raise AssertionError(f"validation failed: {command(options)}")
     if save_kernel:
         save_kernel_to_json(instrs, save_kernel, 10, 256, 16, 123, values_only=values_only)
-    counts = cycle_counts(instrs, stats["cycles"])
+    counts = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
     return {**counts, "simulator_cycles": counts["cycles"],
             "peak_live": stats.get("peak_live"), "justify": stats.get("greedy_justify_summary")}
 

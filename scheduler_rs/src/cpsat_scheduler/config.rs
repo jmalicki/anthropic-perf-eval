@@ -397,8 +397,8 @@ pub struct CpsatTuning {
 
 /// Encoding restrictions on SelectChoice sites, keyed by SSA op id (decimal string, as in the
 /// certificate of `solver/count_bounds`). Encodings: `"vselect"` (FLOW) and `"fma"` (the
-/// multiply-add path). Every site must be a SelectChoice op of the model, and the select mode must
-/// be `optimize`; anything else is an error, never silently ignored.
+/// multiply-add path), and ConstChoice `load` / `add_imm`. Each site must have the matching
+/// opcode and its choice mode must be `optimize`; anything else is an error, never silently ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ChoiceRestrictions {
@@ -425,6 +425,8 @@ pub struct ChoiceCountRow {
 
 /// Encodings a SelectChoice site can take in [`ChoiceRestrictions`].
 pub const SELECT_ENCODINGS: [&str; 2] = ["vselect", "fma"];
+/// Materialisable constant forms; ALU derivation names are not yet supported.
+pub const CONST_ENCODINGS: [&str; 2] = ["load", "add_imm"];
 
 impl ChoiceRestrictions {
     /// True when nothing is restricted (the model is unchanged).
@@ -436,10 +438,10 @@ impl ChoiceRestrictions {
     pub fn validate(&self) -> Result<(), String> {
         let site = |s: &str| s.parse::<usize>().map_err(|_| format!("choice_restrictions: site {:?} is not an SSA op id", s));
         let enc = |e: &str| {
-            if SELECT_ENCODINGS.contains(&e) {
+            if SELECT_ENCODINGS.contains(&e) || CONST_ENCODINGS.contains(&e) {
                 Ok(())
             } else {
-                Err(format!("choice_restrictions: unknown encoding {:?} (known: {:?})", e, SELECT_ENCODINGS))
+                Err(format!("choice_restrictions: unknown encoding {:?} (known: {:?}, {:?})", e, SELECT_ENCODINGS, CONST_ENCODINGS))
             }
         };
         for (s, encs) in &self.fix_not {
@@ -460,8 +462,18 @@ impl ChoiceRestrictions {
         Ok(())
     }
 
-    /// Whether a SelectChoice decision (op id -> takes the FMA path) satisfies every restriction.
+    /// A constant restriction requires checking the full encoding, including ALU choices.
+    pub fn has_const_restrictions(&self) -> bool {
+        self.fix_not.values().flatten().chain(self.count_rows.iter().map(|r| &r.enc))
+            .any(|e| CONST_ENCODINGS.contains(&e.as_str()))
+    }
+
+    /// Whether a SelectChoice decision satisfies every restriction. Conservatively returns false
+    /// if a constant decision would also be needed to check the restrictions.
     pub fn admits(&self, fma: &dyn Fn(usize) -> bool) -> bool {
+        if self.has_const_restrictions() {
+            return false;
+        }
         let takes = |s: &str, e: &str| {
             let id: usize = s.parse().unwrap_or(usize::MAX);
             (e == "fma") == fma(id)
