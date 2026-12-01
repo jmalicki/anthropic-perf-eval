@@ -114,19 +114,33 @@ class Alloc:
         return a
 
 
-def program(groups, digit_form):
-    """Sequential op list (one op per bundle) and the scratch layout of live-ins/outputs."""
+def program(groups, digit_form, slots=None):
+    """Sequential op list (one op per bundle) and the scratch layout of live-ins/outputs.
+
+    `slots`: number of scratch blocks for the per-group temporaries (address, bits, streams,
+    selects); group g uses block g % slots, so groups sharing a block are ordered by the exact
+    WAR/WAW edges. Interface words (live-ins, outputs) stay per group. None: no reuse."""
     al = Alloc()
     const = {name: al(8) for name in ("V0", "V1", "ONE", "TWO", "THREE", "FOUR")}
     ops, io = [], []
+    blocks = {}
+
+    def temps(g):
+        key = g if slots is None else g % slots
+        if key not in blocks:
+            blocks[key] = dict(vec=[al(8) for _ in range(9)], streams=[al(16) for _ in range(4)],
+                               sel=(al(8), al(16)))
+        return blocks[key]
+
     for g in range(groups):
         L = {name: al(8) for name in ("lazy4", "o4", "b3", "p3", "lazy5", "lazy6")}
-        s, p5, b5, b6, dig, p7, anchor = (al(8) for _ in range(7))
-        E5, O5, E7, O7 = (al(16) for _ in range(4))
+        t = temps(g)
+        s, p5, b5, b6, dig, p7, anchor, extra_a, extra_b = t["vec"]
+        E5, O5, E7, O7 = t["streams"]
         bank = al(8)
         bank_addr = al(1)
         x5, x6, x7 = al(8), al(8), al(8)
-        sel_e, sel_o = al(8), al(16)  # odd view reads one word past the vector
+        sel_e, sel_o = t["sel"]  # odd view reads one word past the vector
         io.append(dict(L=L, x=(x5, x6, x7), bank=bank, bank_addr=bank_addr))
         ops.append(("flow", ["vselect", s, L["b3"], const["V1"], const["V0"]]))
         ops.append(("valu", ["multiply_add", p5, s, L["o4"], L["p3"]]))
@@ -146,11 +160,11 @@ def program(groups, digit_form):
             ops.append(("alu", ["^", x6 + lane, L["lazy5"] + lane, src]))
         ops.append(("valu", ["&", b6, L["lazy6"], const["ONE"]]))
         if digit_form == "flow2":  # the 864's form: a = sel(b6, 3, 2); digit = sel(b5, a, b6)
-            a = al(8)
+            a = extra_a
             ops.append(("flow", ["vselect", a, b6, const["THREE"], const["TWO"]]))
             ops.append(("flow", ["vselect", dig, b5, a, b6]))
         elif digit_form == "flow":
-            two_b6 = al(8)
+            two_b6 = extra_b
             ops.append(("valu", ["+", two_b6, b6, const["TWO"]]))
             ops.append(("flow", ["vselect", dig, b5, two_b6, b6]))
         else:
@@ -170,8 +184,8 @@ def program(groups, digit_form):
     return const, io, fixed, al.next
 
 
-def build(groups, digit_form):
-    const, io, ops, size = program(groups, digit_form)
+def build(groups, digit_form, slots=None):
+    const, io, ops, size = program(groups, digit_form, slots)
     # Per-lane bank address scalars: one extra word per lane, filled as live-ins.
     extra = size
     out, store_lane = [], defaultdict(int)
@@ -190,8 +204,8 @@ def build(groups, digit_form):
     return const, io, out, extra
 
 
-def run(groups=1, digit_form="valu", seeds=(123, 9241), limit=10.0):
-    const, io, instrs, size = build(groups, digit_form)
+def run(groups=1, digit_form="valu", seeds=(123, 9241), limit=10.0, slots=None):
+    const, io, instrs, size = build(groups, digit_form, slots)
     scratch_size = max(fp.SCRATCH_SIZE, size)
     ops = [(t, next(iter(b)), 0) for t, b in enumerate(instrs)]
     first = True
@@ -254,7 +268,7 @@ def run(groups=1, digit_form="valu", seeds=(123, 9241), limit=10.0):
     for b in instrs:
         for e in b:
             counts[e] += 1
-    return {"groups": groups, "digit": digit_form, "cycles": m.cycle, "bound": bound, "cpsat": status,
+    return {"groups": groups, "digit": digit_form, "temp_slots": slots, "cycles": m.cycle, "bound": bound, "cpsat": status,
             "issues": dict(counts), "arith_lanes": counts["alu"] + 8 * counts["valu"],
             "scratch_words": size, "relaxed_scratch": size > fp.SCRATCH_SIZE,
             "checked": f"every round-5/6/7 mixed word of {8 * groups} lanes vs the reference, seeds {list(seeds)}"}
@@ -265,8 +279,9 @@ def main():
     ap.add_argument("--groups", type=int, default=1)
     ap.add_argument("--digit", choices=("valu", "flow", "flow2"), default="valu")
     ap.add_argument("--limit", type=float, default=10.0)
+    ap.add_argument("--slots", type=int, help="scratch blocks for per-group temporaries (default: one per group)")
     a = ap.parse_args()
-    print(json.dumps(run(a.groups, a.digit, limit=a.limit)))
+    print(json.dumps(run(a.groups, a.digit, limit=a.limit, slots=a.slots)))
 
 
 if __name__ == "__main__":

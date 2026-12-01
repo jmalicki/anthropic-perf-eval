@@ -15,6 +15,7 @@ import random
 from collections import defaultdict
 
 from upstream.tests import frozen_problem as fp
+from scripts.research.record_layout_trace import labeller
 
 
 def intervals(instrs, seed, lo, hi):
@@ -26,6 +27,7 @@ def intervals(instrs, seed, lo, hi):
     last_read = {}
     spans = defaultdict(list)  # word -> [(start, end, kind)]
     kind = {a: "input" for a in range(lo, hi)}
+    label = labeller(tree, mem[4])
 
     class M(fp.Machine):
         def step(self, instr, core):
@@ -45,12 +47,12 @@ def intervals(instrs, seed, lo, hi):
                         base = core.scratch[slot[1]]
                         for k in range(8 if slot[0] == "vstore" else 1):
                             if lo <= base + k < hi:
-                                writes.append(base + k)
-            for a in writes:
+                                writes.append((base + k, label(core.scratch[slot[2] + k])[0]))
+            for a, cls in writes:
                 if a in last_read and last_read[a] >= version_start[a]:
                     spans[a].append((version_start[a], last_read[a] + 1, kind[a]))
                 version_start[a] = t
-                kind[a] = "stored"
+                kind[a] = cls
                 last_read.pop(a, None)
             super().step(instr, core)
 
@@ -70,13 +72,24 @@ def main():
     ap.add_argument("--hi", type=int, default=2566)
     ap.add_argument("--window", type=int, default=50)
     ap.add_argument("--seeds", type=int, nargs="+", default=[123, 9241])
+    ap.add_argument("--tenants", action="store_true",
+                    help="also group live versions by the class of the stored word (T/E{d} node, A{d} tree "
+                         "address, @ pointer, ? other, input) with words and live window")
     a = ap.parse_args()
     data = json.load(open(a.tape))
     instrs = data["instrs"] if isinstance(data, dict) else data
     busy = defaultdict(set)  # window -> occupied words (union over seeds)
+    tenants = defaultdict(lambda: [set(), None, None])
     cycles = 0
     for seed in a.seeds:
         cycles, spans = intervals(instrs, seed, a.lo, a.hi)
+        for w, ivs in spans.items():
+            for st, en, cls in ivs:
+                region = "Indices" if w < 2310 else "Values"
+                t = tenants[(region, cls)]
+                t[0].add(w)
+                t[1] = st if t[1] is None else min(t[1], st)
+                t[2] = en if t[2] is None else max(t[2], en)
         for w, ivs in spans.items():
             for s, e, _ in ivs:
                 for win in range(s // a.window, (e - 1) // a.window + 1):
@@ -90,6 +103,11 @@ def main():
         occ = busy[win]
         idx = sum(1 for w in occ if w < 2310)
         print(f"| {win * a.window}-{min(cycles, (win + 1) * a.window) - 1} | {len(occ)} | {n - len(occ)} | {idx} | {len(occ) - idx} |")
+    if a.tenants:
+        print("\n| Region | Stored word class | Distinct words | First write / input | Last read |")
+        print("|---|---|---:|---:|---:|")
+        for (region, cls), (ws, st, en) in sorted(tenants.items(), key=lambda kv: (kv[0][0], -len(kv[1][0]))):
+            print(f"| {region} | {cls} | {len(ws)} | {st} | {en - 1} |")
 
 
 if __name__ == "__main__":

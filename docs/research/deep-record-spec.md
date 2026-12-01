@@ -86,6 +86,17 @@ For G = 4, every tape's fixed scratch allocation serializes groups that share VL
 | 4 | either | 37 | **37**, load bound | 256 / 224 | | ~1,000 |
 | 8 | either | 71 | **71**, load bound | 512 / 448 | | ~1,950 (relaxed: more than 1,536) |
 
+With the per-group temporaries (addresses, bits, the four VLOAD streams, the selects) reused across `--slots` blocks, and only the interface words kept per group, **G = 8 fits the real 1,536-word scratch**. The exact WAR/WAW edges order the groups that share a block.
+
+| G = 8, two-VSELECT digit | Temporary blocks | Cycles | Scratch words |
+|---|---:|---:|---:|
+| | 1 | 72 | 921 |
+| | 2 | **71** (the load bound) | 1,081 |
+| | 4 | 71 | 1,401 |
+| | one per group (no reuse) | 71 | 2,041 (relaxed) |
+
+Without reuse, free allocation stops fitting 1,536 words at G = 6.
+
 The load bound: every record VLOAD waits for the VSELECT and the FMA of its address (2 cycles), the last one feeds an XOR (1 cycle), and 17 loads per group go through 2 LOAD slots, so cycles ≥ `ceil(17·G / 2) + 3`. The 864's own D5→D7 also loads 17 per group, so the same bound applies to it.
 
 **Verdict: native on 4-word records MATCHES or BEATS the public slices.** At one group it takes 14 cycles against 16 for the 864 and 15 for the 865 (15 in the 864's own digit form). Loaded, it sits on the LOAD bound. The 864 and 865 lifted G = 4 cones (63 and 56 cycles) are slower than that bound, because of their fixed allocations, and are not a fair comparison.
@@ -115,8 +126,40 @@ Both kernels interleave rounds across groups (in the 895, round 7 runs from abou
 | D7 placement | Contract (`MemoryContract`, #262) | Fits? | Extra cost [M from the 864 tape where stated, else B] |
 |---|---|---|---|
 | (a) Indices + Values | `frame-preserving` (Indices `may-overwrite` under values-only) | **No.** At least 384 words are needed (128 records × 3 used words); the 864-style span has 296 free. A partial table cannot be selected per group, because a lane's D5 node depends on its data; it would need both address paths per lane. | Not priced as a win. |
-| (b) Over the tree, then restored | `frame-preserving` (a borrow that restores every word) | Yes | [B] The 864's setup (below), plus rebuilding tree `[7, 519)` in heap order from the records: 384 `^C5` lanes, 120 more from the D3/D5 table, the 7 cached top nodes, and up to 512 scalar STOREs, since record order is not heap order. That is at least 64 width-8 STOREs only if the words are reshuffled in scratch first. |
+| (b) Over the tree, then restored (**not worth building** unless (c) pays enough to matter under the frame-preserving headline) | `frame-preserving` (a borrow that restores every word) | Yes | [B] The 864's setup (below), plus rebuilding tree `[7, 519)` in heap order from the records: 384 `^C5` lanes, 120 more from the D3/D5 table, the 7 cached top nodes, and up to 512 scalar STOREs, since record order is not heap order. That is at least 64 width-8 STOREs only if the words are reshuffled in scratch first. |
 | (c) Over the tree, no restore | `graded`, or `frame-preserving,tree=may-overwrite`; guarded by `may_write("tree")` | Yes | [M, 864 tape, charged minus warm cone] +412 ALU lanes, +2 VALU, +68 LOAD, +125 STORE, +11 FLOW of setup. The 895 already pays for encoding levels 0–7 (255 words); the 864 also encodes depth 8 (+256 lanes, [hash-tail-fold](hash-tail-fold.md)). |
+
+### Who holds the span (`span_occupancy.py --tenants`) [M]
+
+Live versions are grouped by the class of the stored word, over seeds 123 and 9241.
+
+| Tape | Region | Tenant (stored word class) | Words | Live window (cycles) |
+|---|---|---|---:|---|
+| 895 | Indices | packed D5–D7 packets (E5 32, E6 64, E7 128) | 224 | 40–744 |
+| 895 | Indices | D3/D4 shallow packets for R3/R14 (E3 8, E4 16) | 24 | 47–872 |
+| 895 | Values | input values | 256 | 0–149 |
+| 895 | Values | R7 grandchild bank (E7) | 32 | 78–778 |
+| 864 | Values | D3/D5 records (E3–E6, pointers) | ~200 | 32–842 |
+| 864 | Indices | anchor and D9/D10 banks (pointers, 8 words each) | 8–16 at a time | 34–741 |
+
+Moving the 895 to 4-word records in Values (the 864 layout) frees the 224 Indices words of the packed D5–D7 table for most of the kernel. The 24 shallow-packet words and the R7 bank would need their own leases. Those freed words are what W8's route leases and NW-B's staged constants could use.
+
+### Memory-lease view (design note for Stage 1)
+
+A lease is `(tenant, region, words, [first write, last read], contract requirement)`. Examples:
+- a record table;
+- a bank (anchor, R7 grandchild, child arms);
+- a route lease (W8);
+- staged constants (NW-B);
+- the input values until their last load;
+- the final Values stores, from their store to the end.
+
+Stage 1 chooses tenants per group and round, so it should pack leases over the span the way it packs issue slots. The constraints:
+1. Two leases may share a word only if their windows are disjoint.
+2. A lease on `tree` or `header` requires `contract.may_write(region)`, or a paired restore lease that ends with the original words.
+3. A lease's window is set by the rounds of the groups that use it, so with wavefront scheduling it spans most of the kernel. A finer per-group window (a bank reused by groups that never overlap in time) is a second-order refinement.
+
+`span_occupancy.py` is the reader. It measures the leases of an executed tape, so a Stage 1 proposal can be checked against what the schedule actually did.
 
 ## 5. LOAD reconciliation [M]
 
