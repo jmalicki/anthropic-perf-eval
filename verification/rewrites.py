@@ -1106,6 +1106,31 @@ def check_interval_transfer(ctx=None) -> tuple[str, str, float, dict]:
     )
 
 
+
+def check_vector_constants(ctx=None) -> tuple[str, str, float, dict]:
+    """R32 (rule vector-constants): `x == x` is 1 for every 32-bit word x, so `ones = z == z`
+    holds 1 in every lane whatever the eight words it reads hold; and each derivation of
+    `transform/vector_constants.rs` gives its constant modulo 2^32 (lane-wise, every lane alike):
+    2 = 1+1, 3 = 1+2, 9 = 3*3, 16 = 2<<3, 19 = 3+16, 33 = 2*16+1, -7 = 2-9, -3 = 16-19,
+    256 = 16*16, 4097 = 16*256+1, 16896 = 33<<9."""
+    x = _bv("x")
+    ones = If(x == x, _const(1), _const(0))
+    two = ones + ones
+    three = ones + two
+    nine = three * three
+    sixteen = two << three
+    nineteen = three + sixteen
+    thirty_three = two * sixteen + ones
+    minus_seven = two - nine
+    minus_three = sixteen - nineteen
+    two_fifty_six = sixteen * sixteen
+    four_thousand_ninety_seven = sixteen * two_fifty_six + ones
+    sixteen_thousand = thirty_three << nine
+    claims = [(ones, 1), (two, 2), (three, 3), (nine, 9), (sixteen, 16), (nineteen, 19),
+              (thirty_three, 33), (minus_seven, -7), (minus_three, -3), (two_fifty_six, 256),
+              (four_thousand_ninety_seven, 4097), (sixteen_thousand, 16896)]
+    return _refute("R32-vector-constants", Or(*[got != _const(want) for got, want in claims]), ctx=ctx)
+
 REWRITE_CHECKS = [
     ("R1-hash-fma-fusion", "Hash stages 0/2/4 equal one multiply_add", check_hash_fma_fusion),
     ("R2-stage5-xor-deferral", "Stage-5 constant deferred into the next round's node XOR", check_stage5_xor_deferral),
@@ -1149,6 +1174,7 @@ REWRITE_CHECKS = [
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
     ("R27-xor-pair-cancel", "(x ^ k) ^ (y ^ k) = x ^ y, also through a broadcast of a scalar XOR", check_xor_pair_cancel),
     ("R27-xor-pair-cancel-needs-same-constant", "The XOR pair cancels only for the same constant (SAT)", check_xor_pair_cancel_needs_same_constant),
+    ("R32-vector-constants", "Small constant vectors from z == z: each derivation equals its constant", check_vector_constants),
     ("R21-linear-normal-form", "+, -, constant multiples and constant left shifts form linear forms", check_linear_normal_form),
     ("R22-xor-normal-form", "XOR expressions are a constant XOR a set of atoms", check_xor_normal_form),
     ("R23-equality-as-difference", "a == b is a - b == 0 (either sign)", check_equality_as_difference),

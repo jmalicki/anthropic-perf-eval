@@ -1,0 +1,206 @@
+//! Rule `vector-constants`: build small lane-uniform constant vectors from a ones vector.
+//!
+//! Values: 1, 2, 3, 9, 16, 19, 33, -7, -3 and the hash multipliers 256 (intermediate), 4097, 16896.
+//!
+//! `vbroadcast(c)` of a constant needs the scalar `c` first, and at start-up every scalar
+//! constant is a LOAD (`const`) or FLOW (`add_imm`) root: two LOAD slots and one FLOW slot a
+//! cycle is what keeps the first cycles of a kernel idle (docs/research/endpoint-fill.md).
+//! `x == x` is 1 in every lane whatever `x` holds, so `ones = (z == z)` with `z` the reserved
+//! zero VReg (scratch word 0; the vector op reads words 0..8 and compares each with itself)
+//! has no data dependency and no LOAD/FLOW root. Every constant of `VALUES` is then one VALU
+//! op from `ones` or from earlier ones:
+//!
+//! ```text
+//! 1 = z == z     2 = 1 + 1     3 = 1 + 2      9 = 3 * 3      16 = 2 << 3
+//! 19 = 3 + 16    33 = madd(2, 16, 1)          -7 = 2 - 9     -3 = 16 - 19
+//! 256 = 16 * 16  4097 = madd(16, 256, 1)      16896 = 33 << 9
+//! ```
+//!
+//! all modulo 2^32 (a `const` holds `value mod 2^32`, so they equal the loaded constants). The
+//! rule replaces every live `vbroadcast` of a `ConstChoice`/`Const` with one of these values by
+//! the derived vector, building only what is needed, right before the first such broadcast.
+//! Same VALU count when every value of a chain is itself broadcast in the program; the scalar
+//! constants die (dead code elimination) where nothing else reads them.
+//!
+//! Proof obligations: the identities above (`verification/rewrites.py`, R32-vector-constants), `x == x` = 1 lane-wise (the dataflow checker folds `a == a` to 1), dataflow
+//! replay of the emitted kernel.
+
+use std::collections::BTreeMap;
+
+use crate::kernel_builder::SsaProgram;
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
+
+use super::graph::SsaGraph;
+use super::report::{counts_of, dce_counts, sub, RuleReport};
+use super::surgery::{Finished, Stamp, Surgery};
+
+/// Rule name (`--transform vector-constants`).
+pub const VECTOR_CONSTANTS_RULE: &str = "vector-constants";
+
+const M: i64 = 1 << 32;
+
+/// The derivable values (as 32-bit words) and their derivation: opcode and operand values.
+/// Order is a topological order of the derivations.
+const DERIVATIONS: [(i64, Opcode, &[i64]); 12] = [
+    (1, Opcode::Eq, &[]),
+    (2, Opcode::Add, &[1, 1]),
+    (3, Opcode::Add, &[1, 2]),
+    (9, Opcode::Mul, &[3, 3]),
+    (16, Opcode::Shl, &[2, 3]),
+    (19, Opcode::Add, &[3, 16]),
+    (33, Opcode::MultiplyAdd, &[2, 16, 1]),
+    (M - 7, Opcode::Sub, &[2, 9]),
+    (M - 3, Opcode::Sub, &[16, 19]),
+    // Hash-stage multipliers that are only ever broadcast.
+    (256, Opcode::Mul, &[16, 16]),
+    (4097, Opcode::MultiplyAdd, &[16, 256, 1]),
+    (16896, Opcode::Shl, &[33, 9]),
+];
+
+fn word(v: i64) -> i64 {
+    v.rem_euclid(M)
+}
+
+fn derivation(value: i64) -> Option<(Opcode, &'static [i64])> {
+    DERIVATIONS.iter().find(|(v, _, _)| *v == value).map(|&(_, op, srcs)| (op, srcs))
+}
+
+/// Values `value` needs (itself included), in derivation order.
+fn closure(values: &[i64]) -> Vec<i64> {
+    let mut need = std::collections::BTreeSet::new();
+    let mut stack: Vec<i64> = values.to_vec();
+    while let Some(v) = stack.pop() {
+        if need.insert(v) {
+            stack.extend(derivation(v).expect("derivable value").1.iter().copied());
+        }
+    }
+    DERIVATIONS.iter().map(|d| d.0).filter(|v| need.contains(v)).collect()
+}
+
+/// Apply the rule.
+///
+/// # Arguments
+/// * `program` - The finished SSA program (before dependencies are computed).
+///
+/// # Returns
+/// The rewritten program and the report; the program is unchanged when no broadcast matches,
+/// when it has no zero VReg, or when the surgery refuses.
+pub(crate) fn apply_vector_constants(program: SsaProgram) -> Result<(SsaProgram, RuleReport), String> {
+    let mut report = RuleReport { rule: VECTOR_CONSTANTS_RULE, ..Default::default() };
+    let Some(zero) = program.zero_vreg else {
+        report.refused = Some("no reserved zero VReg to compare with itself".into());
+        return Ok((program, report));
+    };
+    if let Err(reason) = Surgery::check(&program) {
+        report.refused = Some(reason);
+        return Ok((program, report));
+    }
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let live = graph.live();
+    // The constant value of each scalar a ConstChoice / Const defines.
+    let constant: BTreeMap<VReg, i64> = program
+        .ops
+        .iter()
+        .filter(|op| matches!(op.opcode, Opcode::ConstChoice | Opcode::Const))
+        .filter_map(|op| Some((op.dest?, word(op.produces_constant.or_else(|| op.srcs.first()?.as_imm())?))))
+        .collect();
+    // Matched broadcasts: (op index, value).
+    let sites: Vec<(usize, i64)> = program
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|&(i, op)| {
+            live[i]
+                && op.opcode == Opcode::Vbroadcast
+                && op.keep_live.is_none()
+                && op.trace_id.is_none()
+                && op.dest.is_some_and(|d| !program.vector_group_lanes.contains_key(&d))
+        })
+        .filter_map(|(i, op)| {
+            let v = *constant.get(&op.srcs.first()?.as_vreg()?)?;
+            derivation(v).map(|_| (i, v))
+        })
+        .collect();
+    if sites.is_empty() {
+        return Ok((program, report));
+    }
+    let before = dce_counts(&program);
+    let anchor = sites[0].0;
+    let mut surgery = Surgery::new(program)?;
+    let stamp = Stamp::of(&surgery.ops()[anchor]);
+    let values: Vec<i64> = sites.iter().map(|&(_, v)| v).collect();
+    let mut built: BTreeMap<i64, VReg> = BTreeMap::new();
+    let mut new_ops = Vec::new();
+    for v in closure(&values) {
+        let (opcode, srcs) = derivation(v).unwrap();
+        let operands: Vec<Operand> = if opcode == Opcode::Eq {
+            // ones = z == z: reads scratch words 0..8 and compares each with itself.
+            vec![Operand::VReg(zero), Operand::VReg(zero)]
+        } else {
+            srcs.iter().map(|s| Operand::VReg(built[s])).collect()
+        };
+        let dest = surgery.fresh(true);
+        let op = SsaOp::new(0, Engine::Valu, opcode, Some(dest), operands);
+        new_ops.push(op.clone());
+        surgery.insert_before(anchor, op, &stamp);
+        built.insert(v, dest);
+    }
+    let removed: Vec<&SsaOp> = sites.iter().map(|&(i, _)| &surgery.ops()[i]).collect();
+    let delta = sub(&counts_of(new_ops.iter())?, &counts_of(removed)?);
+    *report.site_classes.entry(("broadcasts", delta)).or_default() += 1;
+    for &(i, v) in &sites {
+        let dest = surgery.ops()[i].dest.expect("broadcast has a result");
+        surgery.remove(i);
+        surgery.replace_uses(dest, built[&v]);
+    }
+    match surgery.finish_or_refuse()? {
+        Finished::Refused(p, why) => {
+            report.refused = Some(why);
+            report.site_classes.clear();
+            Ok((p, report))
+        }
+        Finished::Done(p, edits) => {
+            report.surgery = edits;
+            report.sites.insert("broadcast", sites.len());
+            match before.and_then(|before| Ok((before, dce_counts(&p)?))) {
+                Ok((before, after)) => report.close(&before, &after),
+                Err(e) => report.cost_error = Some(e),
+            }
+            Ok((p, report))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every derivation evaluates to its value modulo 2^32, operands from earlier rows.
+    #[test]
+    fn derivations_evaluate_to_their_values() {
+        let mut val: BTreeMap<i64, i64> = BTreeMap::new();
+        for &(v, op, srcs) in DERIVATIONS.iter() {
+            let a: Vec<i64> = srcs.iter().map(|s| val[s]).collect();
+            let got = match op {
+                Opcode::Eq => 1,
+                Opcode::Add => a[0] + a[1],
+                Opcode::Sub => a[0] - a[1],
+                Opcode::Mul => a[0] * a[1],
+                Opcode::Shl => a[0] << a[1],
+                Opcode::MultiplyAdd => a[0] * a[1] + a[2],
+                _ => unreachable!(),
+            };
+            assert_eq!(word(got), v, "derivation of {}", v);
+            val.insert(v, word(got));
+        }
+    }
+
+    #[test]
+    fn closure_is_ordered_and_complete() {
+        assert_eq!(closure(&[M - 3]), vec![1, 2, 3, 16, 19, M - 3]);
+        assert_eq!(closure(&[33]), vec![1, 2, 3, 16, 33]);
+        assert_eq!(closure(&[1]), vec![1]);
+        assert_eq!(closure(&[16896]), vec![1, 2, 3, 9, 16, 33, 16896]);
+        assert_eq!(closure(&[4097]), vec![1, 2, 3, 16, 256, 4097]);
+    }
+}

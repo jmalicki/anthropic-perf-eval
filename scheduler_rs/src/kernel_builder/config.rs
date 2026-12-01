@@ -1717,6 +1717,9 @@ pub enum TransformKind {
     PackXor,
     PacketGrandchildBank,
     SharedRoute,
+    /// Small lane-uniform constant vectors derived from a dependency-free ones vector
+    /// (`z == z`) instead of broadcast from scalar constants.
+    VectorConstants,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1728,7 +1731,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 28] = [
+    pub const ALL: [TransformKind; 29] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1757,6 +1760,7 @@ impl TransformKind {
         TransformKind::SharedRoute,
         TransformKind::HeaderRead,
         TransformKind::PointerIncrements,
+        TransformKind::VectorConstants,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1805,6 +1809,7 @@ impl TransformKind {
             TransformKind::SharedRoute => "shared-route",
             TransformKind::HeaderRead => "header-read",
             TransformKind::PointerIncrements => "pointer-increments",
+            TransformKind::VectorConstants => "vector-constants",
         }
     }
 }
@@ -2099,7 +2104,7 @@ impl KernelConfig {
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
                 TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
-                    | TransformKind::HeaderRead | TransformKind::PointerIncrements));
+                    | TransformKind::HeaderRead | TransformKind::PointerIncrements | TransformKind::VectorConstants));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }
