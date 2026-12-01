@@ -27,6 +27,16 @@ round-8 site illustrates why SSA-level summary ticks understate the issue.
 Group 8 has scalar ANDs at tick 281, the same tick its restore writes the
 vector, so those lanes still see the preceding state.
 
+The logical candidate names a restored-state SSA value feeding the AND and
+the parity SSA value feeding the FMA. Neither edge prescribes a scratch
+address. The placement pass consumes each lane's production tick and the
+FMA use tick, moves the parity home when that interval overlaps an original
+write, and verifies that the previous and next scratch owners remain
+undisturbed. The test exercises the extended parity and the next owner
+at the same subsequent bundle. Restore-before-AND is a semantic dependency
+of this candidate. Observed restore lateness is a refusal only for the
+pinned placement, where the ticks cannot move.
+
 ## Pointer and actual node
 
 Let `B` denote the header length, `i` the logical tree index and `b` the

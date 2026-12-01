@@ -1,12 +1,51 @@
 """Specialize physically ready P=i+1 pointer advances on one fixed calendar."""
 from collections import defaultdict
 from copy import deepcopy
+from dataclasses import dataclass
 
 from problem import SCRATCH_SIZE, SLOT_LIMITS, VLEN
 from scripts.inspect_schedule import Schedule, slot_effects, slot_ints
 
 
-def specialize(kernel, graph, *, selected=None):
+@dataclass(frozen=True)
+class ParityChoice:
+    """A virtual SSA replacement edge. Physical scratch is assigned separately."""
+
+    restored_value: str
+    parity_value: str
+    parity_op: int
+    removed_select: int
+    fma_op: int
+
+    def edges(self):
+        return ((self.restored_value, self.parity_op), (self.parity_value, self.fma_op))
+
+
+def assign_parity_bank(old, lane_ticks, fma_tick, reads, writes, end_tick, *, size=SCRATCH_SIZE):
+    """Allocate the extended parity lifetime without disturbing other owners."""
+    if len(lane_ticks) != VLEN or any(t >= fma_tick for t in lane_ticks):
+        raise ValueError("incomplete parity before FMA")
+
+    def next_write(address, after):
+        return min((tick for tick in writes.get(address, ()) if tick >= after), default=end_tick)
+
+    if all(next_write(old + lane, t + 1) >= fma_tick for lane, t in enumerate(lane_ticks)):
+        return old
+
+    def fits(base):
+        for lane, write in enumerate(lane_ticks):
+            word = base + lane
+            last = next_write(word, write)
+            if last == write or last < fma_tick:
+                return False
+            if any(write < tick <= last for tick in reads.get(word, ())):
+                return False
+        return True
+
+    return next((base for base in range(size - VLEN + 1) if fits(base)), None)
+
+
+def specialize(kernel, graph, *, selected=None, virtual_choices=None):
     """Return a candidate for a P=i+1 layout arm and per-site results.
 
     The caller supplies a validated P=i+1 window (B-k=1) and verifies the
@@ -92,8 +131,9 @@ def specialize(kernel, graph, *, selected=None):
                         if model.ssa[i]["opcode"] == "^" and source(model.ssa[i])[0] == state
                         and literal(source(model.ssa[i])[1]) == 0xb55a4f09]
             restore, = restores
+            choice = ParityChoice(restore["dest"], bit, parity["id"], select["id"], fma["id"])
             rticks = {}
-            restored = value(restore["dest"]).addr
+            restored = value(choice.restored_value).addr
             for tick, engine, slot in lowered(restore):
                 writes, _ = slot_effects(engine, slot)
                 for addr, width in writes:
@@ -118,32 +158,21 @@ def specialize(kernel, graph, *, selected=None):
                     covered.add(n)
                     source_ticks[n] = tick
                 edits.append((tick, engine, slot, [*slot[:2], restored + offset, slot[3]]))
-            bit_base = value(bit).addr
-            if not all(alive(bit_base+n, tick, ft) for n, tick in source_ticks.items()):
+            if covered != set(range(VLEN)):
+                raise ValueError("parity does not define all lanes")
+            old_base = value(choice.parity_value).addr
+            lane_ticks = [source_ticks[lane] for lane in range(VLEN)]
+            bit_base = assign_parity_bank(old_base, lane_ticks, ft, observed_reads, observed_writes, len(program))
+            if bit_base is None:
+                raise ValueError("no physical bank for extended parity lifetime")
+            if bit_base != old_base:
                 for n, tick in source_ticks.items():
-                    old = bit_base + n
+                    old = old_base + n
                     last = min((t for t in observed_writes[old] if t > tick), default=len(program))
                     if any(tick < t <= last and t != st for t in observed_reads[old]):
                         raise ValueError("old parity storage has unrelated physical readers")
-
-                def can_hold(base):
-                    for n, tick in source_ticks.items():
-                        addr = base + n
-                        last = min((t for t in observed_writes[addr] if t >= tick), default=len(program))
-                        if last < ft or (last == tick):
-                            return False
-                        if any(tick < t <= last for t in observed_reads[addr]):
-                            return False
-                    return True
-
-                new_base = next((a for a in range(SCRATCH_SIZE-VLEN+1) if can_hold(a)), None)
-                if new_base is None:
-                    raise ValueError("no physical bank for extended parity lifetime")
-                edits = [(t, e, old, [new[0], new[1]-bit_base+new_base, *new[2:]])
+                edits = [(t, e, old, [new[0], new[1] - old_base + bit_base, *new[2:]])
                          for t, e, old, new in edits]
-                bit_base = new_base
-            if covered != set(range(VLEN)):
-                raise ValueError("parity does not define all lanes")
         except (ValueError, TypeError, IndexError, KeyError) as exc:
             declines[tag] = str(exc)
             continue
@@ -158,6 +187,8 @@ def specialize(kernel, graph, *, selected=None):
             observed_writes[bit_base+n].append(tick)
             observed_reads[bit_base+n].append(ft)
         changes[tag] = st
+        if virtual_choices is not None:
+            virtual_choices[tag] = choice
     return dict(kernel, instrs=program), changes, declines
 
 
@@ -406,7 +437,8 @@ def main():
     sites = {tuple(map(int, site.split(":"))) for site in args.site} or None
     prove_recurrence()
     rebased, evidence = rebase_header7(kernel, graph)
-    seven, changes7, declines7 = specialize(rebased, graph, selected=sites)
+    choices = {}
+    seven, changes7, declines7 = specialize(rebased, graph, selected=sites, virtual_choices=choices)
     eight, changes8, declines8 = specialize(kernel, graph, selected=sites)
     if (changes7, declines7) != (changes8, declines8):
         raise ValueError("the two rebound layouts disagree on physical eligibility")
@@ -414,6 +446,7 @@ def main():
     measured = simulator_check(combined["instrs"])
     print(json.dumps({"header7": evidence, "freed_flow": [[*tag, tick] for tag, tick in sorted(changes7.items())],
                       "declined": [[*tag, reason] for tag, reason in sorted(declines7.items())],
+                      "virtual_edges": [[*tag, *choice.edges()] for tag, choice in sorted(choices.items())],
                       "physical_bundles": len(combined["instrs"]), "replay": measured}, indent=2))
     if args.out:
         args.out.write_text(json.dumps(combined) + "\n")
