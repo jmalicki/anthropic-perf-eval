@@ -82,6 +82,12 @@ def normalized_program(sched):
         new = {k: v for k, v in op.items() if k != "cycle"}
         new["id"] = ids[op["id"]]
         new["dep_ids"] = sorted(ids[d] for d in op["dep_ids"])
+        if "const_encodings" in op:
+            new["const_encodings"] = [
+                {**encoding, "producers": [ids[producer] for producer in encoding["producers"]]}
+                if "producers" in encoding else encoding
+                for encoding in op["const_encodings"]
+            ]
         new["srcs"] = [{"VReg": dict(s["VReg"], id=name(s["VReg"]["id"]))} if "VReg" in s else s for s in op["srcs"]]
         if op["dest"] is not None:
             number, width = re.fullmatch(r"v(\d+)_(\w+)", op["dest"]).groups()
