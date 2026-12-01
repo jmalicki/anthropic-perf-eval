@@ -8,6 +8,7 @@ Rust rejects unknown kwargs via PyO3. Both generate_ssa_kernel.py and bisection 
 """
 
 import argparse
+import dataclasses
 import json
 import math
 import os
@@ -753,8 +754,8 @@ def emission_options(get) -> dict:
     return options
 
 
-def resolve_memory_contract(spec, plan=None):
-    """The build's memory contract (solver/memory_contract.py): an explicit --memory-contract,
+def resolve_memory_contract(spec, plan=None, execution_contract=None):
+    """The build's memory contract (solver/memory_contract): an explicit --memory-contract,
     else the emission plan's ``memory_contract`` (top level or in its build_options), else
     frame-preserving. Only recorded here; the validator enforces it."""
     from solver.memory_contract import MemoryContract
@@ -763,8 +764,13 @@ def resolve_memory_contract(spec, plan=None):
         from solver.emission_plan import load_plan
         plan = load_plan(plan)
     if spec is None and isinstance(plan, dict):
-        spec = plan.get("memory_contract", plan.get("build_options", {}).get("memory_contract"))
-    return MemoryContract.parse(spec)
+        spec = plan.get("memory_contract", (plan.get("build_options") or {}).get("memory_contract"))
+    contract = MemoryContract.parse(spec)
+    if execution_contract is not None:
+        # The generic observation field: when memory is observed. Here the pause contract decides it.
+        contract = dataclasses.replace(
+            contract, observation="final" if execution_contract == "graded" else "final+yields")
+    return contract
 
 
 def non_default_emission_options(build_kwargs: dict) -> dict:
@@ -1310,7 +1316,10 @@ def args_to_build_kwargs(
         "scratch_constraint": scratch_constraint,
         "relaxed_scratch": relaxed,
         "scratch_model": get("scratch_model", "words"),
-        "memory_contract": resolve_memory_contract(get("memory_contract"), get("emission_plan")).to_json(),
+        "memory_contract": resolve_memory_contract(
+            get("memory_contract"), get("emission_plan"),
+            get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
+        ).to_json(),
         "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
         "pause_ops": 0 if (get("execution_contract") == "graded" or get("emit_pauses", True) is False)
                      else (2 if get("execution_contract") in (None, "per-yield-wrapped") else 1),

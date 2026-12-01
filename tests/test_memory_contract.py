@@ -1,12 +1,13 @@
-"""Memory contract (solver/memory_contract.py, docs/EXECUTION_CONTRACT.md): parsing, legacy
-records, the validator's enforcement on both header layouts, and the measured label.
+"""Memory contract (solver/memory_contract, docs/EXECUTION_CONTRACT.md).
 
-The kernels are the archived native 897 witness (docs/research/897-witness, a values-only
-16-round kernel) with a few bundles appended after its final pause, so no build is needed."""
+Two instances: a toy two-region problem declared here (the generic layer is not shaped by the
+benchmark), and the benchmark, whose kernels are the archived native 897 witness
+(docs/research/897-witness, values-only, 16 rounds) with a few bundles appended after its final
+pause, so no build is needed."""
 
 import gzip
 import json
-import os
+import random
 import sys
 from pathlib import Path
 
@@ -16,12 +17,109 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import generate_ssa_kernel  # noqa: E402
+import problem  # noqa: E402
 from solver.memory_contract import (  # noqa: E402
-    ContractViolation, MAY_OVERWRITE, MemoryContract, PRESERVED, run_and_check,
+    MAY_OVERWRITE, MUST_EQUAL, PRESERVED, ContractViolation, MemoryContract, ProblemInstance, RegionDecl, Rule,
+    register, run_and_check,
 )
+from solver.memory_contract.benchmark import observe_indices, shape  # noqa: E402
+
+# ============================================================================ toy instance ====
+
+
+class ToyIncrement(ProblemInstance):
+    """Eight input words at 0 and eight output words at 8: out[i] = in[i] + 1. One layout."""
+
+    name = "toy-increment"
+    regions = (RegionDecl("src", input=True), RegionDecl("dst", input=False, output="src + 1"))
+    layouts = ("flat",)
+    presets = {"strict": {"src": Rule(PRESERVED, restore_allowed=False), "dst": MUST_EQUAL},
+               "borrow": {"src": PRESERVED, "dst": MUST_EQUAL},
+               "scratch-src": {"src": MAY_OVERWRITE, "dst": MUST_EQUAL}}
+    default_preset = "strict"
+
+    def ranges(self, layout, entry):
+        return {"src": range(0, 8), "dst": range(8, 16)}
+
+    def entry(self, layout, seed, shape):
+        rng = random.Random(seed)
+        return [rng.getrandbits(16) for _ in range(8)] + [0] * 8
+
+    def reference(self, layout, entry, shape):
+        return entry[:8] + [(w + 1) % 2**32 for w in entry[:8]]
+
+    def execute(self, layout, entry, instrs, *, scratch_size=None, max_steps=1_000_000):
+        machine = problem.Machine(entry, list(instrs), problem.DebugInfo(scratch_map={}))
+        machine.enable_pause = machine.enable_debug = False
+        written, store = set(), machine.store
+
+        def track(core, *slot):
+            store(core, *slot)
+            written.update(machine.mem_write)
+        machine.store = track
+        machine.run()
+        return machine.mem, written
+
+
+TOY = register(ToyIncrement())
+SRC, DST, ONE, IN, OUT = 100, 101, 102, 200, 210
+
+
+def toy_kernel(clobber=False, restore=False):
+    k = [{"load": [("const", SRC, 0), ("const", DST, 8)]},
+         {"load": [("const", ONE, 1), ("vload", IN, SRC)]},
+         {"valu": [("vbroadcast", 220, ONE)]},
+         {"valu": [("+", OUT, IN, 220)]},
+         {"store": [("vstore", DST, OUT)]}]
+    if clobber:
+        k.append({"store": [("vstore", SRC, OUT)]})
+    if restore:
+        k.append({"store": [("vstore", SRC, IN)]})
+    return k
+
+
+def toy(instrs, spec):
+    return run_and_check(instrs, MemoryContract.parse(spec, problem=TOY.name), shape={})
+
+
+def test_toy_instance_uses_the_same_validator():
+    assert toy(toy_kernel(), None)["ok"]
+    assert toy(toy_kernel(), None)["satisfies"] == ["strict", "borrow", "scratch-src"]
+    clobbered = toy(toy_kernel(clobber=True), None)
+    assert not clobbered["ok"] and "src: 8 of 8 words changed" in clobbered["violations"][0]
+    assert toy(toy_kernel(clobber=True), "scratch-src")["ok"]
+    assert toy(toy_kernel(clobber=True), "scratch-src")["satisfies"] == ["scratch-src"]
+
+
+def test_toy_restore_needs_restore_allowed():
+    restored = toy_kernel(clobber=True, restore=True)
+    strict = toy(restored, "strict")
+    assert not strict["ok"] and "allows no restored borrow" in strict["violations"][0]
+    assert toy(restored, "borrow")["ok"]
+    assert toy(restored, "strict,src=preserved")["ok"]  # the same rule spelled as an override
+
+
+def test_toy_wrong_output_is_reported():
+    wrong = toy_kernel()[:-1] + [{"store": [("vstore", DST, IN)]}]
+    report = toy(wrong, None)
+    assert not report["ok"] and "dst: 8 of 8 words differ from the reference" in report["violations"][0]
+
+
+def test_toy_contract_api_and_records():
+    c = MemoryContract.parse("scratch-src", problem=TOY.name)
+    assert c.may_write("src") and c.may_write("dst")
+    assert not MemoryContract.parse(None, problem=TOY.name).may_borrow("src")
+    assert MemoryContract.parse(c.to_json()) == c  # the record names its problem
+    with pytest.raises(ValueError, match="unknown memory region 'tree'"):
+        c.may_write("tree")
+    with pytest.raises(ValueError, match="not an output"):
+        MemoryContract.parse("strict,src=must-equal", problem=TOY.name)
+
+
+# ============================================================================ benchmark ====
 
 WITNESS = ROOT / "docs/research/897-witness/kernel.json.gz"
-SHAPE = dict(forest_height=10, batch_size=256, rounds=16)
+SHAPE = shape(10, 256, 16)
 HEADER_WORD = 3  # forest_height in both layouts
 A, V, SAVE = 1500, 1501, 1502  # scratch words free after the kernel's last bundle
 
@@ -44,37 +142,45 @@ def writes_header(restore: bool):
 
 
 def check(instrs, spec):
-    return run_and_check(instrs, MemoryContract.parse(spec), **SHAPE, values_only=True)
+    return run_and_check(instrs, observe_indices(MemoryContract.parse(spec), True), shape=SHAPE)
 
-
-# ---------------------------------------------------------------- contract values ----
 
 def test_default_and_legacy_are_frame_preserving():
     default = MemoryContract.parse(None)
     assert default == MemoryContract.preset("frame-preserving") == MemoryContract.from_record({})
-    assert default.name == "frame-preserving"
+    assert default.problem == "tree-hash" and default.name == "frame-preserving"
     assert default.preserved_regions() == ("header", "tree")
+    assert default.output_regions() == ("values",)
     assert default.layouts == ("frozen7", "local8")
 
 
-def test_graded_allows_every_input_region_and_names_round_trip():
-    graded = MemoryContract.parse("graded")
-    assert graded.preserved_regions() == ()
+def test_graded_and_overrides_round_trip():
+    assert MemoryContract.parse("graded").preserved_regions() == ()
     custom = MemoryContract.parse("frame-preserving,tree=may-overwrite,layouts=frozen7")
-    assert custom.tree == MAY_OVERWRITE and custom.header == PRESERVED and custom.layouts == ("frozen7",)
+    assert custom.rule("tree").final == MAY_OVERWRITE and custom.layouts == ("frozen7",)
     assert custom.name == "frame-preserving,tree=may-overwrite,layouts=frozen7"
     assert MemoryContract.parse(custom.to_json()) == custom
     assert MemoryContract.parse(custom.name) == custom
+    # the record written by the first version of this field ({"regions": {name: mode}})
+    old = {"preset": "frame-preserving", "regions": {"header": "preserved", "tree": "may-overwrite",
+                                                       "indices": "may-overwrite", "extra_room": "may-overwrite"}}
+    assert MemoryContract.parse(old).rule("tree").final == MAY_OVERWRITE
 
 
-def test_values_are_always_writable_and_indices_are_an_output_under_full_output():
+def test_typos_are_errors_never_fallbacks():
+    for bad in ({"preset": "frame-preservng"}, {"regions": {"stack": "preserved"}},
+                {"problem": "no-such-problem"}):
+        with pytest.raises(ValueError):
+            MemoryContract.parse(bad)
+    for bad in ("frame-preservng", "graded,values=preserved-ish", "graded,stack=preserved", "graded,tree"):
+        with pytest.raises(ValueError):
+            MemoryContract.parse(bad)
+
+
+def test_full_output_makes_the_indices_an_output():
     strict = MemoryContract.parse("frame-preserving,indices=preserved")
-    assert strict.may_write("values")
-    assert not strict.may_write("indices") and strict.may_write("indices", values_only=False)
-    with pytest.raises(ValueError):
-        MemoryContract.parse("graded,values=preserved")
-    with pytest.raises(ValueError):
-        MemoryContract.parse("frame-preserving,stack=may-overwrite")
+    assert not strict.may_write("indices")
+    assert observe_indices(strict, values_only=False).rule("indices").final == MUST_EQUAL
 
 
 def test_require_write_names_the_region_and_the_contract():
@@ -82,8 +188,6 @@ def test_require_write_names_the_region_and_the_contract():
         MemoryContract.parse(None).require_write("header", what="a header spill")
     MemoryContract.parse("graded").require_write("header")
 
-
-# ---------------------------------------------------------------- enforcement ----
 
 def test_native_witness_is_frame_preserving_on_both_layouts():
     report = check(witness(), None)
@@ -109,9 +213,8 @@ def test_restore_on_every_path_passes_preserved():
     assert report["satisfies"] == ["frame-preserving", "graded"]
     header = report["samples"][0]["effects"]["header"]
     assert header["written"] == 1 and header["changed"] == 0
+    assert not check(writes_header(restore=True), "frame-preserving,header=preserved/no-restore")["ok"]
 
-
-# ---------------------------------------------------------------- saved kernels ----
 
 def save(tmp_path, instrs, contract=None):
     path = tmp_path / "kernel.json"
@@ -128,7 +231,9 @@ def test_default_saved_kernel_has_no_field_and_graded_records_it(tmp_path):
 
 def test_validate_only_enforces_the_recorded_contract(tmp_path):
     instrs = writes_header(restore=False)
-    run = lambda path, **kw: generate_ssa_kernel.run_validate_only(str(path), 10, 256, 16, 123, **kw)  # noqa: E731
+
+    def run(path, **kw):
+        return generate_ssa_kernel.run_validate_only(str(path), 10, 256, 16, 123, **kw)
     legacy = save(tmp_path, instrs)  # no field: read as frame-preserving
     assert run(legacy) == 1
     assert run(legacy, memory_contract="graded") == 0  # an explicit flag overrides the file
@@ -136,7 +241,11 @@ def test_validate_only_enforces_the_recorded_contract(tmp_path):
     assert run(save(tmp_path, witness())) == 0
 
 
-# ---------------------------------------------------------------- donor tapes ----
+def test_plan_build_options_may_be_null():
+    from kernel_build_args import resolve_memory_contract
+
+    assert resolve_memory_contract(None, {"build_options": None}) == MemoryContract.parse(None)
+
 
 PUBLIC = ROOT / "artifacts/public-kernels"
 

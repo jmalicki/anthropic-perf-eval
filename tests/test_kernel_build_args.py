@@ -844,7 +844,7 @@ def test_report_matches_the_simulator_for_direct_binding_callers(tmp_path, contr
 
 
 def test_memory_contract_is_recorded_in_run_options():
-    """--memory-contract (solver/memory_contract.py): default frame-preserving, explicit flag,
+    """--memory-contract (solver/memory_contract): default frame-preserving, explicit flag,
     else the emission plan's field."""
     import argparse
 
@@ -852,13 +852,14 @@ def test_memory_contract_is_recorded_in_run_options():
     from solver.memory_contract import MemoryContract
 
     default = json.loads(args_to_build_kwargs(None, use_greedy=True, use_git_sha=False)["run_options_json"])
-    assert default["memory_contract"] == MemoryContract.parse(None).to_json()
+    assert MemoryContract.parse(default["memory_contract"]).rules == MemoryContract.parse(None).rules
+    assert default["memory_contract"]["observation"] == "final+yields"  # per-yield-wrapped pauses
     parser = argparse.ArgumentParser()
     add_kernel_build_args(parser)
     args = parser.parse_args(["--use-greedy", "--memory-contract", "graded"])
     graded = json.loads(args_to_build_kwargs(args, use_git_sha=False)["run_options_json"])["memory_contract"]
-    assert MemoryContract.parse(graded) == MemoryContract.preset("graded")
+    assert MemoryContract.parse(graded).rules == MemoryContract.preset("graded").rules
     assert "memory_contract" not in args_to_build_kwargs(args, use_git_sha=False)  # not a binding kwarg yet
     plan = {"memory_contract": "frame-preserving,tree=may-overwrite"}
-    assert resolve_memory_contract(None, plan).tree == "may-overwrite"
+    assert resolve_memory_contract(None, plan).rule("tree").final == "may-overwrite"
     assert resolve_memory_contract("graded", plan) == MemoryContract.preset("graded")

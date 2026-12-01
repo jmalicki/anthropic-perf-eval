@@ -25,6 +25,7 @@ Example usage:
 """
 
 import argparse
+import dataclasses
 import json
 import os
 import random
@@ -45,6 +46,7 @@ from kernel_build_args import (
     non_default_emission_options,
 )
 from solver.memory_contract import MemoryContract, format_effects, run_and_check
+from solver.memory_contract.benchmark import observe_indices, shape as problem_shape
 
 BASELINE = 147734
 
@@ -722,8 +724,9 @@ def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, v
     }
     # Only a non-default contract is written: a file without the field reads as frame-preserving,
     # so every default kernel stays byte-identical to the files saved before the field existed.
+    # The observation field duplicates execution_contract here and is not what decides it.
     contract = MemoryContract.parse(memory_contract)
-    if contract != MemoryContract.parse(None):
+    if dataclasses.replace(contract, observation="final") != MemoryContract.parse(None):
         payload = {**{k: v for k, v in payload.items() if k != "instrs"}, "memory_contract": contract.to_json(),
                    "instrs": serializable}
     if relaxed_scratch_size is not None:
@@ -774,19 +777,22 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
 
 def check_memory_contract(instrs, contract, forest_height, batch_size, rounds, seed, *, values_only=True,
                           scratch_size=None):
-    """Enforce the memory contract (solver/memory_contract.py): run the kernel on each header layout
-    the contract names, on the validation seed and replay's second seed, and require the outputs
-    and every preserved region's final memory. Prints which regions the kernel changed and the
-    presets it satisfies, so "graded only" is measured. Sampled: the executed paths of these
-    inputs, not a proof for every input."""
+    """Enforce the memory contract (solver/memory_contract): run the kernel on every layout the
+    contract names, on the validation seed and 9241, and check every region's rule (preserved
+    regions against the entry, outputs against reference_kernel2). Prints the regions the kernel
+    changed and the presets it satisfies, so "graded only" is measured. Sampled: the executed
+    paths of these inputs, not a proof for every input."""
+    contract = observe_indices(contract, values_only)
     seeds = tuple(dict.fromkeys((seed, 9241)))
-    report = run_and_check(instrs, contract, forest_height=forest_height, batch_size=batch_size, rounds=rounds,
-                           seeds=seeds, values_only=values_only, scratch_size=scratch_size)
-    print(f"\nMemory contract {contract.name} (preserved: {', '.join(contract.preserved_regions(values_only=values_only)) or 'none'}):")
+    report = run_and_check(instrs, contract, shape=problem_shape(forest_height, batch_size, rounds),
+                           seeds=seeds, scratch_size=scratch_size)
+    print(f"\nMemory contract {contract.name} (preserved: {', '.join(contract.preserved_regions()) or 'none'}; "
+          f"compared: {', '.join(contract.output_regions())}):")
     print(f"  regions: {format_effects(report)}")
     print(f"  satisfies: {', '.join(report['satisfies']) or 'no preset'}")
     if report["ok"]:
-        print(f"  PASSED - memory contract {contract.name} holds on {len(report['samples'])} samples")
+        print(f"  PASSED - memory contract {contract.name} holds on {len(report['samples'])} samples "
+              f"({len(contract.layouts)} layouts x {len(seeds)} seeds; sampled, not all inputs)")
         return True
     for problem in report["violations"]:
         print(f"  !! {problem}")
