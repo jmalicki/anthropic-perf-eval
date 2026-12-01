@@ -10,24 +10,30 @@ from solver.count_bounds import providers as api
 
 INPUTS=tuple(api.Port(k,'value') for k in ('zero','one','selectors','payloads','addresses'))
 KEY=api.Port('masked.selectors.and.key','value')
+MASKS=api.Port('masked.selectors','value')
 OUTS=(api.Port('user.0.stores','effect'),api.Port('user.1.stores','effect'))
 
 
 def problem(background=api.Work()):
-    providers=[api.Provider('key.shared',INPUTS,(KEY,),api.Work(alu=4))]
+    providers=[api.Provider('masks.shared',INPUTS,(MASKS,),api.Work(alu=2)),
+               api.Provider('key.shared',(MASKS,),(KEY,),api.Work(alu=2))]
     for i,n in enumerate((3,1)):
         for kind,shared in product(('select','dispatch'),(False,True)):
             name=f'user.{i}.{kind}.{"shared" if shared else "own"}'
             cost=(api.Work(alu=0 if shared else 2,flow=3*n,store=n) if kind=='select'
                   else api.Work(alu=n+(0 if shared else 4),flow=3,store=n))
-            providers.append(api.Provider(name,INPUTS+((KEY,) if shared else ()),(OUTS[i],),cost))
+            dependency=(MASKS if kind=='select' else KEY,)
+            providers.append(api.Provider(name,INPUTS+(dependency if shared else ()),(OUTS[i],),cost))
     return api.Problem(INPUTS,OUTS,tuple(providers),('user.0.select.own','user.1.select.own'),background=background)
 
 
 def covers():
     for a,b in product(('select.own','select.shared','dispatch.own','dispatch.shared'),repeat=2):
         selected=[f'user.0.{a}',f'user.1.{b}']
-        if a.endswith('shared') or b.endswith('shared'):selected.insert(0,'key.shared')
+        if a.endswith('shared') or b.endswith('shared'):
+            selected.insert(0,'masks.shared')
+        if a=='dispatch.shared' or b=='dispatch.shared':
+            selected.insert(1,'key.shared')
         yield tuple(selected)
 
 
@@ -37,9 +43,11 @@ def materialize(cover,base_pc=0):
     api.validate_cover(problem(),cover)
     chosen=set(cover);code=[]
     def normalize():code.append({'alu':[('&',12,1,3),('&',13,2,3)]})
-    def key():
-        normalize();code.extend([{'alu':[('+',14,12,12)]},{'alu':[('+',14,14,13)]}])
-    if 'key.shared' in chosen:key()
+    def make_key():
+        code.extend([{'alu':[('+',14,12,12)]},{'alu':[('+',14,14,13)]}])
+    def key():normalize();make_key()
+    if 'masks.shared' in chosen:normalize()
+    if 'key.shared' in chosen:make_key()
     for user,n in enumerate((3,1)):
         matching=[p for p in chosen if p.startswith(f'user.{user}.')]
         if len(matching)!=1:raise ValueError('exactly one form per user is required')
@@ -93,3 +101,38 @@ def micro_choose(path_cycles):
             return {'status':'UNKNOWN','best':optimum,'covers':out}
         i=next(i for i,v in enumerate(choose) if solver.Value(v));out.append(items[i][0]);model.Add(choose[i]==0)
     return {'status':'OPTIMAL','best':optimum,'covers':out,'bools':len(choose),'path_rows':4}
+
+
+def static_path_cycles(cover,key,base_pc=0):
+    """Derive one emitted calendar's cost from its finite control instructions.
+
+    Only the key-producing subset is evaluated; input payloads and stores do
+    not affect control. This is not a scheduler, and rejects unrecognized
+    control or data-dependent jumps instead of guessing a path.
+    """
+    if type(key) is not int or not 0<=key<4:raise ValueError('key must be in 0..3')
+    code=materialize(cover,base_pc); regs={0:0,1:key>>1,2:key&1,3:1}; pc=base_pc;cycles=0;steps=0
+    while base_pc<=pc<base_pc+len(code):
+        steps+=1
+        if steps>len(code)+1:raise ValueError('nonterminating or repeated CFG')
+        bundle=code[pc-base_pc];next_pc=pc+1;pending={}
+        for slot in bundle.get('alu',()):
+            op,d,a,b=slot
+            if d not in (12,13,14,15):continue
+            if a not in regs or b not in regs or op not in ('&','+'):
+                raise ValueError('unknown key-producing operation')
+            pending[d]=((regs[a]&regs[b]) if op=='&' else (regs[a]+regs[b]))&0xffffffff
+        for slot in bundle.get('flow',()):
+            op,*args=slot
+            if op=='add_imm':
+                d,a,imm=args
+                if a not in regs:raise ValueError('unknown target source')
+                pending[d]=(regs[a]+imm)&0xffffffff
+            elif op=='jump_indirect':
+                if args[0] not in regs:raise ValueError('unknown indirect target')
+                next_pc=regs[args[0]]
+            elif op=='jump':next_pc=args[0]
+            elif op!='select':raise ValueError('unsupported control')
+        regs.update(pending);cycles+=int(any(e!='debug' for e in bundle));pc=next_pc
+    if pc!=base_pc+len(code):raise ValueError('target leaves region')
+    return cycles
