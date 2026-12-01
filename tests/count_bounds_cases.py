@@ -629,6 +629,57 @@ def test_offline_rejects_scratch_domains_that_are_not_integer_rectangles(change)
         offline.verify(original, witness, proof)
 
 
+def test_physical_count_handoff_keeps_source_and_consumer_optimum():
+    import gzip
+
+    from solver import witnessed_region
+    from solver.count_bounds import physical_region
+
+    fixture = ROOT / "docs/research/adaptive-retiming/instances/graded895_883_885.json.gz"
+    with gzip.open(fixture, "rt") as f:
+        region = json.load(f)
+    inst, source, start = physical_region.project(region)
+    assert start == 883 and validate(inst, source)["ok"]
+    scalar = "ssa/13398.scalar."
+    lane_ticks = sorted(op["cycle"] for key, op in source["ops"].items() if key.startswith(scalar))
+    assert lane_ticks == [0] * 6 + [1] * 2
+    full, _ = physical_region.solve(region, use_bounds=False)
+    cut, plan = physical_region.solve(region)
+    assert full["status"] == cut["status"] == "OPTIMAL"
+    assert full["lower"] == cut["lower"] == cut["consumer"] == full["consumer"] == 884
+    assert cut["sizes"]["variables"] < full["sizes"]["variables"]
+    assert cut["sizes"]["constraints"] < full["sizes"]["constraints"]
+    facts = cut["checked"]["restrictions"]
+    assert set(facts["fix_not"]) == {f"native/884/{j}" for j in (0, 1, 4, 5)}
+    assert all(forms == ["scalar"] for forms in facts["fix_not"].values())
+    assert {(r["enc"], len(r["sites"]), r["hi"]) for r in facts["count_rows"]} == {("scalar", 8, 1), ("packed", 8, 7)}
+    assert plan["ssa/13398"]["form"] == "packed" and plan["native/883/1"]["form"] == "scalar"
+    witnessed_region.validate(region, plan)
+
+
+def test_physical_calendar_requires_complete_binary_lane_provenance(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "docs/research/adaptive-retiming"))
+    from region_machine import load as load_calendar
+
+    kernel = {"instrs": [{"alu": []}, {"alu": []}]}
+    calendar = {"ssa_ops": [{"id": 10, "engine": "valu", "opcode": "^", "cycle": 1, "dest": "v3_v",
+                             "srcs": [{"VReg": {"id": i, "width": "vector"}} for i in (1, 2)]}],
+                "shifted_alu_cycles": {"10": [0] * 6 + [1] * 2},
+                "vreg_to_addr": {f"VReg {{ id: {i}, width: Vector }}": i * 8 for i in range(1, 4)}, "ops": []}
+    for lane, tick in enumerate(calendar["shifted_alu_cycles"]["10"]):
+        slot = ["^", 24 + lane, 8 + lane, 16 + lane]
+        kernel["instrs"][tick]["alu"].append(slot)
+        calendar["ops"].append({"id": 10000 + lane, "cycle": tick, "engine": "alu", "opcode": "^", "slot": slot})
+    kpath, spath = tmp_path / "kernel.json", tmp_path / "ssa.json"
+    kpath.write_text(json.dumps(kernel))
+    spath.write_text(json.dumps(calendar))
+    assert len(load_calendar(kpath, spath)[3]) == 8
+    calendar["ops"][2]["id"] += 1
+    spath.write_text(json.dumps(calendar))
+    with pytest.raises(ValueError, match="unmatched or ambiguous"):
+        load_calendar(kpath, spath)
+
+
 def test_offline_handoff_on_native_window_matches_endpoints_scope(kernel_2r16, monkeypatch):
     from solver.count_bounds import handoff, offline, stage1
     t0, t1 = windows(kernel_2r16)[0]

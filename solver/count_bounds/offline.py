@@ -231,3 +231,39 @@ def assess(instance, schedule, certificate):
 def verify(instance, schedule, certificate):
     """Return only Stage 2 restrictions checked against the original instance."""
     return assess(instance, schedule, certificate)["restrictions"]
+
+
+def resource_count_limits(instance, schedule, sites, encodings):
+    """Prove cohort ceilings at the inclusive witness cutoff from single energy rows.
+
+    Coefficients larger than the minimum charge are projected out using
+    nonnegativity. An absent coefficient supplies no bound for that cohort.
+    """
+    cutoff = _upper(instance, schedule)
+    rows, variables, groups = _rows(stage1.analyse(instance), cutoff)
+    if not sites or len(set(sites)) != len(sites):
+        raise ValueError("cohort sites must be distinct and nonempty")
+    count_rows, proofs = [], {}
+    candidates = list(_resource_candidates(rows, groups))
+    for encoding in encodings:
+        target = {("choice", s, encoding): 1 for s in sites}
+        if not target.keys() <= variables:
+            raise ValueError("cohort encoding absent at a site")
+        best = len(sites)
+        for left, capacity, terms in candidates:
+            charge = min(left.get(v, 0) for v in target)
+            if charge <= 0 or capacity // charge >= best:
+                continue
+            sparse = list(terms)
+            for v, coefficient in left.items():
+                surplus = coefficient - charge * target.get(v, 0)
+                if surplus:
+                    sparse.append([_id("nonnegative", *v), surplus])
+            proof = _combination(sparse, charge)
+            best = row_proof.verify(rows, variables, proof, target)
+            proofs[encoding] = proof
+        if encoding in proofs:
+            if sum(schedule["encoding"][s] == encoding for s in sites) > best:
+                raise ValueError("cohort ceiling excludes validated incumbent")
+            count_rows.append({"sites": list(sites), "enc": encoding, "lo": 0, "hi": best})
+    return count_rows, proofs

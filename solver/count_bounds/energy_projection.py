@@ -59,7 +59,7 @@ def _projection(prices):
 SETS = {
     "arith": _projection({"valu": VEC, "alu": 1}),
     "valu_fixed": _projection({"valu": 1}),
-    **{e: _projection({e: 1}) for e in ("flow", "load", "store")},
+    **{e: _projection({e: 1}) for e in ("flow", "load", "store", "alu")},
 }
 
 
