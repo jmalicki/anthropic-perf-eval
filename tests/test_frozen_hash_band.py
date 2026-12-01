@@ -6,7 +6,7 @@ from random import Random
 import pytest
 
 from scripts.research.frozen_hash_band import (
-    MASK, _geometry, bind, discover, install, scalar_eval, spec, study,
+    MASK, _geometry, bind, discover, install, scalar_eval, spec, study, verify_recorded_plan,
 )
 from upstream.tests import frozen_problem as machine
 
@@ -85,6 +85,12 @@ def test_coupled_packet_output_is_an_internal_hash_version(public_tape):
     assert all(port["new_word"] != port["old_word"] for port in ports)
     assert all(port["tag"][1] != "prehash" for port in report["outside_taps"])
     assert report["proof"]["proved_generated_words"] == 96
+    replayed, proof = verify_recorded_plan(public_tape, report)
+    assert replayed == witness
+    assert proof == report["proof"]
+    report["plan"][0]["slot"] = (*report["plan"][0]["slot"][:-1], 0)
+    with pytest.raises(ValueError, match="generated prehash port drift"):
+        verify_recorded_plan(public_tape, report)
 
 
 def test_generated_lazy_state_links_adjacent_packet_hashes(public_tape):

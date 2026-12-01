@@ -68,12 +68,36 @@ lane operations to different issue cycles. Because the first pass
 recompiles some previously generated packet XORs, those XORs count
 only once in cumulative operation ownership.
 
-The combined tape covers 32 hash bands including both fused bands,
+The second tape covers 32 hash bands including both fused bands,
 across all sixteen depths and all seven observed tail forms. It passes
 the strict frozen correctness and speed suites and 32 independent
 full-memory replays against each parent tape at 880 cycles. The
 solver maximizes vector issue in each offered grammar. The stagewise
 witness does not certify a maximum count of compatible regions.
+
+A third pass appends D3/D4 groups 8–31 in 24 separate solves. Each
+solve keeps the full serving tape as its exterior and certifies every
+unchanged operand's reaching definition. All two-depth solves close.
+A single 16-band trial reaches UNKNOWN at 45 seconds, so this pass
+uses smaller overlapping frozen windows.
+
+The final 880-cycle tape has **78 complete hashes and two fused
+bands**. It covers every D3 and D4 group. It internalizes 63 prehash
+mixes, including D14 group 23. All 504 generated prehash words move
+to new scratch locations. The compiler links 31 D3→D4 hash-state
+vectors directly across its own generated region boundaries. The
+three disjoint hash passes emit 1,967 arithmetic slots (1,168 ALU,
+799 VALU) and move 500 lane-operation issue times. These counts
+cover the hash passes. Some prehash issues were already emitted by
+the packet compiler, so its count cannot simply be added.
+
+The final tape passed the strict speed and correctness tests at
+880 and matched the pinned donor's final memory and all reference
+outputs on 32 held-out executions. Each stage records its typed
+lowering plan and parent/result instruction digests. The
+`verify_recorded_plan` entry point reapplies a plan and checks its
+entire splice without CP-SAT. Independently solved optimal plans can
+choose distinct scratch placements.
 
 ## Reproduce
 
@@ -113,6 +137,9 @@ uv run python -m scripts.research.frozen_hash_band \
   --band 14 31 --band 15 0 --band 15 28 \
   --split-scalar --unaligned-temporaries --seconds 45 --cases 32 \
   --witness connected-all-depths.kernel.json > connected-all-depths.report.json
-sh scripts/check_upstream.sh --strict --kernel connected-all-depths.kernel.json
+uv run python -m scripts.research.frozen_hash_growth \
+  --kernel "$CAPTURE" --input-witness connected-all-depths.kernel.json \
+  --witness connected-80.kernel.json > connected-80.report.json
+sh scripts/check_upstream.sh --strict --kernel connected-80.kernel.json
 PUBLIC_880_TAPE="$CAPTURE" uv run pytest -q tests/test_frozen_hash_band.py
 ```

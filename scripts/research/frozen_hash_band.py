@@ -9,7 +9,7 @@ from random import Random
 from ortools.sat.python import cp_model
 
 from scripts.public_hash_trace import key, signatures
-from scripts.public_kernel_archive import MANIFEST, verify_program
+from scripts.public_kernel_archive import MANIFEST, canonical, sha256, verify_program
 from scripts.research.frozen_packet_splice import _full_replay, slot_at
 from scripts.research.frozen_region import FrozenRegion
 from upstream.tests import frozen_problem as machine
@@ -762,6 +762,12 @@ def study(tape, bands, seconds, cases, *, split_scalar=False, unaligned=False, c
                          for offset in range(W if engine == "valu" else 1))
     report.update({
         "association": a, "emitted": dict(generated),
+        "parent_sha256": sha256(canonical(tape)),
+        "program_sha256": sha256(canonical(splice)),
+        "coupled_bands": sorted(coupled),
+        "plan": [{"tick": tick, "engine": engine, "slot": slot, "band": band,
+                  "node": node, "start_lane": lane}
+                 for tick, engine, slot, (band, node), lane in plan],
         "generated_cross_band_inputs": [
             {"consumer": band, "role": role, "producer": source, "node": node,
              "lanes": [{"old_word": version[0], "new_word": generated_words[source, node, lane][0],
@@ -782,6 +788,31 @@ def study(tape, bands, seconds, cases, *, split_scalar=False, unaligned=False, c
         "replay": _full_replay(tape, splice, cases),
     })
     return report, splice
+
+
+def verify_recorded_plan(tape, report):
+    """Reconstruct and prove a recorded splice without re-solving its calendar."""
+    if report["parent_sha256"] != sha256(canonical(tape)):
+        raise ValueError("hash plan parent tape digest differs")
+    expected_modes = {(row["depth"], row["group"]): row["tail"] for row in report["bands"]}
+    groups, modes = discover(tape, set(expected_modes))
+    if modes != expected_modes:
+        raise ValueError("hash plan tail modes differ from the parent")
+    index, owners, inputs, _ = bind(tape, groups, modes)
+    coupled = [tuple(pair) for pair in report["coupled_bands"]]
+    packet_ports, links = {}, {}
+    if coupled:
+        index, packet_ports, links = bind_prehash_packet(tape, index, owners, inputs, coupled)
+    specs = {band: spec(mode, report["association"]) for band, mode in modes.items()}
+    for band in coupled:
+        specs[band] = add_packet_prehash(specs[band])
+    plan = [(row["tick"], row["engine"], tuple(row["slot"]),
+             (tuple(row["band"]), row["node"]), row["start_lane"]) for row in report["plan"]]
+    output, proof = install(tape, index, owners, inputs, specs, plan,
+                            packet_ports=packet_ports, links=links)
+    if report["program_sha256"] != sha256(canonical(output)):
+        raise ValueError("hash plan result tape digest differs")
+    return output, proof
 
 
 def census(tape):
