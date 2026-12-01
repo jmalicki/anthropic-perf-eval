@@ -67,7 +67,7 @@ Problem `tree-hash`, layouts `frozen7` (upstream image, 7-word header) and `loca
 | Output regions | a region the instance declares as an output is always `must-equal` (a contract that weakens it is an error); only a conditional output (`indices`, an output under `--full-output` only) may take another rule |
 | `check_upstream.sh` | verdict unchanged; adds an informational "Memory frame" line |
 | `scripts/memory_contract_report.py --kernel K [--contract S] [--layouts L] [--enforce]` | same check on any tape, donors included |
-| Emission (Stage 1): store legality before scheduling | follow-up PR #263 (Rust, same generic shape) |
+| Emission (Stage 1): before scheduling, a store whose `MemLocation` can touch a region whose rule is `preserved` is rejected with an error naming the op, region, contract and problem, unless the rule allows a borrow and the store is one (constant location, every aliasing store at exactly that location, and the stores replayed through loads and XORs leave the entry value: save/restore, or the XOR involution of `encoded_gather_in_place`) | **enforced**, static (all inputs), assuming the emitters' `MemLocation` annotations and `MemLocation::may_alias` are correct; the `emit_only` binding path (unscheduled SSA) installs no check |
 
 All-path restore for kernels with jumps is a job for CFG dataflow replay (#247), not this sampled check.
 
@@ -84,6 +84,8 @@ They are the same idea at two scales:
 | `may-overwrite` | `disposable`, layout `discard` | |
 
 One representation can serve both: a `FragmentMemory` resolved on an entry is an instance whose regions are its named reads, writes, borrowed and disposable spans, with every other owned word one `preserved`, `restore_allowed: false` region. That adapter (and the ladder's `Rung.contract` holding a `MemoryContract`) is a follow-up; this PR fixes the record format so both can share it. In the emitter, an instance's region map (`MemRegion` → region names) is the bridge (#263).
+
+Rust (`scheduler_rs/src/kernel_builder/memory_contract/`): the generic `MemoryContract` (problem, rule per region name; `may_write(name)`, `may_borrow(name)`; an undeclared name is never writable), the `RegionMap` trait (`problem()`, `regions_of(&MemLocation) -> Vec<&str>`) and `check_store_legality(ops, contract, map)`. The benchmark instance (`memory_contract/benchmark.rs`) is the only Rust code naming regions: constants `HEADER`, `TREE`, `INDICES`, `VALUES`, `EXTRA_ROOM`, presets `frame_preserving()`, `graded()`, and `BenchmarkRegions { n_nodes, batch_size }`. Emitters ask `spec.memory_contract.may_write(benchmark::TREE)`. Python applies the output contract (`observe_indices`) before handing the record to the binding, so Rust has no notion of values-only.
 
 ## Preconditions (named, not yet enforced)
 

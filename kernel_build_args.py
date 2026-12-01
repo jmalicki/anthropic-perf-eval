@@ -765,7 +765,8 @@ def emission_options(get) -> dict:
 def resolve_memory_contract(spec, plan=None, execution_contract=None):
     """The build's memory contract (solver/memory_contract): an explicit --memory-contract,
     else the emission plan's ``memory_contract`` (top level or in its build_options), else
-    frame-preserving. Only recorded here; the validator enforces it."""
+    frame-preserving. The binding rejects a store into a preserved region that is not a
+    save/restore borrow; the validator checks the final memory."""
     from solver.memory_contract import MemoryContract
 
     if spec is None and isinstance(plan, (str, os.PathLike)):
@@ -779,6 +780,13 @@ def resolve_memory_contract(spec, plan=None, execution_contract=None):
         contract = dataclasses.replace(
             contract, observation="final" if execution_contract == "graded" else "final+yields")
     return contract
+
+
+def _binding_memory_contract(record: dict, values_only: bool) -> dict:
+    from solver.memory_contract import MemoryContract
+    from solver.memory_contract.benchmark import observe_indices
+
+    return observe_indices(MemoryContract.parse(record), bool(values_only)).to_json()
 
 
 def non_default_emission_options(build_kwargs: dict) -> dict:
@@ -1408,6 +1416,9 @@ def args_to_build_kwargs(
         "scratch_constraint": scratch_constraint,
         "scratch_model": get("scratch_model", "words"),
         "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
+        # Stage 1 store legality in Rust (scheduler_rs kernel_builder/memory_contract), with this
+        # benchmark's output contract applied (the indices are an output unless values-only).
+        "memory_contract": json.dumps(_binding_memory_contract(run_options["memory_contract"], emission["values_only"])),
     }
 
 

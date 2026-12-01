@@ -164,6 +164,24 @@ pub struct PipelineContext {
     /// Peak words of the per-section scratch check on the greedy schedule (see
     /// `SsaScheduleResult::section_check_peak`).
     pub section_check_peak: Option<usize>,
+    /// Stage 1 store legality (`memory_contract::check_store_legality`), checked by
+    /// `ComputeDependenciesPass` on the finished program: the contract and the problem's region
+    /// map. Set by the kernel builder; None skips the check.
+    pub memory_contract: Option<StoreContract>,
+}
+
+/// What `ComputeDependenciesPass` checks stores against: a memory contract and the problem
+/// instance's map from memory locations to its region names.
+#[derive(Clone)]
+pub struct StoreContract {
+    pub contract: crate::kernel_builder::memory_contract::MemoryContract,
+    pub regions: std::sync::Arc<dyn crate::kernel_builder::memory_contract::RegionMap>,
+}
+
+impl std::fmt::Debug for StoreContract {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "StoreContract({} on {})", self.contract.name, self.regions.problem())
+    }
 }
 
 impl PipelineContext {
@@ -205,6 +223,7 @@ impl PipelineContext {
             config,
             reports: Vec::new(),
             section_check_peak: None,
+            memory_contract: None,
         }
     }
 
