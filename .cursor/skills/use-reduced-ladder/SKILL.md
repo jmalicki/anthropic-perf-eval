@@ -22,6 +22,8 @@ uv run python -m scripts.reduced_ladder --check-doc docs/research/reduced-ladder
 
 `--rung` names rungs exactly (placeholders are refused; it cannot be combined with `--family`/`--prefix`). Each results entry records its own revision, cases and timestamp; the doc shows them per row.
 
+Batch-slice rungs (`slice/h10-bB-r16/{895,generic}-vs-{880,864,865}`) slice a full tape down to groups 0..B/8-1 with `scripts/research/public_batch_slice.py` (word-level, sampled closure, rescheduled over `kernel_lift`'s Z3 memory edges, checked on 128 inputs) and cache slices under `artifacts/reduced-ladder/slices/`. The 895 side needs `artifacts/native/895.kernel.json` (the graded 895 tape: `scripts.research.graded_root_prefixes --rounds 16`, file `r16-incumbent.kernel.json`; pinned sha256 in `NATIVE_895_SHA`). These slices are latency-bound (near their graph's longest path), unlike the throughput-bound b256 kernels: read their verdicts as dependence depth plus setup.
+
 Rungs that use public tapes need `artifacts/public-kernels/<n>.kernel.json` (see `docs/research/public-kernels/README.md`; `scripts.public_kernel_archive fetch|import`). Without it the rung reports `MISSING-INPUT`, never a number. Native cold rungs need the release extension (`./scripts/build_scheduler_rs.sh --release`).
 
 ## Reading a row

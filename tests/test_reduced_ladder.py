@@ -67,7 +67,7 @@ def test_only_compiler_built_natives_are_marked_compiler():
         if name.startswith("packet-machine/"):
             assert rung.native_kind == "hand-emitter", name
         if rung.native_kind == "compiler":
-            assert name.startswith(("cold/", "public-bank/")), name
+            assert name.startswith(("cold/", "public-bank/")) or "/generic-vs-" in name, name
 
 
 def test_register_refuses_duplicates():
