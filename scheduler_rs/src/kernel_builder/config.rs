@@ -1004,6 +1004,11 @@ impl ProblemSpec {
             let last_visit = self.rounds.saturating_sub(1) / self.tree_height();
             let last_packet = last_visit * self.tree_height() + 3;
             let staged_groups = self.shallow_packet_count(last_packet, 3);
+            if self.shallow_scratch_groups.iter().any(|&group|
+                self.packet_strided_parity(last_packet + 1, group).is_some()
+            ) {
+                return Err("a terminal scratch-selected packet has no vector loads for a strided child readout".into());
+            }
             if last_visit == 0 || self.forest_height < 4 || last_packet + 2 != self.rounds
                 || self.select_bit_source != SelectBitSource::Path
                 || self.shallow_scratch_fma_leaves > 12
