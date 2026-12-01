@@ -183,10 +183,16 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0):
     solver.parameters.num_workers = 1
     solver.parameters.max_deterministic_time = deterministic_time
     status = solver.Solve(model)
+    model_proto = model.Proto()
     result = {
         "status": solver.StatusName(status), "objective": None, "objective_lower": None,
         "covers": [], "ties_complete": False, "tie_status": "UNRESOLVED", "baseline": problem.baseline,
         "higher_count_covers_unresolved": True,
+        "model_sizes": {
+            "variables": len(model_proto.variables),
+            "constraints": len(model_proto.constraints),
+            "intervals": sum(ct.has_interval() for ct in model_proto.constraints),
+        },
     }
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return result

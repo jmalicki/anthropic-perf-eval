@@ -486,14 +486,24 @@ class _WrittenMemory:
         dest = self.terms.const_value(address)
         if dest is not None:
             return self.words.get(dest, self.terms.mem(address))
-        result = self.terms.mem(address)
-        for word in sorted(self.candidate_words(address)):
+        candidates = sorted(self.candidate_words(address))
+        if candidates and self.covers_address(address, len(candidates)):
+            # At least one equality must hold. The remaining known word is
+            # therefore the fallback after all explicit tests fail.
+            result = self.words[candidates.pop(0)]
+        else:
+            result = self.terms.mem(address)
+        for word in candidates:
             result = self.terms.ite_eq(address, self.terms.const(word), self.words[word], result)
         return result
 
     def candidate_words(self, address):
         possible = self.possible.get(address)
         return self.words if possible is None else self.words.keys() & possible
+
+    def covers_address(self, address, n_candidates):
+        possible = self.possible.get(address)
+        return possible is not None and len(possible) == n_candidates
 
 
 def _reads_written_memory(sched, instrs):

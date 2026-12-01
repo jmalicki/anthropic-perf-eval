@@ -811,6 +811,10 @@ class _TemporalMemory(_WrittenMemory):
         lo, hi = self.terms.iv[address]
         return (word for word in self.words if lo <= word <= hi)
 
+    def covers_address(self, address, n_candidates):
+        # The temporal checker uses its own interval normalization.
+        return False
+
     def store(self, address, value, scalar=True):
         try:
             super().store(address, value, scalar)
