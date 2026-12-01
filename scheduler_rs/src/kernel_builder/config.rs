@@ -1685,6 +1685,9 @@ pub enum TransformKind {
     MemoryForward,
     /// Share one in-bounds vector read among adjacent scalar loads.
     CoalesceLoads,
+    /// Read the header pointers with one vector load from the zero word, and drop `p + 0`
+    /// address copies (`transform::header_read`).
+    HeaderRead,
     /// Consider a vector select backed by restored output memory under the conservative cost policy.
     MemoryBankSelect,
     /// Materialize one legal vector select regardless of cost, for experiments.
@@ -1717,7 +1720,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 26] = [
+    pub const ALL: [TransformKind; 27] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1744,6 +1747,7 @@ impl TransformKind {
         TransformKind::PackXor,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
+        TransformKind::HeaderRead,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1790,6 +1794,7 @@ impl TransformKind {
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
+            TransformKind::HeaderRead => "header-read",
         }
     }
 }
@@ -2083,7 +2088,8 @@ impl KernelConfig {
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
                 TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
-                    | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank));
+                    | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
+                    | TransformKind::HeaderRead));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }
