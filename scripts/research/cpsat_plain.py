@@ -91,8 +91,9 @@ def main() -> int:
     out = dict(model=a.model, preset=a.preset, workers=a.workers, seed=a.seed, dtime_budget=a.dtime,
                dropped_rows=dropped, hint_makespan=hint_ms, status=name, makespan=ms,
                bound=r.best_objective_bound, dtime=round(r.deterministic_time, 2), wall=round(r.wall_time, 1),
-               stopped_on=("optimal" if name == "OPTIMAL" else
-                           "wall-clock (not reproducible)" if r.wall_time >= a.wall * 0.999 else "dtime"),
+               stopped_on=("optimal" if name in ("OPTIMAL", "INFEASIBLE") else
+                           "dtime" if r.deterministic_time >= a.dtime * 0.98 else
+                           "wall-clock (not reproducible)"),
                trajectory=traj)
     print(json.dumps({k: v for k, v in out.items() if k != "trajectory"}))
     print("incumbents:", [(t["makespan"], t["dtime"]) for t in traj])
