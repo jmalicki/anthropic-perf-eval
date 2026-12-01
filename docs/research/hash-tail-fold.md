@@ -15,6 +15,8 @@ The provenance tracer follows write provenance through scratch and memory. On ro
 
 ## The fold (R28)
 
+Independent cross-checks: W8's per-tree-word lane audit reaches the same conclusion, +23 net lanes against 864 for C5 repair plus tree preprocessing (draft #236, `docs/research/lane-attribution-895-vs-public.md`). W2 certified the drain window for this rewrite ("c5-reassoc"): idle lanes in the last 6 cycles drop from 144 to 116 on the graded 895 graph, which is the bound of the 880/864/865 tapes (draft #241, `scripts/research/endpoint_fill.py`).
+
 What the 864 does differently is where the restore sits on the dependency chain, not how many lanes it costs. Its sole-reader raw-hash fold computes the true word as `(e ^ C5) ^ u` instead of `(e ^ u) ^ C5`, where `u = e >> 16`. `e ^ C5` runs alongside the shift, so the true word is ready one level earlier, at the same op count. This only works when the lazy word `e ^ u` has no other reader. If the branch bit `(e ^ u) & 1` also reads it, folding costs an op.
 
 - Proof: `R28-hash-tail-fold` (the instance with C5 and shift 16, and that the folded word is the reference stage 5) and `R28-hash-tail-fold-general` (any `u`, `k`, either operand order), in `verification/rewrites.py`.
