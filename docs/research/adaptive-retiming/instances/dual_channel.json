@@ -1,0 +1,169 @@
+{
+  "capacities": {
+    "single": 1,
+    "dual": 1,
+    "sampler": 1
+  },
+  "sites": {
+    "sample": {
+      "source_form": "sample",
+      "source_times": {
+        "out": 2
+      },
+      "forms": {
+        "sample": [
+          {
+            "use": {
+              "sampler": 1
+            },
+            "atoms": [
+              "out"
+            ],
+            "ticks": [
+              0,
+              1,
+              2
+            ]
+          }
+        ]
+      }
+    },
+    "sum": {
+      "source_form": "scalar",
+      "source_times": {
+        "x": 0,
+        "y": 1
+      },
+      "forms": {
+        "packed": [
+          {
+            "use": {
+              "dual": 1
+            },
+            "atoms": [
+              "x",
+              "y"
+            ],
+            "ticks": [
+              0,
+              1
+            ]
+          }
+        ],
+        "scalar": [
+          {
+            "use": {
+              "single": 1
+            },
+            "atoms": [
+              "x"
+            ],
+            "ticks": [
+              0,
+              1
+            ]
+          },
+          {
+            "use": {
+              "single": 1
+            },
+            "atoms": [
+              "y"
+            ],
+            "ticks": [
+              0,
+              1
+            ]
+          }
+        ]
+      }
+    },
+    "filter": {
+      "source_form": "packed",
+      "source_times": {
+        "u": 0,
+        "v": 0
+      },
+      "forms": {
+        "packed": [
+          {
+            "use": {
+              "dual": 1
+            },
+            "atoms": [
+              "u",
+              "v"
+            ],
+            "ticks": [
+              0,
+              1
+            ]
+          }
+        ],
+        "scalar": [
+          {
+            "use": {
+              "single": 1
+            },
+            "atoms": [
+              "u"
+            ],
+            "ticks": [
+              0,
+              1
+            ]
+          },
+          {
+            "use": {
+              "single": 1
+            },
+            "atoms": [
+              "v"
+            ],
+            "ticks": [
+              0,
+              1
+            ]
+          }
+        ]
+      }
+    },
+    "occupied": {
+      "source_form": "fixed",
+      "source_times": {
+        "busy": 1
+      },
+      "forms": {
+        "fixed": [
+          {
+            "use": {
+              "dual": 1
+            },
+            "atoms": [
+              "busy"
+            ],
+            "ticks": [
+              1
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "edges": [
+    [
+      "x",
+      "out",
+      1
+    ],
+    [
+      "y",
+      "out",
+      1
+    ]
+  ],
+  "goal": {
+    "atom": "out",
+    "deadline": 1
+  }
+}
