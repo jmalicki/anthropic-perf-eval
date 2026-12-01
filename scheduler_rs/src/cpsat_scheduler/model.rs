@@ -641,11 +641,7 @@ pub fn schedule_ssa_cpsat(
             const_choice_count,
             select_choice_count,
             enable_valu_shift,
-            valu_cap,
-            alu_cap,
-            load_cap,
-            store_cap,
-            flow_cap,
+            RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap },
             0i64,
             cse_groups,
         );
@@ -716,11 +712,7 @@ pub fn schedule_ssa_cpsat(
             &current_asap,
             &current_alap,
             ordering,
-            valu_cap,
-            alu_cap,
-            load_cap,
-            store_cap,
-            flow_cap,
+            RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap },
             Some(&shiftable_set),
             verbose,
         );
@@ -3570,11 +3562,7 @@ pub fn schedule_ssa_cpsat(
         const_choice_count,
         select_choice_count,
         enable_valu_shift,
-        valu_cap,
-        alu_cap,
-        load_cap,
-        store_cap,
-        flow_cap,
+        RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap },
         0i64, // dependency floor: don't inflate capacity_lower_bound with ASAP-based critical path
         cse_groups,
     );
