@@ -43,9 +43,12 @@ under the pinned calendar. It leaves the unrestricted native retiming
 search open.
 
 The ordinary rebuilds of groups 19 and 20 separately scored 896 and 938.
+The group-19 build has one fewer FMA but issues two extra FLOW and two extra
+LOAD slots, ten more arithmetic lanes in all, and the same number of STORE
+slots. This is a whole-kernel footprint after CSE and scheduling.
 Group 19 used 1,477 peak scratch words versus 1,533 for the 895 baseline.
 The search retained 895 for throughput. The separate 896 witness is
-available for experiments requiring its different allocation. Its strict frozen replay passed. Machine dataflow proved both header layouts, and separate temporal SSA equivalence proved all-input agreement with 895 on both layouts. It is not a
+available for experiments requiring its different allocation. Its kernel SHA-256 is `92d47e08076ad4cf55588d2a26e14fd565b6895221462c40c80594197cf8821a`. Strict frozen replay passed. Machine dataflow proved both header layouts, and separate temporal SSA equivalence proved all-input agreement with 895 on both layouts. It is not a
 claim about the global cycle/scratch frontier. At a target of 860 with the
 baseline FLOW footprint fixed, 14 global FLOW slots remain, which permits
 at most seven substitutions before placement or preparation constraints.
