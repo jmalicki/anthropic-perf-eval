@@ -230,36 +230,6 @@ impl<'a> CpsatConfig<'a> {
     pub fn new() -> Self {
         Self::default()
     }
-
-    /// Set scratch budget
-    pub fn with_scratch_budget(mut self, budget: usize) -> Self {
-        self.scratch_budget = budget;
-        self
-    }
-
-    /// Set time limit
-    pub fn with_time_limit(mut self, secs: f64) -> Self {
-        self.time_limit_secs = secs;
-        self
-    }
-
-    /// Set greedy hints
-    pub fn with_hints(mut self, hints: &'a [i32]) -> Self {
-        self.greedy_hints = Some(hints);
-        self
-    }
-
-    /// Set verbose output
-    pub fn with_verbose(mut self, verbose: bool) -> Self {
-        self.verbose = verbose;
-        self
-    }
-
-    /// Stop after finding the first feasible solution (useful for testing hints)
-    pub fn with_stop_after_first_solution(mut self, stop: bool) -> Self {
-        self.stop_after_first_solution = stop;
-        self
-    }
 }
 
 /// Schedule operations using CP-SAT solver.
