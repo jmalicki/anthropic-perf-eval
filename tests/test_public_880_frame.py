@@ -1,5 +1,6 @@
 """Tests for the frozen7 frame and two concrete mutations of the 888 witness."""
 
+import json
 import os
 from copy import deepcopy
 from pathlib import Path
@@ -10,6 +11,8 @@ from scripts.research.frozen_frame_envelope import analyze
 from scripts.research.public_880_frame import (
     AccessMachine,
     FrameError,
+    INITIAL_INDEX_READS,
+    abstract_entry,
     benchmark_entry,
     construct,
     load_donor,
@@ -53,6 +56,25 @@ def test_strong_frame(witness):
     verify(donor, schedule)
     assert len(donor) == 880
     assert replay(materialize(schedule), (123, 9241)) == [888] * 4
+
+
+def test_archive_pin_rejects_altered_instruction(witness, tmp_path):
+    donor, _ = witness
+    changed = deepcopy(donor)
+    changed[0]["load"][1][2] ^= 1
+    capture = tmp_path / "wrong.kernel.json"
+    capture.write_text(json.dumps({"instrs": changed}))
+    with pytest.raises(ValueError, match="program SHA-256 mismatch"):
+        load_donor(capture)
+
+
+def test_address_envelope_with_every_entry_index_unconstrained(witness):
+    donor, _ = witness
+    entry = abstract_entry()
+    for index in INITIAL_INDEX_READS:
+        entry[index] = None
+    events, _, _, _ = prove_envelope(donor)
+    assert analyze(donor, entry) == events
 
 
 def test_actual_scratch_clobber(witness):

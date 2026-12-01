@@ -25,7 +25,10 @@ that the donor may read before a definite store. It treats the other
 of donor behavior under the wrapper. Agreement with the independent
 reference is tested on standard all-zero-index inputs. In the
 perturbation checks, the reference still runs on that standard entry
-while the wrapper receives arbitrary contents in the other 252 cells.
+while the wrapper receives arbitrary contents in the other 252 cells. A
+separate regression leaves all 256 entry index words unconstrained and
+checks that the abstract address envelope is identical. The reference
+comparison retains the four-zero precondition.
 
 The straight-line abstract interpreter uses finite sets or the full
 word domain. Each operator overapproximates its result, and each load
@@ -100,7 +103,9 @@ Every run takes 888 cycles. The strict vendored upstream harness
 also passes at 888. The negative tests overwrite a live donor
 pointer and then observe the changed load address, and remove a
 restore and then observe a final protected-word mismatch.
-Both mutations are also rejected by the static verifier.
+Both mutations are also rejected by the static verifier. A separate
+archive regression checks that a single changed donor instruction fails
+the pinned digest.
 
 With the verified 880 capture available at the path shown, run from
 the checkout.
