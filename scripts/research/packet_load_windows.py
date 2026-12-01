@@ -35,11 +35,12 @@ class Footprints:
     """Sound finite address supersets for a frozen straight-line tape.
 
     Uninitialized scratch is zero. The supplied benchmark layout fixes the
-    header and initial indices, and other memory words are arbitrary u32s.
-    Each load with a non-singleton value set gets a fresh symbolic term.
+    header. An optional set restricts which initial index words are zero.
+    Other memory words are arbitrary u32s. Each load with a non-singleton
+    value set gets a fresh symbolic term.
     """
 
-    def __init__(self, tape, layout: MemLayout):
+    def __init__(self, tape, layout: MemLayout, *, zero_indices=None):
         self.loads = {}
         self.stores = []
         terms = AliasTerms()
@@ -47,7 +48,11 @@ class Footprints:
         scratch = [terms.const(0)] * SCRATCH_SIZE
         fresh = count()
         memory = {i: frozenset((value,)) for i, value in enumerate(layout.header())}
-        memory.update((i, frozenset((0,))) for i in range(layout.idx_p, layout.val_p))
+        index_words = range(layout.idx_p, layout.val_p)
+        zero_indices = index_words if zero_indices is None else tuple(zero_indices)
+        if any(address not in index_words for address in zero_indices):
+            raise ValueError("known-zero entry word outside the index region")
+        memory.update((i, frozenset((0,))) for i in zero_indices)
 
         def read(address):
             addresses = value_sets.get(address)

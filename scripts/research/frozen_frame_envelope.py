@@ -109,6 +109,7 @@ def analyze(
     entry: Sequence[int | None],
     access_log: list[tuple[int, str, frozenset[int], int]] | None = None,
     *,
+    scratch_size: int = frozen_problem.SCRATCH_SIZE,
     scratch_entry: dict[int, int | None] | None = None,
     observe_scratch: Callable[[int, Sequence[Value]], None] | None = None,
     prior_lane_loads: frozenset[tuple[int, int]] = frozenset(),

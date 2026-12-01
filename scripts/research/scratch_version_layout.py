@@ -1,0 +1,169 @@
+"""Recolor a fixed straight-line schedule while preserving scratch versions."""
+
+from collections import defaultdict
+from dataclasses import dataclass
+
+from scripts.inspect_schedule import slot_effects
+from scripts.research.scratch_reuse_distance import trace
+
+
+def scratch_fields(engine, slot):
+    """Return (slot field, scratch base offset) in write/read footprint order."""
+    writes, reads = slot_effects(engine, slot)
+    fields = (*((1,) if writes else ()),
+              *(range(1, 3) if engine == "store" else range(2, 2 + len(reads))))
+    offset = slot[3] if slot[0] == "load_offset" else 0
+    return tuple((field, offset) for field in fields)
+
+
+@dataclass
+class Component:
+    origin: int
+    width: int
+    spans: dict[int, int]
+
+
+class ScratchLayout:
+    """Contiguous operands tie their reaching word versions to one translation."""
+
+    def __init__(self, tape, size):
+        self.tape = tape
+        self.parents = []
+        self.words = []
+        self.born = []
+        self.last_read = []
+        self.slots = []
+        self.initial_reads = set()
+
+        active = [self._new(word, 0) for word in range(size)]
+        for tick, bundle in enumerate(tape):
+            pending = {}
+            for engine, slots in bundle.items():
+                for slot in slots:
+                    writes, reads = slot_effects(engine, slot)
+                    operands = []
+                    for ordinal, ((field, adjust), (base, width)) in enumerate(
+                        zip(scratch_fields(engine, slot), writes + reads, strict=True)
+                    ):
+                        versions = []
+                        for word in range(base, base + width):
+                            if not 0 <= word < size:
+                                raise ValueError(f"scratch operand outside logical extent at {tick}")
+                            if ordinal < len(writes):
+                                if word in pending:
+                                    raise ValueError(f"simultaneous scratch writers at {tick}")
+                                version = self._new(word, 2 * tick + 1)
+                                pending[word] = version
+                            else:
+                                version = active[word]
+                                self.last_read[version] = 2 * tick
+                                if version < size:
+                                    self.initial_reads.add(version)
+                            versions.append(version)
+                        operands.append((field, versions[0], adjust))
+                        for version in versions[1:]:
+                            self._join(versions[0], version)
+                    self.slots.append((tick, engine, slot, operands))
+            for word, version in pending.items():
+                active[word] = version
+
+        by_component = defaultdict(list)
+        for version in range(len(self.parents)):
+            if version >= size or version in self.initial_reads:
+                by_component[self.root(version)].append(version)
+        self.components = {}
+        self.offsets = {}
+        for root, versions in by_component.items():
+            base = min(self.words[version] for version in versions)
+            spans = defaultdict(int)
+            for version in versions:
+                offset = self.words[version] - base
+                span = (1 << (self.last_read[version] + 1)) - (1 << self.born[version])
+                if spans[offset] & span:
+                    raise ValueError("overlap in logical scratch versions")
+                spans[offset] |= span
+                self.offsets[version] = offset
+            self.components[root] = Component(base, max(spans) + 1, dict(spans))
+
+    def _new(self, word, tick):
+        version = len(self.parents)
+        self.parents.append(version)
+        self.words.append(word)
+        self.born.append(tick)
+        self.last_read.append(tick)
+        return version
+
+    def root(self, version):
+        while self.parents[version] != version:
+            self.parents[version] = self.parents[self.parents[version]]
+            version = self.parents[version]
+        return version
+
+    def _join(self, first, second):
+        self.parents[self.root(second)] = self.root(first)
+
+    def lower(self, assignment):
+        tape = [{} for _ in self.tape]
+        for tick, engine, original, operands in self.slots:
+            slot = list(original)
+            for field, version, adjust in operands:
+                slot[field] = assignment[self.root(version)] + self.offsets[version] - adjust
+            tape[tick].setdefault(engine, []).append(slot)
+        return tape
+
+
+def allocate(layout, scratch_size):
+    """Place long live ranges first, then first-fit the remaining components."""
+    occupied = [0] * scratch_size
+    assignment = {}
+
+    def priority(item):
+        root, component = item
+        spans = component.spans.values()
+        volume = sum(span.bit_count() for span in spans)
+        start = min((span & -span).bit_length() for span in spans)
+        return -volume, -component.width, start, root
+
+    for root, component in sorted(layout.components.items(), key=priority):
+        latest = scratch_size - component.width
+        preferred = component.origin if component.origin <= latest else latest
+        spans = sorted(component.spans.items(), key=lambda item: -item[1].bit_count())
+
+        def available(base):
+            return not any(occupied[base + offset] & span for offset, span in spans)
+
+        base = preferred if preferred >= 0 and available(preferred) else next(
+            (base for base in range(latest + 1) if available(base)), None,
+        )
+        if base is None:
+            raise ValueError(f"no physical scratch placement for component at {component.origin}")
+        for offset, span in spans:
+            occupied[base + offset] |= span
+        assignment[root] = base
+    return assignment
+
+
+def verify_versions(logical, physical, logical_size, physical_size):
+    """Check every dynamic producer and every non-scratch instruction field."""
+    if len(logical) != len(physical):
+        raise ValueError("scratch recoloring changed the cycle count")
+    old_ops, _, _, _, old_reads = trace(logical, scratch_size=logical_size)
+    new_ops, _, _, _, new_reads = trace(physical, scratch_size=physical_size)
+    for old, new in zip(old_ops, new_ops, strict=True):
+        if (old.tick, old.engine, old.slot_number, old.width) != (
+            new.tick, new.engine, new.slot_number, new.width
+        ):
+            raise ValueError("scratch recoloring changed an issue position or width")
+        fields = {field for field, _ in scratch_fields(old.engine, old.slot)}
+        if [x for i, x in enumerate(old.slot) if i not in fields] != [
+            x for i, x in enumerate(new.slot) if i not in fields
+        ]:
+            raise ValueError("scratch recoloring changed a non-scratch operand or opcode")
+    checked = 0
+    for old, new in zip(old_reads, new_reads, strict=True):
+        for (old_producer, old_lane), (new_producer, new_lane) in zip(old, new, strict=True):
+            # Every initial scratch word has the same value, zero.
+            if old_producer != new_producer or (old_producer >= 0 and old_lane != new_lane):
+                raise ValueError("scratch recoloring changed a reaching word definition")
+            checked += 1
+    return checked

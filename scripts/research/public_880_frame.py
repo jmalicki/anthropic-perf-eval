@@ -104,13 +104,13 @@ def entry_loads(donor, events):
     raise FrameError("donor lacks an original-value load for each backup")
 
 
-def rebind_loads(donor, sites):
+def rebind_loads(donor, sites, *, resident_homes=range(1440, 1536, 8), scratch_size=machine.SCRATCH_SIZE):
     """Rehome intact vector definitions, then compare every donor operand version."""
     issues, uses, _, mixed, operands = trace(donor)
     issue_ids = {(op.tick, op.engine, op.slot_number): i for i, op in enumerate(issues)}
     tape = deepcopy(donor)
     moved_bases = SPILLED[5:] + RESIDENT
-    homes = (*range(1200, 1320, 8), *range(1440, 1536, 8))
+    homes = (*range(1200, 1320, 8), *resident_homes)
     for base, home in zip(moved_bases, homes, strict=True):
         producer = issue_ids[sites[base]]
         op = issues[producer]
@@ -122,7 +122,7 @@ def rebind_loads(donor, sites):
             offset = consumer_op.slot[3] if consumer_op.slot[0] == "load_offset" else 0
             tape[consumer_op.tick][consumer_op.engine][consumer_op.slot_number][field] = home + lane - offset
 
-    require(trace(tape)[-1] == operands, "relocation changed a donor reaching definition")
+    require(trace(tape, scratch_size=scratch_size)[-1] == operands, "relocation changed a donor reaching definition")
     return tape
 
 
@@ -248,13 +248,13 @@ class SavedWord:
     address: int
 
 
-def verify(donor, schedule):
+def verify(donor, schedule, *, resident_homes=range(1440, 1536, 8), scratch_size=machine.SCRATCH_SIZE):
     """Recompute the donor proof and check the wrapper by entry-word provenance."""
     events, last_touch, _, _ = prove_envelope(donor)
     sites = entry_loads(donor, events)
     tape = schedule.donor
-    require(tape == rebind_loads(donor, sites), "unexpected change to donor instructions")
-    require(analyze(tape, abstract_entry()) == events, "relocation changed the donor address envelope")
+    require(tape == rebind_loads(donor, sites, resident_homes=resident_homes, scratch_size=scratch_size), "unexpected change to donor instructions")
+    require(analyze(tape, abstract_entry(), scratch_size=scratch_size) == events, "relocation changed the donor address envelope")
     require(len(schedule.added) == len(tape), "missing donor bundles")
     writes, live = scratch_liveness(tape)
     snapshots = {}
@@ -265,7 +265,7 @@ def verify(donor, schedule):
 
     # None is a donor scratch value not tracked by the wrapper. A SavedWord
     # denotes the exact contents of an original memory location.
-    scratch: list[int | SavedWord | None] = [0] * machine.SCRATCH_SIZE
+    scratch: list[int | SavedWord | None] = [0] * scratch_size
     spill: dict[int, SavedWord] = {}
     covered = set()
     expected_spill = dict(zip(BACKUPS, SPILLED, strict=True))
@@ -286,7 +286,7 @@ def verify(donor, schedule):
             for op, *args in slots:
                 destinations, sources = slot_effects(engine, [op, *args])
                 for base, width in destinations + sources:
-                    require(0 <= base <= machine.SCRATCH_SIZE - width, "wrapper scratch out of bounds")
+                    require(0 <= base <= scratch_size - width, "wrapper scratch out of bounds")
                 for base, width in destinations:
                     require(not words(base, width) & (conflict | scratch_writes.keys()),
                             f"scratch clobber at donor boundary {tick}")
