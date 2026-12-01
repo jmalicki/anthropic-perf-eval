@@ -152,17 +152,18 @@ def lease_witness(graph, vectors, restore_round):
         source = op.get("source_info") or {}
         return source.get("round") == round and source.get("phase") == phase
 
+    def deps(op, kind):
+        return {edge["source"] for edge in op.get("mem_deps", ()) if edge["kind"] == kind}
+
     restores = [op for op in ops.values() if op["opcode"] == "vstore"
                 and in_phase(op, restore_round, "load_data")]
+    stage_ids = set().union(*(deps(restore, "waw") for restore in restores))
     readers = [op for op in ops.values() if op["opcode"] == "vload"
-               and in_phase(op, 7, "tree_access")]
+               and in_phase(op, 7, "tree_access") and stage_ids <= deps(op, "raw")]
     original_reads = [op for op in ops.values() if op["opcode"] in ("load", "vload")
                       and in_phase(op, restore_round, "tree_access")]
     if (len(restores), len(readers), len(original_reads)) != (vectors, 256, 256):
         raise ValueError("wrong observer counts in the placed SSA")
-
-    def deps(op, kind):
-        return {edge["source"] for edge in op.get("mem_deps", ()) if edge["kind"] == kind}
 
     def span(operations):
         return [min(op["cycle"] for op in operations), max(op["cycle"] for op in operations)]
@@ -211,7 +212,8 @@ def carry_witness(graph):
     owner = {lane: int(vector) for vector, lanes in graph["vector_group_lanes"].items() for lane in lanes}
     by_round = [[op for op in graph["ssa_ops"]
                  if (op.get("source_info") or {}).get("round") == round] for round in (7, 9)]
-    pointers = {owner[op["srcs"][0]["VReg"]["id"]] for op in by_round[0] if op["opcode"] == "vload"}
+    d7_lanes = {op["srcs"][0]["VReg"]["id"] for op in by_round[0] if op["opcode"] == "vload"}
+    pointers = {owner[lane] for lane in d7_lanes if lane in owner}
     covered = {op["srcs"][0]["VReg"]["id"] for op in by_round[1] if op["opcode"] == "multiply_add"
                and op["srcs"][0]["VReg"]["id"] in pointers}
     if len(pointers) != 32 or covered != pointers:
@@ -226,6 +228,8 @@ def main():
     parser.add_argument("--four-pointers", action="store_true")
     parser.add_argument("--groups-in-flight", type=int, default=32)
     parser.add_argument("--optimized", action="store_true")
+    parser.add_argument("--one-bank", action="store_true",
+                        help="price only direct and one-site bank routes with the affine layout and D9 carry")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     base = options(args.optimized) | {"greedy_groups_in_flight": args.groups_in_flight}
@@ -234,7 +238,7 @@ def main():
         ("tree-24", records(120, args.tree_offset), {}),
         ("tree-120", records(88, args.tree_offset), {}),
     ]
-    if args.four_pointers:
+    if args.four_pointers or args.one_bank:
         contig = records(40, args.tree_offset, four_pointers=True, tree_first=True)
         carry = {
             "deep_pointer_mode": "window-flow",
@@ -247,6 +251,10 @@ def main():
             ("tree-120-tail-four", contig, {}),
             ("tree-120-tail-four-carry", contig, carry),
         ])
+        if args.one_bank:
+            single_bank = carry | {"transform": base["transform"] + ["packet-grandchild-bank"],
+                                   "packet_grandchild_bank_limit": 1}
+            cases = [cases[-1], ("tree-120-tail-four-carry-one-bank", contig, single_bank)]
     _, verdict, _, _ = _evacuate_and_restore(8)
     if verdict != "unsat":
         raise ValueError(f"tree block restoration failed: {verdict}")
@@ -259,7 +267,7 @@ def main():
         spec = base | overrides | {"packet_records": recipe}
         graph = unplaced_schedule(spec, recipe, args.out / f"{name}.unplaced.json")
         work = system_work(graph)
-        candidates.append(Provider(name, (), demanded, work))
+        provider = Provider(name, (), demanded, work)
         row = {"records": recipe, "geometry": geometry_witness(recipe), "unplaced_work": asdict(work)}
         report["variants"][name] = row
         ssa = args.out / f"{name}.ssa.json"
@@ -272,7 +280,8 @@ def main():
         placed = json.loads(ssa.read_bytes())
         save_kernel_to_json(tape, str(args.out / f"{name}.kernel.json"), 10, 256, 16, 123)
         row.update(simulator_check(tape), peak=stats["peak_live"], scheduled_cycles=stats["cycles"],
-                   slots=dict(Counter(op["engine"] for op in placed["ops"])))
+                   slots=dict(Counter(op["engine"] for op in placed["ops"])),
+                   bank_sites=dict(stats["transform_sites"]).get("packet-grandchild-bank", 0))
         if lease := recipe[-1].get("tree_lease"):
             parents = lease["first_parent"]
             if not lease.get("tree_first"):
@@ -281,9 +290,13 @@ def main():
             row["covering_replay_words"] = cover_original_words(tape, lease["offset"], parents * 3)
         if overrides.get("packet_address_reuse_prefix"):
             row["d9_pointer_carry_groups"] = carry_witness(placed)
+        if overrides.get("packet_grandchild_bank_limit") and row["bank_sites"] == 0:
+            row["status"] = "no bank materialized"
+        else:
+            candidates.append(provider)
         print(name, row["cycles"], row["peak"], flush=True)
         (args.out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
-    report["stage1"] = choose(Problem((), demanded, tuple(candidates), ("input-packed",)))
+    report["stage1"] = choose(Problem((), demanded, tuple(candidates), (cases[0][0],)))
     (args.out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
