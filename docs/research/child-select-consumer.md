@@ -274,7 +274,7 @@ The dump words are in the disposable index or value arrays (frame-safe). The hea
 | budget-34 (all R4 + 2 R15) | 903 | 52,998 | loses |
 | route6-8 / -16 / -32 | 932 / 933 / 988 | 53,223 / 53,159 / 53,031 | loses badly; route6-32 exceeds scratch at inflation 0.98 |
 
-**Stacked on W2's header-read + pointer-increments** (#252 at `7181b85e`, both rules appended last):
+**Stacked on W2's header-read + pointer-increments** (#252 at `7181b85e`, both rules appended last). The base plan is `docs/studies/stage1-portable-address-902-plan.json` with `execution_contract: graded` and address forms `aa` + 30×`b`. That is the build that gives the 895 (`verify_address_execution_contracts.py`; plan-point control instruction-list sha256 `fcf048e9…`). The README in the frontier directory records the plan file and the hashes.
 - Control: min 894 (×2).
 - With least-contended-8: **min 893** (×3, at plan, stagger8 and gif24; 894 ×4). It PROVES, PASSES, passes strict (CYCLES 893) and the frame-preserving check, and is temporal-SSA-equivalent to its control. 53,204 lanes, peak 1,515, sha256 `e7f2c8d7…`. Saved in `~/.cache/anthropic-perf-eval/frontier/893-nwa/`.
 - Adding cached-pair broadcast (#257, merged locally) as well: control 894, variant 893 ×1. No better than the stack without it.
@@ -286,10 +286,16 @@ The dump words are in the disposable index or value arrays (frame-safe). The hea
 - So the 32 extra R4 selects have no local FLOW to land in and push the wavefront later. The few profitable sites are in the drain (R15 groups 24–31), where FLOW has slack.
 - Stage 1 must price FLOW per window, not per kernel.
 
-**The memory route, as built, serialises.**
-- At 8 rounds each routed group adds about 8 cycles: route6-8 / -16 / -32 = 658 / 722 / 850 against 594.
-- The sites share one bank and one sink, and they share the address vectors that go with them. The memory dependences therefore chain every routed group's 16 stores and reload behind the previous group's.
-- The fix is per-site (or a few rotating) bank and sink windows: the 880 uses 4 reused banks at R7. That costs address vectors per window. Not done.
+**The memory route, as built, loses: measured cause and the corrected rung.** Read from the kept 16-round route6-8 kernel at the plan point (944 cycles), with `child_select_consumer` slices of R6 groups 24–31:
+- **One shared bank.** Every routed group's stores and reload use the same bank words, from 2310 (the start of the values array). The groups' reloads come out serialised about 25 cycles apart: cycles 632, 659, 684, 708, 733, 757, 783 and 804. Each group's 24–25 slice stores span about 33 cycles.
+- **STORE saturation.** STORE is 80/80 busy in each 40-cycle window over cycles 680–800. The routed groups' 16 stores land in the window where the R7 grandchild bank issues its 1,024 scalar stores.
+- **Scratch.** route6-32 exceeds the scratch budget at inflation 0.98 (peak 1,544): the shared address vectors stay live from the first routed site to the last.
+
+The loaded rung said route at R6 beats native (77 against 78 per 8 groups) because it modelled none of this: STORE had no other demand, and each group had its own bank. The rung now takes a STORE background (`--store-background`, 12 stores per group for the kernel's STORE demand around R6) and a shared-bank recurrence (`--shared-bank`: the routed groups of a block serialise, 9 cycles each).
+- With these, every route form is STORE-bound at **112 per 8 groups, against native's 78**: the loss the builds showed. The STORE bound binds before the bank recurrence (72).
+- The ladder now carries this as `nwa-loaded/2site/bg3s12/*`, where the route rows LOSE by 32. The older `bg0`/`bg3` rows stay for comparison.
+
+Making the route pay needs per-site or rotating banks (the 880 uses 4 reused banks at R7), and the route sites placed where STORE has room. That room is not around R6–R7 in our 895, where the grandchild bank already saturates STORE.
 
 **Reduced shapes** (`scripts/research/nwa_small.py`; the 895 plan cut to its first N rounds, with the deep pointer and address carries switched off):
 

@@ -198,7 +198,7 @@ def child(p, form, tag, handle, h, d, k, bank=None):
     raise ValueError(form)
 
 
-def build(groups, sites, addr_form, forms, seed=0, flow_background=0):
+def build(groups, sites, addr_form, forms, seed=0, flow_background=0, store_background=0):
     """forms: {round: callable(group) -> 'pack' | 'overlap' | 'route'}. Returns (program, memory,
     expected outputs per group, output value names)."""
     rng = random.Random(seed)
@@ -207,7 +207,7 @@ def build(groups, sites, addr_form, forms, seed=0, flow_background=0):
         ("4097", 4097), ("C0", C0), ("19", 19), ("C1", C1), ("33", 33), ("C23", (C2 + C3) & MASK),
         ("16896", 16896), ("C2s", (C2 << 9) & MASK), ("9", 9), ("C4", C4), ("16", 16), ("one", 1),
         ("notone", 0xFFFFFFFE))}
-    mem = [0] * 8192
+    mem = [0] * 16384
     # tables: d3 records (8) and d5 records (32), random node words
     nodes3 = [[rng.getrandbits(32) for _ in range(3)] for _ in range(8)]      # root, child0, child1
     nodes5 = [[rng.getrandbits(32) for _ in range(3)] for _ in range(32)]
@@ -318,6 +318,9 @@ def build(groups, sites, addr_form, forms, seed=0, flow_background=0):
                 bank = (slot, dumpv, bank0 + 8 * g)
             Y6 = child(p, f6, f"6_{g}", handle5, h5, d5, k, bank)
             out = hash_ops(p, Y6, f"6_{g}", k)
+        for f in range(store_background):
+            # stands for the rest of the kernel's STORE demand (the R7 grandchild bank, outputs)
+            p.add("store", "store", None, (p.value(f"sa_{g}_{f}", 1, [7000 + 64 * g + f]), 0), (z, f % 8))
         for f in range(flow_background):
             # stands for the rest of the kernel's flow (cached-level and other address selects)
             p.add("flow", "vselect", p.value(f"bg_{g}_{f}"), (vb0, 0), (z, 0), (vb1, 0))
@@ -608,10 +611,25 @@ def demand(p):
             "flow": count["flow"], "load": count["load"], "store": count["store"]}, floor
 
 
-def steady(name, block, sites, groups_list, seconds, seed=0, flow_background=0):
+def bank_recurrence(pk, block, forms):
+    """Lower bound per block when every routed group shares one bank and sink, as the compiler's
+    route lowering does: a group's 16 stores (at most 2 per cycle) and its reload must finish
+    before the next routed group may store, so the routed groups of a block serialise."""
+    routed = sum(1 for g in range(block) if forms.get(6, lambda _: None)(g) == "route")
+    return routed * (16 // 2 + 1)
+
+
+def steady(name, block, sites, groups_list, seconds, seed=0, flow_background=0, store_background=0,
+           shared_bank=False):
     addr_form, forms = PROGRAMS[name]
-    pk, *_ = build(block, sites, addr_form, forms, seed, flow_background)
+    pk, *_ = build(block, sites, addr_form, forms, seed, flow_background, store_background)
     need, floor = demand(pk)
+    recurrence = bank_recurrence(pk, block, forms) if shared_bank and sites == 2 else 0
+    if recurrence > floor:
+        # the executed packing below assumes a bank per group; report the shared-bank bound
+        return {"program": name, "block": block, "sites": sites, "per_block": need, "ii_floor": floor,
+                "bank_recurrence": recurrence, "ii": recurrence, "tried": [(recurrence, "shared-bank bound")],
+                "unrolled": [], "executed": False}
     ii = floor
     while (sol := modulo_pack(pk, ii)) is None:
         ii += 1
@@ -620,7 +638,7 @@ def steady(name, block, sites, groups_list, seconds, seed=0, flow_background=0):
     per_group = len(pk.tasks) // block
     rows = []
     for groups in groups_list:
-        p, mem, expected, outputs = build(groups, sites, addr_form, forms, seed, flow_background)
+        p, mem, expected, outputs = build(groups, sites, addr_form, forms, seed, flow_background, store_background)
         assert len(p.tasks) == per_group * groups
         full_t, full_s, full_lanes = [], set(), {}
         for g in range(groups):
@@ -635,14 +653,19 @@ def steady(name, block, sites, groups_list, seconds, seed=0, flow_background=0):
                                                                     "lane_times": full_lanes, "cycles": last + 1})
         rows.append({"groups": groups, "cycles": cycles, "bundles": last + 1, "issues": issues})
     return {"program": name, "block": block, "sites": sites, "per_block": need, "ii_floor": floor,
-            "tried": tried, "ii": ii, "block_span": span, "unrolled": rows}
+            "tried": tried, "ii": ii, "block_span": span, "unrolled": rows, "executed": True}
 
 
-def marginal(name, sites, flow_background, block=8, groups=32):
+def marginal(name, sites, flow_background, block=8, groups=32, store_background=0, shared_bank=False):
     """Executed cycles per extra block of ``block`` groups in steady state: the executed length of
     ``groups`` minus that of ``groups - block`` (both unrolled from one exact modulo packing and
     checked against the oracle), with the per-block issue counts."""
-    r = steady(name, block, sites, [groups - block, groups], 10.0, flow_background=flow_background)
+    r = steady(name, block, sites, [groups - block, groups], 10.0, flow_background=flow_background,
+               store_background=store_background, shared_bank=shared_bank)
+    if not r["executed"]:
+        return {"ii": r["ii"], "ii_floor": r["ii_floor"], "marginal": r["ii"], "per_block": r["per_block"],
+                "executed": {}, "checked": f"shared-bank recurrence bound {r['bank_recurrence']} per block "
+                                          f"(arithmetic; not executed)"}
     small, big = r["unrolled"]
     # program length in bundles (the simulator does not count empty bundles, which a period can contain)
     return {"ii": r["ii"], "ii_floor": r["ii_floor"], "marginal": big["bundles"] - small["bundles"],
@@ -659,6 +682,10 @@ def main():
     parser.add_argument("--programs", nargs="+", default=list(PROGRAMS))
     parser.add_argument("--seconds", type=float, default=10.0)
     parser.add_argument("--steady", type=int, default=0, help="modulo-schedule blocks of this many groups")
+    parser.add_argument("--store-background", type=int, default=0,
+                        help="extra stores per group standing for the rest of the kernel's STORE demand")
+    parser.add_argument("--shared-bank", action="store_true",
+                        help="routed groups share one bank (the compiler's lowering): add the recurrence")
     parser.add_argument("--flow-background", type=int, default=0,
                         help="extra vselects per group standing for the rest of the kernel's flow")
     args = parser.parse_args()
@@ -670,11 +697,13 @@ def main():
                     continue  # its R6 mix differs by group; not a repeating block
                 if sites == 1 and name == "rewrite-route6":
                     continue
-                r = steady(name, args.steady, sites, args.groups, args.seconds, flow_background=args.flow_background)
+                r = steady(name, args.steady, sites, args.groups, args.seconds, flow_background=args.flow_background,
+                           store_background=args.store_background, shared_bank=args.shared_bank)
                 out.append(r)
                 print(f"{name:16} sites={sites} block={r['block']} II floor={r['ii_floor']} II={r['ii']} "
                       f"tried={r['tried']} per-block={r['per_block']} "
-                      + " ".join(f"G={u['groups']}:{u['cycles']}" for u in r.get("unrolled", [])), flush=True)
+                      + " ".join(f"G={u['groups']}:{u['cycles']}" for u in r.get("unrolled", []))
+                      + ("" if r.get("executed", True) else " [shared-bank bound, not executed]"), flush=True)
         print(json.dumps(out))
         return
     rows = []

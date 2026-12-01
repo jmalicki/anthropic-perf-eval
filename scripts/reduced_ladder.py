@@ -565,17 +565,22 @@ LOADED_INTERFACE = ("steady state, blocks of 8 groups: per group h1=H(Z), h2=H(h
                     "cycles = executed cycles per extra block (32 vs 24 groups)")
 LOADED_SITES = {"1site": 1, "2site": 2}
 # flow background per group making native's FLOW share match the graded 895's (846 / 895)
-LOADED_BACKGROUND = {"1site": (0, 2), "2site": (0, 3)}
+LOADED_BACKGROUND = {"1site": ((0, 0), (2, 0)), "2site": ((0, 0), (3, 0), (3, 12))}
+# (flow, store) background per group. Store 12 stands for the kernel's STORE demand around R6
+# (the R7 grandchild bank's 1,024 scalar stores land there): without it the rung flattered the
+# memory route (77 vs 78), which lost 932/933/988 against 895 at 16 rounds.
 LOADED_PAIRS = {"1site": (("native-today", "880-form"), ("rewrite-overlap", "880-form"), ("native-today", "864-form")),
                 "2site": (("native-today", "864-form"), ("rewrite-overlap", "864-form"),
                           ("rewrite-route6", "864-form"), ("native-route6", "864-form"), ("864-route6", "864-form"))}
 
 
-def _nwa_loaded(sites: int, background: int, native: str, reference: str):
+def _nwa_loaded(sites: int, background: tuple, native: str, reference: str):
     def run(ctx: Context) -> Outcome:
         from scripts.research import child_select_loaded as cl
 
-        sides = [cl.marginal(name, sites, background) for name in (native, reference)]
+        flow, store = background
+        sides = [cl.marginal(name, sites, flow, store_background=store, shared_bank=True)
+                 for name in (native, reference)]
         progs = []
         for name, side in zip((native, reference), sides):
             per = side["per_block"]
@@ -592,11 +597,13 @@ def _nwa_loaded(sites: int, background: int, native: str, reference: str):
 
 for _site, _n in LOADED_SITES.items():
     for _bg in LOADED_BACKGROUND[_site]:
+        _tag = f"bg{_bg[0]}" + (f"s{_bg[1]}" if _bg[1] else "")
         for _native, _ref in LOADED_PAIRS[_site]:
             register(Rung(
-                name=f"nwa-loaded/{_site}/bg{_bg}/{_native}-vs-{_ref}", family="nwa-child-select",
-                interface=LOADED_INTERFACE + (f"; {_bg} extra vselects per group stand for the rest of the kernel's "
-                                              "FLOW" if _bg else ""),
+                name=f"nwa-loaded/{_site}/{_tag}/{_native}-vs-{_ref}", family="nwa-child-select",
+                interface=LOADED_INTERFACE + (f"; per group {_bg[0]} extra vselects and {_bg[1]} extra stores stand for "
+                                              "the rest of the kernel's FLOW and STORE; routed groups share one bank"
+                                              if any(_bg) else ""),
                 machine="full 12/6/2/2/1",
                 contract="values in scratch vs Python oracle; scratch enlarged (placement not binding)",
                 native_how=f"scripts/research/child_select_loaded.py {_native}",
