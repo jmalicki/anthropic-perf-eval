@@ -1615,7 +1615,8 @@ impl SsaTickTockKernelBuilder {
         target_base: VReg,
         offset: u32,
         stride: u32,
-    ) -> (VReg, Vec<VReg>, Vec<VReg>) {
+        full_two_bit: bool,
+    ) -> (VReg, Vec<VReg>, Vec<VReg>, Vec<VReg>) {
         let k = depth - old.depth;
         let span = 1u32 << k;
         let old_stride = old.stride() as u32;
@@ -1655,13 +1656,22 @@ impl SsaTickTockKernelBuilder {
             let right = adjusted_bias(bias);
             vec![right, left]
         };
+        let full = if full_two_bit {
+            debug_assert_eq!(k, 2);
+            // Reuse the two baseline arm constants. Additional constants
+            // pay only for the low-bit-one offsets, once for the whole round.
+            vec![biases[0], adjusted_bias(bias.wrapping_sub(stride)),
+                 biases[1], adjusted_bias(bias.wrapping_sub(3 * stride))]
+        } else {
+            Vec::new()
+        };
         let scale = self.v_constant(multiplier as i64);
         let tail = if wide {
             Vec::new()
         } else {
             (0..k - 1).rev().map(|bit| self.v_constant(-((stride as i64) << bit))).collect()
         };
-        (scale, biases, tail)
+        (scale, biases, tail, full)
     }
 
     fn emit_reused_packet_address(
@@ -1669,11 +1679,13 @@ impl SsaTickTockKernelBuilder {
         group: usize,
         prior: usize,
         depth: usize,
-        terms: &(VReg, Vec<VReg>, Vec<VReg>),
+        terms: &(VReg, Vec<VReg>, Vec<VReg>, Vec<VReg>),
+        full_two_bit: bool,
     ) -> VReg {
         let (old_round, old_address) = self.ctx.packet_address[group].unwrap();
         debug_assert_eq!(old_round, prior);
-        let (scale, biases, tail) = terms;
+        let (scale, narrow, tail, full) = terms;
+        let biases = if full_two_bit { full } else { narrow };
         let path = &self.ctx.path_bits[group];
         let bias = match biases.as_slice() {
             [right, left] => self.emit.emit_vselect(path[depth], *left, *right),
@@ -1685,6 +1697,9 @@ impl SsaTickTockKernelBuilder {
             _ => unreachable!("packet address bias cardinality"),
         };
         let mut address = self.emit.emit_fma(old_address, *scale, bias);
+        if full_two_bit {
+            return address;
+        }
         if biases.len() == 4 {
             address = self.emit.emit_valu(Opcode::Sub, address, path[depth + 2]);
         } else {
@@ -2028,7 +2043,8 @@ impl SsaTickTockKernelBuilder {
                         (forest_p, (level_last_index(tree_depth) / 2 - lane as i64) as u32, 1)
                     }
                 };
-                let terms = self.packet_address_reuse_terms(old, tree_depth, target_base, offset, stride);
+                let full = self.config.spec.packet_address_full_bias_sites.iter().any(|&(r, _)| r == round);
+                let terms = self.packet_address_reuse_terms(old, tree_depth, target_base, offset, stride, full);
                 (prior, old.depth, prefix, terms)
             });
         let mirrored = self.mirrored_index();
@@ -2086,7 +2102,8 @@ impl SsaTickTockKernelBuilder {
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix)
                         {
-                            let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms);
+                            let full = self.config.spec.packet_address_full_bias_sites.contains(&(round, g));
+                            let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms, full);
                             if defer_packet_reuse {
                                 let original = self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base);
                                 self.defer_packet_address(original, alternative)
@@ -2131,7 +2148,7 @@ impl SsaTickTockKernelBuilder {
                 } else if let Some((prior, depth, _, terms)) =
                     packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && packet.is_none())
                 {
-                    let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms);
+                    let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms, false);
                     if defer_packet_reuse {
                         let base = pointer_start_base.unwrap_or(v_base);
                         let idx = self.ctx.all_idx[g].unwrap();
