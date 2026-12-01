@@ -99,13 +99,17 @@ nine-site version.
 ## Schedule-free provider handoff
 
 The normal count-bound planner also discovers the choice in the virtual SSA
-and emits a source-bound typed provider plan. The coordinate contract is
-`P=i+1`. The virtual production explicitly chooses restored-state AND
+and emits a source-bound typed provider plan. The layout adapter must establish
+`P=i+1` and the native one-minus-lazy-parity addend for that arm. The virtual production explicitly chooses restored-state AND
 forwarding versus retaining the original select. A plan can select a site
 even when its restored value is scheduled too late in the source. Neither
 the source issue order nor the register-to-scratch map participates in
-matching or binding the plan. The typed producer counts are a count
-relaxation, and the source plan still identifies the native cover when the
+matching or binding the plan. The native unplaced SSA export reports hidden
+keep-live uses, precomputed deltas and observations. The matcher also checks
+explicit RAW and memory-edge users of the retired operations. Missing
+auxiliary-use metadata is accepted only for the exact archived source.
+Any constant restoring XOR with an odd low bit admits the parity identity.
+The typed producer counts are a count relaxation, and the source plan still identifies the native cover when the
 optimizer cannot provide a cover.
 
 ```sh

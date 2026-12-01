@@ -7,7 +7,12 @@ import json
 
 from .providers import Port, Problem, Provider, Work, solve, validate_cover
 
-SCHEMA = "true-parity-forward/1"
+SCHEMA = "true-parity-forward/2"
+# Only the archived graded source has independent provenance for a dump
+# that predates auxiliary-use export. Generic plans require the native export.
+ARCHIVED_GRAPH = "72f38027fa90cfe6d41606eac847c42db1ed994bef89721aab0b3fb1ebf8bef8"
+COORDINATE = "index-plus-one"
+NATIVE_ADDEND = "one-minus-lazy-parity"
 
 
 @dataclass(frozen=True)
@@ -42,15 +47,47 @@ def discover(graph):
     """Derive executable virtual edges under the caller's index-plus-one ABI."""
     ops = graph["ssa_ops"]
     defs = {o["dest"]: o for o in ops if o.get("dest")}
+    if "auxiliary_uses" not in graph and source_digest(graph) != ARCHIVED_GRAPH:
+        raise ValueError("unplaced source must export its auxiliary SSA uses")
     uses = defaultdict(list)
+    keep_uses = defaultdict(set)
+    ordered_by = defaultdict(set)
+    memory_by = defaultdict(set)
+    observed = set()
+    by_id = {op["id"] for op in ops}
+    aux_ids = set()
+    for entry in graph.get("auxiliary_uses", ()):
+        owner = entry["op"]
+        if owner not in by_id or owner in aux_ids:
+            raise ValueError("malformed auxiliary SSA use owner")
+        aux_ids.add(owner)
+        for name in entry["reads"]:
+            keep_uses[name].add(owner)
+        if entry["reads"] or entry["observed"]:
+            observed.add(owner)
     for op in ops:
         for name in operands(op):
             uses[name].append(op)
+        for pred in op.get("dep_ids", ()):
+            ordered_by[pred].add(op["id"])
+        for edge in op.get("mem_deps", ()):
+            memory_by[edge["source"]].add(op["id"])
+        for encoding in op.get("const_encodings", ()):
+            for pred in encoding.get("producers", ()):
+                ordered_by[pred].add(op["id"])
     aliases = {f"v{v}_v": tuple(f"v{i}_s" for i in lanes)
                for v, lanes in graph.get("vector_group_lanes", {}).items()}
 
     def is_private(name, user):
-        return uses[name] == [user] and not any(uses[lane] for lane in aliases.get(name, ()))
+        owner = defs[name]["id"]
+        return (
+            uses[name] == [user]
+            and not any(uses[lane] for lane in aliases.get(name, ()))
+            and not any(keep_uses[node] for node in (name, *aliases.get(name, ())))
+            and ordered_by[owner] <= {user["id"]}
+            and not memory_by[owner] and not defs[name].get("mem_deps")
+            and owner not in observed
+        )
 
     def literal(name):
         op = defs.get(name) or {}
@@ -92,7 +129,7 @@ def discover(graph):
             (restored,) = [op["dest"] for op in uses[lazy]
                            if (op["engine"], op["opcode"]) == ("valu", "^")
                            and len(operands(op)) == 2 and operands(op)[0] == lazy
-                           and literal(operands(op)[1]) == 0xb55a4f09 and
+                           and (mask := literal(operands(op)[1])) is not None and mask & 1 and
                            (uses[op["dest"]] or any(uses[lane] for lane in aliases.get(op["dest"], ())))]
         except (ValueError, KeyError, TypeError):
             continue
@@ -123,9 +160,11 @@ def provider_problem(sites):
 
 
 def source_digest(graph):
-    fields = ("id", "engine", "opcode", "srcs", "dest", "region", "keep_live", "trace_id")
+    fields = ("id", "engine", "opcode", "srcs", "dest", "region", "keep_live", "trace_id",
+              "dep_ids", "mem_deps", "const_encodings")
     shapes = [{key: op.get(key) for key in fields} for op in graph["ssa_ops"]]
-    raw = json.dumps([shapes, graph.get("vector_group_lanes", {})], sort_keys=True, separators=(",", ":")).encode()
+    binding = [shapes, graph.get("vector_group_lanes", {}), graph.get("auxiliary_uses")]
+    raw = json.dumps(binding, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -144,14 +183,14 @@ def make_plan(graph, *, requested=None, deterministic_time=1.0):
             raise ValueError("requested parity site is outside the typed source")
         cover = [site.provider_id("forward" if site.identity in requested else "native") for site in sites]
     validate_cover(problem, cover)
-    return {"schema": SCHEMA, "source": source_digest(graph), "coordinate": "index-plus-one",
-            "providers": list(cover), "count_result": result}
+    return {"schema": SCHEMA, "source": source_digest(graph), "coordinate": COORDINATE,
+            "native_addend": NATIVE_ADDEND, "providers": list(cover), "count_result": result}
 
 
 def selection(plan, graph):
     """Re-derive the typed cover from a fresh source before physical placement."""
-    if (plan.get("schema"), plan.get("source"), plan.get("coordinate")) != (
-        SCHEMA, source_digest(graph), "index-plus-one"
+    if (plan.get("schema"), plan.get("source"), plan.get("coordinate"), plan.get("native_addend")) != (
+        SCHEMA, source_digest(graph), COORDINATE, NATIVE_ADDEND
     ):
         raise ValueError("parity plan source or coordinate does not match")
     sites = discover(graph)

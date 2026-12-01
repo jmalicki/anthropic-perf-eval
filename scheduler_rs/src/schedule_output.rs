@@ -409,8 +409,26 @@ struct SsaScheduleOutput {
 pub(crate) fn unplaced_ssa_json(
     ops: &[crate::types::SsaOp], forest_height: usize, batch_size: usize, rounds: usize,
 ) -> serde_json::Value {
+    let auxiliary_uses: Vec<_> = ops
+        .iter()
+        .filter_map(|op| {
+            let reads: Vec<_> = op
+                .keep_live
+                .iter()
+                .flatten()
+                .chain(op.delta_vreg.iter())
+                .map(|reg| format!("v{}_{}", reg.id, if reg.is_scalar() { "s" } else { "v" }))
+                .collect();
+            (!reads.is_empty() || op.trace_id.is_some()).then(|| serde_json::json!({
+                "op": op.id,
+                "reads": reads,
+                "observed": op.trace_id.is_some(),
+            }))
+        })
+        .collect();
     serde_json::json!({
         "ssa_ops": serialize_ssa_ops(ops),
+        "auxiliary_uses": auxiliary_uses,
         "run_options": {"forest_height": forest_height, "batch_size": batch_size, "rounds": rounds},
     })
 }
