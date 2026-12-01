@@ -113,8 +113,8 @@ pub struct SsaScratchContext {
     pub packet_children: Vec<Vec<VReg>>,
     /// Most recent packet producer round and physical address vector by group.
     pub packet_address: Vec<Option<(usize, VReg)>>,
-    /// Gathered record field with the next record's physical address anchor.
-    pub packet_anchor: Vec<Option<VReg>>,
+    /// One rightmost target anchor or four ordinary-order target addresses per group.
+    pub packet_anchors: Vec<Vec<VReg>>,
     /// The producer has already mixed its node into the round input.
     pub packet_mixed: Vec<bool>,
     pub all_val: Vec<Option<VReg>>,   // [n_groups] - val vectors
@@ -241,7 +241,7 @@ impl SsaScratchContext {
             all_idx: vec![None; n_groups],
             packet_children: vec![Vec::new(); n_groups],
             packet_address: vec![None; n_groups],
-            packet_anchor: vec![None; n_groups],
+            packet_anchors: vec![Vec::new(); n_groups],
             packet_mixed: vec![false; n_groups],
             all_val: vec![None; n_groups],
             path_bits: vec![Vec::new(); n_groups],

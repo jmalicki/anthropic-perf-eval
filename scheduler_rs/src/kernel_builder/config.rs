@@ -1044,14 +1044,15 @@ impl ProblemSpec {
         if self.packet_records.is_empty() {
             return Ok(());
         }
-        // These carries consume the preceding physical address. Complex
-        // record windows have additional offsets and need a separate adapter.
+        // Carries require the preceding physical address to exist for all
+        // checked groups. Shared layouts have a separate second lookup.
         let carry = self.packet_address_reuse_prefix.is_some() || self.deep_pointer_mode != DeepPointerMode::Off;
-        let ordinary_records = self.packet_records.iter().all(|r| !r.lookbehind
-            && r.shared.is_none() && r.anchor.is_none() && r.lookup == RecordLookup::Mirrored);
+        let ordinary_records = self.packet_records.iter().all(|record| {
+            record.shared.is_none() && record.users.is_none()
+        });
         if self.packet_groups != 0 || !self.shallow_packet_groups.is_empty()
             || self.packet_third_level_groups.is_some() || (carry && !ordinary_records)
-            || (self.raw_root_groups != 0 && self.packet_records.iter().any(|r| r.depth == 0))
+            || !matches!(self.deep_pointer_mode, DeepPointerMode::Off | DeepPointerMode::WindowFlow)
             || self.enable_partition_stores || self.enable_lazy_partition || self.index_form != IndexForm::Mirrored
             || !self.values_only || self.batch_size == 0 || self.batch_size % crate::types::VLEN != 0
             || self.forest_height >= 29 || self.n_nodes != (1 << (self.forest_height + 1)) - 1
@@ -1147,7 +1148,10 @@ impl ProblemSpec {
                     {
                         return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
                     }
-                    fields.push(anchor.field);
+                    if anchor.field >= table.stride() || anchor.width() > table.stride() - anchor.field {
+                        return Err(format!("packet pointer fields escape the record at depth {}", record.depth));
+                    }
+                    fields.extend(anchor.field..anchor.field + anchor.width());
                 }
                 if record.lookup == RecordLookup::Anchor {
                     let source = self.packet_records.iter().find(|source| {
@@ -1966,9 +1970,12 @@ impl KernelConfig {
     /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
+        // Coalescing checks the whole load footprint and intervening writes.
+        // PackXor is scratch-only when no child-arm bank is requested.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress | TransformKind::PackXor | TransformKind::CoalesceLoads));
+                TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                    | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }
