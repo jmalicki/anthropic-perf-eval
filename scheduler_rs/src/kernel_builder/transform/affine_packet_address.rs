@@ -142,11 +142,20 @@ fn match_site(
     let dest = instruction.dest.filter(|v| v.is_vector())?;
     let lanes = graph.group_lanes(dest)?;
     let readers = graph.readers(address);
-    if !live[address] || readers.len() != VLEN || lanes.len() != VLEN {
+    if !live[address] || lanes.len() != VLEN {
+        return None;
+    }
+    // The rewrite keeps the address VReg and proves its value equal, so readers of the whole
+    // vector (e.g. a bilinear record address built on it) may stay; the lanes must be read
+    // by exactly the eight packet loads.
+    let lane_readers: Vec<usize> = readers.iter().copied()
+        .filter(|&r| graph.ops[r].srcs.iter().any(|s| s.as_vreg().is_some_and(|v| lanes.contains(&v))))
+        .collect();
+    if lane_readers.len() != VLEN {
         return None;
     }
     let mut remaining_lanes = lanes.to_vec();
-    for &reader in readers {
+    for &reader in &lane_readers {
         let reader = &graph.ops[reader];
         let [Operand::VReg(lane)] = reader.srcs.as_slice() else {
             return None;
