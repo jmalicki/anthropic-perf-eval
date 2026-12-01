@@ -16,6 +16,7 @@ Variants (all on the graded 895 plan, address forms rematerialised per build):
 For each arm's minimum kernel it also runs the strict upstream suite and the frame-preserving
 contract check (scripts/memory_contract_report.py, PR #262). Writes ``--json``.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -35,8 +36,7 @@ def variants(control_kernel: Path, doses=(8, 16), route_doses=(8, 16, 32)):
     order = sorted(contention, key=lambda s: (contention[s], s))
     r4 = [s for s in order if s[0] == 4]
     budget = r4 + [s for s in order if s[0] == 15]
-    strided = lambda sites: {"packet_layout": "child-first",
-                             "packet_strided_selects": [[r, g, 2] for r, g in sites]}
+    strided = lambda sites: {"packet_layout": "child-first", "packet_strided_selects": [[r, g, 2] for r, g in sites]}
     out = {"child-first": strided([])}
     for n in doses:
         out[f"r4-{n}"] = strided(r4[:n])
@@ -49,10 +49,24 @@ def variants(control_kernel: Path, doses=(8, 16), route_doses=(8, 16, 32)):
 
 
 def check_kernel(path: Path) -> dict:
-    strict = subprocess.run(["sh", "scripts/check_upstream.sh", "--strict", "--kernel", str(path)],
-                            cwd=ROOT, capture_output=True, text=True)
-    contract = subprocess.run([sys.executable, "-m", "scripts.memory_contract_report", "--kernel", str(path),
-                               "--contract", "frame-preserving", "--enforce"], cwd=ROOT, capture_output=True, text=True)
+    strict = subprocess.run(
+        ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", str(path)], cwd=ROOT, capture_output=True, text=True
+    )
+    contract = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.memory_contract_report",
+            "--kernel",
+            str(path),
+            "--contract",
+            "frame-preserving",
+            "--enforce",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
     return {"strict": strict.returncode == 0, "frame_preserving": contract.returncode == 0}
 
 
@@ -60,10 +74,15 @@ def summarize(name, rows):
     good = {k: r for k, r in rows.items() if r.get("proved") and r.get("passed")}
     cyc = sorted(r["cycles"] for r in good.values())
     best = min(good, key=lambda k: (good[k]["cycles"], good[k]["lanes"])) if good else None
-    return {"min": cyc[0] if cyc else None, "list": cyc, "failed": sorted(set(rows) - set(good)),
-            "best_setting": best, "best_lanes": good[best]["lanes"] if best else None,
-            "lanes_at_plan": rows.get("plan/justify10", {}).get("lanes"),
-            "sites": {k: v for k, v in (rows.get("plan/justify10", {}).get("transform_sites") or {}).items()}}
+    return {
+        "min": cyc[0] if cyc else None,
+        "list": cyc,
+        "failed": sorted(set(rows) - set(good)),
+        "best_setting": best,
+        "best_lanes": good[best]["lanes"] if best else None,
+        "lanes_at_plan": rows.get("plan/justify10", {}).get("lanes"),
+        "sites": {k: v for k, v in (rows.get("plan/justify10", {}).get("transform_sites") or {}).items()},
+    }
 
 
 def main():
@@ -100,12 +119,20 @@ def main():
         summary["overrides"] = over
         results["arms"][name] = {"summary": summary}
         c = results["arms"]["control"]["summary"]["min"]
-        verdict = ("PAYS" if summary["min"] is not None and summary["min"] < c else
-                   "equal min" if summary["min"] == c else "LOSES")
+        verdict = (
+            "PAYS"
+            if summary["min"] is not None and summary["min"] < c
+            else "equal min"
+            if summary["min"] == c
+            else "LOSES"
+        )
         summary["verdict"] = verdict
-        print(f"== {name}: min {summary['min']} list {summary['list']} failed {summary['failed']} "
-              f"lanes(plan) {summary['lanes_at_plan']} strict {summary.get('strict')} "
-              f"frame {summary.get('frame_preserving')} -> {verdict}", flush=True)
+        print(
+            f"== {name}: min {summary['min']} list {summary['list']} failed {summary['failed']} "
+            f"lanes(plan) {summary['lanes_at_plan']} strict {summary.get('strict')} "
+            f"frame {summary.get('frame_preserving')} -> {verdict}",
+            flush=True,
+        )
         args.json.write_text(json.dumps(results, indent=1, default=str))
     results["arms"]["control"]["summary"]["cycles"] = {k: r.get("cycles") for k, r in ctl_rows.items()}
     args.json.write_text(json.dumps(results, indent=1, default=str))

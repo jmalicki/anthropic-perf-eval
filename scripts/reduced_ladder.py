@@ -529,9 +529,11 @@ register(
 
 GRADED_895 = ROOT / "artifacts" / "address-contracts" / "graded.kernel.json"
 GRADED_895_SHA256 = "44c955eca6bc894580834b9df1a7bedc2d1615772e908f86e0a3bb052f6ffb23"
-NWA_INTERFACE = ("one group, round r: live-ins P (record address), S (round r-1 state), T (round r-1 hash "
-                 "output), B (branch bit) per lane -> X=S^root(P), Y=T^child(P,B) (round r hash input); "
-                 "record layout and placement are the lowering's own; T released at cycle 8, B at 9")
+NWA_INTERFACE = (
+    "one group, round r: live-ins P (record address), S (round r-1 state), T (round r-1 hash "
+    "output), B (branch bit) per lane -> X=S^root(P), Y=T^child(P,B) (round r hash input); "
+    "record layout and placement are the lowering's own; T released at cycle 8, B at 9"
+)
 NWA_SITES = {"r4-g0": (4, 0), "r6-g0": (6, 0), "r15-g1": (15, 1)}
 
 
@@ -539,9 +541,11 @@ def graded_895() -> Path:
     import hashlib
 
     if not GRADED_895.exists():
-        raise MissingInput(f"{GRADED_895} absent: run `uv run python -m scripts.verify_address_execution_contracts "
-                           "--out artifacts/address-contracts` (needs the native extension) or copy the graded 895 "
-                           "kernel there")
+        raise MissingInput(
+            f"{GRADED_895} absent: run `uv run python -m scripts.verify_address_execution_contracts "
+            "--out artifacts/address-contracts` (needs the native extension) or copy the graded 895 "
+            "kernel there"
+        )
     if hashlib.sha256(GRADED_895.read_bytes()).hexdigest() != GRADED_895_SHA256:
         raise MissingInput(f"{GRADED_895} is not the graded 895 kernel (sha256 {GRADED_895_SHA256[:12]}...)")
     return GRADED_895
@@ -563,48 +567,84 @@ def _nwa(site: str, native_side: str, donor: int, profile: str):
             else:
                 frag = cs.tape_fragment(public_tape(which), rnd, group)
             solved, code = cs.measure(frag, caps, late=8)
-            checked = (cs.check_rewrite(frag, solved["times"], cases) if which == "rewrite"
-                       else cs.check_tape(frag, solved["times"], cases))
+            checked = (
+                cs.check_rewrite(frag, solved["times"], cases)
+                if which == "rewrite"
+                else cs.check_tape(frag, solved["times"], cases)
+            )
             sides.append((frag, solved, code, checked))
         (nf, ns, nc, nchk), (rf, rs, rc, rchk) = sides
-        note = {"today": "graded 895 slice: pack-XOR (both arms XORed, one vselect)",
-                "rewrite": "hand lowering of the overlap form on child-first records; no compiler emission yet"}
+        note = {
+            "today": "graded 895 slice: pack-XOR (both arms XORed, one vselect)",
+            "rewrite": "hand lowering of the overlap form on child-first records; no compiler emission yet",
+        }
         return Outcome(
-            native=Program(ns["upper_bound"], issue_counts(nc), nchk, note=note[native_side]),
-            reference=Program(rs["upper_bound"], issue_counts(rc), rchk,
-                              note=f"{donor} slice, retimed (CP-SAT optimal for its fixed placement)"),
-            bounds=[Bound(ns["lower_bound"], "native program's fixed DAG and placement", f"CP-SAT {ns['status']}"),
-                    Bound(rs["lower_bound"], "reference fixed DAG and placement", f"CP-SAT {rs['status']}")],
+            native=Program.from_bundles(
+                nc, ctx, nchk, cycles=ns["upper_bound"], solver_status=ns["status"], note=note[native_side]
+            ),
+            reference=Program.from_bundles(
+                rc,
+                ctx,
+                rchk,
+                cycles=rs["upper_bound"],
+                solver_status=rs["status"],
+                note=f"{donor} slice, retimed (CP-SAT optimal for its fixed placement)",
+            ),
+            bounds=[
+                Bound(ns["lower_bound"], "native program's fixed DAG and placement", f"CP-SAT {ns['status']}"),
+                Bound(rs["lower_bound"], "reference fixed DAG and placement", f"CP-SAT {rs['status']}"),
+            ],
         )
+
     return run
 
 
 for _site in NWA_SITES:
     for _native, _donor in (("today", 880), ("rewrite", 880), ("today", 864)):
         for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1")):
-            register(Rung(
-                name=f"nwa/{_site}/{_native}-vs-{_donor}/{_profile}", family="nwa-child-select",
-                interface=NWA_INTERFACE, machine=_caps,
-                contract="memory immutable; tape slices replayed against the full run's per-op writes",
-                native_how=("graded 895 tape slice (scripts/research/child_select_fragment.py)" if _native == "today"
-                            else "child_select_fragment.rewrite_program (hand lowering, child-first records)"),
-                reference_how=f"{_donor} tape slice, same harness", reference_kind="public-tape",
-                run=_nwa(_site, _native, _donor, _profile), cost="light",
-                doc="docs/research/child-select-consumer.md"))
+            register(
+                Rung(
+                    name=f"nwa/{_site}/{_native}-vs-{_donor}/{_profile}",
+                    family="nwa-child-select",
+                    native_kind="compiler" if _native == "today" else "hand-emitter",
+                    interface=NWA_INTERFACE,
+                    machine=_caps,
+                    contract="memory immutable; tape slices replayed against the full run's per-op writes",
+                    native_how=(
+                        "graded 895 tape slice (scripts/research/child_select_fragment.py)"
+                        if _native == "today"
+                        else "child_select_fragment.rewrite_program (hand lowering, child-first records)"
+                    ),
+                    reference_how=f"{_donor} tape slice, same harness",
+                    reference_kind="public-tape",
+                    run=_nwa(_site, _native, _donor, _profile),
+                    cost="light",
+                    doc="docs/research/child-select-consumer.md",
+                )
+            )
 
 
-LOADED_INTERFACE = ("steady state, blocks of 8 groups: per group h1=H(Z), h2=H(h1), R3 record address, root XOR, "
-                    "h3, bit, child select + XOR, h4 [two sites: + R5 address, root XOR, h5, bit, R6 child, h6]; "
-                    "cycles = executed cycles per extra block (32 vs 24 groups)")
+LOADED_INTERFACE = (
+    "steady state, blocks of 8 groups: per group h1=H(Z), h2=H(h1), R3 record address, root XOR, "
+    "h3, bit, child select + XOR, h4 [two sites: + R5 address, root XOR, h5, bit, R6 child, h6]; "
+    "cycles = executed cycles per extra block (32 vs 24 groups)"
+)
 LOADED_SITES = {"1site": 1, "2site": 2}
 # flow background per group making native's FLOW share match the graded 895's (846 / 895)
 LOADED_BACKGROUND = {"1site": ((0, 0), (2, 0)), "2site": ((0, 0), (3, 0), (3, 12))}
 # (flow, store) background per group. Store 12 stands for the kernel's STORE demand around R6
 # (the R7 grandchild bank's 1,024 scalar stores land there): without it the rung flattered the
 # memory route (77 vs 78), which lost 932/933/988 against 895 at 16 rounds.
-LOADED_PAIRS = {"1site": (("native-today", "880-form"), ("rewrite-overlap", "880-form"), ("native-today", "864-form")),
-                "2site": (("native-today", "864-form"), ("rewrite-overlap", "864-form"),
-                          ("rewrite-route6", "864-form"), ("native-route6", "864-form"), ("864-route6", "864-form"))}
+LOADED_PAIRS = {
+    "1site": (("native-today", "880-form"), ("rewrite-overlap", "880-form"), ("native-today", "864-form")),
+    "2site": (
+        ("native-today", "864-form"),
+        ("rewrite-overlap", "864-form"),
+        ("rewrite-route6", "864-form"),
+        ("native-route6", "864-form"),
+        ("864-route6", "864-form"),
+    ),
+}
 
 
 def _nwa_loaded(sites: int, background: tuple, native: str, reference: str):
@@ -614,19 +654,37 @@ def _nwa_loaded(sites: int, background: tuple, native: str, reference: str):
         flow, store = background
         # only the as-built rows (store background) model the compiler's shared bank; the others
         # are the design target with a bank per routed group
-        sides = [cl.marginal(name, sites, flow, store_background=store, shared_bank=bool(store))
-                 for name in (native, reference)]
+        sides = [
+            cl.marginal(name, sites, flow, store_background=store, shared_bank=bool(store))
+            for name in (native, reference)
+        ]
         progs = []
         for name, side in zip((native, reference), sides):
+            if "code" not in side:  # a shared-bank bound that the packing does not execute
+                progs.append(None)
+                continue
             per = side["per_block"]
-            issues = {"alu": per["alu"], "valu": per["valu_fixed"] + per["shiftable"], "load": per["load"],
-                      "store": per["store"], "flow": per["flow"]}
-            progs.append(Program(side["marginal"], issues, side["checked"],
-                                 note=f"{name}: II {side['ii']} (floor {side['ii_floor']}); issues per block with "
-                                      f"every shiftable op counted as VALU; lanes {per['lanes']}"))
-        return Outcome(native=progs[0], reference=progs[1], bounds=[
-            Bound(sides[0]["ii_floor"], "native program's per-block demand (capacity floor, attained)", "arithmetic"),
-            Bound(sides[1]["ii_floor"], "reference per-block demand (capacity floor, attained)", "arithmetic")])
+            progs.append(
+                Program.from_bundles(
+                    side["code"],
+                    ctx,
+                    side["checked"],
+                    cycles=side["marginal"],
+                    note=f"{name}: cycles = II per 8-group block {side['ii']} (floor {side['ii_floor']}, "
+                    f"attained); issue counts are the 32-group program's; lanes per block {per['lanes']}",
+                )
+            )
+        return Outcome(
+            native=progs[0],
+            reference=progs[1],
+            bounds=[
+                Bound(
+                    sides[0]["ii_floor"], "native program's per-block demand (capacity floor, attained)", "arithmetic"
+                ),
+                Bound(sides[1]["ii_floor"], "reference per-block demand (capacity floor, attained)", "arithmetic"),
+            ],
+        )
+
     return run
 
 
@@ -634,20 +692,33 @@ for _site, _n in LOADED_SITES.items():
     for _bg in LOADED_BACKGROUND[_site]:
         _tag = f"bg{_bg[0]}" + (f"s{_bg[1]}" if _bg[1] else "")
         for _native, _ref in LOADED_PAIRS[_site]:
-            register(Rung(
-                name=f"nwa-loaded/{_site}/{_tag}/{_native}-vs-{_ref}", family="nwa-child-select",
-                interface=LOADED_INTERFACE + (
-                    f"; per group {_bg[0]} extra vselects and {_bg[1]} extra stores stand for the rest of the kernel's "
-                    "FLOW and STORE; routed groups share one bank (AS BUILT: the compiler's route lowering)"
-                    if _bg[1] else
-                    (f"; per group {_bg[0]} extra vselects stand for the rest of the kernel's FLOW" if _bg[0] else "")
-                    + "; STORE otherwise free, a bank per routed group (DESIGN TARGET for the route, not the build)"),
-                machine="full 12/6/2/2/1",
-                contract="values in scratch vs Python oracle; scratch enlarged (placement not binding)",
-                native_how=f"scripts/research/child_select_loaded.py {_native}",
-                reference_how=f"{_ref}: the public consumer and address forms re-emitted at this shape",
-                reference_kind="public-motif", run=_nwa_loaded(_n, _bg, _native, _ref), cost="light",
-                doc="docs/research/child-select-consumer.md"))
+            register(
+                Rung(
+                    name=f"nwa-loaded/{_site}/{_tag}/{_native}-vs-{_ref}",
+                    family="nwa-child-select",
+                    native_kind="hand-emitter",
+                    interface=LOADED_INTERFACE
+                    + (
+                        f"; per group {_bg[0]} extra vselects and {_bg[1]} extra stores stand for the rest of the kernel's "
+                        "FLOW and STORE; routed groups share one bank (AS BUILT: the compiler's route lowering)"
+                        if _bg[1]
+                        else (
+                            f"; per group {_bg[0]} extra vselects stand for the rest of the kernel's FLOW"
+                            if _bg[0]
+                            else ""
+                        )
+                        + "; STORE otherwise free, a bank per routed group (DESIGN TARGET for the route, not the build)"
+                    ),
+                    machine="full 12/6/2/2/1",
+                    contract="values in scratch vs Python oracle; scratch enlarged (placement not binding)",
+                    native_how=f"scripts/research/child_select_loaded.py {_native}",
+                    reference_how=f"{_ref}: the public consumer and address forms re-emitted at this shape",
+                    reference_kind="public-motif",
+                    run=_nwa_loaded(_n, _bg, _native, _ref),
+                    cost="light",
+                    doc="docs/research/child-select-consumer.md",
+                )
+            )
 
 
 # ============================================================================

@@ -70,6 +70,8 @@ def test_only_compiler_built_natives_are_marked_compiler():
             assert name.startswith(("cold/", "public-bank/")) or "/generic-vs-" in name, name
         if rung.family == "external":
             assert rung.native_kind == "none", name
+        if name.startswith("nwa-loaded/") or (name.startswith("nwa/") and "/rewrite-vs-" in name):
+            assert rung.native_kind == "hand-emitter", name
 
 
 def test_register_refuses_duplicates():

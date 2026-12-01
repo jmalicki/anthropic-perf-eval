@@ -1,4 +1,5 @@
 """NW-A child-select fragment cases. Run in a child pytest by tests/test_child_select_fragment.py (OR-Tools)."""
+
 import pytest
 
 from scripts.research import child_select_fragment as cs
@@ -44,6 +45,7 @@ def test_rewrite_program_retimed_by_cp_sat():
 @pytest.mark.parametrize("name", ["native-today", "rewrite-overlap", "rewrite-route6", "864-form", "864-route6"])
 def test_loaded_steady_state_attains_its_floor_and_executes(name):
     from scripts.research import child_select_loaded as cl
+
     # two-group blocks unrolled to four groups: executed on the simulator against the oracle
     r = cl.steady(name, 2, 2, [4], 1.0, flow_background=1)
     assert r["ii"] == r["ii_floor"]
@@ -52,6 +54,7 @@ def test_loaded_steady_state_attains_its_floor_and_executes(name):
 
 def test_site_chooser_respects_the_budget():
     from scripts.research.choose_child_select_sites import choose
+
     forms, used, _ = choose(880)
     assert used["flow"] <= 880 and used["load"] <= 1760 and used["store"] <= 1760
     assert sum(f == "overlap" for f in forms.values()) == 34

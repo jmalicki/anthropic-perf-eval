@@ -5,6 +5,7 @@ at ``--rounds`` (6: the R4 consumer exists; 8: R4 and R6), control vs each varia
 ``r4-N`` (child-first + demanded packet selects at R4 groups) and ``route6-N`` (bit-addressed
 memory route at R6, child_arm_banks mask 4). Prints min, list and lanes per arm.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -59,9 +60,12 @@ def arms(rounds):
 def summary(rows):
     good = [r for r in rows.values() if r.get("proved") and r.get("passed")]
     cyc = sorted(r["cycles"] for r in good)
-    return {"min": cyc[0] if cyc else None, "list": cyc,
-            "failed": sorted(k for k, r in rows.items() if r not in good),
-            "lanes_plan": rows.get("plan/justify10", {}).get("lanes")}
+    return {
+        "min": cyc[0] if cyc else None,
+        "list": cyc,
+        "failed": sorted(k for k, r in rows.items() if r not in good),
+        "lanes_plan": rows.get("plan/justify10", {}).get("lanes"),
+    }
 
 
 def main():
@@ -84,8 +88,13 @@ def main():
             rows = gn.run_arm(name, plan, {**control, **over}, rounds, out, "aa" + "b" * 30, points)
             s = summary(rows)
             c = results[rounds]["control"]["min"]
-            s["verdict"] = ("PAYS" if s["min"] is not None and c is not None and s["min"] < c
-                            else "equal min" if s["min"] == c else "LOSES")
+            s["verdict"] = (
+                "PAYS"
+                if s["min"] is not None and c is not None and s["min"] < c
+                else "equal min"
+                if s["min"] == c
+                else "LOSES"
+            )
             results[rounds][name] = s
             print(f"== rounds {rounds} {name}: {s}", flush=True)
         for rows in (ctl,):
