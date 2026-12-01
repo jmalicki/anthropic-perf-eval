@@ -483,6 +483,8 @@ def lowering_header_derived(roots, ssa=None, seed=123, base=None):
 ONES_DERIVATIONS = [  # rule vector-constants (#258, R32): value -> (VALU opcode, operand values)
     (1, "==", ()), (2, "+", (1, 1)), (3, "+", (1, 2)), (9, "*", (3, 3)), (16, "<<", (2, 3)),
     (19, "+", (3, 16)), (33, "multiply_add", (2, 16, 1)), (2 ** 32 - 7, "-", (2, 9)), (2 ** 32 - 3, "-", (16, 19)),
+    # extension (hash multipliers that are broadcast only): 256 = 16 * 16, 4097 = 16 * 256 + 1, 16896 = 33 << 9
+    (256, "*", (16, 16)), (4097, "multiply_add", (16, 256, 1)), (16896, "<<", (33, 9)),
 ]
 
 
