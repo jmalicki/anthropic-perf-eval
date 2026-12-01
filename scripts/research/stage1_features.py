@@ -42,6 +42,12 @@ Judge (user ruling "CP-SAT is central", 2026-12-01): a plan is ranked by this va
 and confirmed by a Stage 2 CP-SAT result where one exists; the shaped-greedy result is
 reported as information only. Heuristic restrictions are listed with every result:
 uncalibrated literals are fixed (records off, banks on) until their coefficients arrive.
+
+Targets (user ruling 2026-12-01: a verified hand fragment that beats the compiler's build
+is a challenge for the compiler, not a failure). `solve` also prints TARGETS: offers that
+were counted from a hand fragment, each with what the compiler builds today. They are never
+chosen (only literals calibrated from builds are), and they are not retired when the build
+loses: the gap is the list of optimisations the compiler is missing.
 """
 
 from __future__ import annotations
@@ -63,6 +69,17 @@ SITES = [(r, g) for r in (4, 15) for g in range(32)]
 RECORDS = [(d, g) for d in (3, 5) for g in range(32)]
 BANKS = list(range(32))
 PAIRS = [tuple(p) for p in itertools.combinations(["HR", "PI", "FOLD", "CP", "VC"], 2)]
+TARGETS = [
+    {
+        "offer": "chain (864 chained layout, W3), 32 groups, with all-64 R4/R15 overlap",
+        "fragment_target": 875,
+        "fragment_status": "counted (record_fragment.py --chain, simulator-run)",
+        "compiler_today": [918, 922],
+        "compiler_status": "measured: CHAIN32-R4R8 build (928 cycles), "
+        "+CP +R15 x32 assumed additive; whole graph +66.6 lanes per group over the family",
+        "chosen": False,
+    },
+]
 
 
 # ---------------------------------------------------------------------------- rows
@@ -197,8 +214,7 @@ def table_from_probes(probes: dict[str, dict[str, int]]) -> dict:
     for a, b in PAIRS:
         name = f"{a}+{b}"
         if name in probes and a in probes and b in probes:
-            d = {k: probes[name].get(k, 0) - probes[a].get(k, 0) - probes[b].get(k, 0) + base.get(k, 0)
-                 for k in keys}
+            d = {k: probes[name].get(k, 0) - probes[a].get(k, 0) - probes[b].get(k, 0) + base.get(k, 0) for k in keys}
             d = {k: v for k, v in d.items() if v}
             if d:
                 inter[name] = d
@@ -229,8 +245,11 @@ def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 1
     assignments (no-good cuts exclude ones already returned: dominated by construction)."""
     from ortools.sat.python import cp_model
 
-    rows_keys = sorted(set(table["base"]) | {k for c in table["coef"].values() for k in c}
-                       | {k for d in table["interactions"].values() for k in d})
+    rows_keys = sorted(
+        set(table["base"])
+        | {k for c in table["coef"].values() for k in c}
+        | {k for d in table["interactions"].values() for k in d}
+    )
     results = []
     cuts = []
     for _ in range(top):
@@ -276,8 +295,10 @@ def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 1
             expr += sum(table["coef"].get("bank_off", {}).get(key, 0) * (1 - b) for b in bank.values())
             m.Add(CAP[e] * (T - int(t) - int(u)) >= expr)
         for cut in cuts:
-            m.AddBoolOr([x[g].Not() if cut["g"][g] else x[g] for g in GLOBALS]
-                        + [o[s].Not() if s in cut["s"] else o[s] for s in SITES])
+            m.AddBoolOr(
+                [x[g].Not() if cut["g"][g] else x[g] for g in GLOBALS]
+                + [o[s].Not() if s in cut["s"] else o[s] for s in SITES]
+            )
         m.Minimize(T)
         solver = cp_model.CpSolver()
         solver.parameters.num_workers = 1
@@ -290,10 +311,17 @@ def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 1
         lits = {k for k, v in g.items() if v}
         bound, row = row_bound(predict(table, lits, sorted(s)))
         restricted = [n for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
-        results.append({"globals": sorted(lits), "sites": sorted(s), "bound": bound, "binding_row": row,
-                        "records": sorted(k for k, v in rec.items() if solver.Value(v)),
-                        "optimal_for_restricted_model": status == cp_model.OPTIMAL,
-                        "uncalibrated_fixed": restricted})
+        results.append(
+            {
+                "globals": sorted(lits),
+                "sites": sorted(s),
+                "bound": bound,
+                "binding_row": row,
+                "records": sorted(k for k, v in rec.items() if solver.Value(v)),
+                "optimal_for_restricted_model": status == cp_model.OPTIMAL,
+                "uncalibrated_fixed": restricted,
+            }
+        )
         cuts.append({"g": g, "s": s})
     return results
 
@@ -336,10 +364,14 @@ def probe_plan() -> dict[str, tuple[list[str], list[tuple[int, int]]]]:
 
 # Built plans the table is checked against (predicted vs measured rows and bound).
 CHECKS = {
-    "892": (["CP", "FOLD", "HR", "PI"], [(15, g) for g in (31, 30, 26, 29, 24, 25, 27, 28)]
-            + [(4, g) for g in (30, 31, 20, 24, 29, 21, 26, 0)]),
-    "891-VC9": (["CP", "FOLD", "HR", "PI", "VC"], [(15, g) for g in (31, 30, 26, 29, 24, 25, 27, 28)]
-                + [(4, g) for g in (30, 31, 20, 24, 29, 21, 26, 0)]),
+    "892": (
+        ["CP", "FOLD", "HR", "PI"],
+        [(15, g) for g in (31, 30, 26, 29, 24, 25, 27, 28)] + [(4, g) for g in (30, 31, 20, 24, 29, 21, 26, 0)],
+    ),
+    "891-VC9": (
+        ["CP", "FOLD", "HR", "PI", "VC"],
+        [(15, g) for g in (31, 30, 26, 29, 24, 25, 27, 28)] + [(4, g) for g in (30, 31, 20, 24, 29, 21, 26, 0)],
+    ),
     "two-sites-15": (["CF"], [(15, 31), (15, 30)]),
 }
 
@@ -369,8 +401,9 @@ def calibrate(out: Path, plan_path: Path, encoding: str = "aa" + "b" * 30, depth
         print(name, r["cycles"], flush=True)
     (out / "probes.json").write_text(json.dumps(spec, indent=1))
     (out / "builds.json").write_text(json.dumps(report, indent=1))
-    subprocess.run([sys.executable, "-m", "scripts.research.stage1_features", "price", str(out),
-                    "--depth", str(depth)], check=True)
+    subprocess.run(
+        [sys.executable, "-m", "scripts.research.stage1_features", "price", str(out), "--depth", str(depth)], check=True
+    )
     return json.loads((out / "calibration.json").read_text())
 
 
@@ -389,8 +422,11 @@ def price_probes(out: Path, depth: int = 16) -> dict:
     for k, (gl, sites) in CHECKS.items():
         if f"check:{k}" in rows:
             pred, got = predict(table, set(gl), sites), rows[f"check:{k}"]
-            report[f"check:{k}"].update(predicted_bound=row_bound(pred), measured_bound=row_bound(got),
-                                        rows_off=sum(pred.get(x, 0) != got.get(x, 0) for x in set(pred) | set(got)))
+            report[f"check:{k}"].update(
+                predicted_bound=row_bound(pred),
+                measured_bound=row_bound(got),
+                rows_off=sum(pred.get(x, 0) != got.get(x, 0) for x in set(pred) | set(got)),
+            )
     (out / "table.json").write_text(json.dumps(table))
     (out / "calibration.json").write_text(json.dumps(report, indent=1))
     return report
@@ -454,6 +490,8 @@ def main() -> int:
     elif args.cmd == "solve":
         for res in solve(json.loads(Path(args.table).read_text()), args.top):
             print(json.dumps(res))
+        for target in TARGETS:
+            print(json.dumps({"target": target}))
     else:
         table = json.loads(Path(args.table).read_text())
         lits = set(filter(None, args.literals.split(",")))
@@ -462,8 +500,16 @@ def main() -> int:
         got = graph_rows(load_json(args.ssa))
         keys = set(pred) | set(got)
         off = {k: got.get(k, 0) - pred.get(k, 0) for k in keys if got.get(k, 0) != pred.get(k, 0)}
-        print(json.dumps({"predicted_bound": row_bound(pred), "measured_bound": row_bound(got),
-                          "rows_off": len(off), "max_abs_off": max(map(abs, off.values()), default=0)}))
+        print(
+            json.dumps(
+                {
+                    "predicted_bound": row_bound(pred),
+                    "measured_bound": row_bound(got),
+                    "rows_off": len(off),
+                    "max_abs_off": max(map(abs, off.values()), default=0),
+                }
+            )
+        )
     return 0
 
 
