@@ -38,7 +38,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != _HERE]
 sys.path.insert(0, ROOT)
 
-from generate_ssa_kernel import cycle_counts, indices_unobserved_after_build, save_kernel_to_json, validate_kernel  # noqa: E402
+from generate_ssa_kernel import scored_cycle_counts, indices_unobserved_after_build, save_kernel_to_json, validate_kernel  # noqa: E402
 from kernel_build_args import build_kernel_with_args  # noqa: E402
 from scripts import schedule_report as sr  # noqa: E402
 from verification.kernel_dataflow import check  # noqa: E402
@@ -195,7 +195,7 @@ def run_config(name, options, args, workdir):
     except Exception as e:  # the simulator rejects the kernel, e.g. a write outside the scratch space
         print(f"  {name}: kernel crashed in the simulator: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
         passed = False
-    accounted = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
+    accounted = scored_cycle_counts(instrs, stats, forest_height=height, batch_size=batch, rounds=rounds, values_only=values_only)
     row = {
         "name": name,
         "options": options,
@@ -211,6 +211,8 @@ def run_config(name, options, args, workdir):
         # Cycle format 2 (scripts/cycle_metric.py): "cycles" is the simulator count.
         **{k: accounted[k] for k in ("cycles", "scheduled_cycles", "cycle_format")},
         "simulator_cycles": accounted["cycles"],
+            "score_kind": accounted.get("score_kind"), "samples": accounted.get("samples"),
+            "static_nonempty_bundles": accounted.get("static_nonempty_bundles"),
         "peak_live": stats.get("peak_live"),
         "budget_exceeded": stats["budget_exceeded"],
         "proved": proved,

@@ -457,3 +457,243 @@ def test_unknown_keys_are_rejected_at_every_level(tmp_path):
         f.write_text(json.dumps(bad))
         with pytest.raises(ValueError, match="unknown"):
             load(f)
+
+
+def test_offline_integer_projection_rounds_and_rejects_wrong_rows():
+    from solver import row_proof
+
+    rows = {"cut": ({"job": 3, "projected-out": 2}, 5),
+            "lower": ({"projected-out": -1}, -1)}
+    variables = {"job", "projected-out"}
+    proof = {"schema": row_proof.SCHEMA, "terms": [["cut", 1], ["lower", 2]], "divisor": 3}
+    assert row_proof.verify(rows, variables, proof, {"job": 1}) == 1
+    for bad in (dict(proof, divisor=2), dict(proof, terms=[["cut", 1]]),
+                dict(proof, terms=[["cut", 1], ["lower", -2]]),
+                dict(proof, terms=[["unknown", 1]])):
+        with pytest.raises(ValueError):
+            row_proof.verify(rows, variables, bad, {"job": 1})
+    with pytest.raises(ValueError, match="integer expression"):
+        row_proof.verify(rows, {"projected-out"}, proof, {"job": 1})
+
+
+def test_offline_transfer_keeps_ties_and_rejects_invalid_proof(tmp_path, monkeypatch):
+    from solver.count_bounds import offline, oracle as fixed_oracle
+
+    original = inst("adv_tie_at_U")
+    witness = greedy_schedule(original)
+    proof = offline.derive(original, witness)
+    assessed = offline.assess(original, witness, proof)
+    assert assessed == {"upper": 3, "lower_bound": 3, "restrictions": {"fix_not": {"Q": ["b"]}}}
+    opts = fixed_oracle.exhaustive(original)
+    eligible = {vec for vec, cost in opts["values"].items() if cost is not None and cost <= assessed["upper"]}
+    reduced, remaining, _ = fold.fold(original, assessed["restrictions"])
+    optimum, kept, _ = stage2.optimal_choice_set(reduced, remaining, True, original)
+    assert optimum == opts["optimum"]
+    assert {key(vec) for vec in kept} == eligible == {
+        (("P", "a"), ("Q", "a")), (("P", "b"), ("Q", "a"))
+    }
+
+    # Replay a serialized proof into the normal folded Stage 2 command.
+    def no_endpoint(*args, **kwargs):
+        pytest.fail("offline proof reuse must never call an endpoint solver")
+
+    monkeypatch.setattr(bounds, "derive", no_endpoint)
+    from solver.count_bounds import stage1
+
+    monkeypatch.setattr(stage1, "build", no_endpoint)
+    certificate, output = tmp_path / "proof.json", tmp_path / "schedule.json"
+    certificate.write_text(json.dumps(proof))
+    from solver.count_bounds.__main__ import main
+
+    assert main(["solve", str(INSTANCE_DIR / "adv_tie_at_U.json"),
+                 "--proof-in", str(certificate), "--out", str(output)]) == 0
+    assert json.loads(output.read_text())["solve"]["validation"]["ok"]
+
+    incorrect = copy.deepcopy(proof)
+    incorrect["excludes"][0][:2] = ["P", "a"]  # equal to U is still admissible
+    with pytest.raises(ValueError, match="expected projection"):
+        offline.verify(original, witness, incorrect)
+    incorrect = copy.deepcopy(proof)
+    incorrect["lower_proof"][0] = assessed["upper"]
+    with pytest.raises(ValueError, match="below the feasible upper cutoff"):
+        offline.verify(original, witness, incorrect)
+    changed = copy.deepcopy(original)
+    changed["resources"]["load"] += 1
+    with pytest.raises(ValueError, match="another instance"):
+        offline.verify(changed, witness, proof)
+    incorrect_witness = copy.deepcopy(witness)
+    incorrect_witness["ops"].pop(next(iter(incorrect_witness["ops"])))
+    with pytest.raises(ValueError, match="feasible schedule"):
+        offline.verify(original, incorrect_witness, proof)
+    incorrect_witness = copy.deepcopy(witness)
+    first = min(incorrect_witness["ops"].values(), key=lambda op: op["cycle"])
+    first["cycle"] += 0.5
+    with pytest.raises(ValueError, match="integer issue cycles"):
+        offline.verify(original, incorrect_witness, proof)
+    changed = copy.deepcopy(original)
+    changed["sites"][0]["alts"]["a"]["ops"][0]["release"] = -1
+    with pytest.raises(ValueError, match="nonnegative integer releases"):
+        offline.verify(changed, witness, proof)
+
+
+
+def test_offline_unproved_cut_is_unknown():
+    from solver.count_bounds import offline
+
+    original = inst("synth_quota")
+    witness = greedy_schedule(original)
+    proof = offline.derive(original, witness)
+    assert offline.assess(original, witness, proof) == {"upper": 4, "lower_bound": None, "restrictions": {}}
+    weak = offline.derive(original, witness, lower_horizon=2)
+    assert offline.assess(original, witness, weak) == {"upper": 4, "lower_bound": 3, "restrictions": {}}
+
+
+@pytest.mark.parametrize("rounds", [2, 3])
+def test_offline_energy_proof_reused_across_compiler_workloads(rounds, tmp_path):
+    from solver.count_bounds import offline
+
+    sched = tmp_path / "scheduler.json"
+    subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", str(rounds),
+                    "--batch-size", "16", "--use-greedy", "-q", "--output-json", str(sched),
+                    "--save-kernel", str(tmp_path / "kernel.json")], cwd=ROOT, check=True, capture_output=True, timeout=300)
+    original, witness, info = from_ssa.cut(json.loads(sched.read_text()), 1, 6)
+    proof = offline.derive(original, witness)
+    transferred = offline.assess(original, witness, json.loads(json.dumps(proof)))
+    assert json.loads(proof["lower_proof"][1]["terms"][0][0])[0] == "energy"
+    assert transferred["lower_bound"] == transferred["upper"]
+    reduced, remaining, _ = fold.fold(original, transferred["restrictions"])
+    result = stage2.solve(reduced, remaining, transferred["upper"], fold_singletons=True, check_inst=original)
+    assert result["validation"]["ok"] and result["value"] == transferred["lower_bound"]
+    print(f"\nMEASURED {rounds} rounds, {info['ops']} cut ops, Stage 2 optimum {result['value']}")
+
+
+def test_offline_resource_exclusion_prices_mandatory_work():
+    from solver.count_bounds import offline, oracle as fixed_oracle
+
+    def alt(engine):
+        return {"ops": [{"id": "work", "engine": engine, "words": 1}], "out": "work"}
+
+    original = {
+        "horizon": 2, "scratch_words": 4,
+        "resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1},
+        "sites": [{"id": "dispatch", "alts": {"simple": alt("alu"), "costly": alt("flow")}},
+                  {"id": "always", "alts": {"flow": alt("flow")}}],
+    }
+    result = stage2.solve(original, {"fix": {"dispatch": "simple"}})
+    assert result["status"] == "OPTIMAL" and result["value"] == 1
+    proof = offline.derive(original, result["schedule"])
+    [(site, choice, claim)] = proof["excludes"]
+    assert (site, choice) == ("dispatch", "costly")
+    assert [json.loads(name)[0] for name, _ in claim["terms"]] == ["energy", "one-of-lower"]
+    transferred = offline.assess(original, result["schedule"], proof)
+    assert transferred["restrictions"] == {"fix_not": {"dispatch": ["costly"]}}
+    oracle = fixed_oracle.exhaustive(original)
+    assert oracle["values"] == {
+        (("always", "flow"), ("dispatch", "simple")): 1,
+        (("always", "flow"), ("dispatch", "costly")): 2,
+    }
+
+
+def test_offline_and_exact_stage_resolve_external_before_local_id():
+    from solver.count_bounds import offline, oracle as fixed_oracle
+
+    original = inst("adv_tie_at_U")
+    original["inputs"].update({k: {"ready": 0, "words": 1} for k in ("o", "o2")})
+    original["resources"]["flow"] = 3
+    # These reads now refer to the external value, as in the original Stage 2
+    # resolver. The local ops called o still issue, but do not precede the reads.
+    exact = fixed_oracle.exhaustive(original)
+    result = stage2.solve(original)
+    assert result["value"] == exact["optimum"] == 2 and result["validation"]["ok"]
+    proof = offline.derive(original, result["schedule"])
+    verified = offline.assess(original, result["schedule"], proof)
+    assert verified["lower_bound"] == 2
+    assert verified["restrictions"] == {}
+    assert len(exact["optimal"]) == 4
+
+
+@pytest.mark.parametrize("change", ["fractional_address", "negative_width", "fractional_background"])
+def test_offline_rejects_scratch_domains_that_are_not_integer_rectangles(change):
+    from solver.count_bounds import offline
+
+    original = inst("adv_tie_at_U")
+    witness = greedy_schedule(original)
+    proof = offline.derive(original, witness)
+    if change == "fractional_address":
+        original["inputs"]["fixed"] = {"addr": 0.5, "words": 1}
+    elif change == "negative_width":
+        original["sites"][0]["alts"]["a"]["ops"][0]["words"] = -1
+    else:
+        original["background"] = {"scratch_blocks": [{"start": 0, "end": 0.5, "addr": 0, "words": 1}]}
+    with pytest.raises(ValueError, match="integer scratch"):
+        offline.verify(original, witness, proof)
+
+
+def test_physical_count_handoff_keeps_source_and_consumer_optimum():
+    import gzip
+
+    from solver import witnessed_region
+    from solver.count_bounds import physical_region
+
+    fixture = ROOT / "docs/research/adaptive-retiming/instances/graded895_883_885.json.gz"
+    with gzip.open(fixture, "rt") as f:
+        region = json.load(f)
+    inst, source, start = physical_region.project(region)
+    assert start == 883 and validate(inst, source)["ok"]
+    scalar = "ssa/13398.scalar."
+    lane_ticks = sorted(op["cycle"] for key, op in source["ops"].items() if key.startswith(scalar))
+    assert lane_ticks == [0] * 6 + [1] * 2
+    full, _ = physical_region.solve(region, use_bounds=False)
+    cut, plan = physical_region.solve(region)
+    assert full["status"] == cut["status"] == "OPTIMAL"
+    assert full["lower"] == cut["lower"] == cut["consumer"] == full["consumer"] == 884
+    assert cut["sizes"]["variables"] < full["sizes"]["variables"]
+    assert cut["sizes"]["constraints"] < full["sizes"]["constraints"]
+    facts = cut["checked"]["restrictions"]
+    assert set(facts["fix_not"]) == {f"native/884/{j}" for j in (0, 1, 4, 5)}
+    assert all(forms == ["scalar"] for forms in facts["fix_not"].values())
+    assert {(r["enc"], len(r["sites"]), r["hi"]) for r in facts["count_rows"]} == {("scalar", 8, 1), ("packed", 8, 7)}
+    assert plan["ssa/13398"]["form"] == "packed" and plan["native/883/1"]["form"] == "scalar"
+    witnessed_region.validate(region, plan)
+
+
+def test_physical_calendar_requires_complete_binary_lane_provenance(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "docs/research/adaptive-retiming"))
+    from region_machine import load as load_calendar
+
+    kernel = {"instrs": [{"alu": []}, {"alu": []}]}
+    calendar = {"ssa_ops": [{"id": 10, "engine": "valu", "opcode": "^", "cycle": 1, "dest": "v3_v",
+                             "srcs": [{"VReg": {"id": i, "width": "vector"}} for i in (1, 2)]}],
+                "shifted_alu_cycles": {"10": [0] * 6 + [1] * 2},
+                "vreg_to_addr": {f"VReg {{ id: {i}, width: Vector }}": i * 8 for i in range(1, 4)}, "ops": []}
+    for lane, tick in enumerate(calendar["shifted_alu_cycles"]["10"]):
+        slot = ["^", 24 + lane, 8 + lane, 16 + lane]
+        kernel["instrs"][tick]["alu"].append(slot)
+        calendar["ops"].append({"id": 10000 + lane, "cycle": tick, "engine": "alu", "opcode": "^", "slot": slot})
+    kpath, spath = tmp_path / "kernel.json", tmp_path / "ssa.json"
+    kpath.write_text(json.dumps(kernel))
+    spath.write_text(json.dumps(calendar))
+    assert len(load_calendar(kpath, spath)[3]) == 8
+    calendar["ops"][2]["id"] += 1
+    spath.write_text(json.dumps(calendar))
+    with pytest.raises(ValueError, match="unmatched or ambiguous"):
+        load_calendar(kpath, spath)
+
+
+def test_offline_handoff_on_native_window_matches_endpoints_scope(kernel_2r16, monkeypatch):
+    from solver.count_bounds import handoff, offline, stage1
+    t0, t1 = windows(kernel_2r16)[0]
+    instance, source, _ = from_ssa.cut(kernel_2r16, t0, t1)
+    cert = offline.derive(instance, source)
+    env = handoff.create(instance, source, kernel_2r16, {'scope': 'pinned native window'},
+                         provider_selection=[], bindings={}, certificate=cert)
+    endpoint = bounds.derive(instance, schedule=source, time_limit=5, det_time=5)
+    assert env['upper_bound'] == endpoint['U']
+    for sid, excluded in env['restrictions'].get('fix_not', {}).items():
+        assert set(excluded) <= set(endpoint['restrictions'].get('fix_not', {}).get(sid, []))
+    def forbidden(*args, **kwargs):
+        raise AssertionError('offline reuse called proof generation or Stage 1 solver')
+    monkeypatch.setattr(offline, 'derive', forbidden)
+    monkeypatch.setattr(stage1, 'build', forbidden)
+    assert handoff.verify(instance, source, kernel_2r16, {'scope': 'pinned native window'}, env,
+                          provider_selection=[], bindings={})['lower_bound'] == env['lower_bound']
