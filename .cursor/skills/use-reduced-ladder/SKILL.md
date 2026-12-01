@@ -22,6 +22,8 @@ uv run python -m scripts.reduced_ladder --check-doc docs/research/reduced-ladder
 
 `--rung` names rungs exactly (placeholders are refused; it cannot be combined with `--family`/`--prefix`). Each results entry records its own revision, cases and timestamp; the doc shows them per row.
 
+Batch-slice rungs (`slice/h10-bB-r16/{895,generic}-vs-{880,864,865}`) slice a full tape down to groups 0..B/8-1 with `scripts/research/public_batch_slice.py` (word-level, sampled closure, rescheduled over `kernel_lift`'s Z3 memory edges, checked on 128 inputs) and cache slices under `artifacts/reduced-ladder/slices/`. The 895 side needs `artifacts/native/895.kernel.json` (the graded 895 tape: `scripts.research.graded_root_prefixes --rounds 16`, file `r16-incumbent.kernel.json`; pinned sha256 in `NATIVE_895_SHA`). These slices are latency-bound (near their graph's longest path), unlike the throughput-bound b256 kernels: read their verdicts as dependence depth plus setup.
+
 Rungs that use public tapes need `artifacts/public-kernels/<n>.kernel.json` (see `docs/research/public-kernels/README.md`; `scripts.public_kernel_archive fetch|import`). Without it the rung reports `MISSING-INPUT`, never a number. Native cold rungs need the release extension (`./scripts/build_scheduler_rs.sh --release`).
 
 ## Reading a row
@@ -29,7 +31,7 @@ Rungs that use public tapes need `artifacts/public-kernels/<n>.kernel.json` (see
 - **Cycles** are executed program lengths on the sampled inputs. They are never bounds.
 - **Bounds** carry what they cover: `native lowering family` (CP-SAT over the forms that lowering could choose), `reference fixed DAG` (the donor's ops with their encodings), or `interface` (any program). Only the last bounds the rung.
 - `(N span)` is a retained slice of a public tape replayed in its original bundles: not compacted, so never compared.
-- **Verdict.** Only a bare `MATCH` / `BEAT by N` is a pass: compiler-built native (`native_kind` `compiler`), public or semantic reference, and every CP-SAT solve that fixed a side's timing returned OPTIMAL. `HAND-WRITTEN ...`: the native is a research synthesizer (`research-synth`) or a hand emitter (`hand-emitter`), so the compiler does not yet emit it. `CONTROL-ONLY ...`: the reference is `serial-control`, a deliberately serial re-implementation, not a public kernel. `NOT PROVED (...)`: a solve stopped at its limit without OPTIMAL (load-dependent), so nothing is compared. `REFUSED`: the native builder refused the shape. Verdicts are recomputed from the registry when the table is rendered.
+- **Verdict.** Only a bare `MATCH` / `BEAT by N` is a pass: compiler-built native (`native_kind` `compiler`), public or semantic reference, and every CP-SAT solve that fixed a side's timing returned OPTIMAL. `HAND-WRITTEN ...`: the native is a research synthesizer (`research-synth`) or a hand emitter (`hand-emitter`), so the compiler does not yet emit it. `CONTROL-ONLY ...`: the reference is `serial-control`, a deliberately serial re-implementation, not a public kernel. `SLICE-ONLY ...`: the reference is `public-slice`, a sampled slice of a public tape run in the shorter of its original order and a research reschedule, not the public program. `NOT PROVED (...)`: a solve stopped at its limit without OPTIMAL (load-dependent), so nothing is compared. `REFUSED`: the native builder refused the shape. Verdicts are recomputed from the registry when the table is rendered.
 - Every executed program was checked bundle by bundle against the rung's machine widths (`Program.from_bundles`).
 
 ## Adding a rung

@@ -65,7 +65,8 @@ MACHINE_CAPS = {"full": FULL_CAPS, "half": HALF_CAPS}
 # rung; a research synthesizer (hand-modelled forms + a Python CP-SAT solve) or a hand emitter
 # shows that a program exists, not that the compiler emits it.
 NATIVE_KINDS = ("compiler", "research-synth", "hand-emitter", "none")
-REFERENCE_KINDS = ("public-tape", "public-motif", "semantic-spec", "serial-control", "none")
+# public-slice: a sampled slice of a public tape, rescheduled by a research tool (not the public program)
+REFERENCE_KINDS = ("public-tape", "public-slice", "public-motif", "semantic-spec", "serial-control", "none")
 DEFAULT_OUT = ROOT / "artifacts" / "reduced-ladder"
 PUBLIC = ROOT / "artifacts" / "public-kernels"
 
@@ -227,6 +228,9 @@ def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
     if rung.native_kind != "compiler":
         text = f"HAND-WRITTEN {text}"
         qualifiers.append(f"native is {rung.native_kind}, not the compiler")
+    if rung.reference_kind == "public-slice":
+        text = f"SLICE-ONLY {text}"
+        qualifiers.append("reference is a sampled, rescheduled slice of a public tape, not the public program")
     if rung.reference_kind == "serial-control":
         text = f"CONTROL-ONLY {text}"
         qualifiers.append("reference is a deliberately serial control, not a public kernel")
@@ -743,6 +747,190 @@ for _h, _b in ((6, 8), (7, 16)):
 
 
 # ============================================================================
+# Public batch slices: a public reference at a reduced batch (h10/r16)
+# ============================================================================
+
+
+def capacity_floor(issues: dict[str, int]) -> int:
+    return max(-(-issues[e] // FULL_CAPS[e]) for e in ENGINES)
+
+
+NATIVE_895 = ROOT / "artifacts" / "native" / "895.kernel.json"
+NATIVE_895_SHA = "fcf048e95be1388dd480b20cf782ee005daf2994a584b3fb8c7c51243e74fc45"
+
+
+def native_895_tape() -> dict:
+    how = (
+        "build the graded 895 with `uv run python -m scripts.research.graded_root_prefixes "
+        "--rounds 16 --out <dir>` (a 16-round build) and copy <dir>/r16-incumbent.kernel.json there"
+    )
+    if not NATIVE_895.exists():
+        raise MissingInput(f"{NATIVE_895} absent: {how}")
+    tape = json.loads(NATIVE_895.read_text())
+    if tape_sha(tape) != NATIVE_895_SHA:
+        raise MissingInput(f"{NATIVE_895} is not the pinned 895 (sha256 {tape_sha(tape)[:12]}): {how}")
+    return tape
+
+
+def tape_sha(tape: dict) -> str:
+    import hashlib
+
+    return hashlib.sha256(json.dumps(tape["instrs"], separators=(",", ":")).encode()).hexdigest()
+
+
+SLICE_SOURCES = ("scripts/research/public_batch_slice.py", "scripts/kernel_lift.py", "scripts/reschedule_kernel.py")
+SLICE_CHECK_SEEDS = tuple(range(10_000, 10_128))
+SLICE_MEMORY = "alias"
+
+
+def slice_cache_key(tape: dict, groups: int) -> str:
+    """Tape digest, group count, slicer/lifter/rescheduler sources, check seeds and memory mode:
+    a cached slice is reused only if every input that produced it is unchanged."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    for part in (tape_sha(tape), str(groups), SLICE_MEMORY, json.dumps(SLICE_CHECK_SEEDS)):
+        digest.update(part.encode() + b"\0")
+    for source in SLICE_SOURCES:
+        digest.update((ROOT / source).read_bytes() + b"\0")
+    return digest.hexdigest()[:24]
+
+
+def cached_slice(tape: dict, groups: int, out: Path) -> dict:
+    """public_batch_slice.measure, cached by slice_cache_key. A cache hit is never trusted: both
+    stored programs are executed again with public_batch_slice.check on the check seeds."""
+    from scripts.research.public_batch_slice import check, measure
+
+    path = out / "slices" / f"{slice_cache_key(tape, groups)}.g{groups}.json"
+    if path.exists():
+        row = json.loads(path.read_text())
+        for kind in ("thinned", "rescheduled"):
+            bundles = [{e: [tuple(slot) for slot in slots] for e, slots in b.items()} for b in row[f"{kind}_bundles"]]
+            row[f"{kind}_bundles"] = bundles
+            cycles = check(tape, bundles, groups, SLICE_CHECK_SEEDS)
+            if cycles != row[kind]["cycles"]:
+                raise RuntimeError(f"cached {kind} slice ran {cycles} cycles, cache says {row[kind]['cycles']}: {path}")
+        return row
+    row = measure(tape, groups, check_seeds=SLICE_CHECK_SEEDS, memory=SLICE_MEMORY)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(row) + "\n")
+    return row
+
+
+def _slice_program(row: dict, what: str, batch: int, ctx: Context) -> Program:
+    checked = (
+        f"values of items 0..{batch - 1} vs frozen reference on the full b256 image, "
+        f"{row['check_seeds'][2]} inputs; slice closure sampled ({row['traced_inputs']} traced inputs, "
+        "stable for 16)"
+    )
+    # The shorter of the two executed programs: the slice in its original bundle order (thinned) or
+    # the greedy reschedule, so a verdict never rests on the rescheduler doing worse than the tape.
+    kind = "thinned" if row["thinned"]["cycles"] <= row["rescheduled"]["cycles"] else "rescheduled"
+    return Program.from_bundles(
+        row[f"{kind}_bundles"],
+        ctx,
+        checked,
+        cycles=row[kind]["cycles"],
+        note=f"{what} slice ({row['kept_slots']} slots), {kind} program (thinned original order "
+        f"{row['thinned']['cycles']} cycles, greedy-rescheduled with Z3 memory edges {row['rescheduled']['cycles']})",
+    )
+
+
+def _slice_bounds(row: dict, side: str) -> list[Bound]:
+    return [
+        Bound(capacity_floor(row["rescheduled"]["issues"]), f"{side} slice op multiset", "capacity floor"),
+        Bound(
+            row["graph_critical_path"], f"{side} slice graph (kept addresses, Z3 memory edges)", "longest latency path"
+        ),
+    ]
+
+
+def _batch_slice(public: int, batch: int, native_kind: str):
+    groups = batch // 8
+
+    def run(ctx: Context) -> Outcome:
+        ref_row = cached_slice(json.loads(public_tape(public).read_text()), groups, ctx.out)
+        reference = _slice_program(ref_row, f"{public} tape", batch, ctx)
+        bounds = _slice_bounds(ref_row, "reference")
+        if native_kind == "895":
+            tape = native_895_tape()
+            nat_row = cached_slice(tape, groups, ctx.out)
+            native = _slice_program(nat_row, f"native 895 tape (sha256 {tape_sha(tape)[:12]})", batch, ctx)
+            bounds += _slice_bounds(nat_row, "native")
+        else:
+            row = call_isolated(
+                "scripts.reduced_ladder:native_cold_row", 10, batch, 16, "packet", str(ctx.out / "reduced-full")
+            )
+            native = Program.from_bundles(
+                row["instrs"],
+                ctx,
+                "PROVED + PASSED (values only), both layouts, seeds 123/9241",
+                cycles=row["cycles"],
+                note="generic native flags (reduced_full_kernels packet mode), greedy",
+            )
+            bounds.append(Bound(capacity_floor(row["slots"]), "native op multiset", "capacity floor"))
+        return Outcome(native=native, reference=reference, bounds=bounds)
+
+    return run
+
+
+def native_cold_row(height: int, batch: int, rounds: int, mode: str, out: str) -> dict:
+    """Build one native cold kernel (reduced_full_kernels.run) and return its row."""
+    from scripts.research.reduced_full_kernels import run as build
+
+    Path(out).mkdir(parents=True, exist_ok=True)
+    row = build(Path(out), height, batch, rounds, mode)
+    if row["status"] != "ok":
+        raise RuntimeError(f"native refused: {row.get('last_error')}")
+    instrs = json.loads((Path(out) / row["kernel"]).read_text())["instrs"]
+    return {"cycles": row["cycles"], "slots": {e: row["slots"][e] for e in ENGINES}, "instrs": instrs}
+
+
+for _native in ("895", "generic"):
+    for _public in (880, 864, 865):
+        for _batch in (8, 32, 64, 128):
+            if _native == "generic" and _batch == 8:
+                continue  # the generic packet mode needs 32 index words
+            register(
+                Rung(
+                    name=f"slice/h10-b{_batch}-r16/{_native}-vs-{_public}",
+                    family="batch-slice",
+                    interface=(
+                        f"cold h10/r16 kernel on {_batch} items: tree + values[0:{_batch}] (zero indices) -> "
+                        f"final values[0:{_batch}]"
+                    ),
+                    machine="full 12/6/2/2/1",
+                    contract=(
+                        "values only. "
+                        + (
+                            "Both sides: slices of full b256 tapes on their fixed frozen addresses (items >= {b} ignored)"
+                            if _native == "895"
+                            else "Native: its own batch-{b} graded layout. Reference: the public tape's fixed b256 frozen "
+                            "addresses (items >= {b} ignored)"
+                        )
+                    ).format(b=_batch),
+                    native_how=(
+                        "the graded 895 tape (artifacts/native/895.kernel.json), sliced and rescheduled exactly "
+                        "as the reference"
+                        if _native == "895"
+                        else f"generate_ssa_kernel.py greedy, reduced_full_kernels packet mode at h10/b{_batch}/r16"
+                    ),
+                    reference_how=(
+                        f"scripts/research/public_batch_slice.py: word-level slice of the {_public} tape for "
+                        f"groups 0..{_batch // 8 - 1}, greedy-rescheduled over kernel_lift's graph"
+                    ),
+                    reference_kind="public-slice",
+                    # The 895 side is the compiler's b256 tape sliced and rescheduled by a research tool, not
+                    # what the compiler emits at this batch (stricter reading of #232 review item 2).
+                    native_kind="compiler" if _native == "generic" else "research-synth",
+                    run=_batch_slice(_public, _batch, _native),
+                    cost="medium",
+                    doc="docs/research/reduced-ladder.md",
+                )
+            )
+
+
+# ============================================================================
 # Placeholders: interfaces with no runnable side yet (fill them, keep the names)
 # ============================================================================
 
@@ -951,10 +1139,41 @@ def markdown_table(results: dict, names=None) -> str:
     return "\n".join(rows)
 
 
+FAMILY_NOTES = {
+    "batch-slice": (
+        "The public builders assert h10/b256/r16, so no public kernel can be captured at a reduced shape. "
+        "These rungs keep the full-size emissions and reduce the batch: `scripts/research/public_batch_slice.py` "
+        "executes a tape, records for every written word the words it was computed from (lane-exact; scalar "
+        "operands and addresses feed every lane, memory by concrete address), and keeps every slot that owns a "
+        "word in the backward closure of the final values of items 0..8G-1, unioned over random inputs until 16 "
+        "in a row add nothing. Vector ops shared with other groups stay whole; their other lanes compute "
+        "garbage that nothing reads. The kept slots are rescheduled by `reschedule_kernel.greedy` over "
+        "`kernel_lift.lift`'s graph of the kept program (exact scratch edges at the kept addresses, memory edges "
+        "where Z3 finds addresses can be equal, Assumption A) and checked on 128 fresh inputs. Each side is the "
+        "shorter of the thinned program (kept slots in their original bundles) and the reschedule. First runs take "
+        "up to ~8 min per 864/865 b128 slice (Z3); slices are cached under artifacts/reduced-ladder/slices/, keyed "
+        "by tape, groups, check seeds, memory mode and the slicer/lifter/rescheduler sources, and both cached programs "
+        "are executed and checked again on every hit. The slice closure is sampled, not proved. `895-vs-*` rungs slice the graded 895 "
+        "tape with the same slicer and rescheduler (like for like: both are b256 emissions on fixed frozen "
+        "addresses); `generic-vs-*` rungs compile natively at the reduced batch with generic flags (not the "
+        "895 configuration). **Regime caveat:** at b8-b128 the slices sit near the longest path of their own "
+        "graph and far above their capacity floor, i.e. they are latency-bound, while the b256 kernels are "
+        "throughput-bound. A batch-slice verdict therefore compares per-group dependence depth plus setup, not "
+        "the work-lane gap that separates 895 from 880 at full size."
+    ),
+    "public-fragment": (
+        "Retained slices of public tapes replayed in their original bundles. Their spans are not compacted "
+        "programs and are never compared."
+    ),
+}
+
+
 def rung_catalogue() -> str:
     lines = []
     for family in dict.fromkeys(r.family for r in RUNGS.values()):
         lines.append(f"### {family}\n")
+        if family in FAMILY_NOTES:
+            lines.append(FAMILY_NOTES[family] + "\n")
         for rung in (r for r in RUNGS.values() if r.family == family):
             lines.append(
                 f"- **`{rung.name}`** ({rung.cost}). Interface: {rung.interface}. Contract: "
@@ -987,10 +1206,11 @@ Issue counts are ALU/VALU/LOAD/STORE/FLOW slots issued. Each row was measured at
 `HAND-WRITTEN ...`: the native side is a research synthesizer (`research-synth`: hand-modelled forms and a Python
 CP-SAT solve) or a hand emitter (`hand-emitter`), not the compiler; it shows that such a program exists.
 `CONTROL-ONLY ...`: the reference is a deliberately serial re-implementation (`serial-control`), so the result is
-not a native-vs-public measurement. `NOT PROVED (...)`: a side's timing comes from a CP-SAT solve that did not
+not a native-vs-public measurement. `SLICE-ONLY ...`: the reference is a sampled slice of a public tape, run in the
+shorter of its original order and a research reschedule (`public-slice`), not the public program itself. `NOT PROVED (...)`: a side's timing comes from a CP-SAT solve that did not
 return OPTIMAL within its limit (load-dependent), so no comparison is made. `REFUSED`: the native builder refused
 the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. Reference kinds: `public-tape` (ops
-taken from a public kernel), `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
+taken from a public kernel), `public-slice`, `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
 (reference semantics only), `serial-control`, `none`.
 """
 

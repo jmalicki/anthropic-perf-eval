@@ -67,7 +67,7 @@ def test_only_compiler_built_natives_are_marked_compiler():
         if name.startswith("packet-machine/"):
             assert rung.native_kind == "hand-emitter", name
         if rung.native_kind == "compiler":
-            assert name.startswith(("cold/", "public-bank/")), name
+            assert name.startswith(("cold/", "public-bank/")) or "/generic-vs-" in name, name
 
 
 def test_register_refuses_duplicates():
@@ -107,6 +107,31 @@ def test_non_compiler_or_control_verdicts_never_read_as_a_pass(native_kind, refe
     text = verdict(Outcome(native=_program(4), reference=_program(5)), _rung(native_kind, reference_kind))
     assert text.split()[0] == first_word and "BEAT by 1" in text
     assert text.split()[0] not in ("MATCH", "BEAT")
+
+
+def test_slice_reference_never_reads_as_a_pass():
+    text = verdict(Outcome(native=_program(4), reference=_program(5)), _rung("compiler", "public-slice"))
+    assert text.split()[0] == "SLICE-ONLY" and "BEAT by 1" in text
+
+
+def test_slice_cache_key_covers_every_input(monkeypatch):
+    tape = {"instrs": [{"alu": [["+", 1, 2, 3]]}]}
+    key = ladder.slice_cache_key(tape, 2)
+    assert key != ladder.slice_cache_key(tape, 4)
+    assert key != ladder.slice_cache_key({"instrs": []}, 2)
+    monkeypatch.setattr(ladder, "SLICE_CHECK_SEEDS", (1, 2))
+    assert key != ladder.slice_cache_key(tape, 2)
+    monkeypatch.undo()
+    monkeypatch.setattr(ladder, "SLICE_SOURCES", ladder.SLICE_SOURCES[:2])
+    assert key != ladder.slice_cache_key(tape, 2)
+
+
+def test_unpinned_895_tape_is_refused(tmp_path, monkeypatch):
+    path = tmp_path / "895.kernel.json"
+    path.write_text(json.dumps({"instrs": []}))
+    monkeypatch.setattr(ladder, "NATIVE_895", path)
+    with pytest.raises(ladder.MissingInput, match="not the pinned 895"):
+        ladder.native_895_tape()
 
 
 def test_unproved_solve_gives_no_verdict():
