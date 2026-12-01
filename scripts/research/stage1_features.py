@@ -37,6 +37,11 @@ The model is exact where the calibration is additive and says so where it is not
 
 Greedy-achievable estimates (measured placements, idle-FLOW windows) are NOT rows here:
 they predict the greedy, they do not bound the problem.
+
+Judge (user ruling "CP-SAT is central", 2026-12-01): a plan is ranked by this valid bound,
+and confirmed by a Stage 2 CP-SAT result where one exists; the shaped-greedy result is
+reported as information only. Heuristic restrictions are listed with every result:
+uncalibrated literals are fixed (records off, banks on) until their coefficients arrive.
 """
 
 from __future__ import annotations
