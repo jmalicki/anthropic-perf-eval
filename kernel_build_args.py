@@ -272,6 +272,7 @@ EMISSION_DEFAULTS = {
     "deep_pointer_prefix": None,
     "packet_address_reuse_prefix": None,
     "packet_address_flow_bias": False,
+    "packet_address_full_bias_sites": None,
     "pure_cse_classes": None,
     "pure_cse_signature": None,
 }
@@ -580,6 +581,20 @@ def emission_options(get) -> dict:
     if type(flow_bias) is not bool:
         raise ValueError("packet_address_flow_bias must be a boolean")
     options["packet_address_flow_bias"] = flow_bias
+    full_bias = get("packet_address_full_bias_sites", missing)
+    if full_bias is missing:
+        full_bias = plan.get("packet_address_full_bias_sites", plan.get("build_options", {}).get(
+            "packet_address_full_bias_sites")) if isinstance(plan, dict) else None
+    if full_bias is not None:
+        if (
+            not isinstance(full_bias, (list, tuple))
+            or any(not isinstance(site, (list, tuple)) or len(site) != 2
+                   or any(type(n) is not int or n < 0 for n in site) for site in full_bias)
+            or len({tuple(site) for site in full_bias}) != len(full_bias)
+        ):
+            raise ValueError("packet_address_full_bias_sites must contain distinct (round, group) pairs")
+        full_bias = sorted(map(tuple, full_bias))
+    options["packet_address_full_bias_sites"] = full_bias
     if options["deep_pointer_mode"] not in ("off", "window", "window-flow", "scalar"):
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
