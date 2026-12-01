@@ -1291,6 +1291,7 @@ def check_bilinear_table_needs_spacing(ctx=None) -> tuple[str, str, float, dict]
 # Stored-pointer bound (address_bounds, number pending allocation)
 # =============================================================================
 
+STORED_POINTER_STRIDES = (1, 2, 3, 4, 5, 7, 8)  # scheduler_rs address_bounds::PROVED_STRIDES
 STORED_POINTER_STORES = 3  # symbolic setup stores in the checked instance (the last writer of w is one of them; more stores do not change the argument)
 
 
@@ -1314,7 +1315,7 @@ def _stored_pointer_instance(covering: bool, stride: int = 7, ctx=None):
     w = s + k
     # No wraparound: table addresses are small (the analysis only applies this to words of the
     # 2,566-word image, strides below 256 and at most 4,096 records), so `base + m*i + k` is the
-    # exact integer and the class is a true congruence for any stride. Checked per record stride (4, 7, 8).
+    # exact integer and the class is a true congruence for any stride. Checked per stride in STORED_POINTER_STRIDES.
     pre = [ULT(k, m), ULE(i, _const(1 << 12)), ULE(base, _const(1 << 16))]
     in_class = lambda a: URem(a - base - k, m) == _const(0)
     covered = []
@@ -1335,7 +1336,7 @@ def check_stored_pointer_bound(ctx=None) -> tuple[str, str, float, dict]:
     the word, returns a value in [lo, hi] (unsigned). The analysis may then bound the loaded
     pointer by the hull of the stored pointers."""
     violations = []
-    for stride in (4, 7, 8):  # the record strides the analysis is applied to
+    for stride in STORED_POINTER_STRIDES:  # the strides the analysis is applied to
         pre, loaded, lo, hi = _stored_pointer_instance(covering=True, stride=stride, ctx=ctx)
         violations.append(And(*pre, Not(And(ULE(lo, loaded), ULE(loaded, hi)))))
     return _refute("stored-pointer-bound", *violations, ctx=ctx)
