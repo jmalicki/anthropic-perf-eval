@@ -13,6 +13,17 @@ use super::config::{
 // Precedence Offset Diagnostics
 // ============================================================================
 
+/// Result of [`diagnose_precedence_bounds`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PrecedenceDiagnosis {
+    /// Number of edges (data or memory) whose ASAP or ALAP bounds violate the edge's delay.
+    pub edge_violations: usize,
+    /// Up to 3 human-readable descriptions of violations and empty domains, in the order found.
+    pub samples: Vec<String>,
+    /// Number of ops with `asap > alap`.
+    pub empty_domains: usize,
+}
+
 /// Diagnose precedence bound violations in ASAP/ALAP values.
 ///
 /// Checks that for every RAW edge (pred → succ):
@@ -22,16 +33,13 @@ use super::config::{
 /// Also checks domain consistency: `asap[op] <= alap[op]` for all ops.
 ///
 /// # Returns
-/// `(violation_count, sample_violations, empty_domain_count)` where:
-/// - `violation_count` = number of edges with ASAP or ALAP violations
-/// - `sample_violations` = up to 3 human-readable violation descriptions
-/// - `empty_domain_count` = number of ops where asap > alap
+/// A [`PrecedenceDiagnosis`].
 pub(crate) fn diagnose_precedence_bounds(
     ops: &[SsaOp],
     asap: &HashMap<usize, i32>,
     alap: &HashMap<usize, i32>,
     shiftable_set: &HashSet<usize>,
-) -> (usize, Vec<String>, usize) {
+) -> PrecedenceDiagnosis {
     let id_to_idx: HashMap<usize, usize> = ops
         .iter()
         .enumerate()
@@ -123,7 +131,11 @@ pub(crate) fn diagnose_precedence_bounds(
         }
     }
 
-    (violation_count, samples, empty_domain_count)
+    PrecedenceDiagnosis {
+        edge_violations: violation_count,
+        samples,
+        empty_domains: empty_domain_count,
+    }
 }
 
 // ============================================================================

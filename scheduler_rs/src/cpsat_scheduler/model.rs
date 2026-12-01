@@ -10,7 +10,7 @@ use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::bounds::{
     compute_capacity_lower_bound_global, compute_max_latency_critical_path, compute_ssa_alap,
-    compute_ssa_asap, diagnose_precedence_bounds, fix_precedence_bounds_fixpoint,
+    compute_ssa_asap, diagnose_precedence_bounds, fix_precedence_bounds_fixpoint, PrecedenceDiagnosis,
     tighten_asap_alap_by_scratch, tighten_asap_by_symmetry_ordering,
     SsaCpsatConfig, SsaCpsatHints, SsaCpsatResult,
 };
@@ -825,8 +825,11 @@ pub fn schedule_ssa_cpsat(
         }
 
         // Run precedence diagnostics
-        let (viol_count, viol_samples, empty_count) =
-            diagnose_precedence_bounds(ops, &final_asap, &final_alap, &shiftable_set);
+        let PrecedenceDiagnosis {
+            edge_violations: viol_count,
+            samples: viol_samples,
+            empty_domains: empty_count,
+        } = diagnose_precedence_bounds(ops, &final_asap, &final_alap, &shiftable_set);
         if viol_count > 0 || empty_count > 0 {
             eprintln!(
                 "  Precedence diagnostics: {} edge violations, {} empty domains",

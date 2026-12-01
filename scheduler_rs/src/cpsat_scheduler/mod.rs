@@ -200,7 +200,7 @@ pub use window::{CpsatWindow, WindowReference, WindowRegion, WindowRegionCounts}
 
 // Re-exports needed by tests (via `use super::*;` in test modules)
 #[cfg(test)]
-pub(crate) use bounds::{diagnose_precedence_bounds, fix_precedence_bounds_fixpoint};
+pub(crate) use bounds::{diagnose_precedence_bounds, fix_precedence_bounds_fixpoint, PrecedenceDiagnosis};
 #[cfg(all(test, feature = "cpsat"))]
 pub(crate) use validation::validate_ssa_slot_limits;
 
