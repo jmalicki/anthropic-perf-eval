@@ -256,3 +256,18 @@ def tagged_groups(ssa_ops: list[dict]) -> dict[int, int]:
         if m and m & (m - 1) == 0:
             out[i] = m.bit_length() - 1
     return out
+
+
+def select_fma_literals(model) -> dict[int, int]:
+    """Op index -> literal (signed var index, CP-SAT convention) meaning "this SelectChoice runs as
+    multiply_add", read from the enforcement literal of `makespan_ge_select_fma_{idx}`."""
+    out = {}
+    for c in model.constraints:
+        if c.name.startswith("makespan_ge_select_fma_") and len(c.enforcement_literal) == 1:
+            out[int(c.name.rsplit("_", 1)[1])] = c.enforcement_literal[0]
+    return out
+
+
+def lit_value(lit: int, values) -> int:
+    """Value of a CP-SAT literal (negative = negation of var -lit-1) in a full assignment."""
+    return values[lit] if lit >= 0 else 1 - values[-lit - 1]
