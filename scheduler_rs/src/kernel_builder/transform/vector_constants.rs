@@ -4,10 +4,10 @@
 //!
 //! `vbroadcast(c)` of a constant needs the scalar `c` first, and at start-up every scalar
 //! constant is a LOAD (`const`) or FLOW (`add_imm`) root: two LOAD slots and one FLOW slot a
-//! cycle is what keeps the first cycles of a kernel idle (docs/research/endpoint-fill.md).
+//! cycle is what keeps the first cycles of a kernel idle.
 //! `x == x` is 1 in every lane whatever `x` holds, so `ones = (z == z)` with `z` the reserved
 //! zero VReg (scratch word 0; the vector op reads words 0..8 and compares each with itself)
-//! has no data dependency and no LOAD/FLOW root. Every constant of `VALUES` is then one VALU
+//! has no data dependency and no LOAD/FLOW root. Every constant of `DERIVATIONS` is then one VALU
 //! op from `ones` or from earlier ones:
 //!
 //! ```text
