@@ -1292,6 +1292,12 @@ def _setup_pairs_build(ctx: Context) -> Outcome:
     kernel, ssa = SETUP_895 / "895.kernel.json", SETUP_895 / "895.ssa.json"
     if not kernel.exists() or not ssa.exists():
         raise MissingInput(f"{kernel} / {ssa} absent (docs/research/broadcast-constant-setup.md, Reproduce)")
+    import importlib.util
+    if importlib.util.find_spec("scheduler_rs") is None:
+        raise MissingInput("scheduler_rs is not installed (./scripts/build_scheduler_rs.sh --release)")
+    from kernel_build_args import EMISSION_DEFAULTS
+    if "cached_pair_high" not in EMISSION_DEFAULTS:
+        raise MissingInput("needs --cached-pair-high (PR #257)")
     ctx.out.mkdir(parents=True, exist_ok=True)
     b_ssa, b_kernel = ctx.out / "pairs_build.ssa.json", ctx.out / "pairs_build.kernel.json"
     log = subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), *PAIR_BUILD_FLAGS,

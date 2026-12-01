@@ -6,7 +6,7 @@ It lists every op of that role, records the cycle each op issues in, and asks wh
 
 **Headline: 346 of our 492 setup lanes issue in full cycles (no idle arithmetic lane). The 880 has 69 such lanes, the 864 198 and the 861 276.** A setup lane in an idle startup cycle costs nothing. One in a full cycle costs 1/60 of a cycle. That split is the metric used throughout this note.
 
-Everything here is executed work on sampled inputs (seeds 123 and 9241), or fragment schedules with counting bounds and single-worker CP-SAT solves (1 worker, 10 s each). Nothing was built. No claim is made at the scale of the whole kernel.
+Sections 1 to 3a are executed work on sampled inputs (seeds 123 and 9241): fragment schedules with counting bounds, plus single-worker CP-SAT solves (1 worker, 10 s each). Section 3b reports compiler builds made in build slots on the #257 tree: reduced builds and one 16-round build, which gave 896 cycles (PROVED, PASSED, strict upstream). No whole-kernel gain is claimed.
 
 ## Summary
 
@@ -161,7 +161,7 @@ Alone results:
 | cached-pairs native | 8 | **optimal** |
 | cached-pairs pair-high-bcast | 6 | **optimal** |
 
-CP-SAT's own bounds after 10 s were weaker than the counting bounds, so the counting bounds are the proved ones.
+A result is proved optimal when CP-SAT returned OPTIMAL (880-staged/w1, cached-pairs) or when the schedule meets the counting bound. Elsewhere CP-SAT's own bound after 10 s was weaker than the counting bound, so the counting bound is the one quoted.
 
 | Rung | Native | Alternative | Verdict | Native lanes / LOAD / STORE / FLOW | Alternative lanes / LOAD / STORE / FLOW |
 |---|---:|---:|---|---|---|
@@ -215,9 +215,11 @@ The compiler change is in #257, made during build slot B. A bits-flow pair's `hi
 | New emitter | 55 | 20 | 6 |
 | `pair-high-bcast` reference | 55 | 20 | 6 |
 
-Verdict: **LOSE by 1 → MATCH**. Cycles to ready are CP-SAT optimal in all three rows.
+Verdict: **LOSE by 1 → MATCH**. The cycles to ready are CP-SAT OPTIMAL for each row's own op list: 10, 6 and 6, each equal to the bound CP-SAT proved for that list.
 
-The rung's own build, as checked in (`--cached-pair-high broadcast`), was run in slot A from the #257 tree: **MATCH**, 20 against 20 cycles, ALU/VALU/LOAD/STORE/FLOW 235/120/3/0/1 on both sides.
+The old-emitter row (10 cycles) is a different op list from the `native` row of the alone table in section 3 (8 cycles). This row is the cone of a reduced r4/b64 build, which loads its tree nodes and builds addresses differently. The section 3 row is the 895's own cone. The two are not comparable.
+
+All builds in this section were measured on the #257 tree: the option `--cached-pair-high` exists only there until #257 merges. Without it the rung raises MissingInput. The rung's own build, as checked in (`--cached-pair-high broadcast`), was run in slot A from that tree: **MATCH**, 20 against 20 cycles, ALU/VALU/LOAD/STORE/FLOW 235/120/3/0/1 on both sides.
 
 **Reduced builds.** r2/b16, r3/b64, r4/b64 and r4/b256 all change by −9, −27, −27 and −27 lanes, with no change in cycles or peak scratch. Each is PROVED, PASSED and SSA-equivalent to the old form.
 
