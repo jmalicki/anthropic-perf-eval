@@ -147,7 +147,8 @@ def _validate(problem):
 
 def _path_rows(model, problem, paths, selected, setup_on):
     """Translate caller-certified correlated work into conditional issue rows."""
-    if paths.complete == bool(paths.unresolved) or (paths.complete and not paths.scenarios):
+    if (paths.complete and (paths.unresolved or not paths.scenarios)
+            or not paths.complete and not paths.unresolved):
         raise ValueError("path envelope must state whether coverage is complete and why it is unresolved")
     _by_id(paths.scenarios)
     setup_users = {
@@ -270,13 +271,26 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
     }
     if paths is not None:
         result.update(path_coverage_complete=paths.complete, unresolved_paths=paths.unresolved,
-                      modeled_paths=tuple(s.id for s in paths.scenarios))
+                      modeled_paths=tuple(s.id for s in paths.scenarios), cover_paths=[])
         if not rows:
             return result
 
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.max_deterministic_time = deterministic_time
+    if paths is not None and paths.complete and all(present is not None for _, _, present in rows):
+        # Audit reachability guard coverage without changing feasible
+        # choices in the original model. A missing case is an adapter
+        # error, not a reason to remove the otherwise legal cover.
+        audit = model.Clone()
+        audit.ClearObjective()
+        audit.AddBoolAnd([present.Not() for _, _, present in rows])
+        coverage_status = solver.Solve(audit)
+        if coverage_status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            raise ValueError("complete path envelope leaves a provider cover without a scenario")
+        if coverage_status != cp_model.INFEASIBLE:
+            result.update(path_coverage_complete=False,
+                          unresolved_paths=("compile-time path-guard coverage is unresolved",))
     status = solver.Solve(model)
     result["status"] = solver.StatusName(status)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
@@ -286,6 +300,11 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
         cover = tuple(i for i, active in selected.items() if solver.Value(active))
         validate_cover(problem, cover)
         result["covers"].append(cover)
+        if paths is not None:
+            result["cover_paths"].append(tuple(
+                scenario.id for scenario, (_, _, present) in zip(paths.scenarios, rows)
+                if present is None or solver.Value(present)
+            ))
         model.AddBoolOr([active.Not() if i in cover else active for i, active in selected.items()])
 
     best = solver.Value(bound)

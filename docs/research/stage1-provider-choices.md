@@ -38,7 +38,10 @@ setup literal. Scenario background is explicit and independent of the static
 problem background.
 
 The model constrains a single issue-count objective by each active scenario's
-resource use. Mutually exclusive work does not accumulate across scenarios.
+resource use. A complete guarded envelope must cover every legal provider
+cover. The solver audits that condition without adding exclusions to the
+selection problem. If the audit times out, the reported coverage remains
+unresolved. Mutually exclusive work does not accumulate across scenarios.
 A diamond whose two stages share one bit can have only paths `(0,1)` and
 `(1,0)` even though each stage alone allows both arms. In a synthetic
 regression with flow demand `(1,4)` or `(4,1)`, the correlated cover costs
@@ -50,7 +53,9 @@ bounds. Supply only proved reachable scenarios, and mark uncertain targets
 or loops in the incomplete envelope. A nonempty incomplete envelope gives
 a lower bound only from the proved subset. An empty incomplete envelope
 returns `UNKNOWN` and the baseline. The solver reports the modeled path IDs,
-path completeness and the unresolved reasons. Count-optimal covers remain
+path completeness and the unresolved reasons. For each selected cover the
+result also lists the applicable modeled paths. A cover with no modeled path
+has no measured or certified whole-path cost. Count-optimal covers remain
 proposals and leave higher-count timed schedules open. Tests also verify that
 omitting the envelope retains the straight-line objective and behavior.
 

@@ -117,3 +117,21 @@ def test_incomplete_paths_keep_baseline_and_report_dropped_loop():
     assert result["unresolved_paths"] == ("no finite bound on the input-dependent loop",)
     result = run(problem, paths=PathEnvelope((), complete=False, unresolved=("unknown target",)))
     assert result["status"] == "UNKNOWN" and result["baseline"] == ("native",)
+
+
+
+def test_complete_guarded_paths_reject_an_uncovered_legal_cover():
+    from solver.count_bounds.providers import PathEnvelope, Scenario
+
+    out = Port("out", "word")
+    problem = Problem((), (out,), (
+        Provider("known", (), (out,), Work(flow=2)),
+        Provider("no-path", (), (out,), Work(flow=3)),
+    ), ("known",))
+    paths = (Scenario("known-key", (("known", Work(flow=2)),), requires=("known",)),)
+    with pytest.raises(ValueError, match="cover without a scenario"):
+        run(problem, paths=PathEnvelope(paths, complete=True))
+    result = run(problem, paths=PathEnvelope(paths, complete=False, unresolved=("unknown alternate",)))
+    assert result["covers"] == [("no-path",)]
+    assert not result["path_coverage_complete"]
+    assert result["cover_paths"] == [()]
