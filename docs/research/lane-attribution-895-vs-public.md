@@ -52,7 +52,7 @@ The roles of the brief map onto these as follows:
 `frame` and `output` are empty in every program: preserving the header and tree costs us stores, not arithmetic.
 
 Checks:
-- **Totals.** Every program's role total equals ALU + 8 × VALU from the census, exactly.
+- **Totals.** Every program's role total equals ALU + 8 × VALU, exactly. The tracer counts issued ALU and VALU slots from the bundles independently of the dependence graph, and `tabulate` raises if the partition covers a different number of lanes.
 - **Agreement with the hash trace.** The anchor counts reproduce the [hash trace](public-hash-traces.md#our-graded-895), per instance rather than per distinct lane-round:
   - hash body and repair 41,984 / 41,976 / 41,728 / 41,728;
   - node XOR 4,096 / 4,086 / 4,096 / 4,096;
@@ -128,17 +128,22 @@ In the tables below, "r" is the round as defined in [Method](#method) and "·" i
 | 864 | · | 256 | 256 | 256 | 248 | 256 | 11 |
 | 861 | · | 256 | 256 | 256 | 248 | 256 | 8 |
 
-This agrees with W3's write-provenance trace (`scripts/research/node_c5_provenance.py` on `feat/hash-boundary-tail`), which counts XOR lanes with a C5 operand:
+This agrees with W3's write-provenance trace (`scripts/research/node_c5_provenance.py`, #253), which counts XOR lanes with a C5 operand:
 
 | Kernel | C5 restores | Tree-word encodes (W3's count) | Restores + encodes (W3) | Tree-word XORs here |
 |---|---:|---:|---:|---:|
 | 895 | 1,024 | 255 (d0–d7) | 1,279 | 255 (`^` lanes at d0–d7) |
 | 864 | 768 | 511 (d0–d8) | 1,279 | 511 |
 | 880 | 1,024 | 273 | 1,297 | 273 |
-| 861 | 768 | 510 | 1,278 | 511 on seed 123 |
+| 861 | 768 here, 769 in W3's trace | 510 + 1 (see below) | 1,279 | 511 on seed 123 |
 
 - **What is not in the "Tree-word XORs here" column.** The remaining tree-preprocessing lanes are not XORs: our 27 two-word `+`/`−` deltas, four `|` copies in 864, and one `+` in 861.
-- **861.** The one-lane difference there has not been resolved. One of its tree-word XORs may not take C5 as an operand.
+- **861.** Both traces find 1,279 C5 XOR lanes on seed 123 and differ on how to split one lane.
+  - 510 lanes XOR C5 into a tree word loaded from memory.
+  - One more lane XORs C5 into a lane of a `vbroadcast` whose value depends only on header and tree words, with no input-value taint.
+  - That lane encodes a tree-derived value, so it is not a restore of hash state. This partition counts it as tree preprocessing: 768 restores plus 511 encodes.
+  - W3's trace counts it as a restore (769 + 510), because its operand is not a direct tree load.
+  - On seed 9241 the 861 executes one fewer tree-word encode (509), because its dispatch path differs. That is part of the seed dependence noted under Checks.
 - **The +256 is not excess work.** The +256 in the hash-repair row and the −256 d8 adjustment net out within this partition. The −260 "other XOR roles" in [child-xor-accounting.md](child-xor-accounting.md) is the same 256.
 - **What is left against 861.** Of the lanes the hash trace matches to a mechanism, only the parity difference (+4) remains. The real XOR excess is the 768 sibling-arm lanes in `select/route`.
 
@@ -183,7 +188,7 @@ We spend 158 more vselects on addresses than 864, and 161 fewer on node operands
 | # | Rewrite (identity and preconditions) | Lanes vs 864 / 880 / 861 | Proof | Owner |
 |---|---|---:|---|---|
 | 1 | **Single XOR after the child select** at R4, R6, R15. The identity is `sel(c, v^a, v^b) = v ^ sel(c, a, b)`, i.e. R18 read right to left. Precondition: both arms must be visible to one select at lane alignment. 864 uses two full-width vselects on overlapping strided views (+1 FLOW per group). 880 routes 19 R6 groups through conditional scalar stores and one vector reload (stores plus +1 LOAD per group). | 768 / 631 / 756 | R18 `R18-select-xor-pushdown` (proved; the equality holds in both directions) | **Unowned** (inventory W4 for R4/R15; R6 is d6, next to W5) |
-| 2a | **One-FMA bilinear d3→d5 address**: `p5 = p3 + sel(b3, s1, s0) · o4`, with `o4 = lazy4 \| 0xFFFFFFFE = −(1 + b4)`. Precondition: the four grandchild records of each d3 record sit at offsets `−s_{b3}(1 + b4)` (for example `s0 = −w, s1 = −3w` gives `{w, 2w, 3w, 6w}`), disjoint across the 8 d3 records. This is a region with gaps, like 864's 224-word d3/d5 region. The vselect replaces the one we already issue at R5. | 256 / 40 / 256 | Not in `rewrites.py`. Checked ad hoc with Z3 and not checked in: the offset identity is UNSAT against C5 (odd) and the four offsets are distinct for the three `(s0, s1)` choices tried. R3 covers only the `2 − bit` form. | **Unowned** (layout next to W5) |
+| 2a | **One-FMA bilinear d3→d5 address**: `p5 = p3 + sel(b3, s1, s0) · o4`, with `o4 = lazy4 \| 0xFFFFFFFE = −(1 + b4)`. Precondition: the four grandchild records of each d3 record sit at offsets `−s_{b3}(1 + b4)` (for example `s0 = −w, s1 = −3w` gives `{w, 2w, 3w, 6w}`), disjoint across the 8 d3 records. This is a region with gaps, like 864's 224-word d3/d5 region. The vselect replaces the one we already issue at R5. | 256 / 40 / 256 | #244: R31 (signed offset, `(h ^ C5) \| ~1 = −(1 + (h & 1))`), R29 (the four record starts are distinct), R33 (four w-word records do not overlap). Spacing across parents is checked on emitted tables (R34, #259). | **Unowned** (layout next to W5) |
 | 2b | **d7 address from a d5 anchor field, d8 from the d7 packet**: `p7 = FMA(sel(b5, …), w, anchor5)` with `anchor5` loaded from the d5 record, and no d8 address. | 256 / 0 / 512 | Not in `rewrites.py` (memory layout, needs replay) | W5 |
 | 2c | Two-bit path on all 32 groups at R1 (`two_bit_path_prefix` 30 → 32), if scratch allows | 16 / 16 / 16 | R15 path steps | Unowned, trivial |
 | 3 | **Address and table constants from memory instead of broadcasts.** vselect arms become loaded record words. For constant vectors, `vbroadcast(s) ≡ vload(M)` after `store(M+i, s)` for i = 0..7, with M..M+7 in a region nothing else reads or writes in between. Cost: 0 arithmetic lanes, 8 STORE, 1 LOAD and reusable address words. Also cut the bank's 87 store-address adds. | 286 / 242 / 185 | No arithmetic identity. The memory form is checkable only by `kernel_dataflow` replay. `CSE-identical-broadcast` covers only dedup. | **Unowned** (store addresses go away with W5 if the bank is replaced; head broadcasts overlap W2) |

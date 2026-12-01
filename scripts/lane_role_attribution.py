@@ -113,6 +113,8 @@ class TraceMachine(fp.Machine):
         self.arith: list[int] = []  # node ids of arithmetic lanes
         self.sigs: dict[int, tuple] = {}  # node -> matched (label, round, lane) list
         self.jumps: list[int] = []
+        # Independent of the graph: issued ALU slots and VALU slots, counted from the bundles.
+        self.issued = {"alu": 0, "valu": 0}
         self.label_overlaps: Counter = Counter()  # lanes whose operands match anchors of two roles
 
     def mem_node(self, addr):
@@ -134,6 +136,8 @@ class TraceMachine(fp.Machine):
 
     def step(self, instr, core):
         pc = core.pc - 1
+        for engine in ("alu", "valu"):
+            self.issued[engine] += len(instr.get(engine, ()))
         sp, g = self.sp, self.g
         sc = core.scratch
         pw: dict[int, int] = {}
@@ -400,9 +404,15 @@ def tabulate(m, roles, flow):
         by_engine[role][engine] += 1
         by_op[role][op] += 1
         by_taint[role][taint_name(t)] += 1
+    # The partition must cover every executed lane exactly once: check it against the slot
+    # counts taken from the bundles, not from the graph the roles were assigned on.
+    issued = m.issued["alu"] + 8 * m.issued["valu"]
+    if len(roles) != issued or sum(lanes_by_role.values()) != issued:
+        raise AssertionError(f"role partition covers {len(roles)} lanes, bundles issue {issued}")
     return {
         "cycles": m.cycle,
         "arithmetic_lanes": sum(lanes_by_role.values()),
+        "issued_alu_plus_8_valu": m.issued["alu"] + 8 * m.issued["valu"],
         "roles": {r: lanes_by_role[r] for r in ROLE_ORDER if lanes_by_role[r]},
         "by_round": {r: {str(k): v for k, v in sorted(by_round[r].items(), key=lambda kv: (kv[0] is None, kv[0] or 0))}
                      for r in ROLE_ORDER if lanes_by_role[r]},
