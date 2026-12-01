@@ -1381,6 +1381,8 @@ pub fn is_dce_root(op: &SsaOp) -> bool {
 /// The number of alternatives dropped.
 pub fn drop_alternatives_without_producer(ops: &mut [SsaOp], zero_reserved: bool) -> usize {
     let mut produced: HashSet<i64> = ops.iter().filter_map(|op| op.produces_constant).collect();
+    // Known lanes of a surviving vector (the header vload under a declared header shape).
+    produced.extend(ops.iter().flat_map(|op| op.lane_constants.iter().flatten().flatten().copied()));
     if zero_reserved {
         produced.insert(0);
     }

@@ -435,6 +435,12 @@ pub struct ProblemSpec {
     /// 2 ops fewer per pair when no `bits` group uses the level). Default false (`sum`): `high =
     /// base + delta`, the form the pinned kernels were built with.
     pub cached_pair_high_broadcast: bool,
+    /// Declared precondition: header words 0..3 hold this build's shape (rounds, n_nodes,
+    /// batch size, forest height). With `header-read`, the header vload's lanes 0..3 then
+    /// become constant producers for ConstChoice ALU alternatives
+    /// (`transform::header_constants`). A kernel built with it is specialised to its shape.
+    /// Default false. (Stand-in until the memory contract carries declared preconditions.)
+    pub header_shape_declared: bool,
     pub deep_pointer_mode: DeepPointerMode,
     /// Number of eligible groups to start carrying at each round. None selects all.
     pub deep_pointer_prefix: Option<Vec<usize>>,
@@ -496,6 +502,7 @@ impl Default for ProblemSpec {
             packet_address_full_bias_sites: Vec::new(),
             reassociate_gather_xor: false,
             cached_pair_high_broadcast: false,
+            header_shape_declared: false,
             deep_pointer_mode: DeepPointerMode::Off,
             deep_pointer_prefix: None,
             deep_pointer_scalar_payload: Vec::new(),

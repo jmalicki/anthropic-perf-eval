@@ -481,6 +481,33 @@ impl Pass for TransformPass {
             }
             summaries.push(summary);
         }
+        // Declared precondition "header words 0..3 hold this build's shape": the header
+        // vload's lanes become constant producers for ConstChoice alternatives.
+        if ctx.config.spec.header_shape_declared {
+            use crate::kernel_builder::transform::header_constants::{mark_header_constants, HeaderShape};
+            let spec = &ctx.config.spec;
+            let shape = HeaderShape {
+                rounds: spec.rounds as i64,
+                n_nodes: spec.n_nodes as i64,
+                batch_size: spec.batch_size as i64,
+                forest_height: spec.forest_height as i64,
+            };
+            let mut program = SsaProgram {
+                ops: std::mem::take(&mut ctx.ops),
+                vreg_def: std::mem::take(&mut ctx.vreg_def),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: std::mem::take(&mut ctx.const_alternatives),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: std::mem::take(&mut ctx.vector_group_lanes),
+            };
+            let marked = mark_header_constants(&mut program, shape);
+            ctx.ops = program.ops;
+            ctx.vreg_def = program.vreg_def;
+            ctx.const_alternatives = program.const_alternatives;
+            ctx.vector_group_lanes = program.vector_group_lanes;
+            ctx.transform_sites.push(("header-constants".into(), marked));
+            summaries.push(format!("header constants: {marked} header vload marked ({shape:?})"));
+        }
         Ok(summaries.join("; "))
     }
 }

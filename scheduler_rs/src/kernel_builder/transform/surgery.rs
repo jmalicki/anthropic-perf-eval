@@ -198,6 +198,10 @@ pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn
         if let Some(v) = op.produces_constant {
             available.insert(v);
         }
+        // Known lanes (the header vload under a declared header shape) are operands too.
+        for v in op.lane_constants.iter().flatten().flatten() {
+            available.insert(*v);
+        }
     }
     out
 }

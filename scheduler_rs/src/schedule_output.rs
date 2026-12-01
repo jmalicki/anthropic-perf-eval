@@ -437,13 +437,13 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
     use crate::types::{Operand, VRegWidth};
 
     // Values some op produces: what an ALU alternative's operands must be for the model.
-    let produced: HashSet<i64> = ssa_ops.iter().filter_map(|op| op.produces_constant).collect();
-    // The producer the model resolves a value to: the FIRST op (in op order) that produces it.
+    // Values some op produces, and the producer the model resolves a value to: the FIRST op
+    // (in op order) that produces it, a known lane (header vload, declared header shape) included.
+    let mut produced: HashSet<i64> = HashSet::new();
     let mut producer: HashMap<i64, usize> = HashMap::new();
-    for op in ssa_ops.iter() {
-        if let Some(v) = op.produces_constant {
-            producer.entry(v).or_insert(op.id);
-        }
+    for (v, ps) in crate::types::constant_producers(ssa_ops, false) {
+        produced.insert(v);
+        producer.insert(v, ssa_ops[ps[0].0].id);
     }
     ssa_ops
         .iter()
@@ -506,6 +506,7 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                     .then(|| const_alu_derivable(op, &produced)),
                 const_encodings: (op.opcode == crate::types::Opcode::ConstChoice)
                     .then(|| const_encodings_json(op, &produced, &producer)),
+                lane_constants: op.lane_constants.clone(),
                 region: op.region.map(|r| RegionTagOut {
                     id: r.id,
                     kind: r.kind.as_str(),
@@ -556,6 +557,9 @@ struct SsaOpDebugOut {
     /// produces that constant (a constant load, add_imm or ConstChoice).
     #[serde(skip_serializing_if = "Option::is_none")]
     const_encodings: Option<Vec<serde_json::Value>>,
+    /// Known lane values of a vector (the header vload under a declared header shape).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lane_constants: Option<Vec<Option<i64>>>,
     /// Emitter region tag (`SsaOp::region`): a hint about which region the op was emitted
     /// for, never its semantics. Written only for tagged ops.
     #[serde(skip_serializing_if = "Option::is_none")]

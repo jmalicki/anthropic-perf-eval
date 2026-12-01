@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(boundaries.len(), 3, "{:?}", boundaries);
         let defs = vreg_def_section(&ops, &boundaries);
         let alu: HashMap<usize, AluDeriveInfo> =
-            [(5, AluDeriveInfo { left_op_id: 0, right_op_id: 1, opcode: Opcode::Add })].into_iter().collect();
+            [(5, AluDeriveInfo { left_op_id: 0, right_op_id: 1, opcode: Opcode::Add, left_lane: 0, right_lane: 0 })].into_iter().collect();
         let run = |k: usize| {
             let (s, e) = boundaries[k];
             let filtered: Vec<usize> = (s..e).filter(|&i| ops[i].opcode != Opcode::Barrier).collect();

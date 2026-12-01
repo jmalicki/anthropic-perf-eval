@@ -4674,7 +4674,7 @@ fn test_merge_section_const_encodings() {
         op.cycle = 0;
         op
     };
-    let info = |l, r| AluDeriveInfo { left_op_id: l, right_op_id: r, opcode: Opcode::Add };
+    let info = |l, r| AluDeriveInfo { left_op_id: l, right_op_id: r, opcode: Opcode::Add, left_lane: 0, right_lane: 0 };
     let section = vec![konst(1), konst(2), konst(3), konst(4)];
     let greedy_add_imm: HashSet<usize> = [2, 4].into_iter().collect();
     let greedy_alu: HashMap<usize, AluDeriveInfo> = [(1, info(10, 11)), (3, info(12, 13)), (9, info(14, 15))].into_iter().collect();

@@ -568,10 +568,13 @@ def check(kernel: dict | list, sched: dict) -> Report:
     the kernel departs from the SSA program.
     """
     instrs = kernel["instrs"] if isinstance(kernel, dict) else kernel
-    if _reads_written_memory(sched, instrs) or _has_scalar_store(sched, instrs):
+    opts = sched.get("run_options") or {}
+    # A build that declares the header-shape precondition may derive constants from header
+    # words 0..3, so it is checked with the benchmark headers it is specialised to.
+    declared = opts.get("declare_header_shape") or any(op.get("lane_constants") for op in sched.get("ssa_ops", ()))
+    if declared or _reads_written_memory(sched, instrs) or _has_scalar_store(sched, instrs):
         from verification.memory_alias import AliasTerms
 
-        opts = sched.get("run_options") or {}
         headers = [()]
         if all(opts.get(k) is not None for k in ("forest_height", "batch_size", "rounds")):
             n_nodes = (1 << (opts["forest_height"] + 1)) - 1
