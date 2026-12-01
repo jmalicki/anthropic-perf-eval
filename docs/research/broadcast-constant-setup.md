@@ -229,6 +229,31 @@ These numbers come from a build made while the slot was held. Its `--build` path
 
 This is a gain at reduced size that does not yet carry through end to end. The greedy perturbation costs one cycle at 16 rounds.
 
+### 3c. What closes the remaining LOSE rungs (proposals, 2026-12-01)
+
+**`setup/all-broadcasts`** (native LOSE by 4 alone, LOSE by 5 lane+load). The cause is delivery of the constant roots: the cone of the 38 broadcasts has 24 LOAD and 11 FLOW roots. The fragment now evaluates the planned compiler changes as lowerings, all executed and checked the same way:
+
+| Lowering | Lanes | LOAD / FLOW | Ready alone | Lane-bound | Lane+load-bound |
+|---|---:|---:|---:|---:|---:|
+| native | 332 | 24 / 11 | 13 | 186 | 192 |
+| + vector-constants (#258) | 332 | 19 / 8 | 11 | 186 | 190 |
+| + header read (W2, #252) | 332 | 18 / 6 | 10 | 186 | 189 |
+| + small scalars from header words (ALU) | 353 | 11 / 3 | **9** | 186 | **186** |
+| 864 reference (header-derived) | 362 | 11 / 3 | 9 | 187 | 187 |
+
+- "Ready alone" is a CP-SAT schedule (1 worker, 10 s). None of the five is proved optimal: the bounds are 12, 10, 9, 7 and 7.
+- The vector-constants change is lane-neutral: each derived vector replaces one broadcast.
+- All three changes together give **MATCH alone (9 = 9)**, and are 1 cycle better than the 864 reference in both bound modes.
+- The third change is the scalar ConstChoice alternative "derive from header lanes": the `AluDerive` alternatives rooted at the header vload's lanes 0..3 (section 3a). It is not written yet. It is the next change after #258.
+
+**`setup/addr-arms/lane-bound`** (native LOSE by 2 against the 880's staging through memory). The 17 arm vectors cost 8 lanes each as broadcasts. Deriving −3 and −7 from the ones vector does not change that, because it is lane-neutral. The only lane-free alternatives use LOAD:
+- staging through memory: 8 STORE + 1 vload per vector;
+- record words (the 864 form).
+
+So the fix is a choice the solver makes, not a fixed lowering: a **vector ConstChoice** {broadcast, staged}, where staged is 8 STOREs plus one vload, ordered by memory edges on the index-array tail. The scheduler would pick staged where LOAD has slack (the lane-bound rung) and broadcast where it does not (the load-bound rung, where native already BEATs by 11). Native then MATCHes in both modes.
+- Cost: a new choice kind in the greedy and in the CP-SAT model (two alternative interval sets, memory edges conditional on the choice), plus kernel_dataflow replay.
+- The record-word form (NW-C/W5 layout) removes the 13 vselect-arm vectors without the LOAD price, and is the better long-term closure.
+
 ## 4. Compiler changes as solver choices
 
 1. **Optional pair delta** (change #2, first to implement).

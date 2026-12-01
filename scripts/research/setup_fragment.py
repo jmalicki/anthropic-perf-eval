@@ -428,16 +428,16 @@ def derivations(header, targets):
     return out
 
 
-def lowering_header_derived(roots, ssa=None, seed=123):
+def lowering_header_derived(roots, ssa=None, seed=123, base=None):
     """864 form: one vload of the header (words 0..7) at the start; header pointer loads become
     lanes of it, and every small constant of the cone is derived on ALU from portable header
     words (rounds, n_nodes, batch, height) instead of a ``const`` load or ``add_imm``."""
-    native = native_ops(roots, ssa)
+    native = base.ops if base is not None else native_ops(roots, ssa)
     header = memory_image(seed)[:8]
     targets = sorted({o.imm % 2 ** 32 for o in native if o.opcode in ("const", "add_imm")})
     der = derivations(header, targets)
     by_dst = {o.dst: o for o in native}
-    ops = [Op("hdr_vld", "load", "vload", "hdr", VLEN, ("zero",))]
+    ops = [] if any(o.dst == "hdr" for o in native) else [Op("hdr_vld", "load", "vload", "hdr", VLEN, ("zero",))]
     rename = {}
     made = {}
     for o in native:
@@ -464,7 +464,8 @@ def lowering_header_derived(roots, ssa=None, seed=123):
         ops.append(o)
     ops = [Op(o.name, o.engine, o.opcode, o.dst, o.width, tuple(rename.get(s, s) for s in o.srcs), o.imm,
               o.mem_write, o.mem_read, o.filler, o.after) for o in ops]
-    live = {o.dst: int(o.name[1:]) for o in native if o.name[1:].isdigit() and int(o.name[1:]) in roots}
+    live = ({rename.get(v, v): k for v, k in base.live_outs.items()} if base is not None else
+            {o.dst: int(o.name[1:]) for o in native if o.name[1:].isdigit() and int(o.name[1:]) in roots})
     # drop ops whose results nobody reads and that are not live-outs (e.g. the pointer-load addresses)
     while True:
         used = {s.split("+")[0] for x in ops for s in x.srcs}
@@ -472,8 +473,75 @@ def lowering_header_derived(roots, ssa=None, seed=123):
         if not dead:
             break
         ops = [o for o in ops if o not in dead]
+    if base is not None:
+        return Lowering(base.name + "+header-derived", ops, live,
+                        note=base.note + " + ALU-derived small scalars from header words 0..3")
     return Lowering("864-header-derived", ops, live,
                     note="header vload + ALU-derived small constants; big constants keep const/add_imm")
+
+
+ONES_DERIVATIONS = [  # rule vector-constants (#258, R32): value -> (VALU opcode, operand values)
+    (1, "==", ()), (2, "+", (1, 1)), (3, "+", (1, 2)), (9, "*", (3, 3)), (16, "<<", (2, 3)),
+    (19, "+", (3, 16)), (33, "multiply_add", (2, 16, 1)), (2 ** 32 - 7, "-", (2, 9)), (2 ** 32 - 3, "-", (16, 19)),
+]
+
+
+def _dce(ops, live):
+    while True:
+        used = {s.split("+")[0] for x in ops for s in x.srcs}
+        dead = [o for o in ops if o.dst and o.dst not in used and o.dst not in live]
+        if not dead:
+            return ops
+        ops = [o for o in ops if o not in dead]
+
+
+def lowering_vector_constants(roots, ssa=None, header_read=False):
+    """Native cone with rule vector-constants (#258): broadcasts of 1, 2, 3, 9, 16, 19, 33, -3, -7
+    become VALU ops rooted at `ones = z == z` (no LOAD/FLOW root); with ``header_read`` (W2,
+    #252) the header pointer loads become lanes of one header vload. Other constants unchanged."""
+    native = native_ops(roots, ssa)
+    by_dst = {o.dst: o for o in native}
+    small = {v for v, _, _ in ONES_DERIVATIONS}
+    value_of_bcast = {}
+    for o in native:
+        if o.opcode == "vbroadcast" and o.name[1:].isdigit() and int(o.name[1:]) in roots:
+            src = by_dst.get(o.srcs[0])
+            if src is not None and src.opcode in ("const", "add_imm") and src.imm % 2 ** 32 in small:
+                value_of_bcast[o.name] = src.imm % 2 ** 32
+    need = set()
+    stack = list(value_of_bcast.values())
+    deriv = {v: (op, srcs) for v, op, srcs in ONES_DERIVATIONS}
+    while stack:
+        v = stack.pop()
+        if v not in need:
+            need.add(v)
+            stack.extend(deriv[v][1])
+    ops = []
+    if header_read:
+        ops.append(Op("hdr_vld", "load", "vload", "hdr", VLEN, ("zero",)))
+    for v, op, srcs in ONES_DERIVATIONS:
+        if v in need:
+            operands = ("zero", "zero") if op == "==" else tuple(f"one{s}" for s in srcs)
+            ops.append(Op(f"one_op{v}", "valu", op, f"one{v}", VLEN, operands))
+    rename = {}
+    for o in native:
+        if o.name in value_of_bcast:
+            rename[o.dst] = f"one{value_of_bcast[o.name]}"
+            continue
+        if header_read and o.opcode == "load" and o.srcs and by_dst.get(o.srcs[0]) is not None \
+                and by_dst[o.srcs[0]].opcode in ("const", "add_imm") and 0 <= by_dst[o.srcs[0]].imm < 8:
+            rename[o.dst] = f"hdr+{by_dst[o.srcs[0]].imm}"
+            continue
+        ops.append(o)
+    ops = [Op(o.name, o.engine, o.opcode, o.dst, o.width, tuple(rename.get(x, x) for x in o.srcs), o.imm,
+              o.mem_write, o.mem_read, o.filler, o.after) for o in ops]
+    live = {}
+    for o in native:
+        if o.name[1:].isdigit() and int(o.name[1:]) in roots:
+            live[rename.get(o.dst, o.dst)] = int(o.name[1:])
+    ops = _dce(ops, set(live) | {"hdr"})
+    name = "vector-constants" + ("+header-read" if header_read else "")
+    return Lowering(name, ops, live, note="#258 ones-vector constants" + (" + #252 header read" if header_read else ""))
 
 
 def value_of(name, header):
@@ -824,7 +892,9 @@ def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False,
         roots = ADDR_ARMS
     elif name == "all-broadcasts":
         roots = all_broadcasts(ssa_path)
-        lows = [lowering_native(roots, ssa), lowering_header_derived(roots, ssa)]
+        lows = [lowering_native(roots, ssa), lowering_header_derived(roots, ssa),
+                lowering_vector_constants(roots, ssa), lowering_vector_constants(roots, ssa, header_read=True),
+                lowering_header_derived(roots, ssa, base=lowering_vector_constants(roots, ssa, header_read=True))]
     elif name == "cached-pairs":
         lows = [lowering_pairs_native(ssa), lowering_pairs_high_bcast(ssa)]
         roots = [h for _b, _d, h in PAIRS]
