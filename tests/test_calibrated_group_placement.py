@@ -32,7 +32,8 @@ def test_placement_replays_legacy_seed_and_records_selected_contract(monkeypatch
 
     def build(**opts):
         builds.append(opts)
-        return [{"flow": [("pause",)]}], {"budget_exceeded": False}
+        pause = {"flow": [("pause",)]}
+        return [pause, {}, pause], {"budget_exceeded": False, "cycles": 1}
 
     monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build)
     for kwargs, expected in (({}, True), ({"values_only": False}, False), ({"build_options": {}}, True)):
@@ -40,3 +41,19 @@ def test_placement_replays_legacy_seed_and_records_selected_contract(monkeypatch
         assert builds[-1]["values_only"] is winner["build_options"]["values_only"] is expected
         assert builds[-1]["packet_groups"] == winner["packet_groups"] == winner["build_options"]["packet_groups"] == 3
         assert trace["seed_cycles"] == trace["best_cycles"]
+
+
+def test_sampled_placement_trace_keeps_score_provenance(monkeypatch):
+    import generate_ssa_kernel
+    import kernel_build_args
+    from scripts import calibrated_group_placement as placement
+    from scripts.emission_structure import Context, baseline_rows
+    from solver.emission_plan import plan_document
+
+    sample = {"cycles": 4, "score_kind": "sampled_max_not_proven_worst",
+              "samples": [{"seed": 123, "cycles": 4}]}
+    monkeypatch.setattr(kernel_build_args, "build_kernel_with_args",
+                        lambda **kwargs: ([], {"budget_exceeded": False}))
+    monkeypatch.setattr(generate_ssa_kernel, "scored_cycle_counts", lambda *args, **kwargs: sample)
+    _, trace = placement.search(plan_document(baseline_rows(Context()), 10), (), 0, 0)
+    assert trace["seed_score"] == trace["best_score"] == sample

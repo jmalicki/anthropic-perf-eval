@@ -11,7 +11,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from generate_ssa_kernel import simulator_cycles
+from generate_ssa_kernel import scored_cycle_counts
 from kernel_build_args import build_kernel_with_args
 from solver.emission_plan import expand_plan
 
@@ -65,12 +65,13 @@ def main():
                     raise ValueError("expected a greedy trial")
                 key = json.dumps([rows, options], sort_keys=True)
                 if key not in cache:
-                    instrs, _ = build_kernel_with_args(emission_plan=rows, output_json=str(out),
+                    instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=str(out),
                                                       verbose=False, **options)
                     score = estimate(json.loads(out.read_text())["ssa_ops"])
-                    cache[key] = (score, simulator_cycles(instrs)[0])
-                score, actual = cache[key]
-                results.append((score, actual, trial["simulator_cycles"]))
+                    cache[key] = (score, scored_cycle_counts(instrs, stats, values_only=options.get("values_only", True)))
+                score, measured = cache[key]
+                results.append((score, measured["cycles"], trial["simulator_cycles"]))
+                print(trace.stem, "measurement", json.dumps(measured, sort_keys=True), flush=True)
             best_score = min(score for score, _, _ in results)
             tied = [actual for score, actual, _ in results if score == best_score]
             close = [actual for score, actual, _ in results if score <= best_score + 1]
