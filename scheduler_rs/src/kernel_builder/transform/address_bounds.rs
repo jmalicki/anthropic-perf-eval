@@ -189,6 +189,10 @@ impl<'a> AddressBounds<'a> {
             return self.bounds.get(index).copied().flatten();
         }
         if let Some((vector, _)) = self.graph.element_of(reg) {
+            // A lane of a header vector read (`header-read`) is a layout pointer.
+            if let Some(bound) = self.pointer(reg) {
+                return Some(bound);
+            }
             return self.reg(vector);
         }
         let lanes = self.graph.group_lanes(reg)?;
@@ -200,22 +204,27 @@ impl<'a> AddressBounds<'a> {
         lanes.try_fold(first, |bound, &lane| bound.union(self.reg(lane)?))
     }
 
+    /// The bound of a distinguished layout pointer (plus a constant), if `v` is one.
+    fn pointer(&self, v: VReg) -> Option<Bound> {
+        let address = self
+            .facts
+            .address(self.graph, v)
+            .filter(|address| self.layout.extent(address.word).is_some())?;
+        let words = [self.layout.tree_word, self.layout.indices_word, self.layout.values_word];
+        let mut base = [0; 3];
+        base[words.iter().position(|&word| word == address.word)?] = 1;
+        Some(Bound {
+            base,
+            lo: address.offset,
+            hi: address.offset,
+        })
+    }
+
     fn eval(&self, op: &SsaOp) -> Option<Bound> {
         // Only the distinguished layout pointers are invariant across located
         // stores. Other fixed loads can read different values on either side of one.
-        if let Some(address) = self
-            .facts
-            .address(self.graph, op.dest?)
-            .filter(|address| self.layout.extent(address.word).is_some())
-        {
-            let words = [self.layout.tree_word, self.layout.indices_word, self.layout.values_word];
-            let mut base = [0; 3];
-            base[words.iter().position(|&word| word == address.word)?] = 1;
-            return Some(Bound {
-                base,
-                lo: address.offset,
-                hi: address.offset,
-            });
+        if let Some(bound) = op.dest.and_then(|d| self.pointer(d)) {
+            return Some(bound);
         }
         let operand = |src: &Operand| match src {
             Operand::VReg(reg) => self.reg(*reg),
