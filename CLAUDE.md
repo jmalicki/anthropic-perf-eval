@@ -143,6 +143,13 @@ uv run tests/submission_tests.py
 
 **Optional tests:** Prefer a **Cargo feature** (`ci-tests`) for optional/CI-only Rust tests so they run when requested (e.g. `cargo test --features "cpsat ci-tests"`). Use `#[ignore]` only for temporarily disabled tests that expose known bugs (with a comment and issue reference). CI should run with `--features "cpsat ci-tests"` for full coverage. For Python, mark the test `@pytest.mark.ci_only`: `pyproject.toml` deselects it in every pytest run (`addopts = "-m 'not ci_only'"`), and CI runs them in their own step, `./scripts/test.sh ci-only` (`pytest -m ci_only`; a later `-m` replaces the default).
 
+### Lint, format, type check
+
+`./scripts/test.sh lint` runs `ruff check` and `ty check` (seconds, no build, no test slot); `./scripts/test.sh lint --format` adds `ruff format --check` and `cargo fmt --check`; `./scripts/test.sh clippy` runs clippy (warnings only, needs the OR-Tools build). The same checks are pre-commit hooks: `uvx pre-commit install`, then `uvx pre-commit run --all-files`. ruff and ty are pinned in the `dev` dependency group.
+- **ruff** (`[tool.ruff]` in pyproject.toml): rules `E4, E7, E9, F`, line length 120. The `extend-ignore` list and the per-file ignores are a baseline: a PR that fixes a rule family or a file removes its entry, so the lists only shrink. `upstream/` is excluded, and the upstream-mirror files keep their re-export imports.
+- **ty** (`[tool.ty]`): checks `solver/`, `verification/`, `kernel_build_args.py` and `generate_ssa_kernel.py`; a directory joins `include` once it passes. `scheduler_rs` (a PyO3 extension without stubs) and `ortools` (our models use the CamelCase CP-SAT aliases, which its typing does not cover) are typed as `Any`. Files with type errors today are listed in an override that reports them as warnings; a file leaves the list when it is fixed.
+- **Formatting** (`[tool.ruff.format]`, `scheduler_rs/rustfmt.toml`): configured, not yet enforced. One reformat commit will apply it, and its SHA goes in `.git-blame-ignore-revs`; until then the format hooks are in pre-commit's `manual` stage.
+
 ### CI
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every pull request and on pushes to `main`, on Linux (`ubuntu-24.04`, x86_64; Linux runners queue far less than macOS ones). OR-Tools comes from Google's prebuilt C++ archive (it bundles protobuf and abseil), installed and cached by [.github/actions/setup-ortools](.github/actions/setup-ortools/action.yml), which pins the version and checksum. Two jobs:
