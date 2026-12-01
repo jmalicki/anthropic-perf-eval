@@ -1,6 +1,6 @@
 """Combined multi-feature builds over the greedy neighbourhood (one slot session).
 
-    uv run python -m scripts.research.integration_run [--stage all|prelude|16|small]
+    uv run python -m scripts.research.integration_run [--stage all|16|small]
         [--features features.json] [--out DIR] [--dry-run]
 
 Features are option deltas on the 895 plan (FEATURES below, or a JSON file of the same
@@ -21,8 +21,8 @@ Arms (16 rounds; fixed budget, not 2^k):
 Small shapes: control and all-on at 4, 6 and 8 rounds with the shaped-greedy flags (the 895
 plan is 16-round only), over the same neighbourhood; shapes where all-on loses are listed.
 
-Any kernel below 894 is copied with a README to ~/.cache/anthropic-perf-eval/frontier/<cycles>/
-the moment it is found.
+Any kernel below INCUMBENT that passes the strict upstream check is copied with a README to
+~/.cache/anthropic-perf-eval/frontier/<cycles>/ the moment it is found.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ from scripts.research.transform_axis import score
 FRONTIER = Path.home() / ".cache" / "anthropic-perf-eval" / "frontier"
 CONTROL_SHA = "fcf048e95be1"  # instruction-list digest prefix of the graded 895
 KEEP_ALL = False  # --keep-all: keep every setting's kernel and scheduler JSON
-INCUMBENT = 893  # W8: HR + PI + child-first + least-contended-8 (frontier/893-nwa)
+INCUMBENT = 891  # docs/studies/stage1-graded-891-plan.json, pinned by tests/test_891_incumbent_pin.py (#291)
 
 # W8 (#245), least FLOW-contended first; parity 2 = overlap consumer on child-first packets.
 R15_8 = [[15, 31, 2], [15, 30, 2], [15, 26, 2], [15, 29, 2], [15, 24, 2], [15, 25, 2], [15, 27, 2], [15, 28, 2]]
