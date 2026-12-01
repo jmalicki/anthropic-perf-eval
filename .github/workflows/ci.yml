@@ -61,7 +61,7 @@ jobs:
       # rustfmt only (no OR-Tools, no compile), for the formatting ratchet below. Pinned: a newer
       # rustfmt can format differently, which would fail the ratchet on files nobody changed.
       # Bump on purpose, together with any reformat the new version asks for.
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc  # master (2026-11-15)
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1
         with:
           toolchain: "1.98.0"
           components: rustfmt
@@ -95,7 +95,7 @@ jobs:
           # the self-referential symlink .claude/.cursor.
           cache-dependency-glob: uv.lock
 
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc  # master (2026-11-15)
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1
         with:
           toolchain: "1.98.0"
           components: clippy
@@ -144,7 +144,7 @@ jobs:
           # the self-referential symlink .claude/.cursor.
           cache-dependency-glob: uv.lock
 
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc  # master (2026-11-15)
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1
         with:
           toolchain: "1.98.0"
 
