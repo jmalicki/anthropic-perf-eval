@@ -23,18 +23,24 @@ runs:
   using: composite
   steps:
     - id: cache
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
       with:
         path: ~/ortools
         key: ortools-${{ runner.os }}-${{ runner.arch }}-ubuntu${{ inputs.ubuntu }}-${{ inputs.version }}.${{ inputs.build }}
 
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
+      # Inputs go through env, never interpolated into the script text.
+      env:
+        ORT_VERSION: ${{ inputs.version }}
+        ORT_BUILD: ${{ inputs.build }}
+        ORT_UBUNTU: ${{ inputs.ubuntu }}
+        ORT_SHA256: ${{ inputs.sha256 }}
       run: |
-        archive="or-tools_amd64_ubuntu-${{ inputs.ubuntu }}_cpp_v${{ inputs.version }}.${{ inputs.build }}.tar.gz"
+        archive="or-tools_amd64_ubuntu-${ORT_UBUNTU}_cpp_v${ORT_VERSION}.${ORT_BUILD}.tar.gz"
         curl -fsSL -o "$RUNNER_TEMP/$archive" \
-          "https://github.com/google/or-tools/releases/download/v${{ inputs.version }}/$archive"
-        echo "${{ inputs.sha256 }}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          "https://github.com/google/or-tools/releases/download/v${ORT_VERSION}/$archive"
+        echo "${ORT_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
         mkdir -p ~/ortools
         tar xzf "$RUNNER_TEMP/$archive" --strip-components=1 -C ~/ortools
 

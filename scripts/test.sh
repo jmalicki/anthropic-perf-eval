@@ -46,11 +46,13 @@ export BUILD_FROM_PROJECT_ROOT=1
 suite="${1:-all}"
 [ $# -gt 0 ] && shift
 
+# In CI (CI=true), cargo runs --locked: it fails instead of re-resolving dependencies if
+# scheduler_rs/Cargo.lock does not match Cargo.toml.
 run_rust() {
-  cargo test --manifest-path scheduler_rs/Cargo.toml --features "cpsat deep-tests" "$@"
+  cargo test --manifest-path scheduler_rs/Cargo.toml --features "cpsat deep-tests" ${CI:+--locked} "$@"
 }
 run_rust_shallow() {
-  cargo test --manifest-path scheduler_rs/Cargo.toml --features cpsat "$@"
+  cargo test --manifest-path scheduler_rs/Cargo.toml --features cpsat ${CI:+--locked} "$@"
 }
 # run_python [-m MARKEXPR] [pytest args]: a leading -m replaces the default 'not ci_only'.
 run_python() {
@@ -111,7 +113,7 @@ run_lint() {
   uv run python scripts/check_format.py
 }
 run_clippy() {
-  cargo clippy --manifest-path scheduler_rs/Cargo.toml --features cpsat --all-targets "$@"
+  cargo clippy --manifest-path scheduler_rs/Cargo.toml --features cpsat --all-targets ${CI:+--locked} "$@"
 }
 
 # Re-enter this script under a test slot: "./scripts/test.sh SUITE ..." runs
