@@ -477,7 +477,7 @@ def test_vector_constants_read_overlaps_a_live_value(tmp_path):
 def _vector_constants_build(tmp_path, rounds):
     """`--transform vector-constants`: the broadcasts of 1, 2, 3, 9, 16, 19, 33, -3, -7 become
     VALU ops rooted at one `z == z` (no LOAD or FLOW root); PROVED and PASSED (`build`)."""
-    small = {1, 2, 3, 9, 16, 19, 33, 2**32 - 3, 2**32 - 7}
+    small = {1, 2, 3, 9, 16, 19, 33, 2**32 - 3, 2**32 - 7, 256, 4097, 16896}
     _, base = build(tmp_path, rounds, merge_hash_stages=True)
     _, sched = build(tmp_path, rounds, merge_hash_stages=True, transform=["vector-constants"])
 
