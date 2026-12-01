@@ -7,7 +7,7 @@ The 895 witness executes 53,270 arithmetic lanes (one per ALU instruction, eight
 | Native SSA phase | Arithmetic lanes |
 |---|---:|
 | hash | 40,960 |
-| node xor | 3,328 |
+| xor phase | 3,328 |
 | branch | 4,112 |
 | tree access | 4,064 |
 | input setup | 339 |
