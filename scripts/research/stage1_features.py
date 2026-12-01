@@ -346,24 +346,45 @@ CHECKS = {
 
 def calibrate(out: Path, plan_path: Path, encoding: str = "aa" + "b" * 30, depth: int = 16) -> dict:
     """Build every probe and check plan at the plan's own greedy settings (one build each),
-    keep its SSA and kernel, and write the coefficient table and the check report."""
+    keep its SSA and kernel, then price them in a SEPARATE process: the native extension and
+    Python OR-Tools (the certificate LP) must not share a process (it segfaults)."""
+    import subprocess
+    import sys
+
     from scripts.research.greedy_neighbourhood import build_one
 
     plan = json.loads(plan_path.read_text())
     base = dict(plan["build_options"], execution_contract="graded")
     out.mkdir(parents=True, exist_ok=True)
-    rows, report = {}, {}
+    spec, report = {}, {}
     for name, (gl, sites) in {**probe_plan(), **{f"check:{k}": v for k, v in CHECKS.items()}}.items():
         tag = name.replace(":", "_").replace("+", "_")
         r = build_one(plan, probe_options(base, gl, sites), 16, out, tag, encoding)
         if r.get("error") or r.get("invalid") or not (r.get("proved") and r.get("passed")):
             report[name] = {"error": r.get("error") or r.get("invalid") or "not proved/passed"}
+            print(name, "ERROR", report[name]["error"], flush=True)
             continue
-        rr = graph_rows(load_json(r["scheduler_json"]), depth)
-        rr.update(certificate_row(r["kernel"]))
-        rows[name] = rr
+        spec[name] = {"ssa": r["scheduler_json"], "kernel": r["kernel"]}
         report[name] = {"cycles": r["cycles"], "lanes": r["lanes"], "transform_sites": r.get("transform_sites")}
-        print(name, report[name]["cycles"], row_bound(rr), flush=True)
+        print(name, r["cycles"], flush=True)
+    (out / "probes.json").write_text(json.dumps(spec, indent=1))
+    (out / "builds.json").write_text(json.dumps(report, indent=1))
+    subprocess.run([sys.executable, "-m", "scripts.research.stage1_features", "price", str(out),
+                    "--depth", str(depth)], check=True)
+    return json.loads((out / "calibration.json").read_text())
+
+
+def price_probes(out: Path, depth: int = 16) -> dict:
+    """Rows and certificates of built probes (probes.json), the coefficient table, and the
+    check of the table against the check builds."""
+    spec = json.loads((out / "probes.json").read_text())
+    report = json.loads((out / "builds.json").read_text())
+    rows = {}
+    for name, v in spec.items():
+        rr = graph_rows(load_json(v["ssa"]), depth)
+        rr.update(certificate_row(v["kernel"]))
+        rows[name] = rr
+        report[name]["row_bound"] = row_bound(rr)
     table = table_from_probes({k: v for k, v in rows.items() if not k.startswith("check:")})
     for k, (gl, sites) in CHECKS.items():
         if f"check:{k}" in rows:
@@ -394,11 +415,17 @@ def main() -> int:
     k = sub.add_parser("calibrate", help="build the probes (needs a build slot) and write table.json")
     k.add_argument("--out", type=Path, required=True)
     k.add_argument("--plan", type=Path, default=Path("docs/studies/stage1-portable-address-902-plan.json"))
+    pr = sub.add_parser("price", help="price built probes (OR-Tools; no extension in-process)")
+    pr.add_argument("out", type=Path)
+    pr.add_argument("--depth", type=int, default=16)
     t = sub.add_parser("table", help="build the coefficient table from probe row files")
     t.add_argument("probes", help="JSON {probe name: SSA json path}")
     t.add_argument("--out", required=True)
     t.add_argument("--depth", type=int, default=16)
     args = ap.parse_args()
+    if args.cmd == "price":
+        print(json.dumps(price_probes(args.out, args.depth), indent=1))
+        return 0
     if args.cmd == "calibrate":
         print(json.dumps(calibrate(args.out, args.plan), indent=1))
         return 0
