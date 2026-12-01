@@ -92,3 +92,58 @@ uv run python -m scripts.research.composed_895_credit \
 
 Omit `--check` to regenerate the dual prices, solve the typed cover, and print
 the joint resource frontier for the child FLOW assumptions.
+
+## Coissued two-layout guard
+
+The checked guarded image replays 895 cycles on both header layouts. Each
+executed path issues **53,257 arithmetic lanes, 1,684 LOAD and 1,087 STORE**.
+The seven-word path issues **782 FLOW** and the eight-word path issues **783
+FLOW**. The fixed arms issue 53,253 arithmetic lanes and 782 FLOW each. The
+shared guard adds three predicate/arbitration ALU slots and one address ALU,
+replacing one preexisting FLOW address operation with the conditional jump.
+Only the eight-word path executes the exit jump. These operations already
+issue in occupied bundles. Both paths use the full 860-cycle capacity when
+computing the deficit.
+
+The path receipt SHA-checks the portable, two fixed-arm and coissued captures.
+It counts the executed opcodes in both simulators and checks final values and
+the observable frame on two seeds per layout. Subtracting the fixed-arm count
+leaves exactly the shared guard work and the layout-specific jump. The
+coissued image alone needs 1,657 more arithmetic lanes removed at 860.
+
+The arithmetical projection with two half-selects per child cohort leaves
+**999 further arithmetic lanes** on the seven-word path and **1,007** on the
+eight-word path. It assumes the existing hypothetical child and carry
+ownership can be realized on the guarded image, and retains their optimistic
+costs. The startup savings are disjoint in the pinned captures. Both fixed
+arms retain the four woven constant broadcasts (SSA 45, 49, 51 and 53) and
+their scalar producers (44, 48, 50 and 52), plus the two scalar-only cache
+broadcasts (64 and 72). The fixed-header work removes one gather scalar
+subtract, one gather vector subtract and one gather broadcast, while moving
+64 XORs into the address step and removing 64 address selectors. This
+accounting says how much further work must disappear within the priced
+grammar. The measured coissued paths do not contain the projected child
+and carry rewrites.
+
+Rebuild the three arm captures and the coissued image from the source
+revision in the [coissued diagnostic](https://github.com/jmalicki/anthropic-perf-eval/blob/3d2632090fa04dbd7bc9799b6a3c6ab1b44a29e0/docs/research/dual-header-deep-diagnostic.md).
+Then copy the coissued output beside the fixed-arm files under its distinct
+name:
+
+```sh
+sh scripts/build_scheduler_rs.sh --release
+uv run python -m scripts.research.dual_header_deep --out /tmp/guarded-captures
+uv run python -m scripts.research.coissue_dual_header /tmp/guarded-captures \
+  --out /tmp/guarded-image
+cp /tmp/guarded-image/dual.kernel.json /tmp/guarded-captures/dual-coissued.kernel.json
+```
+
+Run the resource checker from this checkout:
+
+```sh
+uv run python -m scripts.research.coissued_guard_credit /tmp/guarded-captures
+uv run python -m scripts.research.composed_895_credit \
+  /tmp/guarded-captures/portable.kernel.json /tmp/guarded-captures/portable.ssa.json \
+  --check docs/studies/stage1-composed-895-credit-860.json \
+  --coissued-captures /tmp/guarded-captures
+```
