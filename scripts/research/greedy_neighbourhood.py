@@ -23,6 +23,10 @@ the list of cycles, the min, and per build the arithmetic lanes (ALU + 8 x VALU)
 lanes (60 x cycles - lanes), peak scratch words, and the first bundle where the variant's
 kernel differs from the control's under the same setting.
 
+Every kernel and its scheduler JSON are kept under ``--out`` (default
+``artifacts/neighbourhood/<json stem>``); the JSON report records argv, git SHA and each
+build's options. ``artifacts/`` is not durable: copy results you keep elsewhere.
+
 A variant "pays" only if its min beats the control's min. Equal mins with fewer lanes,
 more idle lanes or fewer peak words are a banked, not-yet-end-to-end gain. Do not tune one
 setting to recover a cycle.
@@ -125,7 +129,8 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
         row.setdefault("error", "dataflow: " + (proof.stdout + proof.stderr).strip()[-300:])
     row["idle_lanes"] = 60 * row["cycles"] - row["lanes"]
     row["instrs"] = instrs
-    ssa.unlink()
+    row["kernel"], row["scheduler_json"] = str(kernel), str(ssa)  # kept: results must stay analysable
+    row["options"] = {k: v for k, v in options.items() if k != "address_forms"}
     return row
 
 
@@ -205,7 +210,8 @@ def main() -> int:
         for rows in arms.values():
             for r in rows.values():
                 r.pop("instrs", None)
-        args.json.write_text(json.dumps({"plan": str(args.plan), "rounds": args.rounds,
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        args.json.write_text(json.dumps({"argv": sys.argv, "git_sha": sha, "plan": str(args.plan), "rounds": args.rounds,
                                          "variant_transform": args.variant_transform,
                                          "variant_append": args.variant_append,
                                          "variant_set": args.variant_set, "arms": arms,
