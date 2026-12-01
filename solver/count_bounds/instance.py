@@ -14,6 +14,11 @@ Instance format (ported from the PPD study, ``study/joint-count-bounds`` 3e0c6b5
   ``shiftable`` is allowed only on ``valu`` ops: such an op takes 1 VALU slot or 8 ALU slots) and
   ``readers`` of the site's output (common to every alternative; optional ``deadline``).
 - ``background`` (optional): fixed engine usage per cycle and fixed scratch blocks.
+- ``pinned_windows`` (optional): abstract memory windows with fixed owner read/cover cycles
+  and a named layout proof. An alternative can lease one window from its first stores
+  through its final reload. Stage 1 relaxes lease exclusion. Stage 2 and validate enforce it.
+  The producer must establish that the windows are disjoint and that all unmodeled memory accesses
+  are disjoint from the windows within their owner epochs.
 
 Every edge has latency 1: a consumer issues at least one cycle after its producer. The objective is
 the makespan, 1 + the last issue cycle of any op (background excluded).
@@ -43,13 +48,15 @@ def load(path) -> dict:
 # "Informational" keys are never read by any model (provenance, producer-private `ext`, etc.).
 KEYS = {
     "instance": {"name", "resources", "scratch_words", "horizon", "inputs", "setup", "sites", "background",
-                 "_sha256", "_source_schedule",  # in-memory annotations (digest; the harness's source placement)
+                 "pinned_windows", "_sha256", "_source_schedule",  # in-memory annotations (digest; the harness's source placement)
                  # informational
                  "provenance", "schema", "producer", "objective", "scope", "ext"},
     "site": {"id", "cohort_key", "alts", "readers", "baseline",
              # informational ("eligible" must equal the alternatives)
              "eligible", "group", "kind", "ext"},
-    "alt": {"ops", "out", "ext"},
+    "alt": {"ops", "out", "lease", "ext"},
+    "lease": {"window", "from", "to"},
+    "pinned_window": {"read_before", "cover_after", "layout_proof"},
     "op": {"id", "engine", "preds", "release", "shiftable", "words"},
     "reader": {"id", "engine", "deadline", "release", "words"},
     "setup": {"engine", "words", "release", "external_readers"},
@@ -81,6 +88,15 @@ def check_format(inst):
         _keys("setup", d, f"setup {name}")
         if d["engine"] not in ENGINES:
             raise ValueError(f"setup {name}: engine {d['engine']}")
+    windows = inst.get("pinned_windows", {})
+    if windows and "PINNED" not in (inst.get("scope") or ""):
+        raise ValueError("pinned windows require a PINNED scope")
+    for window, spec in windows.items():
+        _keys("pinned_window", spec, f"window {window}")
+        read, cover = spec.get("read_before"), spec.get("cover_after")
+        if spec.get("layout_proof") != "L" or type(read) is not int or type(cover) is not int \
+                or not -1 <= read < cover <= inst["horizon"]:
+            raise ValueError(f"window {window}: expected layout proof L and ordered owner cycles")
     for site in inst["sites"]:
         _keys("site", site, f"site {site.get('id')}")
         if "eligible" in site and sorted(site["eligible"]) != sorted(site["alts"]):
@@ -96,12 +112,52 @@ def check_format(inst):
                 if o.get("shiftable") and o["engine"] != "valu":
                     raise ValueError(f"site {site['id']}.{a}.{o['id']}: shiftable is only defined for valu ops "
                                      f"(engine {o['engine']})")
-            if alt["out"] not in {o["id"] for o in alt["ops"]}:
+            ops = {o["id"]: o for o in alt["ops"]}
+            if "lease" in alt:
+                lease = alt["lease"]
+                where = f"site {site['id']}.{a} lease"
+                if not windows:
+                    raise ValueError(f"{where}: unknown alt key without declared pinned windows")
+                if not isinstance(lease, dict):
+                    raise ValueError(f"{where}: expected an object")
+                _keys("lease", lease, where)
+                first, last = lease.get("from"), lease.get("to")
+                if lease.get("window") not in windows or not isinstance(first, list) or not first \
+                        or len(set(first)) != len(first) or any(x not in ops or ops[x]["engine"] != "store" for x in first) \
+                        or last not in ops or ops[last]["engine"] != "load":
+                    raise ValueError(f"{where}: expected a declared window, first stores and final reload")
+                # In this slice all memory ops of a leasing alternative access this window.
+                # Every store is at/between a first write and the final reload via unit edges.
+                covered = set(first)
+                while True:
+                    more = {name for name, op in ops.items() if op["engine"] == "store"
+                            and covered.intersection(op.get("preds", []))} - covered
+                    if not more:
+                        break
+                    covered.update(more)
+                stores = {name for name, op in ops.items() if op["engine"] == "store"}
+                loads = {name for name, op in ops.items() if op["engine"] == "load"}
+                if stores != covered or loads != {last} or not stores <= set(ops[last].get("preds", [])):
+                    raise ValueError(f"{where}: stores must follow first writes and precede the reload")
+            if alt["out"] not in ops:
                 raise ValueError(f"site {site['id']}.{a}: out {alt['out']} is not one of its ops")
         for r in site.get("readers", []):
             _keys("reader", r, f"site {site['id']} reader {r.get('id')}")
             if r["engine"] not in ENGINES | {"none"}:
                 raise ValueError(f"site {site['id']} reader {r['id']}: engine {r['engine']}")
+
+
+def leases(inst, encoding=None):
+    """Yield (site, alternative, window, first op names, last op name)."""
+    for site in inst["sites"]:
+        sid = site_id(site)
+        alts = site["alts"]
+        if encoding is not None:
+            alts = {encoding[sid]: alts[encoding[sid]]}
+        for a, alt in alts.items():
+            if lease := alt.get("lease"):
+                prefix = f"{sid}.{a}."
+                yield sid, a, lease["window"], [prefix + x for x in lease["from"]], prefix + lease["to"]
 
 
 def ckey(k) -> str:
