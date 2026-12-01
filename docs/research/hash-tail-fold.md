@@ -45,7 +45,16 @@ Independent cross-checks (draft PRs at the time of writing): W8's per-tree-word 
 | 6 rounds, same | 416 | 415 |
 | 16 rounds, the 895 plan (`stage1-graded-address-895-plan.json`) | 895 | 896 |
 
-Every row is a single greedy build per arm at the plan's own settings, so a one-cycle difference is within the greedy's noise. The 4- and 6-round rows are pinned as regression checks, not claimed as gains. A gain needs the control-versus-variant minimum over a greedy-settings neighbourhood (W2's transform axis, #273). The 16-round kernels were checked with `./scripts/check_upstream.sh --strict` locally, not in CI.
+**Neighbourhood comparison (W2, branch study/integration2, which merges this PR's head 6582167e).** Same configuration as the pinned test, over the justified greedy neighbourhood: 5 settings (plan, stagger ±1, groups-in-flight one step down, inflation 0.98). Every build PROVED and PASSED.
+
+| Rounds | Control, min [all] | Fold, min [all] | Verdict |
+|---:|---|---|---|
+| 4 | 270 [270, 270, 271, 271, 271] | **269** [269, 270, 270, 270, 272] | pays by 1 |
+| 6 | 414 [414, 415, 415, 416, 416] | **413** [413, 414, 415, 415, 418] | pays by 1 |
+
+At 16 rounds the fold is one ingredient of the current best, **892**: cached pair + fold + header read + pointer increments + R15 overlap ×8 + R4 overlap ×8, no vector constants, 892 on 4 of the 8 justified settings. Its own 16-round contribution is not isolated: the arms that leave it out also carry vector constants, and both give 895. (Logs: `~/.cache/anthropic-perf-eval/frontier/892/small/fold_r{4,6}.json`, `integration_log.jsonl`.)
+
+Each row of the table above it is a single greedy build per arm at the plan's own settings, so a one-cycle difference is within the greedy's noise. The 4- and 6-round rows are pinned as regression checks, not claimed as gains. A gain needs the control-versus-variant minimum over a greedy-settings neighbourhood (W2's transform axis, #273). The 16-round kernels were checked with `./scripts/check_upstream.sh --strict` locally, not in CI.
 
 At 16 rounds the folded SSA program changes the greedy's whole schedule: bundle counts differ from cycle 1. The run lands one cycle worse, ALU 10,630 / VALU 5,330 against 10,614 / 5,332, with peak live 1,469 against 1,533. Folding only some groups' restores gives 895 (groups 16–31 and subsets of them) or 896 (groups 0–15, 0–7, 0 alone), never less than 895. With every op before cycle 870 fixed, a CP-SAT re-solve of the incumbent's tail is OPTIMAL at 895 (`scripts/research/tail_window_fold.py`). The incumbent's last cycles are full of vector and scalar work up to cycle 889, so its drain is five cycles long. Folding the last restores at the scratch level within that window gives 895 for one site and 896 for three, OPTIMAL in both cases. The splice keeps the allocator's addresses, so a fold has to take a free scratch block and inherit its false dependencies. A 16-round gain therefore needs a schedule whose last groups finish latency-bound with room for one extra vector or 8 scalar issues per fold a cycle earlier. The rule alone does not deliver that.
 
