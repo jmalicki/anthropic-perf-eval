@@ -1,0 +1,69 @@
+import random
+
+import pytest
+
+from kernel_build_args import args_to_build_kwargs
+import problem
+from scheduler_rs import build_tick_tock_kernel_ssa
+from solver.count_bounds.providers import validate_cover
+from solver.count_bounds.record_layouts import choose, plans, propose, recipe_for
+from upstream.tests import frozen_problem
+
+
+def _options(depth, batch):
+    return {
+        "forest_height": depth + 3,
+        "batch_size": batch,
+        "rounds": depth + 4,
+        "use_greedy": True,
+        "greedy_priority": "wavefront",
+        "index_form": "mirrored",
+        "values_only": True,
+        "use_git_sha": False,
+        "execution_contract": "graded",
+    }
+
+
+def _replay(instructions, options):
+    height, batch, rounds = (options[k] for k in ("forest_height", "batch_size", "rounds"))
+    for isa in (problem, frozen_problem):
+        rng = random.Random(128340)
+        tree = isa.Tree(height, [rng.getrandbits(32) for _ in range((1 << (height + 1)) - 1)])
+        for _ in range(3):
+            data = isa.Input([0] * batch, [rng.getrandbits(32) for _ in range(batch)], rounds)
+            memory = isa.build_mem_image(tree, data)
+            expected = list(isa.reference_kernel2(memory.copy(), {}))[-1]
+            machine = isa.Machine(memory, instructions, isa.DebugInfo({}))
+            machine.enable_debug = machine.enable_pause = False
+            machine.run()
+            indices, values = memory[5:7]
+            assert machine.mem[:indices] == expected[:indices]
+            assert machine.mem[values:] == expected[values:]
+
+
+@pytest.mark.parametrize(("depth", "batch"), [(3, 136), (4, 264)])
+def test_native_layout_and_lookup_choices(depth, batch):
+    options = _options(depth, batch)
+    problem, recipes = propose(options, depth_filter=depth)[depth]
+    selected = choose(problem)
+    assert selected["status"] == "OPTIMAL"
+    assert selected["ties_complete"]
+    assert len(recipes) == 4
+    for cover in selected["covers"]:
+        validate_cover(problem, cover)
+        assert recipe_for(cover, recipes) in recipes.values()
+    for recipe in recipes.values():
+        kwargs = args_to_build_kwargs(**(options | recipe))
+        instructions, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False}))
+        assert not stats["budget_exceeded"]
+        _replay(instructions, options)
+    with pytest.raises(ValueError, match="missing required typed port"):
+        validate_cover(problem, ("anchored/anchor",))
+
+
+def test_native_lookup_rejects_missing_anchor():
+    _, (first, second) = next(plans(3))
+    kwargs = args_to_build_kwargs(**_options(3, 136),
+                                  packet_records=[first, second | {"lookup": "anchor"}])
+    with pytest.raises(ValueError, match="no incoming anchor"):
+        build_tick_tock_kernel_ssa(**kwargs)

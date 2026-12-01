@@ -1,0 +1,196 @@
+"""Discover and compare native index-backed subtree records."""
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+import json
+import multiprocessing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .providers import Port, Problem, Provider, Setup, Work, solve
+
+
+@dataclass(frozen=True)
+class LayoutCandidate:
+    name: str
+    records: tuple
+    outputs: tuple[Port, ...]
+    work: Work
+    setup_work: Work = Work()
+
+    @property
+    def ready(self):
+        signature = tuple((r["depth"], r["offset"], tuple(r["fields"]),
+                           tuple(sorted(r.get("anchor", {}).items()))) for r in self.records)
+        return Port(f"index-records:{signature}", "consumed-index-memory")
+
+    @property
+    def anchor(self):
+        return Port(f"{self.ready.key}:anchor", "scalar-address-per-item")
+
+
+def _visited_accesses(schedule):
+    groups = schedule["run_options"]["batch_size"] // 8
+    ops = {op["id"]: op for op in schedule["ssa_ops"]}
+    crossings = defaultdict(set)
+    for op in ops.values():
+        consumer = op.get("region", {})
+        group = consumer.get("group")
+        if group is None or consumer["kind"] not in ("node_xor", "hash"):
+            continue
+        visit = (consumer["round"], consumer["depth"])
+        for dep in op["dep_ids"]:
+            source = ops[dep].get("region", {})
+            if source.get("kind", "").startswith("tree_access:") and (
+                source.get("round"), source.get("depth"), source.get("group")
+            ) == (*visit, group):
+                crossings[visit].add(group)
+                break
+    return {visit for visit, readers in crossings.items() if len(readers) == groups}
+
+
+def discover(schedule):
+    """Discover full-group two-parent/two-child shapes from real access and use regions."""
+    visits = _visited_accesses(schedule)
+    opts = schedule["run_options"]
+    batch, height = opts["batch_size"], opts["forest_height"]
+    found = []
+    for rnd, depth in sorted(visits):
+        if depth < 3 or depth + 3 > height:
+            continue
+        if any((rnd + delta, depth + delta) not in visits for delta in range(1, 4)):
+            continue
+        # Four-word source, three-word target, and five ignored VLOAD tail words.
+        if (4 << depth) + (3 << (depth + 2)) + 5 <= batch:
+            found.append(depth)
+    return tuple(dict.fromkeys(found))
+
+
+def plans(depth):
+    """Equivalent payloads using independent physical layout and coordinate choices."""
+    for storage, lookup in (("packed", "mirrored"), ("anchored", "mirrored"), ("anchored", "anchor")):
+        first = {"depth": depth, "offset": 0, "fields": [0, 1, 2]}
+        stride = 3
+        if storage == "anchored":
+            first["anchor"] = {"field": 3, "target_depth": depth + 2}
+            stride = 4
+        second = {"depth": depth + 2, "offset": stride << depth,
+                  "fields": [2, 0, 1], "lookup": lookup}
+        yield f"{storage}/{lookup}", (first, second)
+
+
+ENGINES = ("alu", "valu", "load", "store", "flow")
+
+
+def _work(ops):
+    counts = Counter(op["engine"] for op in ops)
+    return Work(**{engine: counts[engine] for engine in ENGINES})
+
+
+def build_problem(baseline, layouts):
+    """Expose physical storage and lookup as compatible exact-cover alternatives."""
+    demanded = baseline.outputs
+    providers = [Provider(baseline.name, (), demanded, baseline.work)]
+    storage = defaultdict(list)
+    for candidate in layouts:
+        if candidate.outputs != demanded:
+            raise ValueError("record materializer changes logical access use sites")
+        storage[candidate.ready].append(candidate)
+
+    setups = []
+    for ready, variants in storage.items():
+        # Native first-use constant sharing can move costs between phases. Share
+        # only the common measured work and charge any remainder to the recipe.
+        common = {engine: min(getattr(v.setup_work, engine) for v in variants)
+                  for engine in ENGINES}
+        setups.append(Setup(ready.key, Work(**common)))
+        physical = variants[0]
+        has_anchor = any(r.get("anchor") for r in physical.records)
+        outputs = (ready, physical.anchor) if has_anchor else (ready,)
+        providers.append(Provider(ready.key, (), outputs, Work(), (ready.key,)))
+        for candidate in variants:
+            uses_anchor = any(r.get("lookup") == "anchor" for r in candidate.records)
+            inputs = (ready, candidate.anchor) if uses_anchor else (ready,)
+            remainder = Work(**{engine: getattr(candidate.work, engine) - common[engine]
+                                for engine in ENGINES})
+            providers.append(Provider(candidate.name, inputs, demanded, remainder))
+    return Problem((), demanded, tuple(providers), (baseline.name,), tuple(setups))
+
+
+def verify_shape(graph, records):
+    """Require the native SSA to connect staged index writes to each lookup."""
+    if not records:
+        return
+    ops = graph["ssa_ops"]
+    stores = {op["id"] for op in ops if op["opcode"] == "vstore"
+              and (op.get("source_info") or {}).get("phase") == "load_data"}
+    producers = {r["depth"] for r in records}
+    visits = {(rnd, d) for rnd, d in _visited_accesses(graph) if d in producers}
+    lookups = {(r["round"], r["depth"], r["group"]) for op in ops
+               if op["opcode"] == "vload" and (r := op.get("region", {})).get("group") is not None
+               and any(e["kind"] == "raw" and e["source"] in stores for e in op.get("mem_deps", ()))}
+    # A terminal incomplete pair doesn't use its record and needs no producer.
+    rounds = graph["run_options"]["rounds"]
+    groups = graph["run_options"]["batch_size"] // 8
+    expected = {(rnd, d, group) for rnd, d in visits if rnd + 1 < rounds
+                for group in range(groups)}
+    if {d for _, d, _ in expected} != producers or not expected <= lookups:
+        raise ValueError("record comparison is missing a native producer-to-consumer edge")
+
+
+def propose(options, *, depth_filter=None):
+    """Return Stage 1 problems and native recipes from unplaced compiler SSA."""
+    from kernel_build_args import args_to_build_kwargs
+    from scheduler_rs import build_tick_tock_kernel_ssa
+
+    if any(options.get(name) for name in ("packet_records", "packet_groups",
+                                          "shallow_packet_groups", "deep_pointer_prefix")):
+        raise ValueError("record discovery expects unleased index storage")
+    if options.get("index_form") != "mirrored" or options.get("values_only") is not True:
+        raise ValueError("record discovery requires mirrored values-only emission")
+
+    with TemporaryDirectory(prefix="ape-record-covers-") as scratch:
+        path = Path(scratch) / "graph.json"
+
+        def analyze(records):
+            kwargs = args_to_build_kwargs(**(options | {"packet_records": list(records),
+                                                        "output_json": str(path)}))
+            build_tick_tock_kernel_ssa(**(kwargs | {"emit_only": True, "verbose": False}))
+            return json.loads(path.read_text())
+
+        plain = analyze(())
+        baseline_visits = _visited_accesses(plain)
+        candidates = {}
+        for depth in discover(plain):
+            if depth_filter is not None and depth != depth_filter:
+                continue
+            visits = sorted((rnd, d) for rnd, d in baseline_visits if depth <= d <= depth + 3)
+            outputs = tuple(Port(f"hash-input:{rnd}", "deferred-c5-u32-batch") for rnd, _ in visits)
+            baseline = LayoutCandidate("native", (), outputs, _work(plain["ssa_ops"]))
+            layouts = []
+            for name, records in plans(depth):
+                graph = analyze(records)
+                if not set(visits) <= _visited_accesses(graph):
+                    raise ValueError("record materializer changes the logical access use sites")
+                verify_shape(graph, records)
+                setup_work = _work(op for op in graph["ssa_ops"]
+                                   if (op.get("source_info") or {}).get("phase") == "load_data")
+                layouts.append(LayoutCandidate(name, records, outputs, _work(graph["ssa_ops"]), setup_work))
+            candidates[depth] = (build_problem(baseline, layouts), {
+                candidate.name: {"packet_records": list(candidate.records)}
+                for candidate in (baseline, *layouts)
+            })
+        return candidates
+
+
+def choose(problem, *, tie_limit=8):
+    """Solve in a separate process from the native scheduler's OR-Tools."""
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        return pool.apply(solve, (problem,), {"tie_limit": tie_limit})
+
+
+def recipe_for(cover, recipes):
+    matches = [name for name in cover if name in recipes]
+    if len(matches) != 1:
+        raise ValueError("expected one complete record recipe")
+    return recipes[matches[0]]
