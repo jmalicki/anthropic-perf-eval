@@ -1,27 +1,35 @@
 # Matched child XOR cohorts
 
-The graded 895 kernel executes 22,527 XOR lanes and public 864 executes 21,763 on each of seeds 123 and 9241, a difference of 764. The [hash trace](public-hash-traces.md) identifies 256 of these as native tail corrections. The rest is not automatically a net saving from any one motif.
+The graded 895 kernel executes 22,527 XOR lanes; public 864 executes 21,763 and public 861 executes 21,770 on each of seeds 123 and 9241. The respective native excesses are 764 and 757. These are observed work counts, not cycle bounds. The [hash trace](public-hash-traces.md) matches 256 excess lanes to native tail corrections.
 
-The native child-arm matcher in [PR #184](https://github.com/jmalicki/anthropic-perf-eval/pull/184) finds 32 groups in each of rounds 4, 6 and 15. Each selects between two candidate node XORs, for 1,536 physical XOR lanes. On both inputs, the operand trace below finds exactly one XOR for each selected node and input in each of those rounds: 768 matched native lane-rounds, without duplicate matches. The other 768 candidate XOR lanes are structurally computed before selection. Public 864 produces one matched selected-child XOR in each corresponding lane-round after a selected operand, as checked by the existing public child-select trace. It also matches another 256 selected-child lanes in round 8, a different cohort. Both programs' final values are checked against the reference on each seed.
+The native child-arm matcher in [PR #184](https://github.com/jmalicki/anthropic-perf-eval/pull/184) finds 32 groups in each of rounds 4, 6 and 15. Each selects between two candidate node XORs, for 1,536 physical XOR lanes. On both inputs the trace below computes reference operand pairs for the selected node **and its unselected sibling**, follows the actual machine path and reports each pair's occurrence count. No expected signature is ambiguous between cohorts, and no matched pair occurs twice. The native kernel executes both pairs once for every lane in all three rounds. A physical calendar join shows all 1,536 matches are exactly the 1,536 structurally discovered native arm instructions.
 
-For the 864 comparison, these gross counts have the following arithmetic balance:
+| Matched XOR lanes per input in rounds 4, 6 and 15 | Native 895 | Public 864 | Public 861 |
+|---|---:|---:|---:|
+| Selected-node operand pair | 768 | 768 | 768 |
+| Unselected sibling operand pair | 768 | 0 | 4 |
+| Expected operand pairs with ambiguous cohort identity | 0 | 0 | 0 |
 
-| XOR lane difference, native minus public | Lanes |
-|---|---:|
-| Observed whole program | +764 |
-| Already matched tail correction | +256 |
-| Extra native candidate arm in rounds 4, 6 and 15 | +768 |
-| Other XOR roles, net and not yet attributed | −260 |
+A missing exact operand signature does not prove the absence of every alternate computation with the same effect. The trace checks the final output against the reference on both seeds. The structural join binds the native matching instructions to the actual compiler SSA, while public roles are based on observed operands; no all-input equivalence is claimed.
 
-The final row is a residual, not an independently matched set of 260 operations. The 768 figure is a motif-level gross difference, not an additional whole-kernel saving: alternative layouts, selected-input construction, setup, dependencies and the −260 remainder all need joint pricing. It must not be added to the whole-program gap or the earlier unmatched arithmetic residual.
+The signed XOR balances below separate already-counted categories without adding motif counts to the whole-program gap:
 
-For 861 the total XOR difference is 757, leaving a signed −267 after the same arithmetic decomposition. However its producer provenance differs: the existing vselect tracer matches all 256 lanes at round 4 and 252 at round 15, but does not establish the round 6 producer; four round-15 lanes also remain unmatched by that provenance check. The 861 result is therefore bookkeeping, not a complete matched mechanism comparison.
+| Native minus public XOR lanes | vs 864 | vs 861 |
+|---|---:|---:|
+| Observed whole program | +764 | +757 |
+| Already matched tail correction | +256 | +256 |
+| Matched sibling operand excess | +768 | +764 |
+| Other XOR roles, net and not yet attributed | −260 | −263 |
 
-Reproduce the dynamic cohort and XOR totals after preparing the public cache and native graded witness as in [the public hash trace](public-hash-traces.md#reproduce):
+The final row is a signed residual, not an independently matched set of operations. The sibling differences are gross motif counts: any alternative must jointly price record layout, selected-input construction, setup, dependencies and changes represented in the residual. They are not additional savings beyond the overall gap.
+
+Reproduce after preparing the public cache and native graded witness as in [the public hash trace](public-hash-traces.md#reproduce). The optional SSA join requires the native matcher from #184:
 
 ```sh
 python -m scripts.research.compare_child_xor \
-  artifacts/address-contracts/graded.kernel.json artifacts/public-kernels/864.kernel.json
+  artifacts/address-contracts/graded.kernel.json \
+  artifacts/public-kernels/864.kernel.json artifacts/public-kernels/861.kernel.json \
+  --native-ssa artifacts/address-contracts/graded.ssa.json
 ```
 
-For the structural count, apply `solver.count_bounds.child_arm_layouts.discover` from #184 to the corresponding graded SSA JSON. The public trace uses the independently computed reference state/node operand pairs and rejects ambiguous repeated matches; the native trace separately rejects duplicate pair matches. These are observations on two frozen inputs, not an all-input equivalence or a global lower bound.
+The output includes the number of occurrences of every selected/sibling signature class (zero, one or more), ambiguous expected-key counts, executed XOR totals, and the native SSA join. Omitting `--native-ssa` runs the data-only operand comparison without the structural join. The seeded traces are observations on two frozen inputs, not a global lower bound.
