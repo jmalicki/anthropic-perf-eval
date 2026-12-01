@@ -27,7 +27,9 @@ class LayoutCandidate:
 
     @property
     def anchor(self):
-        return Port(f"{self.ready.key}:anchor", "scalar-address-per-item")
+        four = any((record.get("anchor") or {}).get("per_descendant") for record in self.records)
+        return Port(f"{self.ready.key}:anchor",
+                    "four-addresses-per-item" if four else "scalar-address-per-item")
 
 
 def _visited_accesses(schedule):

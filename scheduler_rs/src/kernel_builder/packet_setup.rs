@@ -23,6 +23,15 @@ pub(super) struct PacketTable {
 pub struct PacketAnchor {
     pub field: usize,
     pub target_depth: usize,
+    /// Store all four target addresses in ordinary child order.
+    #[serde(default)]
+    pub per_descendant: bool,
+}
+
+impl PacketAnchor {
+    pub(super) fn width(self) -> usize {
+        if self.per_descendant { 4 } else { 1 }
+    }
 }
 
 /// A four-level payload with a common parent window and an affine
@@ -148,7 +157,7 @@ impl PacketTable {
         } else if self.aligned {
             VLEN
         } else {
-            self.record_words() + usize::from(self.anchor.is_some())
+            self.record_words() + self.anchor.map_or(0, PacketAnchor::width)
         }
     }
 
@@ -252,10 +261,12 @@ impl SsaTickTockKernelBuilder {
                 let word = offset + i;
                 let parent = word / table.stride();
                 let field = word % table.stride();
-                if let Some(target) = target.filter(|_| table.anchor.unwrap().field == field) {
-                    // The rightmost depth-(d+2) descendant is the zero digit
-                    // of the two complemented path bits. Keep its actual address.
-                    let offset = target.offset + target.stride() * (4 * parent + 3) - target.read_prefix();
+                let pointer = table.anchor.and_then(|anchor| {
+                    let slot = field.checked_sub(anchor.field)?;
+                    (slot < anchor.width()).then_some(if anchor.per_descendant { slot } else { 3 })
+                });
+                if let Some((target, child)) = target.zip(pointer) {
+                    let offset = target.start_offset() + target.stride() * (4 * parent + child);
                     let constant = self.emit.emit_const_choice(offset as i64);
                     self.emit.emit_alu_into(Opcode::Add, indices, constant, lane);
                 } else {
