@@ -59,9 +59,15 @@ class Instance:
         self.ssa = ssa
         n = len(ssa)
         shiftable = set()
+        self.asap, self.alap = {}, {}
         if model_path:
-            ops, _ = index_ops(load_model(model_path))
+            fm = load_model(model_path)
+            ops, _ = index_ops(fm)
             shiftable = {i for i, ov in ops.items() if ov.shift is not None}
+            for i, ov in ops.items():
+                if ov.c is not None:
+                    d = fm.variables[ov.c].domain
+                    self.asap[i], self.alap[i] = d[0], d[-1]
         self.shiftable = shiftable
         groups = tagged_groups(ssa)
         self.block_of = []
@@ -220,6 +226,12 @@ def build_coarse(inst: Instance, bucket: int, horizon: int, ref_cycles: list[int
         if "cp" not in drop:
             m.add(E[b] - S[b] + 1 >= inst.cp[b])
         m.add(E[b] <= M - 1)
+        # Implied by the fine model's op domains (ASAP/ALAP, proved: D)
+        mine = [i for i in range(len(inst.ssa)) if inst.bidx[inst.block_of[i]] == b and i in inst.asap]
+        if mine and "asap" not in drop:
+            m.add(S[b] >= min(inst.asap[i] for i in mine))
+            m.add(E[b] >= max(inst.asap[i] + inst.tail[i] for i in mine))
+            m.add(S[b] <= min(inst.alap[i] - inst.head[i] for i in mine))
         if fix_ref:
             m.add(S[b] == em["S"][b])
             m.add(E[b] == em["E"][b])
