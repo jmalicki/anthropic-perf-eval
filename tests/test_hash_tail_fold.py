@@ -11,7 +11,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from generate_ssa_kernel import validate_kernel  # noqa: E402
+from generate_ssa_kernel import scored_cycle_counts, validate_kernel  # noqa: E402
 from kernel_build_args import TRANSFORM_RULES, build_kernel_with_args  # noqa: E402
 from verification.kernel_dataflow import check  # noqa: E402
 from verification.ssa_equivalence import check_equivalence  # noqa: E402
@@ -57,22 +57,26 @@ def test_full_output_has_no_site():
 
 
 # The reduced shapes where the fold removes the last latency level of the drain
-# (docs/research/hash-tail-fold.md): the one-cycle gain is pinned so it cannot silently regress.
-# Absolute cycles follow the greedy (measured 271 -> 270 and 416 -> 415 before a later main
-# change moved 4 rounds to 269 -> 268); only the gain is pinned.
+# (docs/research/hash-tail-fold.md). Both the control and the folded build are pinned, as
+# simulator cycles (`scored_cycle_counts`, what the generator prints as "Cycles"): that is the
+# schedule plus the 2 pause bundles, so 271 / 270 here are 269 / 268 scheduled bundles
+# (`stats["cycles"]`). An unexplained move of either number should fail here.
 SHAPED = dict(batch_size=256, use_greedy=True, values_only=True, greedy_barriers="none",
               greedy_priority="wavefront", greedy_split_shift=True, pressure_inflation_threshold=0.95,
               merge_hash_stages=True, index_form="mirrored", cached_select="bits", greedy_justify=10,
               verbose=False)
-GAIN = {4: 1, 6: 1}
+PINNED = {4: (271, 270), 6: (416, 415)}
 
 
 def test_fold_gain_at_reduced_shapes_is_pinned():
-    for rounds, gain in GAIN.items():
-        with tempfile.TemporaryDirectory() as tmp:
-            _, plain = build_kernel_with_args(output_json=os.path.join(tmp, "a.json"), rounds=rounds, **SHAPED)
-            instrs, folded = build_kernel_with_args(output_json=os.path.join(tmp, "b.json"), rounds=rounds,
-                                                    transform=[RULE], **SHAPED)
-            assert dict(folded["transform_sites"])[RULE] == 32
-            assert plain["cycles"] - folded["cycles"] == gain, (rounds, plain["cycles"], folded["cycles"])
-            assert validate_kernel(instrs, 10, 256, rounds, 123, values_only=True)
+    for rounds, expected in PINNED.items():
+        got = []
+        for transform in ([], [RULE]):
+            with tempfile.TemporaryDirectory() as tmp:
+                instrs, stats = build_kernel_with_args(output_json=os.path.join(tmp, "s.json"), rounds=rounds,
+                                                       transform=transform, **SHAPED)
+            if transform:
+                assert dict(stats["transform_sites"])[RULE] == 32
+                assert validate_kernel(instrs, 10, 256, rounds, 123, values_only=True)
+            got.append(scored_cycle_counts(instrs, stats, rounds=rounds, values_only=True)["cycles"])
+        assert tuple(got) == expected, (rounds, got)
