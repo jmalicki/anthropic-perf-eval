@@ -116,17 +116,61 @@ def check(code, horizon, start, end, *, support=None, omit_dead=False, split_fma
             "omitted_writes": original_words - sum(len(o.writes) for o in ops)}
 
 
+def packed_store_cut(code, horizon, start, end):
+    """Propagate indivisible arithmetic issue past one interval, then check final STORE capacity."""
+    if not 0 <= start < end <= horizon:
+        raise ValueError("expected [start, end) inside the proposed makespan")
+    ops = decode(code)
+    edges, raw = scratch_edges(ops)
+    # Without WAR, every retained edge crosses a source bundle with positive lag.
+    # This gives a topological order directly from the witnessed issue order.
+    edges = {edge: gap for edge, gap in edges.items() if gap or edge in raw}
+    if any(not 0 < gap <= ops[b].cycle - ops[a].cycle for (a, b), gap in edges.items()):
+        raise ValueError("expected forward RAW/WAW edges")
+    graph = Graph(ops, edges, 0, raw, {})
+    reduced = condense(graph)
+    heads, tails = asap(graph, reduced), heights(graph, reduced)
+    weight = [VLEN if op.engine == "valu" else int(op.engine == "alu") for op in ops]
+    work = sum(w for w, head, tail in zip(weight, heads, tails, strict=True)
+               if head >= start and horizon - tail < end)
+    cap = (SLOT_LIMITS["alu"] + VLEN * SLOT_LIMITS["valu"]) * (end - start)
+    # This second step is needed only when the first interval still has room.
+    deferred = []
+    if work <= cap:
+        for op, head, tail, w in zip(ops, heads, tails, weight, strict=True):
+            if start <= head < end <= horizon - tail and w > cap - work:
+                heads[op.index] = end
+                deferred.append(op.index)
+    preds = defaultdict(list)
+    for (a, b), gap in edges.items():
+        preds[b].append((a, gap))
+    for op in ops:
+        for a, gap in preds[op.index]:
+            heads[op.index] = max(heads[op.index], heads[a] + gap)
+    final = [op.index for op in ops if op.engine == "store" and heads[op.index] >= horizon - 1]
+    return {"horizon": horizon, "interval": [start, end], "lane_demand": work, "lane_capacity": cap,
+            "deferred_arithmetic": deferred, "final_store_atoms": final, "store_capacity": SLOT_LIMITS["store"],
+            "excluded": work > cap or len(final) > SLOT_LIMITS["store"]}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("kernel", type=Path)
     p.add_argument("--horizon", type=int, required=True)
     p.add_argument("--interval", type=int, nargs=2, required=True, metavar=("START", "END"))
+    p.add_argument("--packed-store-cut", action="store_true",
+                   help="drop every WAR and propagate indivisible issue to a final STORE cut")
     p.add_argument("--woven-support", action="store_true")
     p.add_argument("--omit-unread-writes", action="store_true")
     p.add_argument("--verify-minimal", action="store_true", help="verify every single edge deletion from support")
     p.add_argument("--split-fma", action="store_true", help="also relax packed FMAs to eight independent lane MACs")
     args = p.parse_args()
     code = json.loads(args.kernel.read_bytes())["instrs"]
+    if args.packed_store_cut:
+        if args.woven_support or args.omit_unread_writes or args.verify_minimal or args.split_fma:
+            p.error("--packed-store-cut uses packed VALU and only RAW/WAW")
+        print(json.dumps(packed_store_cut(code, args.horizon, *args.interval)))
+        return
     print(json.dumps(check(code, args.horizon, *args.interval,
                            support=json.loads(WAR.read_bytes()) if args.woven_support else None,
                            omit_dead=args.omit_unread_writes, split_fma=args.split_fma, verify_minimal=args.verify_minimal)))

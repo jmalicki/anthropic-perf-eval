@@ -1,7 +1,7 @@
 import pytest
 
 from scripts.kernel_lift import scratch_edges
-from scripts.research.scratch_order_cut import check, decode, tape_key
+from scripts.research.scratch_order_cut import check, decode, packed_store_cut, tape_key
 
 
 def test_two_bundles_exceed_one_bundle_of_joint_arithmetic():
@@ -19,3 +19,23 @@ def test_same_cycle_read_before_write_has_zero_lag():
         check(code, 2, 0, 2, support={"tape_sha256": tape_key(code), "war": [[1, 2]]})
     with pytest.raises(ValueError, match="different atom enumeration"):
         check(code, 2, 0, 2, support={"tape_sha256": "unrelated", "war": []})
+
+
+def test_four_spare_lanes_defer_an_indivisible_fma_and_three_store_consumers():
+    sources = range(8, 56, 8)
+    code = [
+        {"valu": [["multiply_add", dest, 240, 248, 256] for dest in sources],
+         "alu": [["+", dest, 260, 261] for dest in range(56, 64)]},
+        {"valu": [["^", dest + 64, dest, 256] for dest in sources],
+         "flow": [["vselect", 120, 56, 240, 248]]},
+        {"valu": [["^", dest + 128, dest + 64, 256] for dest in sources],
+         "flow": [["vselect", 184, 120, 240, 248]]},
+        {"valu": [["multiply_add", 192, 240, 248, 256]]},
+        {"store": [["vstore", 261, 192], ["vstore", 262, 192]]},
+        {"store": [["vstore", 263, 192]]},
+    ]
+    cut = packed_store_cut(code, 3, 0, 1)
+    assert (cut["lane_demand"], cut["lane_capacity"]) == (56, 60)
+    assert len(cut["deferred_arithmetic"]) == 1
+    assert len(cut["final_store_atoms"]) == 3 and cut["excluded"]
+    assert not packed_store_cut(code, len(code), 0, 1)["excluded"]
