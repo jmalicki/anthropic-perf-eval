@@ -43,7 +43,8 @@ def verify(out):
         kernel_bytes = kernel_path.read_bytes()
         if contract == "per-yield-wrapped" and kernel_bytes != gzip.decompress(ARCHIVE.read_bytes()):
             raise AssertionError("wrapped build differs from the archived witness")
-        cycles = simulator_check(instrs)
+        measurement = simulator_check(instrs)
+        cycles = measurement["cycles"]
         if cycles != expected_cycles or stats["peak_live"] != 1533:
             raise AssertionError(f"{contract}: got {cycles} cycles, peak scratch {stats['peak_live']}")
         checked = implements(scheduler_path, encoding, baseline)["checked"]
@@ -56,7 +57,7 @@ def verify(out):
         if "PROVED" not in proof:
             raise AssertionError(proof)
         programs[contract] = instrs
-        report[contract] = dict(cycles=cycles, peak_scratch=stats["peak_live"], checked_address_sites=len(checked),
+        report[contract] = dict(cycles=cycles, score_kind=measurement["score_kind"], samples=measurement["samples"], peak_scratch=stats["peak_live"], checked_address_sites=len(checked),
                                 sha256=hashlib.sha256(kernel_bytes).hexdigest(), dataflow=proof.strip())
     if programs["graded"] != programs["per-yield-wrapped"][1:-1]:
         raise AssertionError("graded build differs from the archived body")
