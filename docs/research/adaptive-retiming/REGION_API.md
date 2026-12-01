@@ -22,17 +22,24 @@ study=docs/research/adaptive-retiming
 out=$(mktemp -d)
 python "$study/region_example.py" tiny
 gzip -dc "$study/instances/graded895_883_885.json.gz" > "$out/real.json"
-python "$study/region_example.py" stored-machine "$out/real.json"
+python "$study/region_example.py" stored-machine "$out/real.json" \
+  --wrapped-kernel docs/research/897-witness/kernel.json.gz --out-kernel "$out/selected.kernel.json"
+sh scripts/check_upstream.sh --strict --kernel "$out/selected.kernel.json"
 python -m solver.witnessed_region "$study/instances/dual_channel.json" --schedule "$out/selected.json"
 python -m pytest -q tests/test_witnessed_region.py
 ```
 
 The application examples run their respective independent boundary checks. The generic command prints `"transfer": "unchecked"` because a resource/precedence instance alone carries no application semantics. Both commands independently check that their selected schedule satisfies the original encoded modes, capacities and edges.
 
-To regenerate the real instance and the complete kernel, first generate the graded input artifacts by running `python -m scripts.verify_address_execution_contracts --out "$DATA"`
-in a release-built checkout of the verified reproducer at `b3ba702a`. The
-checked-in standalone fixtures and transfer checks require only this checkout
-and its Python dependencies. The adapter accepts a different straight-line schedule from the same compiler, a consumer location and a lookback. It imports the original lowered slots inside that window, opens scalarizable vector arithmetic at earlier ticks, and keeps other slots and addresses anchored. The consumer may move anywhere inside the window. Its actual source form and all candidate competitors remain available to the solver.
+For the full-kernel reproduction, the stored-machine command removes the two
+boundary pauses from the checked-in archive, checks the source's three-bundle
+region, and substitutes the independently validated plan. It reproduces the
+selected kernel hash above without rebuilding the compiler.
+
+To regenerate the region itself from a different compiler build, supply a
+matched graded kernel and scheduler JSON. The adapter imports the original
+lowered slots in the chosen window, opens scalarizable vector arithmetic at
+earlier ticks, and keeps other slots and addresses anchored.
 
 ```sh
 python "$study/region_example.py" machine "$DATA/graded.kernel.json" "$DATA/graded.ssa.json" \

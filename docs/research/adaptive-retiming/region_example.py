@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import gzip
 import itertools
 import json
 from pathlib import Path
@@ -183,6 +184,17 @@ def check_machine(instance, left, right):
     return same(block, materialise(instance, left)) and same(block, materialise(instance, right))
 
 
+def write_kernel(kernel, instance, plan, output):
+    payload = instance["machine_block"]
+    start = payload["start"]
+    end = start + len(payload["reference"])
+    bundles = kernel["instrs"]
+    if bundles[start:end] != payload["reference"]:
+        raise ValueError("kernel does not contain the instance's reference block")
+    result = kernel | {"instrs": bundles[:start] + materialise(instance, plan) + bundles[end:]}
+    output.write_text(json.dumps(result))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="kind", required=True)
@@ -196,11 +208,15 @@ def main():
     machine.add_argument("--lookback", type=int, default=2)
     stored = sub.add_parser("stored-machine")
     stored.add_argument("path", type=Path)
+    stored.add_argument("--wrapped-kernel", type=Path, help="gzip JSON with two boundary pauses")
+    stored.add_argument("--out-kernel", type=Path)
     for item in (small, machine, stored):
         item.add_argument("--instance", type=Path)
         item.add_argument("--report", type=Path)
     machine.add_argument("--out-kernel", type=Path)
     args = p.parse_args()
+    if args.kind == "stored-machine" and bool(args.wrapped_kernel) != bool(args.out_kernel):
+        p.error("stored-machine requires --wrapped-kernel and --out-kernel together")
     if args.kind == "tiny":
         instance, check = tiny()
     else:
@@ -217,10 +233,15 @@ def main():
         args.instance.write_text(json.dumps(instance, indent=2))
     report, plan = analyse(instance, boundary_check=check)
     if args.kind == "machine" and args.out_kernel:
-        kernel = data[0].copy()
-        kernel["instrs"] = list(kernel["instrs"])
-        kernel["instrs"][args.cycle - args.lookback : args.cycle + 1] = materialise(instance, plan)
-        args.out_kernel.write_text(json.dumps(kernel))
+        write_kernel(data[0], instance, plan, args.out_kernel)
+    elif args.kind == "stored-machine" and args.out_kernel:
+        with gzip.open(args.wrapped_kernel, "rt") as file:
+            kernel = json.load(file)
+        pause = {"flow": [["pause"]]}
+        bundles = kernel["instrs"]
+        if len(bundles) < 3 or bundles[0] != pause or bundles[-1] != pause:
+            p.error("expected two boundary pauses in the wrapped kernel archive")
+        write_kernel(kernel | {"instrs": bundles[1:-1]}, instance, plan, args.out_kernel)
     text = json.dumps(report, indent=2)
     if args.report:
         args.report.write_text(text + "\n")

@@ -2,13 +2,16 @@
 
 import gzip
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from solver.witnessed_region import analyse, validate, witness
 
-FIXTURES = Path(__file__).resolve().parents[1] / "docs/research/adaptive-retiming/instances"
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "docs/research/adaptive-retiming/instances"
 
 
 def dual():
@@ -81,3 +84,24 @@ def test_external_semantic_failure_is_rejected():
     instance = dual()
     with pytest.raises(ValueError, match="selected schedule fails"):
         analyse(instance, boundary_check=lambda baseline, selected: baseline == selected)
+
+
+def test_stored_machine_replays_the_checked_in_kernel(tmp_path):
+    fixture = tmp_path / "instance.json"
+    fixture.write_bytes(gzip.decompress((FIXTURES / "graded895_883_885.json.gz").read_bytes()))
+    out = tmp_path / "selected.json"
+    archive = ROOT / "docs/research/897-witness/kernel.json.gz"
+    command = [
+        sys.executable, str(FIXTURES.parent / "region_example.py"), "stored-machine", str(fixture),
+        "--wrapped-kernel", str(archive), "--out-kernel", str(out),
+    ]
+    completed = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True, timeout=30)
+    report = json.loads(completed.stdout)
+    assert report["selected_time"] == 884
+    assert report["transfer"] == "independently checked"
+    original = json.loads(gzip.decompress(archive.read_bytes()))["instrs"][1:-1]
+    selected = json.loads(out.read_bytes())["instrs"]
+    assert len(selected) == len(original) == 895
+    assert selected[:883] == original[:883]
+    assert selected[886:] == original[886:]
+    assert selected[883:886] != original[883:886]
