@@ -40,12 +40,30 @@ pub struct PacketAnchor {
     /// Store all four target addresses in ordinary child order.
     #[serde(default)]
     pub per_descendant: bool,
+    /// Store the right child's address for each of the two first-bit arms.
+    #[serde(default)]
+    pub half_anchors: bool,
 }
 
 impl PacketAnchor {
     pub(super) fn width(self) -> usize {
-        if self.per_descendant { 4 } else { 1 }
+        if self.per_descendant { 4 } else if self.half_anchors { 2 } else { 1 }
     }
+
+    fn target_child(self, field: usize) -> Option<usize> {
+        let slot = field.checked_sub(self.field)?;
+        (slot < self.width()).then(|| {
+            if self.per_descendant { slot } else if self.half_anchors { 2 * slot + 1 } else { 3 }
+        })
+    }
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnchorBank {
+    /// Start of three aligned output-value blocks. Their final stores restore the frame.
+    pub offset: usize,
+    pub users: Vec<usize>,
 }
 
 /// A four-level payload with a common parent window and an affine
@@ -129,6 +147,8 @@ pub struct PacketRecord {
     pub shared_users: Option<Vec<usize>>,
     /// Back the suffix of this record table with tree words until their first visit.
     pub tree_lease: Option<TreePacketLease>,
+    #[serde(default)]
+    pub anchor_banks: Vec<AnchorBank>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -388,10 +408,7 @@ impl SsaTickTockKernelBuilder {
                 let word = offset + i;
                 let parent = word / table.stride();
                 let field = word % table.stride();
-                let pointer = table.anchor.and_then(|anchor| {
-                    let slot = field.checked_sub(anchor.field)?;
-                    (slot < anchor.width()).then_some(if anchor.per_descendant { slot } else { 3 })
-                });
+                let pointer = table.anchor.and_then(|anchor| anchor.target_child(field));
                 if let Some((target, child)) = target.zip(pointer) {
                     let (region, offset) = target.storage_at(target.stride() * (4 * parent + child));
                     let offset = offset as i64 - target.read_prefix() as i64;
@@ -432,6 +449,62 @@ impl SsaTickTockKernelBuilder {
         for (offset, address, original) in saved {
             self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Tree, offset as i64, VLEN as u32));
             self.emit.emit_vstore(address, original);
+        }
+    }
+
+    /// Select one right half-anchor per lane. Each even lane writes its row
+    /// at lane or lane-1, which picks source word zero or one. Later wide
+    /// writes cannot hit that lane. Repair the odd lanes after the wide stores.
+    pub(super) fn emit_packet_anchor_bank(&mut self, offset: usize, bit: VReg, rows: &[VReg]) -> VReg {
+        let first = offset as i64 + 1;
+        let (read_address, on, off) = if let Some(&setup) = self.ctx.packet_anchor_bank_setup.get(&offset) {
+            setup
+        } else {
+            let base = self.ctx.val_p.unwrap();
+            let off = self.emit.emit_const_choice(first);
+            let read_address = self.emit.emit_alu(Opcode::Add, base, off);
+            let (on, true_lanes) = self.emit.fresh_vector_group();
+            let (off, false_lanes) = self.emit.fresh_vector_group();
+            for (lane, (on, off)) in true_lanes.into_iter().zip(false_lanes).enumerate() {
+                let yes = self.emit.emit_const_choice(lane as i64);
+                let no = self.emit.emit_const_choice(Self::anchor_bank_false_offset(lane));
+                self.emit.emit_alu_into(Opcode::Add, read_address, yes, on);
+                self.emit.emit_alu_into(Opcode::Add, read_address, no, off);
+            }
+            let setup = (read_address, on, off);
+            self.ctx.packet_anchor_bank_setup.insert(offset, setup);
+            setup
+        };
+        let chosen = self.emit.emit_vselect(bit, on, off);
+        let chosen = self.emit.decompose_vector(chosen);
+        let output = self.emit.vector_group_lanes[&on].clone();
+        for lane in (0..VLEN).step_by(2) {
+            self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, VLEN as u32));
+            self.emit.emit_vstore(chosen[lane], rows[lane]);
+        }
+        for lane in (1..VLEN).step_by(2) {
+            let source = self.emit.vector_group_lanes[&rows[lane]][1];
+            self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, first + lane as i64));
+            self.emit.emit_store(output[lane], source);
+        }
+        for lane in (1..VLEN).step_by(2) {
+            let source = self.emit.vector_group_lanes[&rows[lane]][0];
+            self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, 1));
+            self.emit.emit_store(chosen[lane], source);
+        }
+        self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, first, VLEN as u32));
+        self.emit.emit_vload(read_address)
+    }
+
+    fn anchor_bank_false_offset(lane: usize) -> i64 {
+        if lane % 2 == 0 { lane as i64 - 1 } else { 14 + (lane / 2) as i64 }
+    }
+
+    fn anchor_bank_write(first: i64, lane: usize, width: u32) -> MemLocation {
+        MemLocation {
+            region: MemRegion::Values,
+            offset: MemOffset::Pair { first: first + lane as i64, second: first + Self::anchor_bank_false_offset(lane) },
+            width,
         }
     }
 }

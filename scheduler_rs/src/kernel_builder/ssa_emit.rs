@@ -1747,13 +1747,15 @@ impl SsaTickTockKernelBuilder {
         let strided = self.emit.current_round.is_some_and(|round| {
             self.config.spec.packet_strided_parity(round + 1, g).is_some()
         });
+        let bank_anchors = self.config.spec.packet_anchor_bank(table.depth, g).is_some();
         let mut packets = Vec::new();
         let descendants: Vec<_> = if strided {
             Vec::new()
         } else {
             (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect()
         };
-        let pointers: Vec<_> = table.anchor.into_iter().flat_map(|a| a.field..a.field + a.width())
+        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors)
+            .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
         for (lane, address) in addresses.into_iter().enumerate() {
@@ -1770,6 +1772,9 @@ impl SsaTickTockKernelBuilder {
             }
             if strided {
                 packets.push((packet, words));
+            }
+            if bank_anchors {
+                self.ctx.packet_anchor_rows[g].push(packet);
             }
         }
         if strided {
@@ -2150,6 +2155,18 @@ impl SsaTickTockKernelBuilder {
                             let path = &self.ctx.path_bits[g];
                             let (left, right) = (path[tree_depth - 2], path[tree_depth - 1]);
                             match anchors.as_slice() {
+                                [] => {
+                                    let offset = self.config.spec.packet_anchor_bank(tree_depth - 2, g).unwrap();
+                                    let rows = std::mem::take(&mut self.ctx.packet_anchor_rows[g]);
+                                    let half = self.emit_packet_anchor_bank(offset, left, &rows);
+                                    let step = self.v_constant(-(table.stride() as i64));
+                                    self.emit.emit_fma(right, step, half)
+                                }
+                                [lr, rr] => {
+                                    let half = self.select_2way(left, *lr, *rr);
+                                    let step = self.v_constant(-(table.stride() as i64));
+                                    self.emit.emit_fma(right, step, half)
+                                }
                                 [anchor] => {
                                     let digit = self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right);
                                     let negative_stride = self.v_constant(-(table.stride() as i64));
@@ -2171,7 +2188,7 @@ impl SsaTickTockKernelBuilder {
                                         pointer
                                     }
                                 }
-                                _ => unreachable!("validated source record must supply one or four pointers"),
+                                _ => unreachable!("validated source record must supply its configured pointers"),
                             }
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix)

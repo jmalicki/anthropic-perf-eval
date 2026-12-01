@@ -590,6 +590,11 @@ impl ProblemSpec {
             .is_some_and(|record| record.uses_anchor(group))
     }
 
+    pub(super) fn packet_anchor_bank(&self, depth: usize, group: usize) -> Option<usize> {
+        self.packet_records.iter().find(|record| record.depth == depth)?
+            .anchor_banks.iter().find(|bank| bank.users.contains(&group)).map(|bank| bank.offset)
+    }
+
     pub(super) fn shared_record_user(&self, depth: usize, group: usize) -> bool {
         self.packet_records.iter().find(|r| r.depth == depth)
             .and_then(|r| r.shared_users.as_ref())
@@ -1180,6 +1185,9 @@ impl ProblemSpec {
                     {
                         return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
                     }
+                    if anchor.per_descendant && anchor.half_anchors {
+                        return Err(format!("packet record at depth {} mixes two anchor layouts", record.depth));
+                    }
                     if anchor.field >= table.stride() || anchor.width() > table.stride() - anchor.field {
                         return Err(format!("packet pointer fields escape the record at depth {}", record.depth));
                     }
@@ -1214,6 +1222,43 @@ impl ProblemSpec {
                 {
                     return Err(format!("packet records overlap at depths {} and {}", other.depth, record.depth));
                 }
+            }
+        }
+        self.check_packet_anchor_banks()
+    }
+
+    fn check_packet_anchor_banks(&self) -> Result<(), String> {
+        use crate::types::{MemLocation, MemRegion, VLEN};
+
+        let mut occupied = Vec::<MemLocation>::new();
+        for record in self.packet_records.iter().filter(|r| !r.anchor_banks.is_empty()) {
+            let Some(anchor) = record.anchor.filter(|a| a.half_anchors && a.field == 0 && !record.lookbehind) else {
+                return Err(format!("packet anchor bank at depth {} needs two leading half-anchors", record.depth));
+            };
+            let mut users = std::collections::BTreeSet::new();
+            for bank in &record.anchor_banks {
+                let width = VLEN * 3;
+                if bank.offset % VLEN != 0
+                    || bank.offset.checked_add(width).is_none_or(|end| end > self.batch_size)
+                    || bank.users.is_empty()
+                    || bank.users.iter().any(|&g| g >= self.n_groups() || !users.insert(g)
+                        || !record.uses_group(g) || !self.packet_record_uses_anchor(anchor.target_depth, g))
+                {
+                    return Err(format!("invalid packet anchor bank or users at depth {}", record.depth));
+                }
+                let backing = MemLocation::block(MemRegion::Values, bank.offset as i64, width as u32);
+                let packet_observer = self.packet_records.iter().any(|reader| {
+                    let table = reader.table(self.batch_size);
+                    let input = MemLocation::block(table.region, table.offset as i64, table.input_words() as u32);
+                    input.may_alias(&backing) || table.read_location().may_alias(&backing)
+                        || table.shared.is_some_and(|layout| table.shared_read_location(layout).may_alias(&backing))
+                });
+                let encoded = !self.encoded_gather_in_place && self.encoded_gather_depth
+                    .is_some_and(|depth| bank.offset < (1 << depth));
+                if packet_observer || encoded || occupied.iter().any(|other| other.may_alias(&backing)) {
+                    return Err(format!("packet anchor bank at depth {} overlaps another memory observer", record.depth));
+                }
+                occupied.push(backing);
             }
         }
         Ok(())

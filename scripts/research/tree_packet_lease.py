@@ -77,6 +77,7 @@ def geometry_witness(recipe):
     boundary = lease["first_parent"]
     tree_first = lease.get("tree_first", False)
     four_pointers = source["anchor"].get("per_descendant", False)
+    half_anchors = source["anchor"].get("half_anchors", False)
     input_base = 2047
     prefix = 5 if target.get("lookbehind") else 0
 
@@ -92,14 +93,20 @@ def geometry_witness(recipe):
         anchor = storage(4 * source_parent + 3) - prefix
         for digit in range(4):
             parent = 4 * source_parent + 3 - digit
-            pointer = storage(parent) - prefix if four_pointers else anchor - 3 * digit
+            if four_pointers:
+                pointer = storage(parent) - prefix
+            elif half_anchors:
+                half = storage(4 * source_parent + (1 if digit & 2 else 3)) - prefix
+                pointer = half - 3 * (digit & 1)
+            else:
+                pointer = anchor - 3 * digit
             if pointer + prefix != storage(parent) or not 0 <= pointer < pointer + 8 <= 2047 + 512:
                 raise ValueError(f"invalid D7 VLOAD for parent {parent}")
             if tree_first and pointer != input_base - 3 * boundary - prefix + 3 * parent:
                 raise ValueError(f"D7 carry lost the affine address at parent {parent}")
             windows[parent] = range(pointer, pointer + 8)
     read = set().union(*windows.values())
-    widths = [3, 7 if four_pointers else 4]
+    widths = [3, 7 if four_pointers else 5 if half_anchors else 4]
     writes = [(third["offset"], third["offset"] + 8 * widths[0]),
               (source["offset"], source["offset"] + 32 * widths[1])]
     input_read = [word - input_base for word in read if word >= input_base]
