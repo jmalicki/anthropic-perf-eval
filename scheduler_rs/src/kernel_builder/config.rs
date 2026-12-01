@@ -1167,7 +1167,10 @@ impl ProblemSpec {
                         && self.packet_levels_for_group(levels, group) == 2
                         && self.packet_group_reads(table, table.depth, group)
                         && table.shared.is_none()
-                        && table.anchor.is_none()
+                        // Anchor words are read by ALU ops right after each packet load, which
+                        // packet_select::scratch_edges orders before the next overlapping load;
+                        // an anchor bank reads the whole packet vector and cannot overlap.
+                        && (table.anchor.is_none() || self.packet_anchor_bank(table.depth, group).is_none())
                         && table.read_prefix() == 0
                         && [table.field(0), table.field(1), table.field(2)] == [2, 0, 1]
                 });

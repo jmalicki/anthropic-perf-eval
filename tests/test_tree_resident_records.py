@@ -102,3 +102,17 @@ def test_continue_pointer_needs_a_four_word_stride():
     options["packet_records"] = _records(continue_pointer=True)
     with pytest.raises(ValueError, match="continue_pointer needs"):
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+
+
+def test_r4_overlap_on_anchored_shallow_records():
+    """The R4 strided select reads child words 0 and 1; the anchor word is read by ALU ops
+    ordered before the next overlapping load, so anchored D3 records are eligible."""
+    groups = BATCH // 8
+    options = _graded_options() | {
+        "packet_records": list(dict(plans(DEPTH))["anchored/anchor"]),
+        "packet_strided_selects": [[4, g, 2] for g in range(groups)],
+    }
+    options["packet_records"][0] = options["packet_records"][0] | {"fields": [2, 0, 1]}
+    instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
+    assert not stats["budget_exceeded"]
+    _replay_values(instructions, options)
