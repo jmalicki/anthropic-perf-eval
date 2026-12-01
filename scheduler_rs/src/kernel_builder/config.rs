@@ -539,7 +539,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: [0, 1, 2], anchor: None }
+            fields: [0, 1, 2], anchor: None, region: crate::types::MemRegion::Indices, lookbehind: false }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -550,11 +550,11 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: [0, 1, 2], anchor: None }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: [0, 1, 2], anchor: None, region: crate::types::MemRegion::Indices, lookbehind: false }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
-        self.packet_records.iter().copied().find(|r| r.depth == depth).map(PacketRecord::table)
+        self.packet_records.iter().copied().find(|r| r.depth == depth).map(|r| r.table(self.batch_size))
     }
 
     pub(super) fn packet_record_lookup(&self, depth: usize) -> RecordLookup {
@@ -954,12 +954,18 @@ impl ProblemSpec {
             return Err("packet records need a complete values-only mirrored tree, a vector-aligned batch and exclusive use of index storage".into());
         }
         for (i, record) in self.packet_records.iter().enumerate() {
+            let capacity = self.batch_size.checked_mul(if record.lease_values { 2 } else { 1 })
+                .ok_or("packet record storage capacity overflows")?;
             if record.depth < 3 || record.depth >= self.forest_height || record.depth + 1 >= self.rounds
-                || record.offset >= self.batch_size
+                || record.offset >= capacity
             {
                 return Err(format!("invalid packet record depth or offset: {record:?}"));
             }
-            let table = record.table();
+            let table = record.table(self.batch_size);
+            if table.offset < table.read_prefix() || table.read_end() > capacity {
+                return Err(format!("full vector read for packet record at depth {} escapes its {}-word input lease",
+                    table.depth, capacity));
+            }
             let mut fields = record.fields.to_vec();
             if let Some(anchor) = record.anchor {
                 if anchor.target_depth != record.depth + 2
@@ -980,11 +986,8 @@ impl ProblemSpec {
             if fields != (0..table.stride()).collect::<Vec<_>>() {
                 return Err(format!("packet record fields must cover the record exactly: {record:?}"));
             }
-            if table.read_end() > self.batch_size {
-                return Err(format!("packet record at depth {} needs {} index words", table.depth, table.read_end()));
-            }
             for other in &self.packet_records[..i] {
-                let other_table = other.table();
+                let other_table = other.table(self.batch_size);
                 if other.depth.abs_diff(record.depth) < 2
                     || (table.offset < other.offset + other_table.stored_words()
                         && other.offset < table.offset + table.stored_words())
@@ -1776,6 +1779,10 @@ impl KernelConfig {
     /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
+        if self.spec.packet_records.iter().any(|r| r.lease_values) && self.compiler.has_transforms() {
+            return Err("leasing input values for packet records requires exclusive native memory effects".into());
+        }
+
         if self.spec.deep_pointer_mode != DeepPointerMode::Off
             && self.compiler.transforms.contains(&TransformKind::TreeAccess)
         {
