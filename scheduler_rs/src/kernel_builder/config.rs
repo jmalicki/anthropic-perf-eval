@@ -417,6 +417,11 @@ pub struct ProblemSpec {
     pub deep_pointer_mode: DeepPointerMode,
     /// Number of eligible groups to start carrying at each round. None selects all.
     pub deep_pointer_prefix: Option<Vec<usize>>,
+    /// Gather this heap level from a C5-adjusted copy in consumed value storage.
+    /// None keeps the ordinary raw-tree or packet path.
+    pub encoded_gather_depth: Option<usize>,
+    /// Temporarily encode tree words themselves, then restore the complete band.
+    pub encoded_gather_in_place: bool,
     /// See [`IndexEarlyTerms`]. Default `None`.
     pub index_early_terms: IndexEarlyTerms,
     /// See [`SelectXorPushdown`]. Default `None`.
@@ -461,6 +466,8 @@ impl Default for ProblemSpec {
             reassociate_gather_xor: false,
             deep_pointer_mode: DeepPointerMode::Off,
             deep_pointer_prefix: None,
+            encoded_gather_depth: None,
+            encoded_gather_in_place: false,
             index_early_terms: IndexEarlyTerms::None,
             select_xor_pushdown: SelectXorPushdown::None,
         }
@@ -706,6 +713,29 @@ impl ProblemSpec {
     pub fn check_critical_path_options(&self) -> Result<(), String> {
         // `is_first_pass_round` counts the first pass from round 0 at depth 0.
         assert_eq!(self.round_depth(0), 0, "round 0 must visit depth 0 (the root)");
+        if self.encoded_gather_in_place && self.encoded_gather_depth.is_none() {
+            return Err("encoded_gather_in_place requires encoded_gather_depth".into());
+        }
+        if let Some(depth) = self.encoded_gather_depth {
+            let width = 1usize.checked_shl(depth.try_into().unwrap_or(u32::MAX)).unwrap_or(0);
+            if depth == 0 || depth > self.forest_height || width < VLEN || (!self.encoded_gather_in_place && width > self.batch_size)
+                || width.checked_mul(2).is_none_or(|end| end - 1 > self.n_nodes)
+                || self.enable_partition_stores || self.enable_lazy_partition
+            {
+                return Err("encoded_gather_depth needs a complete vector-aligned nonroot level fitting ordinary value storage".into());
+            }
+            let active = (0..self.rounds).filter(|&r| self.round_depth(r) == depth).any(|r| {
+                (0..self.n_groups()).any(|g| {
+                    self.access_encoding(r, depth, g) == AccessEncoding::Gather &&
+                        !self.packet_visit(r).is_some_and(|(table, count, levels)| {
+                            g < count && depth < table.depth + self.packet_levels_for_group(levels, g)
+                        })
+                })
+            });
+            if !active {
+                return Err("encoded_gather_depth has no raw gather consumers".into());
+            }
+        }
         if let Some(prefix) = &self.deep_pointer_prefix {
             if self.deep_pointer_mode == DeepPointerMode::Off
                 || prefix.len() != self.rounds

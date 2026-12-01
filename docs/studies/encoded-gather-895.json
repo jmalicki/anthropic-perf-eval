@@ -1,0 +1,42 @@
+{
+  "depth": 8,
+  "seed_cycles": 895,
+  "best_cycles": 895,
+  "encodings": [
+    {
+      "encoding": "raw",
+      "cycles": 895,
+      "values_only": true,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "peak": 1533,
+      "slots": {
+        "alu": 10614,
+        "valu": 5332,
+        "load": 1684,
+        "store": 1087,
+        "flow": 846
+      },
+      "packet_banks": 32
+    },
+    {
+      "encoding": "values",
+      "refused": "scratch budget exceeded",
+      "details": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1813 > budget=1536', 1813, 1536)"
+    },
+    {
+      "encoding": "tree",
+      "cycles": 1039,
+      "values_only": true,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "peak": 1509,
+      "slots": {
+        "alu": 7470,
+        "valu": 5757,
+        "load": 1760,
+        "store": 1151,
+        "flow": 866
+      },
+      "packet_banks": 32
+    }
+  ]
+}

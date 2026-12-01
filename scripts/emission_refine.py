@@ -56,6 +56,8 @@ def main(argv=None):
                         help="joint CP-SAT packet bank and carried-pointer proposals after other phases")
     parser.add_argument("--two-bit-budget", type=int, default=0,
                         help="calibrated CP-SAT two-bit path proposals on the best measured packet plan")
+    parser.add_argument("--encoded-gather-choice", type=int, metavar="DEPTH",
+                        help="compare raw, consumed-values and restored-tree gathering at one level")
     parser.add_argument("--packet-address-budget", type=int, default=0,
                         help="measured packet-address carries on the best and alternate packet plans")
     parser.add_argument("--provider-budget", type=int, default=0,
@@ -355,6 +357,17 @@ def main(argv=None):
                         trace[-1]["cover"] = cover
                         if cycles is not None and cycles < best:
                             options, best = trial, cycles
+    if args.encoded_gather_choice is not None:
+        from scripts.emission_encoded_gather_choices import search
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        with tempfile.TemporaryDirectory() as tmp:
+            options, encoded = search(rows, pinned.SHAPED | options, args.encoded_gather_choice, tmp, ctx.forest_height)
+        if encoded["seed_cycles"] != best:
+            raise RuntimeError("encoded gather comparison did not reproduce its seed")
+        best = encoded["best_cycles"]
+        if "address_forms" in options:
+            doc["address_forms"] = options["address_forms"]
+        trace.append({"source": "encoded_gather", **encoded})
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options
