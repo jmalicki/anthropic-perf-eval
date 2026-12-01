@@ -646,3 +646,69 @@ def test_offline_handoff_on_native_window_matches_endpoints_scope(kernel_2r16, m
     monkeypatch.setattr(stage1, 'build', forbidden)
     assert handoff.verify(instance, source, kernel_2r16, {'scope': 'pinned native window'}, env,
                           provider_selection=[], bindings={})['lower_bound'] == env['lower_bound']
+
+
+def test_shareable_setup_retimes_across_scratch_budget():
+    from solver.count_bounds import offline, oracle as fixed_oracle, upper
+
+    source = {
+        "horizon": 5, "scratch_words": 3,
+        "resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1},
+        "setup": {"shared": {"engine": "valu", "words": 1, "release": 0}},
+        "background": {"scratch_blocks": [{"start": 0, "end": 2, "addr": 0, "words": 2}]},
+        "sites": [{"id": "read", "alts": {a: {
+            "ops": [{"id": "read", "engine": "alu", "preds": ["shared"], "release": 3, "words": 1}],
+            "out": "read",
+        } for a in ("a", "b")}}],
+    }
+    witness = greedy_schedule(source)
+    assert witness["ops"]["setup_shared"]["cycle"] == 0
+    target = dict(source, scratch_words=2)
+    assert greedy_schedule(target) is None
+    assert not validate(target, witness)["ok"]
+    result = upper.reuse_setup_schedule(source, target, witness)
+    assert result["U"] == 4 and result["moved_setups"] == {"setup_shared": [0, 2]}
+    assert result["schedule"]["encoding"] == witness["encoding"]
+    assert validate(target, result["schedule"], 4)["ok"]
+    assert witness["ops"]["setup_shared"]["cycle"] == 0
+    proof = offline.derive(target, result["schedule"])
+    assert offline.assess(target, result["schedule"], proof)["upper"] == 4
+    oracle_result = fixed_oracle.exhaustive(target)
+    assert oracle_result["optimum"] == 4 and len(oracle_result["optimal"]) == 2
+
+    unavailable = dict(target, resources=dict(source["resources"], valu=0))
+    result = upper.reuse_setup_schedule(source, unavailable, witness)
+    assert result == {"U": None, "schedule": None, "moved_setups": {}}
+    with pytest.raises(ValueError, match="same scheduling graph"):
+        upper.reuse_setup_schedule(source, dict(target, horizon=6), witness)
+
+
+def test_setup_witness_reuses_a_checked_compiler_window():
+    from solver.count_bounds import offline, upper
+
+    source = inst("iso4")
+    recorded_optima = oracle("iso4")
+    # A recorded optimal form that actually uses the shared broadcast.
+    selection = next(vec for vec in recorded_optima["optimal_assignments"] if "a" in vec.values())
+    witness = stage2.solve(source, {"fix": selection}, upper=recorded_optima["optimum"])["schedule"]
+    original_cycle = witness["ops"]["setup_bcast3"]["cycle"]
+    # Derive a fixed capacity reservation for its old issue cycle. Other
+    # source work stays pinned. The target has exactly the same graph.
+    from solver.count_bounds.validate import required
+
+    need = required(source, selection)
+    used = sum(op["cycle"] == original_cycle and not op["shifted"] and need[name]["engine"] == "valu"
+               for name, op in witness["ops"].items())
+    reservation = source["resources"]["valu"] - used + 1
+    target = dict(source, background=dict(source.get("background", {}),
+                                           usage={"valu": {str(original_cycle): reservation}}))
+    assert not validate(target, witness)["ok"]
+    result = upper.reuse_setup_schedule(source, target, witness)
+    assert result["U"] == recorded_optima["optimum"]
+    assert result["moved_setups"]["setup_bcast3"][0] == original_cycle
+    assert validate(target, result["schedule"], result["U"])["ok"]
+    proof = offline.derive(target, result["schedule"])
+    checked = offline.assess(target, result["schedule"], proof)
+    assert checked["upper"] == 43
+    print(f"\nMEASURED native-window reservation: VALU {reservation}@{original_cycle}, "
+          f"setups {result['moved_setups']}, valid U={result['U']}")
