@@ -15,6 +15,8 @@ from upstream.tests import frozen_problem as upstream
     ("scalar", upstream), ("scalar", local),
     ("window-flow", upstream), ("window-flow", local),
     ("mixed-terminal", upstream), ("mixed-terminal", local),
+    ("mixed-terminal-adjusted-tree", upstream), ("mixed-terminal-adjusted-tree", local),
+    ("mixed-terminal-adjusted-copy", upstream), ("mixed-terminal-adjusted-copy", local),
     ("window-7", upstream), ("window-8", local),
 ])
 def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
@@ -35,7 +37,9 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
     inputs = [representatives[15], representatives[30]] * (batch // 2)
     memory = isa.build_mem_image(tree, isa.Input([0] * batch, inputs, rounds))
     research_header = {"window-7": 7, "window-8": 8}.get(mode)
-    mixed = mode == "mixed-terminal"
+    mixed = mode.startswith("mixed-terminal")
+    adjusted = mode.startswith("mixed-terminal-adjusted")
+    in_place = mode.endswith("adjusted-tree")
     start_count = 2 if mixed else 1
     options = args_to_build_kwargs(
         forest_height=height, batch_size=batch, rounds=rounds, use_greedy=True,
@@ -43,6 +47,8 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
         deep_pointer_mode="window" if research_header else ("window-flow" if mixed else mode),
         deep_pointer_prefix=[0, 0, 0, start_count, 0, 0, 0, 0, 0],
         deep_pointer_scalar_payload=[[height, 0]] if mixed else [],
+        encoded_gather_depth=height if adjusted else None,
+        encoded_gather_in_place=in_place,
         output_json=str(tmp_path / "schedule.json"), use_git_sha=False,
     )
     instructions, stats = build_tick_tock_kernel_ssa(
@@ -60,7 +66,8 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
             info = op.get("source_info") or {}
             if info.get("round") == height and info.get("phase") == "tree_access" and op["engine"] == "load":
                 payloads[info["group"]].append(op["opcode"])
-        assert payloads == {0: ["load"] * 8, 1: ["vload"] * 8}
+        other = "load" if adjusted and not in_place else "vload"
+        assert payloads == {0: ["load"] * 8, 1: [other] * 8}
     machine = isa.Machine(memory, instructions, isa.DebugInfo({}))
     machine.enable_pause = machine.enable_debug = False
     machine.run()
