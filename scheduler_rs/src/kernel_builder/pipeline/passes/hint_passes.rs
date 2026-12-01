@@ -292,11 +292,13 @@ impl Pass for ScheduleWithFixedChoicesPass {
                     vector_group_lanes: vgl,
                     enable_capacity_deferral,
                 },
-                &mut dummy_shifted,
-                Some(&mut dummy_select_fma),
-                Some(&mut ctx.greedy_decisions.select_sub_cycles),
-                Some(&mut ctx.greedy_decisions.select_fma_cycles),
-                Some(&mut dummy_add_imm),
+                ssa_greedy::GreedyRecords {
+                    shifted_ops: &mut dummy_shifted,
+                    select_choice_fma_ops: Some(&mut dummy_select_fma),
+                    select_sub_cycles: Some(&mut ctx.greedy_decisions.select_sub_cycles),
+                    select_fma_cycles: Some(&mut ctx.greedy_decisions.select_fma_cycles),
+                    const_add_imm_ops: Some(&mut dummy_add_imm),
+                },
                 // The three flags stay false: the encoding maps fix every choice.
                 ssa_greedy::GreedyFixedChoices {
                     fixed_const_choice_encoding: Some(&fixed_const),

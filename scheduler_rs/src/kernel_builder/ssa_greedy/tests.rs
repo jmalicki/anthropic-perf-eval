@@ -2290,11 +2290,7 @@ fn test_greedy_policy_unchanged_regression() {
     let result = schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: 1536, ..Default::default() },
-        &mut shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops),
         GreedyFixedChoices::default(),
     );
 
@@ -2334,11 +2330,7 @@ fn test_throttled_policy_produces_valid_schedule() {
     let result = schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: 1536, strategy: &PressureThrottledPolicy::default(), ..Default::default() },
-        &mut shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops),
         GreedyFixedChoices::default(),
     );
 
@@ -2365,11 +2357,7 @@ fn test_gated_policy_produces_valid_schedule() {
     let result = schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: 1536, strategy: &PressureGatedPolicy::default(), ..Default::default() },
-        &mut shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops),
         GreedyFixedChoices::default(),
     );
 
@@ -2396,11 +2384,7 @@ fn test_adaptive_policy_produces_valid_schedule() {
     let result = schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: 1536, strategy: &AdaptivePolicy::default(), ..Default::default() },
-        &mut shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops),
         GreedyFixedChoices::default(),
     );
 
@@ -2501,11 +2485,7 @@ fn test_adaptive_no_cascading_deferral() {
     let result = schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: 40, strategy: &AdaptivePolicy::default(), ..Default::default() },
-        &mut shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops),
         GreedyFixedChoices::default(),
     );
 
@@ -2572,11 +2552,7 @@ fn test_force_schedule_never_exceeds_valu_capacity() {
     let result = schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         &mut emit.ops,
         GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, strategy: &AdaptivePolicy::default(), ..Default::default() },
-        &mut shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops),
         GreedyFixedChoices::default(),
     );
 
@@ -2766,11 +2742,7 @@ fn schedule_with_shape(ops: &mut [SsaOp], shape: &GreedyShape) -> GreedyOutcome 
     let (result, agreement) = schedule_ssa_greedy_shaped(
         ops,
         GreedyRunConfig { scratch_budget: 1536, ..Default::default() },
-        &mut shifted,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted),
         GreedyFixedChoices::default(),
         &mut GreedyDiagnostics::new(false),
         shape,
@@ -3002,11 +2974,7 @@ fn schedule_with_shift_and_shape(
     let (GreedyOutcome { cycles, budget_exceeded, .. }, agreement) = schedule_ssa_greedy_shaped(
         ops,
         GreedyRunConfig { enable_valu_shift: true, scratch_budget: 1536, ..Default::default() },
-        &mut shifted,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted),
         GreedyFixedChoices::default(),
         &mut GreedyDiagnostics::new(false),
         shape,
@@ -3130,12 +3098,7 @@ fn test_split_shift_off_without_shift_decisions() {
     let mut lane_cycles = HashMap::new();
     schedule_ssa_greedy_shaped(
         &mut emit.ops,
-        GreedyRunConfig { scratch_budget: 1536, ..Default::default() }, // shifting disabled
-        &mut shifted,
-        None,
-        None,
-        None,
-        None,
+        GreedyRunConfig { scratch_budget: 1536, ..Default::default() }, GreedyRecords::shifts_only(&mut shifted),
         GreedyFixedChoices::default(),
         &mut GreedyDiagnostics::new(false),
         &split,
@@ -3193,11 +3156,7 @@ fn schedule_with_shift_fixed_to_none(
     let (GreedyOutcome { budget_exceeded, .. }, _) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, strategy: policy, ..Default::default() },
-        &mut shifted,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted),
         GreedyFixedChoices { valu_shift_fixed_to_none: true, ..Default::default() },
         &mut GreedyDiagnostics::new(false),
         &GreedyShape::default(),
@@ -3665,11 +3624,7 @@ fn test_cascade_inflation_in_scheduler() {
         &mut emit.ops.clone(),
         // Tight budget to trigger inflation
         GreedyRunConfig { scratch_budget: 32, bounds_usage: &bounds_policy_only, strategy: &CascadePolicy::default(), ..Default::default() },
-        &mut shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops),
         GreedyFixedChoices::default(),
     );
 
@@ -3690,11 +3645,7 @@ fn test_cascade_inflation_in_scheduler() {
     let result_greedy = schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         &mut emit.ops.clone(),
         GreedyRunConfig { scratch_budget: 32, bounds_usage: &bounds_policy_only2, ..Default::default() },
-        &mut shifted_ops2,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops2),
         GreedyFixedChoices::default(),
     );
 
@@ -3796,11 +3747,7 @@ fn test_vector_group_vregs_released_after_last_use() {
     let result = schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: 1536, vector_group_lanes: Some(&groups), ..Default::default() },
-        &mut shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops),
         GreedyFixedChoices::default(),
     );
 
@@ -3836,11 +3783,7 @@ fn schedule_for_agreement(
     schedule_ssa_greedy_with_liveness_agreement(
         &mut emit.ops,
         GreedyRunConfig { enable_valu_shift, scratch_budget, strategy, vector_group_lanes: groups_opt, ..Default::default() },
-        &mut shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops),
         GreedyFixedChoices::default(),
         &mut GreedyDiagnostics::new(false),
     )
@@ -4215,11 +4158,7 @@ fn schedule_over_budget_groups(pairs: usize, verbose: bool) -> (GreedyDiagnostic
     let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live: _peak } = schedule_ssa_greedy_with_diagnostics(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: 8, ..Default::default() },
-        &mut shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted_ops),
         GreedyFixedChoices::default(),
         &mut diag,
     )
@@ -4293,11 +4232,7 @@ fn test_fixed_fma_selects_get_their_latency_and_two_vector_slots() {
     let (GreedyOutcome { budget_exceeded, .. }, agreement) = schedule_ssa_greedy_shaped(
         ops,
         GreedyRunConfig { scratch_budget: 1536, ..Default::default() },
-        &mut shifted,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted),
         GreedyFixedChoices { fixed_select_choice_encoding: Some(&fixed), ..Default::default() },
         &mut GreedyDiagnostics::new(false),
         &GreedyShape::default(),
@@ -4377,11 +4312,7 @@ fn schedule_with_scratch_model(
     let (GreedyOutcome { budget_exceeded, .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: budget, vector_group_lanes: Some(&lanes), ..Default::default() },
-        &mut shifted,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted),
         GreedyFixedChoices::default(),
         &mut GreedyDiagnostics::new(false),
         &shape,
@@ -4488,11 +4419,7 @@ fn schedule_with_budget_force(emit: &mut SsaEmitContext, budget: usize, force: B
     let (GreedyOutcome { budget_exceeded, peak_live: peak, .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: budget, ..Default::default() },
-        &mut HashSet::new(),
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut HashSet::new()),
         GreedyFixedChoices::default(),
         &mut GreedyDiagnostics::new(false),
         &shape,
@@ -4837,11 +4764,7 @@ fn schedule_tight(
     let (GreedyOutcome { budget_exceeded, .. }, _) = schedule_ssa_greedy_shaped(
         ops,
         GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, strategy: policy, ..Default::default() },
-        &mut shifted,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted),
         GreedyFixedChoices::default(),
         &mut diagnostics,
         shape,
@@ -5026,11 +4949,13 @@ fn schedule_collecting_fma(
     let (GreedyOutcome { budget_exceeded, .. }, _) = schedule_ssa_greedy_shaped(
         ops,
         GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, strategy: policy, ..Default::default() },
-        &mut shifted,
-        if collect { Some(&mut fma) } else { None },
-        None,
-        None,
-        None,
+        GreedyRecords {
+            shifted_ops: &mut shifted,
+            select_choice_fma_ops: if collect { Some(&mut fma) } else { None },
+            select_sub_cycles: None,
+            select_fma_cycles: None,
+            const_add_imm_ops: None,
+        },
         GreedyFixedChoices::default(),
         &mut GreedyDiagnostics::new(false),
         shape,
@@ -5167,7 +5092,7 @@ fn test_overflow_select_keep_live_agrees_with_interval_liveness() {
     compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
     let mut fma = HashSet::new();
     let (GreedyOutcome { .. }, agreement) = schedule_ssa_greedy_shaped(
-        &mut emit.ops, GreedyRunConfig { enable_valu_shift: true, scratch_budget: 1536, ..Default::default() }, &mut HashSet::new(), Some(&mut fma), None, None, None, GreedyFixedChoices::default(),
+        &mut emit.ops, GreedyRunConfig { enable_valu_shift: true, scratch_budget: 1536, ..Default::default() }, GreedyRecords { shifted_ops: &mut HashSet::new(), select_choice_fma_ops: Some(&mut fma), select_sub_cycles: None, select_fma_cycles: None, const_add_imm_ops: None }, GreedyFixedChoices::default(),
         &mut GreedyDiagnostics::new(false), &shape, &mut HashMap::new(),
     )
     .expect("the counter agrees with interval liveness");
@@ -5195,11 +5120,13 @@ fn test_fit_check_respects_multiply_add_read_holds() {
             let result = schedule_ssa_greedy_shaped(
                 &mut emit.ops,
                 GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, ..Default::default() },
-                &mut HashSet::new(),
-                Some(&mut fma),
-                None,
-                None,
-                None,
+                GreedyRecords {
+                    shifted_ops: &mut HashSet::new(),
+                    select_choice_fma_ops: Some(&mut fma),
+                    select_sub_cycles: None,
+                    select_fma_cycles: None,
+                    const_add_imm_ops: None,
+                },
                 GreedyFixedChoices::default(),
                 &mut GreedyDiagnostics::new(false),
                 &shape,
@@ -5260,7 +5187,7 @@ fn test_fit_check_respects_a_same_cycle_multiply_add_hold() {
         let mut fma = HashSet::new();
         let shape = GreedyShape { select_overflow: SelectOverflow::Valu { limit: None }, ..Default::default() };
         let (GreedyOutcome { budget_exceeded: exceeded, .. }, _) = schedule_ssa_greedy_shaped(
-            &mut emit.ops, GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, ..Default::default() }, &mut HashSet::new(), Some(&mut fma), None, None, None, GreedyFixedChoices::default(),
+            &mut emit.ops, GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, ..Default::default() }, GreedyRecords { shifted_ops: &mut HashSet::new(), select_choice_fma_ops: Some(&mut fma), select_sub_cycles: None, select_fma_cycles: None, const_add_imm_ops: None }, GreedyFixedChoices::default(),
             &mut GreedyDiagnostics::new(false), &shape, &mut HashMap::new(),
         )
         .unwrap_or_else(|e| panic!("budget {}: scheduler error: {}", budget, e));
@@ -5304,7 +5231,7 @@ fn test_fit_estimate_frees_keep_live_only_value_of_multiply_add_select() {
     let budget = 41;
     let mut fma = HashSet::new();
     let (GreedyOutcome { budget_exceeded: exceeded, .. }, agreement) = schedule_ssa_greedy_shaped(
-        &mut emit.ops, GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, ..Default::default() }, &mut HashSet::new(), Some(&mut fma), None, None, None, GreedyFixedChoices { fixed_select_choice_encoding: Some(&forced), ..Default::default() }, &mut GreedyDiagnostics::new(false), &GreedyShape::default(), &mut HashMap::new(),
+        &mut emit.ops, GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, ..Default::default() }, GreedyRecords { shifted_ops: &mut HashSet::new(), select_choice_fma_ops: Some(&mut fma), select_sub_cycles: None, select_fma_cycles: None, const_add_imm_ops: None }, GreedyFixedChoices { fixed_select_choice_encoding: Some(&forced), ..Default::default() }, &mut GreedyDiagnostics::new(false), &GreedyShape::default(), &mut HashMap::new(),
     )
     .unwrap_or_else(|e| panic!("scheduler error: {}", e));
     assert!(agreement.agrees(), "{}", agreement);
@@ -5357,7 +5284,7 @@ fn test_scratch_pools_measure_forced_multiply_add_selects() {
         let shape = GreedyShape { scratch_pools: true, ..Default::default() };
         let mut fma = HashSet::new();
         let result = schedule_ssa_greedy_shaped(
-            &mut emit.ops, GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, ..Default::default() }, &mut HashSet::new(), Some(&mut fma), None, None, None, GreedyFixedChoices { fixed_select_choice_encoding: Some(&forced), ..Default::default() }, &mut GreedyDiagnostics::new(false), &shape, &mut HashMap::new(),
+            &mut emit.ops, GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, ..Default::default() }, GreedyRecords { shifted_ops: &mut HashSet::new(), select_choice_fma_ops: Some(&mut fma), select_sub_cycles: None, select_fma_cycles: None, const_add_imm_ops: None }, GreedyFixedChoices { fixed_select_choice_encoding: Some(&forced), ..Default::default() }, &mut GreedyDiagnostics::new(false), &shape, &mut HashMap::new(),
         );
         let (GreedyOutcome { budget_exceeded: exceeded, .. }, _) = result.unwrap_or_else(|e| panic!("budget {}: scheduler error: {}", budget, e));
         if exceeded {
@@ -5412,11 +5339,13 @@ fn test_select_whose_condition_is_its_delta_keeps_the_direct_read() {
     let (GreedyOutcome { .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         GreedyRunConfig { enable_valu_shift: true, scratch_budget: 1536, ..Default::default() },
-        &mut HashSet::new(),
-        Some(&mut fma),
-        None,
-        None,
-        None,
+        GreedyRecords {
+            shifted_ops: &mut HashSet::new(),
+            select_choice_fma_ops: Some(&mut fma),
+            select_sub_cycles: None,
+            select_fma_cycles: None,
+            const_add_imm_ops: None,
+        },
         GreedyFixedChoices::default(),
         &mut GreedyDiagnostics::new(false),
         &shape,
@@ -5466,11 +5395,13 @@ fn test_select_keeping_a_lane_of_its_delta_holds_the_delta_group() {
     let (GreedyOutcome { .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         GreedyRunConfig { enable_valu_shift: true, scratch_budget: 1536, vector_group_lanes: Some(&lanes), ..Default::default() },
-        &mut HashSet::new(),
-        Some(&mut fma),
-        None,
-        None,
-        None,
+        GreedyRecords {
+            shifted_ops: &mut HashSet::new(),
+            select_choice_fma_ops: Some(&mut fma),
+            select_sub_cycles: None,
+            select_fma_cycles: None,
+            const_add_imm_ops: None,
+        },
         GreedyFixedChoices::default(),
         &mut GreedyDiagnostics::new(false),
         &shape,
@@ -5505,11 +5436,13 @@ fn test_select_overflow_counter_matches_address_assignment_liveness() {
             let (GreedyOutcome { .. }, agreement) = schedule_ssa_greedy_shaped(
                 &mut emit.ops,
                 GreedyRunConfig { enable_valu_shift: true, scratch_budget: 1536, ..Default::default() },
-                &mut shifted,
-                Some(&mut fma),
-                None,
-                None,
-                None,
+                GreedyRecords {
+                    shifted_ops: &mut shifted,
+                    select_choice_fma_ops: Some(&mut fma),
+                    select_sub_cycles: None,
+                    select_fma_cycles: None,
+                    const_add_imm_ops: None,
+                },
                 GreedyFixedChoices::default(),
                 &mut GreedyDiagnostics::new(false),
                 &shape,
@@ -5697,11 +5630,7 @@ fn test_load_priority_final_last_budget_deferral() {
         let (GreedyOutcome { budget_exceeded: exceeded, peak_live: peak, .. }, agreement) = schedule_ssa_greedy_shaped(
             &mut emit.ops,
             GreedyRunConfig { scratch_budget: budget, ..Default::default() },
-            &mut shifted,
-            None,
-            None,
-            None,
-            None,
+            GreedyRecords::shifts_only(&mut shifted),
             GreedyFixedChoices::default(),
             &mut GreedyDiagnostics::new(false),
             &shape,
@@ -5740,11 +5669,7 @@ fn schedule_chains_shaped(budget: usize, force: BudgetForce, split_shift: bool) 
     let (GreedyOutcome { budget_exceeded: exceeded, peak_live: peak, .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         GreedyRunConfig { enable_valu_shift: true, scratch_budget: budget, bounds_usage: &GreedyBoundsUsage::PolicyOnly { asap: &asap, alap: &alap }, strategy: &pressure_policy::AdaptivePolicy::default(), ..Default::default() },
-        &mut HashSet::new(),
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut HashSet::new()),
         GreedyFixedChoices::default(),
         &mut diagnostics,
         &shape,
@@ -5809,11 +5734,13 @@ fn schedule_with_const_policy(
     let (_, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: 1536, ..Default::default() },
-        &mut HashSet::new(),
-        None,
-        None,
-        None,
-        Some(&mut add_imm),
+        GreedyRecords {
+            shifted_ops: &mut HashSet::new(),
+            select_choice_fma_ops: None,
+            select_sub_cycles: None,
+            select_fma_cycles: None,
+            const_add_imm_ops: Some(&mut add_imm),
+        },
         GreedyFixedChoices::default(),
         &mut diagnostics,
         &shape,
@@ -5878,11 +5805,13 @@ fn test_fixed_alu_derive_is_scheduled_as_derived_or_recorded_as_load() {
     let (_, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: 1536, ..Default::default() },
-        &mut HashSet::new(),
-        None,
-        None,
-        None,
-        Some(&mut HashSet::new()),
+        GreedyRecords {
+            shifted_ops: &mut HashSet::new(),
+            select_choice_fma_ops: None,
+            select_sub_cycles: None,
+            select_fma_cycles: None,
+            const_add_imm_ops: Some(&mut HashSet::new()),
+        },
         GreedyFixedChoices { fixed_const_choice_encoding: Some(&fixed), ..Default::default() },
         &mut diagnostics,
         &GreedyShape::default(),
@@ -6195,11 +6124,7 @@ fn test_justify_two_cycle_selects() {
     let (GreedyOutcome { cycles: greedy_cycles, .. }, _) = schedule_ssa_greedy_shaped(
         ops,
         GreedyRunConfig { scratch_budget: 1536, ..Default::default() },
-        &mut shifted,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted),
         GreedyFixedChoices { fixed_select_choice_encoding: Some(&fixed), ..Default::default() },
         &mut GreedyDiagnostics::new(false),
         &GreedyShape::default(),
@@ -6482,11 +6407,7 @@ fn schedule_with_forced_shifts(
     let (GreedyOutcome { budget_exceeded, .. }, _) = schedule_ssa_greedy_shaped(
         ops,
         GreedyRunConfig { enable_valu_shift: run.enable_valu_shift, scratch_budget: run.budget, strategy: run.policy, ..Default::default() },
-        &mut shifted,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(&mut shifted),
         GreedyFixedChoices { valu_shift_fixed_to_none: run.valu_shift_fixed_to_none, fixed_shifted_ops: run.fixed_shifted_ops, ..Default::default() },
         &mut GreedyDiagnostics::new(false),
         &shape,
@@ -6957,11 +6878,13 @@ fn test_justify_after_const_policy_alu_first() {
     schedule_ssa_greedy_shaped(
         &mut emit.ops,
         GreedyRunConfig { scratch_budget: 1536, ..Default::default() },
-        &mut HashSet::new(),
-        None,
-        None,
-        None,
-        Some(&mut add_imm),
+        GreedyRecords {
+            shifted_ops: &mut HashSet::new(),
+            select_choice_fma_ops: None,
+            select_sub_cycles: None,
+            select_fma_cycles: None,
+            const_add_imm_ops: Some(&mut add_imm),
+        },
         GreedyFixedChoices::default(),
         &mut diagnostics,
         &shape,

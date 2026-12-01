@@ -201,11 +201,13 @@ impl Pass for GreedySchedulePass {
                     vector_group_lanes: vgl,
                     enable_capacity_deferral,
                 },
-                &mut ctx.greedy_decisions.shifted_ops,
-                Some(&mut select_fma_ops),
-                Some(&mut ctx.greedy_decisions.select_sub_cycles),
-                Some(&mut ctx.greedy_decisions.select_fma_cycles),
-                Some(&mut add_imm_ops),
+                ssa_greedy::GreedyRecords {
+                    shifted_ops: &mut ctx.greedy_decisions.shifted_ops,
+                    select_choice_fma_ops: Some(&mut select_fma_ops),
+                    select_sub_cycles: Some(&mut ctx.greedy_decisions.select_sub_cycles),
+                    select_fma_cycles: Some(&mut ctx.greedy_decisions.select_fma_cycles),
+                    const_add_imm_ops: Some(&mut add_imm_ops),
+                },
                 ssa_greedy::GreedyFixedChoices {
                     const_choice_fixed_to_load,
                     select_choice_fixed_to_vselect,
