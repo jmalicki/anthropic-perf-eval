@@ -59,6 +59,8 @@ struct Record {
     problem: String,
     name: String,
     regions: BTreeMap<String, RegionRule>,
+    #[serde(default)]
+    preconditions: BTreeMap<String, serde_json::Value>,
 }
 
 /// A memory contract: a problem and a rule per region name.
@@ -69,6 +71,10 @@ pub struct MemoryContract {
     /// The contract's name as Python prints it (for error messages).
     pub name: String,
     pub regions: BTreeMap<String, RegionRule>,
+    /// Declared preconditions on the input (named predicates of the problem instance), with the
+    /// values the build resolved. A kernel may specialise on a declared precondition only; the
+    /// Python validator refuses entries that violate one.
+    pub preconditions: BTreeMap<String, serde_json::Value>,
 }
 
 impl MemoryContract {
@@ -77,13 +83,23 @@ impl MemoryContract {
             problem: problem.into(),
             name: name.into(),
             regions: regions.iter().map(|(n, r)| (n.to_string(), *r)).collect(),
+            preconditions: BTreeMap::new(),
         }
     }
 
     /// Parse the JSON record Python writes (`MemoryContract.to_json()`).
     pub fn from_json(text: &str) -> Result<Self, String> {
         let r: Record = serde_json::from_str(text).map_err(|e| format!("invalid memory_contract: {e}"))?;
-        Ok(Self { problem: r.problem, name: r.name, regions: r.regions })
+        if let Some((name, _)) = r.preconditions.iter().find(|(_, v)| v.is_null()) {
+            return Err(format!("memory_contract: precondition '{name}' is declared without a value \
+                                (resolve the contract against the build before passing it)"));
+        }
+        Ok(Self { problem: r.problem, name: r.name, regions: r.regions, preconditions: r.preconditions })
+    }
+
+    /// The declared value of precondition `name`, if any.
+    pub fn precondition(&self, name: &str) -> Option<&serde_json::Value> {
+        self.preconditions.get(name)
     }
 
     pub fn rule(&self, region: &str) -> Option<RegionRule> {

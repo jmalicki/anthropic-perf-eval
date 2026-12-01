@@ -19,6 +19,8 @@ import random
 from . import MAY_OVERWRITE, MUST_EQUAL, PRESERVED, MemoryContract, ProblemInstance, RegionDecl, register
 
 HEADER, TREE, INDICES, VALUES, EXTRA_ROOM = "header", "tree", "indices", "values", "extra_room"
+HEADER_MATCHES_SHAPE = "header-matches-shape"
+HEADER_SHAPE_FIELDS = ("rounds", "n_nodes", "batch_size", "forest_height")  # header words 0-3
 
 
 class TreeHashBenchmark(ProblemInstance):
@@ -43,14 +45,33 @@ class TreeHashBenchmark(ProblemInstance):
                    VALUES: MUST_EQUAL, EXTRA_ROOM: MAY_OVERWRITE},
     }
     default_preset = "frame-preserving"
+    enforced_preconditions = (HEADER_MATCHES_SHAPE,)
     preconditions = {
-        # What the emitters assume today without declaring it (named here, not yet recorded or checked).
-        "indices-start-at-zero": "every input index is 0 (mirrored index form, pruned index loads, root broadcast)",
+        # Enforced: a kernel that declares it may specialise on the header values (ALU derivations
+        # from header lanes); validation refuses entries whose header words 0-3 differ.
         "header-matches-shape": "header words 0-3 equal rounds, n_nodes, batch_size, forest_height of the build",
+        # Named only: assumed by today's emitters without being declared, not recorded or checked.
+        "indices-start-at-zero": "every input index is 0 (mirrored index form, pruned index loads, root broadcast)",
         "tree-is-perfect": "n_nodes = 2^(forest_height+1) - 1, heap order (child 2i+1, 2i+2)",
         "pointers-from-header": "forest_values_p, inp_indices_p, inp_values_p are read from header words 4-6",
         "word-values": "every memory word is a 32-bit unsigned value",
     }
+
+    def resolve_precondition(self, name, shape):
+        if name != HEADER_MATCHES_SHAPE:
+            raise ValueError(f"precondition {name!r} cannot be resolved")
+        h = shape["forest_height"]
+        return {"rounds": shape["rounds"], "n_nodes": shape.get("n_nodes", 2 ** (h + 1) - 1),
+                "batch_size": shape["batch_size"], "forest_height": h}
+
+    def check_precondition(self, name, value, layout, entry):
+        if name != HEADER_MATCHES_SHAPE:
+            raise ValueError(f"precondition {name!r} cannot be checked")
+        expected = [value[k] for k in HEADER_SHAPE_FIELDS]
+        actual = list(entry[:4])
+        if actual != expected:
+            return f"expected header words 0-3 {dict(zip(HEADER_SHAPE_FIELDS, expected))}, entry has {actual}"
+        return None
 
     @staticmethod
     def _model(layout):
@@ -112,5 +133,15 @@ def observe_indices(contract: MemoryContract, values_only: bool) -> MemoryContra
     return contract if values_only else contract.with_rule(INDICES, MUST_EQUAL)
 
 
-def shape(forest_height: int, batch_size: int, rounds: int) -> dict:
-    return {"forest_height": forest_height, "batch_size": batch_size, "rounds": rounds}
+def shape(forest_height: int, batch_size: int, rounds: int, n_nodes: int | None = None) -> dict:
+    out = {"forest_height": forest_height, "batch_size": batch_size, "rounds": rounds}
+    if n_nodes is not None:
+        out["n_nodes"] = n_nodes
+    return out
+
+
+def header_shape(contract: MemoryContract) -> dict | None:
+    """The header shape a kernel is specialised to: {rounds, n_nodes, batch_size, forest_height}
+    when the contract declares header-matches-shape (resolved), else None. Emitters that derive
+    values from header words are off when this is None."""
+    return contract.precondition(HEADER_MATCHES_SHAPE) if contract.problem == BENCHMARK.name else None
