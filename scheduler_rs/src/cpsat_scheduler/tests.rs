@@ -197,24 +197,33 @@ mod ssa_tests {
     }
 
     /// The `capacity_load` row and the capacity floor must not count a ConstChoice that takes an
-    /// ALU derivation as a load. Constants 1..7: 1 and 2 load or add_imm, 3..7 may be ALU
-    /// derivations of earlier constants, so 7 constants fit in few cycles although the two Load
-    /// slots alone would need 4. The optimum with the row equals the optimum without it
-    /// (BUGS.md, T15-load-row-nway / T14-capacity-floor-nway).
+    /// ALU derivation as a load. Constants 1 and 2 (Load | AddImm) and four constants that are one
+    /// ALU op of them (3 = 1 + 2, 4 = 2 + 2, 8 = 2 << 2, -1 = 1 - 2): 1 and 2 load at cycle 0, the
+    /// four derivations run on the ALU at cycle 1, makespan 2. The old row
+    /// (`2 * makespan + binary add_imm >= 6`, at most one add_imm at cycle 0) required 3
+    /// (BUGS.md, T15-load-row-nway).
     #[cfg(feature = "cpsat")]
     #[test]
     fn test_capacity_load_row_counts_alu_derived_constants() {
-        let mut emit = SsaEmitContext::new();
-        emit.reserve_zero_vreg();
-        for v in 1..=7 {
-            emit.emit_const_choice(v);
-        }
-        let vreg_def = std::mem::take(&mut emit.vreg_def);
-        let zero = emit.zero_vreg;
-        let mut ops = emit.take_ops();
-        compute_ssa_dependencies(&mut ops, &vreg_def, zero, None);
-        let n_way = ops.iter().filter(|op| op.const_alternatives.as_ref().is_some_and(|a| a.len() > 2)).count();
-        assert!(n_way >= 3, "the case needs ConstChoices with ALU-derived alternatives, got {}", n_way);
+        use crate::types::{ConstEncoding, Operand, VReg};
+        let constant = |id: usize, value: i64, derived: Option<ConstEncoding>| {
+            let mut op = SsaOp::new(id, Engine::Load, Opcode::ConstChoice, Some(VReg::scalar(id as u32)), vec![
+                Operand::Imm(value),
+            ]);
+            op.produces_constant = Some(value);
+            let mut alternatives = vec![ConstEncoding::Load, ConstEncoding::AddImm { value }];
+            alternatives.extend(derived);
+            op.const_alternatives = Some(alternatives);
+            op
+        };
+        let ops = vec![
+            constant(1, 1, None),
+            constant(2, 2, None),
+            constant(3, 3, Some(ConstEncoding::Add { a_value: 1, b_value: 2 })),
+            constant(4, 4, Some(ConstEncoding::Add { a_value: 2, b_value: 2 })),
+            constant(5, 8, Some(ConstEncoding::Shift { base_value: 2, shift_amount: 2 })),
+            constant(6, -1, Some(ConstEncoding::Sub { a_value: 1, b_value: 2 })),
+        ];
         let solve = |disable: bool| {
             let mut config = SsaCpsatConfig {
                 time_limit_secs: 10.0,
@@ -226,18 +235,17 @@ mod ssa_tests {
             if disable {
                 config.disable_optional_constraint_groups.insert(OptionalConstraintGroup::CapacityLoad);
             }
-            let r = schedule_ssa_cpsat(&ops, config, SsaCpsatHints { zero_reserved: true, ..Default::default() }, None)
+            let r = schedule_ssa_cpsat(&ops, config, SsaCpsatHints::default(), None)
                 .expect("validated")
                 .expect("feasible");
             assert_eq!(r.status, CpsatStatus::Optimal);
             r
         };
-        let with_row = solve(false);
         let without_row = solve(true);
-        assert_eq!(with_row.makespan, without_row.makespan);
-        assert!(with_row.lb_cycles.unwrap_or(0) <= with_row.makespan);
-        // Two Load slots alone would need 4 cycles: the optimum uses the ALU derivations.
-        assert!(with_row.makespan < 4, "makespan {}", with_row.makespan);
+        let with_row = solve(false);
+        assert_eq!(without_row.makespan, 2, "the case: 2 loads, then 4 ALU derivations");
+        assert_eq!(with_row.makespan, 2, "the capacity_load row or the floor cut the 2-cycle schedule");
+        assert!(with_row.lb_cycles.unwrap_or(0) <= 2);
     }
 
     /// Sanity check: ForceAddImm must be feasible. If this fails, AddImm constraints are wrong.
