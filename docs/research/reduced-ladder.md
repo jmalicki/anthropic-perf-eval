@@ -24,22 +24,22 @@ the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. R
 taken from a public kernel), `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
 (reference semantics only), `serial-control`, `none`.
 
-**18 of 34 runnable rungs were run for this table; 16 were not run and carry no verdict or number** (6 further rungs are placeholders). Revisions in this table: `6243cd2a`, `90dd8d5d`.
+**18 of 34 runnable rungs were run for this table; 16 were not run and carry no verdict or number** (6 further rungs are placeholders). Revisions in this table: `eb787292`.
 
 ## Results
 
 | Rung | Machine | Native kind | Native cycles | Reference cycles | Verdict | Bounds | Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind | Measured at |
 |---|---|---|---:|---:|---|---|---|---|---|---|
-| `warm-packet/full` | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | ≥4 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 10/0/4/0/2 | 4/0/4/0/1 | public-tape | `90dd8d5d` (256 cases) |
-| `warm-packet/half` | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | ≥5 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 4/0/4/0/4 | 4/0/4/0/1 | public-tape | `90dd8d5d` (256 cases) |
-| `spec-packet/full` | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | ≥4 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 8/0/6/0/4 | 4/0/4/0/1 | public-tape | `90dd8d5d` (256 cases) |
-| `spec-packet/half` | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | ≥5 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 11/0/5/0/3 | 4/0/4/0/1 | public-tape | `90dd8d5d` (256 cases) |
-| `880-group-packet/full` | full | none | — | 6 | NO-NATIVE | ≥6 (reference fixed DAG; CP-SAT OPTIMAL) | — | 8/0/8/0/2 | public-tape | `6243cd2a` (256 cases) |
-| `880-group-packet/half` | half | none | — | 9 | NO-NATIVE | ≥9 (reference fixed DAG; CP-SAT OPTIMAL) | — | 8/0/8/0/2 | public-tape | `6243cd2a` (256 cases) |
-| `bank-handoff/full` | full | research-synth | 5 | — | NO-REFERENCE | ≥5 (native lowering family; CP-SAT OPTIMAL) | 10/4/1/1/1 | — | none | `90dd8d5d` (256 cases) |
-| `kiet865-d5d6-group0` | full | none | — | (9 span) | NO-NATIVE | — | — | 24/0/8/0/2 | public-tape | `90dd8d5d` (256 cases) |
-| `861-d5-d6-group0` | full | none | — | (9 span) | NO-NATIVE | — | — | 0/1/2/13/1 | public-tape | `90dd8d5d` (256 cases) |
-| `861-d5-d6-group1-tail` | full | none | — | (3 span) | NO-NATIVE | — | — | 0/1/1/0/0 | public-tape | `90dd8d5d` (256 cases) |
+| `warm-packet/full` | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | ≥4 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 10/0/4/0/2 | 4/0/4/0/1 | public-tape | `eb787292` (256 cases) |
+| `warm-packet/half` | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | ≥5 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 4/0/4/0/4 | 4/0/4/0/1 | public-tape | `eb787292` (256 cases) |
+| `spec-packet/full` | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | ≥4 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 8/0/6/0/4 | 4/0/4/0/1 | public-tape | `eb787292` (256 cases) |
+| `spec-packet/half` | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | ≥5 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 11/0/5/0/3 | 4/0/4/0/1 | public-tape | `eb787292` (256 cases) |
+| `880-group-packet/full` | full | none | — | 6 | NO-NATIVE | ≥6 (reference fixed DAG; CP-SAT OPTIMAL) | — | 8/0/8/0/2 | public-tape | `eb787292` (256 cases) |
+| `880-group-packet/half` | half | none | — | 9 | NO-NATIVE | ≥9 (reference fixed DAG; CP-SAT OPTIMAL) | — | 8/0/8/0/2 | public-tape | `eb787292` (256 cases) |
+| `bank-handoff/full` | full | research-synth | 5 | — | NO-REFERENCE | ≥5 (native lowering family; CP-SAT OPTIMAL) | 10/4/1/1/1 | — | none | `eb787292` (256 cases) |
+| `kiet865-d5d6-group0` | full | none | — | (9 span) | NO-NATIVE | — | — | 24/0/8/0/2 | public-tape | `eb787292` (256 cases) |
+| `861-d5-d6-group0` | full | none | — | (9 span) | NO-NATIVE | — | — | 0/1/2/13/1 | public-tape | `eb787292` (256 cases) |
+| `861-d5-d6-group1-tail` | full | none | — | (3 span) | NO-NATIVE | — | — | 0/1/1/0/0 | public-tape | `eb787292` (256 cases) |
 | `cold/h4-b32-r5/native-base` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
 | `cold/h4-b32-r5/native-packet` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
 | `cold/h6-b32-r7/native-base` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
@@ -52,14 +52,14 @@ taken from a public kernel), `public-motif` (a public mechanism re-emitted at th
 | `cold/h8-b64-r9/native-packet` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
 | `cold/h8-b128-r9/native-base` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
 | `cold/h8-b128-r9/native-packet` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `packet-machine/h4-b8-standard-packed` | full | hand-emitter | 156 | — | NO-REFERENCE | — | 24/99/79/49/27 | — | none | `90dd8d5d` (256 cases) |
-| `packet-machine/h4-b8-standard-half-select` | full | hand-emitter | 156 | — | NO-REFERENCE | — | 16/99/79/49/28 | — | none | `90dd8d5d` (256 cases) |
-| `packet-machine/h4-b8-half-packed` | half | hand-emitter | 222 | — | NO-REFERENCE | — | 24/99/79/49/27 | — | none | `90dd8d5d` (256 cases) |
-| `packet-machine/h4-b8-half-half-select` | half | hand-emitter | 221 | — | NO-REFERENCE | — | 16/99/79/49/28 | — | none | `90dd8d5d` (256 cases) |
-| `packet-machine/h6-b16-standard-packed` | full | hand-emitter | 396 | — | NO-REFERENCE | — | 48/246/216/194/101 | — | none | `90dd8d5d` (256 cases) |
-| `packet-machine/h6-b16-standard-half-select` | full | hand-emitter | 397 | — | NO-REFERENCE | — | 32/246/216/194/103 | — | none | `90dd8d5d` (256 cases) |
-| `packet-machine/h6-b16-half-packed` | half | hand-emitter | 631 | — | NO-REFERENCE | — | 48/246/216/194/101 | — | none | `90dd8d5d` (256 cases) |
-| `packet-machine/h6-b16-half-half-select` | half | hand-emitter | 629 | — | NO-REFERENCE | — | 32/246/216/194/103 | — | none | `90dd8d5d` (256 cases) |
+| `packet-machine/h4-b8-standard-packed` | full | hand-emitter | 156 | — | NO-REFERENCE | — | 24/99/79/49/27 | — | none | `eb787292` (256 cases) |
+| `packet-machine/h4-b8-standard-half-select` | full | hand-emitter | 156 | — | NO-REFERENCE | — | 16/99/79/49/28 | — | none | `eb787292` (256 cases) |
+| `packet-machine/h4-b8-half-packed` | half | hand-emitter | 222 | — | NO-REFERENCE | — | 24/99/79/49/27 | — | none | `eb787292` (256 cases) |
+| `packet-machine/h4-b8-half-half-select` | half | hand-emitter | 221 | — | NO-REFERENCE | — | 16/99/79/49/28 | — | none | `eb787292` (256 cases) |
+| `packet-machine/h6-b16-standard-packed` | full | hand-emitter | 396 | — | NO-REFERENCE | — | 48/246/216/194/101 | — | none | `eb787292` (256 cases) |
+| `packet-machine/h6-b16-standard-half-select` | full | hand-emitter | 397 | — | NO-REFERENCE | — | 32/246/216/194/103 | — | none | `eb787292` (256 cases) |
+| `packet-machine/h6-b16-half-packed` | half | hand-emitter | 631 | — | NO-REFERENCE | — | 48/246/216/194/101 | — | none | `eb787292` (256 cases) |
+| `packet-machine/h6-b16-half-half-select` | half | hand-emitter | 629 | — | NO-REFERENCE | — | 32/246/216/194/103 | — | none | `eb787292` (256 cases) |
 | `public-bank/h6-b8/scratch` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | serial-control | — |
 | `public-bank/h6-b8/bank` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | serial-control | — |
 | `public-bank/h7-b16/scratch` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | serial-control | — |
