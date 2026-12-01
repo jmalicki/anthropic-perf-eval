@@ -134,6 +134,7 @@ def solve(model, *, dtime: float, workers: int = 1, wall: float = 600.0, params:
     s.parameters.max_time_in_seconds = wall
     s.parameters.num_workers = workers
     s.parameters.log_search_progress = log
+    s.parameters.interleave_search = True  # reproducible with several workers (overridable)
     for k, v in (params or {}).items():
         if isinstance(v, list):
             getattr(s.parameters, k).extend(v)
