@@ -9,7 +9,7 @@ import random
 from pathlib import Path
 
 from ortools.sat.python import cp_model
-import problem
+from upstream.tests import frozen_problem as problem
 from scripts.inspect_schedule import slot_effects
 from scripts.public_kernel_archive import canonical, verify_program
 
@@ -142,16 +142,13 @@ def bundles(ops, times):
 
 
 def run(code, mem, scratch, caps):
-    old = problem.SLOT_LIMITS.copy()
-    try:
-        problem.SLOT_LIMITS.update(caps)
-        m = problem.Machine(mem, code, problem.DebugInfo({}))
-        m.cores[0].scratch[:] = scratch
-        m.enable_pause = m.enable_debug = False
-        m.run()
-        return m.cores[0].scratch, m.mem, m.cycle
-    finally:
-        problem.SLOT_LIMITS.clear(); problem.SLOT_LIMITS.update(old)
+    if any(len(slots) > caps[engine] for bundle in code for engine, slots in bundle.items()):
+        raise ValueError("bundle exceeds the requested issue capacities")
+    machine = problem.Machine(mem, code, problem.DebugInfo({}))
+    machine.cores[0].scratch[:] = scratch
+    machine.enable_pause = machine.enable_debug = False
+    machine.run()
+    return machine.cores[0].scratch, machine.mem, machine.cycle
 
 
 def check(ops, spec, result, caps, seeds):

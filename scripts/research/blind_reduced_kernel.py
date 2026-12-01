@@ -340,8 +340,12 @@ class ScratchPlacementError(ValueError):
         self.status = status
 
 
-def allocate_warm_lifetimes(lifetimes, budget, seconds, layout=None):
-    """Pack a fixed program against fixed ABI ports or five disjoint stride-two spans."""
+def allocate_warm_lifetimes(lifetimes, budget, seconds, layout=None, *, independent_words=()):
+    """Pack a fixed program against ABI ports or five disjoint stride-two spans.
+
+    A caller may identify independently addressed scalar result words even
+    when they share a logical choice with other results.
+    """
     model = cp_model.CpModel()
     abi, _ = warm_layout()
     places = {}
@@ -357,7 +361,9 @@ def allocate_warm_lifetimes(lifetimes, budget, seconds, layout=None):
     for word in lifetimes:
         if word == zero_word:
             continue
-        if word in abi:
+        if word in independent_words:
+            bank_offsets[f"scalar:{word}"][word] = 0
+        elif word in abi:
             bank, offset = divmod(abi[word] - 1, VLEN)
             bank_offsets[f"abi_{bank}"][word] = offset
         else:
@@ -365,6 +371,8 @@ def allocate_warm_lifetimes(lifetimes, budget, seconds, layout=None):
     spans = []
     for bank, offsets in sorted(bank_offsets.items()):
         width = max(offsets.values()) + 1
+        if budget - width < first_address:
+            raise ScratchPlacementError("INFEASIBLE")
         base = model.new_int_var(first_address, budget - width, f"address:{bank}")
         places.update((word, base + offset) for word, offset in offsets.items())
         if layout is None and bank.startswith("abi_"):
@@ -390,7 +398,8 @@ def allocate_warm_lifetimes(lifetimes, budget, seconds, layout=None):
     return {(ZERO, 0): 0, **{word: solver.value(place) for word, place in places.items()}}
 
 
-def compile_bundles(kernel, plan, caps, cycles, layout=None, scratch_budget=None, seconds=30):
+def compile_bundles(kernel, plan, caps, cycles, layout=None, scratch_budget=None, seconds=30,
+                    *, independent_words=()):
     """Assign disjoint scratch slices and check issue/precedence before ISA replay."""
     ops = [(time, op) for timed in plan.values() for time, op in timed]
     sizes = {name: len(values) for name, values in kernel.inputs.items()}
@@ -419,7 +428,8 @@ def compile_bundles(kernel, plan, caps, cycles, layout=None, scratch_budget=None
             commit = time + 1
             lifetimes[word] = (commit, max(commit + 1, last_read.get(word, -1) + 1))
     addresses = (allocate(sizes, layout) if scratch_budget is None else
-                 allocate_warm_lifetimes(lifetimes, scratch_budget, seconds, layout))
+                 allocate_warm_lifetimes(lifetimes, scratch_budget, seconds, layout,
+                                         independent_words=independent_words))
     allocations = defaultdict(list)
     for word, interval in lifetimes.items():
         allocations[addresses[word]].append(interval)

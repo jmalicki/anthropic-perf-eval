@@ -76,9 +76,8 @@ def sample(name, inputs, seed):
     entry = {word: rng.getrandbits(32) for word in inputs}
     memory = [rng.getrandbits(32) for _ in range(80)]
     if name in ("warm-word", "warm-packet"):
-        for lane, pointer in enumerate(
-            ((0, 16, 32, 64), (7, 7, 7, 7), (3, 4, 7, 10))[(seed // 16) % 3]
-        ):
+        layouts = ((0, 16, 32, 64), (7, 7, 7, 7), (3, 4, 7, 10), (0, 4, 32, len(memory) - VLEN))
+        for lane, pointer in enumerate(layouts[(seed // 16) % len(layouts)]):
             entry[f"p{lane}"] = pointer
             entry[f"b{lane}"] = (seed >> lane) & 1
     else:
@@ -87,30 +86,30 @@ def sample(name, inputs, seed):
     return entry, memory
 
 
+def warm_memory(ports):
+    reads = {}
+    readable = []
+    entry_bases = {}
+    axes = {}
+    for lane in range(4):
+        pointer = f"p{lane}"
+        predicate = f"b{lane}"
+        reads[f"parent{lane}"] = WordRegion(Base(pointer, 2), 1)
+        reads[f"child{lane}"] = WordRegion(
+            Case(predicate, (Base(pointer), Base(pointer, 1))), 1
+        )
+        readable.append(WordRegion(Case(predicate, (Base(pointer, 1), Base(pointer))), 1))
+        readable.append(WordRegion(Base(pointer, 3), VLEN - 3))
+        entry_bases[pointer] = EntryWord("scratch", ports[pointer])
+        axes[predicate] = 2
+    return FragmentMemory(reads=reads, readable=tuple(readable), entry_bases=entry_bases, axes=axes)
+
+
 def memory_contract(name, ports, scratch, memory):
     """Resolve the shared benchmark memory ABI against the actual entry state."""
     if name in ("warm-word", "warm-packet"):
-        reads = {}
-        readable = []
-        entry_bases = {}
-        assignment = {}
-        for lane in range(4):
-            pointer = f"p{lane}"
-            predicate = f"b{lane}"
-            reads[f"parent{lane}"] = WordRegion(Base(pointer, 2), 1)
-            reads[f"child{lane}"] = WordRegion(
-                Case(predicate, (Base(pointer), Base(pointer, 1))), 1
-            )
-            readable.append(WordRegion(Case(predicate, (Base(pointer, 1), Base(pointer))), 1))
-            readable.append(WordRegion(Base(pointer, 3), VLEN - 3))
-            entry_bases[pointer] = EntryWord("scratch", ports[pointer])
-            assignment[predicate] = scratch[ports[predicate]]
-        contract = FragmentMemory(
-            reads=reads,
-            readable=tuple(readable),
-            entry_bases=entry_bases,
-            axes=dict.fromkeys(assignment, 2),
-        )
+        contract = warm_memory(ports)
+        assignment = {bit: scratch[ports[bit]] for bit in contract.axes}
         layout = Layout(name, len(memory), {}, ())
         return contract.resolve(layout, memory, scratch, assignment=assignment), {}
 
@@ -161,10 +160,13 @@ class ReplayMachine(Machine):
         self.accesses.append((tuple(self.mem.reads), tuple(self.mem.writes)))
 
 
-def replay_case(fragment, program, ports, scratch_size, entry, memory, *, benchmark=None):
+def replay_case(fragment, program, ports, scratch_size, entry, memory, *, benchmark=None, seed=None):
     expected_words, expected_memory = evaluate(fragment, entry, memory)
     machine = ReplayMachine(memory, program, scratch_size)
     scratch = machine.cores[0].scratch
+    if seed is not None:
+        rng = Random(seed)
+        scratch[:] = [rng.getrandbits(32) for _ in range(scratch_size)]
     for word in fragment.inputs:
         scratch[ports[word]] = entry[word]
     if benchmark:
