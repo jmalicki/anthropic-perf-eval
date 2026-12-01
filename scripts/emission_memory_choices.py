@@ -36,7 +36,8 @@ PACKET_ADDRESS_FLOW_BIAS = "packet_address_flow_bias"
 PACKET_ADDRESS_FULL_BIAS = "packet_address_full_bias_sites"
 PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, ROUTE_SUBSET, CSE_CLASSES, CSE_SIGNATURE,
              PACK_XOR_PREFIX, AFFINE_LIMIT, TWO_BIT_PREFIX, SHARED_ROUTE, PACKET_BANK_LIMIT, "deep_pointer_mode", "deep_pointer_prefix",
-             PACKET_ADDRESS_REUSE, PACKET_ADDRESS_FLOW_BIAS, PACKET_ADDRESS_FULL_BIAS, "address_forms", "encoded_gather_depth", "encoded_gather_in_place")
+             PACKET_ADDRESS_REUSE, PACKET_ADDRESS_FLOW_BIAS, PACKET_ADDRESS_FULL_BIAS, "address_forms", "deep_pointer_scalar_payload",
+             "encoded_gather_depth", "encoded_gather_in_place")
 
 
 def scratch_routes_applied(requested, stats):
@@ -68,6 +69,8 @@ def seed_memory_options(plan, defaults, rules):
 def without_graph_choices(options):
     """Prepare a new SSA graph without reusing context-specific selections."""
     result = dict(options)
+    if result.get("deep_pointer_scalar_payload"):
+        result["deep_pointer_scalar_payload"] = None
     if result.get(CSE_CLASSES) is not None or result.get(CSE_SIGNATURE) is not None:
         # An omitted mask means share all when the transform is active.
         # Legacy stages do not choose a new mask, so use recomputation.
