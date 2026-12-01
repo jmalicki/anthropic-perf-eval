@@ -145,6 +145,7 @@ def test_worst_case_is_exact_for_correlated_branches():
     report = verify(code, lambda m: spec_from_program(m, reference, [100]), live_ins=[1, 3, 100])
     assert report.ok, format_report(report)
     assert report.cycles_max == summary["worst_case"] == 7
+    assert report.cycles_exact  # 7 is reached by an input: exact, not an upper bound
     assert summary["independent_stage_maxima"] == 10
     report = verify(code, lambda m: spec_from_program(m, reference, [100]), live_ins=[1, 3, 100], merge=False)
     assert report.ok and sorted(c for _, c in report.path_cycles) == [7, 7]
@@ -311,7 +312,9 @@ def test_split_target_conditions_need_no_z3():
     code, terms, spec, live = _interleaved_chain()
     report = verify(code, None, live_ins=live, scratch_constants={3: 3, 4: 2}, terms=terms, order="time")
     assert report.status == "EXPLORED"
-    assert report.z3_queries == 0  # both stages split on the leaves s1 & 3 and (s1 >> 2) & 3
+    # Both stages split on the leaves s1 & 3 and (s1 >> 2) & 3 without Z3; the one query
+    # is the witness that the (constant) cycle count is reached by some input.
+    assert report.z3_queries == 1 and report.cycles_exact
     assert [f.targets for f in report.forks] == [(20, 21, 22, 23), *[(10, 11, 12, 13)] * 4]
 
 
@@ -334,7 +337,7 @@ def test_public_861_every_path_is_861_cycles_with_64_way_stages():
     header = frozen_header(kernel)
     report = verify(code, None, header=header, order="time")
     assert report.status == "EXPLORED", format_report(report)
-    assert report.cycle_values == (861,)
+    assert report.cycle_values == (861,) and report.cycles_exact
     # One root jump and 15 x 64 case bundles that jump into the next stage; 16 stages.
     assert len(report.forks) == 1 + 15 * 64
     assert sorted({f.cycle_values for f in report.forks}) == [(772 + 2 * i,) for i in range(16)]
@@ -355,3 +358,42 @@ def test_value_sets_fold_like_the_machine():
     assert _value_set(("&", 0, 0), [None, frozenset((1,))]) == frozenset((0, 1))
     assert _value_set(("%", 0, 0), [None, frozenset((4,))]) == frozenset(range(4))
     assert _value_set(("+", 0, 0), [None, frozenset((1,))]) is None
+
+
+def test_first_store_address_is_covered_by_assumption_d():
+    # Review of #247: the first store into empty memory was not recorded, so Assumption D
+    # was "discharged" over an incomplete key set. If s1 == s2 and s3 != s4 the machine
+    # leaves mem[s1] = s4, so PROVED must state Assumption D (or not be PROVED).
+    terms = Terms()
+    s1, s2, s3, s4 = (terms._intern(("in", a)) for a in (1, 2, 3, 4))
+    code = [{"store": [("store", 1, 3)]}, {"store": [("store", 2, 4)]}]
+    report = verify(code, Spec({}, {s1: s3, s2: s4}), live_ins=[1, 2, 3, 4], terms=terms)
+    assert report.status != "PROVED" or any(a.startswith(ASSUMPTION_D) for a in report.assumptions)
+    # With the premise s1 != s2 it is discharged, and the premise is listed.
+    terms = Terms()
+    s1, s2, s3, s4 = (terms._intern(("in", a)) for a in (1, 2, 3, 4))
+    report = verify(code, Spec({}, {s1: s3, s2: s4}), live_ins=[1, 2, 3, 4], terms=terms,
+                    premises=[z3.BitVec("s1", 32) != z3.BitVec("s2", 32)])
+    assert report.ok and not any(a.startswith(ASSUMPTION_D) for a in report.assumptions)
+    assert any(a.startswith("premise: ") for a in report.assumptions)
+
+
+def test_infeasible_split_path_does_not_raise_the_worst_case():
+    # Target 10 + 2*(s1 & 1) + (s1 % 2): two spellings of one bit, so the split sees keys
+    # 0..3 but only 0 and 3 are reachable. Keys 1 and 2 would run longer (9 and 8 cycles);
+    # the worst case must be the reachable 7, and exact.
+    code = [{"alu": [("&", 20, 1, 3), ("%", 21, 1, 4)]},  # 0
+            {"alu": [("+", 22, 20, 20)]},  # 1
+            {"alu": [("+", 22, 22, 21)]},  # 2
+            {"alu": [("+", 23, 22, 5)]},  # 3
+            {"flow": [("jump_indirect", 23)]}]  # 4
+    code += [{}] * 5
+    code += [{"flow": [("jump", 20)]},  # 10: key 0
+             {"alu": [("+", 30, 30, 3)]},  # 11: key 1 falls through 11, 12, 13
+             {"alu": [("+", 30, 30, 3)]},  # 12: key 2
+             {"flow": [("jump", 20)]}]  # 13: key 3
+    code += [{}] * 6 + [{"alu": [("+", 31, 30, 0)]}]  # 20
+    report = verify(code, None, live_ins=[1, 30], scratch_constants={3: 1, 4: 2, 5: 10})
+    assert report.status == "EXPLORED"
+    assert report.forks[0].targets == (10, 11, 12, 13)  # the split over-approximates
+    assert report.cycle_values == (7,) and report.cycles_exact  # pcs 0-4, 10 or 13, 20

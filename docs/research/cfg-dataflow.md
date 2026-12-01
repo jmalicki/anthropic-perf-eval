@@ -55,8 +55,13 @@ The semantics are those of `problem.Machine.run` and `step`, and are the same in
    - The merged condition is the shared part when those conditions cover it. Cover is known
      when the conditions are exactly one fork's full set; otherwise Z3 proves it.
    - Paths are disjoint at all times, so the merge is exact. The cycle term is merged the
-     same way, so the cycle count of each path survives merging. The cycle values are
-     enumerated at the end.
+     same way, so the cycle count of each path survives merging.
+   - At the end the candidate cycle values are enumerated. This over-approximates: hash words
+     are free in the cut encoding, and a split can keep a leaf assignment that no input
+     takes. Each candidate is then kept only if Z3 finds an input for it under the full
+     encoding and the premises. The worst case is therefore **exact**: the length of a path
+     that some input takes. If Z3 cannot decide a candidate, it is kept, and the report says
+     "worst <= N" (an upper bound, never optimistic).
 4. **Scheduling.** Single-entry single-exit regions are therefore proved compositionally,
    with a symbolic summary (the merged state) at the rejoin, and the product of stages is
    never enumerated.
@@ -94,7 +99,9 @@ Tests are in `tests/test_cfg_dataflow.py`. They need no Rust build and run in ab
 | Broken case body: key 2 copies the wrong payload | REFUTED. Key `pc 4 -> 7`; the stored value was produced at cycle 5 (pc 7); the witness input has `s1&1 = 1`, `s2&1 = 0` |
 | Missing case: key 3 is padding and the declared table has 3 cases | REFUTED: `target-outside-table` at the pc 4 jump, cycle 4, target 8, with a witness. Without a table, the stale stores are refuted on that key's path |
 | Off-by-one table base | REFUTED: target 9 is outside the table |
-| Correlated branches (`paths.correlated_example`) | Worst case **7**, exact; independent stage maxima would give 10 |
+| Correlated branches (`paths.correlated_example`) | Worst case **7**, exact (witnessed by an input); independent stage maxima would give 10 |
+| Two spellings of one key bit (`s1 & 1`, `s1 % 2`) | The split sees 4 targets; the paths through the 2 unreachable ones (9 and 8 cycles) are dropped by the witness check, so the worst case is the exact 7 |
+| Review regression: store, store at two live-in addresses | PROVED only with Assumption D listed; with the premise `s1 != s2` the assumption is discharged and the premise is listed |
 | Uneven arms, `cond_jump_rel` + `halt`, an infeasible branch, metadata-free target enumeration, SSA spec on a branching whole kernel (proved, and refuted after a mutation with the right cycle) | as asserted |
 | Two-stage chain with interleaved tables | PROVED in both orders; time order merges between stages and executes fewer bundles |
 
@@ -104,7 +111,8 @@ It takes 8.5 s on one core and makes 0 Z3 queries; every fork is decided by the 
 - 961 jump sites: the root at pc 772 and 15 × 64 case bundles that jump into the next stage.
 - 16 stages, at cycles 772, 774, …, 802.
 - 64 targets at every site and 1,024 distinct targets, none in padding.
-- **Every path takes exactly 861 cycles.**
+- **Every path takes exactly 861 cycles.** The value is exact: it is witnessed by an input, not
+  only bounded.
 - 2,877 bundle executions, which equals the number of occupied code positions.
 - The targets and the length agree with `solver/finite_jump_domains.py`, which was computed
   independently (861 / 861, the same 1,024 targets).
@@ -121,6 +129,8 @@ It takes 8.5 s on one core and makes 0 Z3 queries; every fork is decided by the 
   works on SSA, not on machine code, and has no driver for a public tape. Proving that one
   stage equals its select-form summary is the next step. The merged state at each stage's
   rejoin is the summary to compare.
+- **Premises.** A PROVED rests on the caller's premises, such as distinct output addresses.
+  Every premise is listed under "assumes".
 - **Memory aliasing (Assumption D).** Two address terms that differ syntactically are assumed
   to name different words. Z3 discharges the assumption from premises when at most 64
   addresses are involved; otherwise the report lists it, as it does for 861. Stores to

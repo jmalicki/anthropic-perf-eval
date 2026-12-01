@@ -46,9 +46,12 @@ Paths:
   count is small).
 
 Cycles: each state carries its counted cycles as a term; merges select over the branch
-conditions like any other word, so the final term is exact per path. Its value set is
-enumerated with Z3 at the end: ``cycles_max`` is the worst case over every feasible
-path, proved, not sampled.
+conditions like any other word, so the final term is exact per path. Its candidate values
+are enumerated with Z3 (an over-approximation: hash words are free in the cut encoding and
+split paths may be infeasible), then each candidate must have a satisfying input under
+the full encoding and the premises. ``cycles_max`` is then exact: the worst case over the
+paths that some input takes, proved, not sampled. If Z3 cannot decide a candidate, it is
+kept and ``cycles_exact`` is False: the maximum is an upper bound.
 
 Specification: none (then only target domains, table coverage and cycle counts are
 proved; status EXPLORED), a reference program run by the same executor (for example the
@@ -86,6 +89,7 @@ import json
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import cast
 
 import z3
 
@@ -93,6 +97,7 @@ from verification.kernel_dataflow import _FOLD, VLEN, Terms, _execute
 
 SLOT_LIMITS = {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1, "debug": 64}
 CONTROL = ("jump", "cond_jump", "cond_jump_rel", "jump_indirect")
+HALT = -1  # pc of a state whose path executed halt (never a real pc: negative pcs are rejected)
 MAX_TARGETS = 4096
 ASSUMPTION_D = "distinct address terms denote distinct words (Assumption D, not proved)"
 ASSUMPTION_ARITH = "arithmetic is defined (no division by zero)"
@@ -313,6 +318,29 @@ class Prover:
                 return (False, s.model()) if r == z3.sat else (None, s.reason_unknown())
         raise AssertionError("unreachable")
 
+    def witnessed_values(self, cond: Iterable[int], t: int, limit: int = MAX_TARGETS) -> tuple[list[int], bool]:
+        """Values of t under cond, each confirmed by a full-encoding model; and whether all were.
+
+        ``values`` may over-approximate (the cut encoding frees hash words; split paths may
+        be infeasible). Here each candidate needs a satisfying assignment of the full
+        encoding with the premises, so the list is exact; a candidate Z3 cannot decide is
+        kept and the second result is False (the maximum is then an upper bound).
+        """
+        cond = tuple(cond)
+        confirmed, exact = [], True
+        for v in self.values(cond, t, limit):
+            s = self._solver(self.full, cond)
+            if self.terms.const_value(t) is None:
+                s.add(self.full(t) == v)
+            self.queries += 1
+            r = s.check()
+            if r == z3.sat:
+                confirmed.append(v)
+            elif r == z3.unknown:
+                confirmed.append(v)
+                exact = False
+        return confirmed, exact
+
     def values(self, cond: Iterable[int], t: int, limit: int = MAX_TARGETS) -> list[int]:
         """Every value of term t under cond (complete: the last query is UNSAT)."""
         cond = tuple(cond)
@@ -365,7 +393,7 @@ class Prover:
                 leaves.append(cur)
             else:
                 stack.extend(kids)
-        domains = [sorted(enc.value_set(leaf)) for leaf in leaves]
+        domains = [sorted(enc.value_set(leaf) or ()) for leaf in leaves]  # leaves are finite
         n = 1
         for d in domains:
             n *= len(d)
@@ -379,9 +407,9 @@ class Prover:
             except ZeroDivisionError:
                 return None  # leave it to Z3 (arithmetic is assumed defined there)
             by_value.setdefault(value, []).append(assignment)
-        out = []
+        out: list[tuple[int, int]] = []
         for value in sorted(by_value):
-            cond = None
+            cond: int | None = None
             for assignment in by_value[value]:
                 cube = None
                 for leaf, v in zip(leaves, assignment):
@@ -389,6 +417,7 @@ class Prover:
                     cube = lit if cube is None else terms.binop("&", cube, lit)
                 cube = self.terms.const(1) if cube is None else cube
                 cond = cube if cond is None else terms.binop("|", cond, cube)
+            assert cond is not None  # every value has at least one assignment
             out.append((value, cond))
         return out
 
@@ -434,7 +463,7 @@ def _evaluate(terms: Terms, t: int, env: dict[int, int]) -> int:
 
 @dataclass
 class State:
-    pc: int
+    pc: int  # HALT: the path executed halt
     scratch: dict[int, int]  # word -> term; absent = initial value
     memory: dict[int, int]  # address term -> value term; absent = initial memory
     cond: tuple[int, ...]  # conjuncts, each a 0/1 term
@@ -484,6 +513,7 @@ class CfgReport:
     z3_queries: int
     assumptions: list[str]
     unproven_bool_conds: list[str]
+    cycles_exact: bool = True  # every cycle value has a witness input (else: an upper bound)
 
     @property
     def ok(self) -> bool:
@@ -528,6 +558,12 @@ class CfgMachine:
         self.used_keys: set[int] = set()  # address terms accessed while memory holds writes
         self.symbolic_key = False
 
+    def sibling(self, *, tables: Mapping[int, Iterable[int]] | None = None, merge: bool = True,
+                follow=None) -> "CfgMachine":
+        """A new machine on the same terms, prover and inputs (live-ins, constants, header)."""
+        return CfgMachine(self.terms, self.prover, live_ins=self.live_ins, scratch_constants=self.scratch_constants,
+                          header=self.header, tables=tables, merge=merge, follow=follow)
+
     # -- initial values ------------------------------------------------------------
 
     def initial_scratch(self, addr: int) -> int:
@@ -564,8 +600,9 @@ class CfgMachine:
             taken, other = self.truth(c), self.terms.binop("==", c, self.zero)
             return (self.store(memory, yes, value, self.conj(guard, taken))
                     + self.store(memory, no, value, self.conj(guard, other)))
-        if memory:
-            self._note_alias(addr, memory)
+        # Always record a stored address, even into empty memory: a later access to a
+        # different address term may alias it (Assumption D must then cover the pair).
+        self._note_alias(addr, memory)
         old = memory[addr] if addr in memory else self.initial_memory(addr)
         memory[addr] = value if guard is None else self.terms.select(guard, value, old)
         return [addr]
@@ -589,6 +626,7 @@ class CfgMachine:
         return b if a is None else self.terms.binop("&", a, b)
 
     def _model_takes(self, cond: int) -> bool:
+        assert self.follow is not None
         enc, model = self.follow
         return z3.is_true(model.eval(enc.truth(cond), model_completion=True))
 
@@ -616,7 +654,7 @@ class CfgMachine:
                     finals.append(state)
                     continue
                 for nxt in self.step(code, state):
-                    if nxt.pc is None:
+                    if nxt.pc == HALT:
                         finals.append(nxt)
                     else:
                         heapq.heappush(heap, (self._key(nxt), seq, nxt))
@@ -645,7 +683,7 @@ class CfgMachine:
         flow = None
         counted = any(e != "debug" for e in bundle)
         writes: list[tuple[int, int, str, list]] = []
-        stores: list[tuple[int, int, list]] = []
+        stores: list[tuple[int, int, list, int]] = []
         read = lambda a: state.scratch[a] if a in state.scratch else self.initial_scratch(a)  # noqa: E731
         for engine, slots in bundle.items():
             if engine not in SLOT_LIMITS or len(slots) > SLOT_LIMITS[engine]:
@@ -693,7 +731,7 @@ class CfgMachine:
             return [child(pc + 1)]
         op = flow[0]
         if op == "halt":
-            return [child(None)]
+            return [child(HALT)]
         if op == "jump":
             return [child(flow[1])]
         if op in ("cond_jump", "cond_jump_rel"):
@@ -927,27 +965,33 @@ def verify(code: list[dict], spec: Spec | Callable[[CfgMachine], Spec] | None, *
     """
     terms = terms or Terms()
     prover = Prover(terms, timeout_ms, premises)
-    opts = dict(live_ins=live_ins, scratch_constants=scratch_constants, header=header)
-    machine = CfgMachine(terms, prover, tables=tables, merge=merge, order=order, **opts)
+    machine = CfgMachine(terms, prover, live_ins=live_ins, scratch_constants=scratch_constants, header=header,
+                         tables=tables, merge=merge, order=order)
     spec_machine = None
-    assumptions = [ASSUMPTION_ARITH]
+    # A PROVED rests on everything here, so every caller premise is listed too.
+    assumptions = [ASSUMPTION_ARITH] + [f"premise: {p}" for p in prover.premises]
+    cycles_exact = True
     try:
         finals = machine.run(code)
+        expected: Spec | None
         if callable(spec):
-            spec_machine = CfgMachine(terms, prover, **opts)
-            spec = spec(spec_machine)
+            spec_machine = machine.sibling()
+            expected = cast(Callable[[CfgMachine], Spec], spec)(spec_machine)
+        else:
+            expected = spec
         findings = list(machine.findings)
         path_cycles = []
         all_cycles: set[int] = set()
         for final in finals:
-            cyc = prover.values(final.cond, final.cycles, 256)
+            cyc, exact = prover.witnessed_values(final.cond, final.cycles, 256)
+            cycles_exact = cycles_exact and exact
             all_cycles.update(cyc)
-            if spec is not None:
-                findings += _compare(machine, prover, terms, code, final, spec, opts, tables)
-            if not merge:
+            if expected is not None:
+                findings += _compare(machine, prover, terms, code, final, expected, tables)
+            if not merge and cyc:  # an empty list: no input takes this path
                 path_cycles.append((final.trail, cyc[0]))
         if not findings:
-            status = "PROVED" if spec is not None else "EXPLORED"
+            status = "PROVED" if expected is not None else "EXPLORED"
         elif all(f.kind == "unknown" for f in findings):
             status = "UNKNOWN"
         else:
@@ -966,7 +1010,8 @@ def verify(code: list[dict], spec: Spec | Callable[[CfgMachine], Spec] | None, *
     if unproven:
         assumptions.append(f"{len(unproven)} select condition(s) lowered to multiply_add are 0/1 (not proved)")
     return CfgReport(status, findings, sorted(machine.forks.values(), key=lambda f: f.pc), tuple(sorted(all_cycles)),
-                     path_cycles, machine.bundles, machine.merged, prover.queries, assumptions, unproven)
+                     path_cycles, machine.bundles, machine.merged, prover.queries, assumptions, unproven,
+                     cycles_exact)
 
 
 def _distinct(prover: Prover, terms: Terms, keys: set[int], limit: int = 64) -> bool:
@@ -985,7 +1030,7 @@ def _distinct(prover: Prover, terms: Terms, keys: set[int], limit: int = 64) -> 
     return True
 
 
-def _compare(machine, prover, terms, code, final: Final, spec: Spec, opts, tables) -> list[Finding]:
+def _compare(machine, prover, terms, code, final: Final, spec: Spec, tables) -> list[Finding]:
     eq = Equality(terms, prover, final.cond + spec.cond)
     out = []
     pairs = []
@@ -1003,25 +1048,25 @@ def _compare(machine, prover, terms, code, final: Final, spec: Spec, opts, table
         if proved is None:
             out.append(Finding("unknown", f"{label}: Z3 could not decide equality ({detail})"))
             continue
-        out.append(_explain(machine, code, where, label, detail, opts, tables))
+        out.append(_explain(machine, code, where, label, detail, tables))
     return out
 
 
-def _explain(machine, code, where, label, model, opts, tables) -> Finding:
+def _explain(machine, code, where, label, model, tables) -> Finding:
     """Replay the counterexample's own path to name its keys and the cycle that wrote the word."""
     enc = machine.prover.full
     witness = _witness(model)
-    tracer = CfgMachine(machine.terms, machine.prover, tables=tables, merge=False, follow=(enc, model), **opts)
+    tracer = machine.sibling(tables=tables, merge=False, follow=(enc, model))
     tracer.code = code
     heap = [(0, 0, State(0, {}, {}, (), machine.zero))]
     seq, last = 1, None
     while heap:
         _, _, s = heapq.heappop(heap)
-        if s.pc is None or s.pc >= len(code):
+        if s.pc == HALT or s.pc >= len(code):
             last = s
             break
         for n in tracer.step(code, s):
-            heapq.heappush(heap, (n.pc if n.pc is not None else len(code), seq, n))
+            heapq.heappush(heap, (n.pc if n.pc != HALT else len(code), seq, n))
             seq += 1
     keys, cycle, pc, how = (), None, None, "never written on this path"
     if last is not None:
@@ -1057,8 +1102,14 @@ def format_report(report: CfgReport, limit: int = 5) -> str:
     if len(report.forks) > limit:
         lines.append(f"  … {len(report.forks) - limit} more jump sites")
     if report.cycle_values:
-        exact = "every path" if len(report.cycle_values) == 1 else f"{len(report.cycle_values)} distinct path lengths"
-        lines.append(f"  cycles: worst {report.cycles_max}, best {report.cycles_min} ({exact}; proved over all paths)")
+        n = len(report.cycle_values)
+        shape = "every feasible path" if n == 1 else f"{n} distinct path lengths"
+        if report.cycles_exact:
+            lines.append(f"  cycles: worst {report.cycles_max}, best {report.cycles_min} ({shape}; exact: "
+                         f"each value is the length of a path some input takes)")
+        else:
+            lines.append(f"  cycles: worst <= {report.cycles_max}, best {report.cycles_min} ({shape}; upper bound: "
+                         f"some values could not be confirmed feasible)")
     if report.ok:
         lines.append("  PROVED - every feasible path ends with the specified effects, for all inputs")
     elif report.status == "EXPLORED":
