@@ -16,71 +16,103 @@ measurement), `none`.
 
 Measured at `2410dba2`, `28e1b4f4` with 256 sampled cases per fragment rung (where the rung samples).
 
+## Open deficiencies
+
+Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-12-01), most severe first; hand-written matches stay open until the compiler emits the form at that shape. NO-REFERENCE rungs are not defects of the compiler and are listed only in the results.
+
+| Rung | Owner | Status | Known fix | Fix state |
+|---|---|---|---|---|
+| `slice/h10-b128-r16/generic-vs-880` | W1 | LOSE by 346 | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b128-r16/generic-vs-864` | W1 | LOSE by 338 | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b128-r16/generic-vs-865` | W1 | LOSE by 268 | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b64-r16/generic-vs-880` | W1 | LOSE by 169 | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b64-r16/generic-vs-864` | W1 | LOSE by 154 | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b32-r16/generic-vs-880` | W1 | LOSE by 101 | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b64-r16/generic-vs-865` | W1 | LOSE by 98 | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b32-r16/generic-vs-864` | W1 | LOSE by 76 | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b32-r16/generic-vs-865` | W1 | LOSE by 36 | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b32-r16/895-vs-880` | W1 | LOSE by 4 | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `861-d5-d6-group0` | W5 | NO-NATIVE | native lowering on the exported 861 boundary | not started |
+| `861-d5-d6-group1-tail` | W5 | NO-NATIVE | native lowering on the exported 861 boundary | not started |
+| `880-group-packet/full` | W1 | NO-NATIVE | 8-lane packet lowering (extend warm-packet to the full group) | not started |
+| `880-group-packet/half` | W1 | NO-NATIVE | 8-lane packet lowering (extend warm-packet to the full group) | not started |
+| `kiet865-d5d6-group0` | W5 | NO-NATIVE | 4-word record D5/D6 lowering | not started |
+| `drain/8` | W3 | run in PR #254 + tail reallocation; verdict not imported | R28 hash-tail fold, tail scratch reallocation | not started |
+| `hash-tail/fragment` | W3 | run in PR #253; verdict not imported | R28 hash-tail fold | not started |
+| `nwa-loaded/*` | W8 | run in PR #245; verdict not imported | R29 bilinear address, R31 signed offset, R33 | not started |
+| `setup/addr-arms` | NW-B | run in PR #251; verdict not imported | — | not started |
+| `setup/all-broadcasts` | NW-B | run in PR #251; verdict not imported | R32 vector constants from a ones vector | not started |
+| `setup/cached-pairs` | NW-B | run in PR #257; verdict not imported | cached-pair setup fix | compiler emits it |
+| `startup/4` | W2 | run in PR #241 / #252 (scripts/research/endpoint_rungs.py); verdict not imported | R30 header read, R35 pointer increments | not started |
+| `startup/8` | W2 | run in PR #241 / #252; verdict not imported | R30 header read, R35 pointer increments | not started |
+| `warm-packet/full` | W1 | BEAT by 1 (hand-written native) | emit the packet lowering from the compiler (spec-packet inference is the route) | hand-written match |
+| `warm-packet/half` | W1 | MATCH (hand-written native) | emit the packet lowering from the compiler (spec-packet inference is the route) | hand-written match |
+
 ## Results
 
-| Rung | Machine | Native cycles | Reference cycles | Verdict | Bounds | Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind |
-|---|---|---:|---:|---|---|---|---|---|
-| `warm-packet/full` | full | 4 | 5 | BEAT by 1 | ≥4 (native lowering family (blind_reduced_kernel forms)) | 10/0/4/0/2 | 4/0/4/0/1 | public-tape |
-| `warm-packet/half` | half | 5 | 5 | MATCH | ≥5 (native lowering family (blind_reduced_kernel forms)) | 4/0/4/0/4 | 4/0/4/0/1 | public-tape |
-| `spec-packet/full` | full | 4 | 5 | BEAT by 1 | ≥4 (native lowering family (inferred choices)) | 8/0/6/0/4 | 4/0/4/0/1 | public-tape |
-| `spec-packet/half` | half | 5 | 5 | MATCH | ≥5 (native lowering family (inferred choices)) | 11/0/5/0/3 | 4/0/4/0/1 | public-tape |
-| `880-group-packet/full` | full | — | 6 | NO-NATIVE | ≥6 (reference fixed DAG) | — | 8/0/8/0/2 | public-tape |
-| `880-group-packet/half` | half | — | 9 | NO-NATIVE | ≥9 (reference fixed DAG) | — | 8/0/8/0/2 | public-tape |
-| `bank-handoff/full` | full | 5 | — | NO-REFERENCE | ≥5 (native lowering family) | 10/4/1/1/1 | — | none |
-| `kiet865-d5d6-group0` | full | — | (9 span) | NO-NATIVE | — | — | 24/0/8/0/2 | public-tape |
-| `861-d5-d6-group0` | full | — | (9 span) | NO-NATIVE | — | — | 0/1/2/13/1 | public-tape |
-| `861-d5-d6-group1-tail` | full | — | (3 span) | NO-NATIVE | — | — | 0/1/1/0/0 | public-tape |
-| `cold/h4-b32-r5/native-base` | full | 135 | — | NO-REFERENCE | — | 57/301/58/4/58 | — | none |
-| `cold/h4-b32-r5/native-packet` | full | 107 | — | NO-REFERENCE | — | 161/277/59/7/32 | — | none |
-| `cold/h6-b32-r7/native-base` | full | 199 | — | NO-REFERENCE | — | 59/423/122/4/60 | — | none |
-| `cold/h6-b32-r7/native-packet` | full | 172 | — | NO-REFERENCE | — | 163/403/123/7/34 | — | none |
-| `cold/h6-b64-r7/native-base` | full | 298 | — | NO-REFERENCE | — | 195/791/225/8/105 | — | none |
-| `cold/h6-b64-r7/native-packet` | full | 250 | — | NO-REFERENCE | — | 435/758/225/11/56 | — | none |
-| `cold/h8-b32-r9/native-base` | full | 263 | — | NO-REFERENCE | — | 61/545/186/4/62 | — | none |
-| `cold/h8-b32-r9/native-packet` | full | 236 | — | NO-REFERENCE | — | 165/525/187/7/36 | — | none |
-| `cold/h8-b64-r9/native-base` | full | 394 | — | NO-REFERENCE | — | 213/1031/353/8/107 | — | none |
-| `cold/h8-b64-r9/native-packet` | full | 346 | — | NO-REFERENCE | — | 453/998/353/11/58 | — | none |
-| `cold/h8-b128-r9/native-base` | full | 662 | — | NO-REFERENCE | — | 517/2003/683/16/201 | — | none |
-| `cold/h8-b128-r9/native-packet` | full | 571 | — | NO-REFERENCE | — | 1053/1941/683/19/104 | — | none |
-| `packet-machine/h4-b8-standard-packed` | full | 156 | — | NO-REFERENCE | — | 24/99/79/49/27 | — | none |
-| `packet-machine/h4-b8-standard-half-select` | full | 156 | — | NO-REFERENCE | — | 16/99/79/49/28 | — | none |
-| `packet-machine/h4-b8-half-packed` | half | 222 | — | NO-REFERENCE | — | 24/99/79/49/27 | — | none |
-| `packet-machine/h4-b8-half-half-select` | half | 221 | — | NO-REFERENCE | — | 16/99/79/49/28 | — | none |
-| `packet-machine/h6-b16-standard-packed` | full | 396 | — | NO-REFERENCE | — | 48/246/216/194/101 | — | none |
-| `packet-machine/h6-b16-standard-half-select` | full | 397 | — | NO-REFERENCE | — | 32/246/216/194/103 | — | none |
-| `packet-machine/h6-b16-half-packed` | half | 631 | — | NO-REFERENCE | — | 48/246/216/194/101 | — | none |
-| `packet-machine/h6-b16-half-half-select` | half | 629 | — | NO-REFERENCE | — | 32/246/216/194/103 | — | none |
-| `public-bank/h6-b8/scratch` | full | 139 | 175 | BEAT by 36 | — | 45/163/48/1/21 | 47/180/79/3/3 | serial-control |
-| `public-bank/h6-b8/bank` | full | 139 | 180 | BEAT by 41 | — | 45/163/48/1/21 | 31/180/80/15/2 | serial-control |
-| `public-bank/h7-b16/scratch` | full | 184 | 375 | BEAT by 191 | — | 64/325/90/2/29 | 94/389/153/6/6 | serial-control |
-| `public-bank/h7-b16/bank` | full | 184 | 383 | BEAT by 199 | — | 64/325/90/2/29 | 62/389/155/30/4 | serial-control |
-| `slice/h10-b8-r16/895-vs-880` | full | 216 | 222 | BEAT by 6 | ≥64 (reference slice op multiset); ≥201 (reference slice graph (kept addresses, Z3 memory edges)); ≥67 (native slice op multiset); ≥188 (native slice graph (kept addresses, Z3 memory edges)) | 521/227/133/64/41 | 534/199/113/128/43 | public-tape |
-| `slice/h10-b32-r16/895-vs-880` | full | 294 | 290 | LOSE by 4 | ≥137 (reference slice op multiset); ≥278 (reference slice graph (kept addresses, Z3 memory edges)); ≥142 (native slice op multiset); ≥282 (native slice graph (kept addresses, Z3 memory edges)) | 1122/775/283/163/118 | 1454/693/274/243/123 | public-tape |
-| `slice/h10-b64-r16/895-vs-880` | full | 387 | 409 | BEAT by 22 | ≥239 (reference slice op multiset); ≥398 (reference slice graph (kept addresses, Z3 memory edges)); ≥245 (native slice op multiset); ≥372 (native slice graph (kept addresses, Z3 memory edges)) | 2158/1466/483/295/222 | 2585/1361/478/423/224 | public-tape |
-| `slice/h10-b128-r16/895-vs-880` | full | 559 | 617 | BEAT by 58 | ≥450 (reference slice op multiset); ≥592 (reference slice graph (kept addresses, Z3 memory edges)); ≥466 (native slice op multiset); ≥513 (native slice graph (kept addresses, Z3 memory edges)) | 4654/2795/883/559/430 | 5390/2632/881/687/438 | public-tape |
-| `slice/h10-b8-r16/895-vs-864` | full | 216 | 230 | BEAT by 14 | ≥110 (reference slice op multiset); ≥208 (reference slice graph (kept addresses, Z3 memory edges)); ≥67 (native slice op multiset); ≥188 (native slice graph (kept addresses, Z3 memory edges)) | 521/227/133/64/41 | 757/197/137/219/47 | public-tape |
-| `slice/h10-b32-r16/895-vs-864` | full | 294 | 315 | BEAT by 21 | ≥144 (reference slice op multiset); ≥297 (reference slice graph (kept addresses, Z3 memory edges)); ≥142 (native slice op multiset); ≥282 (native slice graph (kept addresses, Z3 memory edges)) | 1122/775/283/163/118 | 1485/703/287/246/125 | public-tape |
-| `slice/h10-b64-r16/895-vs-864` | full | 387 | 424 | BEAT by 37 | ≥243 (reference slice op multiset); ≥412 (reference slice graph (kept addresses, Z3 memory edges)); ≥245 (native slice op multiset); ≥372 (native slice graph (kept addresses, Z3 memory edges)) | 2158/1466/483/295/222 | 2415/1380/485/282/229 | public-tape |
-| `slice/h10-b128-r16/895-vs-864` | full | 559 | 625 | BEAT by 66 | ≥446 (reference slice op multiset); ≥614 (reference slice graph (kept addresses, Z3 memory edges)); ≥466 (native slice op multiset); ≥513 (native slice graph (kept addresses, Z3 memory edges)) | 4654/2795/883/559/430 | 4799/2674/884/354/437 | public-tape |
-| `slice/h10-b8-r16/895-vs-865` | full | 216 | 223 | BEAT by 7 | ≥86 (reference slice op multiset); ≥213 (reference slice graph (kept addresses, Z3 memory edges)); ≥67 (native slice op multiset); ≥188 (native slice graph (kept addresses, Z3 memory edges)) | 521/227/133/64/41 | 950/223/130/171/51 | public-tape |
-| `slice/h10-b32-r16/895-vs-865` | full | 294 | 355 | BEAT by 61 | ≥158 (reference slice op multiset); ≥323 (reference slice graph (kept addresses, Z3 memory edges)); ≥142 (native slice op multiset); ≥282 (native slice graph (kept addresses, Z3 memory edges)) | 1122/775/283/163/118 | 1894/702/282/214/127 | public-tape |
-| `slice/h10-b64-r16/895-vs-865` | full | 387 | 480 | BEAT by 93 | ≥274 (reference slice op multiset); ≥432 (reference slice graph (kept addresses, Z3 memory edges)); ≥245 (native slice op multiset); ≥372 (native slice graph (kept addresses, Z3 memory edges)) | 2158/1466/483/295/222 | 3286/1308/480/250/231 | public-tape |
-| `slice/h10-b128-r16/895-vs-865` | full | 559 | 695 | BEAT by 136 | ≥488 (reference slice op multiset); ≥625 (reference slice graph (kept addresses, Z3 memory edges)); ≥466 (native slice op multiset); ≥513 (native slice graph (kept addresses, Z3 memory edges)) | 4654/2795/883/559/430 | 5856/2547/879/322/433 | public-tape |
-| `slice/h10-b32-r16/generic-vs-880` | full | 391 | 290 | LOSE by 101 | ≥137 (reference slice op multiset); ≥278 (reference slice graph (kept addresses, Z3 memory edges)); ≥149 (native op multiset) | 272/891/283/7/58 | 1454/693/274/243/123 | public-tape |
-| `slice/h10-b64-r16/generic-vs-880` | full | 578 | 409 | LOSE by 169 | ≥239 (reference slice op multiset); ≥398 (reference slice graph (kept addresses, Z3 memory edges)); ≥285 (native op multiset) | 800/1710/545/11/100 | 2585/1361/478/423/224 | public-tape |
-| `slice/h10-b128-r16/generic-vs-880` | full | 963 | 617 | LOSE by 346 | ≥450 (reference slice op multiset); ≥592 (reference slice graph (kept addresses, Z3 memory edges)); ≥556 (native op multiset) | 1952/3336/1067/19/186 | 5390/2632/881/687/438 | public-tape |
-| `slice/h10-b32-r16/generic-vs-864` | full | 391 | 315 | LOSE by 76 | ≥144 (reference slice op multiset); ≥297 (reference slice graph (kept addresses, Z3 memory edges)); ≥149 (native op multiset) | 272/891/283/7/58 | 1485/703/287/246/125 | public-tape |
-| `slice/h10-b64-r16/generic-vs-864` | full | 578 | 424 | LOSE by 154 | ≥243 (reference slice op multiset); ≥412 (reference slice graph (kept addresses, Z3 memory edges)); ≥285 (native op multiset) | 800/1710/545/11/100 | 2415/1380/485/282/229 | public-tape |
-| `slice/h10-b128-r16/generic-vs-864` | full | 963 | 625 | LOSE by 338 | ≥446 (reference slice op multiset); ≥614 (reference slice graph (kept addresses, Z3 memory edges)); ≥556 (native op multiset) | 1952/3336/1067/19/186 | 4799/2674/884/354/437 | public-tape |
-| `slice/h10-b32-r16/generic-vs-865` | full | 391 | 355 | LOSE by 36 | ≥158 (reference slice op multiset); ≥323 (reference slice graph (kept addresses, Z3 memory edges)); ≥149 (native op multiset) | 272/891/283/7/58 | 1894/702/282/214/127 | public-tape |
-| `slice/h10-b64-r16/generic-vs-865` | full | 578 | 480 | LOSE by 98 | ≥274 (reference slice op multiset); ≥432 (reference slice graph (kept addresses, Z3 memory edges)); ≥285 (native op multiset) | 800/1710/545/11/100 | 3286/1308/480/250/231 | public-tape |
-| `slice/h10-b128-r16/generic-vs-865` | full | 963 | 695 | LOSE by 268 | ≥488 (reference slice op multiset); ≥625 (reference slice graph (kept addresses, Z3 memory edges)); ≥556 (native op multiset) | 1952/3336/1067/19/186 | 5856/2547/879/322/433 | public-tape |
-| `startup/first-bundles` | full | — | — | NO-REFERENCE (placeholder) | — | — | — | none |
-| `drain/final-stores` | full | — | — | NO-REFERENCE (placeholder) | — | — | — | none |
-| `shallow/d0-d2` | full | — | — | NO-REFERENCE (placeholder) | — | — | — | none |
-| `deep/d5-d9-readout` | full | — | — | NO-REFERENCE (placeholder) | — | — | — | none |
-| `d10/scalar-payload` | full | — | — | NO-REFERENCE (placeholder) | — | — | — | none |
-| `hash/boundary-c5-tail` | full | — | — | NO-REFERENCE (placeholder) | — | — | — | none |
+| Rung | Owner | Machine | Native cycles | Reference cycles | Verdict | Native − bound | Bounds | Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind |
+|---|---|---|---:|---:|---|---:|---|---|---|---|
+| `warm-packet/full` | W1 | full | 4 | 5 | BEAT by 1 | 0 | ≥4 (native lowering family (blind_reduced_kernel forms)) | 10/0/4/0/2 | 4/0/4/0/1 | public-tape |
+| `warm-packet/half` | W1 | half | 5 | 5 | MATCH | 0 | ≥5 (native lowering family (blind_reduced_kernel forms)) | 4/0/4/0/4 | 4/0/4/0/1 | public-tape |
+| `spec-packet/full` | W1 | full | 4 | 5 | BEAT by 1 | 0 | ≥4 (native lowering family (inferred choices)) | 8/0/6/0/4 | 4/0/4/0/1 | public-tape |
+| `spec-packet/half` | W1 | half | 5 | 5 | MATCH | 0 | ≥5 (native lowering family (inferred choices)) | 11/0/5/0/3 | 4/0/4/0/1 | public-tape |
+| `880-group-packet/full` | W1 | full | — | 6 | NO-NATIVE | — | ≥6 (reference fixed DAG) | — | 8/0/8/0/2 | public-tape |
+| `880-group-packet/half` | W1 | half | — | 9 | NO-NATIVE | — | ≥9 (reference fixed DAG) | — | 8/0/8/0/2 | public-tape |
+| `bank-handoff/full` | W1 | full | 5 | — | NO-REFERENCE | 0 | ≥5 (native lowering family) | 10/4/1/1/1 | — | none |
+| `kiet865-d5d6-group0` | W5 | full | — | (9 span) | NO-NATIVE | — | — | — | 24/0/8/0/2 | public-tape |
+| `861-d5-d6-group0` | W5 | full | — | (9 span) | NO-NATIVE | — | — | — | 0/1/2/13/1 | public-tape |
+| `861-d5-d6-group1-tail` | W5 | full | — | (3 span) | NO-NATIVE | — | — | — | 0/1/1/0/0 | public-tape |
+| `cold/h4-b32-r5/native-base` | W1 | full | 135 | — | NO-REFERENCE | — | — | 57/301/58/4/58 | — | none |
+| `cold/h4-b32-r5/native-packet` | W1 | full | 107 | — | NO-REFERENCE | — | — | 161/277/59/7/32 | — | none |
+| `cold/h6-b32-r7/native-base` | W1 | full | 199 | — | NO-REFERENCE | — | — | 59/423/122/4/60 | — | none |
+| `cold/h6-b32-r7/native-packet` | W1 | full | 172 | — | NO-REFERENCE | — | — | 163/403/123/7/34 | — | none |
+| `cold/h6-b64-r7/native-base` | W1 | full | 298 | — | NO-REFERENCE | — | — | 195/791/225/8/105 | — | none |
+| `cold/h6-b64-r7/native-packet` | W1 | full | 250 | — | NO-REFERENCE | — | — | 435/758/225/11/56 | — | none |
+| `cold/h8-b32-r9/native-base` | W1 | full | 263 | — | NO-REFERENCE | — | — | 61/545/186/4/62 | — | none |
+| `cold/h8-b32-r9/native-packet` | W1 | full | 236 | — | NO-REFERENCE | — | — | 165/525/187/7/36 | — | none |
+| `cold/h8-b64-r9/native-base` | W1 | full | 394 | — | NO-REFERENCE | — | — | 213/1031/353/8/107 | — | none |
+| `cold/h8-b64-r9/native-packet` | W1 | full | 346 | — | NO-REFERENCE | — | — | 453/998/353/11/58 | — | none |
+| `cold/h8-b128-r9/native-base` | W1 | full | 662 | — | NO-REFERENCE | — | — | 517/2003/683/16/201 | — | none |
+| `cold/h8-b128-r9/native-packet` | W1 | full | 571 | — | NO-REFERENCE | — | — | 1053/1941/683/19/104 | — | none |
+| `packet-machine/h4-b8-standard-packed` | W1 | full | 156 | — | NO-REFERENCE | — | — | 24/99/79/49/27 | — | none |
+| `packet-machine/h4-b8-standard-half-select` | W1 | full | 156 | — | NO-REFERENCE | — | — | 16/99/79/49/28 | — | none |
+| `packet-machine/h4-b8-half-packed` | W1 | half | 222 | — | NO-REFERENCE | — | — | 24/99/79/49/27 | — | none |
+| `packet-machine/h4-b8-half-half-select` | W1 | half | 221 | — | NO-REFERENCE | — | — | 16/99/79/49/28 | — | none |
+| `packet-machine/h6-b16-standard-packed` | W1 | full | 396 | — | NO-REFERENCE | — | — | 48/246/216/194/101 | — | none |
+| `packet-machine/h6-b16-standard-half-select` | W1 | full | 397 | — | NO-REFERENCE | — | — | 32/246/216/194/103 | — | none |
+| `packet-machine/h6-b16-half-packed` | W1 | half | 631 | — | NO-REFERENCE | — | — | 48/246/216/194/101 | — | none |
+| `packet-machine/h6-b16-half-half-select` | W1 | half | 629 | — | NO-REFERENCE | — | — | 32/246/216/194/103 | — | none |
+| `public-bank/h6-b8/scratch` | W1 | full | 139 | 175 | BEAT by 36 | — | — | 45/163/48/1/21 | 47/180/79/3/3 | serial-control |
+| `public-bank/h6-b8/bank` | W1 | full | 139 | 180 | BEAT by 41 | — | — | 45/163/48/1/21 | 31/180/80/15/2 | serial-control |
+| `public-bank/h7-b16/scratch` | W1 | full | 184 | 375 | BEAT by 191 | — | — | 64/325/90/2/29 | 94/389/153/6/6 | serial-control |
+| `public-bank/h7-b16/bank` | W1 | full | 184 | 383 | BEAT by 199 | — | — | 64/325/90/2/29 | 62/389/155/30/4 | serial-control |
+| `slice/h10-b8-r16/895-vs-880` | W1 | full | 216 | 222 | BEAT by 6 | 28 | ≥64 (reference slice op multiset); ≥201 (reference slice graph (kept addresses, Z3 memory edges)); ≥67 (native slice op multiset); ≥188 (native slice graph (kept addresses, Z3 memory edges)) | 521/227/133/64/41 | 534/199/113/128/43 | public-tape |
+| `slice/h10-b32-r16/895-vs-880` | W1 | full | 294 | 290 | LOSE by 4 | 12 | ≥137 (reference slice op multiset); ≥278 (reference slice graph (kept addresses, Z3 memory edges)); ≥142 (native slice op multiset); ≥282 (native slice graph (kept addresses, Z3 memory edges)) | 1122/775/283/163/118 | 1454/693/274/243/123 | public-tape |
+| `slice/h10-b64-r16/895-vs-880` | W1 | full | 387 | 409 | BEAT by 22 | 15 | ≥239 (reference slice op multiset); ≥398 (reference slice graph (kept addresses, Z3 memory edges)); ≥245 (native slice op multiset); ≥372 (native slice graph (kept addresses, Z3 memory edges)) | 2158/1466/483/295/222 | 2585/1361/478/423/224 | public-tape |
+| `slice/h10-b128-r16/895-vs-880` | W1 | full | 559 | 617 | BEAT by 58 | 46 | ≥450 (reference slice op multiset); ≥592 (reference slice graph (kept addresses, Z3 memory edges)); ≥466 (native slice op multiset); ≥513 (native slice graph (kept addresses, Z3 memory edges)) | 4654/2795/883/559/430 | 5390/2632/881/687/438 | public-tape |
+| `slice/h10-b8-r16/895-vs-864` | W1 | full | 216 | 230 | BEAT by 14 | 28 | ≥110 (reference slice op multiset); ≥208 (reference slice graph (kept addresses, Z3 memory edges)); ≥67 (native slice op multiset); ≥188 (native slice graph (kept addresses, Z3 memory edges)) | 521/227/133/64/41 | 757/197/137/219/47 | public-tape |
+| `slice/h10-b32-r16/895-vs-864` | W1 | full | 294 | 315 | BEAT by 21 | 12 | ≥144 (reference slice op multiset); ≥297 (reference slice graph (kept addresses, Z3 memory edges)); ≥142 (native slice op multiset); ≥282 (native slice graph (kept addresses, Z3 memory edges)) | 1122/775/283/163/118 | 1485/703/287/246/125 | public-tape |
+| `slice/h10-b64-r16/895-vs-864` | W1 | full | 387 | 424 | BEAT by 37 | 15 | ≥243 (reference slice op multiset); ≥412 (reference slice graph (kept addresses, Z3 memory edges)); ≥245 (native slice op multiset); ≥372 (native slice graph (kept addresses, Z3 memory edges)) | 2158/1466/483/295/222 | 2415/1380/485/282/229 | public-tape |
+| `slice/h10-b128-r16/895-vs-864` | W1 | full | 559 | 625 | BEAT by 66 | 46 | ≥446 (reference slice op multiset); ≥614 (reference slice graph (kept addresses, Z3 memory edges)); ≥466 (native slice op multiset); ≥513 (native slice graph (kept addresses, Z3 memory edges)) | 4654/2795/883/559/430 | 4799/2674/884/354/437 | public-tape |
+| `slice/h10-b8-r16/895-vs-865` | W1 | full | 216 | 223 | BEAT by 7 | 28 | ≥86 (reference slice op multiset); ≥213 (reference slice graph (kept addresses, Z3 memory edges)); ≥67 (native slice op multiset); ≥188 (native slice graph (kept addresses, Z3 memory edges)) | 521/227/133/64/41 | 950/223/130/171/51 | public-tape |
+| `slice/h10-b32-r16/895-vs-865` | W1 | full | 294 | 355 | BEAT by 61 | 12 | ≥158 (reference slice op multiset); ≥323 (reference slice graph (kept addresses, Z3 memory edges)); ≥142 (native slice op multiset); ≥282 (native slice graph (kept addresses, Z3 memory edges)) | 1122/775/283/163/118 | 1894/702/282/214/127 | public-tape |
+| `slice/h10-b64-r16/895-vs-865` | W1 | full | 387 | 480 | BEAT by 93 | 15 | ≥274 (reference slice op multiset); ≥432 (reference slice graph (kept addresses, Z3 memory edges)); ≥245 (native slice op multiset); ≥372 (native slice graph (kept addresses, Z3 memory edges)) | 2158/1466/483/295/222 | 3286/1308/480/250/231 | public-tape |
+| `slice/h10-b128-r16/895-vs-865` | W1 | full | 559 | 695 | BEAT by 136 | 46 | ≥488 (reference slice op multiset); ≥625 (reference slice graph (kept addresses, Z3 memory edges)); ≥466 (native slice op multiset); ≥513 (native slice graph (kept addresses, Z3 memory edges)) | 4654/2795/883/559/430 | 5856/2547/879/322/433 | public-tape |
+| `slice/h10-b32-r16/generic-vs-880` | W1 | full | 391 | 290 | LOSE by 101 | 242 | ≥137 (reference slice op multiset); ≥278 (reference slice graph (kept addresses, Z3 memory edges)); ≥149 (native op multiset) | 272/891/283/7/58 | 1454/693/274/243/123 | public-tape |
+| `slice/h10-b64-r16/generic-vs-880` | W1 | full | 578 | 409 | LOSE by 169 | 293 | ≥239 (reference slice op multiset); ≥398 (reference slice graph (kept addresses, Z3 memory edges)); ≥285 (native op multiset) | 800/1710/545/11/100 | 2585/1361/478/423/224 | public-tape |
+| `slice/h10-b128-r16/generic-vs-880` | W1 | full | 963 | 617 | LOSE by 346 | 407 | ≥450 (reference slice op multiset); ≥592 (reference slice graph (kept addresses, Z3 memory edges)); ≥556 (native op multiset) | 1952/3336/1067/19/186 | 5390/2632/881/687/438 | public-tape |
+| `slice/h10-b32-r16/generic-vs-864` | W1 | full | 391 | 315 | LOSE by 76 | 242 | ≥144 (reference slice op multiset); ≥297 (reference slice graph (kept addresses, Z3 memory edges)); ≥149 (native op multiset) | 272/891/283/7/58 | 1485/703/287/246/125 | public-tape |
+| `slice/h10-b64-r16/generic-vs-864` | W1 | full | 578 | 424 | LOSE by 154 | 293 | ≥243 (reference slice op multiset); ≥412 (reference slice graph (kept addresses, Z3 memory edges)); ≥285 (native op multiset) | 800/1710/545/11/100 | 2415/1380/485/282/229 | public-tape |
+| `slice/h10-b128-r16/generic-vs-864` | W1 | full | 963 | 625 | LOSE by 338 | 407 | ≥446 (reference slice op multiset); ≥614 (reference slice graph (kept addresses, Z3 memory edges)); ≥556 (native op multiset) | 1952/3336/1067/19/186 | 4799/2674/884/354/437 | public-tape |
+| `slice/h10-b32-r16/generic-vs-865` | W1 | full | 391 | 355 | LOSE by 36 | 242 | ≥158 (reference slice op multiset); ≥323 (reference slice graph (kept addresses, Z3 memory edges)); ≥149 (native op multiset) | 272/891/283/7/58 | 1894/702/282/214/127 | public-tape |
+| `slice/h10-b64-r16/generic-vs-865` | W1 | full | 578 | 480 | LOSE by 98 | 293 | ≥274 (reference slice op multiset); ≥432 (reference slice graph (kept addresses, Z3 memory edges)); ≥285 (native op multiset) | 800/1710/545/11/100 | 3286/1308/480/250/231 | public-tape |
+| `slice/h10-b128-r16/generic-vs-865` | W1 | full | 963 | 695 | LOSE by 268 | 407 | ≥488 (reference slice op multiset); ≥625 (reference slice graph (kept addresses, Z3 memory edges)); ≥556 (native op multiset) | 1952/3336/1067/19/186 | 5856/2547/879/322/433 | public-tape |
+| `startup/first-bundles` | W2 | full | — | — | NO-REFERENCE (placeholder) | — | — | — | — | none |
+| `drain/final-stores` | W2 | full | — | — | NO-REFERENCE (placeholder) | — | — | — | — | none |
+| `shallow/d0-d2` | W4 | full | — | — | NO-REFERENCE (placeholder) | — | — | — | — | none |
+| `deep/d5-d9-readout` | W5 | full | — | — | NO-REFERENCE (placeholder) | — | — | — | — | none |
+| `d10/scalar-payload` | W6 | full | — | — | NO-REFERENCE (placeholder) | — | — | — | — | none |
+| `hash/boundary-c5-tail` | W3 | full | — | — | NO-REFERENCE (placeholder) | — | — | — | — | none |
 
 ## Rungs
 
@@ -163,3 +195,14 @@ The public builders assert h10/b256/r16, so no public kernel can be captured at 
 - **`deep/d5-d9-readout`** (light). Interface: D5-D9 record readout for one group (4-word stride records, d5 anchor carry, d8 from d7 packet). Contract: FragmentMemory (to be fixed by whoever fills the rung). Native: MISSING. Reference: MISSING. Needs: compacted 861/864/865 group cut (reducer + retime) and a native record lowering (W5). Motivation: portable cone 5,314 lanes vs 861 3,130 (R/d5-d9-slot-budget.md).
 - **`d10/scalar-payload`** (light). Interface: D9 state + index -> D10 node payload landed for the hash. Contract: FragmentMemory (to be fixed by whoever fills the rung). Native: MISSING. Reference: MISSING. Needs: 864/865 D10 cut and native terminal form (W6). Motivation: endpoint replay 0 marginal issues (R/d5-d9-boundary.md).
 - **`hash/boundary-c5-tail`** (light). Interface: hash input -> stored/forwarded hash output across a round boundary (C5 tail). Contract: FragmentMemory (to be fixed by whoever fills the rung). Native: MISSING. Reference: MISSING. Needs: 864 sole-reader raw-hash fold cut vs native hash tail (W3). Motivation: +256 XOR lanes vs 861/864 (R/public-hash-traces.md).
+
+### external
+
+- **`startup/4`** (light). Interface: see PR #241 / #252 (scripts/research/endpoint_rungs.py). Contract: see the owner's PR. Native: owner's PR. Reference: owner's PR. Needs: register the runnable rung here (PR #241 / #252 (scripts/research/endpoint_rungs.py)).
+- **`startup/8`** (light). Interface: see PR #241 / #252. Contract: see the owner's PR. Native: owner's PR. Reference: owner's PR. Needs: register the runnable rung here (PR #241 / #252).
+- **`drain/8`** (light). Interface: see PR #254 + tail reallocation. Contract: see the owner's PR. Native: owner's PR. Reference: owner's PR. Needs: register the runnable rung here (PR #254 + tail reallocation).
+- **`setup/cached-pairs`** (light). Interface: see PR #257. Contract: see the owner's PR. Native: owner's PR. Reference: owner's PR. Needs: register the runnable rung here (PR #257).
+- **`setup/all-broadcasts`** (light). Interface: see PR #251. Contract: see the owner's PR. Native: owner's PR. Reference: owner's PR. Needs: register the runnable rung here (PR #251).
+- **`setup/addr-arms`** (light). Interface: see PR #251. Contract: see the owner's PR. Native: owner's PR. Reference: owner's PR. Needs: register the runnable rung here (PR #251).
+- **`nwa-loaded/*`** (light). Interface: see PR #245. Contract: see the owner's PR. Native: owner's PR. Reference: owner's PR. Needs: register the runnable rung here (PR #245).
+- **`hash-tail/fragment`** (light). Interface: see PR #253. Contract: see the owner's PR. Native: owner's PR. Reference: owner's PR. Needs: register the runnable rung here (PR #253).

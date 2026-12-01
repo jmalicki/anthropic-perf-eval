@@ -64,9 +64,32 @@ def test_markdown_and_doc_from_saved_results(tmp_path):
             json.dumps(ladder.asdict(Outcome(native=_program(5), bounds=[Bound(5, "native lowering family", "x")]))))},
     }}
     table = ladder.markdown_table(results)
-    assert "| `bank-handoff/full` | full | 5 | — | NO-REFERENCE | ≥5 (native lowering family)" in table
+    assert "| `bank-handoff/full` | W1 | full | 5 | — | NO-REFERENCE | 0 | ≥5 (native lowering family)" in table
     assert "placeholder" in table and "not run" in table
     doc = tmp_path / "ladder.md"
     ladder.write_doc(doc, results)
     text = doc.read_text()
     assert text.startswith("# Reduced reference ladder") and "## Rungs" in text
+
+
+def test_gate_fails_on_anything_but_match_or_beat(capsys):
+    results = {"rungs": {
+        "warm-packet/full": {"verdict": "BEAT by 1"}, "warm-packet/half": {"verdict": "LOSE by 2"}}}
+    assert ladder.gate(["warm-packet/full"], results) == 0
+    assert ladder.gate(["warm-packet/full", "warm-packet/half"], results) == 1
+    assert ladder.gate(["spec-packet/full"], results) == 1  # not run
+    assert ladder.gate(["startup/first-bundles"], results) == 1  # placeholder
+    assert "FAIL  warm-packet/half" in capsys.readouterr().out
+
+
+def test_deficiencies_order_losses_by_size_then_missing_native():
+    results = {"rungs": {
+        "slice/h10-b32-r16/895-vs-880": {"verdict": "LOSE by 4"},
+        "slice/h10-b64-r16/895-vs-880": {"verdict": "LOSE by 40"},
+        "880-group-packet/full": {"verdict": "NO-NATIVE"},
+        "warm-packet/full": {"verdict": "BEAT by 1"}}}
+    names = [row[2] for row in ladder.deficiencies(results)]
+    assert names.index("slice/h10-b64-r16/895-vs-880") < names.index("slice/h10-b32-r16/895-vs-880")
+    assert names.index("slice/h10-b32-r16/895-vs-880") < names.index("880-group-packet/full")
+    assert "warm-packet/full" in names  # hand-written: open until the compiler emits it
+    assert "spec-packet/full" not in names  # not run: not listed as a defect

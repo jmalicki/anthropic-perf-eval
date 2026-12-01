@@ -23,6 +23,17 @@ Batch-slice rungs (`slice/h10-bB-r16/{895,generic}-vs-{880,864,865}`) slice a fu
 
 Rungs that use public tapes need `artifacts/public-kernels/<n>.kernel.json` (see `docs/research/public-kernels/README.md`; `scripts.public_kernel_archive fetch|import`). Without it the rung reports `MISSING-INPUT`, never a number. Native cold rungs need the release extension (`./scripts/build_scheduler_rs.sh --release`).
 
+## Gate
+
+Small-stage matches are prerequisites (WORKER_RULES, 2026-12-01): every LOSE and NO-NATIVE rung is a compiler defect.
+
+```bash
+uv run python -m scripts.reduced_ladder --gate --rung 880-group-packet/full           # from saved results
+uv run python -m scripts.reduced_ladder --gate --fresh --prefix slice/h10-b32-r16/895  # run, then gate
+```
+
+Exit status 1 unless every named rung is MATCH or BEAT (not run, placeholder, error, LOSE, NO-NATIVE, NO-REFERENCE all fail). The doc opens with the open deficiencies, most severe first, with each rung's `owner`, `fix` (the optimisation known to close it) and `fix_state` (`not started` / `hand-written match` / `compiler emits it` / `landed`). A native side the compiler did not emit (`native_kind="hand-written"`) stays open as `hand-written match` even when it matches. Rungs owned by other streams that still run in their own PRs are listed in `EXTERNAL` until they register here; set `owner`, `fix`, `fix_state` with `annotate(prefix, ...)` or in the `Rung(...)` call.
+
 ## Reading a row
 
 - **Cycles** are executed program lengths on the sampled inputs. They are never bounds.
