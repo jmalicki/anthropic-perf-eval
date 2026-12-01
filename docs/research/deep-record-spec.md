@@ -17,6 +17,25 @@ Labels: [M] measured on executed tapes, seeds 123 and 9241 unless stated; [I] my
 
 The 864's records are built in setup by VSTOREs at cycles 32–75 for D3/D5, and by D7-record stores into the tree. During the traversal it stores 8 scalar pointer words per group at D7, a bank that one VLOAD transposes into a lane vector. The 864 and 865 leave tree words dirty (`frame_dirty.tree` in `public_d5_d9_cone`), so their D7 records are a **graded-only** technique.
 
+### Checked against the 864 author's research source
+
+These notes come from txdywy/aopt `codex/stride4_family.py` and `research_sub864.py` at `c375ba9d`, relayed by the coordinator. Each item was checked against the lifted tape.
+
+**Matches the tape [M]:**
+- The record words are `(2n+2)^C5, (2n+1)^C5, n^C5, ptr`. The pointer is present in the D5 records only; it is the D7 anchor.
+- The D7 records are two per 8-word block, stored over tree memory `[6, 518)`.
+- The D7 address is `p7 = FMA(digit, 4, anchor)`. Lane 0 shows `FMA(0, 4, 102)`.
+- The D5 address is `p5 = FMA(sel(b3, V1, V0), lazy4 | ~1, p3)`.
+- The anchors pass through a bank: 8 scalar stores per group, then one VLOAD.
+
+**The shipped tape uses the `shared` layout, not the stride-4 default [M]:**
+- Constants are `V = (4, 16)`, `Y = (2310, 2430)` and `X = (-60, -40)`, so the D3/D5 image sits in the Values array. Lane 0's D5 base is `2370 + 16·(−2) = 2338`.
+- The default layout instead puts the image at Indices `[2086, 2310)` with `V = (-4, 4)`.
+
+**Source only, not yet checked on the tape [I]:**
+- The D9 address `p9 = k − p7` with `k = 1028 − 2·b7 + parity`.
+- The D10 address `p10 = 2·p9 + parity`, read through word 6 of a per-lane VLOAD.
+
 ## 2. Per-group resource vectors, warm cone [M]
 
 `scripts/research/public_d5_d9_cone.py` builds each group's warm cone. Depth d is the issues its round-d hash heads need that earlier depths and the stops (R4 egress, setup, records already in memory) do not pay. All four tapes were run through the same tool, seed 123, mean over 32 groups. Arithmetic lanes are ALU + 8 × VALU.
