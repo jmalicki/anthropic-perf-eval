@@ -62,7 +62,7 @@
   ],
   "packet_groups": 32,
   "packet_levels": 3,
-  "packet_layout": "packed",
+  "packet_layout": "child-first",
   "packet_third_level_groups": 32,
   "shallow_packet_groups": [
     32,
@@ -370,19 +370,102 @@
   "incumbent": {
     "cycles": 891,
     "contract": "graded (execution_contract graded: no pause bundles; valid on the upstream tests)",
-    "instr_sha256": "d4289920110def44bb8b3f9767f1075e8ac081fca2939b160779cf98b0214a74",
+    "instr_sha256": "40e3206c12698dfb3436196a87b761664612fad33b44b5ebd79ec71de4c9c0d3",
     "kernel_sha256": "a8249743b5723ca182112a97808df5e11fa52556292a279ec346492b26403a7d",
     "address_encoding": "aabbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "greedy_settings": "the plan's own (stagger 9, groups in flight 32, justify 10)",
-    "neighbourhood": "891 at 4 of 8 justified settings",
-    "window_floor": 889,
-    "memory_contract": "frame-preserving by scripts/memory_contract_report (PR #262); unverified in-repo until #262 is on main",
+    "neighbourhood": "unpinned measurement: 891 at 4 of 8 justified greedy settings on the integration branch (scripts/research/greedy_neighbourhood.py --justified-only)",
+    "memory_contract": "frame-preserving on the frozen 7-word layout: asserted by the pin from check_upstream.sh's memory_contract_report line (#262)",
     "recipe": "902 plan + cached_pair_high broadcast (#257) + child-first packets with W8's least-contended-8 R15 and r4-8 overlap sites + vector-constants (#258, nine-constant table) + hash-tail-fold (#254), header-read and pointer-increments (#252) appended last; address sites matched before vector-constants",
     "predecessor": {
       "cycles": 892,
       "recipe": "the same without vector-constants",
       "instr_sha256": "a782b9f47e95805a4bf4d13e946e42721f18b3696187cea83c303a9b71bfabd3",
-      "pinned": false
-    }
-  }
+      "pinned": false,
+      "note": "one greedy comparison (the same recipe without vector-constants built 892), not an established cost"
+    },
+    "hash_note": "re-recorded on main d14891d0: the same instruction hash on macOS (local) and Linux (CI). The earlier d4289920... came from the integration branch study/integration2 (8370922a, on main b18a60d1), whose greedy predates main's ssa_greedy / greedy / hint_passes / compute_bounds changes; the recipe's transforms are byte-identical. Both kernels are 891, PROVED, PASSED, strict, frame-preserving."
+  },
+  "packet_strided_selects": [
+    [
+      15,
+      31,
+      2
+    ],
+    [
+      15,
+      30,
+      2
+    ],
+    [
+      15,
+      26,
+      2
+    ],
+    [
+      15,
+      29,
+      2
+    ],
+    [
+      15,
+      24,
+      2
+    ],
+    [
+      15,
+      25,
+      2
+    ],
+    [
+      15,
+      27,
+      2
+    ],
+    [
+      15,
+      28,
+      2
+    ],
+    [
+      4,
+      30,
+      2
+    ],
+    [
+      4,
+      31,
+      2
+    ],
+    [
+      4,
+      20,
+      2
+    ],
+    [
+      4,
+      24,
+      2
+    ],
+    [
+      4,
+      29,
+      2
+    ],
+    [
+      4,
+      21,
+      2
+    ],
+    [
+      4,
+      26,
+      2
+    ],
+    [
+      4,
+      0,
+      2
+    ]
+  ]
 }

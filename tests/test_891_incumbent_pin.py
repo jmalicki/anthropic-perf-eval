@@ -44,3 +44,7 @@ def test_891_plan_replays_to_891_proved_passed_and_strict():
         assert strict.returncode == 0, strict.stdout[-2000:] + strict.stderr[-2000:]
         cycles = {line.split()[-1] for line in strict.stdout.splitlines() if line.startswith("CYCLES:")}
         assert cycles == {"891"}, cycles
+        # check_upstream.sh also runs memory_contract_report (informational there); the pin
+        # holds the recorded claim to it.
+        frame = [line for line in strict.stdout.splitlines() if line.startswith("memory contract frame-preserving")]
+        assert frame and frame[0].endswith(": holds"), frame or strict.stdout[-2000:]
