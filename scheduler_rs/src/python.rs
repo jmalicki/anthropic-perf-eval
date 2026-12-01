@@ -1484,10 +1484,11 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 .map_err(|err| pyo3::exceptions::PyValueError::new_err(format!("invalid packet_records: {err}")))?
                 .unwrap_or_default(),
             packet_third_level_groups,
+            packet_child_first: packet_layout == "child-first",
             align_packets: match packet_layout {
-                "packed" => false,
+                "packed" | "child-first" => false,
                 "aligned" => true,
-                _ => return Err(pyo3::exceptions::PyValueError::new_err("packet_layout must be packed or aligned")),
+                _ => return Err(pyo3::exceptions::PyValueError::new_err("packet_layout must be packed, child-first or aligned")),
             },
             raw_root_groups,
             shallow_packet_groups: shallow_packet_groups.unwrap_or_default(),

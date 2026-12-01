@@ -405,6 +405,8 @@ pub struct ProblemSpec {
     pub packet_third_level_groups: Option<usize>,
     /// Align each deep record to one vector.
     pub align_packets: bool,
+    /// Put the left and right child first in each legacy packed record.
+    pub packet_child_first: bool,
     /// Round-zero groups using the raw input and raw root.
     pub raw_root_groups: usize,
     /// Prefix of packet groups for each complete depth-3/4 visit.
@@ -458,6 +460,7 @@ impl Default for ProblemSpec {
             packet_records: Vec::new(),
             packet_third_level_groups: None,
             align_packets: false,
+            packet_child_first: false,
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
             packet_address_reuse_prefix: None,
@@ -537,9 +540,13 @@ impl ProblemSpec {
         }
     }
 
+    fn packet_fields(&self) -> [usize; 3] {
+        if self.packet_child_first { [2, 0, 1] } else { [0, 1, 2] }
+    }
+
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: [0, 1, 2], anchor: None }
+            fields: self.packet_fields(), anchor: None }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -550,7 +557,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: [0, 1, 2], anchor: None }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
