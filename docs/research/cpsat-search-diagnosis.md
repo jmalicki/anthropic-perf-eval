@@ -88,3 +88,97 @@ From the collapsed 932 hint, the 891 schedule has 8,553 ops earlier, 692 at the 
 the cap removes it.** Its "OPTIMAL" or bound would be for the restricted model.
 
 (Remaining sections are filled in as the measurements land.)
+
+## 3. Proposal: a staged whole-program solve (before coding)
+
+Target: at 16 rounds, CP-SAT returns a schedule shorter than its greedy start, from a collapsed
+hint (VC9 stagger 8, 932) as well as from a good one (VC9 plan, 891). Each restriction is
+labelled **D** (dominated: argument or proof) or **H** (heuristic: a debt, results are "optimal
+for the restricted model").
+
+### Stage C: coarse shape (new, owned by cpsat-search)
+
+Decides what the greedy's stagger / groups-in-flight / priorities decide today, as CP-SAT
+variables.
+
+- **Blocks.** The 13,203 ops are partitioned into blocks (group, round, phase); the unit-op DAG
+  inside a block is fixed. Per block: work per engine (load, flow, store, non-shiftable VALU,
+  shiftable vector ops, native ALU lanes), internal critical path L, scratch words it holds while
+  in flight. Blocks without a group (setup, constants) form their own blocks.
+- **Time buckets** of B cycles (B = 8 or 16; ~60 to 120 buckets at 891 cycles). Time-indexed
+  aggregate variables x[block, bucket, class] >= 0 (integer counts), allowed only in the
+  block's window [start, start + span]; start[block] integer with precedence
+  start[succ] >= start[pred] + lag (lag from the inter-block edges' latencies).
+- **Capacity per bucket**, exact as counts: load <= 2B, flow <= B, store <= 2B,
+  VALU ops (non-shiftable + shiftable kept on VALU) <= 6B, ALU lanes (native + 8 x shifted)
+  <= 12B. The shift decision is an aggregate count per bucket (item 3 of the brief: no lane
+  variables at this stage).
+- **Scratch per bucket**: sum of words of blocks in flight <= 1,535 (block-level liveness;
+  over-approximates the fine liveness).
+- Objective: makespan bucket, then the sum of finishing buckets of the last round (pushes the
+  staircase tail of the 932 together; section 1).
+- Relation to the fine model: a **relaxation** in capacity (counts per bucket, not per cycle)
+  and an approximation in liveness and in-block span (H: the span cap and block lags are
+  modelling choices). So Stage C is a guide, not a bound; cpsat-bounds can turn a version
+  without the span cap into a valid lower bound (bucket relaxation of the fine model).
+- Size: ~32 x 16 x 4 blocks x ~10 buckets of window x ~5 classes = ~100k small integer vars at
+  B = 8; at B = 16 about half. Prototype in Python on the op graph from the scheduler JSON
+  (dep_ids, engines, source_info); measure solve time first at 4r/b64, 6r/b64.
+
+### Stage C -> fine: hints and domains instead of the +15 cap
+
+- **Hint**: realise the coarse plan with the existing greedy, keyed by the coarse start buckets
+  (per-group offsets replace the hand-set stagger: the solver chooses them). The greedy only
+  realises the choice; its schedule is the fine-stage hint (complete, feasible by construction
+  of the greedy). Needs one Rust change: a per-group (or per-block) priority offset input to the
+  wavefront key.
+- **Domains**: op window = coarse bucket window +/- margin M (**H**), replacing greedy + 15
+  (**H**, measured to exclude the 891 from the 932 hint: section 2.1). Unlike the +15 cap, the
+  margin is centred on CP-SAT's own coarse plan, and the coarse plan can be re-solved from any
+  incumbent (iterate: fine incumbent -> re-aggregate -> coarse -> new windows).
+- Kept: horizon guard (**D**), energetic ASAP/ALAP from the horizon, not from the cap (**D**,
+  Z3 `RB*`), `checked` symmetry (**D**, proved orbits) instead of `declared` (**H**; it also
+  searched 8-17 cycles worse at 4r/6r b64, docs/CPSAT_CONFIG_ABLATION.md section 10).
+
+### Fine stage: search
+
+- Portfolio without the LP workers that spend the whole budget replaying the hint at 16 rounds
+  (`--cpsat-ignore-subsolvers`, docs/CPSAT_FEATURE_SURVEY.md item 1; config only, no model
+  change; not yet measured at 16 rounds).
+- External LNS on the full model (`scripts/research/cpsat_lns.py`): suffix neighbourhoods (the
+  collapse is in the tail), time windows with the after-block shifted by one delta, and
+  **group neighbourhoods** (free the ops of 2 to 4 groups over all rounds, others pinned), which
+  move one group relative to the others: the stagger move that windows cannot make.
+- Lane variables: `--cpsat-lane-model sorted-pinned` (**D**, Z3 proofs in
+  verification/lane_model.py). Aggregating 8 lane intervals into two variable-demand intervals
+  on consecutive cycles (split shift) is **H** unless proved (element-wise lane precedences
+  differ); propose to measure, not adopt.
+
+### Idle scalar-ALU lanes (finding of section 1)
+
+- As an **objective term** in Stage C (inherent: buckets with spare ALU capacity and shiftable
+  work available are penalised by the makespan) and as a secondary LNS acceptance criterion
+  (accept equal-makespan moves that lower idle lanes before the tail).
+- As a **redundant row** (owned by cpsat-bounds): makespan >= (W + I_min) / 7.5 with W the fixed
+  vector-op-equivalent work and I_min a proved lower bound on idle lanes in the start-up ramp and
+  the tail (from critical paths of the first and last blocks).
+
+### Split of work
+
+| Item | Owner |
+|---|---|
+| Stage C model, block partition, coarse -> hint realisation, coarse -> domains, iteration loop | cpsat-search |
+| Fine-stage portfolio config, external LNS (suffix / window / group), collapsed-hint experiments | cpsat-search |
+| Stage C as a valid lower bound (bucket relaxation without span caps), idle-lane ramp row, energy rows, root LP | cpsat-bounds |
+| Proofs: lane aggregation (if pursued), `checked` symmetry at 16 rounds, dominance of any pruning | cpsat-bounds (Z3), with cpsat-search supplying the model rows |
+| Rust: per-group priority offset input to the wavefront greedy; op-domain input to the CP-SAT model (replaces the cap) | cpsat-search, with a build slot |
+
+### Order and acceptance
+
+1. Measure the cheapest items first on the exported VC9 models (slot S): LNS-only portfolio and
+   `cpsat_lns.py` suffix/group neighbourhoods, open model, from the 932 hint. If they already
+   cross 932 -> < 932, report it; Stage C is still needed to reach 891 from 932.
+2. Stage C prototype at 4r/b64 and 6r/b64 (reduced rung): must match or beat the best known
+   greedy/CP-SAT there before 16 rounds.
+3. 16 rounds: Stage C from the 932 hint; acceptance = CP-SAT kernel < 932 (and the stretch goal
+   <= 891), PROVED, PASSED, strict upstream; from the 891 hint, < 891.
