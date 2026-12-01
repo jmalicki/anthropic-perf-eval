@@ -73,6 +73,8 @@ CONFIGS: list[tuple[str, str]] = [
     ("shaped-greedy", "--greedy-barriers none --greedy-priority wavefront --greedy-split-shift"),
     ("vb-elim", "--enable-eliminate-vbroadcast"),
     ("no-cse", "--no-cse-groups"),
+    # header-read without the header-shape declaration: header lanes are no constant producers.
+    ("header-read", "--transform header-read"),
 ]
 
 # Cells that exercise the per-section (segment-mode) model: the greedy's "greedy" pressure

@@ -500,15 +500,9 @@ impl Pass for TransformPass {
         }
         // Declared precondition "header words 0..3 hold this build's shape": the header
         // vload's lanes become constant producers for ConstChoice alternatives.
-        if ctx.config.spec.header_shape_declared {
+        if let Some([rounds, n_nodes, batch_size, forest_height]) = ctx.config.compiler.header_shape {
             use crate::kernel_builder::transform::header_constants::{mark_header_constants, HeaderShape};
-            let spec = &ctx.config.spec;
-            let shape = HeaderShape {
-                rounds: spec.rounds as i64,
-                n_nodes: spec.n_nodes as i64,
-                batch_size: spec.batch_size as i64,
-                forest_height: spec.forest_height as i64,
-            };
+            let shape = HeaderShape { rounds, n_nodes, batch_size, forest_height };
             let mut program = SsaProgram {
                 ops: std::mem::take(&mut ctx.ops),
                 vreg_def: std::mem::take(&mut ctx.vreg_def),

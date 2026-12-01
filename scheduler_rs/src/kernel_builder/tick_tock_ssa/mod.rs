@@ -939,6 +939,10 @@ impl SsaTickTockKernelBuilder {
                 enable_valu_shift,
                 transform_batch_size: Some(self.config.spec.batch_size),
                 transform_n_nodes: Some(self.config.spec.n_nodes),
+                header_shape: self.config.spec.header_shape_declared.then(|| {
+                    let s = &self.config.spec;
+                    [s.rounds as i64, s.n_nodes as i64, s.batch_size as i64, s.forest_height as i64]
+                }),
                 ..self.config.compiler.clone()
             },
             scratch_budget: scratch_budget_override
@@ -1081,6 +1085,10 @@ impl SsaTickTockKernelBuilder {
                 enable_valu_shift,
                 transform_batch_size: Some(self.config.spec.batch_size),
                 transform_n_nodes: Some(self.config.spec.n_nodes),
+                header_shape: self.config.spec.header_shape_declared.then(|| {
+                    let s = &self.config.spec;
+                    [s.rounds as i64, s.n_nodes as i64, s.batch_size as i64, s.forest_height as i64]
+                }),
                 ..self.config.compiler.clone()
             },
             scratch_budget: self.config.compiler.scratch_size,
