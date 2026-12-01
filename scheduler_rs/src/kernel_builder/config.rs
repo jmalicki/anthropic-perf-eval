@@ -710,6 +710,7 @@ impl ProblemSpec {
         self.access_encoding(round, depth, group) == AccessEncoding::Gather
             && !self.packet_visit(round).is_some_and(|(table, count, levels)| {
                 group < count && depth < table.depth + self.packet_levels_for_group(levels, group)
+                    && self.packet_group_reads(table, depth, group)
             })
     }
 

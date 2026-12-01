@@ -53,3 +53,23 @@ def test_record_lookup_rejects_anchor_from_nonuser():
     records = [first | {"users": [0]}, second | {"users": [1], "anchor_users": [1]}]
     with pytest.raises(ValueError, match="no incoming anchor for a selected group"):
         build_kernel_with_args(**options(), packet_records=records, verbose=False)
+
+
+def test_native_fallback_group_can_use_encoded_gather(tmp_path):
+    from kernel_build_args import build_kernel_with_args
+    from scripts.emission_encoded_gather_choices import unplaced_graph
+    from solver.count_bounds.replay import simulate_samples
+
+    control = options()
+    row = ["gather"] * 17
+    record = {"depth": 3, "offset": 0, "fields": [0, 1, 2], "users": [0]}
+    mixed = control | {"packet_records": [record], "encoded_gather_depth": 3,
+                       "emission_plan": [["bits"] * 17] + [row] * 6}
+    graph = unplaced_graph(mixed, tmp_path / "fallback.json")
+    raw_sites = graph["raw_gather_consumers"]
+    assert [3, 3, 0] not in raw_sites
+    assert [3, 3, 1] in raw_sites
+    instrs, stats = build_kernel_with_args(**mixed, verbose=False)
+    assert not stats["budget_exceeded"]
+    measurement = simulate_samples(dict(instrs=instrs, rounds=7, batch_size=136, forest_height=6, values_only=True))
+    assert measurement["cycles"] > 0
