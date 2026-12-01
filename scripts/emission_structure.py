@@ -307,6 +307,8 @@ class Context:
     index_form: str = "mirrored"
     select_bit_source: str = "index"
     values_only: bool = True
+    # bits-flow leaf pairs: "sum" (high = base + delta, default) or "broadcast" (#257).
+    cached_pair_high: str = "sum"
 
     @classmethod
     def from_record(cls, data: Mapping) -> "Context":
@@ -321,7 +323,10 @@ class Context:
         return asdict(self)
 
     def key(self) -> str:
-        return hashlib.sha256(json.dumps(asdict(self), sort_keys=True).encode()).hexdigest()[:12]
+        fields = asdict(self)
+        if fields["cached_pair_high"] == "sum":  # contexts saved before the option keep their key
+            del fields["cached_pair_high"]
+        return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()[:12]
 
     def depth(self, rnd: int) -> int:
         return round_depth(rnd, self.forest_height)
@@ -399,7 +404,8 @@ def feature_names(ctx: Context) -> list[str]:
     depths = sorted({ctx.depth(r) for r in ctx.choice_rounds()})
     for d in depths:
         names += [f"groups:{d}:{e}" for e in BIT_DRIVEN]
-        names += [f"table:{d}", f"pairs:{d}", f"pairs_high:{d}", f"mobius:{d}", f"gather_depth:{d}"]
+        names += [f"table:{d}", f"pairs:{d}", f"pairs_delta:{d}", f"pairs_high:{d}", f"mobius:{d}",
+                  f"gather_depth:{d}"]
     names += [f"gather_round:{r}" for r in ctx.choice_rounds()]
     names += [interaction_name(c) for c in interactions(ctx)]
     # One pattern is the reference: the pattern counts always sum to the number of groups.
@@ -414,7 +420,8 @@ def plan_features(rows: Sequence[Sequence[str]], ctx: Context) -> dict[str, int]
         groups:d:e        groups using bit-driven encoding e at depth d, over all rounds
         table:d           1 if any group selects level d with the branch bits (node loads,
                           node table XORed with the hash constant, level constants)
-        pairs:d           1 if any uses bits or bits-flow (leaf pair base/delta vectors)
+        pairs:d           1 if any uses bits or bits-flow (leaf pair base vectors)
+        pairs_delta:d     1 if any uses bits (the pair's delta, for the multiply_add leaves)
         pairs_high:d      1 if any uses bits-flow (the pair's high vector)
         mobius:d          1 if any uses mobius (Mobius coefficients)
         gather_depth:d    1 if any group gathers at depth d (the level's end-pointer constant)
@@ -437,6 +444,8 @@ def plan_features(rows: Sequence[Sequence[str]], ctx: Context) -> dict[str, int]
             f[f"table:{d}"] = 1
         if used & {"bits", "bits-flow"}:
             f[f"pairs:{d}"] = 1
+        if "bits" in used:
+            f[f"pairs_delta:{d}"] = 1
         if "bits-flow" in used:
             f[f"pairs_high:{d}"] = 1
         if "mobius" in used:
@@ -680,6 +689,8 @@ def derive_table(ctx: Context) -> tuple[CostTable, dict]:
     import scheduler_rs
     from kernel_build_args import n_nodes_for_height
 
+    if ctx.cached_pair_high != "sum":
+        raise RuntimeError("derive builds the default pair form only; calibrate --cached-pair-high broadcast instead")
     doc = json.loads(scheduler_rs.derive_tree_access_cost_table(
         ctx.forest_height, n_nodes_for_height(ctx.forest_height), ctx.batch_size, ctx.rounds,
         merge_hash_stages=ctx.merge_hash_stages, index_form=ctx.index_form,
@@ -988,6 +999,7 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
         lit = lambda es: [u[r, e] for r in rounds for e in es if (r, e) in u]  # noqa: E731
         feat[f"table:{d}"] = any_of(f"table_{d}", lit(BIT_DRIVEN))
         feat[f"pairs:{d}"] = any_of(f"pairs_{d}", lit(("bits", "bits-flow")))
+        feat[f"pairs_delta:{d}"] = any_of(f"delta_{d}", lit(("bits",)))
         feat[f"pairs_high:{d}"] = any_of(f"high_{d}", lit(("bits-flow",)))
         feat[f"mobius:{d}"] = any_of(f"mobius_{d}", lit(("mobius",)))
         feat[f"gather_depth:{d}"] = any_of(f"gdepth_{d}", lit(("gather",)))
@@ -1518,7 +1530,8 @@ def add_output_arguments(parser, *, default=True):
 def _context_from_args(args) -> Context:
     return Context(rounds=args.rounds, batch_size=args.batch_size, forest_height=args.forest_height,
                    merge_hash_stages=not args.no_merge_hash_stages, index_form=args.index_form,
-                   select_bit_source=args.select_bit_source, values_only=args.values_only)
+                   select_bit_source=args.select_bit_source, values_only=args.values_only,
+                   cached_pair_high=args.cached_pair_high)
 
 
 def parse_max_util(text: str) -> dict[str, float]:
@@ -1560,6 +1573,8 @@ def main(argv=None):
     ap.add_argument("--no-merge-hash-stages", action="store_true", help="context: 11-op hash")
     ap.add_argument("--index-form", choices=["zero-based", "mirrored"], default="mirrored")
     ap.add_argument("--select-bit-source", choices=["index", "path"], default="index")
+    ap.add_argument("--cached-pair-high", choices=["sum", "broadcast"], default="sum",
+                    help="bits-flow leaf pairs as built by --cached-pair-high (generator option)")
     add_output_arguments(ap, default=None)
     ap.epilog = ("Planning and measurement default to --values-only. The native derive diagnostic "
                  "supports --full-output only. Use calibrate for values-only tail costs.")
