@@ -33,7 +33,7 @@ def donated_counts(nodes):
 
 
 def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=None, boundary=False,
-          ledger_only=False, layout=7):
+          ledger_only=False, layout=7, operand_words=False):
     """Replay one path and optionally expose the physical reaching-version graph."""
     state = random.getstate()
     try:
@@ -57,7 +57,7 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
     d9_raw_nodes = defaultdict(set)
     scratch_version, memory_version = {}, {}
     issued_slots, pcs, targets, mix_operands, stores, branch_bits = {}, {}, {}, {}, {}, {}
-    signatures_by_word = {}
+    signatures_by_word, operand_versions = {}, {}
     select_arms, extra_versions = {}, {}
     tick = 0
     branched = dynamic_store = False
@@ -120,6 +120,8 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                             regs = [a + (lane if n > 1 else 0) for a, n in reads]
                             args = tuple(core.scratch[a] for a in regs)
                             uses = [scratch_version.get(a) for a in regs]
+                            if operand_words:
+                                operand_versions[token] = tuple(uses)
                             initial_input = unknown = False
                             if engine == "load" and opcode != "const":
                                 address = args[0] + (lane if opcode == "vload" else 0)
@@ -203,7 +205,7 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                        signatures=signatures_by_word, stores=stores, memory_versions=memory_version,
                        reference=reference, memory=memory, load_address=load_address, dependent=dependent,
                        geometry_only=geometry_only, branch_bits=branch_bits, select_arms=select_arms,
-                       extra_versions=extra_versions, d10_nodes=d10_nodes)
+                       extra_versions=extra_versions, d10_nodes=d10_nodes, operand_versions=operand_versions)
         return {"cycles": machine.cycle,
                 "protected_words_changed": sum(a != b for i, (a, b) in enumerate(zip(machine.mem, memory))
                                                if i < memory[5] or i >= value_start + 256)}

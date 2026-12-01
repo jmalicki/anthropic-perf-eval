@@ -77,9 +77,9 @@ class PathLedger:
     d10: set
 
 
-def observe(code, score, seed, layout=7):
+def observe(code, score, seed, layout=7, *, operand_words=False):
     capture = {}
-    replay = trace(code, score, seed, capture=capture, ledger_only=True, layout=layout)
+    replay = trace(code, score, seed, capture=capture, ledger_only=True, layout=layout, operand_words=operand_words)
     parents = capture["parents"] | {
         node: tuple(p for p in operands if p is not None)
         for node, operands in capture["select_arms"].items()
@@ -181,6 +181,25 @@ def summarize(ledger, export_issues=False):
     return result
 
 
+def woven_origin_map(graph, kernel, recipe):
+    """Bind unchanged issue order through the known compaction and two deletions."""
+    source = graph.model.sched
+    program = kernel["instrs"]
+    facts, pool = affine.families(source)
+    substitutions, retired = affine.cut(facts, max(pool.values(), key=len),
+                                         affine.fixed_slots(source, program), program)
+    striped, _ = affine.materialize(kernel, source, recipe=recipe)
+    woven, edits = scalar_witness(striped, *discover(striped))
+    first_order = defaultdict(list)
+    for site in sorted(graph.slots.keys() - retired):
+        first_order[site[:2]].append(site)
+    for tick, index, _ in sorted(edits, reverse=True):
+        retired.add(first_order[tick, "valu"].pop(index))
+    mapped = {site: (tick, engine, pos) for (tick, engine), places in first_order.items()
+              for pos, site in enumerate(places)}
+    return mapped, retired, substitutions, woven
+
+
 def rebound_deep(prefix, recipe=None):
     """Map the verified pre-weave deep exclusion into the executed woven path."""
     kernel = json.loads(Path(f"{prefix}.kernel.json").read_bytes())
@@ -189,29 +208,16 @@ def rebound_deep(prefix, recipe=None):
     cut = fixed_cut(graph)
     if recipe is None:
         return cut.replacement
-    recipe = json.loads(recipe.read_bytes())
-    program = kernel["instrs"]
-    facts, pool = affine.families(source)
-    substitutions, retired = affine.cut(facts, max(pool.values(), key=len),
-                                         affine.fixed_slots(source, program), program)
-    striped, _ = affine.materialize(kernel, source, recipe=recipe)
-    _, edits = scalar_witness(striped, *discover(striped))
-    first_order = defaultdict(list)
-    for site in sorted(graph.slots.keys() - retired):
-        first_order[site[:2]].append(site)
-    for tick, index, _ in sorted(edits, reverse=True):
-        retired.add(first_order[tick, "valu"].pop(index))
+    mapped, retired, substitutions, _ = woven_origin_map(graph, kernel, json.loads(recipe.read_bytes()))
     if cut.replacement & retired or substitutions.keys() & cut.replacement:
         raise ValueError("weave changed the semantic deep exclusion")
-    mapped = {(tick, engine, pos) for (tick, engine), places in first_order.items()
-              for pos, site in enumerate(places) if site in cut.replacement}
-    if work(mapped) != work(cut.replacement):
+    deep = {mapped[site] for site in cut.replacement}
+    if work(deep) != work(cut.replacement):
         raise ValueError("weave changed the priced deep work")
-    # The coissuer appends ALU guard steps and replaces its sole early FLOW at
-    # the same index. The guard's rewritten FLOW is in the fixed exterior.
-    if any(site[0] == 3 and site[1] == "flow" for site in mapped):
+    # Guard operations are appended except the existing FLOW at the same index.
+    if (3, "flow", 0) in deep:
         raise ValueError("coissued guard crosses the deep exclusion")
-    return mapped
+    return deep
 
 
 EXTERIOR = ("prefix012", "prefix34", "terminal10", "wrap11_13", "late14_15", "final_values")
