@@ -35,6 +35,7 @@ def trial_options(options, trial):
     if trial.bank_limit:
         transforms.append(BANK)
     opts.update(transform=transforms or None, packet_grandchild_bank_limit=trial.bank_limit or None)
+    opts.pop("packet_grandchild_bank_sites", None)
     prefix = None
     if trial.pointer_limit:
         prefix = [trial.pointer_limit if trial.pointer_start in (None, r) else 0

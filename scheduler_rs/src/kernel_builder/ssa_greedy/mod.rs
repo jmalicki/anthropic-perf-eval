@@ -84,6 +84,8 @@ pub struct GreedyShape {
     pub select_overflow: SelectOverflow,
     /// Wavefront only: native scalar ops before vector ops (see [`AluPriority`]).
     pub alu_priority: AluPriority,
+    /// Prefer ready stores whose written values are read by more memory operations.
+    pub store_fanout_first: bool,
     /// Where a ConstChoice is materialised (see [`ConstPolicy`]).
     pub const_policy: ConstPolicy,
     /// Wavefront only: a different stagger for the first groups (see [`EarlyStagger`]).
@@ -97,6 +99,22 @@ pub struct GreedyShape {
     /// ops count, and only when the scheduler decides shifts itself (shifting enabled, no
     /// `fixed_shifted_ops`); see [`must_shift`]. Empty (the default) changes nothing.
     pub forced_shift_ops: BTreeSet<usize>,
+}
+
+/// Keep other engine positions and ties intact when prioritizing ready stores.
+fn prefer_store_fanout(
+    ready: &mut [usize],
+    ops: &[SsaOp],
+    readers: &std::collections::HashMap<usize, usize>,
+) {
+    let positions: Vec<_> = (0..ready.len())
+        .filter(|&p| ops[ready[p]].engine == Engine::Store)
+        .collect();
+    let mut stores: Vec<_> = positions.iter().map(|&p| ready[p]).collect();
+    stores.sort_by_key(|&i| std::cmp::Reverse(readers.get(&ops[i].id).copied().unwrap_or(0)));
+    for (p, i) in positions.into_iter().zip(stores) {
+        ready[p] = i;
+    }
 }
 
 /// Whether `op` must be placed shifted because its shift is individually forced.
@@ -2053,6 +2071,7 @@ fn release_memory_successors(
     max_ready_cycle: &mut [i32],
     remaining_deps: &mut [usize],
     ready_heap: &mut BinaryHeap<Reverse<(i32, usize)>>,
+    mut try_coissue: impl FnMut(usize) -> bool,
 ) {
     for &(target, latency) in successors {
         max_ready_cycle[target] = max_ready_cycle[target].max(cycle + latency);
@@ -2063,7 +2082,13 @@ fn release_memory_successors(
                 .and_then(|(a, _)| a.get(&ops[target].id).copied())
                 .map(|lb| max_ready_cycle[target].max(lb))
                 .unwrap_or(max_ready_cycle[target]);
-            ready_heap.push(Reverse((priority, target)));
+            // A zero-lag edge into a VLOAD is the packet scratch WAR.
+            // Main-memory WAR targets a store and keeps the existing path.
+            if latency != 0 || priority > cycle || ops[target].opcode != Opcode::Vload
+                || !try_coissue(target)
+            {
+                ready_heap.push(Reverse((priority, target)));
+            }
         }
     }
 }
@@ -2366,10 +2391,23 @@ fn schedule_ssa_greedy_core(
     // Memory ordering edges (`mem_deps`): (target index, latency) per source, and
     // (source index, latency) per target. Kept apart from `consumers`, which is VReg data
     // flow. They gate readiness and link wavefront chains that cannot be admitted independently.
-    // A latency-0 (WAR) target is never placed in its source's cycle here: ready ops are
-    // collected before any op of the cycle is placed, so it lands one cycle later or more.
+    // Main-memory WAR stays in the next ready set. A packet scratch WAR can release
+    // its VLOAD into this bundle once the last scalar reader has issued.
     let mem_successors = memory_successors(ops, &id_to_idx);
     let mem_predecessors = memory_predecessors(ops, &id_to_idx);
+
+    // Rank ready stores by the number of loads that need their written data.
+    // Dependency readiness and relative positions of other engines stay intact.
+    let mut store_coverage = std::collections::HashMap::<usize, usize>::new();
+    if shape.store_fanout_first {
+        for op in ops.iter().filter(|op| op.reads_memory()) {
+            for &(source, kind) in &op.mem_deps {
+                if kind == crate::types::MemEdgeKind::Raw {
+                    *store_coverage.entry(source).or_default() += 1;
+                }
+            }
+        }
+    }
 
     // Wavefront priority: per-op keys and the window of chains allowed to run.
     let mut wavefront: Option<Wavefront> = match shape.priority {
@@ -2701,6 +2739,7 @@ fn schedule_ssa_greedy_core(
                 &mut max_ready_cycle,
                 &mut remaining_deps,
                 &mut ready_heap,
+                |_| false,
             );
         }
 
@@ -2825,6 +2864,10 @@ fn schedule_ssa_greedy_core(
                     ready_this_cycle[p] = idx;
                 }
             }
+        }
+
+        if !store_coverage.is_empty() {
+            prefer_store_fanout(&mut ready_this_cycle, ops, &store_coverage);
         }
 
         // Keep retrying as long as we make progress (schedule something or free VRegs)
@@ -2999,7 +3042,9 @@ fn schedule_ssa_greedy_core(
                 0
             };
 
-            for idx in ops_to_try {
+            let mut ordinary = ops_to_try.into_iter();
+            let mut coissue_loads = Vec::new();
+            while let Some(idx) = coissue_loads.pop().or_else(|| ordinary.next()) {
                 if scheduled.contains(&idx) {
                     continue;
                 }
@@ -3446,6 +3491,15 @@ fn schedule_ssa_greedy_core(
                     &mut max_ready_cycle,
                     &mut remaining_deps,
                     &mut ready_heap,
+                    |target| {
+                        // Full bounds still use their regular admission path.
+                        let eligible = bounds_usage.core_bounds().is_none()
+                            && wavefront.as_ref().is_none_or(|w| w.in_window(target));
+                        if eligible {
+                            coissue_loads.push(target);
+                        }
+                        eligible
+                    },
                 );
             }
         }
@@ -3704,6 +3758,7 @@ fn schedule_ssa_greedy_core(
                     &mut max_ready_cycle,
                     &mut remaining_deps,
                     &mut ready_heap,
+                    |_| false,
                 );
             } else {
                 // No slot this cycle: back with the other deferred ops for the next one.

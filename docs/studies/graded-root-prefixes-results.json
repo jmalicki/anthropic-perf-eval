@@ -1,0 +1,2030 @@
+{
+  "forest_height": 10,
+  "batch_size": 256,
+  "seed_plan": "docs/studies/stage1-graded-address-895-plan.json",
+  "execution_contract": "graded",
+  "archived_address_forms": {
+    "3:0": "a",
+    "3:1": "a",
+    "3:2": "b",
+    "3:3": "b",
+    "3:4": "b",
+    "3:5": "b",
+    "3:6": "b",
+    "3:7": "b",
+    "3:8": "b",
+    "3:9": "b",
+    "3:10": "b",
+    "3:11": "b",
+    "3:12": "b",
+    "3:13": "b",
+    "3:14": "b",
+    "3:15": "b",
+    "3:16": "b",
+    "3:17": "b",
+    "3:18": "b",
+    "3:19": "b",
+    "3:20": "b",
+    "3:21": "b",
+    "3:22": "b",
+    "3:23": "b",
+    "3:24": "b",
+    "3:25": "b",
+    "3:26": "b",
+    "3:27": "b",
+    "3:28": "b",
+    "3:29": "b",
+    "3:30": "b",
+    "3:31": "b"
+  },
+  "refusals": {
+    "7": {
+      "resized-incumbent": "packet_groups requires a complete depth-5 to 7 band (height >= 7, n_nodes >= 255, rounds >= 8)",
+      "flow-bias-without-r8-carry": "packet_address_flow_bias needs a three-bit packet-to-tree address carry",
+      "stale-address-form-vregs": "address_forms: v2217 is not the destination of a matched three-bit address site"
+    },
+    "9": {
+      "resized-incumbent": "packet_address_reuse_prefix needs untraced mirrored traversal and groups with an odd-stride source at the next packet or deep pointer start",
+      "flow-bias-without-r8-carry": "packet_address_flow_bias needs a three-bit packet-to-tree address carry",
+      "stale-address-form-vregs": "address_forms: v2217 is not the destination of a matched three-bit address site"
+    },
+    "16": {}
+  },
+  "measurements": [
+    {
+      "rounds": 7,
+      "variant": "two-level",
+      "cycles": 410,
+      "scheduled_cycles": 410,
+      "peak_live": 1044,
+      "max_addr": 1045,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 4763,
+        "valu": 2410,
+        "load": 604,
+        "store": 47,
+        "flow": 334
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 64,
+        "packet-grandchild-bank": 0,
+        "packet-address-reuse": 32,
+        "address-forms": 30
+      },
+      "r7_bank_groups": [],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 32,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "59cc130b5fe93711ead77708cd7d6c0bc318393606485b59289acdde332c588c",
+      "unmatched_archived_address_sites": 0,
+      "changed_build_options": {
+        "rounds": 7,
+        "packet_levels": 2,
+        "packet_third_level_groups": null,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_grandchild_bank_limit": 0,
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": {
+          "1897": "a",
+          "2013": "a",
+          "2129": "b",
+          "2245": "b",
+          "2361": "b",
+          "2477": "b",
+          "2593": "b",
+          "2709": "b",
+          "2825": "b",
+          "2941": "b",
+          "3057": "b",
+          "3173": "b",
+          "3289": "b",
+          "3405": "b",
+          "3521": "b",
+          "3637": "b",
+          "3753": "b",
+          "3869": "b",
+          "3985": "b",
+          "4101": "b",
+          "4217": "b",
+          "4333": "b",
+          "4449": "b",
+          "4565": "b",
+          "4681": "b",
+          "4797": "b",
+          "4913": "b",
+          "5029": "b",
+          "5145": "b",
+          "5261": "b",
+          "5377": "b",
+          "5493": "b"
+        }
+      }
+    },
+    {
+      "rounds": 7,
+      "variant": "two-level-default-addresses",
+      "cycles": 400,
+      "scheduled_cycles": 400,
+      "peak_live": 1033,
+      "max_addr": 1032,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 4641,
+        "valu": 2356,
+        "load": 602,
+        "store": 47,
+        "flow": 300
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 64,
+        "packet-grandchild-bank": 0,
+        "packet-address-reuse": 32
+      },
+      "r7_bank_groups": [],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 0,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 400,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 400,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 400,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 400,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 400,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 400,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 400,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 400,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "8fc0b2b606a4075fc40124c0a0b2d2babe1f14fb61587b8402a6cfcaaa774646",
+      "unmatched_archived_address_sites": 0,
+      "changed_build_options": {
+        "rounds": 7,
+        "packet_levels": 2,
+        "packet_third_level_groups": null,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_grandchild_bank_limit": 0,
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": null
+      }
+    },
+    {
+      "rounds": 7,
+      "variant": "two-level-bank-request",
+      "cycles": 410,
+      "scheduled_cycles": 410,
+      "peak_live": 1044,
+      "max_addr": 1045,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 4763,
+        "valu": 2410,
+        "load": 604,
+        "store": 47,
+        "flow": 334
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 64,
+        "packet-grandchild-bank": 0,
+        "packet-address-reuse": 32,
+        "address-forms": 30
+      },
+      "r7_bank_groups": [],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 32,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 410,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "59cc130b5fe93711ead77708cd7d6c0bc318393606485b59289acdde332c588c",
+      "unmatched_archived_address_sites": 0,
+      "changed_build_options": {
+        "rounds": 7,
+        "packet_levels": 2,
+        "packet_third_level_groups": null,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": {
+          "1897": "a",
+          "2013": "a",
+          "2129": "b",
+          "2245": "b",
+          "2361": "b",
+          "2477": "b",
+          "2593": "b",
+          "2709": "b",
+          "2825": "b",
+          "2941": "b",
+          "3057": "b",
+          "3173": "b",
+          "3289": "b",
+          "3405": "b",
+          "3521": "b",
+          "3637": "b",
+          "3753": "b",
+          "3869": "b",
+          "3985": "b",
+          "4101": "b",
+          "4217": "b",
+          "4333": "b",
+          "4449": "b",
+          "4565": "b",
+          "4681": "b",
+          "4797": "b",
+          "4913": "b",
+          "5029": "b",
+          "5145": "b",
+          "5261": "b",
+          "5377": "b",
+          "5493": "b"
+        }
+      }
+    },
+    {
+      "rounds": 7,
+      "variant": "deep-gathers",
+      "cycles": 437,
+      "scheduled_cycles": 437,
+      "peak_live": 849,
+      "max_addr": 848,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 4321,
+        "valu": 2508,
+        "load": 844,
+        "store": 35,
+        "flow": 236
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 32,
+        "packet-grandchild-bank": 0
+      },
+      "r7_bank_groups": [],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 0,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 437,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 437,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 437,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 437,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 437,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 437,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 437,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 437,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "32a741a5a5e27c2ec9f590bb97053a6313c621a119a0af4bed9d41cfa499ab7c",
+      "unmatched_archived_address_sites": 32,
+      "changed_build_options": {
+        "rounds": 7,
+        "packet_groups": 0,
+        "packet_levels": 2,
+        "packet_third_level_groups": null,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_grandchild_bank_limit": 0,
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": null
+      }
+    },
+    {
+      "rounds": 9,
+      "variant": "bank-32",
+      "cycles": 606,
+      "scheduled_cycles": 606,
+      "peak_live": 1509,
+      "max_addr": 1508,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 4305,
+        "valu": 3421,
+        "load": 910,
+        "store": 1087,
+        "flow": 396
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 64,
+        "packet-grandchild-bank": 32,
+        "packet-address-reuse": 32
+      },
+      "r7_bank_groups": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 0,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 606,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 606,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 606,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 606,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 606,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 606,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 606,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 606,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "4c32813c98822ee3d473161179be20decd3e8c9d9c2f9801e4185aaedb091939",
+      "unmatched_archived_address_sites": 32,
+      "changed_build_options": {
+        "rounds": 9,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32,
+          0,
+          0
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          0,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": null
+      }
+    },
+    {
+      "rounds": 9,
+      "variant": "three-level-scratch",
+      "cycles": 552,
+      "scheduled_cycles": 552,
+      "peak_live": 1313,
+      "max_addr": 1312,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 6450,
+        "valu": 3272,
+        "load": 877,
+        "store": 63,
+        "flow": 396
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 64,
+        "packet-grandchild-bank": 0,
+        "packet-address-reuse": 32
+      },
+      "r7_bank_groups": [],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 0,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "862875ddc89ea6e0deda70f88d9e3075105b15cba6655af50caf42fe12529a1d",
+      "unmatched_archived_address_sites": 32,
+      "changed_build_options": {
+        "rounds": 9,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32,
+          0,
+          0
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_grandchild_bank_limit": 0,
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          0,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": null
+      }
+    },
+    {
+      "rounds": 9,
+      "variant": "bank-1",
+      "cycles": 552,
+      "scheduled_cycles": 552,
+      "peak_live": 1226,
+      "max_addr": 1225,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 6475,
+        "valu": 3267,
+        "load": 879,
+        "store": 95,
+        "flow": 396
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 64,
+        "packet-grandchild-bank": 1,
+        "packet-address-reuse": 32
+      },
+      "r7_bank_groups": [
+        0
+      ],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 0,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 552,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "19ddecea12367d18283fcdb5b757627561312888621289bd677ebf853fc64d2d",
+      "unmatched_archived_address_sites": 32,
+      "changed_build_options": {
+        "rounds": 9,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32,
+          0,
+          0
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_grandchild_bank_limit": 1,
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          0,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": null
+      }
+    },
+    {
+      "rounds": 9,
+      "variant": "bank-8",
+      "cycles": 548,
+      "scheduled_cycles": 548,
+      "peak_live": 1349,
+      "max_addr": 1348,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 6457,
+        "valu": 3248,
+        "load": 886,
+        "store": 319,
+        "flow": 396
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 64,
+        "packet-grandchild-bank": 8,
+        "packet-address-reuse": 32
+      },
+      "r7_bank_groups": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 0,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 548,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 548,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 548,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 548,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 548,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 548,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 548,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 548,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "cd180af178c32be3cc8bc03e17c0acb31646d7514a574f5987e83dcc4fb462e0",
+      "unmatched_archived_address_sites": 32,
+      "changed_build_options": {
+        "rounds": 9,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32,
+          0,
+          0
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_grandchild_bank_limit": 8,
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          0,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": null
+      }
+    },
+    {
+      "rounds": 9,
+      "variant": "bank-16",
+      "cycles": 544,
+      "scheduled_cycles": 544,
+      "peak_live": 1341,
+      "max_addr": 1340,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 6409,
+        "valu": 3222,
+        "load": 894,
+        "store": 575,
+        "flow": 396
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 64,
+        "packet-grandchild-bank": 16,
+        "packet-address-reuse": 32
+      },
+      "r7_bank_groups": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 0,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 544,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 544,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 544,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 544,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 544,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 544,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 544,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 544,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "03fc63b29d6d15e96620c51fc7a3349b58fc3fa6fe76c369eb96573581e12dfc",
+      "unmatched_archived_address_sites": 32,
+      "changed_build_options": {
+        "rounds": 9,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32,
+          0,
+          0
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_grandchild_bank_limit": 16,
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          0,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": null
+      }
+    },
+    {
+      "rounds": 9,
+      "variant": "two-level",
+      "cycles": 569,
+      "scheduled_cycles": 569,
+      "peak_live": 1113,
+      "max_addr": 1112,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 5195,
+        "valu": 3345,
+        "load": 1116,
+        "store": 47,
+        "flow": 300
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 64,
+        "packet-grandchild-bank": 0,
+        "packet-address-reuse": 32
+      },
+      "r7_bank_groups": [],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 0,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "e78f9a5d93b37a8c8b5c2d66f7e8be4ba51d5a707eb2c6718c1de3f6f6f58e93",
+      "unmatched_archived_address_sites": 32,
+      "changed_build_options": {
+        "rounds": 9,
+        "packet_levels": 2,
+        "packet_third_level_groups": null,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32,
+          0,
+          0
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_grandchild_bank_limit": 0,
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          0,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": null
+      }
+    },
+    {
+      "rounds": 9,
+      "variant": "two-level-r7-pointer",
+      "cycles": 569,
+      "scheduled_cycles": 569,
+      "peak_live": 1057,
+      "max_addr": 1056,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 5643,
+        "valu": 3258,
+        "load": 1115,
+        "store": 47,
+        "flow": 332
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 64,
+        "packet-grandchild-bank": 0,
+        "packet-address-reuse": 32
+      },
+      "r7_bank_groups": [],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        32,
+        0
+      ],
+      "address_forms_checked": 0,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 569,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "44a178df3b1ff11bd18811c9837ea8635e3354bd28827ff2473f99ea9f4563d8",
+      "unmatched_archived_address_sites": 32,
+      "changed_build_options": {
+        "rounds": 9,
+        "packet_levels": 2,
+        "packet_third_level_groups": null,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32,
+          0,
+          0
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_grandchild_bank_limit": 0,
+        "deep_pointer_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0
+        ],
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          0,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": null
+      }
+    },
+    {
+      "rounds": 9,
+      "variant": "deep-gathers",
+      "cycles": 697,
+      "scheduled_cycles": 697,
+      "peak_live": 1115,
+      "max_addr": 1114,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 2755,
+        "valu": 3666,
+        "load": 1358,
+        "store": 35,
+        "flow": 236
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 32,
+        "affine-packet-address": 0,
+        "two-bit-path": 30,
+        "pack-xor": 32,
+        "packet-grandchild-bank": 0
+      },
+      "r7_bank_groups": [],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 0,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 697,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 697,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 697,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 697,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 697,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 697,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 697,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 697,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "857f9dfabe555a11f1c3a72719cc50f2b05dda63b4e40b235d3d414266020836",
+      "unmatched_archived_address_sites": 32,
+      "changed_build_options": {
+        "rounds": 9,
+        "packet_groups": 0,
+        "packet_levels": 2,
+        "packet_third_level_groups": null,
+        "shallow_packet_groups": [
+          32
+        ],
+        "pack_xor_prefix": [
+          0,
+          0,
+          0,
+          0,
+          32,
+          0,
+          32,
+          0,
+          0
+        ],
+        "two_bit_path_prefix": [
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_grandchild_bank_limit": 0,
+        "deep_pointer_mode": "off",
+        "deep_pointer_prefix": null,
+        "packet_address_reuse_prefix": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "packet_address_flow_bias": false,
+        "address_forms": null
+      }
+    },
+    {
+      "rounds": 16,
+      "variant": "incumbent",
+      "cycles": 895,
+      "scheduled_cycles": 895,
+      "peak_live": 1533,
+      "max_addr": 1532,
+      "checkout_revision": "8aaa57aadf19",
+      "slots": {
+        "alu": 10614,
+        "valu": 5332,
+        "load": 1684,
+        "store": 1087,
+        "flow": 846
+      },
+      "transform_sites": {
+        "coalesce-loads": 1,
+        "pure-cse": 34,
+        "affine-packet-address": 32,
+        "two-bit-path": 30,
+        "pack-xor": 96,
+        "packet-grandchild-bank": 32,
+        "packet-address-reuse": 64,
+        "address-forms": 30
+      },
+      "r7_bank_groups": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ],
+      "deep_pointer_starts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        32,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "address_forms_checked": 32,
+      "samples": [
+        {
+          "header": 7,
+          "seed": 1,
+          "cycles": 895,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 1,
+          "cycles": 895,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 7,
+          "cycles": 895,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 7,
+          "cycles": 895,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 895,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 895,
+          "values_checked": 256,
+          "protected_words": 4662
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 895,
+          "values_checked": 256,
+          "protected_words": 2054
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 895,
+          "values_checked": 256,
+          "protected_words": 4662
+        }
+      ],
+      "dataflow": "PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "instruction_sha256": "8afefcd8c859efd162db04991a1a75897499dc16194fd5bca9ea31f704bad419",
+      "unmatched_archived_address_sites": 0,
+      "changed_build_options": {}
+    }
+  ]
+}

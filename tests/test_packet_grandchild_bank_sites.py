@@ -1,0 +1,40 @@
+"""Regression checks for explicit non-prefix grandchild-bank materialization."""
+
+import json
+
+import pytest
+
+from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES, args_to_build_kwargs
+from scripts.emission_encoded_gather_choices import unplaced_graph
+from scripts.emission_memory_choices import seed_memory_options
+
+
+def test_nonprefix_grandchild_bank_selection_is_exact(tmp_path):
+    options = dict(forest_height=7, batch_size=256, rounds=8, use_greedy=True,
+                   index_form="mirrored", select_bit_source="path", values_only=True,
+                   packet_groups=2, packet_levels=3, transform=["packet-grandchild-bank"],
+                   packet_grandchild_bank_sites=[[7, 1]], use_git_sha=False, verbose=False)
+    graph = unplaced_graph(options, tmp_path / "mixed.ssa.json")
+    ops = graph["ssa_ops"]
+    bank_stores = [op for op in ops if op["opcode"] == "store" and (op.get("region") or {}).get("round") == 7]
+    assert len(bank_stores) == 32
+    assert {op["region"]["group"] for op in bank_stores} == {1}
+    assert any(op["opcode"] == "select_choice" and (op.get("region") or {}).get("round") == 7
+               and op["region"]["group"] == 0 for op in ops)
+    with pytest.raises(ValueError, match="no legal grandchild bank site"):
+        unplaced_graph(options | {"packet_grandchild_bank_sites": [[7, 1], [7, 2]]},
+                       tmp_path / "unavailable.ssa.json")
+
+
+def test_grandchild_site_plan_roundtrip_and_conflicts():
+    sites = [[7, 3], [7, 0]]
+    plan = {"access": ["bits-flow"] * 5 + ["gather"] * 3,
+            "packet_grandchild_bank_sites": sites, "transform": ["packet-grandchild-bank"]}
+    kwargs = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan)
+    assert kwargs["packet_grandchild_bank_sites"] == [(7, 0), (7, 3)]
+    assert seed_memory_options(plan, EMISSION_DEFAULTS, TRANSFORM_RULES)["packet_grandchild_bank_sites"] == sites
+    recorded = json.loads(kwargs["run_options_json"])
+    assert recorded["packet_grandchild_bank_sites"] == [[7, 0], [7, 3]]
+    with pytest.raises(ValueError, match="without a bank limit"):
+        args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8,
+                             emission_plan=plan | {"packet_grandchild_bank_limit": 1})

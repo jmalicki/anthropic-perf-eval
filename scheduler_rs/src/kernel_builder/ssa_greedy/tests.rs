@@ -4765,6 +4765,24 @@ fn test_wavefront_window_respects_memory_store_order() {
     check_memory_edges(&emit.ops, |i| emit.ops[i].cycle).unwrap();
 }
 
+#[test]
+fn store_fanout_preserves_other_slots_and_equal_count_order() {
+    let mut emit = SsaEmitContext::new();
+    let p = emit.emit_const(100);
+    let v = emit.emit_const(7);
+    let mut stores = Vec::new();
+    for _ in 0..3 {
+        emit.emit_store(p, v);
+        stores.push(emit.ops.len() - 1);
+    }
+    let load = emit.emit_load(p);
+    let other = emit.vreg_def[&load];
+    let mut ready = vec![stores[1], other, stores[0], stores[2]];
+    let reads = std::collections::HashMap::from([(emit.ops[stores[2]].id, 4)]);
+    super::prefer_store_fanout(&mut ready, &emit.ops, &reads);
+    assert_eq!(ready, [stores[2], other, stores[1], stores[0]]);
+}
+
 /// A capped wavefront must also admit loads and stores linked by RAW and WAR.
 #[test]
 fn test_wavefront_window_respects_mixed_memory_edges() {

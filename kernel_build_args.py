@@ -245,6 +245,8 @@ EMISSION_DEFAULTS = {
     "packet_records": None,
     "packet_third_level_groups": None,
     "packet_layout": "packed",
+    "packet_strided_select": None,
+    "packet_strided_selects": None,
     "raw_root_groups": 0,
     "shallow_packet_groups": [],
     "early_branch_bit_groups": None,
@@ -268,6 +270,7 @@ EMISSION_DEFAULTS = {
     "pack_xor_prefix": None,
     "child_arm_banks": None,
     "packet_grandchild_bank_limit": None,
+    "packet_grandchild_bank_sites": None,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -392,6 +395,11 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of tree levels per deep packet (default 2)")
     group.add_argument("--packet-third-level-groups", type=int, metavar="N", default=None,
                        help="Reuse depth 7 for min(N, packet_groups) deep packet groups (default all)")
+    group.add_argument("--packet-strided-select", nargs=3, type=int, metavar=("ROUND", "GROUP", "PARITY"),
+                       help="Use a demanded packet select at this child-first packet site (parity 2 uses both)")
+    group.add_argument("--packet-strided-site", dest="packet_strided_selects", action="append",
+                       nargs=3, type=int, metavar=("ROUND", "GROUP", "PARITY"),
+                       help="Add a child-first packet choice at a site (repeat for several groups)")
     group.add_argument("--packet-layout", choices=["packed", "child-first", "aligned"], default=None,
                        help="Pack deep records contiguously or align each record to a vector (default packed)")
     group.add_argument("--emission-plan", default=EMISSION_DEFAULTS["emission_plan"], metavar="PATH",
@@ -473,6 +481,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-grandchild-bank-sites", type=json.loads, metavar="JSON",
+                       help="Explicit grandchild bank sites as an array of [round, group] pairs")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
                        help="Number of discovered pack-xor sites to apply in each consumer round")
     group.add_argument("--shared-route", type=int, nargs=3, metavar=("FAMILY", "MASK", "SHARE"),
@@ -631,6 +641,19 @@ def emission_options(get) -> dict:
         if "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_grandchild_bank_limit requires the packet-grandchild-bank transform")
     options["packet_grandchild_bank_limit"] = bank_limit
+    bank_sites = options["packet_grandchild_bank_sites"]
+    if bank_sites is None and isinstance(plan, dict):
+        bank_sites = plan.get("packet_grandchild_bank_sites", plan.get("build_options", {}).get(
+            "packet_grandchild_bank_sites"))
+    if bank_sites is not None:
+        if bank_limit is not None or "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError("packet_grandchild_bank_sites requires packet-grandchild-bank without a bank limit")
+        if (not isinstance(bank_sites, (list, tuple))
+                or any(not isinstance(site, (list, tuple)) or len(site) != 2
+                       or any(type(n) is not int or n < 0 for n in site) for site in bank_sites)
+                or len(set(map(tuple, bank_sites))) != len(bank_sites)):
+            raise ValueError("packet_grandchild_bank_sites requires distinct nonnegative (round, group) pairs")
+        options["packet_grandchild_bank_sites"] = sorted(map(tuple, bank_sites))
     if options["child_arm_banks"] is None and isinstance(plan, dict):
         options["child_arm_banks"] = plan.get("child_arm_banks")
     if options["child_arm_banks"] is not None:
@@ -693,7 +716,7 @@ def emission_options(get) -> dict:
         if type(count) is not int or not 0 <= count <= get("batch_size", 256) // 8:
             raise ValueError(f"{name} must be an integer from 0 to the number of vector groups")
         options[name] = count
-    for name in ("packet_levels", "packet_layout", "packet_third_level_groups", "packet_records"):
+    for name in ("packet_levels", "packet_layout", "packet_third_level_groups", "packet_records", "packet_strided_select", "packet_strided_selects"):
         value = get(name, None)
         if value is None and isinstance(plan, dict):
             value = plan.get(name)
@@ -924,6 +947,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "or else any a + b that equals it (non-negative, below 2^31); else the default; "
                             "'alu-when-load-full' a load while a load slot is free, else ALU derivation, else "
                             "the default (docs/GREEDY_CONST_CHOICE.md)")
+    group.add_argument("--greedy-store-fanout-first", action="store_true",
+                       help="Prioritize ready stores by the number of memory reads depending on them.")
     group.add_argument("--greedy-alu-priority", choices=["key", "native-first"], default="key",
                        help="Wavefront only (an error otherwise): 'key' (default) native scalar ops and "
                             "shiftable vector ops in one wavefront order; 'native-first' native scalar-ALU ops "
@@ -1253,6 +1278,7 @@ def args_to_build_kwargs(
         "greedy_select_overflow_limit": get("greedy_select_overflow_limit"),
         "greedy_budget_force": get("greedy_budget_force", "same-cycle"),
         "greedy_alu_priority": get("greedy_alu_priority", "key"),
+        "greedy_store_fanout_first": get("greedy_store_fanout_first", False),
         "greedy_const_policy": get("greedy_const_policy", "default"),
         "greedy_early_stagger": get("greedy_early_stagger"),
         "pressure_soft_threshold": get("pressure_soft_threshold"),
@@ -1332,6 +1358,7 @@ def args_to_build_kwargs(
         "greedy_select_overflow_limit": get("greedy_select_overflow_limit"),
         "greedy_budget_force": get("greedy_budget_force", "same-cycle"),
         "greedy_alu_priority": get("greedy_alu_priority", "key"),
+        "greedy_store_fanout_first": get("greedy_store_fanout_first", False),
         "greedy_const_policy": get("greedy_const_policy", "default"),
         "greedy_early_stagger": get("greedy_early_stagger"),
         "pressure_soft_threshold": get("pressure_soft_threshold"),

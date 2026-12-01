@@ -1,0 +1,244 @@
+{
+  "checkout_revision": "2cad1886e549",
+  "proposal_budget": 4,
+  "deterministic_seconds_per_solve": 0.08,
+  "shared_setup_ops": 72,
+  "phase_windows": [
+    [
+      0,
+      230
+    ],
+    [
+      230,
+      421
+    ],
+    [
+      421,
+      630
+    ],
+    [
+      630,
+      895
+    ]
+  ],
+  "phase_issue_rows": 16,
+  "live_word_rows": 7,
+  "solve": {
+    "status": "OPTIMAL",
+    "objective": 889,
+    "objective_lower": 889.0,
+    "ties_complete": false,
+    "tie_status": "LIMIT",
+    "higher_count_covers_unresolved": true,
+    "model_sizes": {
+      "variables": 201,
+      "constraints": 229,
+      "intervals": 0
+    }
+  },
+  "implementation_commit": "39013f29",
+  "cycle_format": 2,
+  "measurements": [
+    {
+      "name": "incumbent",
+      "bank_sites": 32,
+      "scratch_groups": [],
+      "cycles": 895,
+      "peak_live": 1533,
+      "max_addr": 1532,
+      "slots": {
+        "alu": 10614,
+        "valu": 5332,
+        "load": 1684,
+        "store": 1087,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 150454,
+      "exact_memory_edges": 28576,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "instruction_sha256": "8afefcd8c859efd162db04991a1a75897499dc16194fd5bca9ea31f704bad419",
+      "scheduled_cycles": 895,
+      "dataflow": "proved on both layouts"
+    },
+    {
+      "name": "scratch",
+      "bank_sites": 0,
+      "scratch_groups": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ],
+      "cycles": 912,
+      "peak_live": 1318,
+      "max_addr": 1317,
+      "slots": {
+        "alu": 10767,
+        "valu": 5432,
+        "load": 1651,
+        "store": 63,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 127739,
+      "exact_memory_edges": 8992,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "instruction_sha256": "a70b14073821bfe113037d20d658ecd42138e9e3ab607da5a55aa0da37c25670",
+      "scheduled_cycles": 912,
+      "dataflow": "proved on both layouts"
+    },
+    {
+      "name": "proposal-1",
+      "bank_sites": 31,
+      "scratch_groups": [
+        6
+      ],
+      "projected_peak_live": 1533,
+      "cycles": 896,
+      "peak_live": 1525,
+      "max_addr": 1524,
+      "slots": {
+        "alu": 10630,
+        "valu": 5334,
+        "load": 1683,
+        "store": 1055,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 148686,
+      "exact_memory_edges": 27544,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "instruction_sha256": "cf603a85d2b0d2a3ec2e0212d328a9fde4aad4926ba7f738f654407851fd76db",
+      "scheduled_cycles": 896,
+      "dataflow": "proved on both layouts"
+    },
+    {
+      "name": "proposal-2",
+      "bank_sites": 31,
+      "scratch_groups": [
+        9
+      ],
+      "projected_peak_live": 1533,
+      "cycles": 896,
+      "peak_live": 1501,
+      "max_addr": 1500,
+      "slots": {
+        "alu": 10630,
+        "valu": 5334,
+        "load": 1683,
+        "store": 1055,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 145693,
+      "exact_memory_edges": 27544,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "instruction_sha256": "da7ed3204c1af825565a1151dd6130a5624e559ab25fa3eb323731c4f33db5e3",
+      "scheduled_cycles": 896,
+      "dataflow": "proved on both layouts"
+    },
+    {
+      "name": "proposal-3",
+      "bank_sites": 31,
+      "scratch_groups": [
+        8
+      ],
+      "projected_peak_live": 1533,
+      "cycles": 896,
+      "peak_live": 1533,
+      "max_addr": 1532,
+      "slots": {
+        "alu": 10622,
+        "valu": 5335,
+        "load": 1683,
+        "store": 1055,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 152352,
+      "exact_memory_edges": 27544,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "instruction_sha256": "55233cf39693833b80d0f10cc3257cb11cb932d26fa2471f9adef99a5c6cb80e",
+      "scheduled_cycles": 896,
+      "dataflow": "proved on both layouts"
+    },
+    {
+      "name": "proposal-4",
+      "bank_sites": 31,
+      "scratch_groups": [
+        7
+      ],
+      "projected_peak_live": 1533,
+      "cycles": 896,
+      "peak_live": 1533,
+      "max_addr": 1532,
+      "slots": {
+        "alu": 10630,
+        "valu": 5334,
+        "load": 1683,
+        "store": 1055,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 143645,
+      "exact_memory_edges": 27544,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "instruction_sha256": "4cbca68c723c9cea49d6ac3c7fbde796f502661b2da4fc02b35d0f0418419321",
+      "scheduled_cycles": 896,
+      "dataflow": "proved on both layouts"
+    }
+  ]
+}

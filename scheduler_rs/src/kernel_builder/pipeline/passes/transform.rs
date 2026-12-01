@@ -106,6 +106,7 @@ pub fn apply_transform_with(
             n_nodes.ok_or("packet-grandchild-bank needs the tree size")?,
             batch_size.ok_or("packet-grandchild-bank needs the batch size")?,
             None,
+            None,
         )?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
@@ -312,6 +313,7 @@ impl Pass for TransformPass {
                     n_nodes.ok_or("packet-grandchild-bank needs the tree size")?,
                     batch_size.ok_or("packet-grandchild-bank needs the batch size")?,
                     ctx.config.compiler.packet_grandchild_bank_limit,
+                    ctx.config.compiler.packet_grandchild_bank_sites.as_deref(),
                 )?
             } else if t == TransformKind::PackXor {
                 let b = batch_size.ok_or("pack-xor needs the batch size")?;
@@ -358,7 +360,9 @@ impl Pass for TransformPass {
                 && ctx.config.compiler.affine_packet_limit == Some(0);
             let discovering_two_bit = t == TransformKind::TwoBitPath && outcome.refused.is_none()
                 && ctx.config.compiler.two_bit_path_prefix.as_ref().is_some_and(|p| p.iter().all(|&n| n == 0));
-            if outcome.sites == 0 && !discovering && !has_zero_affine_limit && !discovering_two_bit && !matches!(t, TransformKind::RouteLanesBankSites | TransformKind::SharedRoute) {
+            let empty_packet_bank_selection = t == TransformKind::PacketGrandchildBank
+                && ctx.config.compiler.packet_grandchild_bank_sites.as_ref().is_some_and(Vec::is_empty);
+            if outcome.sites == 0 && !empty_packet_bank_selection && !discovering && !has_zero_affine_limit && !discovering_two_bit && !matches!(t, TransformKind::RouteLanesBankSites | TransformKind::SharedRoute) {
                 // Always shown: a requested rewrite that does nothing is usually a configuration
                 // mistake (the flag it stands for is also set, or, for prune-index, the mirrored
                 // index form, which has no zero-based update to prune).

@@ -222,7 +222,7 @@ fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addres
     edit.remove(at);
 }
 
-/// Apply a prefix of discovered sites with existing physical lease checks.
+/// Apply a prefix or an explicit set of discovered sites with physical lease checks.
 /// Keep several disjoint pairs and reuse them in source order so fixed pointer
 /// vectors amortize across readers while their memory effects remain ordered.
 pub(crate) fn apply(
@@ -230,8 +230,13 @@ pub(crate) fn apply(
     n_nodes: usize,
     batch_size: usize,
     limit: Option<usize>,
+    explicit: Option<&[(usize, usize)]>,
 ) -> Result<(SsaProgram, TransformOutcome), String> {
+    let requested: HashSet<_> = explicit.into_iter().flatten().copied().collect();
     let unchanged = |program, summary: String, refused| {
+        if !requested.is_empty() {
+            return Err(format!("explicit grandchild bank sites were not applied: {summary}"));
+        }
         Ok((
             program,
             TransformOutcome {
@@ -241,6 +246,9 @@ pub(crate) fn apply(
             },
         ))
     };
+    if explicit.is_some_and(<[_]>::is_empty) {
+        return unchanged(program, "empty grandchild bank selection".into(), None);
+    }
     Surgery::check(&program)?;
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let Some(zero) = program.zero_vreg.filter(|&v| {
@@ -255,9 +263,21 @@ pub(crate) fn apply(
     };
     let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
     let facts = ValueFacts::compute(&graph, Some(zero), &layout, &[]);
-    let matched: Vec<_> = graph
-        .live()
-        .into_iter()
+    let mut live = graph.live();
+    // A delayed address uses the mirrored definition to prove memory bounds.
+    // Its selected implementation may contain a real four-way pointer route
+    // whose only current path to the observed outputs is through keep_live.
+    let mut saved: Vec<_> = graph.ops.iter().enumerate()
+        .filter(|(i, op)| live[*i] && op.packet_address_alternative)
+        .flat_map(|(_, op)| op.keep_live.iter().flatten().filter_map(|v| graph.def_index(*v)))
+        .collect();
+    while let Some(i) = saved.pop() {
+        if !live[i] {
+            live[i] = true;
+            saved.extend(graph.producers(i));
+        }
+    }
+    let matched: Vec<_> = live.into_iter()
         .enumerate()
         .filter_map(|(at, live)| {
             live.then(|| PacketChoice::find(&graph, &facts, at, zero))
@@ -270,6 +290,7 @@ pub(crate) fn apply(
     let mut uses = Vec::<usize>::new();
     let mut selected = Vec::new();
     let mut eligible = 0;
+    let mut applied = HashSet::new();
     for site in matched {
         let at = site.root.index;
         let windows: Vec<_> = checked_windows(&graph, &facts, &memory, &layout, at)
@@ -308,11 +329,29 @@ pub(crate) fn apply(
             .min_by_key(|&i| uses[i])
         {
             eligible += 1;
-            if limit.is_none_or(|limit| selected.len() < limit) {
+            if explicit.is_some() {
+                // Assign pairs as in the full cover, even when this site's writes are absent.
+                // A (round, group) tag identifies a candidate only after its structure and
+                // both leases passed the same checks as the ordinary prefix.
+                uses[index] += 1;
+                if let Some(key) = graph.ops[at].region.and_then(|tag| {
+                    Some((tag.round? as usize, tag.group? as usize))
+                }).filter(|key| requested.contains(key)) {
+                    if !applied.insert(key) {
+                        return Err(format!("ambiguous grandchild bank site {key:?}"));
+                    }
+                    selected.push((site, index));
+                }
+            } else if limit.is_none_or(|limit| selected.len() < limit) {
                 selected.push((site, index));
                 uses[index] += 1;
             }
         }
+    }
+    if applied != requested {
+        let mut missing: Vec<_> = requested.difference(&applied).copied().collect();
+        missing.sort_unstable();
+        return Err(format!("no legal grandchild bank site for {missing:?}"));
     }
     let sites = selected.len();
     let summary = format!("packet grandchild bank: {eligible} legal sites, applying {sites}");
@@ -389,6 +428,7 @@ mod tests {
             spec.n_nodes,
             spec.batch_size,
             Some(2),
+            None,
         )
         .unwrap();
         assert_eq!(report.sites, 2, "{}", report.summary);
@@ -409,7 +449,7 @@ mod tests {
             .unwrap()
             .root;
         pinned.ops.last_mut().unwrap().keep_live = Some(vec![root.when_true]);
-        let (_, report) = apply(pinned, spec.n_nodes, spec.batch_size, None).unwrap();
+        let (_, report) = apply(pinned, spec.n_nodes, spec.batch_size, None, None).unwrap();
         assert_eq!(report.sites, 1, "{}", report.summary);
     }
 }

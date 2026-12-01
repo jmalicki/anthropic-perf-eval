@@ -49,6 +49,27 @@ class Problem:
 
 
 @dataclass(frozen=True)
+class SelectionBound:
+    """A linear limit on adapter-supplied units (for example, words at a phase cut)."""
+
+    id: str
+    weights: tuple[tuple[str, int], ...]
+    minimum: int = 0
+    maximum: int | None = None
+    excluded: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class SelectionCost:
+    """One row of an optional ranking score: ceil((background + weights) / divisor)."""
+
+    id: str
+    weights: tuple[tuple[str, int], ...]
+    background: int = 0
+    divisor: int = 1
+
+
+@dataclass(frozen=True)
 class SetupCharge:
     id: str
     work: Work
@@ -191,12 +212,26 @@ def _path_rows(model, problem, paths, selected, setup_on):
     return rows
 
 
-def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
+def _selection_weights(row, selected):
+    weights = dict(row.weights)
+    if (len(weights) != len(row.weights) or weights.keys() - selected.keys()
+            or any(type(n) is not int or n < 0 for n in weights.values())):
+        raise ValueError(f"invalid weights for {row.id!r}")
+    return weights
+
+
+def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None, selection_bounds=(),
+          selection_costs=(), cost_first=False):
     """Minimize a pooled issue-count lower bound, preserving equivalence ties.
 
     A finite tie limit or solve timeout can leave a frontier unresolved. The
     verified semantic baseline is always returned separately. A cover is not
     a schedule or a proof of the registered materializer's semantics.
+    Optional selection bounds restrict this solve's proposal domain. The
+    adapter is responsible for the units and for any interpretation of the
+    returned count bound beyond that domain. Optional costs rank the
+    maximum normalized selection charge lexicographically with the issue
+    count. A score changes proposal order, and carries no pruning certificate.
     """
     from ortools.sat.python import cp_model
     from problem import SLOT_LIMITS
@@ -243,6 +278,21 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
         else:
             model.Add(active == 0)
 
+    for limit in _by_id(selection_bounds).values():
+        weights = _selection_weights(limit, selected)
+        if (type(limit.minimum) is not int or limit.minimum < 0
+                or limit.maximum is not None
+                and (type(limit.maximum) is not int or limit.maximum < limit.minimum)
+                or any(type(n) is not int or n < 0 for n in limit.excluded)):
+            raise ValueError(f"invalid selection bound {limit.id!r}")
+        demand = sum(n * selected[name] for name, n in weights.items())
+        if limit.minimum:
+            model.Add(demand >= limit.minimum)
+        if limit.maximum is not None:
+            model.Add(demand <= limit.maximum)
+        for amount in limit.excluded:
+            model.Add(demand != amount)
+
     capacity = (8 * SLOT_LIMITS["valu"] + SLOT_LIMITS["alu"],
                 SLOT_LIMITS["load"], SLOT_LIMITS["store"], SLOT_LIMITS["flow"])
     if paths is None:
@@ -262,7 +312,23 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
             constraint = model.Add(base + sum(row[i] * on for on, row in work) <= slots * bound)
             if present is not None:
                 constraint.OnlyEnforceIf(present)
-    model.Minimize(bound)
+    objective = bound
+    if selection_costs:
+        costs = []
+        for row in _by_id(selection_costs).values():
+            weights = _selection_weights(row, selected)
+            if (type(row.background) is not int or row.background < 0
+                    or type(row.divisor) is not int or row.divisor < 1):
+                raise ValueError(f"invalid selection cost {row.id!r}")
+            costs.append((row, weights))
+        top = max((row.background + sum(weights.values()) + row.divisor - 1) // row.divisor
+                  for row, weights in costs)
+        score = model.NewIntVar(0, top, "selection_rank")
+        for row, weights in costs:
+            model.Add(row.background + sum(n * selected[name] for name, n in weights.items())
+                      <= row.divisor * score)
+        objective = score * (limit + 1) + bound if cost_first else bound * (top + 1) + score
+    model.Minimize(objective)
 
     result = {
         "status": "UNKNOWN", "objective": None, "objective_lower": None,
@@ -305,6 +371,12 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
     def record():
         cover = tuple(i for i, active in selected.items() if solver.Value(active))
         validate_cover(problem, cover)
+        active_ids = set(cover)
+        for limit in selection_bounds:
+            demand = sum(n for name, n in limit.weights if name in active_ids)
+            if (demand < limit.minimum or limit.maximum is not None and demand > limit.maximum
+                    or demand in limit.excluded):
+                raise AssertionError(f"returned cover violates {limit.id!r}")
         result["covers"].append(cover)
         if paths is not None:
             result["cover_paths"].append(tuple(
@@ -313,12 +385,18 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
             ))
         model.AddBoolOr([active.Not() if i in cover else active for i, active in selected.items()])
 
-    best = solver.Value(bound)
-    result.update(objective=best, objective_lower=solver.BestObjectiveBound())
+    best = solver.Value(objective)
+    if selection_costs:
+        result.update(selection_score=solver.Value(score), rank_objective=best,
+                      rank_objective_lower=solver.BestObjectiveBound(), cost_first=cost_first)
+    count_lower = solver.BestObjectiveBound()
+    if selection_costs:
+        count_lower = None if cost_first else math.floor(count_lower / (top + 1))
+    result.update(objective=solver.Value(bound), objective_lower=count_lower)
     record()
     if status != cp_model.OPTIMAL:
         return result
-    model.Add(bound == best)
+    model.Add(objective == best)
     model.ClearObjective()
     result["tie_status"] = "LIMIT"
     while len(result["covers"]) < tie_limit:

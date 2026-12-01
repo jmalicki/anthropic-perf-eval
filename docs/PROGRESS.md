@@ -1,6 +1,8 @@
 # Benchmark progress
 
-Status as of 2026-11-30. Kernel scores on this page use **benchmark simulator cycles** (`machine.cycle`). The benchmark is 16 rounds, batch 256, height 10. Schedule lengths are diagnostics and do not appear here. [PR #132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) ("Report the simulator count as the headline cycle number", merged) made this the only number the tools report.
+The current native incumbent is **895 simulator cycles**. The [frontier closeout](research/compiler-frontier-closeout.md) records the stronger-frame 888 reconstruction, indirect dispatch, and the evidence and remaining obligations for 860. The sections on the 902 plan below preserve its historical measurements and design proposals.
+
+The 902 milestone was recorded on 2026-11-30. Kernel scores on this page use **benchmark simulator cycles** (`machine.cycle`). The benchmark is 16 rounds, batch 256, height 10. Schedule lengths are diagnostics and do not appear here. [PR #132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) ("Report the simulator count as the headline cycle number", merged) made this the only number the tools report.
 
 All comparisons on this page use the **frozen benchmark**: the unmodified upstream harness and simulator, with the 7-word header (`./scripts/check_upstream.sh --strict`). That is where the public 880 is measured. Our portable kernels (902 and the others) are also verified separately on the local 8-word layout. The 880 kernel faults there with an IndexError, so it has no local number ([REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md#frame-and-portability)).
 
@@ -10,7 +12,8 @@ All comparisons on this page use the **frozen benchmark**: the unmodified upstre
 |---|---:|---|---|---|
 | Original scalar baseline | 147,734 | main | `scripts/measure_baseline.py` | [BASELINE_TO_BEST_GAP.md](BASELINE_TO_BEST_GAP.md) |
 | Previous best on main | 935 | main (merged at `4aef10e6`) | [stage1-packet-935-plan.json](studies/stage1-packet-935-plan.json) | [composed-packet-plans.md](studies/composed-packet-plans.md) |
-| Best on main | **902** | main, from [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) (merged) | [stage1-portable-address-902-plan.json](studies/stage1-portable-address-902-plan.json) | [stage1-portable-address-carry.md](studies/stage1-portable-address-carry.md) |
+| Earlier native milestone | 902 | main, from [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) (merged) | [stage1-portable-address-902-plan.json](studies/stage1-portable-address-902-plan.json) | [stage1-portable-address-carry.md](studies/stage1-portable-address-carry.md) |
+| Current native incumbent | **895** | main | [895 plan](studies/stage1-graded-address-895-plan.json) | [R7 bank-site replay](studies/stage1-r7-bank-sites.md) |
 | Public reference (Sakauma) | 880 | not ours | [pinned source](https://github.com/Sakauma/my_original_performance_takehome/tree/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d) | [REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md) |
 
 The 902 kernel:
@@ -124,7 +127,7 @@ An overlap experiment ran locally today. Its results are not in any PR, so they 
 - **Why pauses cost cycles.** The frozen harness sets `enable_pause = False` and calls `run()` once (`upstream/tests/submission_tests.py:41-43`). A disabled pause is still a flow slot, so its bundle counts as a cycle (`problem.py:219-221`, `321-322`).
 - **Why the shipped kernel keeps them.** The local interface calls `run()` once per `reference_kernel2` yield (`perf_takehome.py:61-62`). It therefore needs a pause before the first values store and one at the end.
 
-## Next planned trials (design, not measured)
+## Historical proposals from the 902 study
 
 The next trials are planned in the Astra plan (local commit `2a38b49`, not yet pushed). It names three candidate changes on the 902 kernel:
 

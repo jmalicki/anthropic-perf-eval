@@ -111,10 +111,17 @@ pub struct SsaScratchContext {
     /// Pending descendants in breadth-first order. Reduce the last four to two
     /// once the first branch bit becomes available.
     pub packet_children: Vec<Vec<VReg>>,
+    /// Raw packet vectors and their decomposed lanes for the selected child readout.
+    pub packet_select_inputs: Vec<Vec<(VReg, Vec<VReg>)>>,
+    pub shallow_packet_words: Vec<VReg>,
     /// Most recent packet producer round and physical address vector by group.
     pub packet_address: Vec<Option<(usize, VReg)>>,
-    /// Gathered record field with the next record's physical address anchor.
-    pub packet_anchor: Vec<Option<VReg>>,
+    /// One rightmost target anchor or four ordinary-order target addresses per group.
+    pub packet_anchors: Vec<Vec<VReg>>,
+    /// The original D5 VLOAD vectors for groups with a banked half-anchor transfer.
+    pub packet_anchor_rows: Vec<Vec<VReg>>,
+    /// Shared address vectors by restored values-bank start.
+    pub packet_anchor_bank_setup: std::collections::BTreeMap<usize, (VReg, VReg, VReg)>,
     /// The producer has already mixed its node into the round input.
     pub packet_mixed: Vec<bool>,
     pub all_val: Vec<Option<VReg>>,   // [n_groups] - val vectors
@@ -240,8 +247,12 @@ impl SsaScratchContext {
         SsaScratchContext {
             all_idx: vec![None; n_groups],
             packet_children: vec![Vec::new(); n_groups],
+            packet_select_inputs: vec![Vec::new(); n_groups],
+            shallow_packet_words: Vec::new(),
             packet_address: vec![None; n_groups],
-            packet_anchor: vec![None; n_groups],
+            packet_anchors: vec![Vec::new(); n_groups],
+            packet_anchor_rows: vec![Vec::new(); n_groups],
+            packet_anchor_bank_setup: Default::default(),
             packet_mixed: vec![false; n_groups],
             all_val: vec![None; n_groups],
             path_bits: vec![Vec::new(); n_groups],
