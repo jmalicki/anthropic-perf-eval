@@ -287,6 +287,12 @@ class ValueSets:
             c = cb if cb is not None else ca
             if c is not None and bin(c).count("1") <= 12:
                 return frozenset(_submasks(c))
+        if op == "|":
+            # x | c = c | (x & ~c): c with a submask of ~c set (R31: lazy | !1 is -2 or -1).
+            c = cb if cb is not None else ca
+            free = None if c is None else ~c & (MASK - 1)
+            if free is not None and bin(free).count("1") <= 12:
+                return frozenset(c | m for m in _submasks(free))
         if op == "%" and cb is not None and 0 < cb <= MOD_CAP:
             return frozenset(range(cb))
         if op == ">>" and cb is not None and cb >= 20:
