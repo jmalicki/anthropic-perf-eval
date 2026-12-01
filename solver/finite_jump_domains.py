@@ -249,6 +249,7 @@ def analyse(code, max_steps=1000, header=()):
             cached_slots = {}
             charges = []
             indirect = {}
+            indirect_targets = set()
             next_memory = None
             for pc in sorted(pcs):
                 b = code[pc]
@@ -272,6 +273,7 @@ def analyse(code, max_steps=1000, header=()):
                 if b.get("flow") and b["flow"][0][0] == "jump_indirect":
                     reg = b["flow"][0][1]
                     indirect[str(reg)] = len(target)
+                    indirect_targets.update(target)
                 charges.append(int(any(e != "debug" for e in b)))
                 local = {}
                 for engine, slots in b.items():
@@ -291,7 +293,7 @@ def analyse(code, max_steps=1000, header=()):
                         "step": step,
                         "pc_count": len(pcs),
                         "registers": indirect,
-                        "targets": sorted(successors),
+                        "targets": sorted(indirect_targets),
                     }
                 )
             for word, val in pending.items():

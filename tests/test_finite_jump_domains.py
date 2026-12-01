@@ -113,3 +113,20 @@ def test_may_alias_store_retains_both_target_values():
     proof = analyse(code, header=(7, 7), max_steps=12)
     assert proof["status"] == "UNKNOWN" and "step budget" in proof["reason"]
     assert proof["indirect"][0]["targets"] == [5, 7]
+
+
+def test_mixed_terminating_and_indirect_alternatives():
+    code = [
+        {"load": [["load", 1, 0], ["const", 2, 4]]},
+        {"flow": [["cond_jump", 1, 3]]},
+        {"flow": [["jump_indirect", 2]]},
+        {"flow": [["halt"]]},
+        {"flow": [["halt"]]},
+    ]
+    result = analyse(code)
+    assert (result["lower_cycles"], result["upper_cycles"]) == (3, 4)
+    assert result["indirect"][0]["targets"] == [4]
+    assert [measured(code, n) for n in (0, 1)] == [4, 3]
+    # A simultaneous direct jump can also have an unrelated numeric target.
+    code[3] = {"flow": [["jump", 17]]}
+    assert analyse(code)["indirect"][0]["targets"] == [4]
