@@ -72,7 +72,9 @@ def options_for(base: dict, names: list[str], features: dict) -> dict:
         appended += f.get("append", [])
         opts.update(f.get("set", {}))
         for k, v in f.get("extend", {}).items():
-            opts[k] = list(opts.get(k) or []) + list(v)
+            merged = list(opts.get(k) or [])
+            merged += [x for x in v if x not in merged]  # R15-16 and R4-8 share three R4 sites
+            opts[k] = merged
     appended = sorted(set(appended), key=lambda r: APPEND_ORDER.index(r) if r in APPEND_ORDER else 99)
     opts["transform"] = list(opts.get("transform") or []) + appended
     return opts
