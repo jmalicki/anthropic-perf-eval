@@ -156,17 +156,44 @@ def splice(fixture):
         ]
     ):
         scratch_available.discard(address)
-    scratch_map = {}
+    # Reserve table and pointer registers for their earlier lifetimes.
+    early_held = set(range(saved, saved + 8)) | set(output_addresses)
+    early_held.update(range(predicate_addresses[1], predicate_addresses[1] + 8))
+    for predicate_address in (predicate_addresses[0], predicate_addresses[2]):
+        early_held.update(range(predicate_address, predicate_address + 8))
+    early_pointers = available(788, cut_cycle) & scratch_available
+    early_pointers.difference_update(early_held)
+    pointer_registers = [takeblock(early_pointers, 1) for _ in range(3)]
+    scratch_available.difference_update(pointer_registers)
+    early_table = available(829, cut_cycle) & scratch_available
+    early_table.difference_update(early_held)
+    table_address = takeblock(early_table, 24)
+    scratch_available.difference_update(range(table_address, table_address + 24))
+    early_zero = available(830, cut_cycle) & scratch_available
+    early_zero.difference_update(early_held)
+    zero_address = takeblock(early_zero, 1)
+    scratch_available.discard(zero_address)
+    scratch_map = {0: zero_address}
+    for index in range(24):
+        scratch_map[32 + index] = table_address + index
+    base_vreg = candidate["base_vreg"]
+    base_address = schedule["vreg_to_addr"][
+        f"VReg {{ id: {base_vreg}, width: Vector }}"
+    ]
+    assert base_address == 329
+    base_born = definitions[base_vreg]["cycle"]
+    assert not any(
+        base_born < cycle < 829 and is_write
+        for cycle, is_read, is_write in events[base_address]
+    )
 
     def bind(value, width):
         address = takeblock(scratch_available, width)
         for index in range(width):
             scratch_map[value + index] = address + index
 
-    bind(0, 1)
     bind(1, 8)
     bind(9, 2)
-    bind(32, 24)
     bind(96, 20)
     bind(160, 16)
     for index, address in enumerate(output_addresses):
@@ -176,25 +203,7 @@ def splice(fixture):
     ):
         for j in range(8):
             scratch_map[128 + 8 * index + j] = address + j
-    header, offset_register, second_address, third_address = [
-        takeblock(scratch_available, 1) for _ in range(4)
-    ]
-    # Load index pointer from header and then three contiguous records blocks.
-    table_setup = [
-        {"load": [("const", scratch_map[0], 0)]},
-        {"load": [("const", header, 5), ("const", offset_register, 224)]},
-        {"load": [("load", header, header)]},
-        {"alu": [("+", header, header, offset_register)]},
-        {"load": [("vload", scratch_map[32], header)]},
-        {"load": [("const", offset_register, 8)]},
-        {"alu": [("+", second_address, header, offset_register)]},
-        {
-            "alu": [("+", third_address, second_address, offset_register)],
-            "load": [("vload", scratch_map[40], second_address)],
-        },
-        {"load": [("vload", scratch_map[48], third_address)]},
-    ]
-    base = cut_cycle + len(table_setup)
+    base = cut_cycle
 
     def translate_slot(slot, engine):
         op, *operands = slot
@@ -224,7 +233,7 @@ def splice(fixture):
     image = []
     for cycle, original_bundle in enumerate(kernel["instrs"]):
         if cycle == cut_cycle:
-            image.extend(table_setup + fragment)
+            image.extend(fragment)
         bundle = {
             engine: [tuple(entry) for entry in slots]
             for engine, slots in original_bundle.items()
@@ -241,15 +250,38 @@ def splice(fixture):
             assert not bundle.get("flow")
             source = predicate_addresses[1]
             bundle["flow"] = [("vselect", saved, source, source, source)]
+        if cycle in (788, 789, 828):
+            assert not bundle.get("flow")
+            index = {788: 0, 789: 1, 828: 2}[cycle]
+            bundle["flow"] = [
+                (
+                    "add_imm",
+                    pointer_registers[index],
+                    base_address,
+                    (-21, -13, -5)[index],
+                )
+            ]
+        if cycle == 829:
+            assert not bundle.get("load")
+            bundle["load"] = [
+                ("vload", table_address, pointer_registers[0]),
+                ("vload", table_address + 8, pointer_registers[1]),
+            ]
+        if cycle == 830:
+            assert not bundle.get("load")
+            bundle["load"] = [
+                ("vload", table_address + 16, pointer_registers[2]),
+                ("const", zero_address, 0),
+            ]
         image.append({engine: slots for engine, slots in bundle.items() if slots})
-    assert len(image) == 1171 and len(kernel["instrs"]) == 895
+    assert len(image) == 1162 and len(kernel["instrs"]) == 895
     return image, {
         "cut": cut_cycle,
         "capture": capture_cycle,
         "saved": saved,
         "fields": output_addresses,
         "base_pc": base,
-        "extra_dynamic_cycles": 24,
+        "extra_dynamic_cycles": 15,
     }
 
 
