@@ -22,8 +22,7 @@
 //! Same VALU count when every value of a chain is itself broadcast in the program; the scalar
 //! constants die (dead code elimination) where nothing else reads them.
 //!
-//! Proof obligations: the identities above (`verification/rewrites.py`, rule number from the
-//! coordinator), `x == x` = 1 lane-wise (the dataflow checker folds `a == a` to 1), dataflow
+//! Proof obligations: the identities above (`verification/rewrites.py`, R32-vector-constants), `x == x` = 1 lane-wise (the dataflow checker folds `a == a` to 1), dataflow
 //! replay of the emitted kernel.
 
 use std::collections::BTreeMap;
