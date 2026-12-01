@@ -2169,8 +2169,9 @@ impl SsaTickTockKernelBuilder {
             .map(|(prior, old)| {
                 let round = self.emit.current_round.unwrap();
                 let prefix = self.config.spec.packet_address_reuse_prefix.as_ref().unwrap()[round];
-                // Carries belong to the packet family; record users never carry (checked).
-                let (target_base, offset, stride) = match family {
+                // Carries land in the family's table, or in the record table when the family
+                // is inactive; record users beside the family never carry (checked).
+                let (target_base, offset, stride) = match self.config.spec.carry_visit(round) {
                     Some((next, _, _)) => (self.ctx.idx_p.unwrap(), next.start_offset() as u32, next.stride() as u32),
                     None => {
                         let lane = self.config.spec.deep_pointer_mode.window_lane().unwrap_or(0);

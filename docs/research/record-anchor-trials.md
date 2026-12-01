@@ -13,7 +13,7 @@ Piece 1 of the [deep record spec](deep-record-spec.md) (#259) asks for the D5 re
 
 **Verdict: the compiler-emitted form still LOSES by 2 to the 864 on D5→D7.** The D5 address is fixed: 23 → 18 cycles. The remaining gap is D7. This record family reaches D7 through the mirrored-index recurrence, a raw gather costing 4 FMAs, a SUB and an AND per group. The 864 instead reads a pointer from the D5 record and takes one FMA.
 
-Whole-kernel cycles are not the comparison here. The record family (967/970) is far from the 895 family, because `check_packet_records` makes packet records exclusive with the 895's `packet_groups` and shallow packets.
+Whole-kernel cycles are not the comparison here. The record family (967/970) was measured when `check_packet_records` still made packet records exclusive with the 895's `packet_groups` and shallow packets; piece (ii) below lifts that restriction.
 
 ## What the compiler still needs
 
@@ -27,7 +27,7 @@ uv run python -m scripts.research.record_anchor_trials --out OUT
 uv run python -m scripts.research.deep_cone_rung OUT/half.kernel.json --cycles 970 --window 5-7 --groups 1   # from #259
 ```
 
-## Piece (ii): records beside the packet family (coded on `feat/deep-bilinear-d5`, not yet compiled)
+## Piece (ii): records beside the packet family (compiled on `feat/deep-bilinear-d5`)
 
 **What the old ban protected.** `check_packet_records` refused packet records whenever the packet family (`packet_groups`, shallow packets, third-level groups) was on. It protected three things:
 1. **Index storage.** Both families place tables in Indices from offset 0, written at entry and live for the whole kernel. In the 895 the family holds 248 of the 256 Indices words (the packed D5–D7 table and the D3/D4 shallow packets; `span_occupancy.py --tenants`, #259).
@@ -65,7 +65,7 @@ Piece (ii) compiled. One fix was needed: `packet_group_reads` had filtered the f
 
 **Site-count audit (these dose arms are INVALID as a fair comparison).** In every arm `address-forms` stayed at 30, carried by site order. The legitimate count drops are pack-xor 96 → 84/72, affine 32 → 28/24 and reuse 64 → 56/48, which are the dose groups' own sites. But **`packet-grandchild-bank` fell from 32 to 0** in every dose arm, where 28 or 24 were expected. The records sit in leased Values words `[256, 400)`, and the R7 bank's transform-time lease check then refuses every bank window it would have used. So each dose also lost the R7 banks of the groups that stayed in the family. The rows-only arms keep all 32 banks and are valid. Before any cost vector from these arms is used, the doses must be re-run with the records placed clear of the bank windows (or in Indices words the family does not hold).
 
-**Verdict as measured: LOSE by 25–35 cycles, confounded by the lost banks.** That is far outside the ±1 greedy noise, so the full neighbourhood was not run. On 892 the records alone cost 26 and 34 cycles over the rows-only arm, about 390 arithmetic lanes per group moved.
+**No verdict: the dose arms are INVALID** (above). The builds came out 25–35 cycles slower than the rows-only arms, but they also lost every R7 bank, so that difference is not a cost of records and is not used anywhere. The doses need re-running with the records clear of the bank windows (or the stored-pointer bound, R37, making the bank leases provable).
 
 The cause is the switch of families, not the D5 address. A group on records saves 8 lanes at D5 and gives up every family optimization at once:
 - the packed D5–D7 packet;

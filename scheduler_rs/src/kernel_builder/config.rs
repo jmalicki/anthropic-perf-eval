@@ -695,6 +695,13 @@ impl ProblemSpec {
         })
     }
 
+    /// The table an address carry starts from or lands in: the packet family's when the
+    /// family is active (records beside it never carry, `check_records_beside_family`),
+    /// otherwise the packet record table covering the round.
+    pub(super) fn carry_visit(&self, rnd: usize) -> Option<(PacketTable, usize, usize)> {
+        if self.family_active() { self.family_visit(rnd) } else { self.packet_visit(rnd) }
+    }
+
     /// Match consecutive packet producers within a single tree traversal.
     pub(super) fn packet_address_reuse_source(&self, round: usize) -> Option<(usize, PacketTable)> {
         let prefix = *self.packet_address_reuse_prefix.as_ref()?.get(round)?;
@@ -702,16 +709,22 @@ impl ProblemSpec {
         if prefix == 0 {
             return None;
         }
-        if self.family_visit(round)
+        if self.carry_visit(round)
             .is_some_and(|(table, count, _)| table.depth != depth || prefix > count
                 || table.tree_lease.is_some_and(|lease| !lease.tree_first))
         {
             return None;
         }
         (round - depth..round).rev().find_map(|prior| {
-            let (old, eligible, levels) = self.family_visit(prior)?;
+            let (old, eligible, levels) = self.carry_visit(prior)?;
+            // Every carried group must have read that very table at the prior visit, or it
+            // has no address to carry (a record user beside the family reads another table).
+            let read_old = (0..prefix).all(|g| self.packet_visit_for(prior, g).is_some_and(|(t, _, _)| {
+                t.depth == old.depth && t.offset == old.offset && t.region == old.region
+                    && self.packet_group_reads(t, t.depth, g)
+            }));
             (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.stride() % 2 == 1 && prefix <= eligible
+                && old.stride() % 2 == 1 && prefix <= eligible && read_old
                 && old.tree_lease.is_none_or(|lease| lease.tree_first))
                 .then_some((prior, old))
         })
@@ -920,7 +933,7 @@ impl ProblemSpec {
                     if count > self.n_groups() || self.packet_address_reuse_source(round).is_none() {
                         return true;
                     }
-                    self.family_visit(round).is_none() && (
+                    self.carry_visit(round).is_none() && (
                         !ordinary_pointer || (0..count).any(|group| {
                             !active[round][group] || active[round - 1][group]
                         })
@@ -934,7 +947,7 @@ impl ProblemSpec {
         if self.packet_address_flow_bias
             && !self.packet_address_reuse_prefix.as_ref().is_some_and(|prefix| {
                 prefix.iter().enumerate().any(|(round, &count)| {
-                    count != 0 && self.family_visit(round).is_none()
+                    count != 0 && self.carry_visit(round).is_none()
                         && self.packet_address_reuse_source(round).is_some_and(|(_, table)| {
                             self.round_depth(round) == table.depth + 3
                         })
@@ -1147,7 +1160,7 @@ impl ProblemSpec {
     }
 
     /// Whether the packet family (deep or shallow tables) is in use.
-    fn family_active(&self) -> bool {
+    pub(super) fn family_active(&self) -> bool {
         self.packet_groups != 0 || self.shallow_packet_groups.iter().any(|&n| n > 0)
     }
 
@@ -1167,7 +1180,10 @@ impl ProblemSpec {
     fn check_records_beside_family(&self) -> Result<(), String> {
         let deep = (self.packet_groups > 0).then(|| self.deep_packet_table());
         let shallow = self.shallow_packet_groups.iter().any(|&n| n > 0).then(|| self.shallow_packet_table());
-        let family_range = |t: PacketTable| (t.start_offset().max(0) as usize, t.read_end());
+        // Stored words run to offset + stored_words; reads to read_end. Take the larger end.
+        let family_range = |t: PacketTable| {
+            (t.start_offset().max(0) as usize, t.read_end().max(t.offset + t.stored_words()))
+        };
         let family_ranges: Vec<(usize, usize)> = deep.into_iter().chain(shallow).map(family_range).collect();
         let max_shallow = self.shallow_packet_groups.iter().copied().max().unwrap_or(0);
         let carried = |g: usize| {
@@ -1195,8 +1211,7 @@ impl ProblemSpec {
             if table.region != crate::types::MemRegion::Indices && !record.lease_values {
                 return Err("packet record beside the family must live in index storage or leased values".into());
             }
-            let lo = table.start_offset().max(0) as usize;
-            let hi = table.read_end();
+            let (lo, hi) = family_range(table);
             if let Some(&(a, b)) = family_ranges.iter().find(|&&(a, b)| lo < b && a < hi) {
                 return Err(format!("packet record at depth {} words [{lo}, {hi}) overlap a family table [{a}, {b})", record.depth));
             }
