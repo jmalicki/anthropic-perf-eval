@@ -327,9 +327,11 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
                     .find(|o| o.id == right_op_id)
                     .and_then(|o| o.dest)
                     .expect("ALU derive right producer must exist");
-                let left_addr = *ctx.vreg_to_addr.get(&left_dest).expect("left producer VReg in mapping");
+                // A lane of a vector producer (the header vload's known lanes) is its word `lane`.
+                let left_addr =
+                    *ctx.vreg_to_addr.get(&left_dest).expect("left producer VReg in mapping") + info.left_lane as i64;
                 let right_addr =
-                    *ctx.vreg_to_addr.get(&right_dest).expect("right producer VReg in mapping");
+                    *ctx.vreg_to_addr.get(&right_dest).expect("right producer VReg in mapping") + info.right_lane as i64;
 
                 let mut slot: ArrayVec<SlotVal, 6> = ArrayVec::new();
                 slot.push(SlotVal::Str(opcode.as_str().to_string()));
@@ -1004,6 +1006,8 @@ mod tests {
                 left_op_id: 1,
                 right_op_id: 2,
                 opcode: Opcode::Add,
+                left_lane: 0,
+                right_lane: 0,
             }),
         ); // op 3 = op1 + op2
 

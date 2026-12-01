@@ -176,12 +176,27 @@ pub struct Surgery {
 /// # Returns
 /// One entry per op.
 pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn(usize) -> bool) -> Vec<Option<Vec<ConstEncoding>>> {
+    recompute_alternatives_depth(ops, zero, foreign, Some(4))
+}
+
+/// `recompute_alternatives` with the generator's derivation-depth limit given (`None` when
+/// header lanes are constant producers: any value may be derived from available operands).
+pub(super) fn recompute_alternatives_depth(
+    ops: &[SsaOp],
+    zero: bool,
+    foreign: impl Fn(usize) -> bool,
+    max_alu_depth: Option<usize>,
+) -> Vec<Option<Vec<ConstEncoding>>> {
     let mut available: HashSet<i64> = HashSet::new();
     if zero {
         available.insert(0);
     }
     let mut out = Vec::with_capacity(ops.len());
     for (i, op) in ops.iter().enumerate() {
+        // Known lanes (the header vload under a declared header shape) are operands from here on.
+        for v in op.lane_constants.iter().flatten().flatten() {
+            available.insert(*v);
+        }
         if op.opcode != Opcode::ConstChoice {
             out.push(None);
             continue;
@@ -191,8 +206,22 @@ pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn
             if foreign(i) {
                 return own.iter().filter(|e| e.is_ready(&available)).cloned().collect();
             }
+            if max_alu_depth.is_none() {
+                // Header mode: keep every alternative the op already has and add up to two
+                // more that read the new producers, so the model only gains options (the
+                // generator's `take(2)` would otherwise let a lane-based alternative displace
+                // an existing one, and the feature model would not contain the control's).
+                let mut alts = own.clone();
+                let new: Vec<ConstEncoding> = crate::types::compute_const_encodings_alu_ready_depth(value, &available, 4, None)
+                    .into_iter()
+                    .filter(|e| !alts.contains(e))
+                    .take(2)
+                    .collect();
+                alts.extend(new);
+                return alts;
+            }
             let mut alts = vec![ConstEncoding::Load, ConstEncoding::AddImm { value }];
-            alts.extend(compute_const_encodings_alu_ready(value, &available, 2));
+            alts.extend(crate::types::compute_const_encodings_alu_ready_depth(value, &available, 2, max_alu_depth));
             alts
         }));
         if let Some(v) = op.produces_constant {

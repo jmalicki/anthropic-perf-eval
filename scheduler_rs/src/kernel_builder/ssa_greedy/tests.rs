@@ -5797,7 +5797,7 @@ fn test_fixed_alu_derive_is_scheduled_as_derived_or_recorded_as_load() {
         .collect();
     // 8 = 24 - 16: its producers cannot be scheduled before it (all constants are ready at
     // cycle 0 and 8 comes first), so this derivation cannot be honoured.
-    let unsound = (id_of(8), crate::types::AluDeriveInfo { left_op_id: id_of(24), right_op_id: id_of(16), opcode: Opcode::Sub });
+    let unsound = (id_of(8), crate::types::AluDeriveInfo { left_op_id: id_of(24), right_op_id: id_of(16), opcode: Opcode::Sub, left_lane: 0, right_lane: 0 });
     assert!(!derived.contains_key(&unsound.0));
     fixed.insert(unsound.0, ConstChoiceEncoding::AluDerive(unsound.1));
 
@@ -6704,6 +6704,8 @@ fn emit_derived_constant() -> (SsaEmitContext, HashMap<usize, ConstChoiceEncodin
                 left_op_id: i8,
                 right_op_id: i16,
                 opcode: Opcode::Add,
+                left_lane: 0,
+                right_lane: 0,
             }),
         ),
     ]);
@@ -6834,7 +6836,7 @@ fn emit_constant_read_only_by_derivation() -> (SsaEmitContext, HashMap<usize, cr
     }
     let derive = HashMap::from([(
         emit.ops[2].id,
-        crate::types::AluDeriveInfo { left_op_id: emit.ops[0].id, right_op_id: emit.ops[1].id, opcode: Opcode::Add },
+        crate::types::AluDeriveInfo { left_op_id: emit.ops[0].id, right_op_id: emit.ops[1].id, opcode: Opcode::Add, left_lane: 0, right_lane: 0 },
     )]);
     let _ = c8;
     (emit, derive)
