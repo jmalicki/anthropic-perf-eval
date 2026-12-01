@@ -268,35 +268,73 @@ def test_committed_doc_matches_registry():
     assert problems == [], problems
 
 
+def _ok(native, reference, revision="r1"):
+    return _entry(Outcome(native=_program(native), reference=_program(reference)), revision)
+
+
 def test_gate_fails_on_anything_but_match_or_beat(capsys):
-    a, b = "cold/h4-b32-r5/native-base", "cold/h4-b32-r5/native-packet"  # compiler-built natives
+    a, b = "slice/h10-b32-r16/generic-vs-880", "slice/h10-b64-r16/generic-vs-880"  # compiler-built natives
+    c = "public-bank/h6-b8/scratch"
     results = {
         "rungs": {
-            a: {"verdict": "BEAT by 1"},
-            b: {"verdict": "LOSE by 2"},
-            "warm-packet/full": _entry(Outcome(native=_program(4), reference=_program(5)), "x"),
+            a: _ok(4, 5),
+            b: _ok(7, 5),
+            "warm-packet/full": _ok(4, 5),
+            c: _ok(4, 5),
         }
     }
-    assert ladder.gate([a], results) == 0
-    assert ladder.gate([a, b], results) == 1
-    assert ladder.gate(["warm-packet/full"], results) == 1  # research synthesizer: HAND-WRITTEN BEAT
-    assert ladder.gate(["spec-packet/full"], results) == 1  # not run
-    assert ladder.gate(["startup/first-bundles"], results) == 1  # placeholder
+    assert ladder.gate([a], results, revision="r1") == 1  # SLICE-ONLY: a slice reference never passes by default
+    assert ladder.gate([b], results, revision="r1") == 1
+    assert ladder.gate(["warm-packet/full"], results, revision="r1") == 1  # HAND-WRITTEN BEAT
+    assert ladder.gate([c], results, revision="r1") == 1  # CONTROL-ONLY BEAT
+    assert ladder.gate(["spec-packet/full"], results, revision="r1") == 1  # not run
+    assert ladder.gate(["startup/first-bundles"], results, revision="r1") == 1  # placeholder
     out = capsys.readouterr().out
     assert f"FAIL  {b}" in out and "FAIL  warm-packet/full" in out
+
+
+def test_gate_passes_only_fresh_compiler_results(monkeypatch, capsys):
+    rung = Rung(
+        name="t/compiler",
+        family="t",
+        interface="t",
+        machine="full 12/6/2/2/1",
+        contract="t",
+        native_how="t",
+        reference_how="t",
+        reference_kind="public-tape",
+        native_kind="compiler",
+        run=lambda ctx: Outcome(),
+    )
+    monkeypatch.setitem(RUNGS, rung.name, rung)
+    fresh = {"rungs": {rung.name: _ok(4, 5, "r1")}}
+    assert ladder.gate([rung.name], fresh, revision="r1") == 0
+    assert ladder.gate([rung.name], fresh, revision="r2") == 1  # measured at another revision
+    assert ladder.gate([rung.name], fresh, revision="r1+dirty") == 1  # uncommitted changes
+    bare = {"rungs": {rung.name: {"verdict": "BEAT by 1"}}}  # no outcome: never trusted
+    assert ladder.gate([rung.name], bare, revision="r1") == 1
+    assert "STALE (measured at r1, HEAD is r2)" in capsys.readouterr().out
 
 
 def test_deficiencies_order_losses_by_size_then_missing_native():
     results = {
         "rungs": {
-            "slice/h10-b32-r16/895-vs-880": {"verdict": "LOSE by 4"},
-            "slice/h10-b64-r16/895-vs-880": {"verdict": "LOSE by 40"},
-            "880-group-packet/full": {"verdict": "NO-NATIVE"},
-            "warm-packet/full": {"verdict": "BEAT by 1"},
+            "slice/h10-b32-r16/895-vs-880": _ok(9, 5),
+            "slice/h10-b64-r16/895-vs-880": _ok(45, 5),
+            "880-group-packet/full": _entry(Outcome(reference=_program(6)), "r1"),
+            "warm-packet/full": _ok(4, 5),
         }
     }
-    names = [row[2] for row in ladder.deficiencies(results)]
+    rows = {row[2]: row for row in ladder.deficiencies(results)}
+    names = sorted(rows, key=lambda n: rows[n][:2])
     assert names.index("slice/h10-b64-r16/895-vs-880") < names.index("slice/h10-b32-r16/895-vs-880")
     assert names.index("slice/h10-b32-r16/895-vs-880") < names.index("880-group-packet/full")
-    assert "warm-packet/full" in names  # hand-written: open until the compiler emits it
-    assert "spec-packet/full" not in names  # not run: not listed as a defect
+    assert rows["warm-packet/full"][0] == 3  # hand-written: open until the compiler emits it
+    assert rows["spec-packet/full"][4] == "unknown (not run at this revision)"  # not run: listed, not silent
+    assert rows["cold/h4-b32-r5/native-base"][4] == "unknown (not run at this revision)"
+
+
+def test_every_rung_has_an_owner():
+    assert all(rung.owner != "unassigned" for rung in RUNGS.values()), [
+        n for n, r in RUNGS.items() if r.owner == "unassigned"
+    ]

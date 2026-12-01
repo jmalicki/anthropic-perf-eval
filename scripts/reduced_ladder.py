@@ -47,6 +47,7 @@ import argparse
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -157,7 +158,7 @@ class Rung:
     needs: str = ""  # for placeholders: what would fill the missing side
     doc: str = ""
     # Gate bookkeeping (WORKER_RULES: every LOSE / NO-NATIVE rung is a tracked defect).
-    owner: str = "W1"
+    owner: str = "unassigned"  # set in the Rung(...) call or with annotate()
     fix: str = ""  # the optimisation known to close the defect, if any
     fix_state: str = "not started"  # not started | hand-written match | compiler emits it | landed
     reported: str = ""  # external rungs: the owner's reported verdict and where (not run here)
@@ -1069,6 +1070,17 @@ annotate(
     fix_state="hand-written match",  # spec_packet_choice is a research synthesizer (#232)
     fix="packet reads inferred from the scalar spec",
 )
+for _prefix in (
+    "warm-packet/",
+    "spec-packet/",
+    "880-group-packet/",
+    "bank-handoff/",
+    "cold/",
+    "packet-machine/",
+    "public-bank/",
+    "slice/",
+):
+    annotate(_prefix, owner="W1")
 annotate("880-group-packet/", fix="8-lane packet lowering (extend warm-packet to the full group)")
 annotate("kiet865-", owner="W5", fix="4-word record D5/D6 lowering")
 annotate("861-", owner="W5", fix="native lowering on the exported 861 boundary")
@@ -1220,43 +1232,39 @@ def native_minus_bound(native: dict | None, bounds: list[dict]) -> str:
 
 
 def rung_status(name: str, results: dict) -> str:
+    """The rung's verdict, always recomputed from the saved outcome and the registry (kinds, solver
+    status); a saved entry without its outcome is never trusted."""
     rung = RUNGS[name]
     if rung.run is None:
         return placeholder_outcome(rung)
     entry = results["rungs"].get(name)
     if entry is None:
         return "NOT RUN"
-    # recomputed from the registry (native/reference kinds, solver status) when the entry has its outcome
-    return entry_verdict(name, entry) if "outcome" in entry and "status" in entry else entry["verdict"]
+    if "outcome" not in entry or "status" not in entry:
+        return "INVALID (saved entry has no outcome)"
+    return entry_verdict(name, entry)
 
 
 def deficiencies(results: dict) -> list[tuple]:
-    """Open defects, most severe first: LOSE (by size), NO-NATIVE, other unresolved, then
-    hand-written matches and beats (the compiler does not emit them yet)."""
+    """Open defects, most severe first: every LOSE (by size, qualifiers kept in the status), NO-NATIVE,
+    then the unresolved (not run, errors, NOT PROVED, CONTROL-ONLY / SLICE-ONLY comparisons, external
+    rungs), then hand-written matches and beats (the compiler does not emit them yet). Only a bare
+    MATCH / BEAT and NO-REFERENCE are left out."""
     rows = []
     for name, rung in RUNGS.items():
         status = rung_status(name, results)
-        if status.startswith("LOSE by "):
-            rows.append((0, -int(status.split()[-1]), name, rung, status))
+        lose = re.search(r"\bLOSE by (\d+)", status)
+        if rung.family == "external":
+            rows.append((2, 0, name, rung, rung.reported))
+        elif lose:
+            rows.append((0, -int(lose.group(1)), name, rung, status))
         elif status == "NO-NATIVE":
             rows.append((1, 0, name, rung, status))
-        elif rung.family == "external":
-            rows.append((2, 0, name, rung, rung.reported))
-        elif (
-            status.split()[0] in (*PASSING, "HAND-WRITTEN") and rung.native_kind != "compiler" and "LOSE" not in status
-        ):
-            rows.append(
-                (
-                    3,
-                    0,
-                    name,
-                    rung,
-                    status
-                    if status.startswith("HAND-WRITTEN")
-                    else f"{status} (hand-written native: {rung.native_kind})",
-                )
-            )
-        elif status.split()[0] not in PASSING and status not in ("NO-REFERENCE", "NOT RUN"):  # errors
+        elif status == "NOT RUN":
+            rows.append((2, 0, name, rung, "unknown (not run at this revision)"))
+        elif status.startswith("HAND-WRITTEN ") and status.split()[1] in PASSING:
+            rows.append((3, 0, name, rung, status))
+        elif status.split()[0] not in PASSING and status != "NO-REFERENCE":
             rows.append((2, 0, name, rung, status))
     return sorted(rows, key=lambda r: (r[0], r[1], r[2]))
 
@@ -1392,7 +1400,8 @@ def doc_text(results: dict) -> str:
     return (
         DOC_HEAD + f"\n{measured}\n\n## Open deficiencies\n\n"
         "Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-12-01), most severe "
-        "first; hand-written matches stay open until the compiler emits the form at that shape. NO-REFERENCE "
+        "first; hand-written matches stay open until the compiler emits the form at that shape. Rungs not run at "
+        "this revision are listed as unknown (a short list is not a clean bill). NO-REFERENCE "
         "rungs are not defects of the compiler and are listed only in the results.\n\n"
         + deficiency_table(results)
         + "\n\n## Results\n\n"
@@ -1525,14 +1534,22 @@ def gate_select(args) -> list[str]:
     return names
 
 
-def gate(names: list[str], results: dict) -> int:
+def gate(names: list[str], results: dict, revision: str | None = None) -> int:
+    """Exit status 1 unless every named rung has a saved outcome measured at this exact, clean
+    revision and its recomputed verdict is a bare MATCH or BEAT."""
+    revision = revision or git_revision()
     failed = 0
     for name in names:
         status = rung_status(name, results)
+        entry = results["rungs"].get(name)
+        if revision.endswith("+dirty"):
+            status = f"STALE (uncommitted changes: commit, then --gate --fresh); {status}"
+        elif entry is not None and entry.get("revision") != revision:
+            status = f"STALE (measured at {entry.get('revision', '?')}, HEAD is {revision}); {status}"
         ok = status.split()[0] in PASSING
         failed += not ok
         print(f"{'PASS' if ok else 'FAIL'}  {name:48} {status}  owner={RUNGS[name].owner}")
-    print(f"gate: {len(names) - failed}/{len(names)} rungs MATCH or BEAT")
+    print(f"gate: {len(names) - failed}/{len(names)} rungs MATCH or BEAT at {revision}")
     return 1 if failed else 0
 
 
