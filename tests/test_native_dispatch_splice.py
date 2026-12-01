@@ -37,3 +37,7 @@ def test_fused_prefix_scratch_schedule_when_fixture_available():
     result = verify(fixture)
     assert result == {"status": "OPTIMAL", "cycles": 13.0}
     assert verify(fixture, search_four=True) == {"status": "INFEASIBLE", "cycles": None}
+    assert verify(fixture, search_four=True, replicated_relaxation=True) == {
+        "status": "INFEASIBLE",
+        "cycles": None,
+    }

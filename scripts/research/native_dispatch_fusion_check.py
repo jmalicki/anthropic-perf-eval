@@ -42,7 +42,9 @@ def footprint(engine, slot):
     raise ValueError(engine)
 
 
-def verify(fixture, search_four=False):
+def verify(fixture, search_four=False, replicated_relaxation=False):
+    if replicated_relaxation and not search_four:
+        raise ValueError("replicated relaxation requires four-bundle search")
     image, metadata = splice(fixture)
     baseline = json.loads((Path(fixture) / "graded.kernel.json").read_text())["instrs"]
     batches = (
@@ -103,7 +105,9 @@ def verify(fixture, search_four=False):
                 if index != other and operations[index][3] & operations[other][4]:
                     edge(index, other, 0)
     # Conservatively order each original store before all later memory work.
-    for source_offset, stage in enumerate(original_stages):
+    for source_offset, stage in enumerate(
+        original_stages if not replicated_relaxation else []
+    ):
         for later_stage in original_stages[source_offset + 1 :]:
             for index in stage:
                 for other in later_stage:
@@ -128,7 +132,8 @@ def verify(fixture, search_four=False):
             model.Add(start_times[opcode] <= start_times[flows[other + 1]])
     for stage in original_stages:
         for index in stage:
-            model.Add(start_times[index] <= start_times[flows[0]])
+            boundary = flows[-1] if replicated_relaxation else flows[0]
+            model.Add(start_times[index] <= start_times[boundary])
     for engine, capacity in [
         ("alu", 12),
         ("valu", 6),
