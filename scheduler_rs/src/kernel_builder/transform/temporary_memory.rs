@@ -28,11 +28,11 @@ pub struct TemporaryLease {
 struct Access {
     index: usize,
     address: Option<Address>,
-    bounded: Option<(Address, i64)>,
-    before_indices: bool,
+    physical: Option<Range<i64>>,
     opcode: Opcode,
     footprint: Option<MemLocation>,
     width: i64,
+    address_reg: Option<crate::types::VReg>,
     writes: bool,
 }
 
@@ -118,25 +118,28 @@ impl TemporaryMemory {
                     .and_then(|s| s.as_vreg())
                     .and_then(|v| facts.address(&graph, v)),
             };
-            let bounded = bounds.as_ref().and_then(|bounds| {
+            let physical = bounds.as_ref().and_then(|bounds| {
                 let reg = op.srcs.first()?.as_vreg()?;
-                // A LoadOffset uses a specific source lane; the union across all
-                // lanes safely bounds it as well.
-                bounds.reg(reg)?.array_access(&layout, width)
+                // LoadOffset selects one source lane. The full union is safe.
+                let bound = bounds.reg(reg)?;
+                if let Some((address, span)) = bound.array_access(&layout, width) {
+                    let start = relative_to_indices(&layout, address)?;
+                    return Some(start..start.checked_add(span)?);
+                }
+                bound.physical_access(&layout, width, &[7, 8])
+            }).or_else(|| {
+                let address = address.filter(|address| layout.located(*address, width))?;
+                let start = relative_to_indices(&layout, address)?;
+                Some(start..start.checked_add(width)?)
             });
-            let before_indices = op.opcode != Opcode::LoadOffset
-                && op.srcs.first().and_then(|src| match src {
-                    crate::types::Operand::VReg(reg) => facts.value(&graph, *reg),
-                    _ => None,
-                }).is_some_and(|start| start + width <= 7 + n_nodes as i64);
             accesses.push(Access {
                 index,
                 address,
-                bounded,
-                before_indices,
+                physical,
                 opcode: op.opcode,
                 footprint: op.mem_loc,
                 width,
+                address_reg: op.srcs.first().and_then(|s| s.as_vreg()),
                 writes: op.writes_memory(),
             });
         }
@@ -161,28 +164,19 @@ impl TemporaryMemory {
         offsets
     }
 
-    /// Check original access bounds also support the scheduler's footprints.
-    /// Fixed addresses before the indices on both layouts cannot touch either eligible array.
-    fn checked_footprint(&self, access: &Access, backing: MemLocation, address: Address) -> bool {
-        if access.before_indices {
-            return true;
-        }
-        let Some((base, len)) = access.bounded
-            .or_else(|| access.address.map(|a| (a, access.width))) else {
-            return false;
-        };
-        if !self.layout.located(base, len) {
-            return false;
-        }
-        if !self.layout.may_overlap(Some(address), i64::from(backing.width), Some(base), len) {
+    /// Check that the scheduler will serialize every possible access to our
+    /// borrowed words. The proven physical footprint, not the annotation,
+    /// decides whether an access is disjoint.
+    fn checked_footprint(&self, access: &Access, backing: MemLocation, bank: &Range<i64>) -> bool {
+        let Some(actual) = &access.physical else { return false; };
+        let first = actual.start.max(bank.start);
+        let end = actual.end.min(bank.end);
+        if first >= end {
             return true;
         }
         let Some(footprint) = access.footprint else { return false; };
-        if matches!(footprint.offset, MemOffset::Pair { .. }) {
-            return false;
-        }
-        let (start, end) = footprint.word_range();
-        footprint.region == backing.region && start <= base.offset && end >= base.offset + len
+        annotated_span(&self.layout, footprint)
+            .is_some_and(|range| range.start <= first && range.end >= end && footprint.may_alias(&backing))
     }
 
     /// Proposed first write occurs immediately before original op `active.start`, and the
@@ -222,13 +216,13 @@ impl TemporaryMemory {
             ));
         }
 
+        let start = relative_to_indices(&self.layout, address).unwrap();
+        let bank = start..start + width;
         if self.infer_bounds {
-            if let Some(access) = self.accesses.iter()
-                .find(|a| !self.checked_footprint(a, backing, address))
-            {
+            if let Some(access) = self.accesses.iter().find(|a| !self.checked_footprint(a, backing, &bank)) {
                 return Err(Rejection(format!(
-                    "op {} ({}) lacks a proven physical footprint for the temporary lease",
-                    access.index, access.opcode.as_str(),
+                    "op {} ({}) address {:?}, physical {:?}, annotation {:?} lacks a proven physical footprint for the temporary lease",
+                    access.index, access.opcode.as_str(), access.address_reg, access.physical, access.footprint,
                 )));
             }
         }
@@ -248,12 +242,13 @@ impl TemporaryMemory {
             }
         }
         for access in &self.accesses[first..] {
-            if self.infer_bounds && access.before_indices {
-                continue;
-            }
-            let (other, other_width) = access.bounded
-                .map_or((access.address, access.width), |(a, w)| (Some(a), w));
-            if !self.layout.may_overlap(Some(address), width, other, other_width) {
+            let overlap = if self.infer_bounds {
+                let span = access.physical.as_ref().unwrap(); // checked above
+                span.start < bank.end && bank.start < span.end
+            } else {
+                self.layout.may_overlap(Some(address), width, access.address, access.width)
+            };
+            if !overlap {
                 continue;
             }
             if access.index >= active.end && access.writes {
@@ -277,6 +272,37 @@ impl TemporaryMemory {
         }
         Err(Rejection("temporary may survive to final memory".into()))
     }
+}
+
+fn relative_to_indices(layout: &MemoryLayout, address: Address) -> Option<i64> {
+    if address.word == layout.indices_word {
+        Some(address.offset)
+    } else if address.word == layout.values_word {
+        address.offset.checked_add(layout.batch_size)
+    } else if address.word == layout.tree_word {
+        address.offset.checked_sub(layout.n_nodes?)
+    } else {
+        None
+    }
+}
+
+fn annotated_span(layout: &MemoryLayout, location: MemLocation) -> Option<Range<i64>> {
+    let delta = match location.region {
+        MemRegion::Tree => layout.n_nodes?.checked_neg()?,
+        MemRegion::Indices | MemRegion::TreeAndIndexTail => 0,
+        MemRegion::Values => layout.batch_size,
+        MemRegion::InputStorage { batch_size } if i64::try_from(batch_size).ok()? == layout.batch_size => 0,
+        _ => return None,
+    };
+    let (first, last) = match location.offset {
+        MemOffset::Const(offset) => (offset, offset),
+        MemOffset::Range { lo, hi } if lo < hi => (lo, hi - 1),
+        _ => return None, // The hull of a pair does not prove coverage of its holes.
+    };
+    if location.width == 0 {
+        return None;
+    }
+    Some(first.checked_add(delta)?..last.checked_add(delta)?.checked_add(i64::from(location.width))?)
 }
 
 #[cfg(test)]
@@ -304,6 +330,64 @@ mod tests {
             .iter()
             .rposition(|op| op.writes_memory() && op.mem_loc.unwrap().region == region)
             .unwrap()
+    }
+
+    #[test]
+    fn cross_array_tail_blocks_its_real_index_overlap() {
+        let layout = MemoryLayout::problem_with_tree(31, 16);
+        let index = VReg::scalar(2);
+        let values = VReg::scalar(4);
+        let tail = VReg::scalar(5);
+        let payload = VReg::vector(6);
+        let index_bank = MemLocation::block(MemRegion::Indices, 0, VLEN as u32);
+        let values_bank = MemLocation::block(MemRegion::Values, 0, VLEN as u32);
+        let constant = |id, reg, value| {
+            let mut op = SsaOp::new(
+                id, Engine::Load, Opcode::Const, Some(reg), vec![Operand::Imm(value)],
+            );
+            op.produces_constant = Some(value);
+            op
+        };
+        let pointer = |id, reg, header| SsaOp::new(
+            id, Engine::Load, Opcode::Load, Some(reg), vec![Operand::VReg(header)],
+        );
+        let covering = |id, reg, footprint| {
+            let mut op = SsaOp::new(
+                id, Engine::Store, Opcode::Vstore, None,
+                vec![Operand::VReg(reg), Operand::VReg(payload)],
+            );
+            op.mem_loc = Some(footprint);
+            op
+        };
+        let mut read = SsaOp::new(
+            5, Engine::Load, Opcode::Vload, Some(payload), vec![Operand::VReg(tail)],
+        );
+        read.mem_loc = Some(MemLocation::block(MemRegion::TreeAndIndexTail, -7, VLEN as u32));
+        let index_header = VReg::scalar(1);
+        let values_header = VReg::scalar(3);
+        let mut program = SsaProgram {
+            ops: vec![
+                constant(0, index_header, layout.indices_word), pointer(1, index, index_header),
+                constant(2, values_header, layout.values_word), pointer(3, values, values_header),
+                constant(4, tail, layout.n_nodes.unwrap()), read,
+                covering(6, index, index_bank), covering(7, values, values_bank),
+            ],
+            vreg_def: Default::default(),
+            vreg_count: 7,
+            const_alternatives: Vec::new(),
+            zero_vreg: None,
+            vector_group_lanes: Default::default(),
+        };
+        let proof = TemporaryMemory::analyze_bounded(&program, 31, 16).unwrap();
+        assert_eq!(proof.lease(values_bank, 5..5).unwrap().overwrite_index, 7);
+        let error = proof.lease(index_bank, 5..5).unwrap_err();
+        assert!(error.0.contains("before a covering overwrite"), "{}", error.0);
+
+        // A false tree-only annotation cannot provide the required alias edge.
+        program.ops[5].mem_loc = Some(MemLocation::block(MemRegion::Tree, 0, VLEN as u32));
+        let proof = TemporaryMemory::analyze_bounded(&program, 31, 16).unwrap();
+        let error = proof.lease(index_bank, 5..5).unwrap_err();
+        assert!(error.0.contains("lacks a proven physical footprint"), "{}", error.0);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 use super::super::pipeline::passes::transform::TransformOutcome;
 use super::super::SsaProgram;
 use super::graph::SsaGraph;
+use super::rule::Rejection;
 use super::surgery::{Finished, Stamp, Surgery};
 use super::temporary_memory::TemporaryMemory;
 use super::values::{Address, MemoryLayout, ValueFacts};
@@ -96,6 +97,16 @@ pub(super) fn fixed_windows<'a>(
     layout: &'a MemoryLayout,
     at: usize,
 ) -> impl Iterator<Item = Window> + 'a {
+    checked_windows(graph, facts, memory, layout, at).filter_map(Result::ok)
+}
+
+pub(super) fn checked_windows<'a>(
+    graph: &'a SsaGraph<'a>,
+    facts: &'a ValueFacts,
+    memory: &'a TemporaryMemory,
+    layout: &'a MemoryLayout,
+    at: usize,
+) -> impl Iterator<Item = Result<Window, Rejection>> + 'a {
     [
         (MemRegion::Indices, layout.indices_word),
         (MemRegion::Values, layout.values_word),
@@ -112,13 +123,17 @@ pub(super) fn fixed_windows<'a>(
         memory
             .vector_lease_offsets(word, at)
             .into_iter()
-            .filter_map(move |offset| {
+            .map(move |offset| {
                 let location = MemLocation::block(region, offset, VLEN as u32);
-                let lease = memory.lease(location, at..at).ok()?;
-                // The covering store is a DCE root and the dependency pass needs its physical footprint.
-                // Earlier source accesses retain the emitter contract for their footprints.
-                (graph.ops[lease.overwrite_index].mem_loc == Some(location))
-                    .then_some(Window { base, location })
+                let lease = memory.lease(location, at..at)?;
+                // The covering store must advertise its true location so
+                // the dependency pass will serialize the inserted accesses.
+                if graph.ops[lease.overwrite_index].mem_loc != Some(location) {
+                    return Err(Rejection(format!(
+                        "covering op {} has no exact footprint", lease.overwrite_index
+                    )));
+                }
+                Ok(Window { base, location })
             })
     })
 }

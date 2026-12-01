@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::super::{pipeline::passes::transform::TransformOutcome, SsaProgram};
 use super::graph::SsaGraph;
-use super::memory_bank_select::{fixed_address, fixed_windows, select_site, Site, Window};
+use super::memory_bank_select::{checked_windows, fixed_address, select_site, Site, Window};
 use super::route_produced_lanes::unpack;
 use super::surgery::{Finished, Stamp, Surgery};
 use super::temporary_memory::TemporaryMemory;
@@ -264,13 +264,22 @@ pub(crate) fn apply(
                 .flatten()
         })
         .collect();
+    let matching = matched.len();
+    let mut first_refusal = None;
     let mut pairs = Vec::<BankPair>::new();
     let mut uses = Vec::<usize>::new();
     let mut selected = Vec::new();
     let mut eligible = 0;
     for site in matched {
         let at = site.root.index;
-        let windows: Vec<_> = fixed_windows(&graph, &facts, &memory, &layout, at).collect();
+        let windows: Vec<_> = checked_windows(&graph, &facts, &memory, &layout, at)
+            .filter_map(|choice| match choice {
+                Ok(window) => Some(window),
+                Err(reason) => {
+                    first_refusal.get_or_insert(reason.0);
+                    None
+                }
+            }).collect();
         let available = |window: Window| {
             windows
                 .iter()
@@ -308,6 +317,10 @@ pub(crate) fn apply(
     let sites = selected.len();
     let summary = format!("packet grandchild bank: {eligible} legal sites, applying {sites}");
     if sites == 0 {
+        let summary = match first_refusal {
+            Some(reason) if eligible == 0 => format!("{summary}; {matching} structural matches; first lease refusal: {reason}"),
+            _ => format!("{summary}; {matching} structural matches"),
+        };
         return unchanged(program, summary, None);
     }
     let original_count = program.vreg_count;
