@@ -3,6 +3,7 @@
     uv run python -m scripts.research.stage1_features rows SSA.json [--depth 16]
     uv run python -m scripts.research.stage1_features calibrate --out table.json   (builds: needs a slot)
     uv run python -m scripts.research.stage1_features solve table.json [--top 8]
+    uv run python -m scripts.research.stage1_features joint SSA.json [...]
     uv run python -m scripts.research.stage1_features check table.json SSA.json --literals HR,PI,...
 
 Every optional feature is a Boolean literal (user rulings 2026-12-01: choices belong to
@@ -71,12 +72,13 @@ BANKS = list(range(32))
 PAIRS = [tuple(p) for p in itertools.combinations(["HR", "PI", "FOLD", "CP", "VC"], 2)]
 TARGETS = [
     {
-        "offer": "chain (864 chained layout, W3), 32 groups, with all-64 R4/R15 overlap",
+        "offer": "chain (864 chained layout, W5), 32 groups, overlap at R4/R6/R8/R15",
         "fragment_target": 875,
         "fragment_status": "counted (record_fragment.py --chain, simulator-run)",
-        "compiler_today": [918, 922],
-        "compiler_status": "measured: CHAIN32-R4R8 build (928 cycles), "
-        "+CP +R15 x32 assumed additive; whole graph +66.6 lanes per group over the family",
+        "compiler_today": 873,
+        "compiler_status": "measured: CHAINC build (FOLD, HR, VC, CP; greedy 961): rows 871, cert 873; "
+        "joint FLOW/arith bound with SelectChoice free 880 (family all64: 883 rows, 885 joint). "
+        "Earlier step CHAIN32-R4R8: 918-922.",
         "chosen": False,
     },
 ]
@@ -176,6 +178,45 @@ def row_bound(rows: dict[str, int]) -> tuple[int, str]:
     for key, n in rows.items():
         e, t, u = key.split(":")
         best = max(best, (int(t) + int(u) + math.ceil(n / CAP[e]), key))
+    return best
+
+
+def joint_select_bound(ssa: dict, rows: dict[str, int], depth: int = 16) -> tuple[int, int]:
+    """Valid bound with every FLOW SelectChoice free to take one FLOW slot or its VALU form
+    (at least 8 pooled lanes: one multiply_add). If x selects take the VALU form, at least
+    x - (S - s(t, u)) of them lie in row (t, u), where s(t, u) counts selects with head >= t
+    and tail >= u (likewise S - x on FLOW). Returns (min over x of the max row, that x)."""
+    ops = sorted(ssa["ssa_ops"], key=lambda o: o["id"])
+    head: dict[int, int] = {}
+    for o in ops:
+        head[o["id"]] = max((head[p] + 1 for p in o.get("dep_ids", []) if p in head), default=0)
+    children = collections.defaultdict(list)
+    for o in ops:
+        for p in o.get("dep_ids", []):
+            children[p].append(o["id"])
+    tail: dict[int, int] = {}
+    for o in reversed(ops):
+        tail[o["id"]] = max((tail[c] + 1 for c in children[o["id"]]), default=0)
+    sel: collections.Counter = collections.Counter()
+    total = 0
+    for o in ops:
+        if o["opcode"] == "select_choice" and o["engine"] == "flow":
+            total += 1
+            for t in range(min(head[o["id"]], depth) + 1):
+                for u in range(min(tail[o["id"]], depth) + 1):
+                    sel[(t, u)] += 1
+    best = (math.inf, 0)
+    for x in range(total + 1):
+        bound = 0
+        for key, n in rows.items():
+            e, t, u = key.split(":")
+            t, u = int(t), int(u)
+            outside = total - sel[(t, u)]
+            if e == "arith":
+                bound = max(bound, t + u + math.ceil((n + 8 * max(0, x - outside)) / 60))
+            elif e == "flow":
+                bound = max(bound, t + u + n + max(0, total - x - outside))
+        best = min(best, (bound, x))
     return best
 
 
@@ -437,6 +478,9 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     tr = sub.add_parser("tape-rows", help="valid rows of scheduled tapes (e.g. public kernels)")
     tr.add_argument("kernel", nargs="+")
+    jt = sub.add_parser("joint", help="valid bound with SelectChoice free between FLOW and VALU")
+    jt.add_argument("ssa", nargs="+")
+    jt.add_argument("--depth", type=int, default=16)
     r = sub.add_parser("rows")
     r.add_argument("ssa", nargs="+")
     r.add_argument("--depth", type=int, default=16)
@@ -487,6 +531,10 @@ def main() -> int:
             if v.get("kernel"):
                 probes[k].update(certificate_row(v["kernel"]))
         Path(args.out).write_text(json.dumps(table_from_probes(probes)))
+    elif args.cmd == "joint":
+        for p in args.ssa:
+            ssa = load_json(p)
+            print(p, joint_select_bound(ssa, graph_rows(ssa, args.depth), args.depth))
     elif args.cmd == "solve":
         for res in solve(json.loads(Path(args.table).read_text()), args.top):
             print(json.dumps(res))
