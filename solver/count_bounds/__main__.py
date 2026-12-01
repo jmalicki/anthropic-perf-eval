@@ -40,6 +40,9 @@ def main(argv=None):
     ap.add_argument("instance", help="instance JSON, or with --window a scheduler output JSON")
     ap.add_argument("--window", help="T0:T1: cut the instance from the scheduler output JSON's source cycles "
                                      "[T0, T1) (from-ssa); U defaults to the window's source placement")
+    ap.add_argument("--const-forms", default="load,add_imm",
+                    help="with --window: ConstChoice encodings offered, comma separated; add `alu` for the "
+                         "emitter's ALU derivations (const_forms.py)")
     ap.add_argument("--address-forms", action="store_true",
                     help="discover address-form alternatives alongside the window’s other choices")
     ap.add_argument("--write-instance", help="with --window: save the cut instance here")
@@ -54,7 +57,10 @@ def main(argv=None):
     if a.window:
         t0, t1 = (int(x) for x in a.window.split(":"))
         try:
-            inst, source, rep = from_ssa.cut_file(a.instance, t0, t1, a.write_instance, address_forms=a.address_forms)
+            inst, source, rep = from_ssa.cut_file(
+                a.instance, t0, t1, a.write_instance,
+                forms=tuple(a.const_forms.split(",")), address_forms=a.address_forms,
+            )
         except from_ssa.CutRefused as exc:
             print(f"cut refused, nothing derived or imposed: {exc}")
             if a.out:

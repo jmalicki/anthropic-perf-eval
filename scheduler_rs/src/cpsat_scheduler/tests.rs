@@ -7122,7 +7122,7 @@ mod tuning_tests {
         let scoped = CpsatTuning::from_json(Some(r#"{"choice_restrictions": {"scope": "x"}}"#)).unwrap();
         assert!(scoped.choice_restrictions.is_empty());
         for bad in [
-            r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"7": ["load"]}}}"#,
+            r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"7": ["alu:add:1:2"]}}}"#,
             r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"seven": ["fma"]}}}"#,
             r#"{"symmetry_rows": "none", "choice_restrictions": {"count_rows": [{"sites": ["7"], "enc": "fma", "lo": 2, "hi": 1}]}}"#,
             r#"{"choice_restrictions": {"forbid": {}}}"#,
