@@ -257,7 +257,7 @@ This is a gain at reduced size that does not yet carry through end to end. The g
 
   - Ready alone: stage (a) already MATCHes, and 9 is CP-SAT optimal for that op list.
   - Lane+load-bound: (a) LOSEs by 1, (a)+(c) MATCHes, and (a)+(c)+(b) BEATs by 1.
-  - This differs from my earlier estimate: header lanes combine with constants the kernel already loads. For example 255 = 10 + 245, with 245 a loaded constant.
+  - This differs from the earlier estimate: header lanes combine with constants the kernel already loads. For example 255 = 10 + 245, with 245 a loaded constant.
   - 245 and 253 stay load roots under the first-match rule. 245 would be 255 − 10 if 255 came first. 253 needs 2 or 3 as an available scalar (255 − 2, or 256 − 3).
 - The third change is the scalar ConstChoice alternative "derive from header lanes": the `AluDerive` alternatives rooted at the header vload's lanes 0..3 (section 3a). It is not written yet. It is the next change after #258.
 
@@ -292,7 +292,7 @@ So the fix is a choice the solver makes, not a fixed lowering: a **vector ConstC
    - `compute_memory_dependencies` must see the region.
    - Where the window may go is decided by the input-overwrite contract (PR #262: `solver.memory_contract.MemoryContract`; Rust PR #263: `kernel_builder::memory_contract::{MemoryContract, ContractRegion}`, `spec.memory_contract.may_write(region, spec.values_only)`; label a tape with `scripts/memory_contract_report.py`), never by an ad hoc flag. Guard placement with `may_write(region)` and fail with `require_write(region, what="staging window")`. Under the default `frame-preserving` contract, `extra_room` (the words after the values) is writable, and the index array is writable only with values-only output. Header and tree are never writable. The obligation is `kernel_dataflow` replay plus the memory-edge proofs (`verification/memory_alias.py` under Assumption A). It needs no arithmetic identity.
    - Scalar ConstChoice gains `derive(header word i op header word j …)` alternatives rooted at one header vload. This extends the existing `AluDerive`, which `--greedy-const-policy alu-first` uses, with header lanes as roots. Its obligation is a precondition, "header words 0..3 equal the shape" (16, 2047, 256, 10). The dataflow checker needs it either as an input fact or as constants.
-3a. **Small scalar constants from header lanes** (closes `setup/all-broadcasts` together with #258 and #252).
+2a. **Small scalar constants from header lanes** (closes `setup/all-broadcasts` together with #258 and #252).
    - **Base.** W2's header-read (#252, branch `feat/header-vload`) makes header words 0..7 one vload from the zero word, decomposed into lanes. Lanes 0..3 hold rounds, n_nodes, batch and height. These are the same words in both layouts, and their values are the benchmark shape the kernel is compiled for. That is a `FactSource::Program` fact; the dataflow checker already proves "for benchmark headers".
    - **Form A, a transform** `header-constants`, to run after `header-read`. Replace each live `ConstChoice` whose value is reachable from those four lanes in at most two ALU ops (section 3a's search: 1, 2, 3, 8, 9, 16, 19, 33, 4097, 16896, …) by those ALU ops on the lane VRegs. It is cheap to build. It is also blunt: it adds ALU lanes (+21 in the fragment) even for constants first used late, where they land in full cycles.
    - **Form B, a solver choice** (preferred). Header lanes 0..3 become value producers for the existing ALU-derived ConstChoice alternatives (`ConstEncoding::{Add, Sub, Mul, Shift}`, which name operands by value).
@@ -301,13 +301,13 @@ So the fix is a choice the solver makes, not a fixed lowering: a **vector ConstC
      - Only the early constants would then take the ALU form.
      - It touches the CP-SAT ConstChoice model, the greedy const policy and lowering.
    - **Proof obligations.** Each derivation is a concrete identity over the shape constants (Z3, one per value, or the derivation search itself). Plus dataflow replay with benchmark headers on both layouts, and the scratch note of #252: a decomposed header vector stays live, all eight words, until its last lane read, so every derivation must read the lanes early. Form B gets this through the solver's liveness; Form A should refuse constants first read after start-up.
-3b. **Stage (b), the scalar seed `1 = z == z`: held** (coordinator, 2026-12-01). Stages (a) and (a)+(c) already reach MATCH in the fragment (9 cycles to ready; 187 lane+load-bound with (c)). Stage (b) would only turn the lane+load-bound MATCH into BEAT by 1 (186). It is to be implemented only if the compiler-built rung still LOSEs after (a)+(c).
+4a. **Stage (b), the scalar seed `1 = z == z`: held** (coordinator, 2026-12-01). Stages (a) and (a)+(c) already reach MATCH in the fragment (9 cycles to ready; 187 lane+load-bound with (c)). Stage (b) would only turn the lane+load-bound MATCH into BEAT by 1 (186). It is to be implemented only if the compiler-built rung still LOSEs after (a)+(c).
    - **Design (b2), if needed.** Insert a ConstChoice(1) with alternatives {load, add_imm, `EqZero` = `== z, z` on the ALU, no dependency} wherever a Sub/Add alternative of another constant would read 1. Keep it alive with `keep_live` on those consumers.
    - **What it costs.** A new `ConstEncoding` in the CP-SAT model, the greedy and lowering. When no consumer derives from it, the seed costs one ALU lane or one load.
    - **What it buys in the fragment.** 9 = 10 − 1 becomes derivable: the load roots left are 245 and 253, and lane+load-bound goes from 187 to 186.
    - The simpler (b1), `EqZero` only as an encoding of an existing ConstChoice(1), gives other constants nothing to read when the program has no constant 1, and the all-broadcasts cone has none.
 
-3c. **A general limitation: dead code elimination does not count ConstChoice alternatives as uses.** An ALU-derived alternative names its operands by value and resolves them to producer ops, but those reads are not in `srcs`. DCE (`eliminate_ssa_dead_code`, the transform surgery's `dce_live`) therefore removes a producer that only alternatives read. `drop_alternatives_without_producer` then drops the alternatives, instead of keeping the producer for the solver to decide on.
+4b. **A general limitation: dead code elimination does not count ConstChoice alternatives as uses.** An ALU-derived alternative names its operands by value and resolves them to producer ops, but those reads are not in `srcs`. DCE (`eliminate_ssa_dead_code`, the transform surgery's `dce_live`) therefore removes a producer that only alternatives read. `drop_alternatives_without_producer` then drops the alternatives, instead of keeping the producer for the solver to decide on.
    - Today this is harmless, because every producer is also read by real ops.
    - Any feature that adds a producer only for derivations hits it. Examples: a seed constant (stage b), an intermediate constant for two-level derivations (245 = 255 − 10 when 255 is itself derived), or a shared table entry.
    - The proper fix is to make "read by a chosen alternative" an optional use. The producer would live, as an optional interval in CP-SAT and a candidate in the greedy, only when some consumer picks an alternative that reads it, the same way CP-SAT's CSE groups already make a shared subtraction optional.
@@ -327,7 +327,7 @@ So the fix is a choice the solver makes, not a fixed lowering: a **vector ConstC
   - the free startup slots (19 VALU and 50 ALU in cycles 1–6);
   - the LOAD saturation (0 free LOAD slots in cycles 0–80);
   - the staging window never being written.
-- **Not measured:** any whole-kernel cycle count. Change #2 should be worth about 0.4 cycle, #1 at most 3.4 and #3 between −2 and +11 in the fragment brackets. Those are budgets, not results.
+- **Whole kernel:** no gain measured. The one 16-round build of change #2 (on the #257 tree) gave 896 against 895, within the greedy's ±1. Change #2 should be worth about 0.4 cycle, #1 at most 3.4 and #3 between −2 and +11 in the fragment brackets. Those are budgets, not results.
 
 ## Reproduce
 
