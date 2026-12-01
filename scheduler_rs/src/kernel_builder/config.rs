@@ -826,7 +826,7 @@ impl ProblemSpec {
             let (active, _, _) = self.deep_pointer_plan();
             let ordinary_pointer = matches!(
                 self.deep_pointer_mode,
-                DeepPointerMode::Window | DeepPointerMode::WindowFlow | DeepPointerMode::Scalar
+                DeepPointerMode::Window | DeepPointerMode::WindowFlow | DeepPointerMode::Window7 | DeepPointerMode::Window8 | DeepPointerMode::Scalar
             );
             if self.index_form != IndexForm::Mirrored || self.enable_lazy_partition
                 || self.enable_partition_stores || self.enable_trace_ids
