@@ -235,6 +235,8 @@ def schedule(kernel, caps, seconds, *, final_forms=None, workers=8,
         word: model.new_int_var(start + 1, stop, f"ready:{word}")
         for site in kernel.choices for word in site.out.words()
     }
+    if output_windows.keys() - readiness.keys():
+        raise ValueError("an output write window requires a fragment writer for that lane")
     demand = defaultdict(list)
     intervals = defaultdict(list)
     used = {}

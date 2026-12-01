@@ -6,8 +6,18 @@ import pytest
 
 from scripts.public_kernel_archive import canonical, sha256, verify_program
 from scripts.research.frozen_packet_envelope import study
+from scripts.research.frozen_packet_strong_frame import audit_packet
 from scripts.research.packet_load_windows import Footprints
 from verification.memory_alias import MemLayout
+
+
+@pytest.mark.parametrize("field,value", [("rounds", 15), ("batch_size", 128), ("forest_height", 9)])
+def test_frozen_capture_rejects_mismatched_layout_before_alias_analysis(field, value):
+    metadata = {"forest_height": 10, "batch_size": 256, "rounds": 16, field: value}
+    with pytest.raises(ValueError, match="frozen 880 capture requires"):
+        study([], MemLayout.from_metadata(metadata))
+    with pytest.raises(ValueError, match="frozen 880 capture requires"):
+        audit_packet([], metadata, [], {})
 
 
 def test_packet_fences_cover_all_eight_words_and_same_bundle_commit():

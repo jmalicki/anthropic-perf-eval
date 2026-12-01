@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from scripts.public_kernel_archive import verify_program
+from scripts.research.blind_reduced_kernel import Kernel, Port, schedule
 from scripts.research.demanded_packet_select import SelectView, select_views
 from scripts.research.frozen_packet_splice import study
 from scripts.research.frozen_region import FrozenRegion, ScratchPort
@@ -96,6 +97,14 @@ def test_public_880_even_packet_frozen_calendar():
     assert vector["rejected_views"][0]["word"] == 913
     assert vector["physical_proof"]["outside_reads"] > 100000
     assert vector["replay"]["cases"] == 2 and vector["replay"]["cycles"] == 880
+
+
+def test_forwarded_input_has_no_output_write_window():
+    kernel = Kernel()
+    kernel.inputs["forwarded"] = [0]
+    kernel.outputs = (Port("forwarded", 1),)
+    with pytest.raises(ValueError, match="requires a fragment writer"):
+        schedule(kernel, BASE, 5, output_windows={("forwarded", 0): (0, 1)})
 
 
 def test_fixed_issue_times_preserve_idle_cycles():

@@ -293,7 +293,13 @@ def solve(tape, index, sites, memory, seconds, *, hint=False):
     }, splice
 
 
+def require_frozen_880_layout(layout):
+    if layout != MemLayout(forest_height=10, batch_size=256, rounds=16):
+        raise ValueError("the frozen 880 capture requires height 10, batch size 256 and 16 rounds")
+
+
 def study(tape, layout, *, keys=None, discovery_cases=8, cases=32, seconds=30, compare_hints=True):
+    require_frozen_880_layout(layout)
     index = FrozenRegion(tape, (), start=0, stop=len(tape))
     sites, rejected, inferred = _collect(tape, index, keys, discovery_cases)
     memory = Footprints(tape, layout)

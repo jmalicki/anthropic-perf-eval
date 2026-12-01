@@ -10,7 +10,7 @@ from scripts.public_kernel_archive import canonical, sha256, write_new_or_equal
 from scripts.research.demanded_packet_select import SelectView, verify_splices
 from scripts.research import public_880_frame as frame
 from scripts.research.frame_issue_repair import retime_arithmetic
-from scripts.research.frozen_packet_envelope import _collect
+from scripts.research.frozen_packet_envelope import _collect, require_frozen_880_layout
 from scripts.research.frozen_region import FrozenRegion
 from scripts.research.packet_load_windows import Footprints
 from scripts.research.reduced_exact import BASE
@@ -22,6 +22,8 @@ DONOR_SHA = "40df13783044d0d9f41c58cf749978663383cef8e956a02171d736581c64cfb4"
 
 
 def audit_packet(donor, metadata, candidate, report, *, include_ownership=False):
+    layout = MemLayout.from_metadata(metadata, require_complete=True)
+    require_frozen_880_layout(layout)
     if sha256(canonical(donor)) != DONOR_SHA or report["capture_sha256"] != DONOR_SHA:
         raise ValueError("expected the pinned 880 archive")
     mode = report["modes"]["no_hint"]
@@ -34,10 +36,7 @@ def audit_packet(donor, metadata, candidate, report, *, include_ownership=False)
     selected = {tuple(record["group_parity"]): record for record in mode["selected"]}
     if len(selected) != 62 or sites.keys() != selected.keys():
         raise ValueError("expected the complete 62-stream packet witness")
-    memory = Footprints(
-        donor, MemLayout.from_metadata(metadata, require_complete=True),
-        zero_indices=frame.INITIAL_INDEX_READS,
-    )
+    memory = Footprints(donor, layout, zero_indices=frame.INITIAL_INDEX_READS)
     refs = [ref for site in sites.values() for ref in site.region.refs]
     region = index.with_selection(
         refs, start=min(site.region.window.start for site in sites.values()),
