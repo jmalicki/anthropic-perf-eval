@@ -256,6 +256,7 @@ Output options:
 - `--validate` - Validate final values against the reference kernel. Use `--full-output` to include final indices. **The kernel is always saved before validation** (to `kernel_to_validate.json` unless `--save-kernel PATH` is set) so failed runs can be analyzed or re-validated without rebuilding.
 - `--no-dataflow-check` - With `--validate`, skip the symbolic kernel-vs-SSA replay that runs before numeric validation.
 - `--validate-only PATH` - Load kernel from JSON and run validation only (no build).
+- `--memory-contract SPEC` - Which input memory the kernel may leave overwritten: a problem-independent contract (regions declared by a problem instance, each `preserved` / `may-overwrite` / `must-equal`, borrows allowed or not). This benchmark's presets: `frame-preserving` (default: header and tree intact, restored borrows allowed) and `graded` (only the output values observed); per-region overrides and `layouts=`. Recorded in run_options and (when not the default) the saved kernel; `--validate` enforces it on both header layouts and prints the regions changed. API `solver.memory_contract.MemoryContract.may_write(region)`; see [docs/EXECUTION_CONTRACT.md](docs/EXECUTION_CONTRACT.md).
 - `--save-kernel PATH` - Save kernel to this path (default when `--validate`: `kernel_to_validate.json`).
 - `--liveness-detail LEVEL` - Liveness detail in JSON: `none`, `summary`, or `full` (default)
 - `--comment TEXT` - Comment stored in schedule JSON

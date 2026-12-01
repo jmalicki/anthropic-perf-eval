@@ -1,0 +1,118 @@
+# Execution contract
+
+A kernel's number is only meaningful together with the contract it was built and checked under. The memory contract is a problem-independent mechanism: a *problem instance* declares its memory regions, a *contract* gives each region a rule, and the validator, the write-permission API and the emission check work on any instance. This benchmark is one instance (`solver/memory_contract/benchmark.py`); a second, toy instance lives in `tests/test_memory_contract.py`.
+
+The headline result is still the graded harness (`./scripts/check_upstream.sh --strict`: 7-word image, no pause, output values only). The memory contract states, per result, what else was left intact.
+
+## What existed
+
+- `execution_contract` (`scheduler_rs/src/python.rs`, `kernel_build_args.py`): pause observability only. Its value `graded` means "no pause", not anything about memory.
+- `values_only`: which outputs validation compares. Recorded in the saved kernel; `--validate-only` uses it unless a flag overrides.
+- Header layout: implicit. Native kernels read every pointer from the header and run on both layouts; public donors hard-code 7-word addresses and fault on the 8-word one.
+- Frame checks per study, not per build: `FragmentMemory` (docs/research/fragment-memory-contract.md), `scripts/research/public_8*_frame.py`, `frozen_frame_envelope.py`, `frame_*.py`. The generator's validator compared outputs only.
+- Emission: `MemLocation` / `MemRegion` (`scheduler_rs/src/types.rs`) on every load and store, for memory edges. Native emitters keep the frame by construction (tree packet lease saves and restores its band; `encoded_gather_in_place` restores the tree by an XOR involution; route and bank transforms use restored output slices).
+
+## Generic layer (`solver/memory_contract/__init__.py`)
+
+A problem instance (`ProblemInstance`, registered with `register`) declares:
+
+| Declaration | Meaning |
+|---|---|
+| `regions`: `RegionDecl(name, input, output)` | Named regions. `input`: entry contents are problem input (readable initially). `output`: how the region is observed at exit (`None`: not observed) |
+| `ranges(layout, entry)` | Each region's address range in an entry image; may depend on layout and header words (symbolic in the layout parameters) |
+| `layouts` | Memory layouts the problem is posed in |
+| `presets` | Named rule sets, one rule per region |
+| `entry`, `reference`, `execute` | Sample input image, reference final memory, run a kernel (final memory and the addresses ever stored to) |
+| `preconditions` | Facts about the input the instance's generators assume (named, see below) |
+
+A contract (`MemoryContract`) gives every region a rule:
+
+| Attribute | Values |
+|---|---|
+| `final` | `preserved` (final contents equal entry contents), `may-overwrite`, `must-equal` (equal the reference; only for regions declared as outputs) |
+| `restore_allowed` | Under `preserved`: may the kernel store into the region if the entry value is back at exit on every path (a borrow)? Default yes |
+
+plus `layouts` (where it must hold), `observation` (when memory is observed: `final`, or `final+yields` with pause points; scratch is always private) and `preconditions` (recorded). Records name their `problem`; a record without one, or no record, is the default instance's default preset. An unknown problem, preset, region, mode or flag is an error: a typo never weakens or silently changes a contract.
+
+"Overwritten" means the final memory differs from the entry. "Input" is the entry image; when a later step reads a word the kernel itself stored, it reads kernel data, and the contract constrains only what is left at exit (and, with `restore_allowed: false`, whether the region is stored to at all). Pointers are resolved once from the entry image, as in `FragmentMemory`.
+
+Problem-independent API: `MemoryContract.parse(spec, problem=None)`, `may_write(region)` (may it be left changed), `may_borrow(region)` (may it be stored to at all), `require_write(region, what=...)` (raises `ContractViolation` naming the region and the contract), `run_and_check(instrs, contract, shape=...)`, `format_effects`. None of them names a region.
+
+## This benchmark's instance (`solver/memory_contract/benchmark.py`)
+
+Problem `tree-hash`, layouts `frozen7` (upstream image, 7-word header) and `local8` (`problem.py`, 8 words). Regions are resolved from the entry header words, so the names cover both layouts.
+
+| Region | Words | Input | Output |
+|---|---|---|---|
+| `header` | `[0, forest_values_p)` | yes | no |
+| `tree` | `n_nodes` at `forest_values_p` | yes | no |
+| `indices` | `batch_size` at `inp_indices_p` | yes | final indices (`--full-output` only) |
+| `values` | `batch_size` at `inp_values_p` | yes | final values |
+| `extra_room` | every word after the values | no | no |
+
+| Preset | header | tree | indices | values | extra_room |
+|---|---|---|---|---|---|
+| `frame-preserving` (default) | preserved | preserved | may-overwrite | must-equal | may-overwrite |
+| `graded` | may-overwrite | may-overwrite | may-overwrite | must-equal | may-overwrite |
+
+`frame-preserving` is what native kernels rely on: header and tree intact (restored borrows allowed), the index array unobserved under values-only (packet records live there), the extra room as workspace. `graded` is exactly what the upstream harness observes. The output contract is applied on top: under `--full-output`, `observe_indices` makes `indices` must-equal. Overrides: `--memory-contract frame-preserving,tree=may-overwrite`, `graded,layouts=frozen7`, `frame-preserving,header=preserved/no-restore`.
+
+## Enforced vs recorded
+
+| What | Status |
+|---|---|
+| CLI → `kernel_build_args` (or the emission plan's `memory_contract`) → scheduler JSON `run_options.memory_contract` → saved kernel (only when it differs from the default) → `--validate-only` | recorded; legacy files and plans read as frame-preserving |
+| `--validate` / `--validate-only`: every contract layout × seeds {validation seed, 9241}; each region checked against its rule; prints words changed / ever written per region and the presets satisfied | **enforced**, sampled (two seeds, the executed paths of those inputs) |
+| `check_upstream.sh` | verdict unchanged; adds an informational "Memory frame" line |
+| `scripts/memory_contract_report.py --kernel K [--contract S] [--layouts L] [--enforce]` | same check on any tape, donors included |
+| Emission (Stage 1): store legality before scheduling | follow-up PR #263 (Rust, same generic shape) |
+
+All-path restore for kernels with jumps is a job for CFG dataflow replay (#247), not this sampled check.
+
+## Relation to `MemLocation` and `FragmentMemory`
+
+They are the same idea at two scales:
+
+| Contract (kernel) | `FragmentMemory` (fragment / ladder rung) | `MemLocation` (emitter) |
+|---|---|---|
+| region, `ranges(layout, entry)` | `WordRegion` over `Layout` bases, `EntryWord` pointers, `Case` arms | `MemRegion` + `MemOffset` (symbolic offset in a region) |
+| `input` | `reads`, `readable` | loads |
+| `must-equal` | `writes` (named outputs, oracle payloads) | output stores |
+| `preserved`, `restore_allowed` | `borrowed` (restore required); undeclared owned words are preserved with no store | save/restore pairs |
+| `may-overwrite` | `disposable`, layout `discard` | |
+
+One representation can serve both: a `FragmentMemory` resolved on an entry is an instance whose regions are its named reads, writes, borrowed and disposable spans, with every other owned word one `preserved`, `restore_allowed: false` region. That adapter (and the ladder's `Rung.contract` holding a `MemoryContract`) is a follow-up; this PR fixes the record format so both can share it. In the emitter, an instance's region map (`MemRegion` → region names) is the bridge (#263).
+
+## Preconditions (named, not yet enforced)
+
+A future lifted or tagged input program carries the contract, and facts the emitter now "knows" become declared preconditions in the same object. The benchmark instance names the current ones (`TreeHashBenchmark.preconditions`):
+
+- `indices-start-at-zero`: every input index is 0 (mirrored index form, pruned index loads, root broadcast).
+- `header-matches-shape`: header words 0-3 equal the build's rounds, n_nodes, batch_size, forest_height.
+- `tree-is-perfect`: n_nodes = 2^(h+1) - 1 in heap order.
+- `pointers-from-header`: the data pointers are header words 4-6.
+- `word-values`: every word is a 32-bit unsigned value.
+
+A contract records the ones a kernel relies on in `preconditions` (empty today); checking them on sampled inputs and making emitters ask for them is future work.
+
+## How to declare a new problem
+
+1. Subclass `ProblemInstance`; set `name`, `regions`, `layouts`, `presets` (a rule for every region), `default_preset`.
+2. Implement `ranges`, `entry`, `reference`, `execute`.
+3. `register(MyProblem())`. Contracts are then `MemoryContract.parse("preset,region=mode", problem="my-problem")`, records carry `"problem": "my-problem"`, and `run_and_check` validates kernels.
+
+The toy instance in `tests/test_memory_contract.py` is complete in about 30 lines: regions `src` (input) and `dst` (output `src + 1`), one layout, presets `strict` (src preserved, no borrow), `borrow`, `scratch-src` (src may-overwrite). Its tests run the same validator: a kernel that clobbers `src` fails `strict` and passes `scratch-src`; clobber-then-restore fails `strict` and passes `borrow`; a wrong `dst` is reported against the reference.
+
+## Measured (2026-12-01)
+
+`scripts/memory_contract_report.py`, two seeds; words changed at exit / ever written.
+
+| Kernel | Layouts | header | tree | indices | extra_room | Satisfies |
+|---|---|---|---|---|---|---|
+| native 897 witness (docs/research/897-witness) | frozen7, local8 | 0 / 0 | 0 / 0 | 248 / 248 | 0 / 0 | frame-preserving, graded |
+| public 880 | frozen7 (faults on local8) | 7 / 7 | 249 / 249 | 32 / 32 | 0 / 0 | graded |
+| public 864 | frozen7 | 7 / 7 | 511 / 511 | 8 / 8 | 0 / 0 | graded |
+| public 865 | frozen7 | 1 / 1 | 511 / 511 | 32 / 32 | 0 / 0 | graded |
+| public 861 | frozen7 | 7 / 7 | 511 / 511 | 162 / 168 | 0 / 0 | graded |
+
+The native witness writes the index array (packet records, values-only) and nothing else outside the output. No public donor uses the extra room; all four overwrite header and tree. Framing them costs 880→888, 864→903, 861→912 (docs/research/public-*-frozen-frame.md).

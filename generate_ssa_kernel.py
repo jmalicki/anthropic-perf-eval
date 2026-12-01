@@ -25,6 +25,7 @@ Example usage:
 """
 
 import argparse
+import dataclasses
 import json
 import os
 import random
@@ -44,6 +45,8 @@ from kernel_build_args import (
     n_nodes_for_height,
     non_default_emission_options,
 )
+from solver.memory_contract import MemoryContract, format_effects, run_and_check
+from solver.memory_contract.benchmark import observe_indices, shape as problem_shape
 
 BASELINE = 147734
 
@@ -109,6 +112,8 @@ def main():
             args.seed,
             # Omission preserves the output contract recorded by the producer.
             values_only=getattr(args, "values_only", None),
+            # Omission preserves the memory contract recorded by the producer (legacy: frame-preserving).
+            memory_contract=getattr(args, "memory_contract", None),
         )
 
     if getattr(args, "values_only", None) is False and "values-only" in (args.transform or []):
@@ -225,6 +230,8 @@ def main():
         print(f"  scratch_size={scratch_size}, cpsat_scratch_constraint={scratch_constraint}")
     if getattr(args, "scratch_model", "words") != "words":
         print(f"  scratch_model={args.scratch_model}")
+    memory_contract = MemoryContract.parse(json.loads(build_kwargs["run_options_json"]).get("memory_contract"))
+    print(f"  execution_contract={build_kwargs.get('execution_contract')}, memory_contract={memory_contract.name}")
     print()  # Blank line before Rust output
     sys.stdout.flush()  # Ensure header appears before Rust output
 
@@ -266,6 +273,7 @@ def main():
     print(f"\nResults:")
     print(f"  Build time: {build_time:.1f}s")
     print(f"  Cycles: {cycles if cycles is not None else 'unavailable'}")
+    print(f"  Contract: execution {build_kwargs.get('execution_contract')}, memory {memory_contract.name}")
     if speedup is not None:
         print(f"  Speedup: {speedup:.1f}x over baseline ({BASELINE})")
     if counts and args.show_scheduled_cycles:
@@ -308,6 +316,7 @@ def main():
             args.seed,
             values_only=indices_unobserved,
             relaxed_scratch_size=simulator_scratch_size(scratch_size, stats.get("max_addr")) if relaxed else None,
+            memory_contract=memory_contract,
         )
         marked = " [RELAXED SCRATCH: not valid on the machine]" if relaxed else ""
         print(f"\n  Kernel saved to {kernel_path}{marked} (rerun with --validate-only {kernel_path})")
@@ -341,6 +350,9 @@ def main():
             print(f"  {passed_message(indices_unobserved)}")
         else:
             print(f"  FAILED - kernel produces incorrect output")
+            return 1
+        if not check_memory_contract(instrs, memory_contract, args.forest_height, args.batch_size, args.rounds,
+                                     args.seed, values_only=indices_unobserved, scratch_size=sim_scratch):
             return 1
 
     if accounting_error:
@@ -485,6 +497,8 @@ def load_kernel_from_json(path):
             "seed": data.get("seed"),
             "values_only": bool(data.get("values_only", False)),
             "relaxed_scratch": data.get("relaxed_scratch"),
+            # Absent in legacy files: read as frame-preserving (MemoryContract.from_record).
+            "memory_contract": data.get("memory_contract"),
         }
     else:
         raw = data
@@ -687,11 +701,13 @@ def simulator_scratch_size(scratch_size, max_addr):
 
 
 def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, values_only=True,
-                        relaxed_scratch_size=None):
+                        relaxed_scratch_size=None, memory_contract=None):
     """Save instruction list and problem params to JSON so --validate-only uses same params.
 
     relaxed_scratch_size: for a relaxed-scratch build, the scratch words the simulator needs;
-    the file is then marked as not valid on the machine and --validate-only uses that size."""
+    the file is then marked as not valid on the machine and --validate-only uses that size.
+    memory_contract: the build's MemoryContract or spec (None: frame-preserving, as for legacy files);
+    written only when it is not frame-preserving."""
     serializable = []
     for bundle in instrs:
         sb = {}
@@ -706,6 +722,13 @@ def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, v
         "values_only": bool(values_only),
         "instrs": serializable,
     }
+    # Only a non-default contract is written: a file without the field reads as frame-preserving,
+    # so every default kernel stays byte-identical to the files saved before the field existed.
+    # The observation field duplicates execution_contract here and is not what decides it.
+    contract = MemoryContract.parse(memory_contract)
+    if dataclasses.replace(contract, observation="final") != MemoryContract.parse(None):
+        payload = {**{k: v for k, v in payload.items() if k != "instrs"}, "memory_contract": contract.to_json(),
+                   "instrs": serializable}
     if relaxed_scratch_size is not None:
         payload["relaxed_scratch"] = {
             "valid_on_machine": False,
@@ -717,7 +740,7 @@ def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, v
         json.dump(payload, f, indent=2)
 
 
-def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, values_only=None):
+def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, values_only=None, memory_contract=None):
     """Load kernel from JSON and run validation only (no build). Uses params from file if saved."""
     print(f"Loading kernel from {kernel_path}...")
     instrs, saved_params = load_kernel_from_json(kernel_path)
@@ -740,11 +763,41 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
     print("\nValidating against reference kernel...")
     correct = validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only=values_only,
                               scratch_size=scratch_size)
-    if correct:
-        print(f"  {passed_message(values_only)}")
-        return 0
-    print("  FAILED - kernel produces incorrect output")
-    return 1
+    if not correct:
+        print("  FAILED - kernel produces incorrect output")
+        return 1
+    print(f"  {passed_message(values_only)}")
+    contract = MemoryContract.parse(memory_contract) if memory_contract is not None \
+        else MemoryContract.from_record(saved_params)
+    if not check_memory_contract(instrs, contract, forest_height, batch_size, rounds, seed,
+                                 values_only=values_only, scratch_size=scratch_size):
+        return 1
+    return 0
+
+
+def check_memory_contract(instrs, contract, forest_height, batch_size, rounds, seed, *, values_only=True,
+                          scratch_size=None):
+    """Enforce the memory contract (solver/memory_contract): run the kernel on every layout the
+    contract names, on the validation seed and 9241, and check every region's rule (preserved
+    regions against the entry, outputs against reference_kernel2). Prints the regions the kernel
+    changed and the presets it satisfies, so "graded only" is measured. Sampled: the executed
+    paths of these inputs, not a proof for every input."""
+    contract = observe_indices(contract, values_only)
+    seeds = tuple(dict.fromkeys((seed, 9241)))
+    report = run_and_check(instrs, contract, shape=problem_shape(forest_height, batch_size, rounds),
+                           seeds=seeds, scratch_size=scratch_size)
+    print(f"\nMemory contract {contract.name} (preserved: {', '.join(contract.preserved_regions()) or 'none'}; "
+          f"compared: {', '.join(contract.output_regions())}):")
+    print(f"  regions: {format_effects(report)}")
+    print(f"  satisfies: {', '.join(report['satisfies']) or 'no preset'}")
+    if report["ok"]:
+        print(f"  PASSED - memory contract {contract.name} holds on {len(report['samples'])} samples "
+              f"({len(contract.layouts)} layouts x {len(seeds)} seeds; sampled, not all inputs)")
+        return True
+    for problem in report["violations"]:
+        print(f"  !! {problem}")
+    print(f"  FAILED - memory contract {contract.name}")
+    return False
 
 
 def validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only=True, scratch_size=None):

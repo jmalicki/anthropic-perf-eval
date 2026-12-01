@@ -9,7 +9,8 @@
 #
 # Steps: (1) verify the vendored files against upstream/SHA256SUMS, (2) build and save the
 # kernel unless --kernel is given, (3) run upstream's CorrectnessTests (gating), (4) run
-# upstream's SpeedTests (reported; gating only with --strict).
+# upstream's SpeedTests (reported; gating only with --strict). Between them, a report of whether the
+# kernel also preserves the strong memory frame (scripts/memory_contract_report.py; never gating).
 #
 # The kernel is built for forest_height=10, batch_size=256, rounds=16, the only
 # configuration upstream tests. With no build options the greedy scheduler is used, which
@@ -78,6 +79,12 @@ py=python3
 
 echo "== Upstream CorrectnessTests (kernel: $kernel) =="
 "$py" -E -S upstream/tests/submission_tests.py CorrectnessTests
+
+# Not graded: whether the kernel also preserves the strong frame (header and tree intact) on the
+# frozen layout. Informational only; it never changes this script's verdict.
+echo "== Memory frame (informational, not graded) =="
+PYTHONPATH=. "$py" -m scripts.memory_contract_report --kernel "$kernel" --contract frame-preserving \
+  --layouts frozen7 || echo "memory frame report unavailable"
 
 echo "== Upstream SpeedTests =="
 if "$py" -E -S upstream/tests/submission_tests.py -v SpeedTests; then
