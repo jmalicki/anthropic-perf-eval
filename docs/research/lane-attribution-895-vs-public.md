@@ -135,15 +135,13 @@ This agrees with W3's write-provenance trace (`scripts/research/node_c5_provenan
 | 895 | 1,024 | 255 (d0–d7) | 1,279 | 255 (`^` lanes at d0–d7) |
 | 864 | 768 | 511 (d0–d8) | 1,279 | 511 |
 | 880 | 1,024 | 273 | 1,297 | 273 |
-| 861 | 768 here, 769 in W3's trace | 510 + 1 (see below) | 1,279 | 511 on seed 123 |
+| 861 | 768 | 511 (510 + the root, see below) | 1,279 | 511 on seed 123 |
 
 - **What is not in the "Tree-word XORs here" column.** The remaining tree-preprocessing lanes are not XORs: our 27 two-word `+`/`−` deltas, four `|` copies in 864, and one `+` in 861.
-- **861.** Both traces find 1,279 C5 XOR lanes on seed 123 and differ on how to split one lane.
-  - 510 lanes XOR C5 into a tree word loaded from memory.
-  - One more lane XORs C5 into a lane of a `vbroadcast` whose value depends only on header and tree words, with no input-value taint.
-  - That lane encodes a tree-derived value, so it is not a restore of hash state. This partition counts it as tree preprocessing: 768 restores plus 511 encodes.
-  - W3's trace counts it as a restore (769 + 510), because its operand is not a direct tree load.
-  - On seed 9241 the 861 executes one fewer tree-word encode (509), because its dispatch path differs. That is part of the seed dependence noted under Checks.
+- **861.** Both traces count 768 restores and 511 encodes, 1,279 C5 XOR lanes in all (W3's #253 at head 885e6147 agrees).
+  - 510 encodes act on tree words delivered by VLOAD lanes.
+  - The 511th encodes the root: one scalar XOR of C5 with a broadcast of `tree[0]`, at cycle 10 on seeds 123 and 9241. Its operand carries no input-value taint, so this partition counts it as tree preprocessing.
+  - An earlier version of W3's table counted that lane as a restore (769 + 510).
 - **The +256 is not excess work.** The +256 in the hash-repair row and the −256 d8 adjustment net out within this partition. The −260 "other XOR roles" in [child-xor-accounting.md](child-xor-accounting.md) is the same 256.
 - **What is left against 861.** Of the lanes the hash trace matches to a mechanism, only the parity difference (+4) remains. The real XOR excess is the 768 sibling-arm lanes in `select/route`.
 
