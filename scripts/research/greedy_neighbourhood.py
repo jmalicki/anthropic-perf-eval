@@ -106,6 +106,10 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
             build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **options)
             baseline = json.loads(base_path.read_text())
             sites = sorted(match_sites(baseline), key=lambda s: s["region"]["group"])
+            if not sites and set(encoding) != {"a"}:
+                # Never build the arm silently without the requested forms (a transform that
+                # renumbers or rewrites the address cone can hide every site).
+                raise ValueError(f"address forms {encoding!r} requested but no three-bit address site matched")
             if sites:
                 enc = (encoding * len(sites))[:len(sites)] if len(encoding) < len(sites) else encoding
                 options.update(materialise({str(s["address"]): f for s, f in zip(sites, enc)}, baseline))
