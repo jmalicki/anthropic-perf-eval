@@ -14,9 +14,10 @@ inputs (values of items 0 .. 8G-1 vs the frozen reference); this is a sampled ch
 proof that the slice is closed for every input.
 
 The thinned program is then rescheduled with ``scripts.reschedule_kernel.greedy`` (height
-priority) over exact scratch edges and a conservative memory order (every pair of kept
-memory ops with at least one store keeps its program order), and the rescheduled program is
-checked the same way. Both programs run on the full b256 frozen image and read only what
+priority) over the graph ``scripts.kernel_lift.lift`` builds for it: exact scratch edges at the
+kept addresses and memory edges only where Z3 finds two addresses can be equal (Assumption A;
+``--memory program`` instead keeps every pair with a store in program order), and the
+rescheduled program is checked the same way. Both programs run on the full b256 frozen image and read only what
 the kept slots read; the interface is f(tree, values[0:8G]) -> values[0:8G] with zero
 initial indices, i.e. the cold h10/r16 kernel at batch 8G, values only, on the public
 tape's own fixed addresses (its ABI, not the native one).
@@ -233,24 +234,37 @@ def counts(bundles) -> dict:
     return {e: c[e] for e in ENGINES}
 
 
-def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))) -> dict:
-    from scripts.kernel_lift import asap
+MEMORY_ORDERS = ("alias", "program")
+
+
+def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128)), memory: str = "alias") -> dict:
+    """memory="alias": scratch and memory edges from scripts.kernel_lift.lift on the thinned
+    program (memory edges only where Z3 finds the addresses can be equal, Assumption A).
+    memory="program": exact scratch edges, memory ops in program order wherever a store is
+    involved (no alias analysis)."""
+    from scripts.kernel_lift import asap, lift
     from scripts.reschedule_kernel import emit, greedy
+    from verification.memory_alias import MemLayout
 
     kept, traced = slice_tape(tape, groups)
     thinned = thinned_program(tape, kept)
     thinned_cycles = check(tape, thinned, groups, check_seeds)
-    graph = conservative_graph(thinned)
+    if memory == "alias":
+        graph = lift(thinned, MemLayout.from_metadata(tape))
+    elif memory == "program":
+        graph = conservative_graph(thinned)
+    else:
+        raise ValueError(f"memory must be one of {MEMORY_ORDERS}")
     start = greedy(graph, "height")
     rescheduled = emit(graph, start)
     rescheduled_cycles = check(tape, rescheduled, groups, check_seeds)
     return {
-        "groups": groups, "kept_slots": len(kept), "traced_inputs": traced,
+        "groups": groups, "kept_slots": len(kept), "traced_inputs": traced, "memory_order": memory,
         "check_seeds": [check_seeds[0], check_seeds[-1], len(check_seeds)],
         "thinned": {"cycles": thinned_cycles, "issues": counts(thinned)},
         "rescheduled": {"cycles": rescheduled_cycles, "issues": counts(rescheduled)},
         # Longest latency path of the rescheduled graph (scratch edges at the kept addresses and
-        # the conservative memory order): a lower bound for that graph only.
+        # the chosen memory edges): a lower bound for that graph only.
         "graph_critical_path": max(asap(graph)) + 1,
         "rescheduled_bundles": rescheduled,
     }
@@ -260,6 +274,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tape", type=Path)
     parser.add_argument("--groups", type=int, nargs="+", default=[4])
+    parser.add_argument("--memory", choices=MEMORY_ORDERS, default="alias")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     tape = json.loads(args.tape.read_text())
@@ -267,7 +282,7 @@ def main(argv=None) -> int:
     for g in args.groups:
         if not 1 <= g <= tape["batch_size"] // VLEN:
             parser.error("--groups must be between 1 and batch_size/8")
-        row = measure(tape, g)
+        row = measure(tape, g, memory=args.memory)
         bundles = row.pop("rescheduled_bundles")
         rows.append(row)
         print(json.dumps(row), flush=True)

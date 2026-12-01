@@ -469,33 +469,74 @@ def capacity_floor(issues: dict[str, int]) -> int:
     return max(-(-issues[e] // FULL_CAPS[e]) for e in ENGINES)
 
 
-def _batch_slice(public: int, batch: int):
+NATIVE_895 = ROOT / "artifacts" / "native" / "895.kernel.json"
+NATIVE_895_SHA = "fcf048e95be1388dd480b20cf782ee005daf2994a584b3fb8c7c51243e74fc45"
+
+
+def native_895_tape() -> dict:
+    if not NATIVE_895.exists():
+        raise MissingInput(
+            f"{NATIVE_895} absent: build the graded 895 with `uv run python -m scripts.research.graded_root_prefixes "
+            "--rounds 16 --out <dir>` (a 16-round build) and copy <dir>/r16-incumbent.kernel.json there")
+    return json.loads(NATIVE_895.read_text())
+
+
+def tape_sha(tape: dict) -> str:
+    import hashlib
+
+    return hashlib.sha256(json.dumps(tape["instrs"], separators=(",", ":")).encode()).hexdigest()
+
+
+def cached_slice(tape: dict, groups: int, out: Path) -> dict:
+    """public_batch_slice.measure, cached by tape digest and group count."""
+    from scripts.research.public_batch_slice import measure
+
+    path = out / "slices" / f"{tape_sha(tape)[:16]}.g{groups}.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    row = measure(tape, groups)
+    row.pop("rescheduled_bundles")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(row) + "\n")
+    return row
+
+
+def _slice_program(row: dict, what: str, batch: int) -> Program:
+    checked = (f"values of items 0..{batch - 1} vs frozen reference on the full b256 image, "
+               f"{row['check_seeds'][2]} inputs; slice closure sampled ({row['traced_inputs']} traced inputs, "
+               "stable for 16)")
+    return Program(row["rescheduled"]["cycles"], row["rescheduled"]["issues"], checked,
+                   note=f"{what} slice ({row['kept_slots']} slots), greedy-rescheduled with Z3 memory edges; "
+                        f"original-order thinned program {row['thinned']['cycles']} cycles")
+
+
+def _slice_bounds(row: dict, side: str) -> list[Bound]:
+    return [Bound(capacity_floor(row["rescheduled"]["issues"]), f"{side} slice op multiset", "capacity floor"),
+            Bound(row["graph_critical_path"], f"{side} slice graph (kept addresses, Z3 memory edges)",
+                  "longest latency path")]
+
+
+def _batch_slice(public: int, batch: int, native_kind: str):
     groups = batch // 8
 
     def run(ctx: Context) -> Outcome:
-        from scripts.research.public_batch_slice import measure
-
-        tape = json.loads(public_tape(public).read_text())
-        sliced = measure(tape, groups)
-        native = call_isolated("scripts.reduced_ladder:native_cold_row", 10, batch, 16, "packet",
-                               str(ctx.out / "reduced-full"))
-        ref = sliced["rescheduled"]
-        checked_ref = (f"values of items 0..{batch - 1} vs frozen reference on the full b256 image, "
-                       f"{sliced['check_seeds'][2]} inputs; slice closure sampled ({sliced['traced_inputs']} "
-                       "traced inputs, stable for 16)")
-        return Outcome(
-            native=Program(native["cycles"], native["slots"],
-                           "PROVED + PASSED (values only), both layouts, seeds 123/9241",
-                           note="generic native flags (reduced_full_kernels packet mode), greedy; "
-                                "not the 895 configuration"),
-            reference=Program(ref["cycles"], ref["issues"], checked_ref,
-                              note=f"{public} tape slice ({sliced['kept_slots']} slots), greedy-rescheduled; "
-                                   f"original-order thinned program {sliced['thinned']['cycles']} cycles"),
-            bounds=[Bound(capacity_floor(ref["issues"]), "reference slice op multiset", "capacity floor"),
-                    Bound(sliced["graph_critical_path"], "reference slice graph (kept addresses, memory in "
-                          "program order)", "longest latency path"),
-                    Bound(capacity_floor(native["slots"]), "native op multiset", "capacity floor")],
-        )
+        ref_row = cached_slice(json.loads(public_tape(public).read_text()), groups, ctx.out)
+        reference = _slice_program(ref_row, f"{public} tape", batch)
+        bounds = _slice_bounds(ref_row, "reference")
+        if native_kind == "895":
+            tape = native_895_tape()
+            nat_row = cached_slice(tape, groups, ctx.out)
+            native = _slice_program(nat_row, f"native 895 tape (sha256 {tape_sha(tape)[:12]}"
+                                    + ("" if tape_sha(tape) == NATIVE_895_SHA else ", NOT the pinned 895") + ")",
+                                    batch)
+            bounds += _slice_bounds(nat_row, "native")
+        else:
+            row = call_isolated("scripts.reduced_ladder:native_cold_row", 10, batch, 16, "packet",
+                                str(ctx.out / "reduced-full"))
+            native = Program(row["cycles"], row["slots"], "PROVED + PASSED (values only), both layouts, seeds 123/9241",
+                             note="generic native flags (reduced_full_kernels packet mode), greedy")
+            bounds.append(Bound(capacity_floor(row["slots"]), "native op multiset", "capacity floor"))
+        return Outcome(native=native, reference=reference, bounds=bounds)
     return run
 
 
@@ -510,20 +551,28 @@ def native_cold_row(height: int, batch: int, rounds: int, mode: str, out: str) -
     return {"cycles": row["cycles"], "slots": {e: row["slots"][e] for e in ENGINES}}
 
 
-for _public in (880, 864, 865):
-    for _batch in (32, 64, 128):
-        register(Rung(
-            name=f"slice/h10-b{_batch}-r16/{_public}", family="batch-slice",
-            interface=(f"cold h10/r16 kernel on {_batch} items: tree + values[0:{_batch}] (zero indices) -> "
-                       f"final values[0:{_batch}]"),
-            machine="full 12/6/2/2/1",
-            contract=("values only. Native: its own batch-{b} graded layout. Reference: the public tape's fixed "
-                      "b256 frozen addresses (items >= {b} ignored)").format(b=_batch),
-            native_how="generate_ssa_kernel.py greedy, reduced_full_kernels packet mode at h10/b{}/r16".format(_batch),
-            reference_how=(f"scripts/research/public_batch_slice.py: word-level slice of the {_public} tape for "
-                           f"groups 0..{_batch // 8 - 1}, greedy-rescheduled (scripts.reschedule_kernel.greedy)"),
-            reference_kind="public-tape", run=_batch_slice(_public, _batch), cost="medium",
-            doc="docs/research/reduced-ladder.md"))
+for _native in ("895", "generic"):
+    for _public in (880, 864, 865):
+        for _batch in (8, 32, 64, 128):
+            if _native == "generic" and _batch == 8:
+                continue  # the generic packet mode needs 32 index words
+            register(Rung(
+                name=f"slice/h10-b{_batch}-r16/{_native}-vs-{_public}", family="batch-slice",
+                interface=(f"cold h10/r16 kernel on {_batch} items: tree + values[0:{_batch}] (zero indices) -> "
+                           f"final values[0:{_batch}]"),
+                machine="full 12/6/2/2/1",
+                contract=("values only. " + (
+                    "Both sides: slices of full b256 tapes on their fixed frozen addresses (items >= {b} ignored)"
+                    if _native == "895" else
+                    "Native: its own batch-{b} graded layout. Reference: the public tape's fixed b256 frozen "
+                    "addresses (items >= {b} ignored)")).format(b=_batch),
+                native_how=("the graded 895 tape (artifacts/native/895.kernel.json), sliced and rescheduled exactly "
+                            "as the reference" if _native == "895" else
+                            f"generate_ssa_kernel.py greedy, reduced_full_kernels packet mode at h10/b{_batch}/r16"),
+                reference_how=(f"scripts/research/public_batch_slice.py: word-level slice of the {_public} tape for "
+                               f"groups 0..{_batch // 8 - 1}, greedy-rescheduled over kernel_lift's graph"),
+                reference_kind="public-tape", run=_batch_slice(_public, _batch, _native), cost="medium",
+                doc="docs/research/reduced-ladder.md"))
 
 
 # ============================================================================
@@ -649,17 +698,19 @@ def markdown_table(results: dict, names=None) -> str:
 FAMILY_NOTES = {
     "batch-slice": (
         "The public builders assert h10/b256/r16, so no public kernel can be captured at a reduced shape. "
-        "These rungs keep the public emission and reduce the batch: `scripts/research/public_batch_slice.py` "
-        "executes the tape, records for every written word the words it was computed from (lane-exact; scalar "
+        "These rungs keep the full-size emissions and reduce the batch: `scripts/research/public_batch_slice.py` "
+        "executes a tape, records for every written word the words it was computed from (lane-exact; scalar "
         "operands and addresses feed every lane, memory by concrete address), and keeps every slot that owns a "
         "word in the backward closure of the final values of items 0..8G-1, unioned over random inputs until 16 "
         "in a row add nothing. Vector ops shared with other groups stay whole; their other lanes compute "
-        "garbage that nothing reads. The kept slots are rescheduled by `reschedule_kernel.greedy` over exact "
-        "scratch edges and memory ops kept in program order wherever a store is involved (no alias analysis), "
-        "and the result is checked on 128 fresh inputs. The slice closure is sampled, not proved. The "
-        "reference runs on the public tape's fixed b256 addresses, the native on its own b{8G} layout: the same "
-        "function, different ABIs. The native side here is the generic compile (`reduced_full_kernels` packet "
-        "mode), not the 895 configuration; slicing the 895 tape the same way is the like-for-like follow-up."),
+        "garbage that nothing reads. The kept slots are rescheduled by `reschedule_kernel.greedy` and checked "
+        "on 128 fresh inputs. The slice closure is sampled, not proved. `895-vs-*` rungs slice the graded 895 "
+        "tape with the same slicer and rescheduler (like for like: both are b256 emissions on fixed frozen "
+        "addresses); `generic-vs-*` rungs compile natively at the reduced batch with generic flags (not the "
+        "895 configuration). **Regime caveat:** at b8-b128 the slices sit near the longest path of their own "
+        "graph and far above their capacity floor, i.e. they are latency-bound, while the b256 kernels are "
+        "throughput-bound. A batch-slice verdict therefore compares per-group dependence depth plus setup, not "
+        "the work-lane gap that separates 895 from 880 at full size."),
     "public-fragment": (
         "Retained slices of public tapes replayed in their original bundles. Their spans are not compacted "
         "programs and are never compared."),
