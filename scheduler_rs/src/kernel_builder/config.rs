@@ -614,8 +614,20 @@ impl ProblemSpec {
     }
 
     pub(super) fn packet_group_reads(&self, table: PacketTable, depth: usize, group: usize) -> bool {
+        // A family table (deep or shallow) is not filtered by the record users at its depth:
+        // beside the family, records and the family serve disjoint groups.
+        if !self.is_record_table(table) {
+            return true;
+        }
         self.packet_record_uses(table.depth, group)
             && (table.shared.is_none() || depth != table.depth + 3 || self.shared_record_user(table.depth, group))
+    }
+
+    /// Whether `table` is the packet record table at its depth (not a family table).
+    fn is_record_table(&self, table: PacketTable) -> bool {
+        self.packet_record_at(table.depth).is_some_and(|record| {
+            record.offset == table.offset && record.region == table.region && record.stride() == table.stride()
+        })
     }
 
     /// Match a producer and its consumers inside the same tree visit: a packet record table

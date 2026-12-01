@@ -1715,7 +1715,9 @@ impl SsaTickTockKernelBuilder {
         terms: &(VReg, Vec<VReg>, Vec<VReg>, Vec<VReg>),
         full_two_bit: bool,
     ) -> VReg {
-        let (old_round, old_address) = self.ctx.packet_address[group].unwrap();
+        let (old_round, old_address) = self.ctx.packet_address[group].unwrap_or_else(|| {
+            panic!("packet address reuse for group {group} at round {:?} needs a prior packet address (prior round {prior}, depth {depth})", self.emit.current_round)
+        });
         debug_assert_eq!(old_round, prior);
         let (scale, narrow, tail, full) = terms;
         let biases = if full_two_bit { full } else { narrow };

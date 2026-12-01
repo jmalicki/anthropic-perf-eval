@@ -51,3 +51,27 @@ uv run python -m scripts.research.deep_cone_rung OUT/half.kernel.json --cycles 9
 - **D7 address.** For record users, D7 needs no record table: `half = select(b5, lr, rr)`, `p7 = FMA(b6, −1, half)`.
 - **Hand-off.** `p7` must become the group's deep pointer in the deep-pointer layout the plan uses (`WindowFlow` in the 895). From D8 on, the existing pointer recurrence (`advance_deep_pointer`) takes over, so the mirrored-index rebuild (4 FMAs, a SUB and an AND per group) disappears. The hand-off is the delicate part: the bias and window lane of `p7` must equal the pointer the family path would have carried into R8. The address-form and dual-header checks are the gate.
 - **Contract.** Frame-preserving: the tree is only read.
+
+## Dose results (slot session, 16 rounds, plan point, justify 10)
+
+Piece (ii) compiled. One fix was needed: `packet_group_reads` had filtered the family tables by the record users at the same depth, and now applies only to record tables. The Rust config/transform/packet tests (66) and the Python plan/build-args tests pass. Every kernel below is PROVED and PASSED (`scripts/research/greedy_neighbourhood.py --only plan/justify10`). Option sets: `docs/studies/record-dose-options.json`.
+
+| Arm | 895 plan | 892 recipe |
+|---|---|---|
+| Control | 895 (53,270 lanes) | 892 (53,113 lanes) |
+| Dose: groups 28–31 on half-anchor D3/D5 records | 924 (+1,571 lanes) | 919 (+1,563) |
+| Dose: groups 24–31 | 932 (+1,967) | 928 (+2,047) |
+| 892 with the dose groups' R15/R4 overlap selects dropped, no records | — | 893 (28–31), 894 (24–31) |
+
+**Verdict: LOSE by 25–35 cycles.** That is far outside the ±1 greedy noise, so the full neighbourhood was not run. On 892 the records alone cost 26 and 34 cycles over the rows-only arm, about 390 arithmetic lanes per group moved.
+
+The cause is the switch of families, not the D5 address. A group on records saves 8 lanes at D5 and gives up every family optimization at once:
+- the packed D5–D7 packet;
+- the pack-xor and affine-address sites and the R7 grandchild bank;
+- the R5/R8 address carries and the R8 deep pointer, so D7 goes through the mirrored-index chain and D8/D9 through index arithmetic.
+
+**Next for piece 1: inside the family.** The packed packet's D5 address must itself become one FMA. The options:
+- move its table to the 512-word Indices+Values span, where the bilinear layout fits (#259, §5a);
+- or give the family's D3 shallow table a stride-4 record with D5 half-anchors (#259, §5d).
+
+D7 then needs a pointer word in the packed record, the piece (i) design above.
