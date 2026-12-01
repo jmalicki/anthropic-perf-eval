@@ -93,6 +93,7 @@ from typing import cast
 
 import z3
 
+from solver.finite_jump_domains import Unknown, validate_slot
 from verification.kernel_dataflow import _FOLD, VLEN, Terms, _execute
 
 SLOT_LIMITS = {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1, "debug": 64}
@@ -691,6 +692,13 @@ class CfgMachine:
             if engine == "debug":
                 continue
             for slot in slots:
+                # Opcode, arity and scratch operand ranges (0..1535), as the machine requires;
+                # pause is a no-op in the graded harness and has no operands.
+                if not (engine == "flow" and tuple(slot) == ("pause",)):
+                    try:
+                        validate_slot(engine, tuple(slot))
+                    except Unknown as exc:
+                        raise Unsupported(f"pc {pc}: {exc}: {engine} {tuple(slot)}") from None
                 slot = list(slot)
                 if engine == "store":
                     base = read(slot[1])
@@ -754,9 +762,14 @@ class CfgMachine:
             choices = [(terms.const_value(t), None)]
         else:
             choices = self.prover.split(t)
-            if choices is None:
+            if choices is not None:
+                # A split's conditions cover every leaf assignment: exhaustive in any context,
+                # so a later merge may drop their disjunction without asking Z3.
+                self.covers.add(frozenset(c for _, c in choices))
+            else:
+                # Enumerated under this path's condition only: not registered (reusing it in
+                # another context could weaken a merged path condition).
                 choices = [(v, terms.binop("==", t, terms.const(v))) for v in self.prover.values(state.cond, t)]
-            self.covers.add(frozenset(c for _, c in choices))
         targets = [v for v, _ in choices]
         table = self.tables.get(pc)
         self._record_fork(pc, state, targets, table)
@@ -1108,7 +1121,7 @@ def format_report(report: CfgReport, limit: int = 5) -> str:
             lines.append(f"  cycles: worst {report.cycles_max}, best {report.cycles_min} ({shape}; exact: "
                          f"each value is the length of a path some input takes)")
         else:
-            lines.append(f"  cycles: worst <= {report.cycles_max}, best {report.cycles_min} ({shape}; upper bound: "
+            lines.append(f"  cycles: worst <= {report.cycles_max}, best >= {report.cycles_min} ({shape}; bounds: "
                          f"some values could not be confirmed feasible)")
     if report.ok:
         lines.append("  PROVED - every feasible path ends with the specified effects, for all inputs")

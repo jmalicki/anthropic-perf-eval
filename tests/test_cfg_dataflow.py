@@ -397,3 +397,18 @@ def test_infeasible_split_path_does_not_raise_the_worst_case():
     assert report.status == "EXPLORED"
     assert report.forks[0].targets == (10, 11, 12, 13)  # the split over-approximates
     assert report.cycle_values == (7,) and report.cycles_exact  # pcs 0-4, 10 or 13, 20
+
+
+def test_scratch_operands_out_of_range_are_rejected_and_pause_is_a_no_op():
+    # Review of the stack: word 2000 is beyond the machine's 1,536 scratch words; the
+    # machine faults, so the replay must not prove it.
+    terms = Terms()
+    code = [{"alu": [("+", 2000, 1, 2)]}, {"store": [("store", 3, 2000)]}]
+    report = verify(code, Spec({}, {}), live_ins=[1, 2, 3], terms=terms)
+    assert report.status == "UNKNOWN" and "scratch" in report.findings[0].message
+    # pause has no operands and is a no-op under the graded harness.
+    terms = Terms()
+    s1 = terms._intern(("in", 1))
+    code = [{"flow": [("pause",)]}, {"alu": [("+", 5, 1, 0)]}]
+    report = verify(code, Spec({5: s1}, {}), live_ins=[1], terms=terms)
+    assert report.ok and report.cycle_values == (2,)
