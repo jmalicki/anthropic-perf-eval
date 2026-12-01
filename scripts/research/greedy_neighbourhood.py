@@ -51,7 +51,7 @@ PLAN = ROOT / "docs/studies/stage1-portable-address-902-plan.json"
 GROUP_STEPS = [32, 24, 20, 16, 12, 8]
 
 
-def neighbourhood(options: dict) -> list[tuple[str, dict]]:
+def neighbourhood(options: dict, justified_only: bool = False) -> list[tuple[str, dict]]:
     """(label, overrides) of the fixed neighbourhood around the plan's own settings."""
     stagger = options.get("greedy_stagger_cycles", 12)
     gif = options.get("greedy_groups_in_flight", 16)
@@ -71,7 +71,8 @@ def neighbourhood(options: dict) -> list[tuple[str, dict]]:
     out = []
     for label, over in points:
         out.append((f"{label}/justify{justify}", {**over, "greedy_justify": justify}))
-        out.append((f"{label}/nojustify", {**over, "greedy_justify": 0}))
+        if not justified_only:
+            out.append((f"{label}/nojustify", {**over, "greedy_justify": 0}))
     return out
 
 
@@ -159,6 +160,8 @@ def main() -> int:
     ap.add_argument("--address-encoding", default="aa" + "b" * 30,
                     help="address forms per site (plans with address sites); '' = none")
     ap.add_argument("--only", nargs="*", help="restrict to these neighbourhood labels")
+    ap.add_argument("--justified-only", action="store_true",
+                    help="only the justify-10 points (unjustified ones are 30-50 cycles worse on the 895 plan)")
     ap.add_argument("--out", type=Path,
                     help="kernel directory (default artifacts/neighbourhood/<json stem>; runs sharing a "
                          "directory overwrite each other's kernels)")
@@ -179,7 +182,7 @@ def main() -> int:
     for item in args.variant_set:
         k, v = item.split("=", 1)
         variant[k] = json.loads(v)
-    points = neighbourhood(control)
+    points = neighbourhood(control, args.justified_only)
     if args.only:
         points = [p for p in points if p[0] in args.only]
     encoding = args.address_encoding or None
