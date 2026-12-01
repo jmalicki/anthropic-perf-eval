@@ -20,13 +20,28 @@ HALF_CTX = Context(out=ROOT, machine="half 6/3/1/1/1")
 
 
 def _program(cycles, kind="executed", status=""):
-    return Program(cycles, {e: 0 for e in ladder.ENGINES}, "test", cycles_kind=kind, solver_status=status,
-                   caps=dict(ladder.FULL_CAPS))
+    return Program(
+        cycles,
+        {e: 0 for e in ladder.ENGINES},
+        "test",
+        cycles_kind=kind,
+        solver_status=status,
+        caps=dict(ladder.FULL_CAPS),
+    )
 
 
 def _rung(native_kind="compiler", reference_kind="public-tape"):
-    return Rung(name="t", family="t", interface="t", machine="full 12/6/2/2/1", contract="t", native_how="t",
-                reference_how="t", reference_kind=reference_kind, native_kind=native_kind)
+    return Rung(
+        name="t",
+        family="t",
+        interface="t",
+        machine="full 12/6/2/2/1",
+        contract="t",
+        native_how="t",
+        reference_how="t",
+        reference_kind=reference_kind,
+        native_kind=native_kind,
+    )
 
 
 def test_registry_rungs_are_complete():
@@ -61,22 +76,33 @@ def test_register_refuses_duplicates():
         ladder.register(rung)
 
 
-@pytest.mark.parametrize("native, reference, expected", [
-    (4, 5, "BEAT by 1"), (5, 5, "MATCH"), (9, 6, "LOSE by 3"),
-    (None, 5, "NO-NATIVE"), (5, None, "NO-REFERENCE"),
-])
+@pytest.mark.parametrize(
+    "native, reference, expected",
+    [
+        (4, 5, "BEAT by 1"),
+        (5, 5, "MATCH"),
+        (9, 6, "LOSE by 3"),
+        (None, 5, "NO-NATIVE"),
+        (5, None, "NO-REFERENCE"),
+    ],
+)
 def test_verdict_compares_executed_cycles(native, reference, expected):
-    outcome = Outcome(native=_program(native) if native is not None else None,
-                      reference=_program(reference) if reference is not None else None)
+    outcome = Outcome(
+        native=_program(native) if native is not None else None,
+        reference=_program(reference) if reference is not None else None,
+    )
     assert verdict(outcome, _rung()) == expected
 
 
-@pytest.mark.parametrize("native_kind, reference_kind, first_word", [
-    ("research-synth", "public-tape", "HAND-WRITTEN"),
-    ("hand-emitter", "public-tape", "HAND-WRITTEN"),
-    ("compiler", "serial-control", "CONTROL-ONLY"),
-    ("research-synth", "serial-control", "CONTROL-ONLY"),
-])
+@pytest.mark.parametrize(
+    "native_kind, reference_kind, first_word",
+    [
+        ("research-synth", "public-tape", "HAND-WRITTEN"),
+        ("hand-emitter", "public-tape", "HAND-WRITTEN"),
+        ("compiler", "serial-control", "CONTROL-ONLY"),
+        ("research-synth", "serial-control", "CONTROL-ONLY"),
+    ],
+)
 def test_non_compiler_or_control_verdicts_never_read_as_a_pass(native_kind, reference_kind, first_word):
     text = verdict(Outcome(native=_program(4), reference=_program(5)), _rung(native_kind, reference_kind))
     assert text.split()[0] == first_word and "BEAT by 1" in text
@@ -129,9 +155,24 @@ def test_missing_public_tape_is_reported_not_raised(tmp_path, monkeypatch):
 
 
 def test_child_refuses_python_optimize(tmp_path):
-    proc = subprocess.run([sys.executable, "-O", "-m", "scripts.reduced_ladder", "--child", "warm-packet/full",
-                           "--out", str(tmp_path), "--child-result", str(tmp_path / "r.json")],
-                          cwd=ROOT, capture_output=True, text=True, timeout=120)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            "-m",
+            "scripts.reduced_ladder",
+            "--child",
+            "warm-packet/full",
+            "--out",
+            str(tmp_path),
+            "--child-result",
+            str(tmp_path / "r.json"),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     assert proc.returncode != 0 and "PYTHONOPTIMIZE" in proc.stderr
     assert not (tmp_path / "r.json").exists()
 
@@ -157,19 +198,30 @@ def test_semantic_rung_runs_and_checks(tmp_path):
 
 
 def _entry(outcome, revision, verdict_text="NO-REFERENCE"):
-    return {"status": "ok", "verdict": verdict_text, "error": "", "cases": 4, "revision": revision,
-            "outcome": json.loads(json.dumps(ladder.asdict(outcome)))}
+    return {
+        "status": "ok",
+        "verdict": verdict_text,
+        "error": "",
+        "cases": 4,
+        "revision": revision,
+        "outcome": json.loads(json.dumps(ladder.asdict(outcome))),
+    }
 
 
 def test_markdown_and_doc_from_saved_results(tmp_path):
-    results = {"rungs": {
-        "bank-handoff/full": _entry(Outcome(native=_program(5), bounds=[Bound(5, "native lowering family",
-                                                                              "CP-SAT OPTIMAL")]), "abc"),
-        "warm-packet/full": _entry(Outcome(native=_program(4), reference=_program(5)), "def", "BEAT by 1"),
-    }}
+    results = {
+        "rungs": {
+            "bank-handoff/full": _entry(
+                Outcome(native=_program(5), bounds=[Bound(5, "native lowering family", "CP-SAT OPTIMAL")]), "abc"
+            ),
+            "warm-packet/full": _entry(Outcome(native=_program(4), reference=_program(5)), "def", "BEAT by 1"),
+        }
+    }
     table = ladder.markdown_table(results)
-    assert ("| `bank-handoff/full` | full | research-synth | 5 | — | NO-REFERENCE | "
-            "≥5 (native lowering family; CP-SAT OPTIMAL)") in table
+    assert (
+        "| `bank-handoff/full` | full | research-synth | 5 | — | NO-REFERENCE | "
+        "≥5 (native lowering family; CP-SAT OPTIMAL)"
+    ) in table
     # the saved "BEAT by 1" is re-rendered from the registry: a research synthesizer never reads as a pass
     assert "| HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) |" in table
     assert "`abc` (4 cases)" in table and "`def` (4 cases)" in table

@@ -74,6 +74,7 @@ PUBLIC = ROOT / "artifacts" / "public-kernels"
 # Rung API (keep small and stable: other streams add rungs and cite rows)
 # ============================================================================
 
+
 @dataclass
 class Program:
     """One executed side of a rung.
@@ -93,8 +94,16 @@ class Program:
     caps: dict[str, int] | None = None  # issue widths every bundle was checked against
 
     @classmethod
-    def from_bundles(cls, bundles, ctx: "Context", checked: str, *, cycles: int | None = None,
-                     solver_status: str = "", note: str = "") -> "Program":
+    def from_bundles(
+        cls,
+        bundles,
+        ctx: "Context",
+        checked: str,
+        *,
+        cycles: int | None = None,
+        solver_status: str = "",
+        note: str = "",
+    ) -> "Program":
         """An executed program from its bundles, checked against the rung's machine.
 
         ``cycles`` defaults to the bundle count; pass the simulator's count for a program whose
@@ -102,14 +111,12 @@ class Program:
         for t, bundle in enumerate(bundles):
             for engine, slots in bundle.items():
                 if engine in ENGINES and len(slots) > ctx.caps[engine]:
-                    raise CapacityError(f"bundle {t}: {len(slots)} {engine} slots > {ctx.caps[engine]} "
-                                        f"({ctx.machine})")
+                    raise CapacityError(f"bundle {t}: {len(slots)} {engine} slots > {ctx.caps[engine]} ({ctx.machine})")
         if cycles is None:
             cycles = len(bundles)
         elif cycles > len(bundles):
             raise ValueError(f"{cycles} executed cycles from {len(bundles)} bundles")
-        return cls(cycles, issue_counts(bundles), checked, note=note, solver_status=solver_status,
-                   caps=dict(ctx.caps))
+        return cls(cycles, issue_counts(bundles), checked, note=note, solver_status=solver_status, caps=dict(ctx.caps))
 
 
 class CapacityError(ValueError):
@@ -172,8 +179,9 @@ def register(rung: Rung) -> Rung:
     if rung.name in RUNGS:
         raise ValueError(f"duplicate rung {rung.name}")
     if rung.native_kind not in NATIVE_KINDS or rung.reference_kind not in REFERENCE_KINDS:
-        raise ValueError(f"{rung.name}: unknown native_kind {rung.native_kind!r} or reference_kind "
-                         f"{rung.reference_kind!r}")
+        raise ValueError(
+            f"{rung.name}: unknown native_kind {rung.native_kind!r} or reference_kind {rung.reference_kind!r}"
+        )
     if rung.machine.split()[0] not in MACHINE_CAPS:
         raise ValueError(f"{rung.name}: unknown machine {rung.machine!r}")
     RUNGS[rung.name] = rung
@@ -206,9 +214,11 @@ def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
         return "NO-NATIVE"
     if not _executed(reference):
         return "NO-REFERENCE"
-    unproved = [f"{side} CP-SAT {program['solver_status']}" for side, program in
-                (("native", native), ("reference", reference))
-                if program.get("solver_status", "") not in ("", "OPTIMAL")]
+    unproved = [
+        f"{side} CP-SAT {program['solver_status']}"
+        for side, program in (("native", native), ("reference", reference))
+        if program.get("solver_status", "") not in ("", "OPTIMAL")
+    ]
     if unproved:
         return f"NOT PROVED ({'; '.join(unproved)})"
     delta = native["cycles"] - reference["cycles"]
@@ -226,10 +236,16 @@ def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
 def check_outcome(outcome: Outcome, rung: Rung) -> None:
     """Refuse an executed program not checked against the rung's machine (Program.from_bundles)."""
     for side, program in (("native", outcome.native), ("reference", outcome.reference)):
-        if program is not None and program.cycles is not None and program.cycles_kind == "executed" \
-                and program.caps != rung.caps:
-            raise CapacityError(f"{side} program was not checked against {rung.machine} "
-                                f"(caps {program.caps}); build it with Program.from_bundles")
+        if (
+            program is not None
+            and program.cycles is not None
+            and program.cycles_kind == "executed"
+            and program.caps != rung.caps
+        ):
+            raise CapacityError(
+                f"{side} program was not checked against {rung.machine} "
+                f"(caps {program.caps}); build it with Program.from_bundles"
+            )
     if outcome.native is not None and rung.native_kind == "none":
         raise ValueError("a rung with a native program must say who built it (native_kind)")
 
@@ -243,9 +259,11 @@ def placeholder_outcome(rung: Rung) -> str:
 def public_tape(n: int) -> Path:
     path = PUBLIC / f"{n}.kernel.json"
     if not path.exists():
-        raise MissingInput(f"{path} absent: run "
-                           f"`uv run python -m scripts.public_kernel_archive fetch {n}` (see "
-                           "docs/research/public-kernels/README.md)")
+        raise MissingInput(
+            f"{path} absent: run "
+            f"`uv run python -m scripts.public_kernel_archive fetch {n}` (see "
+            "docs/research/public-kernels/README.md)"
+        )
     return path
 
 
@@ -261,8 +279,10 @@ class Refused(RuntimeError):
 # Warm fragments (docs/research/blind-reduced-kernel.md, warm-reference-comparison.md)
 # ============================================================================
 
-WARM_INTERFACE = ("4 pointers P, 4 states S, 4 Boolean B (scratch) -> X=S^mem[P+2], C=mem[P+B]; "
-                  "memory read-only; 39-word compact scratch")
+WARM_INTERFACE = (
+    "4 pointers P, 4 states S, 4 Boolean B (scratch) -> X=S^mem[P+2], C=mem[P+B]; "
+    "memory read-only; 39-word compact scratch"
+)
 
 
 def _warm_packet(profile: str):
@@ -277,28 +297,53 @@ def _warm_packet(profile: str):
         for seed in range(ctx.cases):
             entry, memory = sample("warm-word", fragment.inputs, seed)
             check_case(fragment, ports, code, entry, memory, seed)
-        checked = (f"scratch outputs vs oracle and literal reference, FragmentMemory frame and read "
-                   f"footprint, {ctx.cases} sampled entry states x 2 memory images")
+        checked = (
+            f"scratch outputs vs oracle and literal reference, FragmentMemory frame and read "
+            f"footprint, {ctx.cases} sampled entry states x 2 memory images"
+        )
         result, _ = blind.schedule(blind.warm_packet(), caps, 10, workers=1)
         return Outcome(
-            native=Program.from_bundles(code["optimized"], ctx, checked, solver_status="OPTIMAL",
-                                        note="blind_reduced_kernel optimized lowering, compact 39-word layout"),
-            reference=Program.from_bundles(code["donor"], ctx, checked, solver_status="OPTIMAL",
-                                           note="880 group-0 even-lane donor ops, CP-SAT retimed (optimal for its DAG)"),
-            bounds=[Bound(result["lower"], "native lowering family (blind_reduced_kernel forms)",
-                          f"CP-SAT {result['status']}")],
+            native=Program.from_bundles(
+                code["optimized"],
+                ctx,
+                checked,
+                solver_status="OPTIMAL",
+                note="blind_reduced_kernel optimized lowering, compact 39-word layout",
+            ),
+            reference=Program.from_bundles(
+                code["donor"],
+                ctx,
+                checked,
+                solver_status="OPTIMAL",
+                note="880 group-0 even-lane donor ops, CP-SAT retimed (optimal for its DAG)",
+            ),
+            bounds=[
+                Bound(
+                    result["lower"], "native lowering family (blind_reduced_kernel forms)", f"CP-SAT {result['status']}"
+                )
+            ],
         )
+
     return run
 
 
 for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1")):
-    register(Rung(
-        name=f"warm-packet/{_profile}", family="warm-fragment", interface=WARM_INTERFACE, machine=_caps,
-        contract="FragmentMemory: memory immutable, scratch outputs at fixed ports",
-        native_how="scripts/research/blind_reduced_kernel.py (hand-modelled forms, CP-SAT)",
-        reference_how="880 donor fragment (reduced_880_even.json) retimed by CP-SAT, compacted to 39 words",
-        reference_kind="public-tape", native_kind="research-synth", run=_warm_packet(_profile), cost="light",
-        doc="docs/research/warm-reference-comparison.md"))
+    register(
+        Rung(
+            name=f"warm-packet/{_profile}",
+            family="warm-fragment",
+            interface=WARM_INTERFACE,
+            machine=_caps,
+            contract="FragmentMemory: memory immutable, scratch outputs at fixed ports",
+            native_how="scripts/research/blind_reduced_kernel.py (hand-modelled forms, CP-SAT)",
+            reference_how="880 donor fragment (reduced_880_even.json) retimed by CP-SAT, compacted to 39 words",
+            reference_kind="public-tape",
+            native_kind="research-synth",
+            run=_warm_packet(_profile),
+            cost="light",
+            doc="docs/research/warm-reference-comparison.md",
+        )
+    )
 
 
 def _spec_packet(profile: str):
@@ -310,9 +355,15 @@ def _spec_packet(profile: str):
 
         caps = FULL if profile == "full" else HALF
         fragment, ports, size = warm_word()
-        result, program = compile_choices(fragment, ports, warm_memory(ports), size, caps,
-                                          boolean_inputs=frozenset(f"b{lane}" for lane in range(4)),
-                                          allow_packet=True)
+        result, program = compile_choices(
+            fragment,
+            ports,
+            warm_memory(ports),
+            size,
+            caps,
+            boolean_inputs=frozenset(f"b{lane}" for lane in range(4)),
+            allow_packet=True,
+        )
         if program is None:
             raise RuntimeError(f"spec packet inference failed: {result}")
         donor = donor_program(donor_path, caps)  # raises unless its retiming is OPTIMAL
@@ -322,23 +373,38 @@ def _spec_packet(profile: str):
             check_case(fragment, ports, {"donor": donor}, entry, memory, seed)
         checked = f"replay vs literal scalar reference and oracle, {ctx.cases} sampled entry states"
         return Outcome(
-            native=Program.from_bundles(program, ctx, checked, solver_status=result["status"],
-                                        note="packet reads inferred from the scalar Fragment + FragmentMemory spec"),
-            reference=Program.from_bundles(donor, ctx, checked, solver_status="OPTIMAL",
-                                           note="880 donor fragment, retimed"),
-            bounds=[Bound(result["lower"], "native lowering family (inferred choices)",
-                          f"CP-SAT {result['status']}")],
+            native=Program.from_bundles(
+                program,
+                ctx,
+                checked,
+                solver_status=result["status"],
+                note="packet reads inferred from the scalar Fragment + FragmentMemory spec",
+            ),
+            reference=Program.from_bundles(
+                donor, ctx, checked, solver_status="OPTIMAL", note="880 donor fragment, retimed"
+            ),
+            bounds=[Bound(result["lower"], "native lowering family (inferred choices)", f"CP-SAT {result['status']}")],
         )
+
     return run
 
 
 for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1")):
-    register(Rung(
-        name=f"spec-packet/{_profile}", family="warm-fragment", interface=WARM_INTERFACE, machine=_caps,
-        contract="FragmentMemory: memory immutable, scratch outputs at fixed ports",
-        native_how="scripts/research/spec_packet_choice.py (choices inferred from a scalar spec)",
-        reference_how="880 donor fragment retimed (as warm-packet)", reference_kind="public-tape",
-        native_kind="research-synth", run=_spec_packet(_profile), doc="docs/research/spec-packet-choice.md"))
+    register(
+        Rung(
+            name=f"spec-packet/{_profile}",
+            family="warm-fragment",
+            interface=WARM_INTERFACE,
+            machine=_caps,
+            contract="FragmentMemory: memory immutable, scratch outputs at fixed ports",
+            native_how="scripts/research/spec_packet_choice.py (choices inferred from a scalar spec)",
+            reference_how="880 donor fragment retimed (as warm-packet)",
+            reference_kind="public-tape",
+            native_kind="research-synth",
+            run=_spec_packet(_profile),
+            doc="docs/research/spec-packet-choice.md",
+        )
+    )
 
 
 def _group_packet(profile: str):
@@ -358,48 +424,76 @@ def _group_packet(profile: str):
         program = bundles(ops, solved["times"])
         return Outcome(
             reference=Program.from_bundles(
-                program, ctx, f"donor-vs-retimed scratch and memory equality + 880-full-packet oracle, {seeds} seeds",
-                solver_status=solved["status"], note="880 group-0 ops (8 packet loads, 8 root XORs, 2 vselects), retimed"),
+                program,
+                ctx,
+                f"donor-vs-retimed scratch and memory equality + 880-full-packet oracle, {seeds} seeds",
+                solver_status=solved["status"],
+                note="880 group-0 ops (8 packet loads, 8 root XORs, 2 vselects), retimed",
+            ),
             bounds=[Bound(solved["lower_bound"], "reference fixed DAG", f"CP-SAT {solved['status']}")],
         )
+
     return run
 
 
 for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1")):
-    register(Rung(
-        name=f"880-group-packet/{_profile}", family="warm-fragment",
-        interface="8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only",
-        machine=_caps, contract="memory immutable; observables at the donor's scratch words",
-        native_how="MISSING: no native synthesis of the full 8-lane group (W4)",
-        reference_how="scripts/research/reduced_exact.py on reduced_880_group.json", reference_kind="public-tape",
-        native_kind="none", run=_group_packet(_profile), needs="native: extend blind_reduced_kernel.warm_packet to 8 lanes (W4)",
-        doc="docs/research/reduced-exact-packet.md"))
+    register(
+        Rung(
+            name=f"880-group-packet/{_profile}",
+            family="warm-fragment",
+            interface="8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only",
+            machine=_caps,
+            contract="memory immutable; observables at the donor's scratch words",
+            native_how="MISSING: no native synthesis of the full 8-lane group (W4)",
+            reference_how="scripts/research/reduced_exact.py on reduced_880_group.json",
+            reference_kind="public-tape",
+            native_kind="none",
+            run=_group_packet(_profile),
+            needs="native: extend blind_reduced_kernel.warm_packet to 8 lanes (W4)",
+            doc="docs/research/reduced-exact-packet.md",
+        )
+    )
 
 
 def _bank_handoff(ctx: Context) -> Outcome:
     from scripts.research import blind_reduced_kernel as blind
+
     result = blind.run("bank-handoff", "full", 10, ctx.cases, workers=1, emit_program=True)
     if "program" not in result:
         raise RuntimeError(f"bank-handoff did not place: {result}")
-    return Outcome(native=Program.from_bundles(result["program"]["bundles"], ctx,
-                                               f"routed XOR and cover store vs semantic oracle, {ctx.cases} cases",
-                                               solver_status=result["status"]),
-                   bounds=[Bound(result["lower"], "native lowering family", f"CP-SAT {result['status']}")])
+    return Outcome(
+        native=Program.from_bundles(
+            result["program"]["bundles"],
+            ctx,
+            f"routed XOR and cover store vs semantic oracle, {ctx.cases} cases",
+            solver_status=result["status"],
+        ),
+        bounds=[Bound(result["lower"], "native lowering family", f"CP-SAT {result['status']}")],
+    )
 
 
-register(Rung(
-    name="bank-handoff/full", family="warm-fragment",
-    interface="X = H ^ (H&1 ? R : L) over 8 lanes; optional cover store of Q at B-1+(H0&1)",
-    machine="full 12/6/2/2/1", contract="FragmentMemory with one writable cover window",
-    native_how="scripts/research/blind_reduced_kernel.py --benchmark bank-handoff",
-    reference_how="none: the 861 cut has different live-ins and frame (no donor timing)",
-    reference_kind="none", native_kind="research-synth", run=_bank_handoff,
-    needs="reference: a public D5->D6 fragment re-cut to this interface", doc="docs/research/blind-reduced-kernel.md"))
+register(
+    Rung(
+        name="bank-handoff/full",
+        family="warm-fragment",
+        interface="X = H ^ (H&1 ? R : L) over 8 lanes; optional cover store of Q at B-1+(H0&1)",
+        machine="full 12/6/2/2/1",
+        contract="FragmentMemory with one writable cover window",
+        native_how="scripts/research/blind_reduced_kernel.py --benchmark bank-handoff",
+        reference_how="none: the 861 cut has different live-ins and frame (no donor timing)",
+        reference_kind="none",
+        native_kind="research-synth",
+        run=_bank_handoff,
+        needs="reference: a public D5->D6 fragment re-cut to this interface",
+        doc="docs/research/blind-reduced-kernel.md",
+    )
+)
 
 
 # ============================================================================
 # Public reference-only fragments (no native yet)
 # ============================================================================
+
 
 def _kiet865_group0(ctx: Context) -> Outcome:
     from scripts.research.kiet865_child_window import verify_child_window
@@ -409,20 +503,34 @@ def _kiet865_group0(ctx: Context) -> Outcome:
     issues = rows[0]["issues"]
     issues = {engine: issues.get(engine, 0) for engine in ENGINES}
     span = rows[0]["occupied_original_ticks"]
-    return Outcome(reference=Program(
-        span, issues, "retained slots replayed warm vs independent frozen traversal, seeds 1/123/9241",
-        cycles_kind="uncompacted-span",
-        note=f"{span} occupied ticks of PCs {rows[0]['first_pc']}-{rows[0]['last_pc']}; not compacted"))
+    return Outcome(
+        reference=Program(
+            span,
+            issues,
+            "retained slots replayed warm vs independent frozen traversal, seeds 1/123/9241",
+            cycles_kind="uncompacted-span",
+            note=f"{span} occupied ticks of PCs {rows[0]['first_pc']}-{rows[0]['last_pc']}; not compacted",
+        )
+    )
 
 
-register(Rung(
-    name="kiet865-d5d6-group0", family="public-fragment",
-    interface="865 group 0 D5/D6 child window: packet VLOADs + VSELECTs -> hash-input mixes (no stores)",
-    machine="full 12/6/2/2/1", contract="read-only; mixes vs frozen reference traversal",
-    native_how="MISSING (W5)", reference_how="scripts/research/kiet865_child_window.py on the 865 tape",
-    reference_kind="public-tape", native_kind="none", run=_kiet865_group0, cost="light",
-    needs="native: a 4-word-record D5/D6 lowering for the same live-ins; reference: a compacted (retimed) window",
-    doc="docs/research/kiet865-deep-cut.md"))
+register(
+    Rung(
+        name="kiet865-d5d6-group0",
+        family="public-fragment",
+        interface="865 group 0 D5/D6 child window: packet VLOADs + VSELECTs -> hash-input mixes (no stores)",
+        machine="full 12/6/2/2/1",
+        contract="read-only; mixes vs frozen reference traversal",
+        native_how="MISSING (W5)",
+        reference_how="scripts/research/kiet865_child_window.py on the 865 tape",
+        reference_kind="public-tape",
+        native_kind="none",
+        run=_kiet865_group0,
+        cost="light",
+        needs="native: a 4-word-record D5/D6 lowering for the same live-ins; reference: a compacted (retimed) window",
+        doc="docs/research/kiet865-deep-cut.md",
+    )
+)
 
 
 def _p861_slice(preset: str):
@@ -435,22 +543,36 @@ def _p861_slice(preset: str):
         for case in cases:
             replay(case)
         instrs = cases[0]["kernel"]["instrs"]
-        return Outcome(reference=Program(
-            len(instrs), issue_counts(instrs),
-            f"reduced replay vs donor trace and reference mix, seeds 0..{len(cases) - 1}",
-            cycles_kind="uncompacted-span", note="retained physical bundles of the 861 tape, not compacted"))
+        return Outcome(
+            reference=Program(
+                len(instrs),
+                issue_counts(instrs),
+                f"reduced replay vs donor trace and reference mix, seeds 0..{len(cases) - 1}",
+                cycles_kind="uncompacted-span",
+                note="retained physical bundles of the 861 tape, not compacted",
+            )
+        )
+
     return run
 
 
 for _preset in ("d5-d6-group0", "d5-d6-group1-tail"):
-    register(Rung(
-        name=f"861-{_preset}", family="public-fragment",
-        interface=f"861 physical cut {_preset}: exported scratch/memory live-ins -> hash-input mix",
-        machine="full 12/6/2/2/1", contract="donor-derived boundary (physical ABI of the 861)",
-        native_how="MISSING (W5)", reference_how="scripts/research/public_reference_reducer.py reduce/replay",
-        reference_kind="public-tape", native_kind="none", run=_p861_slice(_preset),
-        needs="native: lowering on the same exported boundary; reference: a compacted retiming",
-        doc="docs/research/public-861-reference-reducer.md"))
+    register(
+        Rung(
+            name=f"861-{_preset}",
+            family="public-fragment",
+            interface=f"861 physical cut {_preset}: exported scratch/memory live-ins -> hash-input mix",
+            machine="full 12/6/2/2/1",
+            contract="donor-derived boundary (physical ABI of the 861)",
+            native_how="MISSING (W5)",
+            reference_how="scripts/research/public_reference_reducer.py reduce/replay",
+            reference_kind="public-tape",
+            native_kind="none",
+            run=_p861_slice(_preset),
+            needs="native: lowering on the same exported boundary; reference: a compacted retiming",
+            doc="docs/research/public-861-reference-reducer.md",
+        )
+    )
 
 
 # ============================================================================
@@ -470,24 +592,38 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
         if row["status"] != "ok":
             raise Refused(f"native builder refused: {row.get('last_error')}")
         tape = json.loads((out / row["kernel"]).read_text())
-        return Outcome(native=Program.from_bundles(
-            tape["instrs"], ctx,
-            "PROVED (dataflow replay) + PASSED (values only); both layouts, seeds 123/9241, frame outside index",
-            cycles=row["cycles"], note=f"greedy; allocated scratch {row['allocated_scratch_words']}"))
+        return Outcome(
+            native=Program.from_bundles(
+                tape["instrs"],
+                ctx,
+                "PROVED (dataflow replay) + PASSED (values only); both layouts, seeds 123/9241, frame outside index",
+                cycles=row["cycles"],
+                note=f"greedy; allocated scratch {row['allocated_scratch_words']}",
+            )
+        )
+
     return run
 
 
-for (_h, _b, _r) in COLD_SHAPES:
+for _h, _b, _r in COLD_SHAPES:
     for _mode in ("base", "packet"):
-        register(Rung(
-            name=f"cold/h{_h}-b{_b}-r{_r}/native-{_mode}", family="cold-kernel",
-            interface=f"cold root-start kernel h{_h}/b{_b}/r{_r}: raw tree, zero indices, values -> final values",
-            machine="full 12/6/2/2/1", contract="graded values-only (both header layouts, frame outside index)",
-            native_how=f"generate_ssa_kernel.py --use-greedy, reduced_full_kernels mode {_mode}",
-            reference_how="none: public builders assert h10/b256/r16 (880, 865) or are fixed tapes (861, 864)",
-            reference_kind="none", native_kind="compiler", run=_cold_native(_h, _b, _r, _mode), cost="medium",
-            needs="reference: a public-style (880/864 motif) cold emitter at this shape",
-            doc="docs/research/reduced-full-kernels.md"))
+        register(
+            Rung(
+                name=f"cold/h{_h}-b{_b}-r{_r}/native-{_mode}",
+                family="cold-kernel",
+                interface=f"cold root-start kernel h{_h}/b{_b}/r{_r}: raw tree, zero indices, values -> final values",
+                machine="full 12/6/2/2/1",
+                contract="graded values-only (both header layouts, frame outside index)",
+                native_how=f"generate_ssa_kernel.py --use-greedy, reduced_full_kernels mode {_mode}",
+                reference_how="none: public builders assert h10/b256/r16 (880, 865) or are fixed tapes (861, 864)",
+                reference_kind="none",
+                native_kind="compiler",
+                run=_cold_native(_h, _b, _r, _mode),
+                cost="medium",
+                needs="reference: a public-style (880/864 motif) cold emitter at this shape",
+                doc="docs/research/reduced-full-kernels.md",
+            )
+        )
 
 
 def _packet_machine(height: int, batch: int, profile: str, overlap: bool):
@@ -496,27 +632,39 @@ def _packet_machine(height: int, batch: int, profile: str, overlap: bool):
 
         caps = STANDARD if profile == "standard" else HALF
         row, code = build(height, batch, overlap, caps, (1, 7, 123, 9241))
-        return Outcome(native=Program.from_bundles(
-            code, ctx, "whole memory vs reference_kernel2, local and frozen layouts, seeds 1/7/123/9241",
-            cycles=row["cycles"],
-            note=f"form {row['form']}; readout-only bounds in the doc cover the readout region, not the kernel"))
+        return Outcome(
+            native=Program.from_bundles(
+                code,
+                ctx,
+                "whole memory vs reference_kernel2, local and frozen layouts, seeds 1/7/123/9241",
+                cycles=row["cycles"],
+                note=f"form {row['form']}; readout-only bounds in the doc cover the readout region, not the kernel",
+            )
+        )
+
     return run
 
 
-for (_h, _b) in ((4, 8), (6, 16)):
+for _h, _b in ((4, 8), (6, 16)):
     for _profile in ("standard", "half"):
         for _overlap in (False, True):
             _form = "half-select" if _overlap else "packed"
-            register(Rung(
-                name=f"packet-machine/h{_h}-b{_b}-{_profile}-{_form}", family="cold-kernel",
-                interface=f"cold kernel h{_h}/b{_b}/r{_h + 1}, full memory image (values and indices)",
-                machine="full 12/6/2/2/1" if _profile == "standard" else "half 6/3/1/1/1",
-                contract="whole final memory equals reference_kernel2",
-                native_how="scripts/research/reduced_packet_machine.py (hand emitter)",
-                reference_how="none", reference_kind="none", native_kind="hand-emitter",
-                run=_packet_machine(_h, _b, _profile, _overlap),
-                needs="reference: public-style emitter at this shape",
-                doc="docs/studies/reduced-packet-machines.md"))
+            register(
+                Rung(
+                    name=f"packet-machine/h{_h}-b{_b}-{_profile}-{_form}",
+                    family="cold-kernel",
+                    interface=f"cold kernel h{_h}/b{_b}/r{_h + 1}, full memory image (values and indices)",
+                    machine="full 12/6/2/2/1" if _profile == "standard" else "half 6/3/1/1/1",
+                    contract="whole final memory equals reference_kernel2",
+                    native_how="scripts/research/reduced_packet_machine.py (hand emitter)",
+                    reference_how="none",
+                    reference_kind="none",
+                    native_kind="hand-emitter",
+                    run=_packet_machine(_h, _b, _profile, _overlap),
+                    needs="reference: public-style emitter at this shape",
+                    doc="docs/studies/reduced-packet-machines.md",
+                )
+            )
 
 
 def call_isolated(target: str, *args):
@@ -525,10 +673,13 @@ def call_isolated(target: str, *args):
     For a rung whose two sides need libraries that must not share a process (the native
     extension and Python OR-Tools)."""
     module, function = target.split(":")
-    code = ("import json, sys, importlib; f = getattr(importlib.import_module(sys.argv[1]), sys.argv[2]); "
-            "print(json.dumps(f(*json.loads(sys.argv[3]))))")
-    proc = subprocess.run([sys.executable, "-c", code, module, function, json.dumps(args)], cwd=ROOT,
-                          capture_output=True, text=True)
+    code = (
+        "import json, sys, importlib; f = getattr(importlib.import_module(sys.argv[1]), sys.argv[2]); "
+        "print(json.dumps(f(*json.loads(sys.argv[3]))))"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code, module, function, json.dumps(args)], cwd=ROOT, capture_output=True, text=True
+    )
     if proc.returncode:
         raise RuntimeError(f"{target} failed: {proc.stderr.strip().splitlines()[-1:]}")
     return json.loads(proc.stdout.strip().splitlines()[-1])
@@ -546,26 +697,49 @@ def _public_bank(height: int, batch: int, banked: bool):
         matched, _, _ = build(height, batch, banked=banked)
         matched_sim = simulate_samples(matched, seeds=seeds)
         return Outcome(
-            native=Program.from_bundles(native["instrs"], ctx, checked, cycles=native_sim["cycles"],
-                                        note="native greedy, per-yield-wrapped contract"),
-            reference=Program.from_bundles(matched["instrs"], ctx, checked, cycles=matched_sim["cycles"],
-                                           note="861 child-slice semantics re-implemented, deliberately serial"))
+            native=Program.from_bundles(
+                native["instrs"],
+                ctx,
+                checked,
+                cycles=native_sim["cycles"],
+                note="native greedy, per-yield-wrapped contract",
+            ),
+            reference=Program.from_bundles(
+                matched["instrs"],
+                ctx,
+                checked,
+                cycles=matched_sim["cycles"],
+                note="861 child-slice semantics re-implemented, deliberately serial",
+            ),
+        )
+
     return run
 
 
-for (_h, _b) in ((6, 8), (7, 16)):
+for _h, _b in ((6, 8), (7, 16)):
     for _banked in (False, True):
-        register(Rung(
-            name=f"public-bank/h{_h}-b{_b}/{'bank' if _banked else 'scratch'}", family="cold-kernel",
-            interface=f"cold kernel h{_h}/b{_b}/r{_h + 1}: values, indices and frame",
-            machine="full 12/6/2/2/1",
-            contract=("full output (values + indices), frame preserved; final memory only: both sides run with "
-                      "pauses disabled (simulate_samples, enable_pause=False), so per-yield states are not observed"),
-            native_how="kernel_build_args.build_kernel_with_args greedy (per-yield-wrapped)",
-            reference_how=("reduced_public_bank.build: 861 child-slice semantics re-implemented, deliberately "
-                           "serial (not the 861 tape)"),
-            reference_kind="serial-control", native_kind="compiler", run=_public_bank(_h, _b, _banked), cost="medium",
-            doc="docs/research/reduced-public-bank.md"))
+        register(
+            Rung(
+                name=f"public-bank/h{_h}-b{_b}/{'bank' if _banked else 'scratch'}",
+                family="cold-kernel",
+                interface=f"cold kernel h{_h}/b{_b}/r{_h + 1}: values, indices and frame",
+                machine="full 12/6/2/2/1",
+                contract=(
+                    "full output (values + indices), frame preserved; final memory only: both sides run with "
+                    "pauses disabled (simulate_samples, enable_pause=False), so per-yield states are not observed"
+                ),
+                native_how="kernel_build_args.build_kernel_with_args greedy (per-yield-wrapped)",
+                reference_how=(
+                    "reduced_public_bank.build: 861 child-slice semantics re-implemented, deliberately "
+                    "serial (not the 861 tape)"
+                ),
+                reference_kind="serial-control",
+                native_kind="compiler",
+                run=_public_bank(_h, _b, _banked),
+                cost="medium",
+                doc="docs/research/reduced-public-bank.md",
+            )
+        )
 
 
 # ============================================================================
@@ -573,41 +747,72 @@ for (_h, _b) in ((6, 8), (7, 16)):
 # ============================================================================
 
 PLACEHOLDERS = (
-    ("startup/first-bundles", "fragment",
-     "cold entry: frozen header + raw memory -> the constants, broadcasts and pointers round 0 needs",
-     "first 6 cycles idle: 24.375 eq (895) vs 7.875 eq (880), R/frontier-capacity.md",
-     "a FragmentMemory spec of the round-0 live-ins, the 880 first bundles retimed as reference (W2)"),
-    ("drain/final-stores", "fragment",
-     "last hash output of each group in scratch -> 32 value VSTOREs",
-     "last 6 cycles idle: 18 eq (895) vs 14.5 eq (880)",
-     "a tail cut of the 880 and 895 tapes with the same live-ins (W2)"),
-    ("shallow/d0-d2", "fragment",
-     "cached D0-D2 selects for one group: state, path bits, cached nodes -> mixed state",
-     "no isolated measurement", "880 R0-R2 group-0 cut via reduced_exact + a native lowering (W4)"),
-    ("deep/d5-d9-readout", "fragment",
-     "D5-D9 record readout for one group (4-word stride records, d5 anchor carry, d8 from d7 packet)",
-     "portable cone 5,314 lanes vs 861 3,130 (R/d5-d9-slot-budget.md)",
-     "compacted 861/864/865 group cut (reducer + retime) and a native record lowering (W5)"),
-    ("d10/scalar-payload", "fragment",
-     "D9 state + index -> D10 node payload landed for the hash",
-     "endpoint replay 0 marginal issues (R/d5-d9-boundary.md)", "864/865 D10 cut and native terminal form (W6)"),
-    ("hash/boundary-c5-tail", "fragment",
-     "hash input -> stored/forwarded hash output across a round boundary (C5 tail)",
-     "+256 XOR lanes vs 861/864 (R/public-hash-traces.md)",
-     "864 sole-reader raw-hash fold cut vs native hash tail (W3)"),
+    (
+        "startup/first-bundles",
+        "fragment",
+        "cold entry: frozen header + raw memory -> the constants, broadcasts and pointers round 0 needs",
+        "first 6 cycles idle: 24.375 eq (895) vs 7.875 eq (880), R/frontier-capacity.md",
+        "a FragmentMemory spec of the round-0 live-ins, the 880 first bundles retimed as reference (W2)",
+    ),
+    (
+        "drain/final-stores",
+        "fragment",
+        "last hash output of each group in scratch -> 32 value VSTOREs",
+        "last 6 cycles idle: 18 eq (895) vs 14.5 eq (880)",
+        "a tail cut of the 880 and 895 tapes with the same live-ins (W2)",
+    ),
+    (
+        "shallow/d0-d2",
+        "fragment",
+        "cached D0-D2 selects for one group: state, path bits, cached nodes -> mixed state",
+        "no isolated measurement",
+        "880 R0-R2 group-0 cut via reduced_exact + a native lowering (W4)",
+    ),
+    (
+        "deep/d5-d9-readout",
+        "fragment",
+        "D5-D9 record readout for one group (4-word stride records, d5 anchor carry, d8 from d7 packet)",
+        "portable cone 5,314 lanes vs 861 3,130 (R/d5-d9-slot-budget.md)",
+        "compacted 861/864/865 group cut (reducer + retime) and a native record lowering (W5)",
+    ),
+    (
+        "d10/scalar-payload",
+        "fragment",
+        "D9 state + index -> D10 node payload landed for the hash",
+        "endpoint replay 0 marginal issues (R/d5-d9-boundary.md)",
+        "864/865 D10 cut and native terminal form (W6)",
+    ),
+    (
+        "hash/boundary-c5-tail",
+        "fragment",
+        "hash input -> stored/forwarded hash output across a round boundary (C5 tail)",
+        "+256 XOR lanes vs 861/864 (R/public-hash-traces.md)",
+        "864 sole-reader raw-hash fold cut vs native hash tail (W3)",
+    ),
 )
 
 for _name, _family, _iface, _why, _needs in PLACEHOLDERS:
-    register(Rung(
-        name=_name, family=_family, interface=_iface, machine="full 12/6/2/2/1",
-        contract="FragmentMemory (to be fixed by whoever fills the rung)",
-        native_how="MISSING", reference_how="MISSING", reference_kind="none", native_kind="none", run=None,
-        needs=f"{_needs}. Motivation: {_why}"))
+    register(
+        Rung(
+            name=_name,
+            family=_family,
+            interface=_iface,
+            machine="full 12/6/2/2/1",
+            contract="FragmentMemory (to be fixed by whoever fills the rung)",
+            native_how="MISSING",
+            reference_how="MISSING",
+            reference_kind="none",
+            native_kind="none",
+            run=None,
+            needs=f"{_needs}. Motivation: {_why}",
+        )
+    )
 
 
 # ============================================================================
 # Driver
 # ============================================================================
+
 
 def run_child(name: str, ctx: Context) -> dict:
     if sys.flags.optimize:
@@ -629,23 +834,47 @@ def run_child(name: str, ctx: Context) -> dict:
         outcome, status, error = Outcome(), "refused", str(exc)
     except Exception as exc:  # noqa: BLE001 - recorded, never presented as a result
         outcome, status, error = Outcome(), "error", f"{type(exc).__name__}: {exc}"
-    return {"rung": name, "status": status, "error": error, "seconds": round(time.monotonic() - started, 1),
-            "verdict": verdict(outcome, rung) if status == "ok" else status.upper(),
-            "outcome": asdict(outcome), "cases": ctx.cases,
-            "native_kind": rung.native_kind, "reference_kind": rung.reference_kind}
+    return {
+        "rung": name,
+        "status": status,
+        "error": error,
+        "seconds": round(time.monotonic() - started, 1),
+        "verdict": verdict(outcome, rung) if status == "ok" else status.upper(),
+        "outcome": asdict(outcome),
+        "cases": ctx.cases,
+        "native_kind": rung.native_kind,
+        "reference_kind": rung.reference_kind,
+    }
 
 
 def run_isolated(name: str, ctx: Context) -> dict:
     result_path = ctx.out / "rungs" / (name.replace("/", "__") + ".json")
     result_path.parent.mkdir(parents=True, exist_ok=True)
     result_path.unlink(missing_ok=True)  # never read a previous run's result as this one's
-    cmd = [sys.executable, "-m", "scripts.reduced_ladder", "--child", name, "--out", str(ctx.out),
-           "--cases", str(ctx.cases), "--child-result", str(result_path)]
+    cmd = [
+        sys.executable,
+        "-m",
+        "scripts.reduced_ladder",
+        "--child",
+        name,
+        "--out",
+        str(ctx.out),
+        "--cases",
+        str(ctx.cases),
+        "--child-result",
+        str(result_path),
+    ]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if proc.returncode or not result_path.exists():
         tail = (proc.stderr or proc.stdout).strip().splitlines()[-3:]
-        return {"rung": name, "status": "error", "verdict": "ERROR", "outcome": asdict(Outcome()),
-                "error": f"child exit {proc.returncode}: {' | '.join(tail)}", "cases": ctx.cases}
+        return {
+            "rung": name,
+            "status": "error",
+            "verdict": "ERROR",
+            "outcome": asdict(Outcome()),
+            "error": f"child exit {proc.returncode}: {' | '.join(tail)}",
+            "cases": ctx.cases,
+        }
     return json.loads(result_path.read_text())
 
 
@@ -656,8 +885,9 @@ def load_results(out: Path) -> dict:
 
 def git_revision() -> str:
     proc = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True)
-    dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT,
-                           capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, capture_output=True, text=True
+    ).stdout.strip()
     return proc.stdout.strip() + ("+dirty" if dirty else "")
 
 
@@ -695,9 +925,11 @@ def not_run_text(rung: Rung) -> str:
 
 
 def markdown_table(results: dict, names=None) -> str:
-    rows = ["| Rung | Machine | Native kind | Native cycles | Reference cycles | Verdict | Bounds | "
-            "Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind | Measured at |",
-            "|---|---|---|---:|---:|---|---|---|---|---|---|"]
+    rows = [
+        "| Rung | Machine | Native kind | Native cycles | Reference cycles | Verdict | Bounds | "
+        "Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind | Measured at |",
+        "|---|---|---|---:|---:|---|---|---|---|---|---|",
+    ]
     for name in names or RUNGS:
         rung = RUNGS[name]
         entry = results["rungs"].get(name)
@@ -711,9 +943,11 @@ def markdown_table(results: dict, names=None) -> str:
             native, reference, bounds = outcome["native"], outcome["reference"], outcome["bounds"]
             verdict_text = entry_verdict(name, entry)
         bound_text = "; ".join(f"≥{b['cycles']} ({b['applies_to']}; {b['how']})" for b in bounds) or "—"
-        rows.append(f"| `{name}` | {rung.machine.split()[0]} | {rung.native_kind} | {_fmt_cycles(native)} | "
-                    f"{_fmt_cycles(reference)} | {verdict_text} | {bound_text} | {_fmt_issues(native)} | "
-                    f"{_fmt_issues(reference)} | {rung.reference_kind} | {_fmt_measured(entry)} |")
+        rows.append(
+            f"| `{name}` | {rung.machine.split()[0]} | {rung.native_kind} | {_fmt_cycles(native)} | "
+            f"{_fmt_cycles(reference)} | {verdict_text} | {bound_text} | {_fmt_issues(native)} | "
+            f"{_fmt_issues(reference)} | {rung.reference_kind} | {_fmt_measured(entry)} |"
+        )
     return "\n".join(rows)
 
 
@@ -722,11 +956,13 @@ def rung_catalogue() -> str:
     for family in dict.fromkeys(r.family for r in RUNGS.values()):
         lines.append(f"### {family}\n")
         for rung in (r for r in RUNGS.values() if r.family == family):
-            lines.append(f"- **`{rung.name}`** ({rung.cost}). Interface: {rung.interface}. Contract: "
-                         f"{rung.contract}. Native ({rung.native_kind}): {rung.native_how}. "
-                         f"Reference ({rung.reference_kind}): {rung.reference_how}."
-                         + (f" Needs: {rung.needs}." if rung.needs else "")
-                         + (f" Doc: `{rung.doc}`." if rung.doc else ""))
+            lines.append(
+                f"- **`{rung.name}`** ({rung.cost}). Interface: {rung.interface}. Contract: "
+                f"{rung.contract}. Native ({rung.native_kind}): {rung.native_how}. "
+                f"Reference ({rung.reference_kind}): {rung.reference_how}."
+                + (f" Needs: {rung.needs}." if rung.needs else "")
+                + (f" Doc: `{rung.doc}`." if rung.doc else "")
+            )
         lines.append("")
     return "\n".join(lines)
 
@@ -764,12 +1000,18 @@ def doc_text(results: dict) -> str:
     runnable = [n for n, r in RUNGS.items() if r.run is not None]
     run = [n for n in runnable if n in results["rungs"]]
     placeholders = len(RUNGS) - len(runnable)
-    measured = (f"**{len(run)} of {len(runnable)} runnable rungs were run for this table; {len(runnable) - len(run)} "
-                f"were not run and carry no verdict or number** ({placeholders} further rungs are placeholders). "
-                + (f"Revisions in this table: {', '.join(f'`{r}`' for r in revisions)}." if revisions
-                   else "No rung has been run."))
-    return (DOC_HEAD + f"\n{measured}\n\n## Results\n\n" + markdown_table(results)
-            + "\n\n## Rungs\n\n" + rung_catalogue()).rstrip() + "\n"
+    measured = (
+        f"**{len(run)} of {len(runnable)} runnable rungs were run for this table; {len(runnable) - len(run)} "
+        f"were not run and carry no verdict or number** ({placeholders} further rungs are placeholders). "
+        + (
+            f"Revisions in this table: {', '.join(f'`{r}`' for r in revisions)}."
+            if revisions
+            else "No rung has been run."
+        )
+    )
+    return (
+        DOC_HEAD + f"\n{measured}\n\n## Results\n\n" + markdown_table(results) + "\n\n## Rungs\n\n" + rung_catalogue()
+    ).rstrip() + "\n"
 
 
 def write_doc(path: Path, results: dict) -> None:
@@ -789,8 +1031,10 @@ def check_doc(text: str) -> list[str]:
     listed = [line.split("`")[1] for line in table.splitlines() if line.startswith("| `")]
     if listed != list(RUNGS):
         missing, extra = set(RUNGS) - set(listed), set(listed) - set(RUNGS)
-        problems.append(f"results table rungs differ from the registry (missing {sorted(missing)}, "
-                        f"unregistered {sorted(extra)}, or out of order)")
+        problems.append(
+            f"results table rungs differ from the registry (missing {sorted(missing)}, "
+            f"unregistered {sorted(extra)}, or out of order)"
+        )
     return problems
 
 
@@ -863,15 +1107,17 @@ def main(argv=None) -> int:
         entry = run_isolated(name, ctx)
         # Each entry carries its own revision, cases and time: results.json is merged per rung,
         # so rows of one table can come from different runs.
-        entry.update(revision=revision, cases=args.cases,
-                     timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        entry.update(revision=revision, cases=args.cases, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         results["rungs"][name] = entry
         results.pop("meta", None)  # a table-wide revision would mislabel rows from earlier runs
         (out / "results.json").write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
         native, reference = entry["outcome"]["native"], entry["outcome"]["reference"]
-        print(f"{name:48} {entry['verdict']:14} native={_fmt_cycles(native):>8} "
-              f"reference={_fmt_cycles(reference):>10} ({entry.get('seconds', '?')}s)"
-              + (f"  {entry['error']}" if entry.get("error") else ""), flush=True)
+        print(
+            f"{name:48} {entry['verdict']:14} native={_fmt_cycles(native):>8} "
+            f"reference={_fmt_cycles(reference):>10} ({entry.get('seconds', '?')}s)"
+            + (f"  {entry['error']}" if entry.get("error") else ""),
+            flush=True,
+        )
     print()
     print(markdown_table(results, names))
     return 0
