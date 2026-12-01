@@ -104,6 +104,64 @@ def load_ssa(path=DEFAULT_SSA):
         if o.get("dest"):
             by_dest[int(o["dest"][1:].split("_")[0])] = o
     enc = {o["from_const_choice"]: o["opcode"] for o in d["ops"] if "from_const_choice" in o}
+    # ALU-derived ConstChoices (`AluDerive`): the alternative whose producers' words (a lane of
+    # a vector with known lanes, e.g. the header vload under a declared header shape) are the
+    # lowered op's operand addresses -> ("alu", opcode, [(producer op id, lane), ...]).
+    addr = {}
+    for key, a in d.get("vreg_to_addr", {}).items():
+        vid = int(key.split("id: ")[1].split(",")[0])
+        addr[vid] = a
+    lowered = {o["from_const_choice"]: o for o in d["ops"] if "from_const_choice" in o}
+    names = {"add": "+", "sub": "-", "mul": "*", "shl": "<<"}
+    for o in d["ssa_ops"]:
+        lo = lowered.get(o["id"])
+        if o["opcode"] != "const_choice" or lo is None or lo["opcode"] in ("const", "add_imm"):
+            continue
+        reads = [int(x) for x in lo["slot"][2:4]]
+        chosen = None
+        for alt in o.get("const_encodings") or ():
+            if alt.get("enc") != "alu" or names.get(alt["opcode"]) != lo["opcode"]:
+                continue
+            words = []
+            for pid, value in zip(alt["producers"], alt["reads"]):
+                p = ops[pid]
+                lanes_known = p.get("lane_constants")
+                lane = lanes_known.index(value) if lanes_known and value in lanes_known else 0
+                words.append((pid, lane, addr[int(p["dest"][1:].split("_")[0])] + lane))
+            if [w[2] for w in words] == reads:
+                chosen = ("alu", lo["opcode"], [(w[0], w[1]) for w in words])
+                break
+        if chosen is None:
+            # The alu-first greedy may also add any two live constants (not an emitter
+            # alternative): resolve each operand word to a constant producer at that word whose
+            # values give the constant.
+            target = o["srcs"][0]["Imm"] % 2 ** 32
+            at_word = defaultdict(list)
+            for q in d["ssa_ops"]:
+                if q.get("dest") is None:
+                    continue
+                base = addr.get(int(q["dest"][1:].split("_")[0]))
+                if base is None:
+                    continue
+                if q.get("produces_constant") is not None and q["dest"].endswith("_s"):
+                    at_word[base].append((q["id"], 0, q["produces_constant"] % 2 ** 32))
+                elif q["opcode"] == "const_choice":
+                    at_word[base].append((q["id"], 0, q["srcs"][0]["Imm"] % 2 ** 32))
+                for k, v in enumerate(q.get("lane_constants") or ()):
+                    if v is not None:
+                        at_word[base + k].append((q["id"], k, v))
+            fold = {"+": lambda x, y: (x + y) % 2 ** 32, "-": lambda x, y: (x - y) % 2 ** 32,
+                    "*": lambda x, y: (x * y) % 2 ** 32, "<<": lambda x, y: (x << y) % 2 ** 32}[lo["opcode"]]
+            for left in at_word[reads[0]]:
+                for right in at_word[reads[1]]:
+                    if fold(left[2], right[2]) == target:
+                        chosen = ("alu", lo["opcode"], [(left[0], left[1]), (right[0], right[1])])
+                        break
+                if chosen:
+                    break
+        if chosen is None:
+            raise ValueError(f"ConstChoice {o['id']}: no producer pair matches the lowered slot {lo['slot']}")
+        enc[o["id"]] = chosen
     # lane vreg -> (vector vreg, lane): scalars that are lanes of a loaded or assembled vector
     lanes = {}
     for vec, ls in d["vector_group_lanes"].items():
@@ -140,6 +198,9 @@ def native_ops(roots, ssa=None):
         seen.add(oid)
         for p in ops[oid]["dep_ids"]:
             visit(p)
+        if isinstance(enc.get(oid), tuple):  # ALU-derived constant: its operands' producers
+            for p, _lane in enc[oid][2]:
+                visit(p)
         order.append(oid)
 
     for r in roots:
@@ -151,7 +212,12 @@ def native_ops(roots, ssa=None):
         srcs = tuple(lane_name(s["VReg"]["id"], lanes) for s in o["srcs"] if "VReg" in s)
         imms = [s["Imm"] for s in o["srcs"] if "Imm" in s]
         opc = o["opcode"]
-        if opc == "const_choice":
+        if opc == "const_choice" and isinstance(enc[oid], tuple):
+            _, sym, operands = enc[oid]
+            srcs = tuple(f"{vname(int(ops[p]['dest'][1:].split('_')[0]))}+{lane}" if lane
+                         else vname(int(ops[p]["dest"][1:].split("_")[0])) for p, lane in operands)
+            out.append(Op(f"n{oid}", "alu", sym, dst, 1, srcs))
+        elif opc == "const_choice":
             if enc[oid] == "const":
                 out.append(Op(f"n{oid}", "load", "const", dst, 1, (), imms[0]))
             else:
@@ -175,10 +241,20 @@ def native_ops(roots, ssa=None):
 # Expected values: replay the 895 and record what each broadcast writes
 # ============================================================================
 
+# (rounds, batch) of the memory images; the 895's by default. A build at another shape reads
+# its own shape from the header, so its fragments run on images of that shape (`use_shape`).
+SHAPE = {"rounds": 16, "batch": 256}
+
+
+def use_shape(ssa_path):
+    opts = json.loads(Path(ssa_path).read_text()).get("run_options") or {}
+    SHAPE.update(rounds=opts.get("rounds", 16), batch=opts.get("batch_size", 256))
+
+
 def memory_image(seed):
     random.seed(seed)
     tree = fp.Tree.generate(10)
-    inp = fp.Input.generate(tree, 256, 16)
+    inp = fp.Input.generate(tree, SHAPE["batch"], SHAPE["rounds"])
     return fp.build_mem_image(tree, inp)
 
 
@@ -210,7 +286,8 @@ def broadcast_values(kernel=DEFAULT_KERNEL, seed=123, ssa_path=DEFAULT_SSA):
     m.step = step
     m.run()
     for base, delta, high in PAIRS:  # high = base + delta (the 895 runs two of these on ALU lanes)
-        vals[high] = (vals[base] + vals[delta]) % 2 ** 32
+        if base in vals and delta in vals and Path(ssa_path) == DEFAULT_SSA:
+            vals[high] = (vals[base] + vals[delta]) % 2 ** 32
     return vals
 
 
@@ -979,6 +1056,34 @@ def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False,
             "lowerings": [evaluate(lw, window, expected, deadlines, cpsat) for lw in lows]}
 
 
+def cone_reading(ssa_path, kernel):
+    """All-broadcast cone of a compiler build: lanes, issues and cycles-to-ready (list schedule,
+    then CP-SAT 1 worker 10 s), executed on images of the build's shape and checked against
+    the values the build's own kernel broadcasts."""
+    use_shape(ssa_path)
+    ssa = load_ssa(ssa_path)
+    roots = all_broadcasts(ssa_path)
+    low = lowering_native(roots, ssa)
+    expected = {seed: record_values(kernel, ssa_path, set(roots), seed) for seed in SEEDS}
+    s = schedule(low.ops, low.live_outs)
+    execute(low, s, expected)
+    status, best, bound, assign = cpsat_ready(low.ops, low.live_outs, s.ready + 2)
+    ready = s.ready
+    if best is not None and best < s.ready:
+        cs = Schedule(assign)
+        cs.makespan = max(assign.values()) + 1
+        defn = {o.dst: o.name for o in low.ops if o.dst}
+        cs.ready = max(assign[defn[v]] for v in low.live_outs) + 1
+        execute(low, cs, expected)
+        ready = cs.ready
+    counts = defaultdict(int)
+    for o in low.ops:
+        counts[o.engine] += 1
+    return {"build": str(ssa_path), "broadcasts": len(roots), "lanes": sum(o.lanes for o in low.ops),
+            "issues": dict(counts), "ready": ready, "bound": max(s.lower_bound, bound or 0),
+            "cpsat": status, "checked": f"executed, live-outs vs the build's own broadcast values, seeds {list(SEEDS)}"}
+
+
 def cp_txt(al):
     c = al.get("cpsat")
     if not c or c["best"] is None:
@@ -1011,9 +1116,16 @@ def main():
     p.add_argument("--fragment", choices=sorted(FRAGMENTS), action="append")
     p.add_argument("--json", type=Path)
     p.add_argument("--cpsat", action="store_true", help="exact cycles-to-ready per lowering (1 worker, 10 s)")
+    p.add_argument("--cone-of", nargs=2, type=Path, metavar=("SSA_JSON", "KERNEL"), action="append",
+                   help="cycles-to-ready of the all-broadcast cone of a compiler build (any shape), "
+                        "executed on images of that shape; repeatable")
     p.add_argument("--build", nargs=2, type=Path, metavar=("SSA_JSON", "KERNEL"),
                    help="cached-pairs: also the pair arms of this compiler build (native-build)")
     a = p.parse_args()
+    if a.cone_of:
+        for ssa_path, kernel in a.cone_of:
+            print(json.dumps(cone_reading(ssa_path, kernel)))
+        return
     res = [run_fragment(f, cpsat=a.cpsat, build=a.build) for f in (a.fragment or sorted(FRAGMENTS))]
     if a.json:
         a.json.write_text(json.dumps(res, indent=1))
