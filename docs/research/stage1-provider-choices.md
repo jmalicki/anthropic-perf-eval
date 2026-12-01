@@ -25,3 +25,40 @@ sh scripts/check_upstream.sh --strict --kernel "$out/winner.kernel.json"
 ```
 
 The opt-in adapter matches native address cones in the current SSA and publishes one demanded address per disjoint cover. The selected provider IDs become native address-form choices. It checks the rebuilt SSA against the selected form definitions and replays values on both layouts before comparing actual cycles. The first measured run opened 32 address sites and got one complete optimum within the projected count envelope, 30 `c` and two `a`. The newly built candidate scored 900 cycles and tied the graded seed. Refine kept the seed. Existing address choices outside the matched covers carry through by default. The count objective excludes outside issue when the rebuild can change it. It remains a ranking input for proposal selection.
+
+## Optional correlated runtime issue objective
+
+Supply `paths=PathEnvelope(...)` to opt into executed-path accounting. Each
+`Scenario` describes one reachable path under a declared runtime domain and, if
+necessary, compile-time provider guards. The adapter supplies the executed
+work per provider for that path. Missing charges mean that provider has no
+work on that path. A `SetupCharge` is owed once if any of its path-specific
+users is selected. If it has no user list, it follows the globally activated
+setup literal. Scenario background is explicit and independent of the static
+problem background.
+
+The model constrains a single issue-count objective by each active scenario's
+resource use. A complete guarded envelope must cover every legal provider
+cover. The solver audits that condition without adding exclusions to the
+selection problem. If the audit times out, the reported coverage remains
+unresolved. Mutually exclusive work does not accumulate across scenarios.
+A diamond whose two stages share one bit can have only paths `(0,1)` and
+`(1,0)` even though each stage alone allows both arms. In a synthetic
+regression with flow demand `(1,4)` or `(4,1)`, the correlated cover costs
+five slots on either path. Static independent maxima cost eight, reversing
+the ordering against a six-slot straight-line cover.
+
+The adapter owns reachability, effect contracts, key/target proofs and loop
+bounds. Supply only proved reachable scenarios, and mark uncertain targets
+or loops in the incomplete envelope. A nonempty incomplete envelope gives
+a lower bound only from the proved subset. An empty incomplete envelope
+returns `UNKNOWN` and the baseline. The solver reports the modeled path IDs,
+path completeness and the unresolved reasons. For each selected cover the
+result also lists the applicable modeled paths. A cover with no modeled path
+has no measured or certified whole-path cost. Count-optimal covers remain
+proposals and leave higher-count timed schedules open. Tests also verify that
+omitting the envelope retains the straight-line objective and behavior.
+
+```sh
+uv run pytest -q tests/test_stage1_providers.py
+```

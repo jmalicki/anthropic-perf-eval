@@ -269,6 +269,22 @@ def _on(sol, lit):
     return lit is True or bool(sol.Value(lit))
 
 
+def add_choice_hints(built: Built, hints) -> dict:
+    """Add source-validated encoding proposals where the built model has a literal.
+
+    Hints for eliminated alternatives and singleton constants need no CP-SAT entry.
+    Return the proposals added to the solver using their original site and encoding IDs.
+    """
+    applied = {}
+    for site, alt in hints.items():
+        sid = str(site)
+        lit = built.enc.get(sid, {}).get(alt)
+        if lit is not None and lit is not True:
+            built.model.AddHint(lit, 1)
+            applied[sid] = alt
+    return applied
+
+
 def extract(b: Built, sol) -> dict:
     """The solver's schedule in the neutral form of ``validate.py``."""
     encoding = {sid: next(a for a, lit in ls.items() if _on(sol, lit)) for sid, ls in b.enc.items()}

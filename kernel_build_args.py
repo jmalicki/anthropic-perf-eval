@@ -242,6 +242,7 @@ EMISSION_DEFAULTS = {
     "emission_plan": None,
     "packet_groups": 0,
     "packet_levels": 2,
+    "packet_records": None,
     "packet_third_level_groups": None,
     "packet_layout": "packed",
     "raw_root_groups": 0,
@@ -650,7 +651,7 @@ def emission_options(get) -> dict:
         if type(count) is not int or not 0 <= count <= get("batch_size", 256) // 8:
             raise ValueError(f"{name} must be an integer from 0 to the number of vector groups")
         options[name] = count
-    for name in ("packet_levels", "packet_layout", "packet_third_level_groups"):
+    for name in ("packet_levels", "packet_layout", "packet_third_level_groups", "packet_records"):
         value = get(name, None)
         if value is None and isinstance(plan, dict):
             value = plan.get(name)
@@ -1234,6 +1235,7 @@ def args_to_build_kwargs(
 
     return {
         **emission,
+        "packet_records": json.dumps(emission["packet_records"]) if emission["packet_records"] else None,
         "forest_height": forest_height,
         "n_nodes": n_nodes,
         "batch_size": batch_size,

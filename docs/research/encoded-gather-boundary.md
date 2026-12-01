@@ -8,7 +8,7 @@ The physical lease proof tracks checked integer coefficients for the tree, index
 
 ## Graded benchmark
 
-The 895 contract, all 32 recorded packet address forms and the other selected options were preserved. The address-form destination registers were rediscovered on each new graph. The compiler materialized all three choices and the comparison retained the best simulator result. Structural discovery can use relaxed scratch; only the separately rebuilt physical kernel is scored.
+The 895 contract, all 32 recorded packet address forms and the other selected options were preserved. The address-form destination registers were rediscovered on each new graph. The compiler materialized all three choices and the comparison retained the best simulator result. Structural discovery uses native unplaced SSA and its vector aliases. Only the separately rebuilt physical kernel is scored.
 
 | Backing | Cycles | Peak live words | Loads | Stores | ALU | VALU | FLOW | Packet banks |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|

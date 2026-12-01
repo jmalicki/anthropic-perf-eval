@@ -5,11 +5,19 @@ import multiprocessing
 from pathlib import Path
 
 from generate_ssa_kernel import save_kernel_to_json
-from kernel_build_args import build_kernel_with_args
+from kernel_build_args import args_to_build_kwargs, build_kernel_with_args
 from scripts.address_forms_producer import implements, rematch_packet_addresses
 from solver.count_bounds.replay import ReplayFailure, replay
 from solver.emission_plan import expand_plan
 from verification.ssa_equivalence import EquivalenceError, check_temporal_equivalence
+
+
+def unplaced_graph(args, path):
+    from scheduler_rs import build_tick_tock_kernel_ssa
+
+    kwargs = args_to_build_kwargs(**dict(args, output_json=str(path)))
+    build_tick_tock_kernel_ssa(**dict(kwargs, emit_only=True, verbose=False))
+    return json.loads(path.read_text())
 
 
 def search(rows, options, depth, work, forest_height, budget=2):
@@ -60,12 +68,9 @@ def search(rows, options, depth, work, forest_height, budget=2):
                     emission_plan=rows, verbose=False)
         if forms:
             discovery = work / f"{name}.discovery.ssa.json"
-            # A relaxed schedule here serializes pre-address SSA for structural
-            # discovery only. The scored build below uses the original cap.
-            discovery_args = dict(args, address_forms={}, scratch_budget_override=8192)
+            discovery_args = dict(args, address_forms={})
             try:
-                build_kernel_with_args(output_json=str(discovery), **discovery_args)
-                data = json.loads(discovery.read_text())
+                data = unplaced_graph(discovery_args, discovery)
                 original, encoding, mapped = rematch_packet_addresses(data, forms if is_seed else None, original)
             except (scheduler_rs.ScratchBudgetExceeded, ValueError) as exc:
                 if is_seed:
@@ -104,7 +109,8 @@ def search(rows, options, depth, work, forest_height, budget=2):
             if is_seed:
                 seed_ssa = graph
                 from scripts.encoded_gather_providers import discover, rank
-                problem, selection = discover(graph, stats["raw_gather_consumers"], depth, batch, seed_label)
+                unplaced = unplaced_graph(args, work / "seed.unplaced.json")
+                problem, selection = discover(unplaced, unplaced["raw_gather_consumers"], depth, batch, seed_label)
                 if problem is None:
                     selection["pending"] = [key for key in choices if key != seed_label]
                 else:
