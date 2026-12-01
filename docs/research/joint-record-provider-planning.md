@@ -33,9 +33,10 @@ anchor consumer it also checks that each address FMA reads the exact chosen
 record field from the corresponding earlier VLOAD lane. Symbolic replay
 checks the machine program against the emitted SSA for both supported headers,
 and simulation checks the final values and frame outside the index array.
-The interval-based temporal checker leaves equivalence to the no-record SSA
-unproved for the anchor route. The proof here covers machine-to-SSA replay
-and the registered materialization, with concrete comparison to the reference.
+The ordered SSA proofs for the 136- and 264-item anchor covers also establish
+all-input equivalence to their no-record controls on both headers. The proofs
+use bounded sets of addresses to keep the loaded anchors distinct from adjacent
+tree payloads.
 
 ## Exhaustive checks
 
