@@ -782,6 +782,13 @@ def resolve_memory_contract(spec, plan=None, execution_contract=None):
     return contract
 
 
+def _binding_memory_contract(record: dict, values_only: bool) -> dict:
+    from solver.memory_contract import MemoryContract
+    from solver.memory_contract.benchmark import observe_indices
+
+    return observe_indices(MemoryContract.parse(record), bool(values_only)).to_json()
+
+
 def non_default_emission_options(build_kwargs: dict) -> dict:
     """Emission options in `build_kwargs` that differ from their defaults (for the run header).
     An emission plan is shown as a one-line summary."""
@@ -1409,8 +1416,9 @@ def args_to_build_kwargs(
         "scratch_constraint": scratch_constraint,
         "scratch_model": get("scratch_model", "words"),
         "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
-        # Stage 1 store legality in Rust (scheduler_rs kernel_builder/memory_contract.rs).
-        "memory_contract": json.dumps(run_options["memory_contract"]),
+        # Stage 1 store legality in Rust (scheduler_rs kernel_builder/memory_contract), with this
+        # benchmark's output contract applied (the indices are an output unless values-only).
+        "memory_contract": json.dumps(_binding_memory_contract(run_options["memory_contract"], emission["values_only"])),
     }
 
 

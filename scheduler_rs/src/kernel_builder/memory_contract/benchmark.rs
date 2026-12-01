@@ -1,0 +1,125 @@
+//! This benchmark as an instance of the memory contract (`solver/memory_contract/benchmark.py`).
+//!
+//! The only place in Rust that names the benchmark's regions: `header`, `tree` (forest values),
+//! `indices`, `values`, `extra_room` (every word after the values), and its presets.
+
+use super::{FinalRule, MemoryContract, RegionMap, RegionRule};
+use crate::types::{MemLocation, MemRegion};
+
+pub const PROBLEM: &str = "tree-hash";
+pub const HEADER: &str = "header";
+pub const TREE: &str = "tree";
+pub const INDICES: &str = "indices";
+pub const VALUES: &str = "values";
+pub const EXTRA_ROOM: &str = "extra_room";
+
+const PRESERVED: RegionRule = RegionRule::new(FinalRule::Preserved, true);
+const MAY_OVERWRITE: RegionRule = RegionRule::new(FinalRule::MayOverwrite, true);
+const MUST_EQUAL: RegionRule = RegionRule::new(FinalRule::MustEqual, true);
+
+/// Default: header and tree preserved (restored borrows allowed), indices and extra room may
+/// change, values are the output.
+pub fn frame_preserving() -> MemoryContract {
+    MemoryContract::new(PROBLEM, "frame-preserving", &[
+        (HEADER, PRESERVED), (TREE, PRESERVED), (INDICES, MAY_OVERWRITE), (VALUES, MUST_EQUAL),
+        (EXTRA_ROOM, MAY_OVERWRITE),
+    ])
+}
+
+/// Only the output values are observed.
+pub fn graded() -> MemoryContract {
+    MemoryContract::new(PROBLEM, "graded", &[
+        (HEADER, MAY_OVERWRITE), (TREE, MAY_OVERWRITE), (INDICES, MAY_OVERWRITE), (VALUES, MUST_EQUAL),
+        (EXTRA_ROOM, MAY_OVERWRITE),
+    ])
+}
+
+/// The benchmark's region map for one problem size. Every region except the header is placed on
+/// one axis with the index base at 0 (tree `[-n_nodes, 0)`, indices `[0, b)`, values `[b, 2b)`,
+/// extra room from `2b`), the layout under both header sizes, so a window crossing a boundary is
+/// classified exactly.
+#[derive(Clone, Copy, Debug)]
+pub struct BenchmarkRegions {
+    pub n_nodes: usize,
+    pub batch_size: usize,
+}
+
+impl RegionMap for BenchmarkRegions {
+    fn problem(&self) -> &str {
+        PROBLEM
+    }
+
+    fn regions_of(&self, loc: &MemLocation) -> Vec<&'static str> {
+        let (n, b) = (self.n_nodes as i64, self.batch_size as i64);
+        let shift = match loc.region {
+            MemRegion::Header => return vec![HEADER],
+            MemRegion::ExtraRoom => 2 * b,
+            MemRegion::Tree => -n,
+            MemRegion::Values => b,
+            MemRegion::Indices | MemRegion::InputStorage { .. } | MemRegion::TreeAndIndexTail
+            | MemRegion::SplitPacket { .. } => 0,
+        };
+        let (lo, hi) = loc.word_range();
+        let (lo, hi) = (lo + shift, hi + shift);
+        let mut out: Vec<&'static str> = [
+            (HEADER, i64::MIN, -n),
+            (TREE, -n, 0),
+            (INDICES, 0, b),
+            (VALUES, b, 2 * b),
+            (EXTRA_ROOM, 2 * b, i64::MAX),
+        ]
+        .into_iter()
+        .filter(|&(_, start, end)| lo < end && start < hi)
+        .map(|(name, _, _)| name)
+        .collect();
+        if matches!(loc.region, MemRegion::SplitPacket { .. }) && !out.contains(&TREE) {
+            out.insert(out.iter().position(|&r| r != HEADER).unwrap_or(out.len()), TREE); // its tree starts
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::check_store_legality;
+    use super::super::test_ops::op;
+    use super::*;
+    use crate::types::{Opcode, Operand, VReg};
+
+    const MAP: BenchmarkRegions = BenchmarkRegions { n_nodes: 2047, batch_size: 256 };
+
+    #[test]
+    fn regions_follow_the_image_order() {
+        let r = |loc| MAP.regions_of(&loc);
+        assert_eq!(r(MemLocation::word(MemRegion::Header, 3)), vec![HEADER]);
+        assert_eq!(r(MemLocation::block(MemRegion::Tree, 2039, 8)), vec![TREE]);
+        assert_eq!(r(MemLocation::block(MemRegion::Tree, 2044, 8)), vec![TREE, INDICES]);
+        assert_eq!(r(MemLocation::block(MemRegion::InputStorage { batch_size: 256 }, 252, 8)), vec![INDICES, VALUES]);
+        assert_eq!(r(MemLocation::word(MemRegion::ExtraRoom, 0)), vec![EXTRA_ROOM]);
+        assert_eq!(r(MemLocation::block(MemRegion::TreeAndIndexTail, -7, 8)), vec![TREE, INDICES]);
+        assert_eq!(r(MemLocation::word_in(MemRegion::Values, 0, 256)), vec![VALUES]);
+    }
+
+    #[test]
+    fn header_store_is_rejected_under_frame_preserving_and_allowed_under_graded() {
+        let ops = vec![op(0, Opcode::Store, None,
+                          vec![Operand::VReg(VReg::scalar(1)), Operand::VReg(VReg::scalar(2))],
+                          MemLocation::word(MemRegion::Header, 3))];
+        let err = check_store_legality(&ops, &frame_preserving(), &MAP).unwrap_err();
+        assert!(err.contains("header region") && err.contains("'frame-preserving' of tree-hash"), "{err}");
+        check_store_legality(&ops, &graded(), &MAP).unwrap();
+        assert!(graded().may_write(TREE) && !frame_preserving().may_write(TREE) && frame_preserving().may_write(INDICES));
+    }
+
+    #[test]
+    fn parses_the_python_benchmark_record() {
+        let text = r#"{"problem": "tree-hash", "preset": "frame-preserving", "name": "frame-preserving",
+            "regions": {"header": {"final": "preserved", "restore_allowed": true},
+                        "tree": {"final": "preserved", "restore_allowed": true},
+                        "indices": {"final": "may-overwrite", "restore_allowed": true},
+                        "values": {"final": "must-equal", "restore_allowed": true},
+                        "extra_room": {"final": "may-overwrite", "restore_allowed": true}},
+            "layouts": ["frozen7", "local8"], "observation": "final+yields"}"#;
+        assert_eq!(super::super::MemoryContract::from_json(text).unwrap(), frame_preserving());
+    }
+}

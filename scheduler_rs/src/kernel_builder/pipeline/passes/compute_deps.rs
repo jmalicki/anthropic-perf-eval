@@ -43,7 +43,7 @@ impl Pass for ComputeDependenciesPass {
         };
         compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, vgl);
         if let Some(c) = &ctx.memory_contract {
-            check_store_legality(&ctx.ops, &c.contract, c.values_only, c.n_nodes, c.batch_size)?;
+            check_store_legality(&ctx.ops, &c.contract, c.regions.as_ref())?;
         }
         // Memory edges are filtered against data paths only, before the barrier edges are
         // added: barriers are elided before CP-SAT, so they cannot be what implies an edge.

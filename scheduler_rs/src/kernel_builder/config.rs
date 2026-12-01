@@ -379,8 +379,8 @@ pub struct ProblemSpec {
     /// Observe only output values (benchmark default). Final index stores and computations
     /// feeding only those stores can be eliminated. Set false for full-output builds.
     pub values_only: bool,
-    /// Which input regions the kernel may leave overwritten (docs/EXECUTION_CONTRACT.md).
-    /// Default frame-preserving. A store that can change a preserved region and is not a
+    /// Which regions the kernel may leave overwritten (docs/EXECUTION_CONTRACT.md), as rules on
+    /// this benchmark's regions (`memory_contract::benchmark`). Default frame-preserving. A store that can change a preserved region and is not a
     /// save/restore borrow is rejected before scheduling (`memory_contract::check_store_legality`).
     pub memory_contract: crate::kernel_builder::memory_contract::MemoryContract,
     /// Selection of the node value on the cached levels. Default `CachedSelect::Standard`.
@@ -475,7 +475,7 @@ impl Default for ProblemSpec {
             index_form: IndexForm::ZeroBased,
             prune_dead_index: false,
             values_only: true,
-            memory_contract: Default::default(),
+            memory_contract: crate::kernel_builder::memory_contract::benchmark::frame_preserving(),
             cached_select: CachedSelect::Standard,
             select_bit_source: SelectBitSource::Index,
             depth4_select_after_wrap_only: false,
