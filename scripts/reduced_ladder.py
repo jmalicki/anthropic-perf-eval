@@ -295,6 +295,76 @@ register(Rung(
 
 
 # ============================================================================
+# NW-A: one group's child-select consumer (docs/research/child-select-consumer.md)
+# ============================================================================
+
+GRADED_895 = ROOT / "artifacts" / "address-contracts" / "graded.kernel.json"
+GRADED_895_SHA256 = "44c955eca6bc894580834b9df1a7bedc2d1615772e908f86e0a3bb052f6ffb23"
+NWA_INTERFACE = ("one group, round r: live-ins P (record address), S (round r-1 state), T (round r-1 hash "
+                 "output), B (branch bit) per lane -> X=S^root(P), Y=T^child(P,B) (round r hash input); "
+                 "record layout and placement are the lowering's own; T released at cycle 8, B at 9")
+NWA_SITES = {"r4-g0": (4, 0), "r6-g0": (6, 0), "r15-g1": (15, 1)}
+
+
+def graded_895() -> Path:
+    import hashlib
+
+    if not GRADED_895.exists():
+        raise MissingInput(f"{GRADED_895} absent: run `uv run python -m scripts.verify_address_execution_contracts "
+                           "--out artifacts/address-contracts` (needs the native extension) or copy the graded 895 "
+                           "kernel there")
+    if hashlib.sha256(GRADED_895.read_bytes()).hexdigest() != GRADED_895_SHA256:
+        raise MissingInput(f"{GRADED_895} is not the graded 895 kernel (sha256 {GRADED_895_SHA256[:12]}...)")
+    return GRADED_895
+
+
+def _nwa(site: str, native_side: str, donor: int, profile: str):
+    def run(ctx: Context) -> Outcome:
+        from scripts.research import child_select_fragment as cs
+
+        rnd, group = NWA_SITES[site]
+        caps = cs.FULL if profile == "full" else cs.HALF
+        cases = min(ctx.cases, 64)
+        sides = []
+        for which in (native_side, donor):
+            if which == "today":
+                frag = cs.tape_fragment(graded_895(), rnd, group)
+            elif which == "rewrite":
+                frag = cs.rewrite_fragment()
+            else:
+                frag = cs.tape_fragment(public_tape(which), rnd, group)
+            solved, code = cs.measure(frag, caps, late=8)
+            checked = (cs.check_rewrite(frag, solved["times"], cases) if which == "rewrite"
+                       else cs.check_tape(frag, solved["times"], cases))
+            sides.append((frag, solved, code, checked))
+        (nf, ns, nc, nchk), (rf, rs, rc, rchk) = sides
+        note = {"today": "graded 895 slice: pack-XOR (both arms XORed, one vselect)",
+                "rewrite": "hand lowering of the overlap form on child-first records; no compiler emission yet"}
+        return Outcome(
+            native=Program(ns["upper_bound"], issue_counts(nc), nchk, note=note[native_side]),
+            reference=Program(rs["upper_bound"], issue_counts(rc), rchk,
+                              note=f"{donor} slice, retimed (CP-SAT optimal for its fixed placement)"),
+            bounds=[Bound(ns["lower_bound"], "native program's fixed DAG and placement", f"CP-SAT {ns['status']}"),
+                    Bound(rs["lower_bound"], "reference fixed DAG and placement", f"CP-SAT {rs['status']}")],
+        )
+    return run
+
+
+for _site in NWA_SITES:
+    for _native, _donor in (("today", 880), ("rewrite", 880), ("today", 864)):
+        for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1")):
+            register(Rung(
+                name=f"nwa/{_site}/{_native}-vs-{_donor}/{_profile}", family="nwa-child-select",
+                interface=NWA_INTERFACE, machine=_caps,
+                contract="memory immutable; tape slices replayed against the full run's per-op writes",
+                native_how=("graded 895 tape slice (scripts/research/child_select_fragment.py)" if _native == "today"
+                            else "child_select_fragment.rewrite_program (hand lowering, child-first records)"),
+                reference_how=f"{_donor} tape slice, same harness", reference_kind="public-tape",
+                run=_nwa(_site, _native, _donor, _profile), cost="light",
+                doc="docs/research/child-select-consumer.md"))
+
+
+# ============================================================================
 # Public reference-only fragments (no native yet)
 # ============================================================================
 

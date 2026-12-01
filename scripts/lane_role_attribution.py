@@ -125,7 +125,7 @@ class TraceMachine(fp.Machine):
         return node
 
     def arith_node(self, pc, engine, si, lane, op, preds, values):
-        n = self.g.add(engine, preds, (pc, engine, si, lane, op))
+        n = self.g.add(engine, preds, (pc, engine, si, lane, op, (self.cycle, si)))
         self.arith.append(n)
         matches = self.expected.get(sig_key(op, *values), ())
         if matches:
@@ -169,22 +169,26 @@ class TraceMachine(fp.Machine):
                         pw[slot[1]] = g.add("const", (), None, 0)
                     elif op == "load":
                         _, d, a = slot
-                        pw[d] = g.add("load", ((sp[a], ADDR), (self.mem_node(sc[a]), DATA)))
+                        pw[d] = g.add("load", ((sp[a], ADDR), (self.mem_node(sc[a]), DATA)),
+                                      (pc, "load", si, 0, op, (self.cycle, si)))
                     elif op == "load_offset":
                         _, d, a, off = slot
-                        pw[d + off] = g.add("load", ((sp[a + off], ADDR), (self.mem_node(sc[a + off]), DATA)))
+                        pw[d + off] = g.add("load", ((sp[a + off], ADDR), (self.mem_node(sc[a + off]), DATA)),
+                                            (pc, "load", si, off, op, (self.cycle, si)))
                     elif op == "vload":
                         _, d, a = slot
                         base = sc[a]
                         for i in range(VLEN):
-                            pw[d + i] = g.add("load", ((sp[a], ADDR), (self.mem_node(base + i), DATA)))
+                            pw[d + i] = g.add("load", ((sp[a], ADDR), (self.mem_node(base + i), DATA)),
+                                              (pc, "load", si, i, op, (self.cycle, si)))
                     else:
                         raise NotImplementedError(slot)
                 elif name == "store":
                     _, a, s = slot
                     base = sc[a]
                     for i in range(VLEN if op == "vstore" else 1):
-                        mw[base + i] = g.add("store", ((sp[a], ADDR), (sp[s + i], DATA)), ("mem", base + i))
+                        mw[base + i] = g.add("store", ((sp[a], ADDR), (sp[s + i], DATA)),
+                                         ("mem", base + i, pc, si, i, op, (self.cycle, si)))
                 elif name == "flow":
                     if op == "select":
                         _, d, c, a, b = slot
@@ -427,7 +431,7 @@ def native_cross_tab(roles, m, kernel_path, schedule_path):
     table = Counter()
     detail = Counter()
     for n, (role, r, op, engine, _t, _lab) in roles.items():
-        pc, eng, si, lane, _ = m.g.info[n]
+        pc, eng, si, lane = m.g.info[n][:4]
         slot = program[pc][eng][si]
         src = sources.get((pc, eng, tuple(slot), lane))
         phase = src[0] if src else "unresolved"
