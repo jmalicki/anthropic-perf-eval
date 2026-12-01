@@ -242,7 +242,7 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
     program (memory edges only where Z3 finds the addresses can be equal, Assumption A).
     memory="program": exact scratch edges, memory ops in program order wherever a store is
     involved (no alias analysis)."""
-    from scripts.kernel_lift import asap, lift
+    from scripts.kernel_lift import asap, lift, value_dependency_graph
     from scripts.reschedule_kernel import emit, greedy
     from verification.memory_alias import MemLayout
 
@@ -266,6 +266,10 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
         # Longest latency path of the rescheduled graph (scratch edges at the kept addresses and
         # the chosen memory edges): a lower bound for that graph only.
         "graph_critical_path": max(asap(graph)) + 1,
+        # Longest path over value edges only (read-after-write plus memory edges): drops the
+        # write-after-read/write ordering that the inherited scratch addresses impose, so it
+        # bounds every re-allocation of the same ops (the scratch limit is not enforced).
+        "value_critical_path": max(asap(value_dependency_graph(graph))) + 1,
         "rescheduled_bundles": rescheduled,
     }
 
