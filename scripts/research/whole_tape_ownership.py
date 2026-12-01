@@ -275,14 +275,19 @@ def deep_entry(ledger, base):
             for p in ps if p in before and p[:3] not in base}
 
 
-def donor_marginal(ledger, names, base, exact_late, entry):
-    """Count a union of observed issue IDs, above the already paid deep set."""
+def donor_demand(ledger, names, entry):
+    """Return word-level demand and its incoming ports before issue rounding."""
     roots = demand_rows(ledger, names)
     if "prefix34" in names:
         roots.update(entry)
     repairs = set().union(*ledger.corrections.values())
     starts = set().union(*ledger.round_roots.values()) | ledger.d10
-    nodes, incoming = backward_reach(ledger.parents, roots, ledger.hashes | repairs | (starts - roots))
+    return backward_reach(ledger.parents, roots, ledger.hashes | repairs | (starts - roots))
+
+
+def donor_marginal(ledger, names, base, exact_late, entry):
+    """Count a union of observed issue IDs, above the already paid deep set."""
+    nodes, incoming = donor_demand(ledger, names, entry)
     slots = physical(nodes)
     if "late14_15" in names:
         slots |= exact_late
