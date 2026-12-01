@@ -773,8 +773,11 @@ mod tests {
         assert!(bound_of(&overwrite).is_none(), "an unbounded value overwrites a pointer word");
         // A store before the load whose address is not proven: it may hit any word.
         let mut unknown_address = ops.clone();
-        let wild = VReg::scalar(90);
-        unknown_address.insert(record_at, op(Engine::Load, Opcode::Load, Some(wild), vec![r(idx_p)]));
+        let (wild, somewhere) = (VReg::scalar(90), VReg::scalar(91));
+        // An input word nothing wrote: its value (used as an address) is unbounded.
+        unknown_address.insert(record_at, constant(somewhere, 3000));
+        unknown_address.insert(record_at + 1, op(Engine::Load, Opcode::Load, Some(wild), vec![r(somewhere)]));
+        let record_at = record_at + 1;
         let mut store = op(Engine::Store, Opcode::Store, None, vec![r(wild), r(ps[0])]);
         store.mem_loc = Some(MemLocation::word(MemRegion::Indices, 0));
         unknown_address.insert(record_at + 1, store);
