@@ -288,9 +288,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "(default): the schedule between a leading and a trailing standalone `pause` bundle "
                             "(2 cycles). graded: no pause (the upstream tests run enable_pause=False and compare only "
                             "the final memory); 2 cycles shorter, but a per-yield harness (perf_takehome, "
-                            "enable_pause=True) cannot step it. per-yield: the two pauses are placed in bundles with a "
-                            "free FLOW slot, pause 0 before the first store and pause 1 from the last store on, "
-                            "standalone only when no slot is free")
+                            "enable_pause=True) cannot step it. per-yield: one SSA FLOW pause, ordered before "
+                            "compared stores, is placed by the scheduler and serves both reference yields. "
+                            "The binding also supports per-yield-postpass, a legacy fallback that places one "
+                            "pause after scheduling or adds a leading standalone bundle")
     group.add_argument("--no-pause", dest="execution_contract", action="store_const", const="graded",
                        help="Alias of --execution-contract graded")
     output = group.add_mutually_exclusive_group()

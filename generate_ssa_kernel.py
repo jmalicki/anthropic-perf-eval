@@ -484,7 +484,8 @@ def cycle_counts(instrs, scheduled_cycles, pause_bundles=PAUSE_BUNDLES, pause_op
     builder's stats["cycles"], "empty_bundles", "verified_shape", "pause_bundles", "cycle_format": 2}.
 
     `pause_bundles` is the builder's stats["pause_bundles"] (standalone pause bundles: 2 under the
-    default per-yield-wrapped contract, 0 under graded, 0 to 2 under per-yield) and `pause_ops` its
+    default per-yield-wrapped contract, 0 under graded and per-yield, 0 or 1 under
+    per-yield-postpass) and `pause_ops` its
     stats["pause_ops"] (pause slots in all: 2, or 0 under graded). On the verified shape
     (straight-line, only those pause slots as control ops) the kernel must be exactly
     `scheduled_cycles + pause_bundles` bundles, and the count is then scheduled + pause_bundles -
