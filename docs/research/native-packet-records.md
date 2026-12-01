@@ -34,18 +34,23 @@ the regular compiler scheduler and allocator.
 ## Matched graded builds
 
 All arms use the same emission and greedy scheduler settings, aside from the
-table and lookup choices. Both examples use the same traversal workload with
+table and lookup choices. The examples use the same traversal workload with
 different record depths and problem sizes.
 
 | Height / batch / rounds | Record depths | Native | Packed / mirrored | Anchored / mirrored | Anchored / anchor |
 | --- | --- | ---: | ---: | ---: | ---: |
 | 6 / 136 / 7 | 3 and 5 | 524 / 1098 | 431 / 890 | 433 / 891 | 431 / 890 |
 | 7 / 264 / 8 | 4 and 6 | 1104 / 1282 | 1146 / 1498 | 1141 / 1499 | 1100 / 1489 |
+| 8 / 520 / 9 | 5 and 7 | 1440 / 716 | 1375 / 1218 | 1374 / 1240 | 1374 / 1239 |
 
 Cells give issued cycles and allocated peak scratch words. Stage 1 keeps all
 three record options at count 261 for the first shape. On the second shape it
 keeps packed/mirrored and anchored/anchor at count 610. The second shape's
 anchor consumer improves on the matched native schedule by four cycles.
+The largest shape uses 16 groups in flight and native-first scalar ALU
+priority to fit record setup in scratch. Here Stage 1 prefers packed/mirrored
+at count 1335, but both anchored layouts schedule one cycle shorter. The count
+optimum alone does not determine the best schedule.
 
 Run `./scripts/build_scheduler_rs.sh --release` and
 `uv run pytest -q tests/test_packet_records.py`. The test solves Stage 1,

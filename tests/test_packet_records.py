@@ -61,9 +61,18 @@ def _replay(instructions, options):
             assert machine.mem[values:] == expected[values:]
 
 
-@pytest.mark.parametrize(("depth", "batch"), [(3, 136), (4, 264)])
+@pytest.mark.parametrize(("depth", "batch"), [(3, 136), (4, 264), (5, 520)])
 def test_native_layout_and_lookup_choices(depth, batch):
     options = _options(depth, batch)
+    if depth == 5:
+        options |= {
+            "greedy_groups_in_flight": 16,
+            "greedy_barriers": "none",
+            "greedy_stagger_cycles": 9,
+            "greedy_split_shift": True,
+            "pressure_inflation_threshold": 0.95,
+            "greedy_alu_priority": "native-first",
+        }
     problem, recipes = propose(options, depth_filter=depth)[depth]
     selected = choose(problem)
     assert selected["status"] == "OPTIMAL"
