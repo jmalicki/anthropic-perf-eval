@@ -400,6 +400,11 @@ fn check_identical(cx: &Context<'_>, groups: &[Vec<usize>], a: usize, b: usize) 
         if oa.needs_subtraction != ob.needs_subtraction || oa.produces_constant.is_some() != ob.produces_constant.is_some() {
             return Err(format!("op {} vs {}: select/constant flags", oa.id, ob.id));
         }
+        // Vector-constant alternatives name other vectors by value (global constants, never
+        // a group's own op): two ops correspond only if neither offers any.
+        if oa.vector_const_alternatives.is_some() || ob.vector_const_alternatives.is_some() {
+            return Err(format!("op {} vs {}: vector-constant alternatives", oa.id, ob.id));
+        }
         // ConstChoice derivations.
         let encs_a: Vec<_> = oa.const_alternatives.iter().flatten().collect();
         let encs_b: Vec<_> = ob.const_alternatives.iter().flatten().collect();

@@ -537,12 +537,31 @@ pub fn schedule_ssa_cpsat(
             eliminated_vb_to_scalar_producer: HashMap::new(),
             cse_group_results: vec![],
             schedule_constraints: vec![],
+            vector_const_resolution: Default::default(),
         }));
     }
 
+    // Vector-constant choice (`vector_const_choice.rs`): offering broadcasts and the scalar
+    // roots that may be absent. Domains (sections 0 to 2) come from `bounds_ops`, the ops with
+    // the sites' edges removed, so they contain the schedules of every alternative; the
+    // precedences of the chosen alternative are added in section 5.
+    let vc_plan = super::vector_const_choice::Plan::find(
+        ops,
+        hints.vector_group_lanes,
+        initial_live.is_none() && live_out_vregs.is_none() && window.is_none(),
+        const_choice_mode == ConstChoiceMode::Optimize,
+    )?;
+    let vc_relaxed: Vec<SsaOp>;
+    let bounds_ops: &[SsaOp] = if vc_plan.sites.is_empty() {
+        ops
+    } else {
+        vc_relaxed = vc_plan.relaxed_ops(ops);
+        &vc_relaxed
+    };
+
     // 0. Identify shiftable VALU ops (needed for precedence offsets in ASAP/ALAP)
     let shiftable_valu: Vec<usize> = if enable_valu_shift {
-        ops.iter()
+        bounds_ops.iter()
             .enumerate()
             .filter(|(_, op)| op.engine == Engine::Valu && op.opcode.can_shift_to_alu())
             .map(|(idx, _)| idx)
@@ -557,7 +576,7 @@ pub fn schedule_ssa_cpsat(
     // encoding the greedy did not use, its cycles prove nothing and bounds derived from them
     // can exclude every feasible schedule. It is still passed to the solver as a hint.
     let greedy_matches_forced_modes = greedy_schedule_matches_forced_modes(
-        ops,
+        bounds_ops,
         &shiftable_valu,
         valu_shift_mode,
         const_choice_mode,
@@ -577,13 +596,13 @@ pub fn schedule_ssa_cpsat(
     let bound_hints = greedy_hints.filter(|_| greedy_matches_forced_modes);
 
     // 1. Compute ASAP/ALAP bounds using RAW-only dependencies (with precedence offsets)
-    let asap = compute_ssa_asap(ops, &shiftable_set);
+    let asap = compute_ssa_asap(bounds_ops, &shiftable_set);
     let critical_path_len = asap.values().max().copied().unwrap_or(0) + 1;
 
     // Compute max-latency critical path for horizon sizing.
     // ALAP uses max offsets (e.g. 8 for shiftable VALU), so the horizon must be large enough
     // that backward propagation from horizon-1 doesn't produce negative ALAP values.
-    let max_latency_critical_path = compute_max_latency_critical_path(ops, &shiftable_set);
+    let max_latency_critical_path = compute_max_latency_critical_path(bounds_ops, &shiftable_set);
 
     // Use a reasonable horizon: when greedy hints exist, greedy_max is a proven upper bound
     // on makespan, so we only need a small buffer beyond it. Without greedy, use conservative 2x.
@@ -623,14 +642,14 @@ pub fn schedule_ssa_cpsat(
     // Ensure horizon >= capacity_lower_bound so max_cycle/makespan domains are non-empty.
     // With toy machines (e.g. 1 VALU slot), capacity_lower_bound can exceed the formula above.
     {
-        let valu_count = ops.iter().filter(|op| op.engine == Engine::Valu).count() as i64;
-        let alu_count = ops.iter().filter(|op| op.engine == Engine::Alu).count() as i64;
-        let load_count = ops.iter().filter(|op| op.engine == Engine::Load).count() as i64;
-        let store_count = ops.iter().filter(|op| op.engine == Engine::Store).count() as i64;
-        let flow_base = ops.iter().filter(|op| op.engine == Engine::Flow).count() as i64;
+        let valu_count = bounds_ops.iter().filter(|op| op.engine == Engine::Valu).count() as i64;
+        let alu_count = bounds_ops.iter().filter(|op| op.engine == Engine::Alu).count() as i64;
+        let load_count = bounds_ops.iter().filter(|op| op.engine == Engine::Load).count() as i64;
+        let store_count = bounds_ops.iter().filter(|op| op.engine == Engine::Store).count() as i64;
+        let flow_base = bounds_ops.iter().filter(|op| op.engine == Engine::Flow).count() as i64;
         let shiftable_count = shiftable_set.len() as i64;
-        let const_choice_count = ops.iter().filter(|op| op.opcode == Opcode::ConstChoice).count() as i64;
-        let select_choice_count = ops.iter().filter(|op| op.opcode == Opcode::SelectChoice).count() as i64;
+        let const_choice_count = bounds_ops.iter().filter(|op| op.opcode == Opcode::ConstChoice).count() as i64;
+        let select_choice_count = bounds_ops.iter().filter(|op| op.opcode == Opcode::SelectChoice).count() as i64;
         let cap_result = compute_capacity_lower_bound_global(
             valu_count,
             alu_count,
@@ -648,7 +667,7 @@ pub fn schedule_ssa_cpsat(
         horizon = horizon.max(cap_result.capacity_lower_bound);
     }
 
-    let alap = compute_ssa_alap(ops, horizon as i32, &shiftable_set);
+    let alap = compute_ssa_alap(bounds_ops, horizon as i32, &shiftable_set);
 
     // 1a. Warm-start ALAP from greedy schedule: intersect each op's ALAP with greedy_cycle + slack.
     // This tightens domains before energetic reasoning for compounding benefit. It is a search
@@ -659,10 +678,10 @@ pub fn schedule_ssa_cpsat(
         let mut tighter_alap = alap;
         let mut tightened_count = 0usize;
         for (idx, &hint_cycle) in hints.iter().enumerate() {
-            if idx >= ops.len() || hint_cycle < 0 {
+            if idx >= bounds_ops.len() || hint_cycle < 0 {
                 continue;
             }
-            let op_id = ops[idx].id;
+            let op_id = bounds_ops[idx].id;
             let op_asap = *asap.get(&op_id).unwrap_or(&0);
             if let Some(current) = tighter_alap.get_mut(&op_id) {
                 let new_alap = hint_cycle.saturating_add(slack).min(*current);
@@ -696,7 +715,7 @@ pub fn schedule_ssa_cpsat(
         && tuning.symmetry_rows == SymmetryRows::Declared
     {
         Some(SymmetryOrdering::from_bounds(
-            ops,
+            bounds_ops,
             &current_asap,
             &current_alap,
             bound_hints,
@@ -708,7 +727,7 @@ pub fn schedule_ssa_cpsat(
 
     if let Some(ref ordering) = symmetry_ordering {
         let (sym_asap, sym_alap) = tighten_asap_by_symmetry_ordering(
-            ops,
+            bounds_ops,
             &current_asap,
             &current_alap,
             ordering,
@@ -725,7 +744,7 @@ pub fn schedule_ssa_cpsat(
     if asap_alap_tightening.use_energetic() {
         let caps = RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap };
         let (slot_asap, slot_alap, stats) = tighten_asap_alap_by_resources(
-            ops,
+            bounds_ops,
             &current_asap,
             &current_alap,
             horizon as i32,
@@ -745,7 +764,7 @@ pub fn schedule_ssa_cpsat(
     // scratch_budget == 0 means the model has no scratch constraint: nothing to tighten by.
     if enable_scratch_tightening && scratch_budget > 0 {
         let (scratch_asap, scratch_alap) = tighten_asap_alap_by_scratch(
-            ops,
+            bounds_ops,
             &current_asap,
             &current_alap,
             horizon as i32,
@@ -762,17 +781,17 @@ pub fn schedule_ssa_cpsat(
 
     // 2. Verbose VALU shift summary
     if verbose {
-        let total_valu_ops: usize = ops.iter().filter(|op| op.engine == Engine::Valu).count();
+        let total_valu_ops: usize = bounds_ops.iter().filter(|op| op.engine == Engine::Valu).count();
         let non_shiftable_valu_count = total_valu_ops - shiftable_valu.len();
-        let vbroadcast_count = ops
+        let vbroadcast_count = bounds_ops
             .iter()
             .filter(|op| op.engine == Engine::Valu && op.opcode == Opcode::Vbroadcast)
             .count();
-        let multiply_add_count = ops
+        let multiply_add_count = bounds_ops
             .iter()
             .filter(|op| op.engine == Engine::Valu && op.opcode == Opcode::MultiplyAdd)
             .count();
-        let select_choice_count = ops
+        let select_choice_count = bounds_ops
             .iter()
             .filter(|op| op.opcode == Opcode::SelectChoice)
             .count();
@@ -799,11 +818,11 @@ pub fn schedule_ssa_cpsat(
         if let Some(hints) = bound_hints {
             let mut rejected_count = 0usize;
             for (idx, &hint_cycle) in hints.iter().enumerate() {
-                if idx >= ops.len() {
+                if idx >= bounds_ops.len() {
                     break;
                 }
-                let lb = *final_asap.get(&ops[idx].id).unwrap_or(&0);
-                let ub = *final_alap.get(&ops[idx].id).unwrap_or(&(horizon as i32 - 1));
+                let lb = *final_asap.get(&bounds_ops[idx].id).unwrap_or(&0);
+                let ub = *final_alap.get(&bounds_ops[idx].id).unwrap_or(&(horizon as i32 - 1));
                 if hint_cycle < lb || hint_cycle > ub {
                     rejected_count += 1;
                 }
@@ -821,7 +840,7 @@ pub fn schedule_ssa_cpsat(
             edge_violations: viol_count,
             samples: viol_samples,
             empty_domains: empty_count,
-        } = diagnose_precedence_bounds(ops, &final_asap, &final_alap, &shiftable_set);
+        } = diagnose_precedence_bounds(bounds_ops, &final_asap, &final_alap, &shiftable_set);
         if viol_count > 0 || empty_count > 0 {
             eprintln!(
                 "  Precedence diagnostics: {} edge violations, {} empty domains",
@@ -838,12 +857,12 @@ pub fn schedule_ssa_cpsat(
     // so it can narrow a predecessor's ALAP past what its consumers require.
     {
         let (fixed_asap, fixed_alap) =
-            fix_precedence_bounds_fixpoint(ops, &final_asap, &final_alap, &shiftable_set);
+            fix_precedence_bounds_fixpoint(bounds_ops, &final_asap, &final_alap, &shiftable_set);
         if verbose {
-            let changed_asap = ops.iter().filter(|op| {
+            let changed_asap = bounds_ops.iter().filter(|op| {
                 fixed_asap.get(&op.id) != final_asap.get(&op.id)
             }).count();
-            let changed_alap = ops.iter().filter(|op| {
+            let changed_alap = bounds_ops.iter().filter(|op| {
                 fixed_alap.get(&op.id) != final_alap.get(&op.id)
             }).count();
             if changed_asap > 0 || changed_alap > 0 {
@@ -865,10 +884,10 @@ pub fn schedule_ssa_cpsat(
     if let Some(hints) = bound_hints {
         let mut widened_count = 0usize;
         for (idx, &hint_cycle) in hints.iter().enumerate() {
-            if idx >= ops.len() || hint_cycle < 0 {
+            if idx >= bounds_ops.len() || hint_cycle < 0 {
                 continue;
             }
-            let op_id = ops[idx].id;
+            let op_id = bounds_ops[idx].id;
             if let Some(a) = final_asap.get_mut(&op_id) {
                 if hint_cycle < *a {
                     *a = hint_cycle;
@@ -903,8 +922,8 @@ pub fn schedule_ssa_cpsat(
         && !live_through_vregs.is_some_and(|vregs| !vregs.is_empty())
         && !greedy_hints.is_some_and(|cycles| cycles.iter().any(|&cycle| cycle < 0))
     {
-        let orbits = super::group_symmetry::group_orbits(ops, hints.vector_group_lanes, cse_groups.unwrap_or(&[]));
-        super::group_symmetry::symmetric_domains(ops, &orbits, &mut [&mut final_asap, &mut final_alap]);
+        let orbits = super::group_symmetry::group_orbits(bounds_ops, hints.vector_group_lanes, cse_groups.unwrap_or(&[]));
+        super::group_symmetry::symmetric_domains(bounds_ops, &orbits, &mut [&mut final_asap, &mut final_alap]);
         Some(orbits)
     } else {
         None
@@ -912,7 +931,7 @@ pub fn schedule_ssa_cpsat(
     let (asap, alap) = match &group_orbits {
         Some(orbits) => {
             let (mut asap, mut alap) = (asap, alap);
-            super::group_symmetry::symmetric_domains(ops, orbits, &mut [&mut asap, &mut alap]);
+            super::group_symmetry::symmetric_domains(bounds_ops, orbits, &mut [&mut asap, &mut alap]);
             (asap, alap)
         }
         None => (asap, alap),
@@ -924,7 +943,7 @@ pub fn schedule_ssa_cpsat(
     // reduced op list need not cover the moved block.
     if let Some(window) = window {
         let mut widened = 0usize;
-        for (idx, op) in ops.iter().enumerate() {
+        for (idx, op) in bounds_ops.iter().enumerate() {
             let Some(&cycle) = window.reference.cycles.get(idx) else { continue };
             if cycle < 0 {
                 continue;
@@ -1025,6 +1044,7 @@ pub fn schedule_ssa_cpsat(
             shiftable_valu: &shiftable_valu,
             eliminable_vbs: &eliminable_vbs,
             const_choice_ops: &const_choice_ops,
+            const_choice_n_way: &vc_plan.optional_roots,
             const_choice_mode,
             select_choice_ops: &select_choice_ops,
             select_choice_mode,
@@ -1034,6 +1054,9 @@ pub fn schedule_ssa_cpsat(
     );
     let times = &op_vars.times;
     let cse_subs = &op_vars.cse_subs;
+    // Vector-constant choice literals, created after every other variable (none without sites)
+    let vc_vars = vc_plan.create_vars(&mut model);
+    vc_plan.add_hints(&mut model, &vc_vars);
     // Decision literals by op index (shift, SelectChoice FMA path chosen).
     let shift_vars: HashMap<usize, BoolVar> =
         times.iter().enumerate().filter_map(|(idx, t)| t.shift().map(|b| (idx, b))).collect();
@@ -1057,12 +1080,19 @@ pub fn schedule_ssa_cpsat(
                 if select_choice_with_fma_delay.contains(&dep_idx) {
                     continue;
                 }
+                // A vector-constant site reads its root only on `Broadcast` (added below)
+                if vc_plan.is_root_edge(idx, dep_idx) {
+                    continue;
+                }
                 // cycle[idx] >= cycle[dep_idx] + 1
                 let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
                 model.set_constraint_name(c, &format!("prec_raw_{}_{}", idx, dep_idx));
             }
         }
     }
+
+    // Precedences of the vector-constant alternatives, each under its literal
+    vc_plan.add_precedences(&mut model, times, &vc_vars);
 
     // 5-mem. Memory edges (`mem_deps`, sorted per op): the target's memory access is at least
     // the edge latency after the source's. WAR has latency 0 (same cycle allowed: within a
@@ -1394,6 +1424,14 @@ pub fn schedule_ssa_cpsat(
         (vars, intervals)
     };
 
+    // An eliminated broadcast's readers read its scalar root: it takes `Broadcast`.
+    for (p, site) in vc_plan.sites.iter().enumerate() {
+        if let Some(&e) = eliminate_vb_vars.get(&site.idx) {
+            let c = model.add_implication(e, !vc_vars.alt[p]);
+            model.set_constraint_name(c, &format!("vc_eliminated_is_broadcast_{}", site.idx));
+        }
+    }
+
     // 6b. ConstChoice optional intervals (decision variables were created in section 4)
 
     // Map constant value -> op index (first producer). Used for ALU-derived precedence.
@@ -1423,13 +1461,12 @@ pub fn schedule_ssa_cpsat(
     let mut const_choice_alu_encoding_info: HashMap<usize, Vec<Option<(usize, usize, Opcode)>>> =
         HashMap::new();
     let mut const_choice_alu_intervals: HashMap<usize, Vec<IntervalVar>> = HashMap::new();
+    // Optional vector-constant root -> ALU-derived alternatives (literals) that read it
+    let mut vc_root_alu_needs: std::collections::BTreeMap<usize, Vec<BoolVar>> = std::collections::BTreeMap::new();
 
     for &idx in &const_choice_ops {
-        let has_alu_options = ops[idx]
-            .const_alternatives
-            .as_ref()
-            .map(|a| a.len() > 2)
-            .unwrap_or(false);
+        // One literal per encoding: ALU-derived alternatives, or a root that may be absent
+        let has_alu_options = matches!(op_vars.const_choice.get(&idx), Some(ConstChoiceVars::Encoding(_)));
         let alternatives = ops[idx].const_alternatives.as_deref();
 
         match const_choice_mode {
@@ -1466,7 +1503,7 @@ pub fn schedule_ssa_cpsat(
                     model.add_hint(choice_var, if use_add_imm { 1 } else { 0 });
                 } else {
                     // N-way: Load, AddImm, and optionally ALU-derived encodings
-                    let alts = alternatives.unwrap();
+                    let alu_alts: &[crate::types::ConstEncoding] = alternatives.and_then(|a| a.get(2..)).unwrap_or(&[]);
                     let Some(ConstChoiceVars::Encoding(use_vars)) = op_vars.const_choice.get(&idx) else {
                         unreachable!("N-way ConstChoice has one literal per encoding")
                     };
@@ -1478,7 +1515,11 @@ pub fn schedule_ssa_cpsat(
                         .fold(LinearExpr::from(use_vars[0]), |acc, &b| {
                             acc + LinearExpr::from(b)
                         });
-                    let c = model.add_eq(sum_expr, 1);
+                    // Exactly one encoding; a root that may be absent has one exactly when present
+                    let c = match vc_vars.presence(idx) {
+                        Some(present) => model.add_eq(sum_expr, LinearExpr::from(present)),
+                        None => model.add_eq(sum_expr, 1),
+                    };
                     model.set_constraint_name(c, &format!("const_choice_one_{}", idx));
 
                     let use_load = use_vars[0];
@@ -1494,7 +1535,7 @@ pub fn schedule_ssa_cpsat(
                     const_flow_intervals.insert(idx, add_imm_interval);
 
                     let mut alu_info: Vec<Option<(usize, usize, Opcode)>> = Vec::new();
-                    for (k, enc) in alts[2..].iter().enumerate() {
+                    for (k, enc) in alu_alts.iter().enumerate() {
                         let use_alu_k = use_vars[2 + k];
                         let alu_interval = model.new_optional_fixed_size_interval_var(
                             times[idx].issue(), 1, use_alu_k,
@@ -1541,6 +1582,11 @@ pub fn schedule_ssa_cpsat(
                                 }
                             };
                             if let Some(opcode) = enc.alu_opcode() {
+                                for operand in [left_idx, right_idx] {
+                                    if vc_vars.presence(operand).is_some() {
+                                        vc_root_alu_needs.entry(operand).or_default().push(use_alu_k);
+                                    }
+                                }
                                 alu_info.push(Some((left_idx, right_idx, opcode)));
                                 let c_left = model.add_ge(times[idx].issue(), times[left_idx].visible());
                                 model.only_enforce_if(c_left, [use_alu_k]);
@@ -1582,6 +1628,9 @@ pub fn schedule_ssa_cpsat(
             }
         }
     }
+
+    // Presence of the vector-constant roots that may be absent
+    vc_plan.add_presence(&mut model, &vc_vars, &vc_root_alu_needs);
 
     // 6c. SelectChoice optional intervals (decision literals and multiply_add cycles were
     // created in section 4)
@@ -2486,6 +2535,9 @@ pub fn schedule_ssa_cpsat(
             // If CP-SAT says schedule X fits in budget, address assignment will also fit.
             // =========================================================================
 
+            // Reads of the vector-constant alternatives: a site reads its root only on
+            // `Broadcast`, a Derive site reads its operand vectors only on its alternative.
+            let vc_reads = vc_plan.conditional_reads(ops, &vc_vars);
             for vreg in &live_vregs {
                 let def_idx = vreg_def_op[vreg];
                 let last_use_idx = vreg_last_use[vreg];
@@ -2493,7 +2545,24 @@ pub fn schedule_ssa_cpsat(
 
                 // Live-out VRegs (defined here, last-used in a later section) must extend to segment end
                 // so the scratch constraint matches the full-kernel peak.
+                let readers_with_alternatives: Vec<usize>;
                 let readers: &[usize] = scratch_readers.get(vreg).map_or(&[], |r| r.as_slice());
+                let vc_here: Vec<(usize, BoolVar, bool)> = vc_reads
+                    .range((*vreg, 0)..=(*vreg, usize::MAX))
+                    .map(|(&(_, r), &(lit, hinted))| (r, lit, hinted))
+                    .collect();
+                let readers: &[usize] = if vc_here.iter().all(|(r, _, _)| readers.contains(r)) {
+                    readers
+                } else {
+                    let mut all = readers.to_vec();
+                    all.extend(vc_here.iter().map(|&(r, _, _)| r));
+                    all.sort_unstable();
+                    all.dedup();
+                    readers_with_alternatives = all;
+                    &readers_with_alternatives
+                };
+                // A root that may be absent: its interval is optional and every read is conditional
+                let vc_presence = vc_vars.presence(def_idx);
                 let delta_only_here: Vec<usize> =
                     readers.iter().copied().filter(|&r| delta_only.contains(&(*vreg, r))).collect();
                 if initial_live.is_none() {
@@ -2508,7 +2577,7 @@ pub fn schedule_ssa_cpsat(
                     let seg_end = segment_end_var.expect("segment_end when live_out");
                     let e = LinearExpr::from(seg_end) + 1;
                     (e.clone(), e)
-                } else if readers.len() > 1 || !delta_only_here.is_empty() {
+                } else if readers.len() > 1 || !delta_only_here.is_empty() || !vc_here.is_empty() {
                     // Several readers: the value is live until the last of them has read it.
                     // A shifted reader reads at its lane cycles, so use its completion cycle.
                     // A select that reads the value only as its delta reads it only on the
@@ -2521,6 +2590,24 @@ pub fn schedule_ssa_cpsat(
                     let mut read_ends: Vec<LinearExpr> = Vec::with_capacity(readers.len() + 1);
                     let mut unconditional = false;
                     for &r in readers {
+                        if let Some(&(_, lit, hinted)) = vc_here.iter().find(|(x, _, _)| *x == r) {
+                            // Read only when the literal is true; 0 otherwise.
+                            let t = model.new_int_var_with_name(
+                                [(0, horizon + 2)],
+                                format!("vc_read_end_{}_{}", vreg.id, r),
+                            );
+                            let c_on = model.add_eq(LinearExpr::from(t), times[r].last_read_end());
+                            model.only_enforce_if(c_on, [lit]);
+                            model.set_constraint_name(c_on, &format!("scratch_vc_read_{}_{}", vreg.id, r));
+                            let c_off = model.add_eq(LinearExpr::from(t), LinearExpr::default());
+                            model.only_enforce_if(c_off, [!lit]);
+                            model.set_constraint_name(c_off, &format!("scratch_vc_no_read_{}_{}", vreg.id, r));
+                            if let Some(c) = greedy_hints.and_then(|h| h.get(r).copied()).filter(|c| *c >= 0) {
+                                model.add_hint(t, if hinted { c as i64 + 1 } else { 0 });
+                            }
+                            read_ends.push(LinearExpr::from(t));
+                            continue;
+                        }
                         if !delta_only_here.contains(&r) {
                             read_ends.push(times[r].last_read_end());
                             unconditional = true;
@@ -2550,7 +2637,7 @@ pub fn schedule_ssa_cpsat(
                             Some(FmaPath::Never) | None => {}
                         }
                     }
-                    if !unconditional {
+                    if !unconditional && vc_presence.is_none() {
                         // Every read may vanish. The allocator then holds the value as a dead
                         // value over [last write, last write + 1] (8 words in the write slot of
                         // its last write); `+ 2` keeps that slot on the phase timeline, where an
@@ -2637,6 +2724,9 @@ pub fn schedule_ssa_cpsat(
 
                 // Constraint: cycle[def] + size = end
                 let c = model.add_eq(LinearExpr::from(start) + LinearExpr::from(size), end_expr);
+                if let Some(present) = vc_presence {
+                    model.only_enforce_if(c, [present]);
+                }
                 model.set_constraint_name(c, &format!("scratch_live_size_{}", vreg.id));
 
                 size_vars.push((size, def_idx, last_use_idx));
@@ -2659,7 +2749,7 @@ pub fn schedule_ssa_cpsat(
                     end_for_interval,
                     ScratchFrom::Write,
                     if is_live_out { ScratchTo::SegmentEnd } else { ScratchTo::LastRead },
-                    None,
+                    vc_presence,
                 );
                 scratch_intervals.push(interval);
 
@@ -3539,10 +3629,15 @@ pub fn schedule_ssa_cpsat(
     // 9. Compute capacity-based lower bounds via global min over (x, y, z)
     let valu_count = ops.iter().filter(|op| op.engine == Engine::Valu).count() as i64;
     let alu_count = ops.iter().filter(|op| op.engine == Engine::Alu).count() as i64;
-    let load_count = ops.iter().filter(|op| op.engine == Engine::Load).count() as i64;
+    // Vector-constant roots that may be absent need no slot: leave them out of the count.
+    let optional_root_count = |engine: Option<Engine>| {
+        vc_plan.optional_roots.keys().filter(|&&r| engine.map_or(true, |e| ops[r].engine == e)).count() as i64
+    };
+    let load_count = ops.iter().filter(|op| op.engine == Engine::Load).count() as i64
+        - optional_root_count(Some(Engine::Load));
     let store_count = ops.iter().filter(|op| op.engine == Engine::Store).count() as i64;
     let shiftable_count = shiftable_set.len() as i64;
-    let const_choice_count = const_choice_ops.len() as i64;
+    let const_choice_count = const_choice_ops.len() as i64 - optional_root_count(None);
     let select_choice_count = select_choice_ops.len() as i64;
     let flow_base = ops.iter().filter(|op| op.engine == Engine::Flow).count() as i64;
 
@@ -4318,7 +4413,8 @@ pub fn schedule_ssa_cpsat(
     // solution. Added after the hints so their auxiliaries are hinted from them.
     if tuning.makespan_rows != MakespanRows::None {
         let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
-        let paths = static_paths(ops, &eliminable_set);
+        // Heads and tails on the relaxed graph: no edge of an alternative that may not be taken
+        let paths = static_paths(bounds_ops, &eliminable_set);
         let hint_map: HashMap<i32, i64> = model
             .proto()
             .solution_hint
@@ -4811,6 +4907,37 @@ pub fn schedule_ssa_cpsat(
                     }
                 };
 
+            // Vector-constant choice: sites on their alternative, roots that are absent. An
+            // absent root has no encoding (no slot, no scratch word).
+            let vector_const_resolution = super::vector_const_choice::Resolution {
+                alternative_taken: vc_plan
+                    .sites
+                    .iter()
+                    .zip(&vc_vars.alt)
+                    .filter(|(_, b)| b.solution_value(&response))
+                    .map(|(s, _)| ops[s.idx].id)
+                    .collect(),
+                absent_roots: vc_vars
+                    .present
+                    .iter()
+                    .filter(|(_, b)| !b.solution_value(&response))
+                    .map(|(&r, _)| ops[r].id)
+                    .collect(),
+            };
+            let const_choice_encoding: HashMap<usize, crate::types::ConstChoiceEncoding> = const_choice_encoding
+                .into_iter()
+                .filter(|(id, _)| !vector_const_resolution.absent_roots.contains(id))
+                .collect();
+            if verbose && !vc_plan.sites.is_empty() {
+                eprintln!(
+                    "  Vector constants: {} of {} sites on their alternative, {} of {} optional roots absent",
+                    vector_const_resolution.alternative_taken.len(),
+                    vc_plan.sites.len(),
+                    vector_const_resolution.absent_roots.len(),
+                    vc_plan.optional_roots.len()
+                );
+            }
+
             // Extract SelectChoice: one encoding per op (Fma or Vselect).
             let select_choice_encoding: HashMap<usize, crate::types::SelectChoiceEncoding> =
                 match select_choice_mode {
@@ -5195,10 +5322,28 @@ pub fn schedule_ssa_cpsat(
                 (bound, gap_val)
             };
 
+            // Post-solve checks run on the program the choice resolves to: sites rewritten to the
+            // alternative they took, absent roots without a cycle, and each value's readers
+            // those of the resolved program.
+            let vc_view_ops: Vec<SsaOp>;
+            let vc_view_cycles: Vec<i32>;
+            let (check_ops, check_cycles): (&[SsaOp], &[i32]) = if vector_const_resolution.is_empty() {
+                (ops, &cycle_assignments)
+            } else {
+                vc_view_ops = super::vector_const_choice::resolve_in_place(ops, &vector_const_resolution, None)?;
+                vc_view_cycles = ops
+                    .iter()
+                    .zip(&cycle_assignments)
+                    .map(|(op, &c)| if vector_const_resolution.absent_roots.contains(&op.id) { -1 } else { c })
+                    .collect();
+                (&vc_view_ops, &vc_view_cycles)
+            };
+            let check_scratch_values = vc_plan.resolve_scratch_values(ops, &scratch_values, &vector_const_resolution);
+
             // Post-solution validation: slot limits must never be violated (model bug if they are)
             validate_ssa_slot_limits(
-                ops,
-                &cycle_assignments,
+                check_ops,
+                check_cycles,
                 &shifted_ops,
                 &shifted_alu_cycles,
                 &const_choice_encoding,
@@ -5211,22 +5356,22 @@ pub fn schedule_ssa_cpsat(
 
             // Post-solution validation: every RAW dependency satisfies precedence (consumer >= producer visible cycle).
             verify_all_raw_precedence(
-                ops,
-                &cycle_assignments,
+                check_ops,
+                check_cycles,
                 &shifted_ops,
                 &shifted_alu_cycles,
                 &select_choice_encoding,
             );
             // SelectChoice FMA result visible at C+2 (redundant with verify_all_raw_precedence but kept for clarity).
-            verify_select_choice_fma_consumer_precedence(ops, &cycle_assignments, &select_choice_encoding);
+            verify_select_choice_fma_consumer_precedence(check_ops, check_cycles, &select_choice_encoding);
             // Memory edges (latency 0 for WAR).
-            verify_memory_precedence(ops, &cycle_assignments);
+            verify_memory_precedence(check_ops, check_cycles);
             // The scratch cumulative must have covered every reader of every value.
-            if scratch_budget > 0 && !scratch_values.is_empty() {
+            if scratch_budget > 0 && !check_scratch_values.is_empty() {
                 verify_scratch_budget_all_readers(
-                    ops,
-                    &scratch_values,
-                    &cycle_assignments,
+                    check_ops,
+                    &check_scratch_values,
+                    check_cycles,
                     &shifted_ops,
                     &shifted_alu_cycles,
                     &select_choice_encoding,
@@ -5237,10 +5382,10 @@ pub fn schedule_ssa_cpsat(
             // Shared CSE subs read true_val/false_val at sub_cycle; those must be visible by then.
             if let Some(groups) = cse_groups {
                 verify_cse_sub_precedence(
-                    ops,
+                    check_ops,
                     groups,
                     &cse_group_results,
-                    &cycle_assignments,
+                    check_cycles,
                     &shifted_ops,
                     &shifted_alu_cycles,
                     &select_choice_encoding,
@@ -5264,8 +5409,8 @@ pub fn schedule_ssa_cpsat(
                     );
                 }
                 let summary = summarise_ssa_solution_engines_and_choices(
-                    ops,
-                    &cycle_assignments,
+                    check_ops,
+                    check_cycles,
                     &shifted_ops,
                     &const_choice_encoding,
                     &select_choice_encoding,
@@ -5387,6 +5532,7 @@ pub fn schedule_ssa_cpsat(
                 eliminated_vb_to_scalar_producer,
                 cse_group_results,
                 schedule_constraints,
+                vector_const_resolution,
             }))
         }
         _ => {

@@ -601,6 +601,10 @@ pub struct SsaCpsatResult {
     pub cse_group_results: Vec<super::cse_groups::CseGroupResult>,
     /// Same constraints as the CP-SAT model (for bulk-move simulator and validation).
     pub schedule_constraints: Vec<crate::schedule_constraints::ScheduleConstraint>,
+    /// Vector-constant choice: sites that took their alternative and roots that are absent
+    /// (empty without `--transform vector-constants-choice`). Apply it with
+    /// [`super::vector_const_choice::resolve`] before address assignment.
+    pub vector_const_resolution: super::vector_const_choice::Resolution,
 }
 
 /// Compute ASAP (As Soon As Possible) cycle for each SSA op.
