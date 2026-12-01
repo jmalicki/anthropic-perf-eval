@@ -864,3 +864,59 @@ fn test_early_branch_bit_matches_the_hash_tail_without_tags() {
     let graph = self::graph(&baseline);
     assert!(EarlyBranchBitRule.match_site(&graph, &candidate).is_err());
 }
+
+// ----------------------------------------------------------------------------
+// R28: hash-tail-fold
+// ----------------------------------------------------------------------------
+
+use super::critical_path::{apply_hash_tail_fold, HashTailFoldRule};
+use crate::kernel_builder::config::STAGE5_XOR_CONST;
+
+/// Values-only programs: the output values agree with the reference and between the programs.
+fn assert_same_values(before: &SsaProgram, after: &SsaProgram, spec: &ProblemSpec, label: &str) {
+    let seeds = [1u64, 7, 12345];
+    let (b, a) = (outputs(before, spec, &seeds), outputs(after, spec, &seeds));
+    for (k, ((b_out, expected), (a_out, _))) in b.iter().zip(&a).enumerate() {
+        assert_eq!(b_out.1, expected.1, "{}: the input program disagrees with the reference (seed {})", label, seeds[k]);
+        assert_eq!(a_out.1, b_out.1, "{}: values differ (seed {})", label, seeds[k]);
+    }
+}
+
+/// Values-only output contract: the last round's lazy hash word is read by the final restore
+/// only (its branch bit is emitted but dead), so every group has one site; nothing else in the
+/// program has the shape. The raw program (before dead code elimination) is what the pipeline
+/// hands the rule.
+#[test]
+fn test_hash_tail_fold_sites_are_the_final_restores() {
+    let spec = ProblemSpec { values_only: true, ..small() };
+    let p = raw_program(&spec);
+    let (found, rejected) = sites(&HashTailFoldRule, &p);
+    assert_eq!(found.len(), spec.n_groups(), "rejections: {:?}", rejected);
+    let k = STAGE5_XOR_CONST;
+    for s in &found {
+        assert_eq!(graph(&p).broadcast_const(s.k), Some(k));
+        let late = graph(&p).def_op(s.late).unwrap();
+        assert_eq!(late.opcode, Opcode::Shr);
+    }
+    let (q, report) = apply_hash_tail_fold(clone_program(&p), &HashTailFoldRule, |_| true).unwrap();
+    assert!(report.refused.is_none(), "{:?}", report.refused);
+    assert_eq!(report.n_sites(), spec.n_groups());
+    // Same live op count; the dead branch bits that read the removed lazy words are dropped.
+    assert_eq!(dce(&q).ops.len(), dce(&p).ops.len(), "same op count after dead code elimination");
+    assert_same_values(&p, &q, &spec, "hash-tail-fold");
+    // Applied twice: the folded form has no lazy word left to fold.
+    let (again, _) = sites(&HashTailFoldRule, &q);
+    assert!(again.is_empty());
+}
+
+/// Full output: the final index needs the last branch bit, so the lazy word has two readers
+/// and the rule rewrites nothing.
+#[test]
+fn test_hash_tail_fold_respects_the_sole_reader_guard() {
+    let spec = small();
+    assert!(!spec.values_only);
+    let p = dce(&raw_program(&spec));
+    let (found, rejected) = sites(&HashTailFoldRule, &p);
+    assert!(found.is_empty(), "{} sites", found.len());
+    assert!(rejected.iter().any(|r| r.contains("sole-reader guard")));
+}
