@@ -144,15 +144,17 @@ def restrictions_from(inst, recs):
 
 
 def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_endpoint, schedule=None,
-           schedule_source="given schedule") -> dict:
+           schedule_source="given schedule", setup_source=None) -> dict:
     """The full certificate: U and its source, every endpoint with its status, the restrictions.
 
     U is computed from the instance (``upper``), or is the makespan of ``schedule`` (for example the
     source placement of a window), which is validated here first: an invalid schedule gives no U."""
     t0 = time.time()
     check_format(inst)
+    if schedule is not None and setup_source is not None:
+        raise ValueError("give either a target schedule or a compatible setup source")
     if schedule is None:
-        ub = upper_bound(inst, upper, time_limit=time_limit, det_time=det_time)
+        ub = upper_bound(inst, upper, time_limit=time_limit, det_time=det_time, setup_source=setup_source)
         U, source, schedule = ub["U"], ub["source"], ub["schedule"]
     else:
         span = max(o["cycle"] for o in schedule["ops"].values()) + 1

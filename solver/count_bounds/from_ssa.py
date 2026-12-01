@@ -211,7 +211,8 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, add
         raise CutRefused("empty window")
     opts = d.get("run_options") or {}
     if opts.get("greedy_split_shift") or opts.get("cpsat_split_shift_hint"):
-        raise CutRefused("split shifts are not modelled")
+        raise CutRefused("split shifts are not modelled by the atomic SSA cut; use a witnessed physical region "
+                         "with per-lane issue times (solver.count_bounds physical-region)")
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
     if opts.get("enable_vbroadcast_elimination"):
         raise CutRefused("vbroadcast elimination (latency-0 edges) is not modelled")

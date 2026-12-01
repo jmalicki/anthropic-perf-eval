@@ -646,13 +646,11 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
                 slot.push(SlotVal::Int(true_val_addr));
                 slot.push(SlotVal::Int(false_val_addr));
 
-                let mut reads = HashSet::new();
-                reads.insert(cond_addr);
-                reads.insert(true_val_addr);
-                reads.insert(false_val_addr);
-
-                let mut writes = HashSet::new();
-                writes.insert(dest_addr);
+                let reads = [cond_addr, true_val_addr, false_val_addr]
+                    .into_iter()
+                    .flat_map(|base| base..base + VLEN as i64)
+                    .collect();
+                let writes = (dest_addr..dest_addr + VLEN as i64).collect();
 
                 result.push(Op {
                     id: ssa_op.id,
@@ -1195,17 +1193,13 @@ mod tests {
         let op = &result[0];
         assert_eq!(op.slot[0], SlotVal::Str("vselect".to_string()));
 
-        // Verify all addresses are valid (< scratch budget)
-        for addr in &op.reads {
-            assert!(*addr < 1536, "Read address {} exceeds scratch budget", addr);
-        }
-        for addr in &op.writes {
-            assert!(
-                *addr < 1536,
-                "Write address {} exceeds scratch budget",
-                addr
-            );
-        }
+        let expected_reads: HashSet<_> = [100, 200, 300]
+            .into_iter()
+            .flat_map(|base| base..base + VLEN as i64)
+            .collect();
+        let expected_writes: HashSet<_> = (400..400 + VLEN as i64).collect();
+        assert_eq!(op.reads, expected_reads);
+        assert_eq!(op.writes, expected_writes);
     }
 
     /// Test that SelectChoice FMA path WITH delta creates valid addresses

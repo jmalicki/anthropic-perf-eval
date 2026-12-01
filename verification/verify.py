@@ -56,6 +56,7 @@ from .precedence_fixpoint import (
 )
 
 from .lane_model import EXPECT_SAT as LANE_EXPECT_SAT, LANE_CHECKS
+from .count_energy import check_registered_rule
 from .rewrites import EXPECT_SAT as REWRITE_EXPECT_SAT, REWRITE_CHECKS
 from .allocation_conjectures import ALLOCATION_CHECKS, EXPECT_SAT as ALLOCATION_EXPECT_SAT
 from .static_bounds_proof import STATIC_BOUND_CHECKS, EXPECT_SAT as STATIC_BOUND_EXPECT_SAT
@@ -214,6 +215,7 @@ THEOREM_CHECKS += LANE_CHECKS
 THEOREM_CHECKS += STATIC_BOUND_CHECKS
 # Window rows of the structure loop (verification/window_rows_proof.py).
 THEOREM_CHECKS += WINDOW_ROW_CHECKS
+THEOREM_CHECKS.append(("CE1-interval-energy", "Registered Stage 2 to Stage 1 interval energy law", check_registered_rule))
 
 # Rules behind the exact memory-alias analysis of lifted kernels (verification/memory_alias.py).
 THEOREM_CHECKS += MEMORY_ALIAS_CHECKS
