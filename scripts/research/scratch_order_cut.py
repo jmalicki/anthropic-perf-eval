@@ -23,7 +23,7 @@ def tape_key(code):
     return hashlib.sha256(json.dumps(code, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def decode(code, split_fma=False):
+def decode(code, split_fma=False, *, split_binary=True):
     ops = []
     for t, bundle in enumerate(code):
         written = set()
@@ -45,7 +45,8 @@ def decode(code, split_fma=False):
                 if written.intersection(writes):
                     raise ValueError(f"ambiguous simultaneous scratch writers at {t}")
                 written.update(writes)
-                if engine == "valu" and (slot[0] in SHIFTABLE_OPCODES or split_fma and slot[0] == "multiply_add"):
+                split = split_binary and slot[0] in SHIFTABLE_OPCODES or split_fma and slot[0] == "multiply_add"
+                if engine == "valu" and split:
                     if len(writes) != VLEN or not all(n == VLEN for _, n in rd):
                         raise ValueError("unexpected lane geometry")
                     for lane, dest in enumerate(writes):
