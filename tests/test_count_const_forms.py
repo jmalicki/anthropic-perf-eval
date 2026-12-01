@@ -106,7 +106,7 @@ def test_alu_derivation_extends_the_operand_lifetime_in_the_validator():
 def kernel_2r16(tmp_path_factory):
     path = tmp_path_factory.mktemp("const_forms") / "sched.json"
     subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", "2", "--batch-size", "16",
-                    "--use-greedy", "-q", "--output-json", str(path), "--save-kernel", str(path.with_name("k.json"))],
+                    "--use-greedy", "--valu-shift", "valu", "-q", "--output-json", str(path), "--save-kernel", str(path.with_name("k.json"))],
                    cwd=ROOT, check=True, capture_output=True, timeout=300)
     return json.loads(path.read_text())
 
@@ -331,3 +331,14 @@ def test_pipeline_drops_restrictions_the_model_cannot_take():
                                     "count_rows": [{"sites": ["2"], "enc": "load", "lo": 0, "hi": 1},
                                                    {"sites": ["5"], "enc": "fma", "lo": 0, "hi": 1}]}
     assert cert["not_materialised"]["fix_not"] == {"2": ["alu:add:2:2"]}
+
+
+def test_only_full_program_constant_certificate_materialises():
+    from solver.count_bounds.producers import to_scheduler
+    cert = {"program": {"kinds": {"2": "const_choice"}}, "scope": "full program",
+            "restrictions": {"fix_not": {"2": ["load"]},
+                             "count_rows": [{"sites": ["2"], "enc": "add_imm", "lo": 1, "hi": 1}]}}
+    assert to_scheduler(cert)["fix_not"] == {"2": ["load"]}
+    cert["scope"] = "PINNED window"
+    with pytest.raises(ValueError, match="full-program"):
+        to_scheduler(cert)

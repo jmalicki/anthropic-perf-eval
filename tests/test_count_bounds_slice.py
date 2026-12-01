@@ -74,7 +74,8 @@ def test_saved_count_bounds_certificate_requires_fresh_derivation(tmp_path):
 
 @pytest.mark.parametrize("rounds,batch,require_alu", [(1, 8, False), (3, 16, True)])
 def test_constant_restrictions_materialise_and_replay(tmp_path, rounds, batch, require_alu):
-    common = [sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", str(rounds), "--batch-size", str(batch), "-q"]
+    common = [sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", str(rounds), "--batch-size", str(batch),
+              "--cpsat-symmetry-rows", "none", "-q"]
     baseline = tmp_path / "greedy.json"
     subprocess.run([*common, "--use-greedy", "--output-json", str(baseline)], cwd=ROOT, check=True,
                    capture_output=True, text=True, timeout=120)

@@ -378,7 +378,8 @@ def count_bounds_stage1(args):
         print("count bounds: WARNING the greedy incumbent does not replay; it is not a valid incumbent, so "
               "nothing is restricted (default kernel)")
         return 0
-    r = subprocess.run([sys.executable, "-m", "solver.count_bounds.pipeline", inc_json, "--out", cert_path],
+    r = subprocess.run([sys.executable, "-m", "solver.count_bounds.pipeline", inc_json, "--out", cert_path,
+                        "--const-forms", "load,add_imm,alu"],
                        cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, text=True)
     print(r.stdout.rstrip())
     if r.returncode != 0:
