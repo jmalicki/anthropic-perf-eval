@@ -14,7 +14,7 @@ def test_fixed_image_splice_dual_layout():
     image, metadata = splice(fixture)
     assert metadata["cut"] == 831 and metadata["capture"] == 787
     assert metadata["extra_dynamic_cycles"] == 10
-    assert simulator_check(image) == 905
+    assert simulator_check(image)["cycles"] == 905
 
 
 def test_boolean_key_needs_no_mask():

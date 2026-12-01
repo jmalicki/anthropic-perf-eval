@@ -1367,7 +1367,7 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
              greedy_extra: Mapping | None = None) -> dict:
     """Build a plan, prove and validate it, and compare predicted with emitted numbers.
     `greedy_extra` is applied after the shaped flags (e.g. LOAD_TAIL_GREEDY)."""
-    from generate_ssa_kernel import cycle_counts, save_kernel_to_json, validate_kernel
+    from generate_ssa_kernel import scored_cycle_counts, save_kernel_to_json, validate_kernel
     from scripts import schedule_report as sr
     from verification.kernel_dataflow import check
 
@@ -1381,7 +1381,8 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
     emitted = emission_counts(sched)
     predicted = table.predict(rows)
     rep = sr.analyze(sched)
-    accounted = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
+    accounted = scored_cycle_counts(instrs, stats, forest_height=ctx.forest_height, batch_size=ctx.batch_size,
+                                     rounds=ctx.rounds, values_only=ctx.values_only)
     proved = check({"instrs": instrs}, sched).ok
     passed = (not stats["budget_exceeded"]) and validate_kernel(
         instrs, ctx.forest_height, ctx.batch_size, ctx.rounds, 123, values_only=ctx.values_only)
@@ -1398,6 +1399,8 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
         # repeats it for older readers); emission_loop ranks by "scheduled_cycles" by name.
         "cycles": accounted["cycles"],
         "simulator_cycles": accounted["cycles"],
+            "score_kind": accounted.get("score_kind"), "samples": accounted.get("samples"),
+            "static_nonempty_bundles": accounted.get("static_nonempty_bundles"),
         "scheduled_cycles": accounted["scheduled_cycles"],
         "cycle_format": accounted["cycle_format"],
         "peak_live": stats.get("peak_live"),

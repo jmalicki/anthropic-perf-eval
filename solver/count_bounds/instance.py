@@ -204,6 +204,69 @@ def site_order(inst):
     return order
 
 
+def check_projection_domain(instance):
+    """Validate the issue, allocation and identity domains used by stage projection."""
+    check_format(instance)
+    horizon = instance["horizon"]
+    if type(horizon) is not int or horizon < 1:
+        raise ValueError("stage projection requires a positive integer horizon")
+    bounds = [*instance["resources"].values()]
+    bounds.extend(value.get("ready", 0) for value in instance.get("inputs", {}).values())
+    bounds.extend(setup.get("release", 0) for setup in instance.get("setup", {}).values())
+    bounds.extend(units for usage in instance.get("background", {}).get("usage", {}).values()
+                  for units in usage.values())
+    inputs = instance.get("inputs", {})
+    setups = instance.get("setup", {})
+    scratch_words = instance.get("scratch_words", 1536)
+    if type(scratch_words) is not int or scratch_words < 0:
+        raise ValueError("stage projection requires nonnegative integer scratch size")
+
+    def check_rectangle(address, words):
+        if type(address) is not int or type(words) is not int or not 0 <= address <= address + words <= scratch_words:
+            raise ValueError("stage projection requires integer scratch rectangles within the allocation")
+
+    for value in inputs.values():
+        check_rectangle(value.get("addr", 0), value.get("words", VEC))
+    for setup in setups.values():
+        check_rectangle(0, setup.get("words", VEC))
+    for block in instance.get("background", {}).get("scratch_blocks", ()):
+        if type(block["start"]) is not int or type(block["end"]) is not int or block["start"] > block["end"]:
+            raise ValueError("stage projection requires ordered integer scratch lifetimes")
+        check_rectangle(block["addr"], block["words"])
+
+    if inputs.keys() & setups.keys():
+        raise ValueError("stage projection requires disjoint setup and input IDs")
+    external = inputs.keys() | setups.keys()
+    if any(site_pred(name) is not None for name in external):
+        raise ValueError("stage projection reserves the cross-site dependency namespace")
+    issue_ids = {f"setup_{name}" for name in setups}
+
+    def check_issue_id(name):
+        if name in issue_ids or name in external:
+            raise ValueError("stage projection requires unambiguous issue and value IDs")
+        issue_ids.add(name)
+
+    site_ids = set()
+    for site in instance["sites"]:
+        sid = str(site["id"])
+        if not sid or sid in site_ids or not site["alts"]:
+            raise ValueError("stage projection requires unique site IDs and nonempty alternative groups")
+        site_ids.add(sid)
+        for reader in site.get("readers", ()):
+            check_rectangle(0, reader.get("words", 0))
+            check_issue_id(f"{sid}.r.{reader['id']}")
+            bounds.append(reader.get("release", 0))
+            if "deadline" in reader:
+                bounds.append(reader["deadline"])
+        for alt, alternative in site["alts"].items():
+            for op in alternative["ops"]:
+                check_rectangle(0, op.get("words", VEC))
+                check_issue_id(f"{sid}.{alt}.{op['id']}")
+                bounds.append(op.get("release", 0))
+    if any(type(n) is not int or n < 0 for n in bounds):
+        raise ValueError("stage projection requires nonnegative integer releases, deadlines and resource budgets")
+
+
 def timing(inst):
     """``{(site, enc): (head, tail)}`` for every alternative (unit latency, capacity ignored).
 
@@ -230,14 +293,14 @@ def timing(inst):
                     o = ops[oid]
                     v = o.get("release", 0)
                     for p in o.get("preds", []):
-                        if site_pred(p):
+                        if site_pred(p) is not None:
                             v = max(v, out_head[site_pred(p)] + 1)
-                        elif p in ops:
-                            v = max(v, h(p) + 1)
                         elif p in setup:
                             v = max(v, setup[p].get("release", 0) + 1)
                         elif p in inputs:
                             v = max(v, inputs[p].get("ready", 0))
+                        elif p in ops:
+                            v = max(v, h(p) + 1)
                         else:
                             raise KeyError(f"{sid}: unknown pred {p}")
                     head[oid] = v
@@ -255,7 +318,7 @@ def timing(inst):
             succ = collections.defaultdict(list)
             for o in alt["ops"]:
                 for p in o.get("preds", []):
-                    if p in ops:
+                    if site_pred(p) is None and p not in setup and p not in inputs and p in ops:
                         succ[p].append(o["id"])
             tail: dict = {}
 

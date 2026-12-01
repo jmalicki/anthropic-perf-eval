@@ -41,11 +41,12 @@ pub(super) fn valid_operand_kinds(op: &SsaOp) -> bool {
     }
 }
 
-/// A scalar, or any lane of a vector, is the indicated interval plus a signed
-/// multiple of one header pointer, reduced modulo 2^32 by the ISA.
+/// A scalar, or any lane of a vector, is the interval plus a linear combination
+/// of the tree, index and value bases, reduced modulo 2^32 by the ISA. Keeping
+/// the base difference allows (tree + i) + (values - tree) to cancel exactly.
 #[derive(Clone, Copy)]
 pub(super) struct Bound {
-    base: Option<(i64, i64)>, // (header word, coefficient)
+    base: [i64; 3], // coefficients in tree, index, value order
     pub lo: i64,
     pub hi: i64,
 }
@@ -54,23 +55,17 @@ impl Bound {
     fn integer(value: i64) -> Self {
         let signed = i64::from(value as i32);
         Self {
-            base: None,
+            base: [0; 3],
             lo: signed,
             hi: signed,
         }
     }
 
     fn add(self, rhs: Self) -> Option<Self> {
-        let base = match (self.base, rhs.base) {
-            (Some((left_word, left_coef)), Some((right_word, right_coef))) => {
-                if left_word != right_word {
-                    return None;
-                }
-                let coefficient = left_coef.checked_add(right_coef)?;
-                (coefficient != 0).then_some((left_word, coefficient))
-            }
-            (left, right) => left.or(right),
-        };
+        let mut base = self.base;
+        for (coef, other) in base.iter_mut().zip(rhs.base) {
+            *coef = coef.checked_add(other)?;
+        }
         Some(Self {
             base,
             lo: self.lo.checked_add(rhs.lo)?,
@@ -82,10 +77,10 @@ impl Bound {
         if factor == 0 {
             return Some(Self::integer(0));
         }
-        let base = match self.base {
-            Some((word, coefficient)) => Some((word, coefficient.checked_mul(factor)?)),
-            None => None,
-        };
+        let mut base = self.base;
+        for coef in &mut base {
+            *coef = coef.checked_mul(factor)?;
+        }
         let x = self.lo.checked_mul(factor)?;
         let y = self.hi.checked_mul(factor)?;
         Some(Self {
@@ -96,12 +91,15 @@ impl Bound {
     }
 
     fn point(self) -> Option<i64> {
-        (self.base.is_none() && self.lo == self.hi).then_some(self.lo)
+        (self.base == [0; 3] && self.lo == self.hi).then_some(self.lo)
     }
 
     pub fn array_access(self, layout: &MemoryLayout, width: i64) -> Option<(Address, i64)> {
-        let (word, 1) = self.base? else {
-            return None;
+        let word = match self.base {
+            [1, 0, 0] => layout.tree_word,
+            [0, 1, 0] => layout.indices_word,
+            [0, 0, 1] => layout.values_word,
+            _ => return None,
         };
         let start = Address {
             word,
@@ -178,8 +176,11 @@ impl<'a> AddressBounds<'a> {
             .address(self.graph, op.dest?)
             .filter(|address| self.layout.extent(address.word).is_some())
         {
+            let words = [self.layout.tree_word, self.layout.indices_word, self.layout.values_word];
+            let mut base = [0; 3];
+            base[words.iter().position(|&word| word == address.word)?] = 1;
             return Some(Bound {
-                base: Some((address.word, 1)),
+                base,
                 lo: address.offset,
                 hi: address.offset,
             });
@@ -208,7 +209,7 @@ impl<'a> AddressBounds<'a> {
             }
             (Engine::Alu | Engine::Valu, code, [a, b]) => match code {
                 Opcode::Eq | Opcode::Lt => Some(Bound {
-                    base: None,
+                    base: [0; 3],
                     lo: 0,
                     hi: 1,
                 }),
@@ -219,7 +220,7 @@ impl<'a> AddressBounds<'a> {
                         .filter(|&value| value >= 0)
                         .min()?;
                     Some(Bound {
-                        base: None,
+                        base: [0; 3],
                         lo: 0,
                         hi: mask,
                     })
@@ -245,6 +246,17 @@ impl<'a> AddressBounds<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translated_tree_range_requires_the_base_terms_to_cancel() {
+        let layout = MemoryLayout::problem_with_tree(2047, 256);
+        let tree = Bound { base: [1, 0, 0], lo: 255, hi: 510 };
+        let delta = Bound { base: [-1, 0, 1], lo: -255, hi: -255 };
+        let heap = tree.add(delta).unwrap();
+        assert_eq!(heap.array_access(&layout, 1), Some((Address { word: layout.values_word, offset: 0 }, 256)));
+        assert!(heap.array_access(&layout, 2).is_none());
+        assert!(tree.add(delta.scale(-1).unwrap()).unwrap().array_access(&layout, 1).is_none());
+    }
 
     #[test]
     fn packet_style_address_bounds_include_the_last_lane() {
@@ -377,12 +389,12 @@ mod tests {
         let n_nodes = (1 << (HEIGHT + 1)) - 1;
         let layout = MemoryLayout::problem_with_tree(n_nodes, 256);
         let tree = Bound {
-            base: Some((TREE_WORD, 1)),
+            base: [1, 0, 0],
             lo: 0,
             hi: 0,
         };
         let bit = Bound {
-            base: None,
+            base: [0; 3],
             lo: 0,
             hi: 1,
         };
@@ -394,7 +406,7 @@ mod tests {
             let step = bias.add(bit.scale(-1).unwrap()).unwrap();
             let mut pointer = tree
                 .add(Bound {
-                    base: None,
+                    base: [0; 3],
                     lo: (1 << 8) - 1 - lane,
                     hi: (1 << 9) - 2 - lane,
                 })
