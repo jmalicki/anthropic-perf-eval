@@ -260,6 +260,48 @@ Each variant rematerialises the address forms and records cycles on both layouts
 
 The dump words are in the disposable index or value arrays (frame-safe). The header variant (graded-only) would need a cross-region location, which `MemOffset::Pair` cannot express, so it is not implemented. Under contract-spec's input-overwrite contract (`solver.memory_contract.MemoryContract`; Rust `kernel_builder::memory_contract`), the route as written stays legal under `frame-preserving`: it writes only leased `indices` and `values` windows, and frame-preserving allows overwriting indices under values-only. When the Rust contract lands, the route's window choice should keep a window only if `spec.memory_contract.may_write(region)`. A header-sink variant, if ever added, must be gated by `may_write(ContractRegion::Header)`, not by an ad hoc flag. Every NW-A result is frame-preserving. A unit test (`routed_child_arms_select_by_store_address_and_preserve_the_image`) is written but not run. The chooser now prints route rows as `child_arm_banks` options.
 
+## Session results (16 rounds, slot B, 2026-12-01)
+
+**Protocol.** `scripts/research/nwa_session.py` builds every arm over the greedy neighbourhood of #261: 16 settings, justified and not. Every build is PROVED and PASSED. Each arm's best kernel also passes `check_upstream.sh --strict` and the frame-preserving contract check (`memory_contract_report`, #262). A variant pays only if its minimum beats the control's.
+
+**Control.** Reproduces 895 exactly: file sha256 `44c955ec…`, instruction-list sha256 `fcf048e9…`, the same tape under two digests. Neighbourhood: 895 ×3, 896 ×4, 943, plus the unjustified points.
+
+| Arm (895 plan) | Min | Lanes at the plan point | Verdict |
+|---|---:|---:|---|
+| child-first layout, no sites | 896 | 53,270 | loses (the layout alone) |
+| r4-8 / r4-16 | 895 / 895 | 53,206 / 53,142 | equal min, lanes banked |
+| least-contended-8 (R15 groups 24–31) / -16 | **894 / 894** | 53,206 / 53,142 | **pays** |
+| budget-34 (all R4 + 2 R15) | 903 | 52,998 | loses |
+| route6-8 / -16 / -32 | 932 / 933 / 988 | 53,223 / 53,159 / 53,031 | loses badly; route6-32 exceeds scratch at inflation 0.98 |
+
+**Stacked on W2's header-read + pointer-increments** (#252 at `7181b85e`, both rules appended last):
+- Control: min 894 (×2).
+- With least-contended-8: **min 893** (×3, at plan, stagger8 and gif24; 894 ×4). It PROVES, PASSES, passes strict (CYCLES 893) and the frame-preserving check, and is temporal-SSA-equivalent to its control. 53,204 lanes, peak 1,515, sha256 `e7f2c8d7…`. Saved in `~/.cache/anthropic-perf-eval/frontier/893-nwa/`.
+- Adding cached-pair broadcast (#257, merged locally) as well: control 894, variant 893 ×1. No better than the stack without it.
+
+**Whole-kernel FLOW budget is necessary, not sufficient (budget-34).**
+- The joint budget allows 34 overlap sites at 880. Yet putting all 32 R4 groups and 2 R15 groups in the overlap form costs 8 cycles (903) while saving 272 lanes.
+- FLOW is busy in every one of the first 320 cycles in the control, in budget-34 and in r4-16 (40/40 in each 40-cycle window).
+- Across the span of the R4 child selects (cycles 66–719, with 20 cycles of lead), the control has 12 idle FLOW slots out of 674. Budget-34 has none (674/674).
+- So the 32 extra R4 selects have no local FLOW to land in and push the wavefront later. The few profitable sites are in the drain (R15 groups 24–31), where FLOW has slack.
+- Stage 1 must price FLOW per window, not per kernel.
+
+**The memory route, as built, serialises.**
+- At 8 rounds each routed group adds about 8 cycles: route6-8 / -16 / -32 = 658 / 722 / 850 against 594.
+- The sites share one bank and one sink, and they share the address vectors that go with them. The memory dependences therefore chain every routed group's 16 stores and reload behind the previous group's.
+- The fix is per-site (or a few rotating) bank and sink windows: the 880 uses 4 reused banks at R7. That costs address vectors per window. Not done.
+
+**Reduced shapes** (`scripts/research/nwa_small.py`; the 895 plan cut to its first N rounds, with the deep pointer and address carries switched off):
+
+| Rounds | Control | r4-8 | r4-16 | r4-32 | route6-8 / -16 / -32 |
+|---|---:|---:|---:|---:|---|
+| 6 | 351 | **350** | **349** | **347** | (no R6 site) |
+| 8 | 594 | 598 | 598 | 598 | 658 / 722 / 850 |
+
+- **At 6 rounds the compiler's overlap choice pays monotonically:** −1 cycle per 8 sites, about the loaded rung's "lanes bind" prediction (−2 per 8 groups).
+- **At 8 rounds any R4 overlap costs a flat +4.** The cost is the same at every dose, which points to the child-first layout change rather than the sites: at 16 rounds the layout alone costs +1. A layout-only arm at 8 rounds would separate the two; not yet run.
+- **The memory route loses at 8 rounds** for the serialisation reason above, which contradicts the loaded rung. The rung assumed each group has its own bank.
+
 ## Reproduce
 
 ```sh
