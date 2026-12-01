@@ -2071,6 +2071,7 @@ fn release_memory_successors(
     max_ready_cycle: &mut [i32],
     remaining_deps: &mut [usize],
     ready_heap: &mut BinaryHeap<Reverse<(i32, usize)>>,
+    mut try_coissue: impl FnMut(usize) -> bool,
 ) {
     for &(target, latency) in successors {
         max_ready_cycle[target] = max_ready_cycle[target].max(cycle + latency);
@@ -2081,7 +2082,13 @@ fn release_memory_successors(
                 .and_then(|(a, _)| a.get(&ops[target].id).copied())
                 .map(|lb| max_ready_cycle[target].max(lb))
                 .unwrap_or(max_ready_cycle[target]);
-            ready_heap.push(Reverse((priority, target)));
+            // A zero-lag edge into a VLOAD is the packet scratch WAR.
+            // Main-memory WAR targets a store and keeps the existing path.
+            if latency != 0 || priority > cycle || ops[target].opcode != Opcode::Vload
+                || !try_coissue(target)
+            {
+                ready_heap.push(Reverse((priority, target)));
+            }
         }
     }
 }
@@ -2384,8 +2391,8 @@ fn schedule_ssa_greedy_core(
     // Memory ordering edges (`mem_deps`): (target index, latency) per source, and
     // (source index, latency) per target. Kept apart from `consumers`, which is VReg data
     // flow. They gate readiness and link wavefront chains that cannot be admitted independently.
-    // A latency-0 (WAR) target is never placed in its source's cycle here: ready ops are
-    // collected before any op of the cycle is placed, so it lands one cycle later or more.
+    // Main-memory WAR stays in the next ready set. A packet scratch WAR can release
+    // its VLOAD into this bundle once the last scalar reader has issued.
     let mem_successors = memory_successors(ops, &id_to_idx);
     let mem_predecessors = memory_predecessors(ops, &id_to_idx);
 
@@ -2732,6 +2739,7 @@ fn schedule_ssa_greedy_core(
                 &mut max_ready_cycle,
                 &mut remaining_deps,
                 &mut ready_heap,
+                |_| false,
             );
         }
 
@@ -3034,7 +3042,9 @@ fn schedule_ssa_greedy_core(
                 0
             };
 
-            for idx in ops_to_try {
+            let mut ordinary = ops_to_try.into_iter();
+            let mut coissue_loads = Vec::new();
+            while let Some(idx) = coissue_loads.pop().or_else(|| ordinary.next()) {
                 if scheduled.contains(&idx) {
                     continue;
                 }
@@ -3481,6 +3491,15 @@ fn schedule_ssa_greedy_core(
                     &mut max_ready_cycle,
                     &mut remaining_deps,
                     &mut ready_heap,
+                    |target| {
+                        // Full bounds still use their regular admission path.
+                        let eligible = bounds_usage.core_bounds().is_none()
+                            && wavefront.as_ref().is_none_or(|w| w.in_window(target));
+                        if eligible {
+                            coissue_loads.push(target);
+                        }
+                        eligible
+                    },
                 );
             }
         }
@@ -3739,6 +3758,7 @@ fn schedule_ssa_greedy_core(
                     &mut max_ready_cycle,
                     &mut remaining_deps,
                     &mut ready_heap,
+                    |_| false,
                 );
             } else {
                 // No slot this cycle: back with the other deferred ops for the next one.

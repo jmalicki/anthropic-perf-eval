@@ -218,6 +218,10 @@ pub enum Opcode {
     // Flow slot that parks the core for a per-yield harness (`pause`). No operands, no result.
     // Ordered only through memory edges (see `compute_memory_dependencies`).
     Pause = 35,
+
+    /// SSA-only FLOW operation with four live lanes from overlapping packet loads.
+    /// Operands are predicate, four packet vectors in lane order, and lane parity.
+    DemandedPacketSelect = 36,
 }
 
 impl Opcode {
@@ -303,6 +307,7 @@ impl Opcode {
             Opcode::ConstChoice => "const_choice",
             Opcode::SelectChoice => "select_choice",
             Opcode::Pause => "pause",
+            Opcode::DemandedPacketSelect => "demanded_packet_select",
         }
     }
 
@@ -1488,13 +1493,11 @@ pub struct SsaOp {
     /// edges are exact, never conservative. See [`MemLocation`].
     pub mem_loc: Option<MemLocation>,
 
-    /// Memory ordering edges into this op: `(source op id, kind)`, sorted by (id, kind).
+    /// Main-memory and bound scratch ordering edges into this op, sorted by (source id, kind).
     ///
-    /// Separate from `dep_ids`, which are VReg RAW edges with latency >= 1 everywhere they are
-    /// read. A memory edge carries no scratch value (it never extends a live interval) and its
-    /// latency is [`MemEdgeKind::latency`], 0 for a WAR edge. Only edges that the `dep_ids`
-    /// graph does not already imply are kept (`compute_memory_dependencies`), so this is empty
-    /// for every kernel emitted today.
+    /// Separate from `dep_ids`, which carry SSA values and extend live intervals. Ordering
+    /// edges add no uses. Their issue latency is [`MemEdgeKind::latency`], 0 for WAR.
+    /// Main-memory edges already implied by the SSA dependencies are omitted.
     pub mem_deps: Vec<(usize, MemEdgeKind)>,
 
     /// The emitter's claim about which program region this op belongs to (`RegionTag`):
@@ -1612,6 +1615,9 @@ pub enum MemRegion {
     /// Contiguous input indices followed by the input and final values.
     /// Offsets are relative to the index base.
     InputStorage { batch_size: usize },
+    /// A record lookup can address either a contiguous input bank or a tree bank.
+    /// Its offset describes the input starts. The tree starts share its width.
+    SplitPacket { batch_size: usize, tree_start: i64, tree_end: i64 },
     /// Extra working memory (offset = word from `extra_room_p`)
     ExtraRoom,
     /// Terminal tree window that can reach the first input-index word.
@@ -1628,6 +1634,7 @@ impl MemRegion {
             MemRegion::Indices => "indices",
             MemRegion::Values => "values",
             MemRegion::InputStorage { .. } => "input_storage",
+            MemRegion::SplitPacket { .. } => "split_packet",
             MemRegion::ExtraRoom => "extra_room",
         }
     }
@@ -1683,7 +1690,17 @@ impl MemLocation {
 
     /// Whether two memory footprints can touch a common word.
     pub fn may_alias(&self, other: &MemLocation) -> bool {
-        use MemRegion::{Indices, InputStorage, Tree, TreeAndIndexTail, Values};
+        use MemRegion::{Indices, InputStorage, SplitPacket, Tree, TreeAndIndexTail, Values};
+        if let SplitPacket { batch_size, tree_start, tree_end } = self.region {
+            let input = Self { region: InputStorage { batch_size }, ..*self };
+            let tree = Self {
+                region: Tree, offset: MemOffset::Range { lo: tree_start, hi: tree_end }, width: self.width,
+            };
+            return input.may_alias(other) || tree.may_alias(other);
+        }
+        if matches!(other.region, SplitPacket { .. }) {
+            return other.may_alias(self);
+        }
         let input_offset = match (self.region, other.region) {
             (InputStorage { batch_size }, Values) => Some(batch_size as i64),
             (Values, InputStorage { .. }) => return other.may_alias(self),
@@ -1722,15 +1739,15 @@ impl MemLocation {
     }
 }
 
-/// Kind of a memory ordering edge from an earlier op (source) to a later one (target), in
-/// program (emission) order.
+/// Kind of a storage ordering edge from an earlier op (source) to a later one (target),
+/// in program (emission) order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum MemEdgeKind {
-    /// Store, then a load of an aliasing word: the load must see the store.
+    /// Write before an aliasing read that must see the new word.
     Raw,
-    /// Load, then a store to an aliasing word: the load must see the old value.
+    /// Read before an aliasing write, including when the read sees the old word in the same bundle.
     War,
-    /// Store, then a store to an aliasing word: the later value must be the one left.
+    /// Write before an aliasing write that supplies the later value.
     Waw,
 }
 

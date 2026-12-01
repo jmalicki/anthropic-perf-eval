@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::types::{
     compute_const_encodings_alu_ready, ConstEncoding, EmissionPhase, Engine, LiveInterval,
     MemEdgeKind, MemLocation, Opcode, Operand, RegionKind, RegionTag, SsaOp, SymmetryHint, VReg,
-    VarSource, VarType,
+    VarSource, VarType, VLEN,
 };
 
 /// Region the emitter is currently in (`SsaEmitContext::set_region`).
@@ -958,6 +958,18 @@ impl SsaEmitContext {
             ],
         );
         self.emit(op);
+        dest
+    }
+
+    #[track_caller]
+    pub fn emit_demanded_packet_select(
+        &mut self, cond: VReg, packets: [VReg; VLEN / 2], parity: usize,
+    ) -> VReg {
+        let dest = self.fresh_vector();
+        let mut srcs = vec![Operand::VReg(cond)];
+        srcs.extend(packets.map(Operand::VReg));
+        srcs.push(Operand::Imm(parity as i64));
+        self.emit(SsaOp::new(0, Engine::Flow, Opcode::DemandedPacketSelect, Some(dest), srcs));
         dest
     }
 

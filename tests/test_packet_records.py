@@ -142,6 +142,24 @@ def test_layout_discovery_keeps_legal_packed_candidate():
     assert any(provider.id == "packed/mirrored" for provider in model.providers)
 
 
+def test_tree_packet_lease_rejects_unsafe_boundaries():
+    from scripts.research.tree_packet_lease import options, records
+
+    base = options()
+    for parent, offset, msg in (
+        (86, 1040, "invalid split tree packet geometry"),
+        (88, 1023, "no safe restore before the original tree visit"),
+    ):
+        build = base | {"packet_records": records(parent, offset, four_pointers=True)}
+        with pytest.raises(ValueError, match=msg):
+            build_tick_tock_kernel_ssa(**args_to_build_kwargs(**build))
+
+    build = base | {"packet_records": records(88, 1040, four_pointers=True),
+                    "rounds": 20, "emission_plan": None}
+    with pytest.raises(ValueError, match="no safe restore before the original tree visit"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**build))
+
+
 def test_discovery_preserves_explicit_graph_specific_address_forms():
     # Record materialization creates a new SSA graph. Fixed IDs from an
     # incumbent can never be assumed to name that graph's address sites.
@@ -194,3 +212,51 @@ def test_solver_shared_record_replays_native_both_layouts(tmp_path):
         instructions, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False}))
         assert not stats["budget_exceeded"]
         _replay(instructions, options, path_depth=8)
+
+
+def test_forward_four_pointer_packets_compile_a_mixed_d8_cover(tmp_path):
+    from scripts.research.tree_packet_lease import carry_witness, geometry_witness, options, records
+    from solver.count_bounds.record_layouts import unplaced_schedule
+    from solver.count_bounds.strided_packets import materialize, project
+    from verification.kernel_dataflow import check
+
+    build = options() | {
+        "deep_pointer_mode": "window-flow",
+        "deep_pointer_prefix": [32 if r == 9 else 0 for r in range(16)],
+        "packet_address_reuse_prefix": [32 if r == 9 else 0 for r in range(16)],
+        "greedy_justify": 0,
+    }
+    recipe = records(40, 1040, four_pointers=True, tree_first=True, forward_d7=True)
+    geometry = geometry_witness(recipe)
+    assert geometry["d7_tree_read_words"] == [1927, 2047]
+    assert geometry["d7_input_read_words"] == [0, 269]
+
+    baseline = unplaced_schedule(build, recipe, tmp_path / "forward.json")
+    offered = unplaced_schedule(
+        build | {"packet_strided_selects": [[8, 0, 2], [8, 1, 2]]}, recipe, tmp_path / "offer.json",
+    )
+    problem, lowers = project(baseline, offered, child_round=8)
+    cover = tuple(site.replace(":keep", ":strided") if site in {"packet:8:0:keep", "packet:8:1:keep"}
+                  else site for site in problem.baseline)
+    choices = materialize(problem, lowers, cover)
+    assert choices == {"packet_strided_selects": [[8, 0, 2], [8, 1, 2]]}
+
+    path = tmp_path / "placed.json"
+    kwargs = args_to_build_kwargs(**(build | choices | {"packet_records": recipe}),
+                                  output_json=str(path))
+    tape, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False}))
+    schedule = json.loads(path.read_text())
+    assert not stats["budget_exceeded"]
+    assert carry_witness(schedule) == 32
+    by_id = {op["id"]: op for op in schedule["ssa_ops"]}
+    typed = [op for op in by_id.values() if op["opcode"] == "demanded_packet_select"]
+    assert sorted(op["region"]["group"] for op in typed) == [0, 0, 1, 1]
+    parent_wars = [(by_id[edge["source"]]["cycle"], op["cycle"])
+                   for op in by_id.values() if op["opcode"] == "vload"
+                   for edge in op.get("mem_deps", ())
+                   if edge["kind"] == "war" and by_id[edge["source"]]["engine"] == "alu"]
+    assert len(parent_wars) == 12
+    assert all(parent <= overwrite for parent, overwrite in parent_wars)
+    assert any(parent == overwrite for parent, overwrite in parent_wars)
+    proof = check(tape, schedule)
+    assert proof.ok, proof.findings[:1]

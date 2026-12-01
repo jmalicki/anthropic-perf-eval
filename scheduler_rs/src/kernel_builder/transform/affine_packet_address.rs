@@ -65,6 +65,9 @@ fn logical_operands(op: &SsaOp) -> bool {
         | (Engine::Flow, Opcode::Vselect | Opcode::SelectChoice) => {
             vector_to && srcs.len() == 3 && srcs.iter().all(vector)
         }
+        (Engine::Flow, Opcode::DemandedPacketSelect) => {
+            super::super::packet_select::PacketSelect::parse(op).is_ok()
+        }
         (Engine::Flow, Opcode::Select) => scalar_to && srcs.len() == 3 && srcs.iter().all(scalar),
         (
             Engine::Alu | Engine::Valu,

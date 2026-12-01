@@ -841,6 +841,12 @@ impl SsaTickTockKernelBuilder {
         }
     }
 
+    pub(crate) fn build_checked(&mut self) -> Result<SsaProgram, KernelBuilderError> {
+        let program = self.build();
+        self.check_tree_packet_observers(&program.ops).map_err(KernelBuilderError::Other)?;
+        Ok(program)
+    }
+
     /// The input of the `tree-access` transform after `build`: the emission options and the
     /// instantiation record, for `PipelineContext::tree_access`. `None` unless that transform
     /// is requested (a builder made by `new_instantiating` keeps its record for its caller).
@@ -912,7 +918,7 @@ impl SsaTickTockKernelBuilder {
             .pressure_thresholds
             .validate()
             .map_err(KernelBuilderError::Other)?;
-        let program = self.build();
+        let program = self.build_checked()?;
 
         let mut config = PipelineConfig {
             compiler: super::config::CompilerConfig {
@@ -1054,7 +1060,7 @@ impl SsaTickTockKernelBuilder {
             disable_optional_constraint_groups.unwrap_or_default();
 
         // Build SSA program and create pipeline context
-        let program = self.build();
+        let program = self.build_checked()?;
         let config = PipelineConfig {
             compiler: super::config::CompilerConfig {
                 enable_valu_shift,
