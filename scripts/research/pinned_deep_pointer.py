@@ -424,6 +424,7 @@ def main():
     parser.add_argument("kernel", type=Path)
     parser.add_argument("ssa", type=Path)
     parser.add_argument("--site", action="append", default=[], help="round:group, default all structurally matched sites")
+    parser.add_argument("--plan", type=Path, help="source-bound typed plan from count_bounds plan-parity")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     raw_kernel, raw_graph = (p.read_bytes() for p in (args.kernel, args.ssa))
@@ -434,7 +435,16 @@ def main():
     ):
         parser.error("this research witness requires the pinned graded 895 kernel and SSA pair")
     kernel, graph = map(json.loads, (raw_kernel, raw_graph))
-    sites = {tuple(map(int, site.split(":"))) for site in args.site} or None
+    if args.plan is not None:
+        from solver.count_bounds.parity_forward import selection
+
+        if args.site:
+            parser.error("--site and --plan are mutually exclusive")
+        requested = selection(json.loads(args.plan.read_text()), graph)
+        sites = set(requested)
+    else:
+        requested = None
+        sites = {tuple(map(int, site.split(":"))) for site in args.site} or None
     prove_recurrence()
     rebased, evidence = rebase_header7(kernel, graph)
     choices = {}
@@ -442,6 +452,13 @@ def main():
     eight, changes8, declines8 = specialize(kernel, graph, selected=sites)
     if (changes7, declines7) != (changes8, declines8):
         raise ValueError("the two rebound layouts disagree on physical eligibility")
+    if requested is not None:
+        for tag, choice in choices.items():
+            src = requested[tag]
+            if (choice.restored_value, choice.parity_value, choice.parity_op,
+                choice.removed_select, choice.fma_op) != (src.restored, src.parity, src.parity_op,
+                                                          src.select_op, src.fma_op):
+                raise ValueError("physical parity rewrite disagrees with the typed plan")
     combined = combine(seven, eight)
     measured = simulator_check(combined["instrs"])
     print(json.dumps({"header7": evidence, "freed_flow": [[*tag, tick] for tag, tick in sorted(changes7.items())],
