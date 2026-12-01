@@ -125,12 +125,25 @@ accounting says how much further work must disappear within the priced
 grammar. The measured coissued paths do not contain the projected child
 and carry rewrites.
 
-With the four exact captures in one directory, run:
+Rebuild the three arm captures and the coissued image from the source
+revision in the [coissued diagnostic](https://github.com/jmalicki/anthropic-perf-eval/blob/3d2632090fa04dbd7bc9799b6a3c6ab1b44a29e0/docs/research/dual-header-deep-diagnostic.md).
+Then copy the coissued output beside the fixed-arm files under its distinct
+name:
+
+```sh
+sh scripts/build_scheduler_rs.sh --release
+uv run python -m scripts.research.dual_header_deep --out /tmp/guarded-captures
+uv run python -m scripts.research.coissue_dual_header /tmp/guarded-captures \
+  --out /tmp/guarded-image
+cp /tmp/guarded-image/dual.kernel.json /tmp/guarded-captures/dual-coissued.kernel.json
+```
+
+Run the resource checker from this checkout:
 
 ```sh
 uv run python -m scripts.research.coissued_guard_credit /tmp/guarded-captures
 uv run python -m scripts.research.composed_895_credit \
-  /tmp/ape-credit-source/graded.kernel.json /tmp/ape-credit-source/graded.ssa.json \
+  /tmp/guarded-captures/portable.kernel.json /tmp/guarded-captures/portable.ssa.json \
   --check docs/studies/stage1-composed-895-credit-860.json \
   --coissued-captures /tmp/guarded-captures
 ```
