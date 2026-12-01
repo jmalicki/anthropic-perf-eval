@@ -74,9 +74,11 @@ def grammar(kernel, source):
     return atoms, tuple(choices), setups
 
 
-def route_pareto(atoms, alternatives, setups, horizon):
+def route_pareto(atoms, alternatives, setups, horizon, *, baseline=None):
     """Best arithmetic point per constructor and hypothetical child FLOW cost."""
-    base_arith, base_load, base_store, base_flow = _sum(list(atoms.values())).resources()
+    if baseline is None:
+        baseline = _sum(list(atoms.values())).resources()
+    base_arith, base_load, base_store, base_flow = baseline
     children = tuple(row for row in alternatives if row.family == "optimistic child-first")
     carries = tuple(row for row in alternatives if row.family == "two-bit bias")
 
@@ -121,6 +123,8 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--check", type=Path)
     parser.add_argument("--horizon", type=int, default=860)
+    parser.add_argument("--coissued-captures", type=Path,
+                        help="reprice disjoint alternatives against the pinned guarded paths")
     args = parser.parse_args()
     raw = args.kernel.read_bytes()
     if hashlib.sha256(raw).hexdigest() != _SOURCE_SHA:
@@ -142,6 +146,15 @@ def main():
         print(json.dumps({k: cover[k] for k in ("status", "objective", "objective_lower")}))
         for row in route_pareto(atoms, choices, setups, args.horizon):
             print(json.dumps(row))
+    if args.coissued_captures:
+        from scripts.research.coissued_guard_credit import receipt
+
+        guarded = receipt(args.coissued_captures, args.horizon)
+        for header, path in guarded["paths"].items():
+            counts = path["executed"]
+            baseline = tuple(counts[name] for name in ("arith", "load", "store", "flow"))
+            for row in route_pareto(atoms, choices, setups, args.horizon, baseline=baseline):
+                print(json.dumps({"coissued_header": header, **row}))
 
 
 if __name__ == "__main__":
