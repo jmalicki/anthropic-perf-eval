@@ -323,3 +323,87 @@ def test_packet_address_flow_bias_requires_a_tree_entry():
             index_form="mirrored", packet_address_flow_bias=True,
             output_json=os.devnull, use_git_sha=False, verbose=False,
         )
+
+
+@pytest.mark.parametrize("parity", [0, 1, 2])
+def test_strided_select_binds_a_native_child_first_packet(tmp_path, parity):
+    import scheduler_rs
+
+    from kernel_build_args import args_to_build_kwargs
+    from solver.count_bounds.replay import simulate_samples
+    from verification.kernel_dataflow import check
+
+    h, b, r = 6, 32, 7
+    shape = dict(forest_height=h, batch_size=b, rounds=r, values_only=False)
+    kwargs = args_to_build_kwargs(
+        **shape, use_greedy=True, execution_contract="graded", merge_hash_stages=True,
+        packet_layout="child-first", shallow_packet_groups=[4], index_form="mirrored",
+        emission_plan={"access": ["bits-flow"] * 4 + ["gather"] * 3},
+        packet_strided_select=[4, 0, parity], greedy_justify=5, use_git_sha=False,
+    )
+    graph_path = tmp_path / "unplaced.json"
+    scheduler_rs.build_tick_tock_kernel_ssa(
+        **(kwargs | dict(output_json=str(graph_path), emit_only=True, verbose=False))
+    )
+    graph = json.loads(graph_path.read_text())
+    ssa = graph["ssa_ops"]
+    definitions = {op["dest"]: op for op in ssa if op["dest"]}
+    selected = [op for op in ssa if op["opcode"] == "demanded_packet_select"]
+    assert [op["srcs"][-1]["Imm"] for op in selected] == ([0, 1] if parity == 2 else [parity])
+    loads_by_select = {}
+    scratch_wars = []
+    for select in selected:
+        assert select["cycle"] == -1
+        assert (select["region"]["round"], select["region"]["group"]) == (4, 0)
+        pred, *packets = [definitions[f"v{arg['VReg']['id']}_v"] for arg in select["srcs"][:-1]]
+        assert pred["opcode"] == "&" and pred["id"] in select["dep_ids"]
+        assert all(p["opcode"] == "vload" and p["id"] in select["dep_ids"] for p in packets)
+        loads_by_select[select["id"]] = [p["id"] for p in packets]
+        for previous, overwriter in zip(packets, packets[1:]):
+            assert {"source": previous["id"], "kind": "waw", "latency": 1} in overwriter["mem_deps"]
+            previous_id = previous["dest"].removeprefix("v").removesuffix("_v")
+            parent = graph["vector_group_lanes"][previous_id][2]
+            reader = next(op for op in ssa if any(
+                arg.get("VReg", {}).get("id") == parent for arg in op["srcs"]
+            ))
+            assert {"source": reader["id"], "kind": "war", "latency": 0} in overwriter["mem_deps"]
+            scratch_wars.append((reader["id"], overwriter["id"]))
+
+    sched_path = tmp_path / "placed.json"
+    instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+        **(kwargs | dict(output_json=str(sched_path), verbose=False))
+    )
+    assert not stats["budget_exceeded"]
+    schedule = json.loads(sched_path.read_text())
+    concrete = {op["id"]: op for op in schedule["ops"]}
+    war_times = [(concrete[r]["cycle"], concrete[w]["cycle"]) for r, w in scratch_wars]
+    assert all(read <= overwrite for read, overwrite in war_times)
+    assert any(read == overwrite for read, overwrite in war_times)
+    for select in selected:
+        issued = concrete[select["id"]]
+        opcode, dest, cond, left, right = issued["slot"]
+        assert opcode == "vselect"
+        dest, cond, left, right = map(int, (dest, cond, left, right))
+        packets = [concrete[i] for i in loads_by_select[select["id"]]]
+        offset = select["srcs"][-1]["Imm"]
+        assert [int(load["slot"][1]) for load in packets] == [left + offset + 2 * i for i in range(4)]
+        assert right == left + 1
+        assert issued["writes"] == list(range(dest, dest + isa.VLEN))
+        assert set(issued["reads"]) == set(range(cond, cond + isa.VLEN)) | set(range(left, right + isa.VLEN))
+        assert max(op["cycle"] for op in packets) < issued["cycle"]
+        readers = [op for op in schedule["ops"] if issued["id"] in op["dep_ids"]]
+        assert len(readers) == 4
+        assert all(issued["cycle"] < op["cycle"] for op in readers)
+    kernel = dict(instrs=instrs, **shape)
+    assert len(simulate_samples(kernel, seeds=(1, 7, 819))["samples"]) == 6
+    proof = check(kernel, schedule)
+    assert proof.ok, proof.findings[:1]
+
+
+def test_strided_select_requires_child_first_offsets():
+    with pytest.raises(ValueError, match="two-level child-first packet"):
+        build_kernel_with_args(
+            forest_height=6, batch_size=32, rounds=7, use_greedy=True,
+            shallow_packet_groups=[4], packet_layout="packed", packet_strided_select=[4, 0, 0],
+            verbose=False,
+        )

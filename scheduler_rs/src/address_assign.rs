@@ -86,6 +86,7 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
+use crate::kernel_builder::packet_select::{self, PacketSelect};
 use crate::types::{EmissionPhase, LiveInterval, Opcode, Operand, SsaOp, VReg, VarType, VLEN};
 
 /// Result of address assignment.
@@ -882,6 +883,14 @@ pub fn compute_pool_peaks(
     spans: &HashMap<VReg, (i64, i64)>,
     fixed_vregs: &HashMap<VReg, i64>,
 ) -> PoolPeaks {
+    pool_peaks_with_windows(spans, fixed_vregs, &[])
+}
+
+fn pool_peaks_with_windows(
+    spans: &HashMap<VReg, (i64, i64)>,
+    fixed_vregs: &HashMap<VReg, i64>,
+    windows: &[((i64, i64), usize)],
+) -> PoolPeaks {
     // Sweep events: +1 at lo, -1 after hi. Sorted, so HashMap order does not matter.
     let mut events: Vec<(i64, i64, i64)> = Vec::new(); // (time, d_vectors, d_scalars)
     for (vreg, &(lo, hi)) in spans {
@@ -891,6 +900,10 @@ pub fn compute_pool_peaks(
         let (dv, ds) = if vreg.is_vector() { (1, 0) } else { (0, 1) };
         events.push((lo, dv, ds));
         events.push((hi + 1, -dv, -ds));
+    }
+    for &((lo, hi), words) in windows {
+        events.push((lo, 0, words as i64));
+        events.push((hi + 1, 0, -(words as i64)));
     }
     // At equal times apply removals first (a span ending at t-1 frees before one starting at t).
     events.sort_by_key(|&(t, dv, ds)| (t, dv + ds));
@@ -962,16 +975,41 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
         }
     }
 
-    // Calculate peak liveness
-    let peak_live = compute_peak_liveness(&intervals);
+    let mut spans = compute_value_spans(&intervals, &last_write_cycles(ops, config));
+    let selects = packet_select::selections(ops)
+        .map(PacketSelect::parse).collect::<Result<Vec<_>, _>>()?;
+    let mut windows = Vec::new();
+    if !selects.is_empty() {
+        for (source, target, kind) in packet_select::scratch_edges(ops, &config.vector_group_lanes)? {
+            if ops[source].cycle + kind.latency() > ops[target].cycle {
+                return Err(format!("packet scratch {:?} violation: {} -> {}", kind, ops[source].id, ops[target].id));
+            }
+        }
+        for select in &selects {
+            // No other value can occupy any word of the window while any of
+            // these packet versions is live. The selected arm reads hold it
+            // through their issue cycle, including the unused physical lanes.
+            let mut lo = i64::MAX;
+            let mut hi = i64::MIN;
+            for packet in select.packets {
+                let (start, end) = spans.remove(&packet)
+                    .ok_or_else(|| format!("missing scratch span for packet {:?}", packet))?;
+                lo = lo.min(start);
+                hi = hi.max(end);
+            }
+            windows.push(((lo, hi), select.width()));
+        }
+    }
+    let pool_peaks = pool_peaks_with_windows(&spans, &config.fixed_vregs, &windows);
+    let peak_live = if selects.is_empty() {
+        compute_peak_liveness(&intervals)
+    } else {
+        pool_peaks.words + usize::from(config.zero_vreg.is_some())
+    };
     let budget_exceeded = peak_live > config.budget;
-    let spans = compute_value_spans(&intervals, &last_write_cycles(ops, config));
-    let pool_peaks = compute_pool_peaks(&spans, &config.fixed_vregs);
+    let live_intervals = intervals;
 
-    // Clone intervals for storage in result
-    let live_intervals = intervals.clone();
-
-    if intervals.is_empty() {
+    if live_intervals.is_empty() {
         return Ok(AddressAssignmentResult {
             budget: config.budget,
             peak_live,
@@ -990,6 +1028,9 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
     sorted.sort_by_key(|&(vreg, span)| (span, vreg));
 
     let mut vreg_to_addr = assign_two_pass(&sorted, config, SlotChoice::MostRecentlyFreed);
+    if !selects.is_empty() {
+        assign_packet_windows(&sorted, &selects, &windows, &mut vreg_to_addr, config)?;
+    }
     // Footprint before lane aliases are added: a lane of a fixed group must not count as a
     // placed value (lanes of placed groups lie inside their group anyway).
     let words_used = movable_words_used(&vreg_to_addr, config);
@@ -1028,7 +1069,8 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
     let budget_exceeded = budget_exceeded || (max_addr >= budget_limit) || pools_exceeded;
 
     let vreg_count = vreg_to_addr.len();
-    let total_words: usize = sorted.iter().map(|(vreg, _)| vreg.size()).sum();
+    let total_words: usize = sorted.iter().map(|(vreg, _)| vreg.size()).sum::<usize>()
+        + windows.iter().map(|&(_, width)| width).sum::<usize>();
 
     Ok(AddressAssignmentResult {
         vreg_to_addr,
@@ -1043,6 +1085,48 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
         words_used,
         start_addr: config.start_addr,
     })
+}
+
+/// Bind each packet window in the normal allocation's word-time holes. This
+/// includes values written before the window and read after it. Reserving the
+/// full window also protects the ignored select lanes and any leading padding.
+fn assign_packet_windows(
+    outside: &[(VReg, (i64, i64))],
+    selects: &[PacketSelect],
+    windows: &[((i64, i64), usize)],
+    addresses: &mut HashMap<VReg, i64>,
+    config: &AddressAssignConfig,
+) -> Result<(), String> {
+    let mut occupied = vec![Vec::new(); config.budget];
+    let mut reserve = |base: i64, width: usize, span: (i64, i64)| {
+        for word in base as usize..(base as usize + width).min(config.budget) {
+            occupied[word].push(span);
+        }
+    };
+    for (&reg, &base) in &config.fixed_vregs {
+        reserve(base, reg.size(), (i64::MIN, i64::MAX));
+    }
+    for &(reg, span) in outside {
+        reserve(addresses[&reg], reg.size(), span);
+    }
+    for (select, &(span, width)) in selects.iter().zip(windows) {
+        let words = &occupied[config.start_addr as usize..];
+        let has_hole = |window: &[Vec<(i64, i64)>]| {
+            window.iter().all(|word| word.iter().all(|&(lo, hi)| hi < span.0 || span.1 < lo))
+        };
+        let offset = words.windows(width).position(has_hole).ok_or_else(|| {
+            format!("no {width}-word scratch window for {:?} over issue {}–{}",
+                select.dest, span.0 / 2, span.1 / 2)
+        })?;
+        let base = config.start_addr as usize + offset;
+        for word in &mut occupied[base..base + width] {
+            word.push(span);
+        }
+        for (index, packet) in select.packets.iter().enumerate() {
+            addresses.insert(*packet, (base + select.packet_offset(index)) as i64);
+        }
+    }
+    Ok(())
 }
 
 /// Two-pass allocator: vectors in 8-word slots by interval colouring, then scalars in any word
@@ -1409,6 +1493,29 @@ use arrayvec::ArrayVec;
 
 /// Lower an SsaOp to a concrete Op using the VReg -> address mapping.
 pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result<Op, String> {
+    if ssa_op.opcode == Opcode::DemandedPacketSelect {
+        let select = PacketSelect::parse(ssa_op)?;
+        let [left, right] = select.arm_bases(vreg_to_addr)?;
+        let cond = vreg_to_addr[&select.predicate];
+        let dest = vreg_to_addr[&select.dest];
+        return Ok(Op {
+            id: ssa_op.id,
+            engine: ssa_op.engine,
+            slot: [SlotVal::Str("vselect".to_owned()), SlotVal::Int(dest), SlotVal::Int(cond),
+                SlotVal::Int(left), SlotVal::Int(right)].into_iter().collect(),
+            cycle: ssa_op.cycle,
+            dep_ids: ssa_op.dep_ids.iter().copied().collect(),
+            reads: [cond, left, right].into_iter()
+                .flat_map(|base| base..base + VLEN as i64).collect(),
+            writes: (dest..dest + VLEN as i64).collect(),
+            last_use_reads: HashSet::new(),
+            trace_id: ssa_op.trace_id.clone(),
+            produces_constant: None,
+            from_const_choice: None,
+            from_select_choice: None,
+        });
+    }
+
     let debug = std::env::var("SCHEDULER_DEBUG").is_ok();
 
     // Debug logging for vstore operations

@@ -121,8 +121,20 @@ impl Pass for AssignAddressesPass {
 
         // Verify no address conflicts between simultaneously-live VRegs (T2).
         // O(n log n) check; catches bugs in live interval computation or address allocation.
+        let selects = crate::kernel_builder::packet_select::selections(&ctx.ops)
+            .map(crate::kernel_builder::packet_select::PacketSelect::parse)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut ordinary_intervals = None;
+        for select in selects {
+            // The window allocator checked interference with all outside live
+            // values. Its internal versions have explicit scratch WAR/WAW edges.
+            for packet in select.packets {
+                ordinary_intervals.get_or_insert_with(|| address_result.live_intervals.clone())
+                    .remove(&packet);
+            }
+        }
         let conflicts = verify_no_address_conflicts_fast(
-            &address_result.live_intervals,
+            ordinary_intervals.as_ref().unwrap_or(&address_result.live_intervals),
             &address_result.vreg_to_addr,
         );
         if !conflicts.is_empty() {

@@ -396,12 +396,12 @@ enum Shift {
     Always,
 }
 
-/// Scheduled ops as nodes, with every edge at latency one from the producer's completion.
+/// Scheduled ops as nodes, with edge latency relative to the predecessor's completion.
 ///
 /// `dep_ids` edges have latency one from completion by `PrecedenceOffset` (a two-cycle
-/// select completes one cycle after it starts). Memory edges have latency zero or one; the
-/// list scheduler uses one for both, which is conservative, and [`verify_schedule`] checks
-/// the real latencies.
+/// select completes one cycle after it starts). Packet scratch WAR permits a parent read
+/// to coissue with the VLOAD that overwrites the old field. Main-memory ordering retains
+/// the existing conservative one-cycle spacing.
 struct Graph {
     /// Index into `ops` per node.
     op_index: Vec<usize>,
@@ -411,8 +411,8 @@ struct Graph {
     two_cycle: Vec<bool>,
     /// A shifted run of this node may straddle two cycles.
     splittable: Vec<bool>,
-    pred: Vec<Vec<usize>>,
-    succ: Vec<Vec<usize>>,
+    pred: Vec<Vec<(usize, i32)>>,
+    succ: Vec<Vec<(usize, i32)>>,
 }
 
 impl Graph {
@@ -476,31 +476,39 @@ impl Graph {
             graph.slot.push(slot);
             graph.shift.push(shift);
             graph.two_cycle.push(is_two_cycle_select(op, select_choice));
-            let mut preds: Vec<usize> = op
+            let mut preds: Vec<_> = op
                 .dep_ids
                 .iter()
                 .filter_map(|dep_id| id_to_idx.get(dep_id).and_then(|&dep_idx| node_of[dep_idx]))
-                .chain(mem_pred[idx].iter().filter_map(|&(src, _)| node_of[src]))
+                .map(|node| (node, 1))
                 .collect();
+            for &(src, latency) in &mem_pred[idx] {
+                if let Some(src) = node_of[src] {
+                    // A WAR into a VLOAD orders scratch. A main-memory WAR
+                    // always targets a store.
+                    let lag = if op.opcode == Opcode::Vload { latency } else { 1 };
+                    preds.push((src, lag));
+                }
+            }
             if let Some(producers) = derive_producers(op, const_choice) {
                 for producer in producers {
                     let node_p = id_to_idx.get(&producer).and_then(|&p_idx| node_of[p_idx]).ok_or_else(|| {
                         format!("ALU-derived constant {} reads op {}, which is not scheduled", op.id, producer)
                     })?;
-                    preds.push(node_p);
+                    preds.push((node_p, 1));
                 }
             }
-            preds.sort_unstable();
-            preds.dedup();
-            if preds.contains(&node) {
+            // Keep the strongest edge between the same pair of operations.
+            preds.sort_unstable_by_key(|&(node, lag)| (node, std::cmp::Reverse(lag)));
+            preds.dedup_by_key(|edge| edge.0);
+            if preds.iter().any(|&(pred, _)| pred == node) {
                 return Err(format!("op {} depends on itself", op.id));
             }
             graph.pred[node] = preds;
         }
         for node in 0..n {
-            for k in 0..graph.pred[node].len() {
-                let p = graph.pred[node][k];
-                graph.succ[p].push(node);
+            for &(pred, lag) in &graph.pred[node] {
+                graph.succ[pred].push((node, lag));
             }
         }
         // A destination nothing reads is released the cycle after its first write, before a
@@ -621,8 +629,8 @@ impl Times {
 
 /// Cycle-by-cycle list scheduling of the graph, forward or on the reversed graph.
 ///
-/// In each cycle the nodes whose predecessors have all completed at least one cycle before
-/// are tried in `key` order (ties by node index). A node takes a slot of its engine if one
+/// In each cycle the ready nodes are tried in `key` order (ties by node index).
+/// A zero-lag successor released during the cycle can use its remaining slots. A node takes a slot of its engine if one
 /// is free. A shiftable vector node that finds the vector slots full takes VLEN scalar
 /// slots instead, or, when it is splittable and no other split is in progress, the scalar
 /// slots that are left now and the rest in the next cycle (where they are reserved before
@@ -659,7 +667,10 @@ fn list_schedule(graph: &Graph, reversed: bool, key: &[i64]) -> Result<Times, St
         let (mut load, mut store, mut flow) = (0usize, 0usize, 0usize);
         candidates.clear();
         candidates.extend(ready.iter().filter(|&&(_, i)| earliest[i] <= cycle).copied());
-        for &(k, i) in &candidates {
+        let mut next = 0;
+        while next < candidates.len() {
+            let (k, i) = candidates[next];
+            next += 1;
             // (completion cycle, first lanes) when the node is placed in this cycle.
             let placed: Option<(i32, u8)> = match graph.slot[i] {
                 Slot::Free => Some((cycle, 0)),
@@ -712,17 +723,58 @@ fn list_schedule(graph: &Graph, reversed: bool, key: &[i64]) -> Result<Times, St
             times.done[i] = done;
             times.first_lanes[i] = first_lanes;
             left -= 1;
-            for &s in &succ[i] {
-                earliest[s] = earliest[s].max(done + 1);
-                waiting[s] -= 1;
-                if waiting[s] == 0 {
-                    ready.insert((key[s], s));
+            for &(successor, lag) in &succ[i] {
+                earliest[successor] = earliest[successor].max(done + lag);
+                waiting[successor] -= 1;
+                if waiting[successor] == 0 {
+                    let candidate = (key[successor], successor);
+                    ready.insert(candidate);
+                    if earliest[successor] <= cycle {
+                        candidates.push(candidate);
+                    }
                 }
             }
         }
         cycle += 1;
     }
     Ok(times)
+}
+
+/// Use spare ALU slots in overwrite bundles without disturbing the settled
+/// LOAD calendar. Return a candidate only if at least one packet WAR coissues.
+fn coissue_packet_parent_reads(graph: &Graph, times: &mut Times) -> bool {
+    if !graph.pred.iter().flatten().any(|&(_, lag)| lag == 0) {
+        return false;
+    }
+    let mut alu_used = vec![0; times.makespan() as usize];
+    for node in 0..graph.len() {
+        let first_lanes = times.first_lanes[node] as usize;
+        if graph.slot[node] == Slot::Alu {
+            alu_used[times.start[node] as usize] += 1;
+        } else if first_lanes > 0 {
+            alu_used[times.start[node] as usize] += first_lanes;
+            alu_used[times.done[node] as usize] += VLEN - first_lanes;
+        }
+    }
+    let mut changed = false;
+    for load in 0..graph.len() {
+        let issue = times.start[load];
+        for &(reader, lag) in &graph.pred[load] {
+            let old = times.start[reader];
+            if lag != 0 || graph.slot[load] != Slot::Load || graph.slot[reader] != Slot::Alu
+                || issue <= old || alu_used[issue as usize] == ALU_SLOTS
+                || graph.succ[reader].iter().any(|&(consumer, delay)| issue + delay > times.start[consumer])
+            {
+                continue;
+            }
+            alu_used[old as usize] -= 1;
+            alu_used[issue as usize] += 1;
+            times.start[reader] = issue;
+            times.done[reader] = issue;
+            changed = true;
+        }
+    }
+    changed
 }
 
 // ============================================================================
@@ -1030,9 +1082,16 @@ pub(crate) fn justify_schedule(
         }
         basis = shorter;
     }
-    let Some((best, best_peak)) = best else {
+    let Some((mut best, mut best_peak)) = best else {
         return Ok(outcome);
     };
+    let mut coissued = best.clone();
+    if coissue_packet_parent_reads(&graph, &mut coissued) {
+        if let Ok(peak) = check(&coissued, &mut work, &mut outcome) {
+            best = coissued;
+            best_peak = peak;
+        }
+    }
     if outcome.scratch_rejections == 0 && outcome.verify_rejections == 0 && outcome.domain_rejections == 0 {
         outcome.note = None;
     }
