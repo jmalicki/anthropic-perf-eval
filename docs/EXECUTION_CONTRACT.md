@@ -32,7 +32,7 @@ A contract (`MemoryContract`) gives every region a rule:
 | `final` | `preserved` (final contents equal entry contents), `may-overwrite`, `must-equal` (equal the reference; only for regions declared as outputs) |
 | `restore_allowed` | Under `preserved`: may the kernel store into the region if the entry value is back at exit on every path (a borrow)? Default yes |
 
-plus `layouts` (where it must hold), `observation` (when memory is observed: `final`, or `final+yields` with pause points; scratch is always private) and `preconditions` (recorded). Records name their `problem`; a record without one, or no record, is the default instance's default preset. An unknown problem, preset, region, mode, flag or record key, or a non-boolean `restore_allowed`, is an error: a typo never weakens or silently changes a contract.
+plus `layouts` (where it must hold), `observation` (when memory is observed: `final`, or `final+yields` with pause points; scratch is always private) and declared `preconditions` (checked, see Preconditions). Records name their `problem`; a record without one, or no record, is the default instance's default preset. An unknown problem, preset, region, mode, flag or record key, or a non-boolean `restore_allowed`, is an error: a typo never weakens or silently changes a contract.
 
 "Overwritten" means the final memory differs from the entry. "Input" is the entry image; when a later step reads a word the kernel itself stored, it reads kernel data, and the contract constrains only what is left at exit (and, with `restore_allowed: false`, whether the region is stored to at all). Pointers are resolved once from the entry image, as in `FragmentMemory`.
 
@@ -87,25 +87,31 @@ One representation can serve both: a `FragmentMemory` resolved on an entry is an
 
 Rust (`scheduler_rs/src/kernel_builder/memory_contract/`): the generic `MemoryContract` (problem, rule per region name; `may_write(name)`, `may_borrow(name)`; an undeclared name is never writable), the `RegionMap` trait (`problem()`, `regions_of(&MemLocation) -> Vec<&str>`) and `check_store_legality(ops, contract, map)`. The benchmark instance (`memory_contract/benchmark.rs`) is the only Rust code naming regions: constants `HEADER`, `TREE`, `INDICES`, `VALUES`, `EXTRA_ROOM`, presets `frame_preserving()`, `graded()`, and `BenchmarkRegions { n_nodes, batch_size }`. Emitters ask `spec.memory_contract.may_write(benchmark::TREE)`. Python applies the output contract (`observe_indices`) before handing the record to the binding, so Rust has no notion of values-only.
 
-## Preconditions (named, not yet enforced)
+## Preconditions
 
-A future lifted or tagged input program carries the contract, and facts the emitter now "knows" become declared preconditions in the same object. The benchmark instance names the current ones (`TreeHashBenchmark.preconditions`):
+A precondition is a named predicate over the entry image (and layout) that a problem instance declares (`ProblemInstance.preconditions`, with `resolve_precondition` and `check_precondition` for the ones in `enforced_preconditions`). A contract that declares one (`pre=NAME` in a spec) records its value, resolved from the build's own parameters (`MemoryContract.resolve(shape)`, called by `kernel_build_args`; never from literals, and an existing value is never relabelled). Validation (`--validate`, `--validate-only`, `run_and_check`) checks every declared precondition on every sampled entry of every contract layout first and refuses to run the kernel on one that violates it, naming the precondition, the expected and the actual values. The kernel may specialise on a declared precondition and only on a declared one.
+
+Enforced in the benchmark instance:
+
+- `header-matches-shape`: header words 0-3 equal the build's rounds, n_nodes, batch_size, forest_height. Value `{rounds, n_nodes, batch_size, forest_height}`. Python `benchmark.header_shape(contract)`; Rust `benchmark::header_shape(&contract) -> Option<HeaderShape>`. An emitter that derives values from header words calls `benchmark::require_header_shape(&contract, build_shape, what)`, which is a build error when the precondition is not declared or declares another shape. The binding also rejects a record whose declared shape is not the build's. Default: not declared, so default kernels and records are unchanged.
+
+Named, **not enforced** (they cannot be declared yet; today's emitters assume them without recording them):
 
 - `indices-start-at-zero`: every input index is 0 (mirrored index form, pruned index loads, root broadcast).
-- `header-matches-shape`: header words 0-3 equal the build's rounds, n_nodes, batch_size, forest_height.
 - `tree-is-perfect`: n_nodes = 2^(h+1) - 1 in heap order.
 - `pointers-from-header`: the data pointers are header words 4-6.
 - `word-values`: every word is a 32-bit unsigned value.
 
-A contract records the ones a kernel relies on in `preconditions` (empty today); checking them on sampled inputs and making emitters ask for them is future work.
+A future lifted or tagged input program carries the same object; turning these into declared, checked preconditions is how emitter assumptions become explicit.
 
 ## How to declare a new problem
 
 1. Subclass `ProblemInstance`; set `name`, `regions`, `layouts`, `presets` (a rule for every region), `default_preset`.
 2. Implement `ranges`, `entry`, `reference`, `execute`.
-3. `register(MyProblem())`. Contracts are then `MemoryContract.parse("preset,region=mode", problem="my-problem")`, records carry `"problem": "my-problem"`, and `run_and_check` validates kernels.
+3. Optionally declare preconditions: name them in `preconditions`, list the checkable ones in `enforced_preconditions`, implement `resolve_precondition` and `check_precondition`.
+4. `register(MyProblem())`. Contracts are then `MemoryContract.parse("preset,region=mode", problem="my-problem")`, records carry `"problem": "my-problem"`, and `run_and_check` validates kernels.
 
-The toy instance in `tests/test_memory_contract.py` is complete in about 30 lines: regions `src` (input) and `dst` (output `src + 1`), one layout, presets `strict` (src preserved, no borrow), `borrow`, `scratch-src` (src may-overwrite). Its tests run the same validator: a kernel that clobbers `src` fails `strict` and passes `scratch-src`; clobber-then-restore fails `strict` and passes `borrow`; a wrong `dst` is reported against the reference.
+The toy instance in `tests/test_memory_contract.py` is complete in about 30 lines: regions `src` (input) and `dst` (output `src + 1`), one layout, presets `strict` (src preserved, no borrow), `borrow`, `scratch-src` (src may-overwrite), and an enforced precondition `src-below` (every src word below a bound). Its tests run the same validator: a kernel that clobbers `src` fails `strict` and passes `scratch-src`; clobber-then-restore fails `strict` and passes `borrow`; a wrong `dst` is reported against the reference.
 
 ## Measured (2026-12-01)
 
