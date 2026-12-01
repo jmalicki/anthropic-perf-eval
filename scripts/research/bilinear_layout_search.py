@@ -15,7 +15,7 @@ import json
 from ortools.sat.python import cp_model
 
 
-def feasible(w3, w5, region, s0, s1, limit):
+def feasible(w3, w5, region, s0, s1, limit, parent_stride=None):
     m = cp_model.CpModel()
     ivs = []
     pos = []
@@ -37,7 +37,7 @@ def feasible(w3, w5, region, s0, s1, limit):
                 ivs.append(m.NewFixedSizeIntervalVar(start, w5, ""))
     m.AddNoOverlap(ivs)
     for a, b in zip(pos, pos[1:]):  # symmetry: parents in increasing order
-        m.Add(a < b)
+        m.Add(a < b if parent_stride is None else b == a + parent_stride)
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.max_time_in_seconds = limit
@@ -53,6 +53,8 @@ def main():
     ap.add_argument("--region", type=int, default=256)
     ap.add_argument("--smax", type=int, default=48)
     ap.add_argument("--limit", type=float, default=2.0)
+    ap.add_argument("--parent-stride", type=int,
+                    help="parents in heap order at this stride (e.g. 4: the native mirrored D3 table)")
     a = ap.parse_args()
     out = {"w3": a.w3, "w5": a.w5, "region": a.region, "feasible": [], "unknown": [], "infeasible": 0}
     for s0 in range(-a.smax, a.smax + 1):
@@ -62,7 +64,7 @@ def main():
                 continue
             if min(abs(d) for d in (s0, s1, s1 - s0, 2 * s1 - s0, s1 - 2 * s0, 2 * (s1 - s0))) < a.w5:
                 continue  # two children of one parent would overlap
-            status, pos = feasible(a.w3, a.w5, a.region, s0, s1, a.limit)
+            status, pos = feasible(a.w3, a.w5, a.region, s0, s1, a.limit, a.parent_stride)
             if pos:
                 out["feasible"].append({"s0": s0, "s1": s1, "parents": pos})
             elif status == "INFEASIBLE":

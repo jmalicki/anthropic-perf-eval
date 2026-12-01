@@ -187,6 +187,25 @@ R33 covers the four records of one parent. Records of different parents must als
 
 Writes are governed by the user's memory contract (#262, `solver.memory_contract.MemoryContract`). The in-tree D7 records of pieces 2 and 3 are legal only where `contract.may_write("tree")` holds: the `graded` contract, or `frame-preserving,tree=may-overwrite`. The emitter must guard them with that call, not with a flag of its own. Under the default `frame-preserving` contract the alternative is either D7 records outside the tree, or a borrow that restores every tree word it overwrites. The two variants are priced and reported separately.
 
+## 5d. Piece 1 next to the native D3 table [M, CP-SAT]
+
+The native D3 table is heap-ordered and addressed by the mirrored index: `FMA(n3, stride, base)`. Can it stay that way while the D5 records follow it bilinearly? `bilinear_layout_search.py --parent-stride S` fixes the 8 parents at `P + S·k`:
+
+| D3 stride (record width) | D5 width | Region | Result |
+|---|---|---:|---|
+| 3 (today's 3-word shallow packets) | 4 | 256 | **INFEASIBLE for every pair** (6,637 pairs, `\|s\| ≤ 64`). Neighbouring parents' children are 3 words apart, less than a 4-word record. |
+| 4 (one pad or pointer word per D3 record) | 4 | 256 | **953 feasible pairs**, e.g. `s0 = −64, s1 = 32`: D3 records at `P..P+32`, D5 children at `P−64, P−32, P+64, P+128` relative to each parent. |
+
+So piece 1 does not need the 864's bilinear D3 address. It needs the D3 table at a 4-word stride (one extra word per record, 8 words in total), with the D5 table placed relative to it in the same 256-word region. `p3` is then the D3 record address the native D3 access already computes (`ctx.packet_address[g]`).
+
+**Implementation plan (piece 1), in `scheduler_rs/src/kernel_builder/`:**
+1. `packet_setup.rs`: add `RecordLookup::Bilinear { parent_depth, strides: [i64; 2] }` to `PacketRecord`. The D5 table stride is 4: `[child_l, child_r, self]` plus the anchor field, using the existing fields and anchor. Placement: `start(node) = start(parent) − s_{b_{d−2}} · (2 − b_{d−1})`, not `offset + stride·n`. `check_packet_records` validates that the parent table has stride ≥ 4, that the strides satisfy R33 (all six differences ≥ 4), and that every one of the 40 records lands inside the declared region, pairwise disjoint (the emitted-table instance of R34).
+2. Setup stores: the D5 records are no longer contiguous in heap order. Build each 8-aligned block of the image in scratch (two records per block, as the 864 does) and VSTORE it. Per-block `MemLocation`s replace the single `Range` of `read_location`, so alias analysis stays exact.
+3. `ssa_emit.rs`, D5 access: when the group's D5 record lookup is `Bilinear`, `addr = FMA(select_2way(b_{d−2}, s1, s0), o_{d−1}, packet_address[g])`. Here `o = lazy | ~1` (R31): `emit_branch_bit` gains a signed form for round d−1, emitted where the 0/1 bit has no other reader. Everything after the address (`emit_packet_parent`, demanded packet selects, anchors) is unchanged.
+4. Plan and Stage 1: a `packet_records[].lookup = {"bilinear": {...}}` entry is a choice per record depth and group (`users`), next to `mirrored` and `anchor`. The packed 7-word table stays available, and Stage 1 picks.
+5. Pieces 2 and 3 reuse the existing anchor and `tree_lease` machinery for D7. The in-tree D7 table is legal only where `spec.memory_contract.may_write(ContractRegion::Tree)` holds (the Rust API from #262); otherwise the existing restore path or `ContractViolation` applies.
+6. Tests: the Rust placement against `scripts/research/record_fragment.py` (same table, same addresses); kernel dataflow replay; values on both headers; a 4-round build with the bilinear D5 against the packed one.
+
 ## 6. Compiler spec, separable pieces (site choice left to Stage 1)
 
 1. **D5 bilinear address.** The proofs are R29 (the four starts are distinct), R31 (the signed offset) and R33 (records of width w within one parent do not overlap), all in #244. R34 (here) checks that records of different parents do not overlap on the emitted table. Replace the two-FMA D5 address with `FMA(sel(b3, s1, s0), lazy4 | ~1, p3)`. Saves 8 lanes and 1 chain level per group; expected to close the D5→D7 rung. It needs a table placed by section 5a: either 7-word records across the 512-word Indices+Values span, or 4-word records.
