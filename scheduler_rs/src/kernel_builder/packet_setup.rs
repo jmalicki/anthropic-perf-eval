@@ -239,7 +239,9 @@ impl PacketTable {
                 tree_start + (self.tree_words() - self.stride()) as i64 + 1
             };
             let (lo, hi) = if lease.tree_first {
-                (0, (self.input_words() - VLEN + 1) as i64)
+                // A forward read can touch up to five words beyond the
+                // final three-word row. Include them in the input alias range.
+                (0, (self.input_words() - self.stride() - self.read_prefix() + 1) as i64)
             } else {
                 let lo = self.start_offset();
                 (lo, lo + (self.input_words() - self.stride()) as i64 + 1)

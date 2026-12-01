@@ -1744,8 +1744,8 @@ impl SsaTickTockKernelBuilder {
         let addresses = self.emit.decompose_vector(addr);
         let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
         let (mixed, values) = self.emit.fresh_vector_group();
-        let strided = self.config.spec.packet_strided_select.is_some_and(|[round, group, _]| {
-            self.emit.current_round == Some(round - 1) && g == group
+        let strided = self.emit.current_round.is_some_and(|round| {
+            self.config.spec.packet_strided_parity(round + 1, g).is_some()
         });
         let mut packets = Vec::new();
         let descendants: Vec<_> = if strided {
@@ -1773,7 +1773,7 @@ impl SsaTickTockKernelBuilder {
             }
         }
         if strided {
-            self.ctx.packet_select_inputs = Some(packets);
+            self.ctx.packet_select_inputs[g] = packets;
         }
         self.ctx.packet_anchors[g] = pointers.into_iter().map(|(_, (vector, _))| vector).collect();
         self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
@@ -1782,7 +1782,8 @@ impl SsaTickTockKernelBuilder {
     }
 
     fn emit_packet_child_xor(&mut self, group: usize, bit: VReg, selected: usize) {
-        let packets = self.ctx.packet_select_inputs.take().expect("selected packet producer");
+        let packets = std::mem::take(&mut self.ctx.packet_select_inputs[group]);
+        assert_eq!(packets.len(), VLEN, "selected packet producer");
         let (mixed, lanes) = self.emit.fresh_vector_group();
         let incoming = self.ctx.all_val[group].unwrap();
         let inputs = self.emit.vector_group_lanes.get(&incoming).cloned()
@@ -2196,9 +2197,9 @@ impl SsaTickTockKernelBuilder {
                         let children = std::mem::take(&mut self.ctx.packet_children[g]);
                         // emit_branch_bit is one on the left branch.
                         let bit = *self.ctx.path_bits[g].last().unwrap();
-                        if let Some([_, _, parity]) = self.config.spec.packet_strided_select
-                            .filter(|&[round, group, _]| self.emit.current_round == Some(round) && g == group)
-                        {
+                        if let Some(parity) = self.emit.current_round.and_then(|round| {
+                            self.config.spec.packet_strided_parity(round, g)
+                        }) {
                             self.emit_packet_child_xor(g, bit, parity);
                             continue;
                         }

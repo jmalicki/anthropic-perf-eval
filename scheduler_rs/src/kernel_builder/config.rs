@@ -407,9 +407,8 @@ pub struct ProblemSpec {
     pub align_packets: bool,
     /// Put the left and right child first in each legacy packed record.
     pub packet_child_first: bool,
-    /// Opt into a demanded packet select at (child round, vector group, parity).
-    /// Both parities can be selected by using 2.
-    pub packet_strided_select: Option<[usize; 3]>,
+    /// Selected (child round, vector group, parity) triples. Parity 2 selects both streams.
+    pub packet_strided_selects: Vec<[usize; 3]>,
     /// Round-zero groups using the raw input and raw root.
     pub raw_root_groups: usize,
     /// Prefix of packet groups for each complete depth-3/4 visit.
@@ -473,7 +472,7 @@ impl Default for ProblemSpec {
             packet_third_level_groups: None,
             align_packets: false,
             packet_child_first: false,
-            packet_strided_select: None,
+            packet_strided_selects: Vec::new(),
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
             packet_address_reuse_prefix: None,
@@ -631,6 +630,12 @@ impl ProblemSpec {
             }
         }
         None
+    }
+
+    pub(super) fn packet_strided_parity(&self, round: usize, group: usize) -> Option<usize> {
+        self.packet_strided_selects.iter().find_map(|&[r, g, parity]| {
+            (r == round && g == group).then_some(parity)
+        })
     }
 
     /// Match consecutive packet producers within a single tree traversal.
@@ -1017,7 +1022,11 @@ impl ProblemSpec {
                 return Err("packet_groups is incompatible with partition stores".into());
             }
         }
-        if let Some([round, group, parity]) = self.packet_strided_select {
+        let mut strided_sites = std::collections::HashSet::new();
+        for &[round, group, parity] in &self.packet_strided_selects {
+            if !strided_sites.insert((round, group)) {
+                return Err(format!("duplicate demanded packet site {round}/{group}"));
+            }
             let eligible = parity <= 2 && round > 0 && round < self.rounds
                 && self.packet_visit(round).is_some_and(|(table, count, levels)| {
                     self.round_depth(round) == table.depth + 1
@@ -1119,7 +1128,8 @@ impl ProblemSpec {
             let table = record.table(self.batch_size);
             if let Some(lease) = record.tree_lease {
                 use crate::types::VLEN;
-                if !record.lease_values || !record.lookbehind || record.shared.is_some()
+                if !record.lease_values || (!record.lookbehind && !lease.tree_first)
+                    || record.shared.is_some()
                     || record.lookup != RecordLookup::Anchor || record.anchor_users.is_some()
                     || lease.first_parent == 0 || lease.first_parent >= 1 << record.depth
                     || lease.first_parent % 4 != 0 || table.input_words() % VLEN != 0

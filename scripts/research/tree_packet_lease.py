@@ -18,11 +18,15 @@ from solver.emission_plan import expand_plan
 from verification.temporary_memory import _evacuate_and_restore
 
 
-def records(first_parent, offset, *, four_pointers=False, tree_first=False):
+def records(first_parent, offset, *, four_pointers=False, tree_first=False, forward_d7=False):
     shallow = {"depth": 3, "fields": [0, 1, 2], "offset": 0}
     first = {"depth": 5, "fields": [0, 1, 2], "offset": 24}
     second = {"depth": 7, "fields": [0, 1, 2], "lease_values": True,
               "lookbehind": True, "offset": 120}
+    if forward_d7:
+        if first_parent is None or not tree_first:
+            raise ValueError("forward D7 requires the contiguous tree-first table")
+        second.update(fields=[2, 0, 1], lookbehind=False)
     if first_parent is not None:
         first["anchor"] = {"field": 3, "target_depth": 7}
         if four_pointers:
@@ -74,6 +78,7 @@ def geometry_witness(recipe):
     tree_first = lease.get("tree_first", False)
     four_pointers = source["anchor"].get("per_descendant", False)
     input_base = 2047
+    prefix = 5 if target.get("lookbehind") else 0
 
     def storage(parent):
         if tree_first:
@@ -84,13 +89,13 @@ def geometry_witness(recipe):
 
     windows = {}
     for source_parent in range(32):
-        anchor = storage(4 * source_parent + 3) - 5
+        anchor = storage(4 * source_parent + 3) - prefix
         for digit in range(4):
             parent = 4 * source_parent + 3 - digit
-            pointer = storage(parent) - 5 if four_pointers else anchor - 3 * digit
-            if pointer + 5 != storage(parent) or not 0 <= pointer < pointer + 8 <= 2047 + 512:
+            pointer = storage(parent) - prefix if four_pointers else anchor - 3 * digit
+            if pointer + prefix != storage(parent) or not 0 <= pointer < pointer + 8 <= 2047 + 512:
                 raise ValueError(f"invalid D7 VLOAD for parent {parent}")
-            if tree_first and pointer != input_base - 125 + 3 * parent:
+            if tree_first and pointer != input_base - 3 * boundary - prefix + 3 * parent:
                 raise ValueError(f"D7 carry lost the affine address at parent {parent}")
             windows[parent] = range(pointer, pointer + 8)
     read = set().union(*windows.values())
