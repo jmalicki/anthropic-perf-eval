@@ -1,5 +1,7 @@
 //! Rule `vector-constants`: build small lane-uniform constant vectors from a ones vector.
 //!
+//! Values: 1, 2, 3, 9, 16, 19, 33, -7, -3 and the hash multipliers 256 (intermediate), 4097, 16896.
+//!
 //! `vbroadcast(c)` of a constant needs the scalar `c` first, and at start-up every scalar
 //! constant is a LOAD (`const`) or FLOW (`add_imm`) root: two LOAD slots and one FLOW slot a
 //! cycle is what keeps the first cycles of a kernel idle (docs/research/endpoint-fill.md).
@@ -11,6 +13,7 @@
 //! ```text
 //! 1 = z == z     2 = 1 + 1     3 = 1 + 2      9 = 3 * 3      16 = 2 << 3
 //! 19 = 3 + 16    33 = madd(2, 16, 1)          -7 = 2 - 9     -3 = 16 - 19
+//! 256 = 16 * 16  4097 = madd(16, 256, 1)      16896 = 33 << 9
 //! ```
 //!
 //! all modulo 2^32 (a `const` holds `value mod 2^32`, so they equal the loaded constants). The
@@ -39,7 +42,7 @@ const M: i64 = 1 << 32;
 
 /// The derivable values (as 32-bit words) and their derivation: opcode and operand values.
 /// Order is a topological order of the derivations.
-const DERIVATIONS: [(i64, Opcode, &[i64]); 9] = [
+const DERIVATIONS: [(i64, Opcode, &[i64]); 12] = [
     (1, Opcode::Eq, &[]),
     (2, Opcode::Add, &[1, 1]),
     (3, Opcode::Add, &[1, 2]),
@@ -49,6 +52,10 @@ const DERIVATIONS: [(i64, Opcode, &[i64]); 9] = [
     (33, Opcode::MultiplyAdd, &[2, 16, 1]),
     (M - 7, Opcode::Sub, &[2, 9]),
     (M - 3, Opcode::Sub, &[16, 19]),
+    // Hash-stage multipliers that are only ever broadcast.
+    (256, Opcode::Mul, &[16, 16]),
+    (4097, Opcode::MultiplyAdd, &[16, 256, 1]),
+    (16896, Opcode::Shl, &[33, 9]),
 ];
 
 fn word(v: i64) -> i64 {
@@ -194,5 +201,7 @@ mod tests {
         assert_eq!(closure(&[M - 3]), vec![1, 2, 3, 16, 19, M - 3]);
         assert_eq!(closure(&[33]), vec![1, 2, 3, 16, 33]);
         assert_eq!(closure(&[1]), vec![1]);
+        assert_eq!(closure(&[16896]), vec![1, 2, 3, 9, 16, 33, 16896]);
+        assert_eq!(closure(&[4097]), vec![1, 2, 3, 16, 256, 4097]);
     }
 }
