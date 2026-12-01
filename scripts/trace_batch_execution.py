@@ -134,7 +134,7 @@ def main():
         print(f"\nLoaded {len(vreg_to_addr)} VReg address mappings")
     
     # Show scratch changes at key cycles
-    print(f"\nScratch changes (showing cycles with vector writes):")
+    print("\nScratch changes (showing cycles with vector writes):")
     for cycle, changes in scratch_history[:50]:  # First 50 cycles
         # Filter to addresses that might be relevant (vector addresses)
         vector_addrs = [a for a in changes.keys() if a < 100]  # Rough filter

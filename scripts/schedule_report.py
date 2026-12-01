@@ -377,7 +377,7 @@ def format_report(rep, verbose_rounds=True, scheduled=True):
     out.append(f"Capacity {floor_sentence(rep)}")
     out.append(f"  binds: {_binding(f)}. Terms: alu+valu {t['alu+valu']} (with {f['shift_at_floor']} vector ops shifted: "
                f"valu {f['valu_cycles_at_floor']}, alu {f['alu_cycles_at_floor']}), load {t['load']}, flow {t['flow']}, store {t['store']}")
-    out.append(f"  encodings (const, select) as chosen in this run; precedence and scratch ignored")
+    out.append("  encodings (const, select) as chosen in this run; precedence and scratch ignored")
     if scheduled:
         out.append(f"Gap: achieved {run['cycles']} - floor {f['cycles']} = {g['cycles']} cycles "
                    f"({g['pct_of_floor']:.1f}% above the floor)")

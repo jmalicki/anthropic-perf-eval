@@ -423,9 +423,9 @@ def main():
             if r.get('makespan') is not None:
                 lines.append(f"  Makespan: {r['makespan']}")
             elif status == 'INFEASIBLE':
-                lines.append(f"  Makespan: — (INFEASIBLE: model proven to have no solution)")
+                lines.append("  Makespan: — (INFEASIBLE: model proven to have no solution)")
             elif status == 'UNKNOWN':
-                lines.append(f"  Makespan: — (UNKNOWN: time limit or no solution found; not proven infeasible)")
+                lines.append("  Makespan: — (UNKNOWN: time limit or no solution found; not proven infeasible)")
             elif status:
                 lines.append(f"  Makespan: — (solver status: {status})")
             if r.get('elapsed_time'):
@@ -452,13 +452,13 @@ def main():
                 lines.append(f"  Solutions found: {r['solution_count']}")
             return lines
         
-        print(f"\nBaseline (tightening disabled):")
+        print("\nBaseline (tightening disabled):")
         for line in format_timing(baseline):
             print(line)
         
         if len(results) >= 2:
             slot = results[1]
-            print(f"\nSlot-aware tightening:")
+            print("\nSlot-aware tightening:")
             for line in format_timing(slot):
                 print(line)
             
@@ -475,7 +475,7 @@ def main():
         
         if len(results) >= 3:
             scratch = results[2]
-            print(f"\nScratch-aware tightening:")
+            print("\nScratch-aware tightening:")
             for line in format_timing(scratch):
                 print(line)
             
@@ -491,7 +491,7 @@ def main():
         
         if len(results) >= 4:
             slot_scratch = results[3]
-            print(f"\nSlot + scratch tightening:")
+            print("\nSlot + scratch tightening:")
             for line in format_timing(slot_scratch):
                 print(line)
             
@@ -538,7 +538,7 @@ def main():
     # List log files for reference
     log_files = [r.get('log_file') for r in results if r.get('log_file')]
     if log_files:
-        print(f"\nSolver logs saved to:")
+        print("\nSolver logs saved to:")
         for log_file in log_files:
             print(f"  - {log_file}")
         print("\nLogs contain full CP-SAT solver output for post-hoc analysis.")

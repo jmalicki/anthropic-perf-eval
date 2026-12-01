@@ -121,9 +121,9 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     if result.get('failure_reason'):
         print(f"   Failure reason: {result['failure_reason']}")
     if result.get('validation_passed') is False:
-        print(f"   Validation: FAILED")
+        print("   Validation: FAILED")
     elif result.get('validation_passed') is True:
-        print(f"   Validation: PASSED")
+        print("   Validation: PASSED")
     if result.get('return_code', 0) != 0:
         print(f"   Return code: {result['return_code']}")
 
@@ -132,9 +132,9 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     if makespan is not None:
         print(f"   Makespan: {makespan} cycles")
     elif status == 'INFEASIBLE':
-        print(f"   Makespan: -- (INFEASIBLE: model proven to have no solution)")
+        print("   Makespan: -- (INFEASIBLE: model proven to have no solution)")
     elif status == 'UNKNOWN':
-        print(f"   Makespan: -- (UNKNOWN: no solution within time limit)")
+        print("   Makespan: -- (UNKNOWN: no solution within time limit)")
     else:
         print(f"   Makespan: -- (solver status: {status})")
 
@@ -175,7 +175,7 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     if 'liveness_curve' in json_data:
         la = analyze_liveness_curve(json_data['liveness_curve'])
         if la:
-            print(f"\n   Liveness Analysis:")
+            print("\n   Liveness Analysis:")
             print(f"     Peak: {la['peak']} words (cycle {la['peak_cycle']})")
             print(f"     Average: {la['average']:.1f} words")
             print(f"     Min: {la['min']} words")
@@ -183,12 +183,12 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     # Usage accounting
     if 'usage_accounting' in json_data:
         usage = json_data['usage_accounting']
-        print(f"\n   Usage Accounting:")
+        print("\n   Usage Accounting:")
         print(f"     Total vregs: {usage.get('total_vregs', 'N/A')}")
         print(f"     Total words: {usage.get('total_words', 'N/A')}")
 
         if 'by_round' in usage:
-            print(f"     By round:")
+            print("     By round:")
             for rd in usage['by_round']:
                 rnd = rd.get('round', '?')
                 s = rd.get('stats', {})
@@ -197,7 +197,7 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
                       f"({s.get('scalar_count', 0)} scalar, {s.get('vector_count', 0)} vector)")
 
         if 'by_var_type' in usage:
-            print(f"     By variable type:")
+            print("     By variable type:")
             for vd in usage['by_var_type']:
                 vt = vd.get('var_type', '?')
                 s = vd.get('stats', {})
@@ -208,17 +208,17 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     if 'valu_shift_debug' in json_data:
         sa = analyze_valu_shift(json_data['valu_shift_debug'])
         if sa:
-            print(f"\n   VALU Shift Analysis:")
+            print("\n   VALU Shift Analysis:")
             print(f"     Total shifted: {sa.get('total_shifted', 0)}")
             if 'by_type' in sa:
-                print(f"     By operation type:")
+                print("     By operation type:")
                 for op_type, count in sa['by_type'].items():
                     print(f"       {op_type}: {count}")
 
     # Solver stats from JSON
     if 'solver_stats' in json_data:
         ss = json_data['solver_stats']
-        print(f"\n   Solver Statistics (from JSON):")
+        print("\n   Solver Statistics (from JSON):")
         if ss.get('solve_time_seconds') is not None:
             print(f"     Solver time: {ss['solve_time_seconds']:.2f}s")
         if ss.get('num_branches') is not None:
@@ -232,7 +232,7 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
 
     # Slot usage
     if 'slot_usage' in json_data:
-        print(f"\n   Slot Usage:")
+        print("\n   Slot Usage:")
         for engine, usage in json_data['slot_usage'].items():
             used = usage.get('used', 0)
             total = usage.get('total', 0)
@@ -328,7 +328,7 @@ def print_comparison(results: List[Dict[str, Any]]):
                 if abs(diff_util) > 0.1:
                     slot_diffs.append(f"{engine.upper()}: {b_util:.1f}% -> {r_util:.1f}% ({diff_util:+.1f}pp)")
             if slot_diffs:
-                print(f"  Slot utilization changes:")
+                print("  Slot utilization changes:")
                 for sd in slot_diffs:
                     print(f"    {sd}")
 
@@ -389,7 +389,7 @@ def main():
 
     if not Path(json_path).exists():
         print(f"Error: File not found: {json_path}")
-        print(f"Run 'uv run python scripts/run_ablation.py ...' first to generate results.")
+        print("Run 'uv run python scripts/run_ablation.py ...' first to generate results.")
         return 1
 
     try:
@@ -409,7 +409,7 @@ def main():
     print("=" * 80)
     print("GENERAL ABLATION STUDY ANALYSIS")
     print("=" * 80)
-    print(f"\nConfiguration:")
+    print("\nConfiguration:")
     print(f"  Rounds: {config.get('rounds', '?')}")
     print(f"  Batch size: {config.get('batch_size', '?')}")
     print(f"  Time limit: {config.get('time_limit', '?')}s")

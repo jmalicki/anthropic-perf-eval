@@ -186,10 +186,10 @@ def main():
         names = [g.name for g in build_kwargs["optional_constraint_groups_to_disable"]]
         print(f"  disable_optional_constraint_groups={names}")
     if args.force_zero_gap:
-        print(f"  force_zero_gap=True")
+        print("  force_zero_gap=True")
     print(f"  asap_alap_tightening={getattr(args, 'asap_alap_tightening', 'symmetry-aware')}")
     if args.enable_scratch_tightening:
-        print(f"  enable_scratch_tightening=True")
+        print("  enable_scratch_tightening=True")
     if args.scheduling_pressure_policy != "adaptive":
         print(f"  scheduling_pressure_policy={args.scheduling_pressure_policy}")
     if getattr(args, "greedy_barriers", "round") != "round":
@@ -263,7 +263,7 @@ def main():
         print("\n  NOTE: --transform values-only rewrote no index store; the kernel stores the indices, "
               "so validation compares them too.")
 
-    print(f"\nResults:")
+    print("\nResults:")
     print(f"  Build time: {build_time:.1f}s")
     print(f"  Cycles: {cycles if cycles is not None else 'unavailable'}")
     if speedup is not None:
@@ -340,7 +340,7 @@ def main():
         if correct:
             print(f"  {passed_message(indices_unobserved)}")
         else:
-            print(f"  FAILED - kernel produces incorrect output")
+            print("  FAILED - kernel produces incorrect output")
             return 1
 
     if accounting_error:

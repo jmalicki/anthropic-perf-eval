@@ -229,14 +229,14 @@ def main():
     if actual_cycles:
         print(f"\nActual schedule: {actual_cycles} cycles")
     
-    print(f"\nOp counts by engine:")
+    print("\nOp counts by engine:")
     for engine in ["valu", "alu", "load", "store", "flow"]:
         count = engine_counts.get(engine, 0)
         if count > 0:
             print(f"  {engine.upper()}: {count}")
     
     if const_choice_count > 0 or select_choice_count > 0:
-        print(f"\nChoice decisions:")
+        print("\nChoice decisions:")
         if const_choice_count > 0:
             print(f"  ConstChoice: {const_choice_count} total")
             print(f"    → AddImm (Flow): {const_add_imm_count}")
@@ -248,13 +248,13 @@ def main():
             print(f"    → FMA path (VALU sub+fma): {select_fma_count}")
             print(f"    → vselect (Flow): {select_vselect_count}")
     
-    print(f"\nVALU ops breakdown:")
+    print("\nVALU ops breakdown:")
     print(f"  Total: {valu_count}")
     print(f"  Shiftable: {shiftable_valu}")
     print(f"  Non-shiftable: {non_shiftable_valu} (FMA + vbroadcast)")
     
     if valu_opcodes:
-        print(f"\nVALU ops by opcode:")
+        print("\nVALU ops by opcode:")
         for opcode, count in sorted(valu_opcodes.items()):
             shiftable = " (shiftable)" if opcode not in ["multiply_add", "vbroadcast"] else " (non-shiftable)"
             print(f"  {opcode}: {count}{shiftable}")
@@ -342,11 +342,11 @@ def main():
         print(f"  Actual schedule: {actual_cycles} cycles")
         print(f"  Theoretical minimum: {best_makespan} cycles")
         print(f"  Gap: {gap} cycles ({overhead_pct:.1f}% overhead)")
-        print(f"\n  Note: Gap accounts for:")
-        print(f"    - Precedence constraints (dependencies)")
-        print(f"    - Scratch memory pressure")
-        print(f"    - Scheduling inefficiencies/gaps")
-        print(f"    - Other constraints preventing perfect packing")
+        print("\n  Note: Gap accounts for:")
+        print("    - Precedence constraints (dependencies)")
+        print("    - Scratch memory pressure")
+        print("    - Scheduling inefficiencies/gaps")
+        print("    - Other constraints preventing perfect packing")
 
 
 if __name__ == "__main__":

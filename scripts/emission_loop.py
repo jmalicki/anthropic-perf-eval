@@ -879,7 +879,7 @@ def loop_rows(stage2: Stage2, budget: int, patience: int, time_limit: float, cut
         best = rec if improved else best
         stale = 0 if improved else stale + 1
         _record(stage2, "rows", it, res, rec, built,
-                f"no-good on this plan; row table refined from it; "
+                "no-good on this plan; row table refined from it; "
                 + ("no valid incumbent yet, no cut" if best is None else
                    f"floor < {best['scheduled_cycles']} scheduled" if cut == "sound"
                    else f"M < {best['scheduled_cycles']} scheduled + overestimate")

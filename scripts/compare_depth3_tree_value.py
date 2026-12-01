@@ -227,7 +227,7 @@ def main():
                         found = True
                         break
             if not found:
-                print(f"    -> got does not match any ref node_val/val_after_xor/hashed_val for depth-3 round (may be from another round or corrupted)")
+                print("    -> got does not match any ref node_val/val_after_xor/hashed_val for depth-3 round (may be from another round or corrupted)")
 
     return 0
 
