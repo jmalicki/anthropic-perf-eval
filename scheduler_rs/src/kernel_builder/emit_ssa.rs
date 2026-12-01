@@ -1219,6 +1219,12 @@ impl SsaEmitContext {
     /// Use `compute_ssa_dependencies_with_barriers` after emission to add
     /// barrier dependency constraints.
     #[track_caller]
+    pub fn emit_pause(&mut self) {
+        let op = SsaOp::new(0, Engine::Flow, Opcode::Pause, None, vec![]);
+        self.emit(op);
+    }
+
+    #[track_caller]
     pub fn emit_barrier(&mut self) {
         let op = SsaOp::new(
             0, // set by emit()
@@ -1338,7 +1344,7 @@ pub fn compute_ssa_dependencies_with_barriers(
 pub fn is_dce_root(op: &SsaOp) -> bool {
     matches!(
         op.opcode,
-        Opcode::Halt | Opcode::Jump | Opcode::CondJump | Opcode::Barrier | Opcode::Store | Opcode::Vstore
+        Opcode::Halt | Opcode::Jump | Opcode::CondJump | Opcode::Barrier | Opcode::Store | Opcode::Vstore | Opcode::Pause
     )
 }
 

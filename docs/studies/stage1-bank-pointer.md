@@ -34,7 +34,7 @@ The best combined point applies four bank sites and 32 round-8 scalar chains. It
 | Width-4 control | 939 / 937 | 1,521 | 11,106 | 5,576 | 1,778 | 63 | 826 | 929 |
 | Width-4 bank plus round-8/32 scalar pointer | 937 / 935 | 1,513 | 11,088 | 5,570 | 1,781 | 191 | 827 | 928 |
 
-At 880 cycles the pooled arithmetic budget is 6,600 vector equivalents and the load budget is 1,760 slots. The 934 winner still issues 6,922.5 arithmetic equivalents and 1,794 loads. The lowest flexible issue floor across validated emissions is 917 at 32 groups starting the flow pointer in round 8. That configuration measures 941 cycles. The eight-group control fits the load budget with 1,746 loads and retains an arithmetic-bound 930-cycle floor. Stage two was skipped because every measured emission exceeds the 880-cycle capacity target before precedence and scratch constraints.
+At 880 cycles the pooled arithmetic budget is 6,600 vector equivalents and the load budget is 1,760 slots. The 934 winner still issues 6,922.5 arithmetic equivalents and 1,794 loads. The lowest flexible issue floor across validated emissions is 917 at 32 groups starting the flow pointer in round 8. That configuration measures 941 cycles. The eight-group control fits the load budget with 1,746 loads and retains an arithmetic-bound 930-cycle floor. Stage two was skipped because every measured emission exceeds the capacity budget at 880 cycles (the public reference and an intermediate milestone) before precedence and scratch constraints.
 
 ## CP-SAT refinement
 

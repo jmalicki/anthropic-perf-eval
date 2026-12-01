@@ -672,7 +672,7 @@ def test_a_store_outside_memory_is_a_trap():
         assert any("outside memory" in u for u in result.unproved)
 
 
-@pytest.mark.parametrize("opcode", ["halt", "jump", "cond_jump", "pause"])
+@pytest.mark.parametrize("opcode", ["halt", "jump", "cond_jump"])
 def test_dest_less_control_flow_is_an_error(opcode):
     p = _Prog()
     r = p.plus7()
@@ -680,6 +680,16 @@ def test_dest_less_control_flow_is_an_error(opcode):
     b = p.store(r)
     with pytest.raises(se.EquivalenceError, match="no destination and is not a store"):
         _check(b)
+
+
+def test_pause_is_a_no_op_for_the_final_memory():
+    """A `pause` parks the core and writes nothing: a program with one is equivalent to the same
+    program without (the per-yield execution contract emits it as an SSA op)."""
+    paused = _Prog()
+    r = paused.plus7()
+    paused._add("pause", [], dest=False)
+    b = paused.store(r)
+    assert _check(b).verdict == "proved"
 
 
 def test_nothing_to_compare_is_an_error():

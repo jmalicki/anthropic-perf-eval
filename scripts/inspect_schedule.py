@@ -22,9 +22,11 @@ from inside scripts/):
   uv run python -m scripts.inspect_schedule /tmp/s.json op 123
   uv run python -m scripts.inspect_schedule /tmp/s.json --kernel /tmp/k.json slot 28 117
 
-Cycles are schedule cycles (the `cycle` fields of the JSON). The kernel has one leading
-`pause` bundle, so kernel bundle index = schedule cycle + 1; pass --bundle to give CYCLE as a
-bundle index (what `verification.kernel_dataflow` reports).
+Cycles are schedule cycles (the `cycle` fields of the JSON). The wrapped contract adds one
+leading pause bundle, so kernel bundle index = schedule cycle + 1. For graded and per-yield
+contracts the offset is zero. The contract is read from run_options.execution_contract;
+legacy per-yield-postpass schedules are refused. Pass --bundle to give CYCLE as a bundle
+index (what `verification.kernel_dataflow` reports).
 
 Intervals are [def, last_use]: the value is written at the end of cycle `def` and last read
 in cycle `last_use`, so it occupies its address for reads in cycles def+1 .. last_use.
@@ -43,7 +45,7 @@ VLEN = 8
 SHIFT_LANE_FACTOR = 1000  # shifted VALU op: ssa_id * 1000 + lane
 SELECT_FMA_OFFSET = 1_000_000  # multiply_add of a select lowered to the vector ALU
 CSE_SHARED_SUB_PREFIX = 0xC5E0_0000  # shared subtract of a CSE group of selects
-KERNEL_LEADING_BUNDLES = 1  # the kernel starts with one pause bundle
+KERNEL_LEADING_BUNDLES = 1  # Set from the execution contract in the scheduler JSON in main.
 
 _VREG_KEY = re.compile(r"id:\s*(\d+),\s*width:\s*(\w+)")
 _VALUE_NAME = re.compile(r"^v?(\d+)(?:_([vs]))?$")
@@ -577,7 +579,18 @@ def main(argv: list[str] | None = None) -> int:
     if not sched.get("ssa_ops"):
         print("Scheduler JSON has no ssa_ops; regenerate it with the current scheduler_rs.", file=sys.stderr)
         return 1
-    s = Schedule(sched, load(args.kernel) if args.kernel else None)
+    global KERNEL_LEADING_BUNDLES
+    kernel = load(args.kernel) if args.kernel else None
+    contract = (sched.get("run_options") or {}).get("execution_contract", "per-yield-wrapped")
+    if contract == "per-yield-postpass":
+        print("The legacy per-yield-postpass contract may add a standalone leading pause bundle; "
+              "this tool does not map its schedule cycles to kernel bundles. Rebuild with "
+              "--execution-contract per-yield.", file=sys.stderr)
+        return 1
+    # Only the default shape has a leading pause bundle. Under per-yield the pause is an op of the
+    # schedule (no extra bundle), and graded has none: kernel bundle index = schedule cycle.
+    KERNEL_LEADING_BUNDLES = 1 if contract == "per-yield-wrapped" else 0
+    s = Schedule(sched, kernel)
     cycle = getattr(args, "cycle", None)
     if cycle is not None and getattr(args, "bundle", False):
         cycle -= KERNEL_LEADING_BUNDLES
