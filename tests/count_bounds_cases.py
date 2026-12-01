@@ -627,3 +627,22 @@ def test_offline_rejects_scratch_domains_that_are_not_integer_rectangles(change)
         original["background"] = {"scratch_blocks": [{"start": 0, "end": 0.5, "addr": 0, "words": 1}]}
     with pytest.raises(ValueError, match="integer scratch"):
         offline.verify(original, witness, proof)
+
+
+def test_offline_handoff_on_native_window_matches_endpoints_scope(kernel_2r16, monkeypatch):
+    from solver.count_bounds import handoff, offline, stage1
+    t0, t1 = windows(kernel_2r16)[0]
+    instance, source, _ = from_ssa.cut(kernel_2r16, t0, t1)
+    cert = offline.derive(instance, source)
+    env = handoff.create(instance, source, kernel_2r16, {'scope': 'pinned native window'},
+                         provider_selection=[], bindings={}, certificate=cert)
+    endpoint = bounds.derive(instance, schedule=source, time_limit=5, det_time=5)
+    assert env['upper_bound'] == endpoint['U']
+    for sid, excluded in env['restrictions'].get('fix_not', {}).items():
+        assert set(excluded) <= set(endpoint['restrictions'].get('fix_not', {}).get(sid, []))
+    def forbidden(*args, **kwargs):
+        raise AssertionError('offline reuse called proof generation or Stage 1 solver')
+    monkeypatch.setattr(offline, 'derive', forbidden)
+    monkeypatch.setattr(stage1, 'build', forbidden)
+    assert handoff.verify(instance, source, kernel_2r16, {'scope': 'pinned native window'}, env,
+                          provider_selection=[], bindings={})['lower_bound'] == env['lower_bound']
