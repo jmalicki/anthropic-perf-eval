@@ -274,7 +274,8 @@ So the fix is a choice the solver makes, not a fixed lowering: a **vector ConstC
      - RAW store→vload, latency 1;
      - WAR vload→next window store, latency 0;
      - WAW store→store, latency 1.
-   - `compute_memory_dependencies` must see the region. The obligation is `kernel_dataflow` replay plus the memory-edge proofs (`verification/memory_alias.py` under Assumption A). It needs no arithmetic identity.
+   - `compute_memory_dependencies` must see the region.
+   - Where the window may go is decided by the input-overwrite contract (contract-spec: `solver.memory_contract.MemoryContract`, Rust `kernel_builder::memory_contract`), never by an ad hoc flag. Guard placement with `may_write(region)` and fail with `require_write(region, what="staging window")`. Under the default `frame-preserving` contract, `extra_room` (the words after the values) is writable, and the index array is writable only with values-only output. Header and tree are never writable. The obligation is `kernel_dataflow` replay plus the memory-edge proofs (`verification/memory_alias.py` under Assumption A). It needs no arithmetic identity.
    - Scalar ConstChoice gains `derive(header word i op header word j …)` alternatives rooted at one header vload. This extends the existing `AluDerive`, which `--greedy-const-policy alu-first` uses, with header lanes as roots. Its obligation is a precondition, "header words 0..3 equal the shape" (16, 2047, 256, 10). The dataflow checker needs it either as an input fact or as constants.
 3. **R7 bank addresses**: no change proposed here. They go away with the bank (W5). Each per-lane encoding costs one LOAD or FLOW slot per lane saved.
 
