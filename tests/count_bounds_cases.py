@@ -420,6 +420,9 @@ def test_offline_transfer_keeps_ties_and_rejects_invalid_proof(tmp_path, monkeyp
         pytest.fail("offline proof reuse must never call an endpoint solver")
 
     monkeypatch.setattr(bounds, "derive", no_endpoint)
+    from solver.count_bounds import stage1
+
+    monkeypatch.setattr(stage1, "build", no_endpoint)
     certificate, output = tmp_path / "proof.json", tmp_path / "schedule.json"
     certificate.write_text(json.dumps(proof))
     from solver.count_bounds.__main__ import main
@@ -444,6 +447,16 @@ def test_offline_transfer_keeps_ties_and_rejects_invalid_proof(tmp_path, monkeyp
     incorrect_witness["ops"].pop(next(iter(incorrect_witness["ops"])))
     with pytest.raises(ValueError, match="feasible schedule"):
         offline.verify(original, incorrect_witness, proof)
+    incorrect_witness = copy.deepcopy(witness)
+    first = min(incorrect_witness["ops"].values(), key=lambda op: op["cycle"])
+    first["cycle"] += 0.5
+    with pytest.raises(ValueError, match="integer issue cycles"):
+        offline.verify(original, incorrect_witness, proof)
+    changed = copy.deepcopy(original)
+    changed["sites"][0]["alts"]["a"]["ops"][0]["release"] = -1
+    with pytest.raises(ValueError, match="nonnegative integer releases"):
+        offline.verify(changed, witness, proof)
+
 
 
 def test_offline_unproved_cut_is_unknown():

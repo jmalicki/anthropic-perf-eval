@@ -28,10 +28,42 @@ def _digest(instance):
     return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def _check_time_domain(instance):
+    horizon = instance["horizon"]
+    if type(horizon) is not int or horizon < 1:
+        raise ValueError("offline proof requires a positive integer horizon")
+    bounds = [*instance["resources"].values()]
+    bounds.extend(value.get("ready", 0) for value in instance.get("inputs", {}).values())
+    bounds.extend(setup.get("release", 0) for setup in instance.get("setup", {}).values())
+    bounds.extend(units for usage in instance.get("background", {}).get("usage", {}).values()
+                  for units in usage.values())
+    site_ids = set()
+    for site in instance["sites"]:
+        sid = str(site["id"])
+        if sid in site_ids or not site["alts"]:
+            raise ValueError("offline proof requires unique site IDs and nonempty alternative groups")
+        site_ids.add(sid)
+        for reader in site.get("readers", ()):
+            bounds.append(reader.get("release", 0))
+            if "deadline" in reader:
+                bounds.append(reader["deadline"])
+        for alternative in site["alts"].values():
+            bounds.extend(op.get("release", 0) for op in alternative["ops"])
+    if any(type(n) is not int or n < 0 for n in bounds):
+        raise ValueError("offline proof requires nonnegative integer releases, deadlines and resource budgets")
+
+
 def _upper(instance, schedule):
     check_format(instance)
-    if not schedule or not isinstance(schedule.get("ops"), dict):
+    _check_time_domain(instance)
+    if not isinstance(schedule, dict) or any(
+        not isinstance(schedule.get(key), dict) for key in ("ops", "encoding", "addrs")
+    ):
         raise ValueError("offline cutoff requires a feasible schedule")
+    if any(not isinstance(name, str) or not isinstance(op, dict) or type(op.get("cycle")) is not int
+           or op["cycle"] < 0
+           for name, op in schedule["ops"].items()) or any(type(a) is not int for a in schedule["addrs"].values()):
+        raise ValueError("offline cutoff requires integer issue cycles and scratch addresses")
     result = validate(instance, schedule)
     if not result["ok"]:
         raise ValueError("offline cutoff requires a feasible schedule")
