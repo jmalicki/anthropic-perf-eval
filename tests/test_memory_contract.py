@@ -356,6 +356,12 @@ def test_header_shape_declared_for_another_shape_is_refused(tmp_path):
     assert generate_ssa_kernel.run_validate_only(str(ok), 10, 256, 16, 123, memory_contract="graded") == 0
     with pytest.raises(ValueError, match="the kernel was built for"):
         matching.with_declared(declared)
+    # a hand-edited record with a null value is refused, never filled from the validated shape
+    record = json.loads(ok.read_text())
+    record["memory_contract"]["preconditions"]["header-matches-shape"] = None
+    ok.write_text(json.dumps(record))
+    for spec in (None, "graded"):
+        assert generate_ssa_kernel.run_validate_only(str(ok), 10, 256, 16, 123, memory_contract=spec) == 1
 
 
 def test_reduced_build_declares_its_own_shape():
