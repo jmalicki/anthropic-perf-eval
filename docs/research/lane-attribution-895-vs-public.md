@@ -128,6 +128,20 @@ In the tables below, "r" is the round as defined in [Method](#method) and "·" i
 | 864 | · | 256 | 256 | 256 | 248 | 256 | 11 |
 | 861 | · | 256 | 256 | 256 | 248 | 256 | 8 |
 
+This agrees with W3's write-provenance trace (`scripts/research/node_c5_provenance.py` on `feat/hash-boundary-tail`), which counts XOR lanes with a C5 operand:
+
+| Kernel | C5 restores | Tree-word encodes (W3's count) | Restores + encodes (W3) | Tree-word XORs here |
+|---|---:|---:|---:|---:|
+| 895 | 1,024 | 255 (d0–d7) | 1,279 | 255 (`^` lanes at d0–d7) |
+| 864 | 768 | 511 (d0–d8) | 1,279 | 511 |
+| 880 | 1,024 | 273 | 1,297 | 273 |
+| 861 | 768 | 510 | 1,278 | 511 on seed 123 |
+
+- **What is not in the "Tree-word XORs here" column.** The remaining tree-preprocessing lanes are not XORs: our 27 two-word `+`/`−` deltas, four `|` copies in 864, and one `+` in 861.
+- **861.** The one-lane difference there has not been resolved. One of its tree-word XORs may not take C5 as an operand.
+- **The +256 is not excess work.** The +256 in the hash-repair row and the −256 d8 adjustment net out within this partition. The −260 "other XOR roles" in [child-xor-accounting.md](child-xor-accounting.md) is the same 256.
+- **What is left against 861.** Of the lanes the hash trace matches to a mechanism, only the parity difference (+4) remains. The real XOR excess is the 768 sibling-arm lanes in `select/route`.
+
 **Broadcasts and constant setup, by first consumer.** A lane that reaches a hash anchor counts as hash. Otherwise node or select table, then load address or condition, then store address.
 
 | Kernel | Hash constants | Node/select tables | Gather/packet addresses | Store addresses | Parity | Total |
