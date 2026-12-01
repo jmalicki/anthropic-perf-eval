@@ -1286,8 +1286,6 @@ def check_bilinear_table_needs_spacing(ctx=None) -> tuple[str, str, float, dict]
     return ("R34-bilinear-table-needs-spacing", str(solver.check()), 0.0, _stats(solver))
 
 REWRITE_CHECKS = [
-    ("R34-bilinear-table-non-overlap", "The 864 shared D3/D5 record table: 40 records pairwise disjoint", check_bilinear_table_non_overlap),
-    ("R34-bilinear-table-needs-spacing", "With D5 strides (4, 8) records collide (SAT)", check_bilinear_table_needs_spacing),
     ("R1-hash-fma-fusion", "Hash stages 0/2/4 equal one multiply_add", check_hash_fma_fusion),
     ("R2-stage5-xor-deferral", "Stage-5 constant deferred into the next round's node XOR", check_stage5_xor_deferral),
     ("R3-branch-offset", "Branch on the optimised-form value picks the reference child", check_branch_offset_on_optimised_value),
@@ -1334,6 +1332,8 @@ REWRITE_CHECKS = [
     ("R33-bilinear-record-non-overlap", "The four w-word records p - s_b(1 + t) do not overlap when the start differences are >= w", check_bilinear_record_non_overlap),
     ("R33-bilinear-record-non-overlap-needs-spacing", "4-word records with s0 = -4, s1 = -6 overlap (SAT)", check_bilinear_record_non_overlap_needs_spacing),
     ("R29-bilinear-two-bit-step-needs-distinct-strides", "With s1 = 2*s0 two records collide (SAT)", check_bilinear_two_bit_step_needs_distinct_strides),
+    ("R34-bilinear-table-non-overlap", "The 864 shared D3/D5 record table: 40 records pairwise disjoint", check_bilinear_table_non_overlap),
+    ("R34-bilinear-table-needs-spacing", "With D5 strides (4, 8) records collide (SAT)", check_bilinear_table_needs_spacing),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
     ("R27-xor-pair-cancel", "(x ^ k) ^ (y ^ k) = x ^ y, also through a broadcast of a scalar XOR", check_xor_pair_cancel),
@@ -1351,7 +1351,6 @@ REWRITE_CHECKS = [
 
 # Checks that are expected to find a counterexample.
 EXPECT_SAT = {
-    "R34-bilinear-table-needs-spacing",
     "R19-early-branch-bit-needs-polarity",
     "R3-branch-offset-needs-odd-constant",
     "R4-fma-select-needs-boolean",
@@ -1369,6 +1368,7 @@ EXPECT_SAT = {
     "R31-signed-branch-offset-needs-odd-constant",
     "R29-bilinear-two-bit-step-needs-distinct-strides",
     "R33-bilinear-record-non-overlap-needs-spacing",
+    "R34-bilinear-table-needs-spacing",
     "R29-precondition-satisfiable",
     "R33-precondition-satisfiable",
 }
