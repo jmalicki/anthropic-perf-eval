@@ -593,6 +593,51 @@ for _site in NWA_SITES:
                 doc="docs/research/child-select-consumer.md"))
 
 
+LOADED_INTERFACE = ("steady state, blocks of 8 groups: per group h1=H(Z), h2=H(h1), R3 record address, root XOR, "
+                    "h3, bit, child select + XOR, h4 [two sites: + R5 address, root XOR, h5, bit, R6 child, h6]; "
+                    "cycles = executed cycles per extra block (32 vs 24 groups)")
+LOADED_SITES = {"1site": 1, "2site": 2}
+# flow background per group making native's FLOW share match the graded 895's (846 / 895)
+LOADED_BACKGROUND = {"1site": (0, 2), "2site": (0, 3)}
+LOADED_PAIRS = {"1site": (("native-today", "880-form"), ("rewrite-overlap", "880-form"), ("native-today", "864-form")),
+                "2site": (("native-today", "864-form"), ("rewrite-overlap", "864-form"),
+                          ("rewrite-route6", "864-form"), ("native-route6", "864-form"), ("864-route6", "864-form"))}
+
+
+def _nwa_loaded(sites: int, background: int, native: str, reference: str):
+    def run(ctx: Context) -> Outcome:
+        from scripts.research import child_select_loaded as cl
+
+        sides = [cl.marginal(name, sites, background) for name in (native, reference)]
+        progs = []
+        for name, side in zip((native, reference), sides):
+            per = side["per_block"]
+            issues = {"alu": per["alu"], "valu": per["valu_fixed"] + per["shiftable"], "load": per["load"],
+                      "store": per["store"], "flow": per["flow"]}
+            progs.append(Program(side["marginal"], issues, side["checked"],
+                                 note=f"{name}: II {side['ii']} (floor {side['ii_floor']}); issues per block with "
+                                      f"every shiftable op counted as VALU; lanes {per['lanes']}"))
+        return Outcome(native=progs[0], reference=progs[1], bounds=[
+            Bound(sides[0]["ii_floor"], "native program's per-block demand (capacity floor, attained)", "arithmetic"),
+            Bound(sides[1]["ii_floor"], "reference per-block demand (capacity floor, attained)", "arithmetic")])
+    return run
+
+
+for _site, _n in LOADED_SITES.items():
+    for _bg in LOADED_BACKGROUND[_site]:
+        for _native, _ref in LOADED_PAIRS[_site]:
+            register(Rung(
+                name=f"nwa-loaded/{_site}/bg{_bg}/{_native}-vs-{_ref}", family="nwa-child-select",
+                interface=LOADED_INTERFACE + (f"; {_bg} extra vselects per group stand for the rest of the kernel's "
+                                              "FLOW" if _bg else ""),
+                machine="full 12/6/2/2/1",
+                contract="values in scratch vs Python oracle; scratch enlarged (placement not binding)",
+                native_how=f"scripts/research/child_select_loaded.py {_native}",
+                reference_how=f"{_ref}: the public consumer and address forms re-emitted at this shape",
+                reference_kind="public-motif", run=_nwa_loaded(_n, _bg, _native, _ref), cost="light",
+                doc="docs/research/child-select-consumer.md"))
+
+
 # ============================================================================
 # Public reference-only fragments (no native yet)
 # ============================================================================
