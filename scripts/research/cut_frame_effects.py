@@ -19,6 +19,12 @@ ENTRY = 772
 SPILL_OFFSET = 42
 
 
+def scratch_effects(engine, slot):
+    if engine == "flow" and slot[0] in ("jump_indirect", "cond_jump", "cond_jump_rel"):
+        return [], [(slot[1], 1)]
+    return slot_effects(engine, slot)
+
+
 def selected_trial(row, sections=SECTIONS):
     matches = [(i, trial) for i, trial in enumerate(row["trials"])
                if set(trial["sections"]) == sections]
@@ -174,9 +180,7 @@ def rebase(code, indices, mode="literal"):
         for engine, slots in bundle.items():
             if engine != "debug":
                 for slot in slots:
-                    if engine == "flow" and slot[0] in ("jump_indirect", "cond_jump", "cond_jump_rel"):
-                        touched.add(slot[1])
-                    for ports in slot_effects(engine, slot):
+                    for ports in scratch_effects(engine, slot):
                         for start, width in ports:
                             touched.update(range(start, start + width))
     registers = sorted(set(range(frozen.SCRATCH_SIZE)) - touched)[:len(ADDRESS)]

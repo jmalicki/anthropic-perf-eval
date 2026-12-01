@@ -38,3 +38,13 @@ def test_ownership_trial_requires_unique_section_membership():
     for trials in ([], [trial, trial]):
         with pytest.raises(ValueError, match="expected one matching ownership trial"):
             selected_trial({"trials": trials})
+
+
+def test_scratch_holes_keep_the_prebundle_source_of_an_overwrite():
+    from scripts.research.deep_cut_frame import scratch_holes
+
+    code = [{"alu": [("+", 2, 2, 3)]}, {"store": [("store", 1, 2)]}]
+    pcs = {0: 0, 1: 1}
+    assert scratch_holes(code, pcs, 0, 16) == {
+        "live_words": 3, "holes": 13, "aligned_eight_word_holes": 1,
+    }

@@ -187,7 +187,7 @@ def public_run(code, seed, choices, reads, *, ownership=None, export_ownership=F
                 "tree_word": address - memory[4] if fixed and memory[4] <= address < memory[5] else None,
             })
     if ownership is not None:
-        ownership.update(late=slots(late), deep=slots(deep_nodes), late_nodes=late)
+        ownership.update(late=slots(late), deep=slots(deep_nodes), late_nodes=late, deep_nodes=deep_nodes)
     distinct = slots(late) - slots(deep_nodes)
     overlap = slots(late) & slots(deep_nodes)
     # Engine issues are atomic. A partially visited VALU contributes its full
