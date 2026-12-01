@@ -413,6 +413,7 @@ pub struct ProblemSpec {
     pub packet_address_reuse_prefix: Option<Vec<usize>>,
     /// Choose the wider flow-select bias at a three-bit tree-pointer entry.
     pub packet_address_flow_bias: bool,
+    pub packet_address_full_bias_sites: Vec<(usize, usize)>,
     /// Gather rounds: XOR the deferred hash constant into the value instead of into the
     /// loaded node, `val ^ (node ^ K) = (val ^ K) ^ node` (`R16-gather-xor-reassociation`),
     /// so one XOR instead of two follows the load. Same op count. Default false.
@@ -467,6 +468,7 @@ impl Default for ProblemSpec {
             shallow_packet_groups: Vec::new(),
             packet_address_reuse_prefix: None,
             packet_address_flow_bias: false,
+            packet_address_full_bias_sites: Vec::new(),
             reassociate_gather_xor: false,
             deep_pointer_mode: DeepPointerMode::Off,
             deep_pointer_prefix: None,
@@ -837,6 +839,22 @@ impl ProblemSpec {
             return Err("packet_address_flow_bias needs a three-bit packet-to-tree address carry".into());
         }
 
+        for &(round, group) in &self.packet_address_full_bias_sites {
+            let eligible = self.packet_address_reuse_prefix.as_ref()
+                .and_then(|prefix| prefix.get(round))
+                .is_some_and(|&count| group < count)
+                && self.packet_visit(round).is_some_and(|(table, count, _)| {
+                    self.round_depth(round) == table.depth && group < count
+                        && self.packet_record_lookup(table.depth) == RecordLookup::Mirrored
+                        && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
+                            table.depth == source.depth + 2
+                        })
+                });
+            if !eligible {
+                return Err(format!("packet address full bias needs a two-bit index-backed carry at {round}/{group}"));
+            }
+        }
+
         // A final-only rewrite has no live site when the output contract drops indices.
         // It is safe to reuse a full-output plan with that contract.
         let dead_final = self.values_only && self.index_early_terms == IndexEarlyTerms::Final;
@@ -1024,6 +1042,21 @@ impl ProblemSpec {
             if table.offset < table.read_prefix() || table.read_end() > capacity {
                 return Err(format!("full vector read for packet record at depth {} escapes its {}-word input lease",
                     table.depth, capacity));
+            }
+            // Encoded gathers stage the level in a prefix of the input values.
+            // Record setup starts at entry, so refuse spatial overlap without an
+            // explicit proof that the two uses have disjoint lifetimes.
+            if record.lease_values && !self.encoded_gather_in_place {
+                if let Some(width) = self.encoded_gather_depth
+                    .and_then(|depth| u32::try_from(depth).ok())
+                    .and_then(|depth| 1usize.checked_shl(depth))
+                {
+                    let values_start = self.batch_size;
+                    let values_end = values_start.saturating_add(width);
+                    if table.offset - table.read_prefix() < values_end && values_start < table.read_end() {
+                        return Err("encoded gather values overlap the packet record input lease".into());
+                    }
+                }
             }
             if record.shared.is_none() {
                 let mut fields = record.fields.to_vec();

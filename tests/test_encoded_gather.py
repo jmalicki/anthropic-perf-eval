@@ -98,3 +98,19 @@ def test_packet_address_form_follows_semantic_site_on_another_gather_graph(tmp_p
     build_kernel_with_args(**dict(options, **adjusted, **mapped), output_json=str(capture))
     checked = json.loads(capture.read_text())
     assert implements(checked, encoding, new)["checked"] == [f"site {addr}=b" for addr in encoding]
+
+
+def test_encoded_value_backing_requires_disjoint_record_footprint():
+    batch = 136
+    options = dict(rounds=7, batch_size=batch, forest_height=6, values_only=True, use_greedy=True,
+                   index_form="mirrored", execution_contract="graded",
+                   emission_plan=[["bits"] * 17] + [["gather"] * 17] * 6,
+                   encoded_gather_depth=3)
+    record = {"depth": 4, "offset": batch, "fields": [0, 1, 2], "lease_values": True}
+    with pytest.raises(ValueError, match="encoded gather values overlap"):
+        build_kernel_with_args(**options, packet_records=[record], verbose=False)
+
+    disjoint = record | {"offset": batch + 8}
+    instrs, stats = build_kernel_with_args(**options, packet_records=[disjoint], verbose=False)
+    assert not stats["budget_exceeded"]
+    assert simulate(dict(instrs=instrs, rounds=7, batch_size=batch, forest_height=6, values_only=True)) > 0

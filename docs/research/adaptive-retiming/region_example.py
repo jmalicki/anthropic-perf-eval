@@ -14,7 +14,7 @@ from region_machine import ARITH, CAP, load, same, split_slot
 from scripts.kernel_lift import scratch_edges
 from verification.memory_alias import KOp
 
-from solver.witnessed_region import analyse
+from solver.witnessed_region import analyse, witness
 
 
 def unit(engine, atoms, ticks):
@@ -184,7 +184,7 @@ def check_machine(instance, left, right):
     return same(block, materialise(instance, left)) and same(block, materialise(instance, right))
 
 
-def write_kernel(kernel, instance, plan, output):
+def write_kernel(kernel, instance, plan, output, *, boundary_pauses=False):
     payload = instance["machine_block"]
     start = payload["start"]
     end = start + len(payload["reference"])
@@ -192,6 +192,8 @@ def write_kernel(kernel, instance, plan, output):
     if bundles[start:end] != payload["reference"]:
         raise ValueError("kernel does not contain the instance's reference block")
     result = kernel | {"instrs": bundles[:start] + materialise(instance, plan) + bundles[end:]}
+    if boundary_pauses:
+        result["instrs"] = [{"flow": [["pause"]]}, *result["instrs"], {"flow": [["pause"]]}]
     output.write_text(json.dumps(result))
 
 
@@ -214,6 +216,11 @@ def main():
         item.add_argument("--instance", type=Path)
         item.add_argument("--report", type=Path)
     machine.add_argument("--out-kernel", type=Path)
+    machine.add_argument("--boundary-pauses", action="store_true",
+                         help="match the two pause wrappers, solve in SSA time, restore the wrappers on output")
+    for item in (machine, stored):
+        item.add_argument("--count-bounds", action="store_true",
+                          help="project physical forms to Stage 1, fold checked counts, then solve exact Stage 2")
     args = p.parse_args()
     if args.kind == "stored-machine" and bool(args.wrapped_kernel) != bool(args.out_kernel):
         p.error("stored-machine requires --wrapped-kernel and --out-kernel together")
@@ -221,19 +228,30 @@ def main():
         instance, check = tiny()
     else:
         if args.kind == "machine":
-            data = load(args.kernel, args.scheduler)
+            data = load(args.kernel, args.scheduler, boundary_pauses=args.boundary_pauses)
             instance = machine_region(data, args.cycle, args.engine, args.slot, args.lookback)
         else:
-            instance = json.loads(args.path.read_text())
+            if args.path.suffix == ".gz":
+                with gzip.open(args.path, "rt") as f:
+                    instance = json.load(f)
+            else:
+                instance = json.loads(args.path.read_text())
 
         def check(left, right):
             return check_machine(instance, left, right)
 
     if args.instance:
         args.instance.write_text(json.dumps(instance, indent=2))
-    report, plan = analyse(instance, boundary_check=check)
+    if getattr(args, "count_bounds", False):
+        from solver.count_bounds.physical_region import solve
+
+        report, plan = solve(instance)
+        if plan is None or not check(witness(instance), plan):
+            raise ValueError("exact physical schedule did not pass boundary transfer")
+    else:
+        report, plan = analyse(instance, boundary_check=check)
     if args.kind == "machine" and args.out_kernel:
-        write_kernel(data[0], instance, plan, args.out_kernel)
+        write_kernel(data[0], instance, plan, args.out_kernel, boundary_pauses=args.boundary_pauses)
     elif args.kind == "stored-machine" and args.out_kernel:
         with gzip.open(args.wrapped_kernel, "rt") as file:
             kernel = json.load(file)
