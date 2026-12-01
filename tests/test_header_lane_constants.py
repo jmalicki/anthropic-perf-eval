@@ -10,6 +10,7 @@ The feature specialises a kernel to its shape, so it is guarded by the memory co
 4. without the request, nothing changes (no lane producers; CP-SAT model identity was checked
    with scripts/cpsat_model_identity.py, cells default and header-read).
 """
+
 import json
 import os
 import sys
@@ -29,9 +30,19 @@ DECLARED = "frame-preserving,pre=header-matches-shape"
 
 
 def kwargs(tmp_path, **extra):
-    options = dict(forest_height=HEIGHT, batch_size=BATCH, rounds=ROUNDS, use_greedy=True, use_git_sha=False,
-                   transform=["header-read"], greedy_const_policy="alu-first",
-                   output_json=str(tmp_path / "sched.json")) | extra
+    options = (
+        dict(
+            forest_height=HEIGHT,
+            batch_size=BATCH,
+            rounds=ROUNDS,
+            use_greedy=True,
+            use_git_sha=False,
+            transform=["header-read"],
+            greedy_const_policy="alu-first",
+            output_json=str(tmp_path / "sched.json"),
+        )
+        | extra
+    )
     return args_to_build_kwargs(None, **options) | {"verbose": False}
 
 
@@ -50,14 +61,22 @@ def test_requested_without_the_precondition_fails_naming_it(tmp_path):
 def test_declared_builds_records_its_shape_and_refuses_another_header(tmp_path):
     instrs, sched = build(tmp_path, header_lane_constants=True, memory_contract=DECLARED)
     assert check({"instrs": instrs}, sched).ok  # PROVED (for its benchmark headers, both layouts)
-    contract = json.loads(sched["run_options"]["memory_contract"]) \
-        if isinstance(sched["run_options"]["memory_contract"], str) else sched["run_options"]["memory_contract"]
+    contract = (
+        json.loads(sched["run_options"]["memory_contract"])
+        if isinstance(sched["run_options"]["memory_contract"], str)
+        else sched["run_options"]["memory_contract"]
+    )
     path = tmp_path / "kernel.json"
-    generate_ssa_kernel.save_kernel_to_json(instrs, str(path), HEIGHT, BATCH, ROUNDS, 123, values_only=True,
-                                            memory_contract=contract)
+    generate_ssa_kernel.save_kernel_to_json(
+        instrs, str(path), HEIGHT, BATCH, ROUNDS, 123, values_only=True, memory_contract=contract
+    )
     saved = json.loads(path.read_text())
     assert saved["memory_contract"]["preconditions"]["header-matches-shape"] == {
-        "rounds": ROUNDS, "n_nodes": 2 ** (HEIGHT + 1) - 1, "batch_size": BATCH, "forest_height": HEIGHT}
+        "rounds": ROUNDS,
+        "n_nodes": 2 ** (HEIGHT + 1) - 1,
+        "batch_size": BATCH,
+        "forest_height": HEIGHT,
+    }
     assert generate_ssa_kernel.run_validate_only(str(path), HEIGHT, BATCH, ROUNDS, 123) == 0  # PASSED
     # The same kernel offered entries of another shape: refused before it runs.
     other = tmp_path / "other.json"

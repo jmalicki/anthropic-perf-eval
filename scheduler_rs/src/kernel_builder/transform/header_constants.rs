@@ -39,11 +39,7 @@ impl HeaderShape {
 /// alternatives. Returns the number of header vloads marked (0 or 1).
 pub(crate) fn mark_header_constants(program: &mut SsaProgram, shape: HeaderShape) -> usize {
     let header = MemLocation::block(MemRegion::Header, 0, VLEN as u32);
-    let Some(idx) = program
-        .ops
-        .iter()
-        .position(|op| op.opcode == Opcode::Vload && op.mem_loc == Some(header))
-    else {
+    let Some(idx) = program.ops.iter().position(|op| op.opcode == Opcode::Vload && op.mem_loc == Some(header)) else {
         return 0;
     };
     let mut lanes: Vec<Option<i64>> = vec![None; VLEN];
@@ -77,8 +73,8 @@ mod tests {
         let mut ops = emit.ops;
         if with_header_vload {
             let v = crate::types::VReg::vector(emit.next_vreg_id);
-            let mut vload = SsaOp::new(0, Engine::Load, Opcode::Vload, Some(v),
-                                       vec![Operand::VReg(emit.zero_vreg.unwrap())]);
+            let mut vload =
+                SsaOp::new(0, Engine::Load, Opcode::Vload, Some(v), vec![Operand::VReg(emit.zero_vreg.unwrap())]);
             vload.mem_loc = Some(MemLocation::block(MemRegion::Header, 0, VLEN as u32));
             ops.insert(0, vload);
             emit.next_vreg_id += 1;
