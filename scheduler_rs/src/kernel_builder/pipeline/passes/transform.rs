@@ -29,7 +29,7 @@ use crate::kernel_builder::transform::two_bit_path::apply_two_bit_path;
 use crate::kernel_builder::transform::coalesce_loads::apply_coalesce_loads;
 use crate::kernel_builder::transform::route_produced_lanes::{apply_selected, RouteSelection};
 use crate::kernel_builder::transform::{
-    apply_early_branch_bit, apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
+    apply_early_branch_bit, apply_gather_xor, apply_hash_tail_fold, HashTailFoldRule, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
     SelectXorRule,
 };
 use crate::kernel_builder::transform::{
@@ -115,6 +115,7 @@ pub fn apply_transform_with(
             rule_outcome((p, report))
         }
         TransformKind::ReassociateGatherXor => rule_outcome(apply_gather_xor(program, &GatherXorRule, |_| true)?),
+        TransformKind::HashTailFold => rule_outcome(apply_hash_tail_fold(program, &HashTailFoldRule, |_| true)?),
         TransformKind::IndexEarlyFinal => {
             rule_outcome(apply_index_early(program, &IndexEarlyRule { sites: IndexEarlySites::Final }, |_| true)?)
         }
@@ -409,6 +410,9 @@ impl Pass for TransformPass {
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
                         (None, TransformKind::SharedRoute) => String::new(),
                         (None, TransformKind::PureCse) => " (no eligible duplicate pure expressions)".into(),
+                        (None, TransformKind::HashTailFold) => {
+                            " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
+                        }
                         (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {
                             " (no bit-driven access at depth 3 or more, or --select-bit-source path already set?)".into()

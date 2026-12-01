@@ -716,6 +716,185 @@ pub fn apply_select_xor(
 }
 
 // ============================================================================
+// R28: fold the deferred constant into the hash tail before its last XOR
+// ============================================================================
+
+/// Rule id of R28 (the `--transform` spelling).
+pub const HASH_TAIL_FOLD_RULE: &str = "hash-tail-fold";
+
+/// Alternatives of a hash tail fold site.
+pub const HASH_TAIL_FOLD_ALTERNATIVES: [AlternativeSpec; 2] = [
+    AlternativeSpec { name: "restore-after", proofs: &[] },
+    AlternativeSpec { name: "fold-before", proofs: &["R28-hash-tail-fold", "R28-hash-tail-fold-general"] },
+];
+
+/// Rule `hash-tail-fold` (R28): `(e ^ u) ^ K = (e ^ K) ^ u` where `u` is computed from `e`
+/// (the hash tail `u = e >> 16`) and `K` is a broadcast constant (the deferred stage-5
+/// constant). The restore of the true hash then waits for `u` only, not for `e ^ u`: one
+/// level less on the chain, same op count. This is the "raw-hash fold with a sole-reader
+/// guard" of the public 864 kernel.
+///
+/// - Match: a vector XOR `x = l ^ K` with `K` a broadcast constant and `l = e ^ u` a vector
+///   XOR read by `x` only (the guard: when the lazy word `l` has another reader, such as the
+///   branch bit `l & 1`, folding would need `l` as well, one op more), where the definer of
+///   `u` reads `e`.
+/// - Replace: `t = e ^ K` and `x = t ^ u` where `x` was; `l` is removed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HashTailFoldRule;
+
+/// A matched site of `HashTailFoldRule`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HashTailFoldSite {
+    /// `x = l ^ K`.
+    pub xor: usize,
+    /// `l = e ^ u`.
+    pub inner: usize,
+    /// The early operand `e`.
+    pub early: VReg,
+    /// The operand computed from it, `u`.
+    pub late: VReg,
+    /// The broadcast constant.
+    pub k: VReg,
+    /// Position of `l` among the operands of `x` (0 or 1).
+    pub inner_pos: usize,
+    /// Round and group of the lazy word (emitter tag), if any.
+    pub round_group: (Option<u32>, Option<u32>),
+    /// Facts the match relies on.
+    pub facts: Vec<Fact>,
+}
+
+impl Rule for HashTailFoldRule {
+    type Site = HashTailFoldSite;
+
+    fn id(&self) -> &'static str {
+        HASH_TAIL_FOLD_RULE
+    }
+
+    fn alternatives(&self) -> &'static [AlternativeSpec] {
+        &HASH_TAIL_FOLD_ALTERNATIVES
+    }
+
+    /// Every vector XOR, in op order.
+    fn propose(&self, graph: &SsaGraph) -> Vec<Proposal> {
+        proposals(graph, |op| op.engine == Engine::Valu && op.opcode == Opcode::Xor)
+    }
+
+    fn match_site(&self, graph: &SsaGraph, proposal: &Proposal) -> Result<HashTailFoldSite, Rejection> {
+        let Some(&i) = proposal.ops.first() else { return reject("empty proposal") };
+        let Some((x, srcs)) = binary(&graph.ops[i], Opcode::Xor) else { return reject("not a binary vector xor") };
+        if graph.is_redefined(x) {
+            return reject("x is defined more than once (not single assignment)");
+        }
+        if srcs[0] == srcs[1] {
+            return reject("both operands are the same value");
+        }
+        if !graph.is_live(i) {
+            return reject("the restore is dead");
+        }
+        let mut reason = "no operand is a broadcast constant".to_string();
+        for pos in [0usize, 1] {
+            let (l, k) = (srcs[pos], srcs[1 - pos]);
+            let Some(kv) = graph.broadcast_const(k) else { continue };
+            let Some(inner) = graph.def_index(l) else {
+                reason = "the other operand has no definer".into();
+                continue;
+            };
+            let Some((_, ls)) = binary(&graph.ops[inner], Opcode::Xor) else {
+                reason = "the other operand is not a vector xor".into();
+                continue;
+            };
+            // The operand of l whose definer reads the other one is the late one.
+            let reads = |a: VReg, b: VReg| {
+                graph.def_op(a).map_or(false, |o| o.srcs.iter().any(|s| s.as_vreg() == Some(b)))
+            };
+            let (early, late) = match (reads(ls[1], ls[0]), reads(ls[0], ls[1])) {
+                (true, false) => (ls[0], ls[1]),
+                (false, true) => (ls[1], ls[0]),
+                _ => {
+                    reason = "neither operand of the inner xor is computed from the other".into();
+                    continue;
+                }
+            };
+            // Readers that dead code elimination removes do not count (the surgery drops an
+            // already-dead op that reads a removed value): with values-only output the last
+            // round's branch bit is emitted but dead.
+            if graph.readers(inner).iter().any(|&r| r != i && graph.is_live(r)) {
+                reason = "the lazy word has other readers (sole-reader guard)".into();
+                continue;
+            }
+            if let Some(why) = not_removable(graph, inner, l, "the lazy word") {
+                reason = why;
+                continue;
+            }
+            if early == k || late == k {
+                reason = "the constant is an operand of the inner xor".into();
+                continue;
+            }
+            return Ok(HashTailFoldSite {
+                xor: i,
+                inner,
+                early,
+                late,
+                k,
+                inner_pos: pos,
+                // The restore itself is emitted outside any round (finalisation): label the
+                // site with the lazy word's tag (the hash of its round and group).
+                round_group: graph.ops[inner].region.map_or((proposal.round, proposal.group), |t| (t.round, t.group)),
+                facts: vec![
+                    Fact { name: "constant", value: format!("{:#x}", kv & 0xFFFF_FFFF), source: FactSource::Structure },
+                    Fact { name: "sole_reader", value: "e ^ u is read by the restore only".into(), source: FactSource::Structure },
+                    Fact { name: "late_from_early", value: "the definer of u reads e".into(), source: FactSource::Structure },
+                ],
+            });
+        }
+        Err(Rejection(reason))
+    }
+}
+
+/// Rewrite every `hash-tail-fold` site of `program` chosen by `select`.
+///
+/// # Arguments
+/// * `program` - A finished program (before dependency computation).
+/// * `rule` - The rule.
+/// * `select` - Which matched sites to rewrite (`|_| true` for all).
+///
+/// # Returns
+/// The rewritten program and the report; the program is unchanged when nothing matched or
+/// the surgery refused it (`RuleReport::refused`).
+pub fn apply_hash_tail_fold(
+    program: SsaProgram,
+    rule: &HashTailFoldRule,
+    select: impl Fn(&HashTailFoldSite) -> bool,
+) -> Result<(SsaProgram, RuleReport), String> {
+    let (sites, mut rejections) = find(rule, &SsaGraph::new(&program.ops, &program.vector_group_lanes));
+    let sites: Vec<HashTailFoldSite> = sites.into_iter().filter(|s| select(s)).collect();
+    let sites = {
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let mut overlap = Overlap::default();
+        disjoint(sites, &mut rejections, |s| overlap.admit(&graph, &[s.inner], s.xor, &[s.early, s.late, s.k]))
+    };
+    run(program, HASH_TAIL_FOLD_RULE, rejections, sites.len(), |surgery, report| {
+        for s in &sites {
+            let old = surgery.ops()[s.xor].clone();
+            let inner_type = surgery.ops()[s.inner].var_type;
+            let stamp = Stamp::of(&old);
+            // t = e ^ K, labelled as the op it stands in for (e ^ u) but created here.
+            let t = surgery.valu_before(s.xor, Opcode::Xor, &[s.early, s.k], &stamp.clone().with_var_type(inner_type));
+            let mut new = old.clone();
+            new.srcs = if s.inner_pos == 0 {
+                vec![Operand::VReg(t), Operand::VReg(s.late)]
+            } else {
+                vec![Operand::VReg(s.late), Operand::VReg(t)]
+            };
+            surgery.insert_before(s.xor, new, &stamp);
+            surgery.remove(s.xor);
+            surgery.remove(s.inner);
+            record(report, "hash-tail-fold", &s.facts, &[&old, &surgery.ops()[s.inner]], 2);
+        }
+    })
+}
+
+// ============================================================================
 // R19: pull the branch bit ahead of the last hash XOR
 // ============================================================================
 
