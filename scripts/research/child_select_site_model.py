@@ -15,7 +15,10 @@ with eligibility: overlap only at two-level child-first packets (rounds 4 and 15
 plan), route at any pack-XOR site (rounds 4, 6, 15). Choosing overlap anywhere also requires the
 child-first layout (one plan-wide literal, measured +1 cycle on its own at 16 rounds).
 
-Constraints, all over the control calendar's bundles:
+Greedy-achievable estimates over the control calendar's bundles. These are NOT Stage 1 model rows:
+the model may contain only rows valid for every schedule of the chosen op graph, and these predict
+what the greedy achieves on one calendar, so they may rank or warn, never exclude
+(docs/research/child-select-site-model.md):
 
     (W)  for every window [a, a + W):  sum of overlap sites whose child select issues in it
                                        <= FLOW slots the control leaves idle in it
@@ -23,14 +26,14 @@ Constraints, all over the control calendar's bundles:
     (B)  route sites use at most ROUTE_BANKS (bank, sink) lease pairs; each pair costs 16 words of
          the Indices+Values span and 16 scratch words for its address vectors while in use
 
-W = 32 is calibrated on the measured arms (docs/research/child-select-consumer.md, "Stage 1 design
+W = 32 fits the measured arms (docs/research/child-select-consumer.md, "Stage 1 design
 note"): it admits least-contended-8 (paid 894) and rejects r4-8, r4-16 and budget-34 (895, 895,
 903). One known miss: least-contended-16 is +1 over (W) and still paid 894.
 
 ``export`` writes the per-site rows (select cycle, eligible forms, costs) and the idle FLOW/STORE
 prefix sums. ``check`` evaluates named site sets against (W)/(S). ``reference`` solves a small
-CP-SAT model (one worker, <= 10 s) that maximises lanes saved under (W), (S) and (B), as a
-reference for the Stage 1 integration (W2); it is not the deliverable choice.
+CP-SAT model (one worker, <= 10 s) that maximises lanes saved under the estimates (W) and (S); (B)
+is not enforced there. It is a reference for the Stage 1 integration (W2), not the choice.
 """
 
 from __future__ import annotations
@@ -42,6 +45,7 @@ from pathlib import Path
 COSTS = {
     "dual": {"lanes": 0, "flow": 0, "load": 0, "store": 0, "latency": 0},
     "overlap": {"lanes": -8, "flow": 1, "load": 0, "store": 0, "latency": 1},
+    # latency: the lower end of the measured +1 to +2 operations after the hash output
     "route": {"lanes": -8, "flow": 0, "load": 1, "store": 16, "latency": 1},
 }
 OVERLAP_ROUNDS = (4, 15)
@@ -142,7 +146,8 @@ def check(data: dict, window: int) -> list:
 
 
 def reference(data: dict, window: int, seconds: float = 10.0, forms=("overlap", "route")) -> dict:
-    """Max lanes saved subject to (W), (S), (B). One worker; a reference for Stage 1, not a choice."""
+    """Max lanes saved subject to the estimates (W) and (S); (B) is not enforced. One worker; a
+    reference for Stage 1, not a choice."""
     from ortools.sat.python import cp_model  # lazily: never alongside scheduler_rs
 
     m = cp_model.CpModel()
