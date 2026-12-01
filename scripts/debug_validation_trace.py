@@ -75,7 +75,7 @@ def main():
     mem_for_ref = copy(mem)
 
     # Run optimized kernel FIRST (on original mem copy)
-    print(f"\nRunning optimized kernel...")
+    print("\nRunning optimized kernel...")
     machine = Machine(
         mem_for_machine,
         list(instrs),
@@ -134,13 +134,13 @@ def main():
     # We need to look at the scratch addresses used for the BATCH_IDX element
     scratch = machine.cores[0].scratch
 
-    print(f"\nScratch memory dump (first 64 words):")
+    print("\nScratch memory dump (first 64 words):")
     for i in range(0, min(64, SCRATCH_SIZE), 8):
         vals = [f"{scratch[i+j]:10d}" for j in range(8)]
         print(f"  [{i:4d}]: {' '.join(vals)}")
 
     # Check all batch elements for mismatches
-    print(f"\nAll mismatching batch indices:")
+    print("\nAll mismatching batch indices:")
     mismatches = []
     for i in range(args.batch_size):
         got_v = machine.mem[out_values_p + i]

@@ -146,7 +146,7 @@ def main():
         print(f"  First feasible: {milestones[0][0]:.2f}s (obj={milestones[0][1]})")
         print(f"  Last improvement: {milestones[-1][0]:.2f}s (obj={milestones[-1][1]})")
     
-    print(f"\nCycle milestones:")
+    print("\nCycle milestones:")
     for key, value in sorted(cycle_milestones.items()):
         print(f"  {key}: {value:.2f}s")
     

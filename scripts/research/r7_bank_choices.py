@@ -212,9 +212,42 @@ def main():
                         help="select distinct counts and sites from an archived R7 measurement record")
     parser.add_argument("--deterministic-time", type=float, default=0.08)
     parser.add_argument("--strict", action="store_true", help="run the vendored frozen harness on each measured kernel")
+    parser.add_argument("--incumbent-only", action="store_true",
+                        help="rebuild and measure only the plan itself (one 16-round build), no search")
     args = parser.parse_args()
     plan = json.loads(args.plan.read_text())
     rows = expand_plan(plan, ROUNDS, GROUPS, HEIGHT)
+    if args.incumbent_only:
+        out = args.out.resolve()
+        out.mkdir(parents=True, exist_ok=True)
+        options = plan["build_options"]
+        seed_forms = {int(k): v for k, v in options["address_forms"].items()}
+        try:
+            _, _, _, result = build(rows, options, out, "incumbent", {}, seed_forms)
+        except ValueError as err:
+            if "does not fit its pre-address graph" not in str(err):
+                raise
+            # An emission change renumbered the graph: carry the recipes by site order (the
+            # seed's site ids ascend with (round, group) as the new graph's do).
+            from scripts.address_forms_producer import match_sites
+            build_args = options | dict(forest_height=HEIGHT, batch_size=BATCH, emission_plan=rows,
+                                        verbose=False, liveness_detail="full", address_forms=None)
+            sites = sorted(match_sites(unplaced_graph(build_args, out / "incumbent.unplaced.json")),
+                           key=lambda site: site["dest"])
+            if len(sites) != len(seed_forms):
+                raise
+            keys = [(site["region"]["round"], site["region"]["group"]) for site in sites]
+            if keys != sorted(keys):
+                raise ValueError("site order does not follow (round, group)") from err
+            semantic = {key: seed_forms[old] for key, old in zip(keys, sorted(seed_forms))}
+            print(f"address recipes carried by site order: {semantic}")
+            _, _, _, result = build(rows, options, out, "incumbent", semantic, None)
+        if args.strict:
+            result |= strict_replay("incumbent", out)
+        write(out / "incumbent.result.json", result)
+        print(json.dumps({k: result[k] for k in ("cycles", "scheduled_cycles", "peak_live", "instruction_sha256")
+                          if k in result} | {"strict_frozen": result.get("strict_frozen")}))
+        return
     budget = args.budget if args.budget is not None else 3 if args.portfolio_from is not None else 4
     search(rows, plan["build_options"], args.out, budget=budget,
            deterministic_time=args.deterministic_time, strict=args.strict, portfolio_from=args.portfolio_from)

@@ -36,7 +36,7 @@ def compare_schedules(baseline_ops, whatif_ops, baseline_stats, whatif_stats):
     baseline_cycles = baseline_stats.get('cycles', 0)
     whatif_cycles = whatif_stats.get('cycles', 0)
     cycle_diff = whatif_cycles - baseline_cycles
-    print(f"\nCycles:")
+    print("\nCycles:")
     print(f"  Baseline: {baseline_cycles}")
     print(f"  What-if:  {whatif_cycles}")
     print(f"  Difference: {cycle_diff:+d} ({cycle_diff/baseline_cycles*100:+.2f}%)")
@@ -67,7 +67,7 @@ def compare_schedules(baseline_ops, whatif_ops, baseline_stats, whatif_stats):
     whatif_alu = whatif_stats.get('usage_accounting', {}).get('alu_ops', 0)
     whatif_valu = whatif_stats.get('usage_accounting', {}).get('valu_ops', 0)
     
-    print(f"\nALU/VALU ops:")
+    print("\nALU/VALU ops:")
     print(f"  Baseline: ALU={baseline_alu}, VALU={baseline_valu}")
     print(f"  What-if:  ALU={whatif_alu}, VALU={whatif_valu}")
     print(f"  Difference: ALU={whatif_alu - baseline_alu:+d}, VALU={whatif_valu - baseline_valu:+d}")
@@ -75,7 +75,7 @@ def compare_schedules(baseline_ops, whatif_ops, baseline_stats, whatif_stats):
     # Shifted ops comparison
     baseline_shifted = baseline_stats.get('valu_shifted', 0)
     whatif_shifted = whatif_stats.get('valu_shifted', 0)
-    print(f"\nShifted VALU ops:")
+    print("\nShifted VALU ops:")
     print(f"  Baseline: {baseline_shifted}")
     print(f"  What-if:  {whatif_shifted}")
     print(f"  Difference: {whatif_shifted - baseline_shifted:+d}")
@@ -161,7 +161,7 @@ def main():
     # Build kernel with forced shift
     print(f"What-if analysis: Force Op {args.op_id} to shift={args.force_shift}")
     print("=" * 80)
-    print(f"Parameters:")
+    print("Parameters:")
     print(f"  forest_height: {args.forest_height}")
     print(f"  n_nodes: {args.n_nodes}")
     print(f"  batch_size: {args.batch_size}")
@@ -175,7 +175,7 @@ def main():
         forced_shifts = [args.op_id]
         print(f"  Forcing shift: Op {args.op_id} MUST shift to ALU")
     else:
-        print(f"  Note: Forcing NOT to shift requires different constraint (not yet implemented)")
+        print("  Note: Forcing NOT to shift requires different constraint (not yet implemented)")
         print(f"  This will run with normal optimization (Op {args.op_id} may or may not shift)")
     
     print()

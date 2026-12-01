@@ -281,26 +281,29 @@ impl Pass for ScheduleWithFixedChoicesPass {
         let shape = ctx.config.compiler.greedy_shape();
         let mut shifted_lane_cycles = std::collections::HashMap::new();
         let greedy_budget = ctx.greedy_budget();
-        let ((cycles, budget_exceeded, peak_live), _agreement) =
+        let (ssa_greedy::GreedyOutcome { cycles, budget_exceeded, peak_live }, _agreement) =
             ssa_greedy::schedule_ssa_greedy_shaped(
                 &mut ctx.ops,
-                enable_valu_shift,
+                ssa_greedy::GreedyRunConfig {
+                    enable_valu_shift,
+                    scratch_budget: greedy_budget,
+                    bounds_usage: &bounds_usage,
+                    strategy: &*strategy,
+                    vector_group_lanes: vgl,
+                    enable_capacity_deferral,
+                },
                 &mut dummy_shifted,
-                greedy_budget,
                 Some(&mut dummy_select_fma),
                 Some(&mut ctx.greedy_decisions.select_sub_cycles),
                 Some(&mut ctx.greedy_decisions.select_fma_cycles),
                 Some(&mut dummy_add_imm),
-                &bounds_usage,
-                &*strategy,
-                vgl,
-                enable_capacity_deferral,
-                false, // not fixed to load; we use the encoding map
-                false,
-                false,
-                Some(&fixed_const),
-                Some(&fixed_shifted),
-                Some(&fixed_select),
+                // The three flags stay false: the encoding maps fix every choice.
+                ssa_greedy::GreedyFixedChoices {
+                    fixed_const_choice_encoding: Some(&fixed_const),
+                    fixed_shifted_ops: Some(&fixed_shifted),
+                    fixed_select_choice_encoding: Some(&fixed_select),
+                    ..Default::default()
+                },
                 &mut diagnostics,
                 &shape,
                 &mut shifted_lane_cycles,

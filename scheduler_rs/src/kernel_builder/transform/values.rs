@@ -198,6 +198,9 @@ pub struct ValueFacts {
     assumed: Vec<bool>,
     /// Per op: the address its (scalar) result holds, `mem[word] + offset`, if shown.
     addresses: Vec<Option<Address>>,
+    /// Per op: a vector read of header words 0..7 through the zero address before any
+    /// unlocated store (`header-read`): lane `k` of its result is header word `k`.
+    header_vload: Vec<bool>,
     /// The reserved zero register (holds 0, no definer).
     zero: Option<VReg>,
 }
@@ -246,7 +249,13 @@ impl ValueFacts {
     /// The facts.
     pub fn compute(graph: &SsaGraph, zero: Option<VReg>, layout: &MemoryLayout, assumptions: &[Assumption]) -> Self {
         let n = graph.ops.len();
-        let mut facts = ValueFacts { known: vec![None; n], assumed: vec![false; n], addresses: vec![None; n], zero };
+        let mut facts = ValueFacts {
+            known: vec![None; n],
+            assumed: vec![false; n],
+            addresses: vec![None; n],
+            header_vload: vec![false; n],
+            zero,
+        };
         let initial_zero = assumptions.contains(&Assumption::InitialIndicesZero);
         let mut stored = false;
         // Set once a store whose address is not located has run: it may have rewritten a
@@ -257,6 +266,14 @@ impl ValueFacts {
             facts.known[i] = value.map(|v| v & MASK);
             facts.assumed[i] = value.is_some() && assumed;
             facts.addresses[i] = facts.address_of(graph, op, header_clobbered);
+            facts.header_vload[i] = !header_clobbered
+                && op.opcode == Opcode::Vload
+                && op.mem_loc == Some(MemLocation::block(MemRegion::Header, 0, 8))
+                && op.srcs.first().is_some_and(|s| match s {
+                    Operand::Imm(0) => true,
+                    Operand::Imm(_) => false,
+                    Operand::VReg(w) => facts.value(graph, *w) == Some(0),
+                });
             if op.writes_memory() {
                 stored = true;
                 let w = if matches!(op.opcode, Opcode::Vstore) { 8 } else { 1 };
@@ -364,7 +381,13 @@ impl ValueFacts {
         if graph.is_redefined(v) {
             return None;
         }
-        graph.def_index(v).and_then(|i| self.addresses.get(i).copied().flatten())
+        if let Some(i) = graph.def_index(v) {
+            return self.addresses.get(i).copied().flatten();
+        }
+        // Lane k of a header vector read is the pointer in header word k.
+        let (vector, lane) = graph.element_of(v)?;
+        let i = graph.def_index(vector)?;
+        self.header_vload.get(i).copied().unwrap_or(false).then_some(Address { word: lane as i64, offset: 0 })
     }
 
     /// The address op `op`'s result holds, from the addresses and constants of the ops before

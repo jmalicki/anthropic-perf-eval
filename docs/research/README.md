@@ -17,6 +17,7 @@ and those tags are the value of the notes. Read a claim's tag before relying on 
 | [adaptive-retiming/REGION_API.md](adaptive-retiming/REGION_API.md) | Witnessed scheduling regions, minimum collateral changes, and independent transfer checks on circuit and benchmark inputs |
 | [public-reference-calendars.md](public-reference-calendars.md) | Verified public 861, 864, 865 and 880 instruction streams, scheduling and allocation mechanisms, and reproducible executed censuses |
 | [public-kernels/README.md](public-kernels/README.md) | Pinned public program provenance, license notices and local verification/replay |
+| [cfg-dataflow.md](cfg-dataflow.md) | All-path symbolic replay of kernels with jumps (`verification/cfg_dataflow.py`): indirect-target domains, case-table coverage, merging at rejoins, exact per-path cycles; the switch provider and the public 861 (861 cycles on every path) |
 
 Notes on reading them:
 

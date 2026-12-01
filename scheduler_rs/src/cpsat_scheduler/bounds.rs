@@ -5,13 +5,24 @@ use crate::types::{Engine, MachineConfig, Op, Opcode, PrecedenceOffset, SsaOp, V
 use super::cse_groups::CseGroup;
 
 use super::config::{
-    ConstChoiceMode, CpsatResult, CpsatStatus, CpsatTuning, OptionalConstraintGroup,
+    ConstChoiceMode, CpsatStatus, CpsatTuning, OptionalConstraintGroup,
     SelectChoiceMode, ValuShiftMode,
 };
 
 // ============================================================================
 // Precedence Offset Diagnostics
 // ============================================================================
+
+/// Result of [`diagnose_precedence_bounds`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PrecedenceDiagnosis {
+    /// Number of edges (data or memory) whose ASAP or ALAP bounds violate the edge's delay.
+    pub edge_violations: usize,
+    /// Up to 3 human-readable descriptions of violations and empty domains, in the order found.
+    pub samples: Vec<String>,
+    /// Number of ops with `asap > alap`.
+    pub empty_domains: usize,
+}
 
 /// Diagnose precedence bound violations in ASAP/ALAP values.
 ///
@@ -22,16 +33,13 @@ use super::config::{
 /// Also checks domain consistency: `asap[op] <= alap[op]` for all ops.
 ///
 /// # Returns
-/// `(violation_count, sample_violations, empty_domain_count)` where:
-/// - `violation_count` = number of edges with ASAP or ALAP violations
-/// - `sample_violations` = up to 3 human-readable violation descriptions
-/// - `empty_domain_count` = number of ops where asap > alap
+/// A [`PrecedenceDiagnosis`].
 pub(crate) fn diagnose_precedence_bounds(
     ops: &[SsaOp],
     asap: &HashMap<usize, i32>,
     alap: &HashMap<usize, i32>,
     shiftable_set: &HashSet<usize>,
-) -> (usize, Vec<String>, usize) {
+) -> PrecedenceDiagnosis {
     let id_to_idx: HashMap<usize, usize> = ops
         .iter()
         .enumerate()
@@ -123,7 +131,11 @@ pub(crate) fn diagnose_precedence_bounds(
         }
     }
 
-    (violation_count, samples, empty_domain_count)
+    PrecedenceDiagnosis {
+        edge_violations: violation_count,
+        samples,
+        empty_domains: empty_domain_count,
+    }
 }
 
 // ============================================================================
@@ -177,92 +189,6 @@ pub fn compute_live_intervals(ops: &[Op]) -> Vec<LiveInterval> {
         })
         .collect()
 }
-
-// ============================================================================
-// CP-SAT Scheduling (feature-gated)
-// ============================================================================
-
-/// Result including VALU-shift decisions
-#[derive(Debug, Clone)]
-pub struct CpsatResultWithShift {
-    /// Base result
-    pub result: CpsatResult,
-    /// For each op index, true if the VALU op was shifted to ALU
-    /// (empty if op is not VALU or VALU-shift not enabled)
-    pub valu_shifted: Vec<bool>,
-}
-
-/// Configuration for CP-SAT scheduling
-#[derive(Debug, Clone)]
-pub struct CpsatConfig<'a> {
-    /// Maximum scratch memory budget (0 = no constraint)
-    pub scratch_budget: usize,
-    /// Maximum solving time in seconds (default: 60.0)
-    pub time_limit_secs: f64,
-    /// Hints from greedy scheduler (op_idx -> cycle)
-    pub greedy_hints: Option<&'a [i32]>,
-    /// Hints for VALU-shift decisions (op_idx -> should_shift)
-    pub shift_hints: Option<&'a [bool]>,
-    /// If true, model VALU->ALU shifting in CP-SAT
-    pub enable_valu_shift: bool,
-    /// Print solver progress
-    pub verbose: bool,
-    /// If true, stop after finding the first feasible solution (useful for testing hints)
-    pub stop_after_first_solution: bool,
-}
-
-impl<'a> Default for CpsatConfig<'a> {
-    fn default() -> Self {
-        Self {
-            scratch_budget: 0,
-            time_limit_secs: 600.0, // Default: 10 minutes
-            greedy_hints: None,
-            shift_hints: None,
-            enable_valu_shift: false,
-            verbose: true, // Default: show optimizer output
-            stop_after_first_solution: false,
-        }
-    }
-}
-
-impl<'a> CpsatConfig<'a> {
-    /// Create a new config with default values
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Set scratch budget
-    pub fn with_scratch_budget(mut self, budget: usize) -> Self {
-        self.scratch_budget = budget;
-        self
-    }
-
-    /// Set time limit
-    pub fn with_time_limit(mut self, secs: f64) -> Self {
-        self.time_limit_secs = secs;
-        self
-    }
-
-    /// Set greedy hints
-    pub fn with_hints(mut self, hints: &'a [i32]) -> Self {
-        self.greedy_hints = Some(hints);
-        self
-    }
-
-    /// Set verbose output
-    pub fn with_verbose(mut self, verbose: bool) -> Self {
-        self.verbose = verbose;
-        self
-    }
-
-    /// Stop after finding the first feasible solution (useful for testing hints)
-    pub fn with_stop_after_first_solution(mut self, stop: bool) -> Self {
-        self.stop_after_first_solution = stop;
-        self
-    }
-}
-
-/// Schedule operations using CP-SAT solver.
 
 // ============================================================================
 // SSA CP-SAT Scheduling

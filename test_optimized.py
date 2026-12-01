@@ -128,4 +128,4 @@ if __name__ == "__main__":
     if correct:
         print(f"\n✓ Test passed with {cycles} cycles ({BASELINE/cycles:.1f}x speedup)")
     else:
-        print(f"\n✗ Test failed - results incorrect")
+        print("\n✗ Test failed - results incorrect")

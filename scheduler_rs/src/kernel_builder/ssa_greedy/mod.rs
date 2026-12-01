@@ -397,9 +397,12 @@ pub enum GreedyBoundsUsage<'a> {
     },
 }
 
+/// Per-op ASAP and ALAP cycles by op id, as a pair `(asap, alap)`.
+pub(crate) type AsapAlapMaps<'a> = (&'a HashMap<usize, i32>, &'a HashMap<usize, i32>);
+
 impl<'a> GreedyBoundsUsage<'a> {
     /// Bounds for policy decisions (sort_ready, inflation). Available in PolicyOnly + Full.
-    fn policy_bounds(&self) -> Option<(&HashMap<usize, i32>, &HashMap<usize, i32>)> {
+    fn policy_bounds(&self) -> Option<AsapAlapMaps<'_>> {
         match self {
             GreedyBoundsUsage::None => Option::None,
             GreedyBoundsUsage::PolicyOnly { asap, alap } => Some((asap, alap)),
@@ -408,7 +411,7 @@ impl<'a> GreedyBoundsUsage<'a> {
     }
 
     /// Bounds for core loop mechanics (priority, deferral, clamping). Only in Full.
-    fn core_bounds(&self) -> Option<(&HashMap<usize, i32>, &HashMap<usize, i32>)> {
+    fn core_bounds(&self) -> Option<AsapAlapMaps<'_>> {
         match self {
             GreedyBoundsUsage::Full { asap, alap } => Some((asap, alap)),
             _ => Option::None,
@@ -1287,21 +1290,34 @@ pub(super) fn interval_liveness_curve(
     select_fma_ops: &HashSet<usize>,
     const_alu_derive_ops: &HashMap<usize, crate::types::AluDeriveInfo>,
 ) -> Result<(Vec<usize>, usize, HashMap<VReg, LiveInterval>), String> {
-    let (curve, peak, intervals, _, _) =
+    let IntervalLiveness { curve, peak, intervals, .. } =
         interval_liveness_inputs(ops, vector_group_lanes, shifted_lane_cycles, select_fma_ops, const_alu_derive_ops)?;
     Ok((curve, peak, intervals))
 }
 
+/// Interval liveness of a finished greedy schedule, with the inputs it was computed from.
+struct IntervalLiveness {
+    /// Live words at each cycle (`curve[t]` for cycle `t`).
+    curve: Vec<usize>,
+    /// `address_assign::compute_peak_liveness` of `intervals`.
+    peak: usize,
+    /// Live interval of every value.
+    intervals: HashMap<VReg, LiveInterval>,
+    /// The address-assignment config the intervals were computed with.
+    config: AddressAssignConfig,
+    /// The scheduled ops (cycle >= 0) the intervals were computed from.
+    scheduled: Vec<SsaOp>,
+}
+
 /// [`interval_liveness_curve`], also returning the address-assignment config and the
 /// scheduled ops it used (for pool peaks with the same inputs).
-#[allow(clippy::type_complexity)]
 fn interval_liveness_inputs(
     ops: &[SsaOp],
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     shifted_lane_cycles: &HashMap<usize, Vec<i32>>,
     select_fma_ops: &HashSet<usize>,
     const_alu_derive_ops: &HashMap<usize, crate::types::AluDeriveInfo>,
-) -> Result<(Vec<usize>, usize, HashMap<VReg, LiveInterval>, AddressAssignConfig, Vec<SsaOp>), String> {
+) -> Result<IntervalLiveness, String> {
     let scheduled: Vec<SsaOp> = ops.iter().filter(|op| op.cycle >= 0).cloned().collect();
     // A group none of whose VRegs is written by a scheduled op occupies nothing.
     // (`compute_live_intervals` would give it a phantom [0, 1] interval.)
@@ -1336,7 +1352,8 @@ fn interval_liveness_inputs(
         live += d;
         curve.push(live as usize);
     }
-    Ok((curve, compute_peak_liveness(&intervals), intervals, config, scheduled))
+    let peak = compute_peak_liveness(&intervals);
+    Ok(IntervalLiveness { curve, peak, intervals, config, scheduled })
 }
 
 /// Compare the scheduler's counter with interval liveness of the finished schedule.
@@ -1517,6 +1534,70 @@ fn build_inflation_candidate(
     }
 }
 
+/// Read-only parameters of one greedy run.
+///
+/// `Default` (for tests and simple callers): no VALU shift, the hardware scratch budget, no
+/// bounds, [`GreedyPolicy`], no vector groups, no capacity deferral.
+#[derive(Clone, Copy)]
+pub(crate) struct GreedyRunConfig<'a> {
+    /// Allow VALU→ALU shifting.
+    pub enable_valu_shift: bool,
+    /// Scratch words the run may keep live.
+    pub scratch_budget: usize,
+    /// How ASAP/ALAP bounds are used (see [`GreedyBoundsUsage`]).
+    pub bounds_usage: &'a GreedyBoundsUsage<'a>,
+    /// Pressure policy ordering the ready list.
+    pub strategy: &'a dyn PressurePolicy,
+    /// Vector groups (vector VReg -> lane VRegs), if any.
+    pub vector_group_lanes: Option<&'a HashMap<VReg, Vec<VReg>>>,
+    /// Capacity-aware deferral from a per-engine demand profile (only with `Full` bounds).
+    pub enable_capacity_deferral: bool,
+}
+
+impl Default for GreedyRunConfig<'_> {
+    fn default() -> Self {
+        Self {
+            enable_valu_shift: false,
+            scratch_budget: super::config::SCRATCH_SIZE,
+            bounds_usage: &GreedyBoundsUsage::None,
+            strategy: &GreedyPolicy,
+            vector_group_lanes: None,
+            enable_capacity_deferral: false,
+        }
+    }
+}
+
+/// Encodings the greedy must use instead of deciding them. When a hint pass is enabled it
+/// "owns" its decision, and the greedy uses the fixed default (`*_fixed_to_*`). Forced CP-SAT
+/// modes and `ScheduleWithFixedChoices` pass the encodings themselves (`fixed_*`).
+/// `Default` is "nothing fixed": every flag false and every map `None`.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct GreedyFixedChoices<'a> {
+    /// Every ConstChoice uses Load.
+    pub const_choice_fixed_to_load: bool,
+    /// Every SelectChoice uses vselect (no FMA).
+    pub select_choice_fixed_to_vselect: bool,
+    /// No VALU op is shifted to the scalar ALU.
+    pub valu_shift_fixed_to_none: bool,
+    /// When Some, use these encodings for ConstChoice (engine from map); do not write to const_add_imm_ops.
+    pub fixed_const_choice_encoding: Option<&'a HashMap<usize, ConstChoiceEncoding>>,
+    /// When Some, use this set for shift decisions (op in set => place as shifted); do not add to shifted_ops.
+    pub fixed_shifted_ops: Option<&'a HashSet<usize>>,
+    /// When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
+    pub fixed_select_choice_encoding: Option<&'a HashMap<usize, SelectChoiceEncoding>>,
+}
+
+/// Result of a greedy run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GreedyOutcome {
+    /// Total number of cycles in the schedule.
+    pub cycles: usize,
+    /// True if force-scheduling was needed (the scratch budget was violated).
+    pub budget_exceeded: bool,
+    /// Peak number of live words observed during scheduling.
+    pub peak_live: usize,
+}
+
 /// Schedule SSA ops using a greedy list scheduler with VALU→ALU shifting
 /// and scratch budget constraint.
 ///
@@ -1527,91 +1608,57 @@ fn build_inflation_candidate(
 /// be live simultaneously. If scheduling an op would exceed this budget,
 /// the op is delayed to a later cycle.
 ///
-/// Returns `(cycles, budget_exceeded, peak_live)` where:
-/// - `cycles`: Total number of cycles in the schedule
-/// - `budget_exceeded`: True if force-scheduling was needed (budget violated)
-/// - `peak_live`: Peak number of live words observed during scheduling
+/// Returns the [`GreedyOutcome`] (cycles, whether the budget was exceeded, peak live words).
 pub(super) fn schedule_ssa_greedy_with_shift_budget(
     ops: &mut [SsaOp],
     enable_valu_shift: bool,
     shifted_ops: &mut HashSet<usize>,
     scratch_budget: usize,
-) -> Result<(usize, bool, usize), String> {
+) -> Result<GreedyOutcome, String> {
     schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         ops,
-        enable_valu_shift,
+        GreedyRunConfig { enable_valu_shift, scratch_budget, ..Default::default() },
         shifted_ops,
-        scratch_budget,
         None,
         None,
         None,
         None,
-        &GreedyBoundsUsage::None,
-        &GreedyPolicy,
-        None,
-        false,
-        false,
-        false,
-        false,
-        None,
-        None,
-        None,
+        GreedyFixedChoices::default(),
     )
 }
 
 /// Schedule SSA ops with SelectChoice expansion support, without detailed diagnostics.
 ///
 /// Same as [`schedule_ssa_greedy_with_diagnostics`] with a non-verbose, discarded
-/// [`GreedyDiagnostics`]. Returns (cycles, budget_exceeded, peak_live).
+/// [`GreedyDiagnostics`]. Returns the [`GreedyOutcome`].
 #[allow(dead_code)]
 pub(super) fn schedule_ssa_greedy_with_shift_budget_and_selectchoice(
     ops: &mut [SsaOp],
-    enable_valu_shift: bool,
+    // Read-only run parameters (see [`GreedyRunConfig`]).
+    run: GreedyRunConfig<'_>,
     shifted_ops: &mut HashSet<usize>,
-    scratch_budget: usize,
     select_choice_fma_ops: Option<&mut HashSet<usize>>,
     select_sub_cycles: Option<&mut HashMap<usize, i32>>,
     select_fma_cycles: Option<&mut HashMap<usize, i32>>,
     const_add_imm_ops: Option<&mut HashSet<usize>>,
-    bounds_usage: &GreedyBoundsUsage,
-    strategy: &dyn PressurePolicy,
-    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
-    enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    // When Some, use these encodings for ConstChoice (engine from map); do not write to const_add_imm_ops.
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    // When Some, use this set for shift decisions (op in set => place as shifted); do not add to shifted_ops.
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    // When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
-) -> Result<(usize, bool, usize), String> {
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
+) -> Result<GreedyOutcome, String> {
     schedule_ssa_greedy_with_diagnostics(
         ops,
-        enable_valu_shift,
+        run,
         shifted_ops,
-        scratch_budget,
         select_choice_fma_ops,
         select_sub_cycles,
         select_fma_cycles,
         const_add_imm_ops,
-        bounds_usage,
-        strategy,
-        vector_group_lanes,
-        enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         &mut GreedyDiagnostics::new(false),
     )
 }
 
 /// Schedule SSA ops with SelectChoice expansion support.
-/// Returns (cycles, budget_exceeded, peak_live); `diagnostics` records how often and how far
+/// Returns the [`GreedyOutcome`]; `diagnostics` records how often and how far
 /// the run went over budget (see [`GreedyDiagnostics`]).
 ///
 /// **VALU→ALU shifting (design choice):** We do not prefer shifting in greedy. We only shift
@@ -1627,48 +1674,27 @@ pub(super) fn schedule_ssa_greedy_with_shift_budget_and_selectchoice(
 /// select_choice_fixed_to_vselect (no FMA), valu_shift_fixed_to_none (no shifts).
 pub(super) fn schedule_ssa_greedy_with_diagnostics(
     ops: &mut [SsaOp],
-    enable_valu_shift: bool,
+    // Read-only run parameters (see [`GreedyRunConfig`]).
+    run: GreedyRunConfig<'_>,
     shifted_ops: &mut HashSet<usize>,
-    scratch_budget: usize,
     select_choice_fma_ops: Option<&mut HashSet<usize>>,
     select_sub_cycles: Option<&mut HashMap<usize, i32>>,
     select_fma_cycles: Option<&mut HashMap<usize, i32>>,
     const_add_imm_ops: Option<&mut HashSet<usize>>,
-    bounds_usage: &GreedyBoundsUsage,
-    strategy: &dyn PressurePolicy,
-    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
-    enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    // When Some, use these encodings for ConstChoice (engine from map); do not write to const_add_imm_ops.
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    // When Some, use this set for shift decisions (op in set => place as shifted); do not add to shifted_ops.
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    // When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
     // Verbosity in, budget-overflow record out. Detailed dumps go to stderr only when `verbose`.
     diagnostics: &mut GreedyDiagnostics,
-) -> Result<(usize, bool, usize), String> {
+) -> Result<GreedyOutcome, String> {
     schedule_ssa_greedy_shaped(
         ops,
-        enable_valu_shift,
+        run,
         shifted_ops,
-        scratch_budget,
         select_choice_fma_ops,
         select_sub_cycles,
         select_fma_cycles,
         const_add_imm_ops,
-        bounds_usage,
-        strategy,
-        vector_group_lanes,
-        enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         diagnostics,
         &GreedyShape::default(),
         &mut HashMap::new(),
@@ -1687,7 +1713,7 @@ pub(super) fn schedule_ssa_greedy_with_diagnostics(
 ///   (`shape.split_shift`) produce entries; lowering and address assignment need them.
 ///
 /// # Returns
-/// `((cycles, budget_exceeded, peak_live), agreement)`, or `Err` as for
+/// `(outcome, agreement)`, or `Err` as for
 /// [`schedule_ssa_greedy_with_liveness_agreement`].
 /// After a greedy rerun with fixed ConstChoice encodings: every fixed `AluDerive` the rerun
 /// did not place as a derivation (`derived`, the rerun's `GreedyDiagnostics::const_alu_derive`)
@@ -1711,47 +1737,30 @@ pub(crate) fn reconcile_const_choice_encodings(
 
 pub(crate) fn schedule_ssa_greedy_shaped(
     ops: &mut [SsaOp],
-    enable_valu_shift: bool,
+    // Read-only run parameters (see [`GreedyRunConfig`]).
+    run: GreedyRunConfig<'_>,
     shifted_ops: &mut HashSet<usize>,
-    scratch_budget: usize,
     select_choice_fma_ops: Option<&mut HashSet<usize>>,
     select_sub_cycles: Option<&mut HashMap<usize, i32>>,
     select_fma_cycles: Option<&mut HashMap<usize, i32>>,
     const_add_imm_ops: Option<&mut HashSet<usize>>,
-    bounds_usage: &GreedyBoundsUsage,
-    strategy: &dyn PressurePolicy,
-    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
-    enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
     diagnostics: &mut GreedyDiagnostics,
     shape: &GreedyShape,
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
-) -> Result<((usize, bool, usize), LivenessAgreement), String> {
+) -> Result<(GreedyOutcome, LivenessAgreement), String> {
+    let GreedyRunConfig { scratch_budget, vector_group_lanes, .. } = run;
     if !shape.scratch_pools || shape.pool_caps.is_some() {
         return schedule_ssa_greedy_shaped_once(
             ops,
-            enable_valu_shift,
+            run,
             shifted_ops,
-            scratch_budget,
             select_choice_fma_ops,
             select_sub_cycles,
             select_fma_cycles,
             const_add_imm_ops,
-            bounds_usage,
-            strategy,
-            vector_group_lanes,
-            enable_capacity_deferral,
-            const_choice_fixed_to_load,
-            select_choice_fixed_to_vselect,
-            valu_shift_fixed_to_none,
-            fixed_const_choice_encoding,
-            fixed_shifted_ops,
-            fixed_select_choice_encoding,
+            fixed_choices,
             diagnostics,
             shape,
             shifted_lane_cycles,
@@ -1778,23 +1787,13 @@ pub(crate) fn schedule_ssa_greedy_shaped(
     let words_shape = GreedyShape { scratch_pools: false, pool_caps: None, ..shape.clone() };
     let first = schedule_ssa_greedy_shaped_once(
         ops,
-        enable_valu_shift,
+        run,
         shifted_ops,
-        scratch_budget,
         select_choice_fma_ops.as_deref_mut(),
         select_sub_cycles.as_deref_mut(),
         select_fma_cycles.as_deref_mut(),
         const_add_imm_ops.as_deref_mut(),
-        bounds_usage,
-        strategy,
-        vector_group_lanes,
-        enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         diagnostics,
         &words_shape,
         shifted_lane_cycles,
@@ -1803,13 +1802,13 @@ pub(crate) fn schedule_ssa_greedy_shaped(
     // and the selects forced to that form, which the caller only adds after the call returns.
     // The local copy leaves the caller's set to the caller.
     let mut fma_now: HashSet<usize> = select_choice_fma_ops.as_deref().cloned().unwrap_or_default();
-    if let Some(fixed) = fixed_select_choice_encoding {
+    if let Some(fixed) = fixed_choices.fixed_select_choice_encoding {
         fma_now.extend(
             fixed.iter().filter(|(_, enc)| matches!(enc, SelectChoiceEncoding::Fma)).map(|(id, _)| *id),
         );
     }
     let peaks = scratch_pool_peaks(ops, vector_group_lanes, shifted_lane_cycles, &fma_now, &diagnostics.const_alu_derive)?;
-    if first.0 .1 || peaks.split_words() <= scratch_budget {
+    if first.0.budget_exceeded || peaks.split_words() <= scratch_budget {
         // Within the pools already, or over budget even on words (reported as such).
         return Ok(first);
     }
@@ -1847,23 +1846,13 @@ pub(crate) fn schedule_ssa_greedy_shaped(
     let pools_shape = GreedyShape { pool_caps: Some((n_v, n_s)), ..shape.clone() };
     schedule_ssa_greedy_shaped_once(
         ops,
-        enable_valu_shift,
+        run,
         shifted_ops,
-        scratch_budget,
         select_choice_fma_ops,
         select_sub_cycles,
         select_fma_cycles,
         const_add_imm_ops,
-        bounds_usage,
-        strategy,
-        vector_group_lanes,
-        enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         diagnostics,
         &pools_shape,
         shifted_lane_cycles,
@@ -1890,7 +1879,7 @@ pub(super) fn scratch_pool_peaks(
     select_fma_ops: &HashSet<usize>,
     const_alu_derive_ops: &HashMap<usize, crate::types::AluDeriveInfo>,
 ) -> Result<crate::address_assign::PoolPeaks, String> {
-    let (_, _, intervals, config, scheduled) =
+    let IntervalLiveness { intervals, config, scheduled, .. } =
         interval_liveness_inputs(ops, vector_group_lanes, shifted_lane_cycles, select_fma_ops, const_alu_derive_ops)?;
     let spans = crate::address_assign::compute_value_spans(
         &intervals,
@@ -1902,27 +1891,20 @@ pub(super) fn scratch_pool_peaks(
 /// One greedy run (see [`schedule_ssa_greedy_shaped`]).
 fn schedule_ssa_greedy_shaped_once(
     ops: &mut [SsaOp],
-    enable_valu_shift: bool,
+    // Read-only run parameters (see [`GreedyRunConfig`]).
+    run: GreedyRunConfig<'_>,
     shifted_ops: &mut HashSet<usize>,
-    scratch_budget: usize,
     select_choice_fma_ops: Option<&mut HashSet<usize>>,
     select_sub_cycles: Option<&mut HashMap<usize, i32>>,
     select_fma_cycles: Option<&mut HashMap<usize, i32>>,
     const_add_imm_ops: Option<&mut HashSet<usize>>,
-    bounds_usage: &GreedyBoundsUsage,
-    strategy: &dyn PressurePolicy,
-    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
-    enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
     diagnostics: &mut GreedyDiagnostics,
     shape: &GreedyShape,
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
-) -> Result<((usize, bool, usize), LivenessAgreement), String> {
+) -> Result<(GreedyOutcome, LivenessAgreement), String> {
+    let GreedyRunConfig { vector_group_lanes, .. } = run;
     shifted_lane_cycles.clear();
     // Defensive: this run's derivations only. Every caller today passes fresh diagnostics
     // (the pipeline creates them, and the `pools` rerun replaces them with
@@ -1932,23 +1914,13 @@ fn schedule_ssa_greedy_shaped_once(
     let mut trace = CounterTrace::default();
     let result = schedule_ssa_greedy_core(
         ops,
-        enable_valu_shift,
+        run,
         shifted_ops,
-        scratch_budget,
         select_choice_fma_ops,
         select_sub_cycles,
         select_fma_cycles,
         const_add_imm_ops,
-        bounds_usage,
-        strategy,
-        vector_group_lanes,
-        enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         &mut trace,
         diagnostics,
         shape,
@@ -1964,53 +1936,32 @@ fn schedule_ssa_greedy_shaped_once(
 /// produced (see [`LivenessAgreement`]).
 ///
 /// # Returns
-/// `((cycles, budget_exceeded, peak_live), agreement)`. `Err` if scheduling fails or the
+/// `(outcome, agreement)`. `Err` if scheduling fails or the
 /// counter disagrees with the intervals (a bug in the counter, never a property of the input;
 /// set `SCHEDULER_LIVENESS_AGREEMENT=warn` to continue with a warning).
 pub(super) fn schedule_ssa_greedy_with_liveness_agreement(
     ops: &mut [SsaOp],
-    enable_valu_shift: bool,
+    // Read-only run parameters (see [`GreedyRunConfig`]).
+    run: GreedyRunConfig<'_>,
     shifted_ops: &mut HashSet<usize>,
-    scratch_budget: usize,
     select_choice_fma_ops: Option<&mut HashSet<usize>>,
     select_sub_cycles: Option<&mut HashMap<usize, i32>>,
     select_fma_cycles: Option<&mut HashMap<usize, i32>>,
     const_add_imm_ops: Option<&mut HashSet<usize>>,
-    bounds_usage: &GreedyBoundsUsage,
-    strategy: &dyn PressurePolicy,
-    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
-    enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    // When Some, use these encodings for ConstChoice (engine from map); do not write to const_add_imm_ops.
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    // When Some, use this set for shift decisions (op in set => place as shifted); do not add to shifted_ops.
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    // When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
     // Verbosity in, budget-overflow record out. Detailed dumps go to stderr only when `verbose`.
     diagnostics: &mut GreedyDiagnostics,
-) -> Result<((usize, bool, usize), LivenessAgreement), String> {
+) -> Result<(GreedyOutcome, LivenessAgreement), String> {
     schedule_ssa_greedy_shaped(
         ops,
-        enable_valu_shift,
+        run,
         shifted_ops,
-        scratch_budget,
         select_choice_fma_ops,
         select_sub_cycles,
         select_fma_cycles,
         const_add_imm_ops,
-        bounds_usage,
-        strategy,
-        vector_group_lanes,
-        enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         diagnostics,
         &GreedyShape::default(),
         &mut HashMap::new(),
@@ -2027,15 +1978,15 @@ fn check_liveness_agreement(
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     shifted_lane_cycles: &HashMap<usize, Vec<i32>>,
     trace: &CounterTrace,
-    result: (usize, bool, usize),
+    result: GreedyOutcome,
     const_alu_derive_ops: &HashMap<usize, crate::types::AluDeriveInfo>,
-) -> Result<((usize, bool, usize), LivenessAgreement), String> {
+) -> Result<(GreedyOutcome, LivenessAgreement), String> {
     let agreement = compare_counter_with_intervals(
         ops,
         vector_group_lanes,
         shifted_lane_cycles,
         trace,
-        result.2,
+        result.peak_live,
         const_alu_derive_ops,
     )?;
     // SCHEDULER_LIVENESS_AGREEMENT: any value prints the comparison; `warn` also turns a
@@ -2095,26 +2046,15 @@ fn release_memory_successors(
 
 fn schedule_ssa_greedy_core(
     ops: &mut [SsaOp],
-    enable_valu_shift: bool,
+    // Read-only run parameters (see [`GreedyRunConfig`]).
+    run: GreedyRunConfig<'_>,
     shifted_ops: &mut HashSet<usize>,
-    scratch_budget: usize,
     select_choice_fma_ops: Option<&mut HashSet<usize>>,
     select_sub_cycles: Option<&mut HashMap<usize, i32>>,
     select_fma_cycles: Option<&mut HashMap<usize, i32>>,
     mut const_add_imm_ops: Option<&mut HashSet<usize>>,
-    bounds_usage: &GreedyBoundsUsage,
-    strategy: &dyn PressurePolicy,
-    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
-    enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    // When Some, use these encodings for ConstChoice (engine from map); do not write to const_add_imm_ops.
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    // When Some, use this set for shift decisions (op in set => place as shifted); do not add to shifted_ops.
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    // When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
     // Out: what the live-word counter did, for the comparison with interval liveness.
     trace: &mut CounterTrace,
     // Verbosity in, budget-overflow record out. Detailed dumps go to stderr only when `verbose`.
@@ -2123,9 +2063,25 @@ fn schedule_ssa_greedy_core(
     shape: &GreedyShape,
     // Out: per-lane cycles of split shifts.
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
-) -> Result<(usize, bool, usize), String> {
+) -> Result<GreedyOutcome, String> {
+    let GreedyRunConfig {
+        enable_valu_shift,
+        scratch_budget,
+        bounds_usage,
+        strategy,
+        vector_group_lanes,
+        enable_capacity_deferral,
+    } = run;
+    let GreedyFixedChoices {
+        const_choice_fixed_to_load,
+        select_choice_fixed_to_vselect,
+        valu_shift_fixed_to_none,
+        fixed_const_choice_encoding,
+        fixed_shifted_ops,
+        fixed_select_choice_encoding,
+    } = fixed_choices;
     if ops.is_empty() {
-        return Ok((0, false, 0));
+        return Ok(GreedyOutcome { cycles: 0, budget_exceeded: false, peak_live: 0 });
     }
 
     // Build op_id -> index mapping
@@ -3952,19 +3908,19 @@ fn schedule_ssa_greedy_core(
     diagnostics.pace_shifted = pace_shifted;
     diagnostics.emit(peak_live_words, scratch_budget);
 
-    Ok((cycle, budget_exceeded, peak_live_words))
+    Ok(GreedyOutcome { cycles: cycle, budget_exceeded, peak_live: peak_live_words })
 }
 
 /// Schedule SSA ops using a greedy list scheduler with VALU→ALU shifting.
 /// Uses default scratch budget of 1536 (hardware limit).
 ///
-/// Returns `(cycles, budget_exceeded, peak_live)`. If budget was exceeded,
+/// Returns the [`GreedyOutcome`]. If budget was exceeded,
 /// logs a warning but returns success - caller can decide whether to use CP-SAT.
 pub(super) fn schedule_ssa_greedy_with_shift(
     ops: &mut [SsaOp],
     enable_valu_shift: bool,
     shifted_ops: &mut HashSet<usize>,
-) -> Result<(usize, bool, usize), String> {
+) -> Result<GreedyOutcome, String> {
     // Use hardware scratch budget
     schedule_ssa_greedy_with_shift_budget(ops, enable_valu_shift, shifted_ops, 1536)
 }

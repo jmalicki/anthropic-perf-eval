@@ -190,26 +190,30 @@ impl Pass for GreedySchedulePass {
         }
         let mut shifted_lane_cycles = std::collections::HashMap::new();
         let greedy_budget = ctx.greedy_budget();
-        let ((cycles, budget_exceeded, peak_live), _agreement) =
+        let (ssa_greedy::GreedyOutcome { cycles, budget_exceeded, peak_live }, _agreement) =
             ssa_greedy::schedule_ssa_greedy_shaped(
                 &mut ctx.ops,
-                enable_valu_shift,
+                ssa_greedy::GreedyRunConfig {
+                    enable_valu_shift,
+                    scratch_budget: greedy_budget,
+                    bounds_usage: &bounds_usage,
+                    strategy: &*strategy,
+                    vector_group_lanes: vgl,
+                    enable_capacity_deferral,
+                },
                 &mut ctx.greedy_decisions.shifted_ops,
-                greedy_budget,
                 Some(&mut select_fma_ops),
                 Some(&mut ctx.greedy_decisions.select_sub_cycles),
                 Some(&mut ctx.greedy_decisions.select_fma_cycles),
                 Some(&mut add_imm_ops),
-                &bounds_usage,
-                &*strategy,
-                vgl,
-                enable_capacity_deferral,
-                const_choice_fixed_to_load,
-                select_choice_fixed_to_vselect,
-                valu_shift_fixed_to_none,
-                forced.const_choice.as_ref(),
-                forced.shifted_ops.as_ref(),
-                forced.select_choice.as_ref(),
+                ssa_greedy::GreedyFixedChoices {
+                    const_choice_fixed_to_load,
+                    select_choice_fixed_to_vselect,
+                    valu_shift_fixed_to_none,
+                    fixed_const_choice_encoding: forced.const_choice.as_ref(),
+                    fixed_shifted_ops: forced.shifted_ops.as_ref(),
+                    fixed_select_choice_encoding: forced.select_choice.as_ref(),
+                },
                 &mut diagnostics,
                 &shape,
                 &mut shifted_lane_cycles,

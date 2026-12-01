@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::address_assign::AddressAssignmentResult;
 use crate::cpsat_scheduler::OptionalConstraintGroup;
-use crate::types::{Engine, MachineConfig, Op, Opcode, Operand, SsaId, SsaOp, UsageAccounting, VReg, VarType};
+use crate::types::{Engine, MachineConfig, Op, Opcode, Operand, SsaId, SsaOp, UsageAccounting, VReg};
 use crate::types::SlotVal;
 
 use super::config::{fma_multiplier, AccessEncoding, KernelConfig};
@@ -75,8 +75,8 @@ pub struct SsaScheduleResult {
     pub budget_exceeded: bool,
     /// Usage accounting: breakdown by round and var_type
     pub usage_accounting: UsageAccounting,
-    /// VReg metadata for liveness debugging: (var_type, phase, round)
-    pub vreg_metadata: HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)>,
+    /// VReg metadata for liveness debugging (see [`crate::address_assign::VRegMeta`])
+    pub vreg_metadata: HashMap<VReg, crate::address_assign::VRegMeta>,
     /// Individual ALU cycle assignments for shifted VALU ops (from CP-SAT)
     /// Maps op_id -> [cycle0, cycle1, ..., cycle7] (8 cycles, one per ALU op)
     pub shifted_alu_cycles: HashMap<usize, Vec<i32>>,

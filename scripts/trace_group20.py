@@ -825,7 +825,7 @@ def main():
                     print(f"    Found at cycle {cycle}, s{addr}")
                     found = True
         if not found:
-            print(f"    NOT FOUND anywhere in scratch!")
+            print("    NOT FOUND anywhere in scratch!")
 
     # Now let's look at the expected idx values after each round
     for h in range(args.rounds):
@@ -848,7 +848,7 @@ def main():
         if found_cycles:
             print(f"    Found at: {found_cycles[:10]}{'...' if len(found_cycles) > 10 else ''}")
         else:
-            print(f"    NOT FOUND")
+            print("    NOT FOUND")
 
     # Final analysis: check if the tree values loaded for group 20 are correct
     # by looking at what memory addresses the loads use

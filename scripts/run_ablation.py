@@ -664,7 +664,7 @@ Examples:
 
     log_files = [r.get('log_file') for r in results if r.get('log_file')]
     if log_files:
-        print(f"\nSolver logs:")
+        print("\nSolver logs:")
         for lf in log_files:
             print(f"  - {lf}")
 

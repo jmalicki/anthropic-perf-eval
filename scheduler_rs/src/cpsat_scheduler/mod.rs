@@ -152,16 +152,11 @@
 //! maturin develop --features cpsat
 //! ```
 
-// Re-imports from crate::types — needed so that test modules' `use super::*` works
-// (in Rust, `use` items are private by default; `pub use` makes them visible to child modules)
-#[allow(unused_imports)]
-pub use std::collections::{HashMap, HashSet, VecDeque};
-#[allow(unused_imports)]
-pub use std::ops::Not;
-#[allow(unused_imports)]
-pub use std::str::FromStr;
-#[allow(unused_imports)]
-pub use crate::types::{Engine, MachineConfig, Op, Opcode, Operand, PrecedenceOffset, SsaOp, VReg, VLEN};
+// Re-imports from std and crate::types that test modules reach through `use super::*`
+// (in Rust, `use` items are private by default; `pub use` makes them visible to child modules).
+// Each one is needed: removing it breaks `cargo check --features cpsat --tests`.
+pub use std::collections::{HashMap, HashSet};
+pub use crate::types::{MachineConfig, SsaOp, VReg};
 
 pub mod config;
 pub mod cse_groups;
@@ -180,7 +175,7 @@ mod tests;
 
 // Re-exports: all public items from sub-modules
 pub use config::{
-    ConstChoiceMode, CpsatLaneModel, CpsatObjective, CpsatResult, CpsatStatus, CpsatTuning,
+    ConstChoiceMode, CpsatLaneModel, CpsatObjective, CpsatStatus, CpsatTuning,
     ChoiceCountRow, ChoiceRestrictions, CumulativePropagator, MakespanRows, SymmetryRows,
     OptionalConstraintGroup,
     ScratchTime, SelectChoiceMode, ValuShiftMode,
@@ -188,7 +183,7 @@ pub use config::{
 pub use legacy::{compute_asap, compute_alap};
 pub use cse_groups::{build_cse_groups, CseGroup, CseGroupResult};
 pub use bounds::{
-    AsapAlapTightening, CapacityLowerBoundResult, CpsatConfig, CpsatResultWithShift, LiveInterval,
+    AsapAlapTightening, CapacityLowerBoundResult, LiveInterval,
     SsaCpsatConfig, SsaCpsatHints, SsaCpsatResult,
     compute_capacity_lower_bound_global, compute_live_intervals, compute_max_latency_critical_path,
     compute_ssa_alap, compute_ssa_asap,
@@ -200,7 +195,7 @@ pub use window::{CpsatWindow, WindowReference, WindowRegion, WindowRegionCounts}
 
 // Re-exports needed by tests (via `use super::*;` in test modules)
 #[cfg(test)]
-pub(crate) use bounds::{diagnose_precedence_bounds, fix_precedence_bounds_fixpoint};
+pub(crate) use bounds::{diagnose_precedence_bounds, fix_precedence_bounds_fixpoint, PrecedenceDiagnosis};
 #[cfg(all(test, feature = "cpsat"))]
 pub(crate) use validation::validate_ssa_slot_limits;
 

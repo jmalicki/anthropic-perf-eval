@@ -3345,7 +3345,8 @@ mod precedence_offset_tests {
         alap.insert(1, 6);
         alap.insert(2, 7);
 
-        let (viol, samples, empty) = diagnose_precedence_bounds(&ops, &asap, &alap, &shiftable_set);
+        let PrecedenceDiagnosis { edge_violations: viol, samples, empty_domains: empty } =
+            diagnose_precedence_bounds(&ops, &asap, &alap, &shiftable_set);
         assert!(viol >= 1, "Should detect ASAP violation, got {}", viol);
         assert!(!samples.is_empty(), "Should have sample violations");
         assert_eq!(empty, 0);
@@ -3363,7 +3364,8 @@ mod precedence_offset_tests {
         let mut alap: HashMap<usize, i32> = HashMap::new();
         alap.insert(0, 5); // Empty: asap=10 > alap=5
 
-        let (viol, _samples, empty) = diagnose_precedence_bounds(&ops, &asap, &alap, &shiftable_set);
+        let PrecedenceDiagnosis { edge_violations: viol, empty_domains: empty, .. } =
+            diagnose_precedence_bounds(&ops, &asap, &alap, &shiftable_set);
         assert_eq!(empty, 1, "Should detect 1 empty domain");
         assert_eq!(viol, 0); // No edges to violate
     }
@@ -3380,7 +3382,8 @@ mod precedence_offset_tests {
         let asap = compute_ssa_asap(&ops, &shiftable_set);
         let alap = compute_ssa_alap(&ops, 10, &shiftable_set);
 
-        let (viol, samples, empty) = diagnose_precedence_bounds(&ops, &asap, &alap, &shiftable_set);
+        let PrecedenceDiagnosis { edge_violations: viol, samples, empty_domains: empty } =
+            diagnose_precedence_bounds(&ops, &asap, &alap, &shiftable_set);
         assert_eq!(viol, 0, "Should have no violations, got {:?}", samples);
         assert_eq!(empty, 0);
     }
@@ -3414,7 +3417,8 @@ mod precedence_offset_tests {
         assert_eq!(*fixed_asap.get(&2).unwrap(), 2); // Fixed: 1 + 1
 
         // ALAP should still be consistent
-        let (viol, _, empty) = diagnose_precedence_bounds(&ops, &fixed_asap, &fixed_alap, &shiftable_set);
+        let PrecedenceDiagnosis { edge_violations: viol, empty_domains: empty, .. } =
+            diagnose_precedence_bounds(&ops, &fixed_asap, &fixed_alap, &shiftable_set);
         assert_eq!(viol, 0, "Fixpoint should resolve all violations");
         assert_eq!(empty, 0);
     }
@@ -3459,7 +3463,8 @@ mod precedence_offset_tests {
         let (fixed_asap, fixed_alap) = fix_precedence_bounds_fixpoint(&ops, &asap, &alap, &shiftable_set);
 
         // Precedence O2 >= O1+1 with O2 in [0,1] forces O1 <= 0; but O1's ASAP is 1 => empty domain
-        let (_, _, empty_domain_count) = diagnose_precedence_bounds(&ops, &fixed_asap, &fixed_alap, &shiftable_set);
+        let PrecedenceDiagnosis { empty_domains: empty_domain_count, .. } =
+            diagnose_precedence_bounds(&ops, &fixed_asap, &fixed_alap, &shiftable_set);
         assert!(empty_domain_count >= 1, "T7-two-step: fixpoint should produce at least one empty domain (known composition failure)");
     }
 

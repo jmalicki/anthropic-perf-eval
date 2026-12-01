@@ -154,7 +154,7 @@ def main() -> None:
         latest_res = could_run_ops[0].get("latest_dep_result", -1)
         print(f"  3. Domain [ASAP,ALAP]: not in JSON. Op was at {op['cycle']} so ALAP >= {op['cycle']}. So C={C} is in domain if ASAP <= {C}. From precedence ASAP <= latest_dep_result = {latest_res}. So domain DOES NOT preclude C (unless ASAP bug).")
         # 4. Cumulative
-        print(f"  4. Cumulative: C is empty (0 ops at C). Capacity at C is full. DOES NOT preclude C.")
+        print("  4. Cumulative: C is empty (0 ops at C). Capacity at C is full. DOES NOT preclude C.")
         print("  Conclusion: No constraint visible in the data precludes this op from cycle C. Solver/tie-breaker left it at C+1.")
 
     if args.json_out:

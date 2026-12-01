@@ -42,6 +42,8 @@ pub(crate) mod address_forms;
 pub(crate) mod affine_packet_address;
 pub(crate) mod two_bit_path;
 pub(crate) mod coalesce_loads;
+pub(crate) mod header_read;
+pub(crate) mod pointer_increments;
 pub mod cost;
 pub mod critical_path;
 pub mod graph;

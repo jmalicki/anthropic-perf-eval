@@ -31,7 +31,7 @@ The 880 consumes raw nodes at rounds 0, 8, 9 and 10. It spends 1,024 explicit ta
 
 ## Our graded 895
 
-Our 895 executes those same nine common operations and the lazy tail XOR on all 4,096 lane-rounds. All four FMAs are real VALU instructions across all programs, for 2,048 native hash FMA slots per kernel. The 895 restores C5 after the tail XOR on all 256 lanes of rounds 7, 8, 9 and 15. It consumes raw nodes on rounds 0, 8, 9 and 10. All 3,584 of its observed traversal parity operations compute the normalized lazy bit with AND. The 861/864 save one full round of C5 corrections by using an adjusted node at depth 8. [Graded 895 reproducer](../../scripts/verify_address_execution_contracts.py)
+Our 895 executes those same nine common operations and the lazy tail XOR on all 4,096 lane-rounds. All four FMAs are real VALU instructions across all programs, for 2,048 native hash FMA slots per kernel. The 895 restores C5 after the tail XOR on all 256 lanes of rounds 7, 8, 9 and 15. It consumes raw nodes on rounds 0, 8, 9 and 10. All 3,584 of its observed traversal parity operations compute the normalized lazy bit with AND. The 861/864 save one full round of C5 corrections by using an adjusted node at depth 8. They pay the same 256 lanes as scalar XORs of the raw depth-8 words with C5, done while building the packet records. Those XORs fall in the remainder row below. The 895, 861, 864 and 865 each execute 1,279 C5 XOR lanes; the 880 executes 1,297 ([hash-tail-fold](hash-tail-fold.md)). [Graded 895 reproducer](../../scripts/verify_address_execution_contracts.py)
 
 | Actual dynamic arithmetic in scalar lanes | 895 | 880 | 864 | 861 |
 |---|---:|---:|---:|---:|

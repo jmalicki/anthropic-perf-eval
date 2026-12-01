@@ -33,6 +33,8 @@ A historical 16-round whole-kernel CP-SAT run built **109,240 variables and 584,
 
 The same 32-site instance also shows what branch restrictions bought us. One branch required all sites to use a single address encoding. Both runs built 2,870 variables. CP-SAT presolve retained 2,128 with all encodings open and 1,018 in the restricted branch. Both runs timed out after 60 seconds. The next model-size milestone is to omit alternatives excluded by Stage 1 when constructing each branch and measure the variable count *before* presolve. [Unrestricted slice](studies/stage2-model-size/dense32.mono.json) · [Single-encoding branch](studies/stage2-model-size/dense32.allb.json)
 
+Current sizes on the 895 incumbent (2026-12-01, `eadfe848`): the whole-program scheduling model has **79,744 variables, 343,045 constraints and 57,624 intervals** (13,347 SSA ops; 79,028 variables after presolve); Stage 1's models have 111 to 201 variables. [CPSAT_MODEL_SIZES.md](CPSAT_MODEL_SIZES.md)
+
 ### Known limits of today's split
 
 - Stage 1 decides one family at a time. The refinement doc says these sequential decisions leave joint search over access counts, placement and rewrites open ([EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md#cp-sat-refinement-with-measured-issue-demand-november-29-2026)).

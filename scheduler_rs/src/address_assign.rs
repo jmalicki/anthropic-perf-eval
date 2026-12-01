@@ -685,8 +685,9 @@ pub fn compute_peak_liveness(intervals: &HashMap<VReg, LiveInterval>) -> usize {
 /// the one-pass allocator's expiry loop (replaced by the two-pass allocator, commit 3a47ccbb): a
 /// value read at `c` may hand its address to one written at `c` (`2c < 2c + 1`); a point interval
 /// at `c` conflicts with anything read or written at `c`; two values written at the same cycle
-/// always conflict (that loop's per-cycle `addrs_written_this_cycle` set). An interval with `end < start` (a precedence bug reported elsewhere) is treated as the
-/// point interval at `start`, which only makes it conflict with more values.
+/// always conflict (that loop's per-cycle `addrs_written_this_cycle` set). An interval with
+/// `end < start` (a precedence bug reported elsewhere) is treated as the point interval at
+/// `start`, which only makes it conflict with more values.
 ///
 /// # Arguments
 /// * `interval` - Live interval `[start, end]` from `compute_live_intervals`
@@ -1698,12 +1699,23 @@ pub struct VRegDebugInfo {
     pub is_dead: bool,
 }
 
+/// Emission metadata of one VReg, taken from the op that defines it.
+#[derive(Debug, Clone, Default)]
+pub struct VRegMeta {
+    /// Variable kind of the defining op, if known.
+    pub var_type: Option<VarType>,
+    /// Emission phase label (`branch_r3` for a Branch-phase op of round 3).
+    pub phase: Option<String>,
+    /// Round of the defining op, if known.
+    pub round: Option<usize>,
+}
+
 /// Build VReg metadata from SSA ops.
 ///
-/// Returns a map from VReg to (VarType, phase, round).
+/// Returns a map from VReg to its [`VRegMeta`].
 pub fn build_vreg_metadata(
     ops: &[SsaOp],
-) -> HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)> {
+) -> HashMap<VReg, VRegMeta> {
     let mut metadata = HashMap::new();
     for op in ops {
         if let Some(dest) = op.dest {
@@ -1719,7 +1731,7 @@ pub fn build_vreg_metadata(
                 }
             });
             let round = op.source_info.as_ref().and_then(|s| s.round);
-            metadata.insert(dest, (op.var_type, phase, round));
+            metadata.insert(dest, VRegMeta { var_type: op.var_type, phase, round });
         }
     }
     metadata
@@ -1729,7 +1741,7 @@ pub fn build_vreg_metadata(
 pub fn build_vreg_debug_info(
     intervals: &HashMap<VReg, LiveInterval>,
     vreg_to_addr: &HashMap<VReg, i64>,
-    vreg_metadata: &HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)>,
+    vreg_metadata: &HashMap<VReg, VRegMeta>,
 ) -> Vec<VRegDebugInfo> {
     let mut infos: Vec<VRegDebugInfo> = intervals
         .iter()
@@ -1749,10 +1761,10 @@ pub fn build_vreg_debug_info(
             // For now, approximate: if end == start + 1, it might be dead.
             let is_dead = interval.end == interval.start + 1;
 
-            let (var_type, phase, round) = vreg_metadata
+            let VRegMeta { var_type, phase, round } = vreg_metadata
                 .get(vreg)
                 .cloned()
-                .unwrap_or((None, None, None));
+                .unwrap_or_default();
 
             VRegDebugInfo {
                 id,
@@ -1784,7 +1796,7 @@ pub fn build_vreg_debug_info(
 pub fn compute_liveness_curve(
     intervals: &HashMap<VReg, LiveInterval>,
     max_cycle: i32,
-    vreg_metadata: &HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)>,
+    vreg_metadata: &HashMap<VReg, VRegMeta>,
 ) -> Vec<CycleLiveness> {
     if intervals.is_empty() || max_cycle < 0 {
         return vec![];
@@ -1832,7 +1844,7 @@ pub fn compute_liveness_curve(
             let size = vreg.size();
             total_live_words += size;
 
-            if let Some((var_type, _, _)) = vreg_metadata.get(vreg) {
+            if let Some(VRegMeta { var_type, .. }) = vreg_metadata.get(vreg) {
                 let key = var_type
                     .map(|vt| format!("{:?}", vt))
                     .unwrap_or_else(|| "Unknown".to_string());
@@ -1857,7 +1869,7 @@ pub fn compute_liveness_curve(
 /// Compute liveness summary statistics.
 pub fn compute_liveness_summary(
     intervals: &HashMap<VReg, LiveInterval>,
-    vreg_metadata: &HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)>,
+    vreg_metadata: &HashMap<VReg, VRegMeta>,
 ) -> LivenessSummary {
     if intervals.is_empty() {
         return LivenessSummary {

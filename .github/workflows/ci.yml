@@ -22,6 +22,35 @@ env:
   PYTEST_ADDOPTS: "--durations=30"
 
 jobs:
+  # Static checks (ruff, ty): seconds, no OR-Tools, no build. Not a required check (main has no
+  # branch protection); see CLAUDE.md "Lint, format, type check" for when checks become blocking.
+  # Format checks (ruff format, cargo fmt) join this job with the one-off reformat commit.
+  lint:
+    name: Lint (ruff, ty)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          # Explicit path: the default '**/uv.lock' glob walks the tree and dies with ELOOP on
+          # the self-referential symlink .claude/.cursor.
+          cache-dependency-glob: uv.lock
+
+      # ty resolves third-party imports (numpy, z3, ortools) from the project venv. No Rust:
+      # scheduler_rs is typed as Any ([tool.ty.analysis] in pyproject.toml).
+      - name: Create project venv
+        run: uv sync
+
+      - name: ruff check
+        run: uv run ruff check --output-format github .
+
+      - name: ty check
+        # Concise, not GitHub annotations: the baseline's warnings would annotate every PR.
+        run: uv run ty check --output-format concise
+
   # scheduler_rs unit tests (debug profile, --features cpsat; deep-tests tests are ignored).
   rust:
     name: Rust tests (scheduler_rs)
@@ -42,6 +71,8 @@ jobs:
           cache-dependency-glob: uv.lock
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -54,6 +85,12 @@ jobs:
 
       - name: Rust tests (shallow)
         run: ./scripts/test.sh rust-shallow
+
+      # Warnings only, never fails the job (baseline not clean yet). Runs in this job so it
+      # reuses the job's dependency cache instead of a second checkout and OR-Tools setup.
+      - name: clippy (warnings only)
+        continue-on-error: true
+        run: ./scripts/test.sh clippy --message-format short
 
   # Release build of the extension, then everything that imports it.
   python:

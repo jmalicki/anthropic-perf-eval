@@ -612,21 +612,6 @@ impl CpsatTuning {
     }
 }
 
-/// Result from CP-SAT scheduling
-#[derive(Debug, Clone)]
-pub struct CpsatResult {
-    /// Cycle assignment for each op (indexed by op position in input slice)
-    pub cycle_assignments: Vec<i32>,
-    /// Total makespan (number of cycles)
-    pub makespan: usize,
-    /// Solver status
-    pub status: CpsatStatus,
-    /// Time spent solving (seconds)
-    pub solve_time_secs: f64,
-    /// Optimality gap (0.0 = optimal)
-    pub gap: f64,
-}
-
 /// CP-SAT solver status
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CpsatStatus {

@@ -123,10 +123,4 @@ impl SymmetryOrdering {
             }
         }
     }
-
-    /// Return true if at least one group has more than one op (non-trivial ordering).
-    #[allow(dead_code)]
-    pub fn has_ordering(&self) -> bool {
-        self.groups.values().any(|v| v.len() >= 2)
-    }
 }
