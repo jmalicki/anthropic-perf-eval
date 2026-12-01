@@ -554,12 +554,17 @@ impl ProblemSpec {
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
-        self.packet_records.iter().copied().find(|r| r.depth == depth).map(PacketRecord::table)
+        self.packet_records.iter().find(|r| r.depth == depth).map(PacketRecord::table)
     }
 
-    pub(super) fn packet_record_lookup(&self, depth: usize) -> RecordLookup {
+    pub(super) fn packet_record_uses(&self, depth: usize, group: usize) -> bool {
         self.packet_records.iter().find(|record| record.depth == depth)
-            .map_or(RecordLookup::Mirrored, |record| record.lookup)
+            .is_none_or(|record| record.uses_group(group))
+    }
+
+    pub(super) fn packet_record_uses_anchor(&self, depth: usize, group: usize) -> bool {
+        self.packet_records.iter().find(|record| record.depth == depth)
+            .is_some_and(|record| record.uses_anchor(group))
     }
 
     /// Match a producer and its consumers inside the same tree visit.
@@ -624,7 +629,9 @@ impl ProblemSpec {
     /// every group: `Gather` unless `selects_cached_level`, then `Standard` or the bit-driven
     /// encoding of `cached_select`.
     pub fn access_encoding(&self, rnd: usize, tree_depth: usize, g: usize) -> AccessEncoding {
-        if !self.packet_records.is_empty() && self.packet_visit(rnd).is_some() {
+        if !self.packet_records.is_empty() && self.packet_visit(rnd)
+            .is_some_and(|(table, _, _)| self.packet_record_uses(table.depth, g))
+        {
             return AccessEncoding::Gather;
         }
         if g < self.shallow_packet_count(rnd, tree_depth) {
@@ -961,6 +968,18 @@ impl ProblemSpec {
             }
             let table = record.table();
             let mut fields = record.fields.to_vec();
+            let valid_mask = |users: &[usize]| {
+                !users.is_empty() && users.iter().all(|&g| g < self.n_groups())
+                    && users.iter().copied().collect::<std::collections::HashSet<_>>().len() == users.len()
+            };
+            if record.users.as_deref().is_some_and(|users| !valid_mask(users))
+                || record.anchor_users.as_deref().is_some_and(|users| {
+                    record.lookup != RecordLookup::Anchor || !valid_mask(users)
+                        || users.iter().any(|&g| !record.uses_group(g))
+                })
+            {
+                return Err(format!("invalid packet record user groups at depth {}", record.depth));
+            }
             if let Some(anchor) = record.anchor {
                 if anchor.target_depth != record.depth + 2
                     || !self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
@@ -969,12 +988,15 @@ impl ProblemSpec {
                 }
                 fields.push(anchor.field);
             }
-            if record.lookup == RecordLookup::Anchor
-                && !self.packet_records.iter().any(|source| {
+            if record.lookup == RecordLookup::Anchor {
+                let source = self.packet_records.iter().find(|source| {
                     source.anchor.is_some_and(|anchor| anchor.target_depth == record.depth)
-                })
-            {
-                return Err(format!("packet record at depth {} has no incoming anchor", record.depth));
+                });
+                if source.is_none_or(|source| (0..self.n_groups())
+                    .any(|g| record.uses_anchor(g) && !source.uses_group(g)))
+                {
+                    return Err(format!("packet record at depth {} has no incoming anchor for a selected group", record.depth));
+                }
             }
             fields.sort_unstable();
             if fields != (0..table.stride()).collect::<Vec<_>>() {

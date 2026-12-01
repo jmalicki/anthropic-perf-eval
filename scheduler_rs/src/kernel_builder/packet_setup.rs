@@ -22,7 +22,7 @@ pub struct PacketAnchor {
     pub target_depth: usize,
 }
 
-#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PacketRecord {
     pub depth: usize,
@@ -31,6 +31,10 @@ pub struct PacketRecord {
     pub anchor: Option<PacketAnchor>,
     #[serde(default)]
     pub lookup: RecordLookup,
+    /// Groups that read the shared record; omitted means every group.
+    pub users: Option<Vec<usize>>,
+    /// Restrict an anchor lookup to these users; other users use mirrored lookup.
+    pub anchor_users: Option<Vec<usize>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -42,11 +46,20 @@ pub enum RecordLookup {
 }
 
 impl PacketRecord {
-    pub(super) fn table(self) -> PacketTable {
+    pub(super) fn table(&self) -> PacketTable {
         PacketTable {
             depth: self.depth, levels: 2, offset: self.offset, aligned: false,
             fields: self.fields, anchor: self.anchor,
         }
+    }
+
+    pub(super) fn uses_group(&self, group: usize) -> bool {
+        self.users.as_ref().is_none_or(|users| users.contains(&group))
+    }
+
+    pub(super) fn uses_anchor(&self, group: usize) -> bool {
+        self.lookup == RecordLookup::Anchor && self.uses_group(group)
+            && self.anchor_users.as_ref().is_none_or(|users| users.contains(&group))
     }
 }
 

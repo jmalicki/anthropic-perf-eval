@@ -60,7 +60,7 @@ def main(argv=None):
                         help="measured packet-address carries on the best and alternate packet plans")
     parser.add_argument("--provider-budget", type=int, default=0,
                         help="number of compatible Stage 1 provider covers to materialize and score")
-    parser.add_argument("--provider-family", choices=("address", "packet-records"), default="address",
+    parser.add_argument("--provider-family", choices=("address", "packet-records", "record-groups"), default="address",
                         help="native provider discovery to apply with --provider-budget")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
     parser.add_argument("--show-scheduled-cycles", action="store_true",
@@ -315,6 +315,8 @@ def main(argv=None):
     if args.provider_budget:
         if args.provider_family == "packet-records":
             from scripts import emission_record_choices as adapter
+        elif args.provider_family == "record-groups":
+            from scripts import emission_group_record_choices as adapter
         else:
             from scripts import emission_provider_choices as adapter
         from solver.count_bounds.providers import solve as solve_providers
@@ -334,6 +336,15 @@ def main(argv=None):
             else:
                 source = json.loads(capture.read_text())
                 discovery = {"source": "providers", "family": args.provider_family}
+                if args.provider_family == "record-groups":
+                    discovery["incumbent_simulator_cycles"] = best
+                    discovery["released_seed_options"] = sorted(name for name, value in options.items()
+                                                                 if value != source_options.get(name))
+                    if forms := options.get("address_forms"):
+                        from scripts.address_forms_producer import match_sites
+
+                        discovery["seed_address_choices_pending"] = len(forms)
+                        discovery["fresh_packet_address_sites"] = len(match_sites(source))
                 try:
                     problem, recipes, scope = adapter.discover(source, rows=rows, options=source_options)
                 except ValueError as exc:

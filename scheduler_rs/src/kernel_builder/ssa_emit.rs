@@ -49,8 +49,9 @@ impl SsaTickTockKernelBuilder {
         if self.config.spec.shallow_packet_groups.iter().any(|&n| n > 0) {
             self.emit_packet_setup(self.config.spec.shallow_packet_table());
         }
-        for record in self.config.spec.packet_records.clone() {
-            self.emit_packet_setup(record.table());
+        let record_tables: Vec<_> = self.config.spec.packet_records.iter().map(|record| record.table()).collect();
+        for table in record_tables {
+            self.emit_packet_setup(table);
         }
 
         // Main loop
@@ -1894,13 +1895,14 @@ impl SsaTickTockKernelBuilder {
                 self.emit.set_iter_group(it, g);
                 let group_packet = packet.and_then(|(table, count, levels)| {
                     let used = self.config.spec.packet_levels_for_group(levels, g);
-                    (g < count && tree_depth < table.depth + used).then_some((table, used))
+                    (g < count && tree_depth < table.depth + used
+                        && self.config.spec.packet_record_uses(table.depth, g)).then_some((table, used))
                 });
                 if let Some((table, levels)) = group_packet {
                     if let Some((stride, base)) = packet_terms {
                         let round = self.emit.current_round.unwrap();
                         self.ctx.last_gather_round[g] = Some(round);
-                        let anchored = self.config.spec.packet_record_lookup(tree_depth) == super::config::RecordLookup::Anchor;
+                        let anchored = self.config.spec.packet_record_uses_anchor(tree_depth, g);
                         let addr = if anchored {
                             let anchor = self.ctx.packet_anchor[g].take().unwrap();
                             let path = &self.ctx.path_bits[g];
