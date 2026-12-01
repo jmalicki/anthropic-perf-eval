@@ -136,6 +136,7 @@ pub struct SsaScratchContext {
     /// Broadcast of k + 2 - forest_p for the layout-independent recurrence.
     pub deep_pointer_bias: Option<VReg>,
     pub deep_pointer_bias_minus_one: Option<VReg>,
+    pub deep_terminal_scalar_bias: Option<(VReg, VReg)>,
     /// `[n_iters][UNROLL]`: `v_nv` is the raw loaded node, the deferred constant still to be
     /// XORed (into the value) by `emit_xor` (`reassociate_gather_xor`).
     pub nv_raw: Vec<Vec<bool>>,
@@ -251,6 +252,7 @@ impl SsaScratchContext {
             deep_pointer_input: vec![None; n_groups],
             deep_pointer_bias: None,
             deep_pointer_bias_minus_one: None,
+            deep_terminal_scalar_bias: None,
             nv_raw: (0..n_iters).map(|_| vec![false; unroll]).collect(),
             select_pushdown: (0..n_iters).map(|_| vec![None; unroll]).collect(),
             v_nv: (0..n_iters).map(|_| vec![None; unroll]).collect(),
