@@ -54,6 +54,7 @@ def test_oracle_matches_study_oracle_adv_correlated():
 
 
 @pytest.mark.deep
+@pytest.mark.timeout(1800)  # all 81 assignments must finish before comparing the optimal sets
 def test_oracle_matches_study_oracle_iso4():
     inst = load(INSTANCE_DIR / "iso4.json")
     orc = json.loads((INSTANCE_DIR / "iso4.oracle_optima.json").read_text())

@@ -115,9 +115,8 @@ def test_deterministic_budget_reaches_the_solver_through_kwargs(tmp_path, monkey
     The budget must travel in those kwargs (not through a side channel), be recorded in
     run_options, and stop the solve.
 
-    2 rounds / batch 32 is the smallest size measured whose full solve does not reach OPTIMAL
-    within 0.5 deterministic time (2 rounds / batch 16 does, in about 7 s), so the solve ends
-    on the budget; the test asserts that instead of assuming it.
+    A short deterministic budget and a single worker make the check independent of the
+    runner's default worker count. Verify both the solver status and the time consumed.
     """
     import json
 
@@ -126,19 +125,24 @@ def test_deterministic_budget_reaches_the_solver_through_kwargs(tmp_path, monkey
 
     monkeypatch.delenv("CPSAT_MAX_DETERMINISTIC_TIME", raising=False)
     sched = tmp_path / "sched.json"
+    budget = 0.2
     kwargs = kernel_build_args.args_to_build_kwargs(
         None, output_json=str(sched), use_git_sha=False,
-        rounds=2, batch_size=32, cpsat_time_limit=300.0, cpsat_deterministic_time=0.5,
+        rounds=2, batch_size=32, cpsat_workers=1,
+        cpsat_time_limit=300.0, cpsat_deterministic_time=budget,
     )
-    assert kwargs["cpsat_deterministic_time"] == 0.5
+    assert kwargs["cpsat_deterministic_time"] == budget
     kwargs["verbose"] = True
     scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)
     with open(sched) as f:
-        assert json.load(f)["run_options"]["cpsat_deterministic_time"] == 0.5
+        assert json.load(f)["run_options"]["cpsat_deterministic_time"] == budget
     captured = capfd.readouterr()
     log = captured.out + captured.err
-    assert "max_deterministic_time: 0.5" in log, "budget did not reach the solver parameters"
-    assert re.search(r"SSA CP-SAT result: .*status Feasible", log), "solve did not end on the budget (OPTIMAL, or no solution)"
+    assert f"max_deterministic_time: {budget}" in log, "budget did not reach the solver parameters"
+    status = re.search(r"SSA CP-SAT result: .*status (\w+)", log)
+    assert status and status[1] == "Feasible", f"unexpected solver status: {status[1] if status else 'missing'}"
+    consumed = re.search(r"^deterministic_time: ([0-9.eE+-]+)$", log, re.MULTILINE)
+    assert consumed and float(consumed[1]) >= budget, "solve stopped before consuming the budget"
     assert "stopped on the wall-clock limit" not in log
 
 
