@@ -52,6 +52,11 @@ def test_frozen_hash_compile_and_negative_mutations(public_tape):
     _, proof = install(public_tape, index, owners, inputs, specs, plan)
     assert proof["proved_generated_words"] == 88
 
+    scalar_fma = [(pc, "alu" if slot[0] == "multiply_add" else engine, slot, node, lane)
+                  for pc, engine, slot, node, lane in plan]
+    with pytest.raises(ValueError, match="multiply_add requires the vector engine"):
+        install(public_tape, index, owners, inputs, specs, scalar_fma)
+
     pc, engine, slot, id, lane = plan[0]
     bad_constant = (pc, engine, (*slot[:-1], slot[-2]), id, lane)
     with pytest.raises(ValueError, match="generated constant drift"):

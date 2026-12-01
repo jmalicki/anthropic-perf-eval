@@ -637,6 +637,8 @@ def install(tape, index, owners, inputs, specs, plan, *, packet_ports=None, link
         pc, engine, slot, id, lane = item
         if not index.window.start <= pc < index.window.stop or engine not in {"alu", "valu"}:
             raise ValueError("generated slot outside the arithmetic region")
+        if slot[0] == "multiply_add" and engine != "valu":
+            raise ValueError("multiply_add requires the vector engine")
         emitted[pc, engine].append((slot, id, lane))
 
     splice, retained, generated = [], {}, {}
