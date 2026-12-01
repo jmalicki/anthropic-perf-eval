@@ -215,8 +215,18 @@ def reuse_setup_schedule(source, target, schedule):
     return pack(schedule["ops"], {}) or {"U": None, "schedule": None, "moved_setups": {}}
 
 
-def upper_bound(inst, method="greedy", time_limit=10.0, det_time=None) -> dict:
-    """``{"U", "source", "schedule"}``, or ``{"U": None, ...}`` when no validated schedule exists."""
+def upper_bound(inst, method="greedy", time_limit=10.0, det_time=None, *, setup_source=None) -> dict:
+    """Return a checked U and schedule, or an unknown bound.
+
+    A supplied ``(source_instance, source_schedule)`` selects constructive
+    reuse. Failure in this scope leaves U unknown without an exact solve.
+    """
+    if setup_source is not None:
+        source, schedule = setup_source
+        result = reuse_setup_schedule(source, inst, schedule)
+        result["source"] = ("compatible setup placement, validated" if result["U"] is not None
+                            else "compatible setup placement supplied no validated target witness")
+        return result
     tried = []
     if method in ("greedy", "greedy-then-exact"):
         sched = greedy_schedule(inst)

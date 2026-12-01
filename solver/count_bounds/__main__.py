@@ -7,7 +7,7 @@ import json
 import sys
 
 from . import fold, offline
-from .upper import greedy_schedule
+from .upper import greedy_schedule, upper_bound
 from .instance import load
 
 
@@ -57,7 +57,18 @@ def main(argv=None):
     ap.add_argument("--offline", action="store_true",
                     help="use checked static row proofs instead of endpoint solves")
     ap.add_argument("--proof-in", help="verify and reuse an offline certificate from bounds")
+    ap.add_argument("--setup-source", help="compatible source instance for constructive upper-witness reuse")
+    ap.add_argument("--setup-schedule", help="validated schedule of that compatible source instance")
     a = ap.parse_args(argv)
+    if bool(a.setup_source) != bool(a.setup_schedule):
+        ap.error("--setup-source and --setup-schedule must be supplied together")
+    if a.setup_source and a.upper is not None:
+        ap.error("--setup-source selects the upper witness; omit --upper")
+    setup_source = None
+    if a.setup_source:
+        with open(a.setup_schedule) as f:
+            source_schedule = json.load(f)
+        setup_source = (load(a.setup_source), source_schedule.get("schedule", source_schedule))
     if a.proof_in:
         a.offline = True
     if not a.offline:
@@ -67,6 +78,7 @@ def main(argv=None):
         ap.error("offline proof uses the source placement or greedy witness")
     if a.address_forms and not a.window:
         ap.error("--address-forms requires --window and a baseline scheduler JSON")
+    source = None
     if a.window:
         from . import from_ssa
 
@@ -84,23 +96,30 @@ def main(argv=None):
             return 2
         print(f"cut {a.instance} [{t0}, {t1}): {rep['ops']} ops, choice sites {rep['choice_sites']}, "
               f"source placement {rep['source_makespan']} cycles (validated)")
-        if a.offline:
-            witness = greedy_schedule(inst) if a.upper == "greedy" else source
-        elif a.upper in (None, "source"):
-            cert = bounds.derive(inst, time_limit=a.time_limit, det_time=a.det_time, schedule=source,
-                                 schedule_source="source window placement")
-        else:
-            cert = bounds.derive(inst, a.upper, a.time_limit, a.det_time)
-        if not a.offline and cert["U"] is not None and source["makespan"] <= cert["U"]:
-            bounds.check_contains(cert, source["encoding"])
     else:
         if a.upper == "source":
             ap.error("--upper source needs --window")
         inst = load(a.instance)
-        if a.offline:
-            witness = greedy_schedule(inst)
+    if setup_source is not None:
+        try:
+            if a.offline:
+                witness = upper_bound(inst, setup_source=setup_source)["schedule"]
+            else:
+                cert = bounds.derive(inst, time_limit=a.time_limit, det_time=a.det_time, setup_source=setup_source)
+        except ValueError as exc:
+            print(f"setup witness refused: {exc}", file=sys.stderr)
+            return 2
+    elif a.offline:
+        witness = source if source is not None and a.upper != "greedy" else greedy_schedule(inst)
+    else:
+        if source is not None and a.upper in (None, "source"):
+            cert = bounds.derive(inst, time_limit=a.time_limit, det_time=a.det_time, schedule=source,
+                                 schedule_source="source window placement")
         else:
-            cert = bounds.derive(inst, a.upper or "greedy-then-exact", a.time_limit, a.det_time)
+            method = a.upper or "greedy-then-exact"
+            cert = bounds.derive(inst, method, a.time_limit, a.det_time)
+    if not a.offline and source is not None and cert["U"] is not None and source["makespan"] <= cert["U"]:
+        bounds.check_contains(cert, source["encoding"])
     if a.offline:
         try:
             if a.proof_in:

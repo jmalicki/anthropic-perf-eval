@@ -1,8 +1,15 @@
 # Reuse an upper witness across capacity alternatives
 
-`reuse_setup_schedule(source, target, schedule)` can turn a checked schedule into a constructive upper bound for the same count-model graph under changed issue budgets, scratch size, or background reservations. The procedure pins the selected encodings and all non-setup issue cycles. For each used shared setup with no external observers, it searches from the first reader minus one back to the source issue cycle. It places the setup at an available slot and then repacks scratch with the existing first-fit allocator. The target validator checks the entire result before any makespan is returned. If the new placement fails, the source placement and a repack remain available as candidates. Failure gives an unknown upper bound.
+`reuse_setup_schedule(source, target, schedule)` can turn a checked schedule into a constructive upper bound for the same count-model graph under changed issue budgets, scratch size, or background reservations. Source and target must retain the same engine names, horizon, site and operation IDs, alternative encodings, dependencies, releases, readers, and pinned memory obligations. Resource budgets, scratch capacity, and explicit background usage or scratch blocks supply the counterfactual. The procedure pins the selected encodings and all non-setup issue cycles. For each used shared setup with no external observers, it searches from the first reader minus one back to the source issue cycle. It places the setup at an available slot and then repacks scratch with the existing first-fit allocator. The target validator checks the entire result before any makespan is returned. If the new placement fails, the source placement and a repack remain available as candidates. Failure gives an unknown upper bound.
 
 Moving the setup later preserves its declared release and its precedence to every fixed reader. Its live interval starts later and ends at the same last read. Exact resource and scratch checks cover the selected placements, and the corresponding lower-bound proof is verified against the new target instance. This constructor uses no endpoint solver. It retains the source timing outside setup and therefore cannot improve the fixed non-setup critical path.
+
+The existing upper-bound pipeline accepts the pair through `upper_bound(target, setup_source=(source, schedule))` and `bounds.derive(target, setup_source=(source, schedule))`. For the offline CLI, pass the same flags when producing and reusing the certificate. The target instance binds its own certificate. A shifted witness transfers neither a source proof nor a source restriction.
+
+```sh
+python -m solver.count_bounds bounds target.json --offline \
+  --setup-source source.json --setup-schedule source-schedule.json --out target-proof.json
+```
 
 ## Evidence
 

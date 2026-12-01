@@ -648,7 +648,7 @@ def test_offline_handoff_on_native_window_matches_endpoints_scope(kernel_2r16, m
                           provider_selection=[], bindings={})['lower_bound'] == env['lower_bound']
 
 
-def test_shareable_setup_retimes_across_scratch_budget():
+def test_shareable_setup_retimes_across_scratch_budget(tmp_path, monkeypatch):
     from solver.count_bounds import offline, oracle as fixed_oracle, upper
 
     source = {
@@ -681,6 +681,29 @@ def test_shareable_setup_retimes_across_scratch_budget():
     assert result == {"U": None, "schedule": None, "moved_setups": {}}
     with pytest.raises(ValueError, match="same scheduling graph"):
         upper.reuse_setup_schedule(source, dict(target, horizon=6), witness)
+
+    def unexpected_solve(*args, **kwargs):
+        pytest.fail("constructive witness reuse called an exact upper or endpoint solver")
+
+    monkeypatch.setattr(stage2, "solve", unexpected_solve)
+    reused = upper.upper_bound(target, method="exact", setup_source=(source, witness))
+    assert reused["U"] == 4 and reused["moved_setups"] == {"setup_shared": [0, 2]}
+    checked = bounds.derive(target, setup_source=(source, witness), endpoint=fake_endpoint("UNKNOWN"))
+    assert checked["U"] == 4 and checked["U_source"] == "compatible setup placement, validated"
+    refused = bounds.derive(unavailable, setup_source=(source, witness), endpoint=unexpected_solve)
+    assert refused["U"] is None and refused["restrictions"] == {}
+
+    from solver.count_bounds.__main__ import main
+
+    source_path, target_path, schedule_path, proof_path = (tmp_path / f"{x}.json" for x in
+                                                           ("source", "target", "schedule", "proof"))
+    source_path.write_text(json.dumps(source))
+    target_path.write_text(json.dumps(target))
+    schedule_path.write_text(json.dumps(witness))
+    monkeypatch.setattr(bounds, "derive", unexpected_solve)
+    assert main(["bounds", str(target_path), "--offline", "--setup-source", str(source_path),
+                 "--setup-schedule", str(schedule_path), "--out", str(proof_path)]) == 0
+    assert json.loads(proof_path.read_text())["upper"] == 4
 
 
 def test_setup_witness_reuses_a_checked_compiler_window():
