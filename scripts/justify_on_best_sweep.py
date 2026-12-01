@@ -96,7 +96,7 @@ def build(options: dict, *, save_kernel: str | None = None) -> dict:
     "scheduled_cycles", "empty_bundles", "verified_shape", "peak_live", "justify"; or
     {"fail": message}."""
     import scheduler_rs
-    from generate_ssa_kernel import cycle_counts, indices_unobserved_after_build, save_kernel_to_json, validate_kernel
+    from generate_ssa_kernel import scored_cycle_counts, indices_unobserved_after_build, save_kernel_to_json, validate_kernel
     from kernel_build_args import build_kernel_with_args
     from verification.kernel_dataflow import check
 
@@ -121,7 +121,7 @@ def build(options: dict, *, save_kernel: str | None = None) -> dict:
         raise AssertionError(f"validation failed: {command(options)}")
     if save_kernel:
         save_kernel_to_json(instrs, save_kernel, 10, 256, 16, 123, values_only=values_only)
-    counts = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
+    counts = scored_cycle_counts(instrs, stats, values_only=values_only)
     return {**counts, "simulator_cycles": counts["cycles"],
             "peak_live": stats.get("peak_live"), "justify": stats.get("greedy_justify_summary")}
 

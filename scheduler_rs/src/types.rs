@@ -1609,6 +1609,9 @@ pub enum MemRegion {
     Indices,
     /// Input/output values (offset = batch element from `inp_values_p`)
     Values,
+    /// Contiguous input indices followed by the input and final values.
+    /// Offsets are relative to the index base.
+    InputStorage { batch_size: usize },
     /// Extra working memory (offset = word from `extra_room_p`)
     ExtraRoom,
     /// Terminal tree window that can reach the first input-index word.
@@ -1624,6 +1627,7 @@ impl MemRegion {
             MemRegion::TreeAndIndexTail => "tree_and_index_tail",
             MemRegion::Indices => "indices",
             MemRegion::Values => "values",
+            MemRegion::InputStorage { .. } => "input_storage",
             MemRegion::ExtraRoom => "extra_room",
         }
     }
@@ -1679,12 +1683,28 @@ impl MemLocation {
 
     /// Whether two memory footprints can touch a common word.
     pub fn may_alias(&self, other: &MemLocation) -> bool {
-        use MemRegion::{Indices, Tree, TreeAndIndexTail};
+        use MemRegion::{Indices, InputStorage, Tree, TreeAndIndexTail, Values};
+        let input_offset = match (self.region, other.region) {
+            (InputStorage { batch_size }, Values) => Some(batch_size as i64),
+            (Values, InputStorage { .. }) => return other.may_alias(self),
+            _ => None,
+        };
+        if let Some(delta) = input_offset {
+            let offset = match other.offset {
+                MemOffset::Const(word) => MemOffset::Const(word + delta),
+                MemOffset::Range { lo, hi } => MemOffset::Range { lo: lo + delta, hi: hi + delta },
+                MemOffset::Pair { first, second } => MemOffset::Pair { first: first + delta, second: second + delta },
+            };
+            return self.may_alias(&Self { region: self.region, offset, width: other.width });
+        }
         match (self.region, other.region) {
             // Without a tree size in the footprint, conservatively alias all tree locations.
             (TreeAndIndexTail, Tree) | (Tree, TreeAndIndexTail) => return true,
-            // Both offsets are relative to the index base.
-            (TreeAndIndexTail, Indices) | (Indices, TreeAndIndexTail) => {}
+            // All offsets here are relative to the index base.
+            (TreeAndIndexTail | InputStorage { .. }, Indices)
+            | (Indices, TreeAndIndexTail | InputStorage { .. })
+            | (InputStorage { .. }, TreeAndIndexTail | InputStorage { .. })
+            | (TreeAndIndexTail, InputStorage { .. }) => {}
             (a, b) if a == b => {}
             _ => return false,
         }

@@ -116,6 +116,8 @@ class Check:
     layouts: dict[str, Summary] = field(default_factory=dict)
     detail: str = ""
     counterexample: tuple[str, dict] | None = None
+    method: str = "enumerated"
+    domain_cases: int | None = None
 
 
 def _choose(expr, route, assignment):
@@ -184,14 +186,24 @@ def _check_layout(layout):
             raise ValueError("discard extends beyond the owned frame")
 
 
-def _run(route, layout, assignment, summary):
+def _run(route, layout, assignment, summary, *, clobber_after_acquire=()):
     memory = {}
     loaded = {}
     writers = {}
     seen = set()
     all_reads = set()
     all_writes = set()
-    for bundle in route.epoch.bundles:
+    bundles = route.epoch.bundles
+    for step in range(len(bundles) + 1):
+        if step == len(route.epoch.acquire):
+            for cell in clobber_after_acquire:
+                # A fresh word per possibly clobbered address. Proving the
+                # epilogue correct for this stronger state covers every body.
+                memory[cell] = ("arbitrary-interior", cell)
+                writers.pop(cell, None)
+        if step == len(bundles):
+            break
+        bundle = bundles[step]
         new_loads = {}
         pending = []
         for event in bundle:
@@ -249,8 +261,7 @@ def _run(route, layout, assignment, summary):
     summary.writes.include(all_writes)
 
 
-def verify(route, layouts, *, case_limit=4096):
-    """Return VERIFIED, INVALID with a counterexample, or UNKNOWN on budget."""
+def _validate(route, layouts, case_limit):
     if type(case_limit) is not int or case_limit < 1:
         raise ValueError("case_limit must be a positive integer")
     if route.unit not in ("byte", "word") or any(
@@ -266,10 +277,19 @@ def verify(route, layouts, *, case_limit=4096):
         raise ValueError("at least one uniquely named layout is required")
     for layout in layouts:
         _check_layout(layout)
+    return layouts
+
+
+def verify(route, layouts, *, case_limit=4096):
+    """Return VERIFIED, INVALID with a counterexample, or UNKNOWN on budget."""
+    layouts = _validate(route, layouts, case_limit)
     total = prod(route.axes.values()) * len(layouts)
     if total > case_limit:
         return Check(
-            "UNKNOWN", 0, detail=f"{total} layout/guard cases exceed {case_limit}"
+            "UNKNOWN",
+            0,
+            detail=f"{total} layout/guard cases exceed {case_limit}",
+            domain_cases=total,
         )
     results = {}
     checked = 0
@@ -286,6 +306,7 @@ def verify(route, layouts, *, case_limit=4096):
                     checked,
                     detail=str(exc),
                     counterexample=(layout.name, assignment),
+                    domain_cases=total,
                 )
             checked += 1
-    return Check("VERIFIED", checked, results)
+    return Check("VERIFIED", checked, results, domain_cases=total)
