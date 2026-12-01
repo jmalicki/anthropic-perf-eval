@@ -34,7 +34,7 @@ def test_literal_program_matches_semantics(capacities, name):
             assert image[target : target + 8] == [entry[f"q{lane}"] for lane in range(8)]
             assert image[:target] == memory[:target]
             assert image[target + 8 :] == memory[target + 8 :]
-        replay_case(fragment, program, ports, scratch_size, entry, memory)
+        replay_case(fragment, program, ports, scratch_size, entry, memory, benchmark=name)
 
 
 def test_packet_allocation_counts_dead_written_tail():

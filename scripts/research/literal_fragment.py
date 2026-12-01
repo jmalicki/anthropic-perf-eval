@@ -5,7 +5,9 @@ from collections import Counter
 from random import Random
 
 from problem import DebugInfo, Machine, SLOT_LIMITS, VLEN
+from solver.count_bounds.fragment_memory import EntryWord, FragmentMemory, WordRegion
 from solver.count_bounds.literal_fragment import Fragment, Statement, compile_literal, evaluate
+from solver.count_bounds.memory_effects import Base, Case, Layout
 
 FULL = {engine: SLOT_LIMITS[engine] for engine in ("alu", "valu", "load", "store", "flow")}
 HALF = {"alu": 6, "valu": 3, "load": 1, "store": 1, "flow": 1}
@@ -62,13 +64,76 @@ def sample(name, inputs, seed):
     return entry, memory
 
 
-def replay_case(fragment, program, ports, scratch_size, entry, memory):
+def memory_contract(name, ports, scratch, memory):
+    """Resolve the shared benchmark memory ABI against the actual entry state."""
+    if name == "warm-packet":
+        pointers = [f"p{lane}" for lane in range(4)]
+        contract = FragmentMemory(
+            reads={pointer: WordRegion(Base(pointer), VLEN) for pointer in pointers},
+            entry_bases={pointer: EntryWord("scratch", ports[pointer]) for pointer in pointers},
+        )
+        layout = Layout(name, len(memory), {}, ())
+        return contract.resolve(layout, memory, scratch), {}
+
+    if name == "bank-handoff":
+        base = Case("odd", (Base("base", -1), Base("base")))
+        contract = FragmentMemory(
+            writes={"cover": WordRegion(base, VLEN)},
+            entry_bases={"base": EntryWord("scratch", ports["base"])},
+            axes={"odd": 2},
+        )
+        layout = Layout(name, len(memory), {}, ((0, len(memory)),))
+        parity = scratch[ports["h0"]] & 1
+        payload = [scratch[ports[f"q{lane}"]] for lane in range(VLEN)]
+        return contract.resolve(layout, memory, scratch, assignment={"odd": parity}), {
+            "cover": payload,
+        }
+
+    raise ValueError(f"unknown memory contract: {name}")
+
+
+class TrackedMemory(list):
+    """Record actual simulator memory accesses without decoding the ISA."""
+
+    def __init__(self, words):
+        super().__init__(words)
+        self.reads = []
+        self.writes = []
+
+    def __getitem__(self, address):
+        self.reads.append(address)
+        return super().__getitem__(address)
+
+    def __setitem__(self, address, value):
+        self.writes.append(address)
+        super().__setitem__(address, value)
+
+
+class ReplayMachine(Machine):
+    def __init__(self, memory, program, scratch_size):
+        super().__init__(memory, program, DebugInfo({}), scratch_size=scratch_size)
+        self.mem = TrackedMemory(self.mem)
+        self.accesses = []
+
+    def step(self, instr, core):
+        self.mem.reads.clear()
+        self.mem.writes.clear()
+        super().step(instr, core)
+        self.accesses.append((tuple(self.mem.reads), tuple(self.mem.writes)))
+
+
+def replay_case(fragment, program, ports, scratch_size, entry, memory, *, benchmark=None):
     expected_words, expected_memory = evaluate(fragment, entry, memory)
-    machine = Machine(memory, program, DebugInfo({}), scratch_size=scratch_size)
+    machine = ReplayMachine(memory, program, scratch_size)
     scratch = machine.cores[0].scratch
     for word in fragment.inputs:
         scratch[ports[word]] = entry[word]
+    if benchmark:
+        frame, payloads = memory_contract(benchmark, ports, scratch, memory)
     machine.run()
+    if benchmark:
+        frame.check_accesses(machine.accesses)
+        frame.check(memory, machine.mem, payloads)
     assert {word: scratch[ports[word]] for word in fragment.outputs} == expected_words
     assert machine.mem == expected_memory
     assert machine.cycle == len(program)
@@ -81,7 +146,7 @@ def run(name, cases):
         program = compile_literal(fragment, ports, scratch_size, capacities)
         for seed in range(cases):
             entry, memory = sample(name, fragment.inputs, seed)
-            replay_case(fragment, program, ports, scratch_size, entry, memory)
+            replay_case(fragment, program, ports, scratch_size, entry, memory, benchmark=name)
         counts = Counter()
         for bundle in program:
             counts.update({engine: len(slots) for engine, slots in bundle.items()})
