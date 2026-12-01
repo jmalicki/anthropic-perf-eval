@@ -4,10 +4,10 @@ import argparse
 from collections import Counter
 from random import Random
 
-from problem import DebugInfo, Machine, SLOT_LIMITS, VLEN
 from solver.count_bounds.fragment_memory import EntryWord, FragmentMemory, WordRegion
 from solver.count_bounds.literal_fragment import Fragment, Statement, compile_literal, evaluate
 from solver.count_bounds.memory_effects import Base, Case, Layout
+from upstream.tests.frozen_problem import DebugInfo, Machine, SLOT_LIMITS, VLEN
 
 FULL = {engine: SLOT_LIMITS[engine] for engine in ("alu", "valu", "load", "store", "flow")}
 HALF = {"alu": 6, "valu": 3, "load": 1, "store": 1, "flow": 1}
