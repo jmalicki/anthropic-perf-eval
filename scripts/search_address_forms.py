@@ -100,12 +100,19 @@ def open_consumers(schedule, feedback=None, *, release_consumers=True):
     ops = {op["id"]: op for op in schedule["ssa_ops"]}
     direct = {op["id"]: op for op in schedule["ops"]}
     readers = defaultdict(set)
+    memory_predecessors = defaultdict(list)
+    memory_successors = defaultdict(list)
     for i, op in ops.items():
         for pred in op["dep_ids"]:
             readers[pred].add(i)
+        for edge in op.get("mem_deps", ()):
+            pred, latency = edge["source"], edge["latency"]
+            memory_predecessors[i].append((pred, latency))
+            memory_successors[pred].append((i, latency))
     sites = projection["sites"]
     owners = {i: a for a, (cover, _, _) in sites.items() for i in cover}
     claimed = Counter(i for a in sites for i in readers[a])
+    movable = owners.keys() | claimed.keys()
     used_as_form_operand = {
         pred for _, alts, _ in sites.values() for form, _ in alts.values()
         for op in form for pred in op["preds"]
@@ -123,6 +130,7 @@ def open_consumers(schedule, feedback=None, *, release_consumers=True):
         op["dest"]: op for op in (feedback or {}).get("ssa_ops", ()) if op["dest"]
     }
     projection["deadlines"] = {}
+    projection["earliest_ticks"] = {}
     projection["pressure"] = {}
     projection["boundary_targets"] = {}
     consumer_count = 0
@@ -149,20 +157,34 @@ def open_consumers(schedule, feedback=None, *, release_consumers=True):
         # Do not open opaque/effect-only operations. Also leave consumers used
         # as form operands fixed unless they are jointly internal to this site.
         opened = {i for i in opened if ops[i]["dest"] and i not in used_as_form_operand}
+        # Keep consumers with another potentially moving memory endpoint fixed.
+        # Edges to fixed endpoints instead bound the consumer's timing.
+        opened = {
+            i for i in opened
+            if not any(j in movable for j, _ in memory_predecessors[i] + memory_successors[i])
+        }
         if not opened:
             continue
         frozen_readers = readers[a] - opened
         address_deadline = min((lowered_start[i] - 1 for i in frozen_readers), default=horizon)
         deadlines = {
-            i: min((lowered_start[r] - 1 for r in readers[i] - opened), default=horizon) for i in opened
+            i: min(
+                [horizon]
+                + [lowered_start[r] - 1 for r in readers[i] - opened]
+                + [lowered_start[r] - latency for r, latency in memory_successors[i]]
+            ) for i in opened
+        }
+        projection["earliest_ticks"][a] = {
+            i: max((projection["ready"][p] - 1 + latency for p, latency in memory_predecessors[i]), default=0)
+            for i in opened
         }
         for i in opened:
             op = ops[i]
             projection["outside"][op["engine"], op["cycle"]] -= 1
             actual = feedback_ops.get(op["dest"])
             displacement = 0
-            if actual and (actual["engine"], actual["opcode"], actual["region"]) == (
-                op["engine"], op["opcode"], op["region"]
+            if actual and (actual["engine"], actual["opcode"], actual.get("region")) == (
+                op["engine"], op["opcode"], op.get("region")
             ):
                 displacement = actual["cycle"] - op["cycle"]
             projection["pressure"][a, i] = 1 + max(0, displacement)
@@ -222,7 +244,8 @@ def check_projection(projection, placements, setup_times=None):
         for op in ops:
             tick = timing[op["id"]]
             limit = projection.get("deadlines", {}).get(site, {}).get(op["id"], deadline)
-            if not 0 <= tick <= limit or any(
+            earliest = projection.get("earliest_ticks", {}).get(site, {}).get(op["id"], 0)
+            if not earliest <= tick <= limit or any(
                 tick < (timing[pred] + 1 if pred in timing else ready[pred])
                 for pred in op["preds"]
             ):
@@ -232,7 +255,7 @@ def check_projection(projection, placements, setup_times=None):
         raise ValueError("projected issue slots exceed capacity")
 
 
-def placement_domains(ops, ready, deadlines, deadline):
+def placement_domains(ops, ready, deadlines, deadline, earliest_ticks):
     """Propagate the cut's precedence constraints across one selected form."""
     by_id = {op["id"]: op for op in ops}
     lo = {}
@@ -240,8 +263,8 @@ def placement_domains(ops, ready, deadlines, deadline):
     def earliest(i):
         if i not in lo:
             lo[i] = max(
-                (earliest(p) + 1 if p in by_id else ready[p] for p in by_id[i]["preds"]),
-                default=0,
+                earliest_ticks.get(i, 0),
+                max((earliest(p) + 1 if p in by_id else ready[p] for p in by_id[i]["preds"]), default=0),
             )
         return lo[i]
 
@@ -286,13 +309,14 @@ def solve_projection(projection, objective, limit, *, hint=None, keep_witness=Fa
         choices[address] = choice
         model.add_exactly_one(choice.values())
         deadlines = projection.get("deadlines", {}).get(address, {})
+        earliest_ticks = projection.get("earliest_ticks", {}).get(address, {})
         hinted_form, hinted_times = hinted_placements[address]
         common = {}
         for op in alternatives["a"][0]:
             i, engine = op["id"], op["engine"]
             if i not in deadlines:
                 continue
-            tick = model.new_int_var(0, deadlines[i], "")
+            tick = model.new_int_var(earliest_ticks.get(i, 0), deadlines[i], "")
             common[i] = tick
             model.add_hint(tick, hinted_times[i])
             intervals.setdefault(engine, []).append((model.new_fixed_size_interval_var(tick, 1, ""), 1))
@@ -300,7 +324,7 @@ def solve_projection(projection, objective, limit, *, hint=None, keep_witness=Fa
                 target = projection["boundary_targets"][address, i]
                 pressure_costs.append(projection["pressure"][address, i] * (tick - target))
         for form, (ops, end) in alternatives.items():
-            domains = placement_domains(ops, earliest_ready, deadlines, deadline)
+            domains = placement_domains(ops, earliest_ready, deadlines, deadline, earliest_ticks)
             if any(lo > hi for lo, hi in domains.values()):
                 model.add(choice[form] == 0)
                 continue

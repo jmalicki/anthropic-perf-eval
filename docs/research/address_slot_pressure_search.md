@@ -51,7 +51,9 @@ strict frozen grader reached 897 cycles.
 
 Successor mode also opens exclusively owned, directly emitted consumers
 of each address. Each keeps a latest issue tick set by its own first
-frozen successor. A single-slot issue interval is shared across the address
+frozen successor. Memory edges to fixed instructions retain their exported
+latencies as issue-time bounds. Consumers with a potentially moving memory
+neighbor keep their recorded placement. A single-slot issue interval is shared across the address
 choices for an unchanged consumer. Actual positively delayed consumers in
 a verified incumbent build receive extra objective weight according to
 their observed delay when matched by destination, opcode, engine, and region.

@@ -4,6 +4,7 @@ import multiprocessing
 
 import pytest
 
+from scripts import search_address_forms
 from scripts.search_address_forms import check_projection, lift_setup_witness, solve_projection
 
 
@@ -86,3 +87,35 @@ def test_setup_witness_lifts_with_original_consumer_placement():
     placements, setup = lift_setup_witness(projection, ({2: ("b", {"prefix": 1, "address": 2})}, {}))
     assert placements == {2: ("b", {"prefix": 1, "address": 2, 4: 3})}
     assert setup == {}
+
+
+def test_open_untagged_load_preserves_fixed_raw_and_war_edges(monkeypatch):
+    projection = instance()
+    projection["ready"].update({3: 4, 4: 5, 5: 6})
+    projection["source_times"].update({3: 3, 4: 4, 5: 5})
+    projection["outside"]["load", 4] = 1
+    monkeypatch.setattr(search_address_forms, "project", lambda _: projection)
+    load = {
+        "id": 4, "engine": "load", "opcode": "vload", "cycle": 4,
+        "dest": "v4_v", "dep_ids": [2], "mem_deps": [{"source": 3, "latency": 1}],
+    }
+    schedule = {
+        "ops": [load],
+        "ssa_ops": [
+            {"id": 0, "opcode": "const", "dep_ids": [], "dest": "v0_s"},
+            {"id": 3, "dep_ids": [], "dest": None},
+            load,
+            {"id": 5, "dep_ids": [], "dest": None, "mem_deps": [{"source": 4, "latency": 0}]},
+        ],
+    }
+    feedback = {"ssa_ops": [load | {"cycle": 6}]}
+    opened = search_address_forms.open_consumers(schedule, feedback)
+    assert opened["pressure"] == {(2, 4): 3}
+    assert opened["earliest_ticks"] == {2: {4: 4}}
+    assert opened["deadlines"] == {2: {4: 5}}
+    checked = solve(opened, "feedback-valu")
+    assert checked["choices"] == {2: "b"}
+    for illegal_tick in (3, 6):
+        with pytest.raises(ValueError, match="unavailable"):
+            check_projection(opened, {2: ("b", {"prefix": 1, "address": 2, 4: illegal_tick})})
+    check_projection(opened, {2: ("b", {"prefix": 1, "address": 2, 4: 5})})
