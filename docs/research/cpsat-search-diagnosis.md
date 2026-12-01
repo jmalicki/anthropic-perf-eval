@@ -187,6 +187,32 @@ with the bound 883 plus ramps. So about 65 of the 70 cycles are one global encod
 (about 26 to 30 of 288 selects to the multiply-add form, more vector ops shifted to the idle
 scalar ALU) that the greedy never takes. This is the coarse stage's per-bucket `sel` split.
 
+### 2.6 16 rounds: first results [M]
+
+Exports (model build only, hints complete and feasible): `cpsat-bench/r16-vc9-{s8,s9}`,
+`r16-all64` (greedy 953, bound 883), `r16-chainc` (greedy 961, graph-row bound 871). Runners:
+`scripts/research/export_{891_arm,all64,chain}.sh`.
+
+- **CP-SAT improves a 16-round warm start.** `r16-vc9-s8/open.pb` (cap off, declared rows kept,
+  hint 929), preset `no-lp`, 4 workers: 929 -> **928** at deterministic time 1.8; bound 886.
+  The run stopped on the 3,000 s wall-clock backstop at 19.1 of 30 deterministic time, so it is
+  not reproducible; a model solution, not yet lowered to a kernel.
+- **No greedy warm start exists in the select-on-VALU basin.** The greedy (and its
+  `--greedy-select-overflow valu`, which only handles one-op selects; W8) puts every two-op
+  SelectChoice on flow. `scripts/research/list_schedule.py` (warm-start generator: greedy-order
+  priority, exact per-cycle capacities, data and memory edges from the model, selects overflow to
+  the vector ALU when flow is taken, scratch ignored) gives:
+
+| graph | greedy | list schedule (shift ALU-first / VALU-first) | selects on multiply_add | flow ops |
+|---|---:|---:|---:|---:|
+| all64 | 953 | **951** / 964 | 40 / 16 of 288 | 874 / 896 |
+| CHAINC | 961 | 949 / **948** | 149 / 124 of 256 | 807 / 828 |
+| r4b64 (control) | 80 | 84 / 86 | 18 / 19 of 32 | 25 / 24 |
+
+  With longest-path priority instead of the greedy's order it gives 1,192 to 1,237 on all64: the
+  greedy's wavefront order is worth keeping as the priority. These hints are scratch-unchecked;
+  CP-SAT checks them when they are solved.
+
 ### Pitfalls met in this study (tooling)
 
 - `shifted_alu_cycles` in the scheduler JSON lists the lane cycles of **split** shifts only (499
