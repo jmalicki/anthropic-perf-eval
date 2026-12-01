@@ -129,11 +129,13 @@ def memory_matches(mem, expected, indices_p, values_p, values_only) -> bool:
     return list(mem) == list(expected)
 
 
-def simulate_samples(kernel, *, seeds=SEEDS, max_steps=1_000_000) -> dict:
+def simulate_samples(kernel, *, seeds=SEEDS, max_steps=1_000_000, index_store_words=None) -> dict:
     """Validate both layouts; report each measured path and frozen observed max.
 
     No sampled maximum is a proof about unobserved inputs. A bounded number of
     executed bundles prevents a malformed jump loop from hanging the search.
+    For a values-only kernel with a fixed write footprint, index_store_words
+    checks that stores cover exactly that index prefix and every output value.
     """
     sys.path.insert(0, str(ROOT))
     import problem
@@ -142,6 +144,8 @@ def simulate_samples(kernel, *, seeds=SEEDS, max_steps=1_000_000) -> dict:
         raise ValueError("at least one seed is required")
     h, b, r = kernel["forest_height"], kernel["batch_size"], kernel["rounds"]
     values_only = bool(kernel.get("values_only", False))
+    if index_store_words is not None and (not values_only or not 0 <= index_store_words <= b):
+        raise ValueError("a fixed index write prefix requires a values-only kernel and must fit its batch")
     instrs = [{e: [tuple(o) for o in ops] for e, ops in bu.items()} for bu in kernel["instrs"]]
     samples = []
     state = random.getstate()
@@ -156,6 +160,16 @@ def simulate_samples(kernel, *, seeds=SEEDS, max_steps=1_000_000) -> dict:
                 machine.enable_pause = False
                 machine.enable_debug = False
                 step, count = machine.step, [0]
+                written_words = set()
+                if index_store_words is not None:
+                    store = machine.store
+
+                    def track_store(core, *slot):
+                        store(core, *slot)
+                        written_words.update(machine.mem_write)
+
+                    machine.store = track_store
+
                 def bounded(bundle, core):
                     count[0] += 1
                     if count[0] > max_steps:
@@ -167,7 +181,17 @@ def simulate_samples(kernel, *, seeds=SEEDS, max_steps=1_000_000) -> dict:
                 if not memory_matches(machine.mem, expected, expected[5], expected[6], values_only):
                     raise ReplayFailure(f"{model.__name__}, seed {seed}: final memory differs "
                                         f"({'values' if values_only else 'values and indices'} compared)")
-                samples.append({'layout': model.__name__, 'seed': seed, 'cycles': machine.cycle})
+                sample = {'layout': model.__name__, 'seed': seed, 'cycles': machine.cycle}
+                if index_store_words is not None:
+                    expected_writes = set(range(mem[5], mem[5] + index_store_words))
+                    expected_writes.update(range(mem[6], mem[6] + b))
+                    outside = written_words - expected_writes
+                    missing = expected_writes - written_words
+                    if outside or missing:
+                        raise ReplayFailure(f"{model.__name__}, seed {seed}: write footprint differs "
+                                            f"(outside={sorted(outside)}, missing={sorted(missing)})")
+                    sample.update(abi_words=mem[4], index_store_words=index_store_words, value_store_words=b)
+                samples.append(sample)
     finally:
         random.setstate(state)
     frozen_max = max(s['cycles'] for s in samples if s['layout'] == frozen_problem.__name__)
