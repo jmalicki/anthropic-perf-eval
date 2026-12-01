@@ -328,5 +328,6 @@ def test_pipeline_drops_restrictions_the_model_cannot_take():
                                             {"sites": ["5"], "enc": "fma", "lo": 0, "hi": 1}]}}
     pipeline._keep_materialisable(cert, inst)
     assert cert["restrictions"] == {"fix_not": {"5": ["fma"]},
-                                    "count_rows": [{"sites": ["5"], "enc": "fma", "lo": 0, "hi": 1}]}
+                                    "count_rows": [{"sites": ["2"], "enc": "load", "lo": 0, "hi": 1},
+                                                   {"sites": ["5"], "enc": "fma", "lo": 0, "hi": 1}]}
     assert cert["not_materialised"]["fix_not"] == {"2": ["alu:add:2:2"]}

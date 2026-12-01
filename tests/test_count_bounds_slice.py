@@ -72,6 +72,30 @@ def test_saved_count_bounds_certificate_requires_fresh_derivation(tmp_path):
     assert "saved count-bounds certificates cannot be verified against this emission" in result.stderr
 
 
+@pytest.mark.parametrize("rounds,batch,require_alu", [(1, 8, False), (3, 16, True)])
+def test_constant_restrictions_materialise_and_replay(tmp_path, rounds, batch, require_alu):
+    common = [sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", str(rounds), "--batch-size", str(batch), "-q"]
+    baseline = tmp_path / "greedy.json"
+    subprocess.run([*common, "--use-greedy", "--output-json", str(baseline)], cwd=ROOT, check=True,
+                   capture_output=True, text=True, timeout=120)
+    d = json.loads(baseline.read_text())
+    sites = [str(o["id"]) for o in d["ssa_ops"] if o["opcode"] == "const_choice"
+             and (not require_alu or len(o.get("const_encodings", [])) > 2)]
+    assert len(sites) >= 2
+    restrictions = tmp_path / "restrictions.json"
+    restrictions.write_text(json.dumps({"fix_not": {sites[0]: ["load"]},
+                                        "count_rows": [{"sites": [sites[0]], "enc": "add_imm", "lo": 1, "hi": 1},
+                                                       {"sites": [sites[1]], "enc": "load", "lo": 1, "hi": 1}]}))
+    output = tmp_path / "solved.json"
+    r = subprocess.run([*common, "--cpsat-time-limit", "10", "--cpsat-workers", "1",
+                        "--choice-restrictions", str(restrictions), "--output-json", str(output)],
+                       cwd=ROOT, check=True, capture_output=True, text=True, timeout=120)
+    assert "PROVED" in r.stdout and "PASSED" in r.stdout
+    solved = json.loads(output.read_text())
+    lowered = {str(o["from_const_choice"]): o["opcode"] for o in solved["ops"] if "from_const_choice" in o}
+    assert lowered[sites[0]] == "add_imm" and lowered[sites[1]] == "const"
+
+
 @pytest.mark.deep
 @pytest.mark.timeout(1800)
 def test_count_bounds_slice_is_optimal_within_scope_and_replays(tmp_path):

@@ -30,12 +30,12 @@ MODEL_OPTIONS = ("forest_height", "n_nodes", "batch_size", "rounds", "values_onl
                  "transform", "scratch_size", "scratch_model", "enable_cse_groups")
 
 
-MATERIALISABLE = {"select_choice": ("vselect", "fma")}
+MATERIALISABLE = {"select_choice": ("vselect", "fma"), "const_choice": ("load", "add_imm")}
 
 
 def _keep_materialisable(cert, inst):
     """Drop the proved restrictions the CP-SAT model cannot be given (its ``choice_restrictions``
-    constrain SelectChoice literals only): they stay proved facts in ``not_materialised`` and are
+    constrain SelectChoice and load/add_imm ConstChoice literals): they stay proved facts in ``not_materialised`` and are
     imposed on nothing, never reach Rust as an error."""
     restr = cert.get("restrictions") or {}
     if not restr:

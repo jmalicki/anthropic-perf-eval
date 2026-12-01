@@ -566,9 +566,9 @@ pub fn schedule_ssa_cpsat(
         const_add_imm_hints,
         select_choice_hints,
     ) && (tuning.choice_restrictions.is_empty()
-        || tuning
+        || (!tuning.choice_restrictions.has_const_restrictions() && tuning
             .choice_restrictions
-            .admits(&|id| select_choice_hints.is_some_and(|h| h.contains(&id))));
+            .admits(&|id| select_choice_hints.is_some_and(|h| h.contains(&id)))));
     if verbose && greedy_hints.is_some() && !greedy_matches_forced_modes {
         eprintln!(
             "  Greedy schedule uses encodings that the forced modes exclude; not using it to bound domains or horizon"
@@ -1681,12 +1681,24 @@ pub fn schedule_ssa_cpsat(
     // 6c-ter. Certified encoding restrictions (tuning.choice_restrictions, solver/count_bounds):
     // constraints on the fma_chosen literals. Empty restrictions add nothing.
     if !tuning.choice_restrictions.is_empty() {
-        if select_choice_mode != SelectChoiceMode::Optimize {
-            return Err("choice_restrictions need --select-choice optimize".to_string());
-        }
         let by_id: HashMap<usize, usize> = select_choice_ops.iter().map(|&idx| (ops[idx].id, idx)).collect();
+        let const_by_id: HashMap<usize, usize> = const_choice_ops.iter().map(|&idx| (ops[idx].id, idx)).collect();
         let literal = |site: &str, enc: &str| -> Result<LinearExpr, String> {
             let id: usize = site.parse().map_err(|_| format!("choice_restrictions: bad site {:?}", site))?;
+            if enc == "load" || enc == "add_imm" {
+                if const_choice_mode != ConstChoiceMode::Optimize {
+                    return Err("constant choice_restrictions need --const-choice optimize".to_string());
+                }
+                let idx = *const_by_id.get(&id).ok_or_else(|| format!("choice_restrictions: site {} is not a ConstChoice op of this model", id))?;
+                if let Some(vars) = const_choice_encoding_vars.get(&idx) {
+                    return Ok(LinearExpr::from(vars[if enc == "load" { 0 } else { 1 }]));
+                }
+                let add = *const_choice_vars.get(&idx).ok_or_else(|| format!("choice_restrictions: no constant choice literal for {}", id))?;
+                return Ok(if enc == "add_imm" { LinearExpr::from(add) } else { LinearExpr::from(1) - add });
+            }
+            if select_choice_mode != SelectChoiceMode::Optimize {
+                return Err("select choice_restrictions need --select-choice optimize".to_string());
+            }
             let idx = *by_id
                 .get(&id)
                 .ok_or_else(|| format!("choice_restrictions: site {} is not a SelectChoice op of this model", id))?;
