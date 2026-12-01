@@ -762,10 +762,17 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
     if relaxed:
         scratch_size = int(relaxed["scratch_size"])
         print(f"  RELAXED-SCRATCH kernel (not valid on the machine): simulating with {scratch_size} scratch words")
-    # An explicit contract declares its preconditions for the shape being validated; a saved one
-    # carries the values it was built with.
-    contract = MemoryContract.parse(memory_contract).resolve(problem_shape(forest_height, batch_size, rounds)) \
-        if memory_contract is not None else MemoryContract.from_record(saved_params)
+    # The kernel's saved preconditions always apply (they carry the values it was built for); an
+    # explicit contract replaces the region rules, adds preconditions of its own, and must agree
+    # with the saved ones. Preconditions still without a value take the validated shape's.
+    saved_contract = MemoryContract.from_record(saved_params)
+    try:
+        contract = saved_contract if memory_contract is None else \
+            MemoryContract.parse(memory_contract).with_declared(saved_contract)
+        contract = contract.resolve_missing(problem_shape(forest_height, batch_size, rounds))
+    except ValueError as exc:
+        print(f"\nREFUSED - {exc}")
+        return 1
     if refuse_on_preconditions(contract, forest_height, batch_size, rounds, seed):
         return 1
     print("\nValidating against reference kernel...")

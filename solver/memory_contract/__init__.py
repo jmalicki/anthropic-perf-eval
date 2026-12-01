@@ -316,6 +316,27 @@ class MemoryContract:
             out.append((name, resolved))
         return dataclasses.replace(self, preconditions=tuple(out))
 
+    def with_declared(self, other: "MemoryContract") -> "MemoryContract":
+        """This contract plus every precondition `other` declares. A precondition both declare
+        must agree where both have a value; a value from either side is kept, so a kernel's saved
+        precondition can never be dropped or relabelled by an explicit contract."""
+        if other.problem != self.problem:
+            raise ValueError(f"memory contract: cannot combine preconditions of {self.problem} and {other.problem}")
+        merged = dict(self.preconditions)
+        for name, value in other.preconditions:
+            mine = merged.get(name)
+            if mine is not None and value is not None and mine != value:
+                raise ValueError(f"precondition {name}: the contract declares {mine}, the kernel was built for {value}")
+            merged[name] = mine if mine is not None else value
+        return dataclasses.replace(self, preconditions=tuple(sorted(merged.items())))
+
+    def resolve_missing(self, shape: dict) -> "MemoryContract":
+        """Fill only the declared preconditions that have no value yet (see :meth:`resolve`)."""
+        inst = self.instance
+        out = tuple((n, v if v is not None else _canonical(inst.resolve_precondition(n, shape)))
+                    for n, v in self.preconditions)
+        return dataclasses.replace(self, preconditions=out)
+
     def check_entry(self, layout: str, entry: list) -> list:
         """Messages for every declared precondition this entry violates (or that is unresolved)."""
         inst, out = self.instance, []

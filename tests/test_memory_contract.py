@@ -348,6 +348,14 @@ def test_header_shape_declared_for_another_shape_is_refused(tmp_path):
     path = save(tmp_path, witness(), declared)
     assert json.loads(path.read_text())["memory_contract"]["preconditions"]["header-matches-shape"]["batch_size"] == 128
     assert generate_ssa_kernel.run_validate_only(str(path), 10, 256, 16, 123) == 1
+    # an explicit contract cannot bypass the saved precondition (it used to resolve to 256 and pass)
+    for spec in ("frame-preserving,pre=header-matches-shape", "graded", "frame-preserving"):
+        assert generate_ssa_kernel.run_validate_only(str(path), 10, 256, 16, 123, memory_contract=spec) == 1, spec
+    matching = MemoryContract.parse("frame-preserving,pre=header-matches-shape").resolve(SHAPE)
+    ok = save(tmp_path, witness(), matching)
+    assert generate_ssa_kernel.run_validate_only(str(ok), 10, 256, 16, 123, memory_contract="graded") == 0
+    with pytest.raises(ValueError, match="the kernel was built for"):
+        matching.with_declared(declared)
 
 
 def test_reduced_build_declares_its_own_shape():
