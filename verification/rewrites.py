@@ -847,24 +847,52 @@ def check_signed_branch_offset_needs_odd_constant(ctx=None) -> tuple[str, str, f
     return ("R31-signed-branch-offset-needs-odd-constant", str(solver.check()), 0.0, _stats(solver))
 
 
+def _r29_pre(s0, s1):
+    """R29's stride conditions."""
+    two = _const(2)
+    return And(s0 != _const(0), s1 != _const(0), s0 != s1, s0 != two * s1, s1 != two * s0,
+               two * (s0 - s1) != _const(0))
+
+
+def _r33_pre(s0, s1, w):
+    """R33's precondition: 1 <= w <= 2^16 and each of the six start differences is >= w in
+    absolute value (signed 32-bit)."""
+    two = _const(2)
+    diffs = [s0, s1, s1 - s0, two * s1 - s0, s1 - two * s0, two * (s1 - s0)]
+    return And(ULT(_const(0), w), ULT(w, _const((1 << 16) + 1)), *[Not(_within(d, w)) for d in diffs])
+
+
+def check_bilinear_two_bit_step_precondition_satisfiable(ctx=None) -> tuple[str, str, float, dict]:
+    """R29-precondition-satisfiable: s0 = 1, s1 = 3 meets R29's conditions (SAT: not vacuous)."""
+    solver = Solver(ctx=ctx)
+    solver.add(_r29_pre(_const(1), _const(3)))
+    return ("R29-precondition-satisfiable", str(solver.check()), 0.0, _stats(solver))
+
+
+def check_bilinear_record_non_overlap_precondition_satisfiable(ctx=None) -> tuple[str, str, float, dict]:
+    """R33-precondition-satisfiable: w = 64, s0 = 64, s1 = 192 meets R33's precondition (SAT)."""
+    solver = Solver(ctx=ctx)
+    solver.add(_r33_pre(_const(64), _const(192), _const(64)))
+    return ("R33-precondition-satisfiable", str(solver.check()), 0.0, _stats(solver))
+
+
 def check_bilinear_two_bit_step(ctx=None) -> tuple[str, str, float, dict]:
     """R29: p + select(b, s1, s0) * -(1 + t) reaches four distinct addresses for b, t in {0, 1}.
 
     The one-FMA d3->d5 step of the public 864: the record for (b, t) must sit at
-    p - s_b * (1 + t). The four addresses are pairwise distinct for every p exactly when
+    p - s_b * (1 + t). The four addresses are pairwise distinct for every p if
     s0 != 0, s1 != 0, s0 != s1, s0 != 2*s1, s1 != 2*s0 and 2*(s0 - s1) != 0 (mod 2^32); this
-    check refutes a collision under those conditions. That the table places each record there
-    is a layout obligation of the emitter, not part of this identity.
+    check refutes a collision under those conditions (sufficiency only). That the table places
+    each record there is a layout obligation of the emitter, not part of this identity.
+    R29-precondition-satisfiable shows the conditions are not vacuous.
     """
     p, s0, s1 = _bv("p"), _bv("s0"), _bv("s1")
-    two = _const(2)
 
     def addr(b, t):
         return p + (s1 if b else s0) * -(_const(1) + _const(t))
 
     points = [addr(b, t) for b in (0, 1) for t in (0, 1)]
-    pre = And(s0 != _const(0), s1 != _const(0), s0 != s1, s0 != two * s1, s1 != two * s0,
-              two * (s0 - s1) != _const(0))
+    pre = _r29_pre(s0, s1)
     collision = Or(*[points[i] == points[j] for i in range(4) for j in range(i + 1, 4)])
     return _refute("R29-bilinear-two-bit-step", And(pre, collision), ctx=ctx)
 
@@ -880,17 +908,20 @@ def check_bilinear_record_non_overlap(ctx=None) -> tuple[str, str, float, dict]:
     Precondition (one parent): each of the six start differences s0, s1, s1 - s0, 2*s1 - s0,
     s1 - 2*s0 and 2*(s1 - s0) is at least w in absolute value (signed 32-bit), 1 <= w <= 2^16.
     Conclusion: for any p, no record start lies within another record. Non-overlap across
-    different parents p depends on the table's parent spacing and is not claimed here.
+    different parents p depends on the table's parent spacing and is not claimed here
+    (see R34 in #259 for the emitted tables).
+
+    Near-tautological: every pairwise start difference is +- one of the six listed. Its value is
+    checking that list is complete (no pair is missed) and the signed-window encoding.
+    R33-precondition-satisfiable shows the precondition is not vacuous.
     """
     p, s0, s1, w = _bv("p"), _bv("s0"), _bv("s1"), _bv("w")
-    two = _const(2)
 
     def start(b, t):
         return p + (s1 if b else s0) * -(_const(1) + _const(t))
 
     starts = [start(b, t) for b in (0, 1) for t in (0, 1)]
-    diffs = [s0, s1, s1 - s0, two * s1 - s0, s1 - two * s0, two * (s1 - s0)]
-    pre = And(ULT(_const(0), w), ULT(w, _const((1 << 16) + 1)), *[Not(_within(d, w)) for d in diffs])
+    pre = _r33_pre(s0, s1, w)
     overlap = Or(*[_within(starts[i] - starts[j], w) for i in range(4) for j in range(4) if i != j])
     return _refute("R33-bilinear-record-non-overlap", And(pre, overlap), ctx=ctx)
 
@@ -1238,6 +1269,8 @@ REWRITE_CHECKS = [
     ("R31-signed-branch-offset", "(h ^ C5) | ~1 is -(1 + true bit) for the odd deferred constant", check_signed_branch_offset),
     ("R31-signed-branch-offset-needs-odd-constant", "With an even constant the signed offset is wrong (SAT)", check_signed_branch_offset_needs_odd_constant),
     ("R29-bilinear-two-bit-step", "p - s_b(1 + t): four distinct record addresses under the stride conditions", check_bilinear_two_bit_step),
+    ("R29-precondition-satisfiable", "s0 = 1, s1 = 3 meets R29's stride conditions (SAT)", check_bilinear_two_bit_step_precondition_satisfiable),
+    ("R33-precondition-satisfiable", "w = 64, s0 = 64, s1 = 192 meets R33's precondition (SAT)", check_bilinear_record_non_overlap_precondition_satisfiable),
     ("R33-bilinear-record-non-overlap", "The four w-word records p - s_b(1 + t) do not overlap when the start differences are >= w", check_bilinear_record_non_overlap),
     ("R33-bilinear-record-non-overlap-needs-spacing", "4-word records with s0 = -4, s1 = -6 overlap (SAT)", check_bilinear_record_non_overlap_needs_spacing),
     ("R29-bilinear-two-bit-step-needs-distinct-strides", "With s1 = 2*s0 two records collide (SAT)", check_bilinear_two_bit_step_needs_distinct_strides),
@@ -1275,6 +1308,8 @@ EXPECT_SAT = {
     "R31-signed-branch-offset-needs-odd-constant",
     "R29-bilinear-two-bit-step-needs-distinct-strides",
     "R33-bilinear-record-non-overlap-needs-spacing",
+    "R29-precondition-satisfiable",
+    "R33-precondition-satisfiable",
 }
 
 
