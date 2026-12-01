@@ -790,6 +790,16 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             },
         },
     };
+    crate::kernel_builder::memory_contract::benchmark::check_declared_shape(
+        &config.spec.memory_contract,
+        crate::kernel_builder::memory_contract::benchmark::HeaderShape {
+            rounds: config.spec.rounds,
+            n_nodes: config.spec.n_nodes,
+            batch_size: config.spec.batch_size,
+            forest_height: config.spec.forest_height,
+        },
+    )
+    .map_err(pyo3::exceptions::PyValueError::new_err)?;
     config
         .check_transforms()
         .map_err(pyo3::exceptions::PyValueError::new_err)?;

@@ -45,7 +45,7 @@ from kernel_build_args import (
     n_nodes_for_height,
     non_default_emission_options,
 )
-from solver.memory_contract import MemoryContract, format_effects, run_and_check
+from solver.memory_contract import MemoryContract, format_effects, precondition_refusals, run_and_check
 from solver.memory_contract.benchmark import observe_indices, shape as problem_shape
 
 BASELINE = 147734
@@ -332,6 +332,8 @@ def main():
             if not check_kernel_dataflow(instrs, output_json_path):
                 return 1
         sim_scratch = simulator_scratch_size(scratch_size, stats.get("max_addr")) if relaxed else None
+        if refuse_on_preconditions(memory_contract, args.forest_height, args.batch_size, args.rounds, args.seed):
+            return 1
         if sim_scratch is not None:
             print(f"\nValidating against reference kernel on a simulator with {sim_scratch} scratch words "
                   f"(RELAXED; the machine has {MACHINE_SCRATCH_SIZE})...")
@@ -760,6 +762,19 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
     if relaxed:
         scratch_size = int(relaxed["scratch_size"])
         print(f"  RELAXED-SCRATCH kernel (not valid on the machine): simulating with {scratch_size} scratch words")
+    # The kernel's saved preconditions always apply (they carry the values it was built for); an
+    # explicit contract replaces the region rules, adds preconditions of its own, and must agree
+    # with the saved ones. Preconditions still without a value take the validated shape's.
+    saved_contract = MemoryContract.from_record(saved_params)
+    try:
+        contract = saved_contract if memory_contract is None else \
+            MemoryContract.parse(memory_contract).with_declared(saved_contract)
+        contract = contract.resolve_missing(problem_shape(forest_height, batch_size, rounds))
+    except ValueError as exc:
+        print(f"\nREFUSED - {exc}")
+        return 1
+    if refuse_on_preconditions(contract, forest_height, batch_size, rounds, seed):
+        return 1
     print("\nValidating against reference kernel...")
     correct = validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only=values_only,
                               scratch_size=scratch_size)
@@ -767,12 +782,24 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
         print("  FAILED - kernel produces incorrect output")
         return 1
     print(f"  {passed_message(values_only)}")
-    contract = MemoryContract.parse(memory_contract) if memory_contract is not None \
-        else MemoryContract.from_record(saved_params)
     if not check_memory_contract(instrs, contract, forest_height, batch_size, rounds, seed,
                                  values_only=values_only, scratch_size=scratch_size):
         return 1
     return 0
+
+
+def refuse_on_preconditions(contract, forest_height, batch_size, rounds, seed):
+    """True (after printing why) when a sampled validation entry violates a precondition the kernel
+    declares: the kernel is specialised to its declared input and is not run on another."""
+    refusals = precondition_refusals(contract, shape=problem_shape(forest_height, batch_size, rounds),
+                                     seeds=tuple(dict.fromkeys((seed, 9241))))
+    if not refusals:
+        return False
+    print(f"\nREFUSED - the kernel declares preconditions ({', '.join(n for n, _ in contract.preconditions)}) "
+          f"that these inputs violate; it is not run:")
+    for message in refusals:
+        print(f"  !! {message}")
+    return True
 
 
 def check_memory_contract(instrs, contract, forest_height, batch_size, rounds, seed, *, values_only=True,

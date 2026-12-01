@@ -762,7 +762,7 @@ def emission_options(get) -> dict:
     return options
 
 
-def resolve_memory_contract(spec, plan=None, execution_contract=None):
+def resolve_memory_contract(spec, plan=None, execution_contract=None, shape=None):
     """The build's memory contract (solver/memory_contract): an explicit --memory-contract,
     else the emission plan's ``memory_contract`` (top level or in its build_options), else
     frame-preserving. The binding rejects a store into a preserved region that is not a
@@ -775,6 +775,9 @@ def resolve_memory_contract(spec, plan=None, execution_contract=None):
     if spec is None and isinstance(plan, dict):
         spec = plan.get("memory_contract", (plan.get("build_options") or {}).get("memory_contract"))
     contract = MemoryContract.parse(spec)
+    if shape is not None:
+        # Declared preconditions take their values from this build's parameters (never the spec).
+        contract = contract.resolve(shape)
     if execution_contract is not None:
         # The generic observation field: when memory is observed. Here the pause contract decides it.
         contract = dataclasses.replace(
@@ -1335,6 +1338,7 @@ def args_to_build_kwargs(
         "memory_contract": resolve_memory_contract(
             get("memory_contract"), get("emission_plan"),
             get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
+            {"forest_height": forest_height, "n_nodes": n_nodes, "batch_size": batch_size, "rounds": rounds},
         ).to_json(),
         "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
         "pause_ops": 0 if (get("execution_contract") == "graded" or get("emit_pauses", True) is False)

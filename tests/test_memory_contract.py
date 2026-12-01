@@ -37,6 +37,15 @@ class ToyIncrement(ProblemInstance):
                "borrow": {"src": PRESERVED, "dst": MUST_EQUAL},
                "scratch-src": {"src": MAY_OVERWRITE, "dst": MUST_EQUAL}}
     default_preset = "strict"
+    preconditions = {"src-below": "every src word is below a bound", "src-sorted": "named only"}
+    enforced_preconditions = ("src-below",)
+
+    def resolve_precondition(self, name, shape):
+        return {"bound": shape.get("bound", 2**16)}
+
+    def check_precondition(self, name, value, layout, entry):
+        high = [w for w in entry[:8] if w >= value["bound"]]
+        return f"src words {high} are not below {value['bound']}" if high else None
 
     def ranges(self, layout, entry):
         return {"src": range(0, 8), "dst": range(8, 16)}
@@ -114,6 +123,20 @@ def test_toy_contract_api_and_records():
         c.may_write("tree")
     with pytest.raises(ValueError, match="not an output"):
         MemoryContract.parse("strict,src=must-equal", problem=TOY.name)
+
+
+def test_toy_precondition_refuses_entries_outside_it():
+    declared = MemoryContract.parse("strict,pre=src-below", problem=TOY.name)
+    assert toy(toy_kernel(), declared.resolve({}).name)["ok"] is False  # the name alone has no value
+    assert run_and_check(toy_kernel(), declared.resolve({}), shape={})["ok"]  # 16-bit words < 2^16
+    tight = declared.resolve({"bound": 100})
+    report = run_and_check(toy_kernel(), tight, shape={})
+    assert not report["ok"] and all("refused" in s for s in report["samples"])
+    assert "precondition src-below violated on flat: src words" in report["violations"][0]
+    with pytest.raises(ValueError, match="named but not enforced"):
+        MemoryContract.parse("strict,pre=src-sorted", problem=TOY.name)
+    with pytest.raises(ValueError, match="the contract declares"):
+        tight.resolve({"bound": 7})  # never relabelled to another value
 
 
 # ============================================================================ benchmark ====
@@ -300,3 +323,64 @@ def test_binding_rejects_a_store_into_a_preserved_region():
         build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**strict) | {"verbose": False}))
     graded = options | recipe | {"memory_contract": "graded"}
     build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**graded) | {"verbose": False}))
+
+
+# ---------------------------------------------------------------- header-matches-shape ----
+
+def test_header_shape_declared_and_matching_passes():
+    from solver.memory_contract.benchmark import header_shape
+
+    assert header_shape(MemoryContract.parse(None)) is None  # default: nothing declared
+    declared = MemoryContract.parse("frame-preserving,pre=header-matches-shape").resolve(SHAPE)
+    assert header_shape(declared) == {"rounds": 16, "n_nodes": 2047, "batch_size": 256, "forest_height": 10}
+    report = run_and_check(witness(), observe_indices(declared, True), shape=SHAPE)
+    assert report["ok"], report["violations"]
+
+
+def test_header_shape_declared_for_another_shape_is_refused(tmp_path):
+    declared = MemoryContract.parse("frame-preserving,pre=header-matches-shape").resolve(shape(10, 128, 16))
+    report = run_and_check(witness(), observe_indices(declared, True), shape=SHAPE)
+    assert not report["ok"] and len(report["samples"]) == 4 and all("refused" in s for s in report["samples"])
+    assert all("expected header words 0-3" in v and "'batch_size': 128" in v and "[16, 2047, 256, 10]" in v
+               for v in report["violations"])
+    assert {v.split()[0] for v in report["violations"]} == {"frozen7", "local8"}
+    # --validate-only refuses before running the kernel at all
+    path = save(tmp_path, witness(), declared)
+    assert json.loads(path.read_text())["memory_contract"]["preconditions"]["header-matches-shape"]["batch_size"] == 128
+    assert generate_ssa_kernel.run_validate_only(str(path), 10, 256, 16, 123) == 1
+    # an explicit contract cannot bypass the saved precondition (it used to resolve to 256 and pass)
+    for spec in ("frame-preserving,pre=header-matches-shape", "graded", "frame-preserving"):
+        assert generate_ssa_kernel.run_validate_only(str(path), 10, 256, 16, 123, memory_contract=spec) == 1, spec
+    matching = MemoryContract.parse("frame-preserving,pre=header-matches-shape").resolve(SHAPE)
+    ok = save(tmp_path, witness(), matching)
+    assert generate_ssa_kernel.run_validate_only(str(ok), 10, 256, 16, 123, memory_contract="graded") == 0
+    with pytest.raises(ValueError, match="the kernel was built for"):
+        matching.with_declared(declared)
+
+
+def test_reduced_build_declares_its_own_shape():
+    from kernel_build_args import args_to_build_kwargs
+
+    kwargs = args_to_build_kwargs(None, forest_height=3, batch_size=32, rounds=4, use_greedy=True, use_git_sha=False,
+                                  memory_contract="frame-preserving,pre=header-matches-shape")
+    recorded = json.loads(kwargs["run_options_json"])["memory_contract"]["preconditions"]["header-matches-shape"]
+    assert recorded == {"rounds": 4, "n_nodes": 15, "batch_size": 32, "forest_height": 3}
+    assert json.loads(kwargs["memory_contract"])["preconditions"]["header-matches-shape"] == recorded
+    default = args_to_build_kwargs(None, forest_height=3, batch_size=32, rounds=4, use_greedy=True, use_git_sha=False)
+    assert "preconditions" not in json.loads(default["run_options_json"])["memory_contract"]
+
+
+def test_binding_builds_a_declared_reduced_kernel_and_rejects_a_mismatched_record():
+    from kernel_build_args import args_to_build_kwargs
+    from scheduler_rs import build_tick_tock_kernel_ssa
+
+    options = dict(forest_height=3, batch_size=32, rounds=4, use_greedy=True, use_git_sha=False,
+                   memory_contract="frame-preserving,pre=header-matches-shape")
+    kwargs = args_to_build_kwargs(None, **options) | {"verbose": False}
+    instrs, _ = build_tick_tock_kernel_ssa(**kwargs)
+    declared = MemoryContract.parse(json.loads(kwargs["run_options_json"])["memory_contract"])
+    assert run_and_check(instrs, observe_indices(declared, True), shape=shape(3, 32, 4))["ok"]
+    mismatched = json.loads(kwargs["memory_contract"])
+    mismatched["preconditions"]["header-matches-shape"]["batch_size"] = 256
+    with pytest.raises(ValueError, match="but this build is"):
+        build_tick_tock_kernel_ssa(**(kwargs | {"memory_contract": json.dumps(mismatched)}))

@@ -13,6 +13,69 @@ pub const INDICES: &str = "indices";
 pub const VALUES: &str = "values";
 pub const EXTRA_ROOM: &str = "extra_room";
 
+/// Precondition: header words 0-3 equal the build's rounds, n_nodes, batch_size, forest_height.
+pub const HEADER_MATCHES_SHAPE: &str = "header-matches-shape";
+
+/// The value of [`HEADER_MATCHES_SHAPE`]: the header a kernel is specialised to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeaderShape {
+    pub rounds: usize,
+    pub n_nodes: usize,
+    pub batch_size: usize,
+    pub forest_height: usize,
+}
+
+/// The header shape the contract declares (None unless it declares [`HEADER_MATCHES_SHAPE`]).
+/// Emitters that derive values from header words are off when this is None.
+pub fn header_shape(contract: &MemoryContract) -> Option<HeaderShape> {
+    declared_header_shape(contract).ok().flatten()
+}
+
+/// The declared header shape, or an error when the declared value is malformed (never read as
+/// "not declared").
+pub fn declared_header_shape(contract: &MemoryContract) -> Result<Option<HeaderShape>, String> {
+    if contract.problem != PROBLEM {
+        return Ok(None);
+    }
+    contract
+        .precondition(HEADER_MATCHES_SHAPE)
+        .map(|v| serde_json::from_value(v.clone())
+            .map_err(|e| format!("memory contract '{}': malformed {HEADER_MATCHES_SHAPE} value {v}: {e}", contract.name)))
+        .transpose()
+}
+
+/// For an emitter about to specialise on the header values: the declared shape, which must be
+/// this build's own. A build that uses such a derivation without declaring the precondition (or
+/// declaring another shape) is an error, never a silent specialisation.
+pub fn require_header_shape(contract: &MemoryContract, build: HeaderShape, what: &str) -> Result<HeaderShape, String> {
+    match declared_header_shape(contract)? {
+        Some(declared) if declared == build => Ok(declared),
+        Some(declared) => Err(format!(
+            "{what}: memory contract '{}' declares {HEADER_MATCHES_SHAPE} {declared:?}, but this build is {build:?}",
+            contract.name)),
+        None => Err(format!(
+            "{what} specialises on the header values, which memory contract '{}' does not declare; build with \
+             --memory-contract {},pre={HEADER_MATCHES_SHAPE}", contract.name,
+            contract.name.split(',').next().unwrap_or("frame-preserving"))),
+    }
+}
+
+/// Check a contract against the build it is passed to: a declared header shape must be the
+/// build's own (Python resolves it from the build parameters; this catches a mismatched record).
+pub fn check_declared_shape(contract: &MemoryContract, build: HeaderShape) -> Result<(), String> {
+    if contract.problem == PROBLEM {
+        if let Some(name) = contract.preconditions.keys().find(|n| n.as_str() != HEADER_MATCHES_SHAPE) {
+            return Err(format!("memory contract '{}': precondition '{name}' is not enforced for {PROBLEM} \
+                                (enforced: {HEADER_MATCHES_SHAPE})", contract.name));
+        }
+    }
+    if contract.precondition(HEADER_MATCHES_SHAPE).is_some() {
+        require_header_shape(contract, build, "memory contract")?;
+    }
+    Ok(())
+}
+
 const PRESERVED: RegionRule = RegionRule::new(FinalRule::Preserved, true);
 const MAY_OVERWRITE: RegionRule = RegionRule::new(FinalRule::MayOverwrite, true);
 const MUST_EQUAL: RegionRule = RegionRule::new(FinalRule::MustEqual, true);
@@ -109,6 +172,38 @@ mod tests {
         assert!(err.contains("header region") && err.contains("'frame-preserving' of tree-hash"), "{err}");
         check_store_legality(&ops, &graded(), &MAP).unwrap();
         assert!(graded().may_write(TREE) && !frame_preserving().may_write(TREE) && frame_preserving().may_write(INDICES));
+    }
+
+    const SHAPE: HeaderShape = HeaderShape { rounds: 16, n_nodes: 2047, batch_size: 256, forest_height: 10 };
+
+    fn declaring(shape: serde_json::Value) -> MemoryContract {
+        let mut c = frame_preserving();
+        c.name = "frame-preserving,pre=header-matches-shape".into();
+        c.preconditions.insert(HEADER_MATCHES_SHAPE.into(), shape);
+        c
+    }
+
+    #[test]
+    fn header_shape_is_only_usable_when_declared_for_this_build() {
+        let shape = serde_json::json!({"rounds": 16, "n_nodes": 2047, "batch_size": 256, "forest_height": 10});
+        assert_eq!(header_shape(&frame_preserving()), None);
+        let err = require_header_shape(&frame_preserving(), SHAPE, "header-lane constant").unwrap_err();
+        assert!(err.contains("does not declare") && err.contains("pre=header-matches-shape"), "{err}");
+        let c = declaring(shape);
+        assert_eq!(header_shape(&c), Some(SHAPE));
+        assert_eq!(require_header_shape(&c, SHAPE, "x"), Ok(SHAPE));
+        let reduced = HeaderShape { batch_size: 32, ..SHAPE };
+        assert!(require_header_shape(&c, reduced, "x").unwrap_err().contains("but this build is"));
+        assert!(check_declared_shape(&c, reduced).is_err());
+        check_declared_shape(&frame_preserving(), reduced).unwrap();
+        let malformed = declaring(serde_json::json!({"rounds": 16}));
+        assert!(require_header_shape(&malformed, SHAPE, "x").unwrap_err().contains("malformed"));
+        assert!(check_declared_shape(&malformed, SHAPE).unwrap_err().contains("malformed"));
+        let mut typo = frame_preserving();
+        typo.preconditions.insert("header-matches-shap".into(), serde_json::json!({}));
+        assert!(check_declared_shape(&typo, SHAPE).unwrap_err().contains("not enforced"));
+        let text = r#"{"problem": "tree-hash", "name": "p", "regions": {}, "preconditions": {"header-matches-shape": null}}"#;
+        assert!(super::super::MemoryContract::from_json(text).unwrap_err().contains("without a value"));
     }
 
     #[test]
