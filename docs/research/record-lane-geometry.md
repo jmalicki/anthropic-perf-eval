@@ -35,3 +35,32 @@ window. The finite CP-SAT formulation passes full footprint and distinct-field
 rechecks before returning a witness.
 
 Run `uv run pytest -q tests/test_record_geometry.py` to reproduce both bounds.
+
+## Native materialization
+
+`native_recipe` turns a checked witness into the ordinary packet-record input.
+The main compiler materializes each tree word once in the shared row. The
+first lookup consumes its original four-level tree's parent and descendant
+nodes. At the second lookup, a group may either use the row's affine window
+or keep the already loaded descendant node and use an ordinary child gather.
+The per-group model counts setup once and ranks candidates using real
+unplaced endpoint graphs. Materialization and replay check the chosen mixture.
+
+For the 16-round, height-10, batch-256 shape, all arms below used the same
+access rows and scheduler policy from the graded lease experiment. The
+shallow table, when present, starts at input offset 480 in both controls.
+
+| Record plan | Cycles | Peak allocated scratch words |
+| --- | ---: | ---: |
+| Generic native | 1037 | 1264 |
+| Shallow only | 1089 | 1056 |
+| Shared depth-5 and depth-7 view only | 1077 | 1496 |
+| Shared view and shallow table | 982 | 1299 |
+
+The 982-cycle build used 504 writable input words. Its 32 varying-role
+selectors all shared issue cycles with loads. Whole-machine replay matched
+the native SSA on both supported memory layouts, and reference replay checked
+an input batch hitting every depth-8 node. The combined candidate's count
+ranking was 973, while the best count ranking across duplicate-record
+candidates was 966. The 895-cycle incumbent uses additional graph rewrites
+and a different staging plan.

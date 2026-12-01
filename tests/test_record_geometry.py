@@ -1,6 +1,15 @@
+import multiprocessing
+
 import pytest
 
-from solver.count_bounds.record_geometry import Geometry, solve, verify
+from solver.count_bounds.record_geometry import Geometry, solve as solve_geometry, verify
+
+
+def solve(geometry, **options):
+    # The test suite may also import the native scheduler, which links a
+    # different build of OR-Tools on some platforms.
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        return pool.apply(solve_geometry, (geometry,), options)
 
 
 def test_shared_deep_layout_requires_a_slot_choice():

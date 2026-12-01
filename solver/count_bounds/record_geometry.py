@@ -143,3 +143,26 @@ def solve(geometry, *, fixed_lanes, objective="row_words", deterministic_time=5.
                                     for fields in zip(*witness["descendant_fields"]))
         report.update(bound=round(solver.best_objective_bound), witness=witness)
     return report
+
+
+def native_recipe(geometry, witness, *, depth, offset, batch_size, users=None):
+    """Convert a verified four-level binary-tree packing to a native recipe."""
+    verify(geometry, witness, fixed_lanes=False)
+    if (geometry.width, geometry.path_bits, geometry.parent_words, geometry.descendant_words) != (8, 2, 3, 3):
+        raise ValueError("native shared record expects a four-level binary tree")
+    native_keys = ("row_words", "legacy_start", "starts", "digit_stride",
+                   "parent_fields", "descendant_fields")
+    size = witness["row_words"]
+    end = offset + (size << depth)
+    if not 0 <= offset or end > 2 * batch_size:
+        raise ValueError("shared record cannot fit the input lease")
+    record = {
+        "depth": depth,
+        "offset": offset,
+        "fields": witness["parent_fields"],
+        "lease_values": end > batch_size,
+        "shared": {key: witness[key] for key in native_keys},
+    }
+    if users is not None:
+        record["shared_users"] = list(users)
+    return {"packet_records": [record]}
