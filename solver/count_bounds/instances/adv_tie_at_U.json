@@ -1,0 +1,112 @@
+{
+ "name": "adv_tie_at_U",
+ "provenance": {
+  "kind": "synthetic",
+  "note": "cb-review adversarial: P.a has static path equal to U = optimum; a strict cutoff (M < U) would exclude it"
+ },
+ "resources": {
+  "alu": 12,
+  "valu": 6,
+  "load": 2,
+  "store": 2,
+  "flow": 1
+ },
+ "scratch_words": 1536,
+ "horizon": 10,
+ "inputs": {},
+ "setup": {},
+ "sites": [
+  {
+   "id": "P",
+   "cohort_key": "C",
+   "alts": {
+    "a": {
+     "ops": [
+      {
+       "id": "o",
+       "engine": "valu",
+       "preds": []
+      },
+      {
+       "id": "o2",
+       "engine": "valu",
+       "preds": [
+        "o"
+       ]
+      }
+     ],
+     "out": "o2"
+    },
+    "b": {
+     "ops": [
+      {
+       "id": "o",
+       "engine": "valu",
+       "preds": []
+      }
+     ],
+     "out": "o"
+    }
+   },
+   "readers": [
+    {
+     "id": "r",
+     "engine": "store"
+    }
+   ]
+  },
+  {
+   "id": "Q",
+   "cohort_key": "C",
+   "alts": {
+    "a": {
+     "ops": [
+      {
+       "id": "o",
+       "engine": "valu",
+       "preds": []
+      },
+      {
+       "id": "o2",
+       "engine": "valu",
+       "preds": [
+        "o"
+       ]
+      }
+     ],
+     "out": "o2"
+    },
+    "b": {
+     "ops": [
+      {
+       "id": "o",
+       "engine": "flow",
+       "preds": []
+      },
+      {
+       "id": "o2",
+       "engine": "flow",
+       "preds": [
+        "o"
+       ]
+      },
+      {
+       "id": "o3",
+       "engine": "flow",
+       "preds": [
+        "o2"
+       ]
+      }
+     ],
+     "out": "o3"
+    }
+   },
+   "readers": [
+    {
+     "id": "r",
+     "engine": "store"
+    }
+   ]
+  }
+ ]
+}

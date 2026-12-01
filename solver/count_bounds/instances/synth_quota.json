@@ -1,0 +1,116 @@
+{
+ "name": "synth_quota",
+ "provenance": {
+  "kind": "synthetic",
+  "note": "hand-made: 3 sites, FLOW or VALU form, one slot of each per cycle; mixed counts are optimal (makespan 3), all-f and all-v cost 4"
+ },
+ "resources": {
+  "alu": 12,
+  "valu": 1,
+  "load": 2,
+  "store": 2,
+  "flow": 1
+ },
+ "scratch_words": 1536,
+ "horizon": 8,
+ "inputs": {},
+ "setup": {},
+ "sites": [
+  {
+   "id": "S0",
+   "cohort_key": "S",
+   "alts": {
+    "f": {
+     "ops": [
+      {
+       "id": "f",
+       "engine": "flow",
+       "preds": []
+      }
+     ],
+     "out": "f"
+    },
+    "v": {
+     "ops": [
+      {
+       "id": "v",
+       "engine": "valu",
+       "preds": []
+      }
+     ],
+     "out": "v"
+    }
+   },
+   "readers": [
+    {
+     "id": "st",
+     "engine": "store"
+    }
+   ]
+  },
+  {
+   "id": "S1",
+   "cohort_key": "S",
+   "alts": {
+    "f": {
+     "ops": [
+      {
+       "id": "f",
+       "engine": "flow",
+       "preds": []
+      }
+     ],
+     "out": "f"
+    },
+    "v": {
+     "ops": [
+      {
+       "id": "v",
+       "engine": "valu",
+       "preds": []
+      }
+     ],
+     "out": "v"
+    }
+   },
+   "readers": [
+    {
+     "id": "st",
+     "engine": "store"
+    }
+   ]
+  },
+  {
+   "id": "S2",
+   "cohort_key": "S",
+   "alts": {
+    "f": {
+     "ops": [
+      {
+       "id": "f",
+       "engine": "flow",
+       "preds": []
+      }
+     ],
+     "out": "f"
+    },
+    "v": {
+     "ops": [
+      {
+       "id": "v",
+       "engine": "valu",
+       "preds": []
+      }
+     ],
+     "out": "v"
+    }
+   },
+   "readers": [
+    {
+     "id": "st",
+     "engine": "store"
+    }
+   ]
+  }
+ ]
+}

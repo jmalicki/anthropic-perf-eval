@@ -141,6 +141,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_symmetry_rows", "symmetry_rows"),
     ("cpsat_random_seed", "random_seed"),
+    ("choice_restrictions", "choice_restrictions"),
 ]
 
 # Tuning keys whose value "none" is an enum variant, not "switched off" (JSON null).
@@ -149,6 +150,25 @@ ENUM_TUNING_KEYS = {"makespan_rows", "symmetry_rows"}
 CPSAT_LANE_MODELS = ["free", "sorted", "pinned", "sorted-pinned"]
 
 CUMULATIVE_PROPAGATORS = ["overload_checker", "timetable_edge_finding", "hard_precedences"]
+
+
+def _choice_restrictions_file(path: str) -> dict:
+    """Parse a manual forcing for oracle enumeration."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
+    if not isinstance(data, dict):
+        raise argparse.ArgumentTypeError(f"{path}: expected a JSON object")
+    if {"instance_sha256", "refused", "restrictions"} & data.keys():
+        raise argparse.ArgumentTypeError(
+            f"{path}: saved count-bounds certificates cannot be verified against this emission; "
+            "use --count-bounds to derive a fresh certificate")
+    unknown = set(data) - {"fix_not", "count_rows", "scope"}
+    if unknown:
+        raise argparse.ArgumentTypeError(f"{path}: unknown keys {sorted(unknown)}")
+    return {**data, "scope": "manual forcing (not certified)"}
 
 
 def _propagator_list(text: str) -> list:
@@ -724,6 +744,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "energy rows from static longest-path heads and tails. bucketed: static plus "
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
                             "See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
+    group.add_argument("--choice-restrictions", type=_choice_restrictions_file, default=None, metavar="PATH",
+                       help="Manual encoding restrictions for the full-kernel CP-SAT (JSON with 'fix_not' or "
+                            "'count_rows'). Use --count-bounds to derive certified restrictions. Forbidden encodings "
+                            "per SelectChoice SSA id and count rows become constraints on the model's choice "
+                            "literals. See docs/research/count_bounds_interface.md.")
     group.add_argument("--cpsat-random-seed", type=int, default=None, metavar="N",
                        help="Set the CP-SAT solver seed (default: CP-SAT's own). Reproducible parallel search "
                             "requires deterministic interleaving and must finish before the wall-clock limit.")
@@ -1078,6 +1103,14 @@ def args_to_build_kwargs(
         for dest, key in CPSAT_TUNING_OPTIONS
         if get(dest) is not None
     }
+    cert_model_options = None
+    if "choice_restrictions" in cpsat_tuning:
+        restr = dict(cpsat_tuning["choice_restrictions"])
+        cert_model_options = restr.pop("_model_options", None)
+        cpsat_tuning["choice_restrictions"] = restr
+        if (restr.get("fix_not") or restr.get("count_rows")) and cpsat_tuning.get("symmetry_rows") != "none":
+            raise ValueError("--choice-restrictions with restrictions needs --cpsat-symmetry-rows none: the declared "
+                             "ordering rows are not invariant under a per-site restriction")
     cpsat_tuning_json = json.dumps(cpsat_tuning) if cpsat_tuning else None
     cpsat_tuning_effective = json.loads(scheduler_rs.resolve_cpsat_tuning(cpsat_tuning_json))
 
@@ -1157,6 +1190,10 @@ def args_to_build_kwargs(
     }
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
+    if cert_model_options:
+        diff = {k: (v, run_options.get(k)) for k, v in cert_model_options.items() if run_options.get(k) != v}
+        if diff:
+            raise ValueError(f"the count-bounds certificate is about other model options (certificate, this build): {diff}")
 
     return {
         **emission,

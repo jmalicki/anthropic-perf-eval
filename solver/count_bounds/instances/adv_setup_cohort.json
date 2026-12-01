@@ -1,0 +1,112 @@
+{
+ "name": "adv_setup_cohort",
+ "provenance": {
+  "kind": "synthetic",
+  "note": "cb-review adversarial: setup S is read only by s1.a; a cohort-granularity Stage 1 that charges S to every member taking a proves n[C][a]=0 and loses the unique optimum {s1:b, s2:a}"
+ },
+ "resources": {
+  "alu": 12,
+  "valu": 6,
+  "load": 2,
+  "store": 2,
+  "flow": 1
+ },
+ "scratch_words": 1536,
+ "horizon": 30,
+ "inputs": {
+  "in": {
+   "ready": 0,
+   "words": 8
+  }
+ },
+ "setup": {
+  "S": {
+   "engine": "valu",
+   "words": 8,
+   "release": 10,
+   "external_readers": false
+  }
+ },
+ "sites": [
+  {
+   "id": "s1",
+   "cohort_key": "C",
+   "alts": {
+    "a": {
+     "ops": [
+      {
+       "id": "o",
+       "engine": "valu",
+       "preds": [
+        "in",
+        "S"
+       ]
+      }
+     ],
+     "out": "o"
+    },
+    "b": {
+     "ops": [
+      {
+       "id": "o",
+       "engine": "valu",
+       "preds": [
+        "in"
+       ]
+      }
+     ],
+     "out": "o"
+    }
+   },
+   "readers": [
+    {
+     "id": "r",
+     "engine": "store"
+    }
+   ]
+  },
+  {
+   "id": "s2",
+   "cohort_key": "C",
+   "alts": {
+    "a": {
+     "ops": [
+      {
+       "id": "o",
+       "engine": "valu",
+       "preds": [
+        "in"
+       ]
+      }
+     ],
+     "out": "o"
+    },
+    "b": {
+     "ops": [
+      {
+       "id": "o",
+       "engine": "valu",
+       "preds": [
+        "in"
+       ]
+      },
+      {
+       "id": "o2",
+       "engine": "valu",
+       "preds": [
+        "o"
+       ]
+      }
+     ],
+     "out": "o2"
+    }
+   },
+   "readers": [
+    {
+     "id": "r",
+     "engine": "store"
+    }
+   ]
+  }
+ ]
+}

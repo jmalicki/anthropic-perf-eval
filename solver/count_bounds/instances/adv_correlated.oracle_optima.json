@@ -1,0 +1,45 @@
+{
+ "instance": "adv_correlated",
+ "source": "study/joint-count-bounds 3e0c6b5c docs/research/ppd/l5_oracle/results/adv_correlated.oracle.json (independent oracle: enumeration x exact scheduler and a time-indexed monolith)",
+ "closed": true,
+ "optimum": 3,
+ "n_optimal_assignments": 6,
+ "optimal_assignments": [
+  {
+   "X0": "f",
+   "X1": "f",
+   "Y0": "v",
+   "Y1": "v"
+  },
+  {
+   "X0": "f",
+   "X1": "v",
+   "Y0": "f",
+   "Y1": "v"
+  },
+  {
+   "X0": "f",
+   "X1": "v",
+   "Y0": "v",
+   "Y1": "f"
+  },
+  {
+   "X0": "v",
+   "X1": "f",
+   "Y0": "f",
+   "Y1": "v"
+  },
+  {
+   "X0": "v",
+   "X1": "f",
+   "Y0": "v",
+   "Y1": "f"
+  },
+  {
+   "X0": "v",
+   "X1": "v",
+   "Y0": "f",
+   "Y1": "f"
+  }
+ ]
+}

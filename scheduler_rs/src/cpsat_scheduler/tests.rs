@@ -7098,6 +7098,39 @@ mod tuning_tests {
         assert!(CpsatTuning::from_json(Some(r#"{"ignore_subsolvers": ["rnd_cst_lns"]}"#)).is_ok());
     }
 
+    /// Choice restrictions (solver/count_bounds certificates): parsed, validated, empty by default,
+    /// and `admits` reads fix_not and count rows the way the model applies them.
+    #[test]
+    fn test_choice_restrictions_parse_validate_and_admit() {
+        assert!(CpsatTuning::default().choice_restrictions.is_empty());
+        // declared ordering rows plus a per-site restriction are refused
+        let err = CpsatTuning::from_json(Some(r#"{"choice_restrictions": {"fix_not": {"7": ["fma"]}}}"#)).unwrap_err();
+        assert!(err.contains("symmetry_rows"), "{}", err);
+        let t = CpsatTuning::from_json(Some(
+            r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"7": ["fma"]},
+                "count_rows": [{"name": "n", "sites": ["7", "9"], "enc": "vselect", "lo": 1, "hi": 1}],
+                "scope": "SCOPED: test"}}"#,
+        ))
+        .unwrap();
+        let r = &t.choice_restrictions;
+        assert!(!r.is_empty());
+        // 7 must be vselect, exactly one of {7, 9} vselect -> 9 is fma
+        assert!(r.admits(&|id| id == 9));
+        assert!(!r.admits(&|id| id == 7 || id == 9));
+        assert!(!r.admits(&|_| false));
+        // scope alone restricts nothing
+        let scoped = CpsatTuning::from_json(Some(r#"{"choice_restrictions": {"scope": "x"}}"#)).unwrap();
+        assert!(scoped.choice_restrictions.is_empty());
+        for bad in [
+            r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"7": ["load"]}}}"#,
+            r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"seven": ["fma"]}}}"#,
+            r#"{"symmetry_rows": "none", "choice_restrictions": {"count_rows": [{"sites": ["7"], "enc": "fma", "lo": 2, "hi": 1}]}}"#,
+            r#"{"choice_restrictions": {"forbid": {}}}"#,
+        ] {
+            assert!(CpsatTuning::from_json(Some(bad)).is_err(), "{}", bad);
+        }
+    }
+
     /// The default tuning must hand the solver exactly what it was given before the
     /// switches existed: 8 workers, interleaved search, CP-SAT's own subsolver lists.
     #[cfg(feature = "cpsat")]
