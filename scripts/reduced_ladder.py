@@ -677,6 +677,62 @@ for _name, _family, _iface, _why, _needs in PLACEHOLDERS:
 
 
 # ============================================================================
+# Round-prefix slices: dozens of cycles (scripts/research/prefix_slice.py)
+# ============================================================================
+
+def cached_prefix(tape: dict, groups: int, rounds: int, out: Path) -> dict:
+    from scripts.research.prefix_slice import measure
+
+    path = out / "prefixes" / f"{tape_sha(tape)[:16]}.g{groups}.r{rounds}.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    row = measure(tape, groups, rounds)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(row) + "\n")
+    return row
+
+
+def _prefix_program(row: dict, what: str) -> Program:
+    candidates = [(name, row[name]) for name in ("reallocated", "rescheduled", "thinned") if "cycles" in row[name]]
+    name, best = min(candidates, key=lambda item: item[1]["cycles"])
+    detail = ", ".join(f"{n} {row[n].get('cycles', 'failed')}" for n in ("thinned", "rescheduled", "reallocated"))
+    return Program(best["cycles"], best["issues"],
+                   f"live-out scratch words vs reference hash inputs, {row['check_seeds'][2]} inputs; slice closure "
+                   f"sampled ({row['traced_inputs']} inputs)",
+                   note=f"{what} prefix slice ({row['kept_slots']} slots), best = {name}; {detail}")
+
+
+def _prefix_bounds(row: dict, side: str) -> list[Bound]:
+    return [Bound(row["value_critical_path"], f"{side} slice ops under any re-allocation", "longest latency path")]
+
+
+def _prefix(public: int, groups: int, rounds: int):
+    def run(ctx: Context) -> Outcome:
+        ref = cached_prefix(json.loads(public_tape(public).read_text()), groups, rounds, ctx.out)
+        nat = cached_prefix(native_895_tape(), groups, rounds, ctx.out)
+        return Outcome(native=_prefix_program(nat, "native 895 tape"), reference=_prefix_program(ref, f"{public} tape"),
+                       bounds=_prefix_bounds(ref, "reference") + _prefix_bounds(nat, "native"))
+    return run
+
+
+for _public in (880, 864, 865):
+    for _groups in (1, 4):
+        for _rounds in (1, 3, 5):
+            register(Rung(
+                name=f"prefix/g{_groups}-r{_rounds}/895-vs-{_public}", family="round-prefix",
+                interface=(f"cold h10 start, {_groups * 8} items, rounds 0..{_rounds - 1}: tree + values[0:{_groups * 8}] "
+                           f"(zero indices) -> hash input of round {_rounds} per item (in scratch)"),
+                machine="full 12/6/2/2/1",
+                contract=("both sides are slices of full b256 tapes on their fixed frozen addresses; live-outs in "
+                          "scratch; values only. Fairness: setup amortised over 32 groups and a schedule shaped for "
+                          "full width are inherited, then rescheduled (greedy, inherited and fresh addresses)"),
+                native_how="(1) like for like: the graded 895 tape, prefix-sliced and rescheduled exactly as the reference",
+                reference_how=f"scripts/research/prefix_slice.py on the {_public} tape",
+                reference_kind="public-tape", run=_prefix(_public, _groups, _rounds), cost="medium",
+                fix="", doc="docs/research/reduced-ladder.md"))
+
+
+# ============================================================================
 # Rungs owned by other streams (run in their PRs until they register here)
 # ============================================================================
 
@@ -729,9 +785,13 @@ for _name, _rung in RUNGS.items():
                      "far below its inherited-address path) before trusting a BEAT")
     elif "/generic-vs-" in _name:
         _rung.fix = "Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan)"
+    elif _name.startswith("prefix/") and "-r1/" in _name:
+        _rung.fix = ("round-0 start-up: the 895's first round is 2-3 cycles longer than the public kernels' "
+                     "(see W2's startup rungs: header read R30, pointer increments R35)")
+        _rung.owner = "W2"
     elif "/895-vs-" in _name:
-        _rung.fix = ("provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest "
-                     "path); re-allocate before acting on the verdict")
+        _rung.fix = ("unclassified: both sides are greedy-rescheduled slices of b256 tapes (latency-bound); "
+                     "compare the two slices' op graphs before assigning a lever")
     if _rung.run is None and _rung.family != "external":
         _rung.native_kind = "none"
 
@@ -871,9 +931,11 @@ FAMILY_NOTES = {
         "operands and addresses feed every lane, memory by concrete address), and keeps every slot that owns a "
         "word in the backward closure of the final values of items 0..8G-1, unioned over random inputs until 16 "
         "in a row add nothing. Vector ops shared with other groups stay whole; their other lanes compute "
-        "garbage that nothing reads. The kept slots are rescheduled by `reschedule_kernel.greedy` over "
-        "`kernel_lift.lift`'s graph of the kept program (exact scratch edges at the kept addresses, memory edges "
-        "where Z3 finds addresses can be equal, Assumption A) and checked on 128 fresh inputs. First runs take "
+        "garbage that nothing reads. The kept slots are rescheduled two ways and the faster checked program is "
+        "the side's cycles: `reschedule_kernel.greedy` over `kernel_lift.lift`'s graph of the kept program (exact "
+        "scratch edges at the inherited addresses, memory edges where Z3 finds addresses can be equal, "
+        "Assumption A), and `slice_realloc.reallocate`: greedy over value and memory edges only, then fresh "
+        "scratch addresses (blocks keep vector contiguity). Each is checked on 128 fresh inputs. First runs take "
         "up to ~8 min per 864/865 b128 slice (Z3); slices are cached under artifacts/reduced-ladder/slices/. The slice closure is sampled, not proved. `895-vs-*` rungs slice the graded 895 "
         "tape with the same slicer and rescheduler (like for like: both are b256 emissions on fixed frozen "
         "addresses); `generic-vs-*` rungs compile natively at the reduced batch with generic flags (not the "
@@ -881,6 +943,15 @@ FAMILY_NOTES = {
         "graph and far above their capacity floor, i.e. they are latency-bound, while the b256 kernels are "
         "throughput-bound. A batch-slice verdict therefore compares per-group dependence depth plus setup, not "
         "the work-lane gap that separates 895 from 880 at full size."),
+    "round-prefix": (
+        "Dozens-of-cycles rungs: groups 0..G-1 and rounds 0..k of a full b256 tape, with the hash input of round "
+        "k+1 per item (state XOR next node) as the live-out in scratch. Tapes that defer the hash's final XOR "
+        "into their node tables hold that value exactly, so it is located by value (the first written word that "
+        "equals it on every traced input). The slice is the word-level closure of those live-outs, unioned over "
+        "inputs until stable (sampled), then the best of: original-order thinned, greedy at inherited addresses, "
+        "greedy over value edges with fresh addresses (live-outs kept to the end). Both sides are full-width "
+        "emissions sliced the same way; the native side is the graded 895 tape. Bounds are value-edge longest "
+        "paths of each side's own slice ops."),
     "public-fragment": (
         "Retained slices of public tapes replayed in their original bundles. Their spans are not compacted "
         "programs and are never compared."),

@@ -81,7 +81,9 @@ class _Union:
 
 
 def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_SIZE,
-               keep_schedule: bool = False, value_edges: bool = True) -> dict:
+               keep_schedule: bool = False, value_edges: bool = True, live_out=frozenset()) -> dict:
+    """live_out: values (op index, original word) that must survive to the end of the program
+    (their new addresses are in the result's "placed")."""
     """Returns {"bundles", "cycles_scheduled", "value_critical_path", "words_used", "blocks"}."""
     graph = lift(bundles, layout)
     graph = value_dependency_graph(graph) if value_edges else graph
@@ -170,6 +172,8 @@ def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_
     # A value never read still occupies its word in its own cycle: the next write must be later
     # (two writes of one word in one cycle would race), hence def + 1.
     last_use = {value: max([start[r] for r in readers[value]], default=start[value[0]] + 1) for value in values}
+    for value in live_out:
+        last_use[value] = max(start) + 1
 
     placed: dict[tuple, int] = {}
     busy_until = [-1] * scratch_size
@@ -219,4 +223,5 @@ def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_
     program = [dict(b) for b in out if b]
     used = max(placed.values(), default=0) + 1
     return {"bundles": program, "cycles_scheduled": len(program), "words_used": used, "blocks": len(members),
-            "kept_orderings": added, "_start": start, "_slots": new_slots, "_producers": producers}
+            "kept_orderings": added, "placed": placed, "_start": start, "_slots": new_slots,
+            "_producers": producers}

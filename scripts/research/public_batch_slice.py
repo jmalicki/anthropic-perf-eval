@@ -267,8 +267,8 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
             reallocated = {"cycles": check(tape, fresh["bundles"], groups, check_seeds),
                            "issues": counts(fresh["bundles"]), "words_used": fresh["words_used"],
                            "kept_orderings": fresh["kept_orderings"]}
-        except AllocationError as exc:
-            reallocated = {"error": str(exc)}
+        except (AllocationError, ValueError, IndexError) as exc:  # best effort: inherited stays checked
+            reallocated = {"error": f"{type(exc).__name__}: {exc}"}
     return {
         "groups": groups, "kept_slots": len(kept), "traced_inputs": traced, "memory_order": memory,
         "check_seeds": [check_seeds[0], check_seeds[-1], len(check_seeds)],
