@@ -682,10 +682,10 @@ pub fn compute_peak_liveness(intervals: &HashMap<VReg, LiveInterval>) -> usize {
 /// - A point interval `[c, c]` holds its words for the whole of cycle `c`: `[2c, 2c + 1]`.
 ///
 /// Two values may share an address iff their spans are disjoint. This reproduces every rule of
-/// the expiry loop in `assign_addresses`: a value read at `c` may hand its address to one written
-/// at `c` (`2c < 2c + 1`); a point interval at `c` conflicts with anything read or written at
-/// `c`; two values written at the same cycle always conflict (the `addrs_written_this_cycle`
-/// rule). An interval with `end < start` (a precedence bug reported elsewhere) is treated as the
+/// the one-pass allocator's expiry loop (replaced by the two-pass allocator, commit 3a47ccbb): a
+/// value read at `c` may hand its address to one written at `c` (`2c < 2c + 1`); a point interval
+/// at `c` conflicts with anything read or written at `c`; two values written at the same cycle
+/// always conflict (that loop's per-cycle `addrs_written_this_cycle` set). An interval with `end < start` (a precedence bug reported elsewhere) is treated as the
 /// point interval at `start`, which only makes it conflict with more values.
 ///
 /// # Arguments
@@ -3074,8 +3074,8 @@ mod tests {
 
     /// Two values written in the same cycle never share a word, whatever their sizes: a scalar
     /// written in cycle C must not land in a word a vector is written to in cycle C, even when
-    /// the vector's slot is otherwise free there (the `addrs_written_this_cycle` rule of the
-    /// one-pass allocator, carried by `interval_span`).
+    /// the vector's slot is otherwise free there (the rule the one-pass allocator kept with its
+    /// per-cycle `addrs_written_this_cycle` set, carried by `interval_span`).
     #[test]
     fn test_two_pass_same_cycle_writers_across_passes() {
         // Vector V [5,9]; scalar S also written at 5 (dead: [5,6]).

@@ -5,11 +5,12 @@
 //!
 //! ## Flow
 //!
-//! 1. `build()` - Emit SsaOps using VRegs (no concrete addresses)
-//! 2. `compute_ssa_dependencies()` - Only RAW dependencies (true data flow)
-//! 3. `schedule_ssa_greedy()` - Schedule with VALU→ALU shifting
-//! 4. `assign_addresses()` - Linear scan allocation based on live ranges
-//! 5. `lower_ssa_ops()` - Convert to concrete Ops (expanding shifted VALU ops)
+//! `build()` emits the SSA program (VRegs, no concrete addresses).
+//! `build_and_schedule_greedy()` and `build_and_schedule_cpsat()` run it through the pass
+//! pipeline in `kernel_builder/pipeline/` (the pass order is in that module's doc):
+//! dependencies (RAW data edges plus memory edges), DCE, scheduling (greedy, then for CP-SAT
+//! the per-section and whole-program solves), address assignment (`assign_addresses`), and
+//! lowering to concrete Ops (`lower_ssa_ops_with_shift`, which expands shifted VALU ops).
 
 use std::collections::{HashMap, HashSet};
 
