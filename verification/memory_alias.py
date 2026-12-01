@@ -996,12 +996,6 @@ MEMORY_ALIAS_CHECKS = [
 # =============================================================================
 
 
-def load_bundles(path: str) -> list[dict]:
-    with open(path) as f:
-        data = json.load(f)
-    return data["instrs"] if isinstance(data, dict) else data
-
-
 def load_kernel(path: str) -> tuple[list[dict], MemLayout]:
     with open(path) as f:
         data = json.load(f)
