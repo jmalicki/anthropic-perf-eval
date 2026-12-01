@@ -21,7 +21,7 @@ Counts below match on seeds 123 and 9241. Arithmetic uses one lane per scalar AL
 
 The 880→864 difference consists of 665 fewer work lanes and 295 fewer idle lanes, about 11.1 and 4.9 cycles respectively. Interior idle lanes fall from 294 to seven. The 864→861 difference consists of 166 fewer work lanes and 14 fewer idle lanes. The latter comprises eight at the head and six in the interior. These are accounting identities on emitted schedules. They do not isolate a causal saving for each rewrite.
 
-The 861, 864, and 880 share the ten-operation main hash algebra and defer its final XOR constant. In the executed lane traces, 861 and 864 use the same two complementary alternating-lane FMA coefficient vectors for the middle hash pair. The 880 uses uniform vectors with 33 and 16896. For 861 and 864, each of the alternating patterns appears in 512 FMAs, and each of the 4097 and 9 coefficients appears in 512 FMAs. Both execute 4,096 lanes each of right shifts 19 and 16, 4,096 first-constant XOR lanes and 1,279 final-constant XOR lanes. The 864 source also restores raw hashes one dependency earlier on 64 boundary groups, with a sole-reader guard. [Hash trace](public-hash-traces.md) · [880 hash source](https://github.com/Sakauma/my_original_performance_takehome/blob/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d/perf_takehome.py#L1418-L1462) · [864 raw-hash fold](https://github.com/txdywy/aopt/blob/c375ba9d3c50ac6239ca06c8999c8b574a19aee4/codex/research_stage864.py#L369-L409)
+The 861, 864, and 880 share the ten-operation main hash algebra and defer its final XOR constant. Kiet865 uses the same algebra and raw-boundary correction in its readable compiler. [Kiet hash source](https://github.com/Kiet1308/take-home-fork/blob/2a13debc6420b43e65e2f9f16e79836321ffb537/perf_takehome.py#L877-L887) In the executed lane traces, 861 and 864 use the same two complementary alternating-lane FMA coefficient vectors for the middle hash pair. The 880 uses uniform vectors with 33 and 16896. For 861 and 864, each of the alternating patterns appears in 512 FMAs, and each of the 4097 and 9 coefficients appears in 512 FMAs. Both execute 4,096 lanes each of right shifts 19 and 16, 4,096 first-constant XOR lanes and 1,279 final-constant XOR lanes. The 864 source also restores raw hashes one dependency earlier on 64 boundary groups, with a sole-reader guard. [Hash trace](public-hash-traces.md) · [880 hash source](https://github.com/Sakauma/my_original_performance_takehome/blob/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d/perf_takehome.py#L1418-L1462) · [864 raw-hash fold](https://github.com/txdywy/aopt/blob/c375ba9d3c50ac6239ca06c8999c8b574a19aee4/codex/research_stage864.py#L369-L409)
 
 ## Graph, allocation, and scheduling
 
@@ -71,6 +71,7 @@ Use the pinned [public-kernel manifest and replay commands](public-kernels/READM
 uv run python -m scripts.public_reference_census \
   /path/to/861.kernel.json /path/to/864.kernel.json \
   /path/to/865.kernel.json /path/to/880.kernel.json
+uv run python docs/research/public-memory-inventory/mux_trace.py /path/to/861.kernel.json
 sh scripts/check_upstream.sh --strict --kernel /path/to/861.kernel.json
 sh scripts/check_upstream.sh --strict --kernel /path/to/864.kernel.json
 sh scripts/check_upstream.sh --strict --kernel /path/to/865.kernel.json
