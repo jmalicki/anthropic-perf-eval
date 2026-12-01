@@ -38,6 +38,8 @@ def observe(code, seeds):
     later = set()
     actual_arms = set()
     table_writers = set()
+    sink_successors = set()
+    covered_reads = set()
     for seed in seeds:
         rng = random.Random(seed)
         tree = frozen.Tree(10, [rng.getrandbits(30) for _ in range(2047)])
@@ -62,10 +64,21 @@ def observe(code, seeds):
                     for word in range(addr, addr + (8 if slot[0] == "vload" else 1)):
                         if word in self.live:
                             later.add((pc, j))
+                        if word in self.cover_live:
+                            covered_reads.add((pc, j))
                 for j, slot in enumerate(stores):
                     addr = words[slot[1]]
                     width = 8 if slot[0] == "vstore" else 1
                     for word in range(addr, addr + width):
+                        if word in self.sinks and (pc, j) not in writes:
+                            sink_successors.add((word - values, pc, j, slot[0]))
+                            self.sinks.remove(word)
+                        if (pc, j) in OVERRIDE and word - values in SINKS:
+                            self.sinks.add(word)
+                        if (pc, j) == (91, 1):
+                            self.cover_live.add(word)
+                        else:
+                            self.cover_live.discard(word)
                         if (pc, j) in writes:
                             self.live.add(word)
                         else:
@@ -92,9 +105,11 @@ def observe(code, seeds):
 
         trace = Trace(binary.copy(), code, frozen.DebugInfo({}))
         trace.enable_pause = trace.enable_debug = False
-        trace.live, trace.chosen, trace.origin = set(), {}, {}
+        trace.live, trace.cover_live, trace.sinks = set(), set(), set()
+        trace.chosen, trace.origin = {}, {}
         trace.run()
         assert trace.cycle == 861 and trace.mem[values:values + 256] == expect[values:values + 256]
+        assert not trace.sinks
         desired = []
         for i, flag in enumerate(trace.mask):
             if not i % 2:
@@ -118,6 +133,8 @@ def observe(code, seeds):
     assert len(actual_arms) == 1 and later == {(91, 1)}
     return {"seeds": len(seeds), "address_table_relative_to_indices": next(iter(actual_arms)),
             "later_observed_reads": sorted(later),
+            "following_owner_observed_reads": sorted(covered_reads),
+            "values_sink_next_writers": sorted(sink_successors),
             "immediate_table_definitions": sorted(table_writers)}
 
 
@@ -230,7 +247,11 @@ def run_lowerings(registration, packet, table, flags, selected, data, state, mix
                         *bundles("alu", lane_flags + copies, 12),
                         {"flow": [("vselect", bank_output, logical_flags, first, second)],
                          "store": next_owner}, final]
-        for name, instructions in (("pinned", bank_code), ("scratch", scratch_code)):
+        watch = 192
+        watcher = {"load": [("vload", watch, registers[selected] + SELECT_LANES[0])]}
+        for name, instructions in (("pinned", bank_code), ("scratch", scratch_code),
+                                   ("pinned-observed", [*bank_code, watcher]),
+                                   ("scratch-observed", [*scratch_code, watcher])):
             work = Counter()
             for issue in instructions:
                 work.update({e: len(ops) for e, ops in issue.items()})
@@ -252,7 +273,10 @@ def run_lowerings(registration, packet, table, flags, selected, data, state, mix
                 expected = [items[i][int(bool(mask >> i & 1) == bool(i % 2))] ^ live_state[i]
                             for i in range(8)]
                 assert words[registers[mixed]:registers[mixed] + 8] == expected
-                assert m.mem == expected_effects(memory, layout, items, mask, following, route=name == "pinned")
+                assert m.mem == expected_effects(memory, layout, items, mask, following,
+                                                 route=name.startswith("pinned"))
+                if name.endswith("-observed"):
+                    assert words[watch:watch + 8] == following
     return witnesses
 
 
@@ -268,6 +292,13 @@ def compare():
     pinned = checked_provider("public-route", route, window=loose, **kwargs)
     refusal = checked_provider("public-route", route, window=strict, **kwargs)
     assert pinned.provider and refusal.provider is None
+    # Indices may be dead at the values-only ABI exit. This stronger
+    # intermediate diagnostic preserves the four Values slots until a
+    # separately established final output owner takes over.
+    values_live_layouts = tuple(replace(layout, discard=(layout.owned[0],)) for layout in layouts)
+    values_live = checked_provider("public-values-live", route,
+                                  window=replace(loose, layouts=values_live_layouts), **kwargs)
+    assert values_live.provider is None and "unrestored live memory" in values_live.check.detail
     separated_epoch = replace(route, epoch=Epoch((), (route.epoch.members[0][:-1]
                                                        + ((route.epoch.members[0][-1][0],),),), ()))
     split = checked_provider("public-split", separated_epoch,
@@ -291,9 +322,16 @@ def compare():
     validate_cover(p, requested)
     scored = solve(p)
     witnesses = run_lowerings(pinned, packets, table, flags, ptr, cover, state, mixed, layouts)
-    by_id = {provider.id: provider for provider in p.providers}
+    following = Port("following-owner-observation", "u32x8:cover-data")
+    observer = Provider("observe-following-owner", (ptr, loose.terminal("word")), (following,), Work(load=1))
+    expanded = replace(p, demanded=(*p.demanded, following), providers=(*p.providers, observer),
+                       baseline=(*p.baseline, observer.id))
+    extended = solve(expanded)
+    by_id = {provider.id: provider for provider in expanded.providers}
     measured = {}
-    for name, providers in (("pinned", requested), ("scratch", p.baseline)):
+    for name, providers in (("pinned", requested), ("scratch", p.baseline),
+                            ("pinned-observed", (*requested, observer.id)),
+                            ("scratch-observed", expanded.baseline)):
         work = Counter(mask.work.__dict__)
         for identity in providers:
             work.update(by_id[identity].work.__dict__)
@@ -302,11 +340,14 @@ def compare():
         measured[name] = {"cycles": cycles, "work": emitted.__dict__, "realized": providers}
     return {"pinned_registration": pinned.check.status, "symbolic_cases": pinned.check.cases,
             "strict_registration": refusal.check.status, "strict_detail": refusal.check.detail,
+            "values_live_registration": values_live.check.status, "values_live_detail": values_live.check.detail,
+            "normalized_index_bank": [10, 25], "normalized_values_sinks": sorted(SINKS),
             "split_registration": split.check.status, "split_detail": split.check.detail,
             "requested": requested,
             "boundary_effects": ("LOAD of old bank", "VSTORE by following owner"),
             "witnesses": measured, "route_work": pinned.provider.work.__dict__,
-            "common_setup_work": Work(load=14, alu=21, flow=1).__dict__, "unpinned": scored}
+            "common_setup_work": Work(load=14, alu=21, flow=1).__dict__,
+            "unpinned": scored, "unpinned_with_following_owner_observer": extended}
 
 
 def main():
