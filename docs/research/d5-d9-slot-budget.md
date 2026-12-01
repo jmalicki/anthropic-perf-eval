@@ -51,14 +51,30 @@ One bank saves 14 arithmetic lanes against the phased limit-zero transform contr
 
 ## What the public tapes leave open
 
-The pinned 861 and 864 traces follow actual PCs on frozen seeds 1, 123 and 9241. Each trace locates and checks all 1,280 corresponding hash inputs by operand signatures and all 256 D10 raw-node address producers by reaching load provenance. Both donors use scalar LOAD at the actual D10 node address. The portable and fixed arms consume a VLOAD window start and a designated lane. The warm counts below grant that address translation, all hash outputs in the donor encoding, pre-D5 carriers, setup independent of the input Values, unchosen select data arms and path control. Vector arithmetic is priced only for visited lanes in the pooled column. LOAD, STORE and FLOW count each touched physical issue once.
+The pinned 861 and 864 traces follow actual PCs on frozen seeds 1, 123 and 9241. Each trace locates and checks all 1,280 corresponding hash inputs by operand signatures and all 256 D10 raw-node address producers by reaching load provenance. Both donors use scalar LOAD at the actual D10 node address. The portable and fixed eight-word arms use lane 7 of a VLOAD, and the fixed seven-word arm uses lane 6. Their physical starts are the donor node address minus 7 or 6, respectively. The warm counts below grant that address translation, all hash outputs in the donor encoding, pre-D5 carriers, setup independent of the input Values, unchosen select data arms and path control. Vector arithmetic is priced only for visited lanes in the pooled column. LOAD, STORE and FLOW count each touched physical issue once.
 
 | Frozen donor | Warm arithmetic through D10 starts | Warm LOAD / STORE / FLOW | Arithmetic with observed setup dependencies | LOAD with observed setup dependencies |
 |---|---:|---:|---:|---:|
 | 861 | 3,130–3,135 | 832 / 512 / 275–279 | 3,636–3,653 | 898 |
 | 864 | 3,584 | 800 / 256 / 319–320 | 4,009–4,022 | 868 |
 
-Against portable 895, the worst observed warm 861 path leaves 509 pooled lanes and 40 LOAD slots for added work. Warm 864 leaves 60 lanes and 72 LOAD slots. On the woven seven-word path, those respective margins are 785 lanes and 37 LOAD slots, or 336 lanes and 69 LOAD slots. The warm paths touch 202 and 213 VALU issues, respectively, against 200 available in the portable cut with engine binding fixed. Following the observed setup dependencies consumes the stated donor setup costs, some of which could overlap with existing startup or need replacement in a compatible layout. Both public tapes modify the protected tree on these runs. Their frame restoration, native record addresses and memory epochs, D8/D9 true versus lazy state, D10 VLOAD window bias and fixed-arm true-state export still need a compatible construction. Supplying both full-width true-state conversions separately would cost another 512 arithmetic lanes, conditional on using those XOR adapters without folding or sharing. A warm resource fit gives neither a schedule nor a requirement to change the exterior. [Public archive pins](public-kernels/README.md) · [Hash bias and raw-node arithmetic](public-hash-traces.md)
+Against portable 895, the worst observed warm 861 path leaves 509 pooled lanes and 40 LOAD slots for added work. Warm 864 leaves 60 lanes and 72 LOAD slots. On the woven seven-word path, those respective margins are 785 lanes and 37 LOAD slots, or 336 lanes and 69 LOAD slots. The warm paths touch 202 and 213 VALU issues, respectively, against 200 available in the portable cut with engine binding fixed. Following the observed setup dependencies consumes the stated donor setup costs, some of which could overlap with existing startup or need replacement in a compatible layout. Each public tape changes 518 protected words on each run. Their frame restoration, native record addresses and memory epochs, D8/D9 true versus lazy state, D10 VLOAD window bias and fixed-arm true-state export still need a compatible construction. Supplying both full-width true-state conversions separately would cost another 512 arithmetic lanes, conditional on using those XOR adapters without folding or sharing. A warm resource fit gives neither a schedule nor a requirement to change the exterior. [Public archive pins](public-kernels/README.md) · [Hash bias and raw-node arithmetic](public-hash-traces.md)
+
+## Public 861 setup LOAD ownership
+
+The difference between 898 setup-inclusive LOAD issues and 832 warm LOAD issues is 66 VLOADs on each sampled path. Sixty read original tree windows with bases `31 + 8k` in logical node coordinates for `k = 0…59`. These windows span `[31,511)` and issue between donor PCs 8 and 85. Their live lanes demand 372, 362 and 359 distinct original nodes on seeds 1, 123 and 9241. The observed warm loads, including their unused window lanes, supply zero of those original words. Five other setup VLOADs read written Indices versions at PCs 11, 31, 35, 245 and 267. The remaining PC 5 VLOAD reads rewritten header/tree words at absolute addresses 6 and 7. Those six issues receive no credit from original-tree value identity.
+
+Symbolic native replay identifies fixed original-memory operands by tree-relative index and rejects reads with a possible prior store to the word. Portable and fixed eight-word exteriors have fixed original-tree windows only over `[0,31)`. The seven-word fixed exterior has three additional raw reads. They survive the weaving edits and cover the entire original vector in each corresponding donor slot. The symbolic address sets of the remaining retained loads exclude every other original tree word in the donor setup range on all three native tapes.
+
+| Donor PC and LOAD index | Native tick and LOAD index | Initial tree words |
+|---|---|---|
+| 8 / 1 | 35 / 0 | `[31,39)` |
+| 16 / 0 | 35 / 1 | `[63,71)` |
+| 34 / 0 | 36 / 0 | `[127,135)` |
+
+The match establishes identical input words on the frozen layout. The native reads issue at ticks 35–36, so using them for the donor setup requires a new readiness and scratch-lifetime check. Giving all three matches zero marginal LOAD cost leaves 895 LOADs against 869, a deficit of **26**. The portable and eight-word exteriors have a deficit of **26** against 872 with zero matches. The eight-word comparison maps logical node identities to its native header. The donor replay itself uses seven words.
+
+A more optimistic load screen grants all six written-version reloads free and lets the other setup VLOADs start anywhere. Given the audited original inputs, greedily starting a width-eight window at the first uncovered demanded node yields the minimum cover: a window covering that node can end no farther right. On every sampled path, after the matched words are supplied free, the warmed donor still needs **55 more original-tree reads on the seven-word fixed arm and 58 on portable or the eight-word arm**. Keeping 832 warm LOAD issues gives 887 or 890 total, **18 over either budget**. This count fixes the donor warm issue count and observed original-word demands. It leaves open a setup that changes the demanded representation, a warm lowering with fewer reads, or changes to exterior work. It includes zero extra frame restores and zero native port-conversion loads.
 
 ## Reproduction
 
@@ -75,7 +91,9 @@ uv run python -m scripts.research.d5_d9_slot_budget "$OUT/graded/graded" \
     --native "$OUT/tree/tree-120-tail-four-carry-one-bank" \
     --native "$OUT/phased/direct" --native "$OUT/phased/zero-bank" \
     --native "$OUT/phased/one-bank" > "$OUT/d5-d9-860.json"
-uv run python -m scripts.research.public_d5_d9_cone "$PUBLIC/861.kernel.json" --score 861
+uv run python -m scripts.research.public_d5_d9_cone "$PUBLIC/861.kernel.json" \
+    --score 861 --setup-loads > "$OUT/861-setup.json"
+uv run python -m scripts.research.compare_d5_setup_loads "$OUT/861-setup.json" "$OUT/arms/7" --header 7
 uv run python -m scripts.research.public_d5_d9_cone "$PUBLIC/864.kernel.json" --score 864
 uv run python -m pytest -q tests/test_ssa_slot_cut.py
 ```

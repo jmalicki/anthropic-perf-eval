@@ -32,7 +32,7 @@ def donated_counts(nodes):
     return result
 
 
-def trace(instrs, score, seed):
+def trace(instrs, score, seed, *, setup_loads=False):
     state = random.getstate()
     try:
         random.seed(seed)
@@ -44,30 +44,38 @@ def trace(instrs, score, seed):
     reference = {}
     final = list(frozen.reference_kernel2(memory.copy(), reference))[-1]
     expected, _ = signatures(tree, inputs)
-    parents, dependent, load_address = {}, {}, {}
+    parents, dependent, geometry_only, load_address = {}, {}, {}, {}
+    load_slots = {}
     heads, tails, early, d10_nodes = defaultdict(set), defaultdict(set), set(), defaultdict(set)
     scratch_version, memory_version = {}, {}
     tick = 0
+    branched = dynamic_store = False
     value_start = memory[6]
 
-    def record(token, uses, reads_initial_value=False):
+    def record(token, uses, reads_initial_value=False, reads_unknown_word=False):
         if token in parents:
             raise ValueError("duplicate version")
         uses = tuple(use for use in uses if use is not None)
         parents[token] = uses
         dependent[token] = reads_initial_value or any(dependent[use] for use in uses)
+        geometry_only[token] = not reads_unknown_word and all(geometry_only[use] for use in uses)
 
     class Machine(frozen.Machine):
         def step(self, bundle, core):
-            nonlocal tick
+            nonlocal tick, branched, dynamic_store
             scratch_pending, memory_pending = {}, {}
+            pending_dynamic_store = False
             for engine, slots in bundle.items():
                 for index, slot in enumerate(slots):
                     opcode = slot[0]
                     writes, reads = slot_effects(engine, slot)
                     position = (tick, engine, index)
+                    if engine == "load":
+                        load_slots[position] = (core.pc - 1, slot)
                     if engine == "store":
                         _, address, source = slot
+                        writer = scratch_version.get(address)
+                        pending_dynamic_store |= writer is not None and not geometry_only[writer]
                         for lane in range(frozen.VLEN if opcode == "vstore" else 1):
                             token = (*position, lane)
                             record(token, (scratch_version.get(address), scratch_version.get(source + lane)))
@@ -79,16 +87,20 @@ def trace(instrs, score, seed):
                             regs = [a + (lane if n > 1 else 0) for a, n in reads]
                             args = tuple(core.scratch[a] for a in regs)
                             uses = [scratch_version.get(a) for a in regs]
-                            initial_input = False
+                            initial_input = unknown = False
                             if engine == "load" and opcode != "const":
                                 address = args[0] + (lane if opcode == "vload" else 0)
                                 stored = memory_version.get(address)
                                 initial_input = stored is None and value_start <= address < value_start + 256
-                                load_address[token] = (address, uses[0], opcode, lane)
+                                unknown = stored is None and address >= memory[4]
+                                stable_address = uses[0] is None or geometry_only[uses[0]]
+                                untouched = stored is None and not dynamic_store
+                                load_address[token] = (address, uses[0], opcode, lane, stored,
+                                                       stable_address and untouched and not branched)
                                 uses.append(stored)
                             if opcode in ("select", "vselect"):
                                 uses = [uses[0], uses[1 if args[0] else 2]]
-                            record(token, uses, initial_input)
+                            record(token, uses, initial_input, unknown)
                             scratch_pending[dest + lane] = token
                             if engine not in ("alu", "valu"):
                                 continue
@@ -111,6 +123,9 @@ def trace(instrs, score, seed):
             super().step(bundle, core)
             scratch_version.update(scratch_pending)
             memory_version.update(memory_pending)
+            dynamic_store |= pending_dynamic_store
+            branched |= any(op[0] in {"jump_indirect", "cond_jump", "cond_jump_rel", "jump"}
+                            for op in bundle.get("flow", ()))
             tick += 1
 
     machine = Machine(memory, instrs, frozen.DebugInfo({}))
@@ -137,7 +152,7 @@ def trace(instrs, score, seed):
     for item, matches in d10_nodes.items():
         addr = memory[4] + reference[10, item, "idx"]
         reaching = closure(parents, matches, hash_outputs)
-        reads = {load_address[node][1:] for node in reaching if node in load_address
+        reads = {load_address[node][1:4] for node in reaching if node in load_address
                  and load_address[node][0] == addr}
         if len(reads) == 1:
             (start, opcode, offset), = reads
@@ -150,27 +165,61 @@ def trace(instrs, score, seed):
     stops = pre_d5 | hash_outputs
     paid = closure(parents, roots, stops | side)
     with_address = closure(parents, roots | address_roots, stops | side)
+    with_setup = closure(parents, roots | address_roots, stops)
     protected = (*range(memory[5]), *range(value_start + 256, len(memory)))
     changed = sum(machine.mem[i] != memory[i] for i in protected)
-    return {"seed": seed, "cycles": machine.cycle, "mix_words": len(roots),
+    result = {"seed": seed, "cycles": machine.cycle, "mix_words": len(roots),
             "d10_starts": len(address_roots), "d10_read_formats": d10_formats,
             "warm_mix_only": donated_counts(paid),
             "warm_with_d10_starts": donated_counts(with_address),
-            "charged_with_setup_candidate": donated_counts(closure(parents, roots | address_roots, stops)),
+            "charged_with_setup_candidate": donated_counts(with_setup),
             "protected_words_changed": changed}
+    if setup_loads:
+        visited_loads = defaultdict(list)
+        for token in with_setup:
+            if token[1] == "load":
+                visited_loads[token[:3]].append(token)
+        warm_slots = {token[:3] for token in with_address}
+        details = []
+        for position in sorted(visited_loads.keys() - warm_slots):
+            pc, slot = load_slots[position]
+            row = {"pc": pc, "load_slot": position[2], "opcode": slot[0]}
+            if slot[0] == "const":
+                row["constant"] = slot[2]
+            else:
+                lanes = []
+                for token in sorted(visited_loads[position]):
+                    address, _, _, lane, stored, proven = load_address[token]
+                    region = ("header" if address < memory[4] else "tree" if address < memory[5]
+                              else "indices" if address < memory[6] else "values")
+                    lanes.append({"lane": lane, "address": address, "region": region,
+                                  "writer": list(stored) if stored is not None else None,
+                                  "original_fixed": proven})
+                row["read_start"] = lanes[0]["address"] - lanes[0]["lane"]
+                row["lanes"] = lanes
+            details.append(row)
+        if len(details) != result["charged_with_setup_candidate"]["load"] - result["warm_with_d10_starts"]["load"]:
+            raise ValueError("setup loads were counted twice")
+        result["setup_loads"] = details
+        result["warm_original_tree_words"] = sorted({
+            address - memory[4] for token, (address, _, _, _, stored, _) in load_address.items()
+            if token[:3] in warm_slots and stored is None and memory[4] <= address < memory[5]
+        })
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--score", required=True, type=int, choices=PINS)
+    parser.add_argument("--setup-loads", action="store_true")
     parser.add_argument("--seeds", type=int, nargs="+", default=[1, 123, 9241])
     args = parser.parse_args()
     instrs = json.loads(args.kernel.read_bytes())["instrs"]
     sha = hashlib.sha256(json.dumps(instrs, separators=(",", ":")).encode()).hexdigest()
     if sha != PINS[args.score]:
         raise ValueError("wrong donor")
-    print(json.dumps({"instruction_sha256": sha, "runs": [trace(instrs, args.score, seed)
+    print(json.dumps({"instruction_sha256": sha, "runs": [trace(instrs, args.score, seed, setup_loads=args.setup_loads)
                                                           for seed in args.seeds]}, indent=2))
 
 

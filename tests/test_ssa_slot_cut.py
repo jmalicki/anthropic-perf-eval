@@ -43,3 +43,10 @@ def test_issued_graph_reads_prebundle_scratch_and_tracks_memory_version():
     assert cut.exports == {((2, "store", 0), (3, "load", 0))}
     assert work(cut.replacement) == {"alu": 0, "valu": 0, "load": 1, "store": 1, "flow": 1, "arith": 0}
     assert graph.reconstruct(kernel, cut) == kernel
+
+
+def test_raw_setup_window_cover_uses_unaligned_windows_when_they_help():
+    from scripts.research.compare_d5_setup_loads import cover_starts
+
+    assert cover_starts({2, 3, 9, 11, 17, 18, 19}, 8) == [2, 11, 19]
+    assert cover_starts(set(), 8) == []
