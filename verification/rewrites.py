@@ -853,7 +853,7 @@ def check_cse_pure_op(ctx=None) -> tuple[str, str, float, dict]:
 
 
 def check_header_read(ctx=None) -> tuple[str, str, float, dict]:
-    """R28 (transform header-read): lane k of `vload` through the zero register is the word a
+    """R30 (transform header-read): lane k of `vload` through the zero register is the word a
     scalar `load` of the constant header address k reads, for k = 0..7, with no store in
     between (one memory version); and `p + 0 = p` mod 2^32 (zero-offset address)."""
     word = BitVecSort(WIDTH)
@@ -861,11 +861,11 @@ def check_header_read(ctx=None) -> tuple[str, str, float, dict]:
     zero = BitVecVal(0, WIDTH)  # scratch[zero_vreg] while the zero word is reserved
     lanes_differ = Or(*[Select(mem, zero + k) != Select(mem, BitVecVal(k, WIDTH)) for k in range(VLEN)])
     p = _bv("p")
-    return _refute("R28-header-read", lanes_differ, p + zero != p, ctx=ctx)
+    return _refute("R30-header-read", lanes_differ, p + zero != p, ctx=ctx)
 
 
 def check_header_read_needs_zero_word(ctx=None) -> tuple[str, str, float, dict]:
-    """R28-needs-zero-word: if scratch word 0 no longer holds 0 when the vload issues, its lanes
+    """R30-needs-zero-word: if scratch word 0 no longer holds 0 when the vload issues, its lanes
     are other words (SAT): the rewrite relies on the zero word being reserved (never written)
     or on the vload issuing before any write to it."""
     word = BitVecSort(WIDTH)
@@ -873,7 +873,7 @@ def check_header_read_needs_zero_word(ctx=None) -> tuple[str, str, float, dict]:
     z = _bv("z")
     solver = Solver(ctx=ctx)
     solver.add(Select(mem, z + 6) != Select(mem, BitVecVal(6, WIDTH)))
-    return ("R28-header-read-needs-zero-word", str(solver.check()), 0.0, _stats(solver))
+    return ("R30-header-read-needs-zero-word", str(solver.check()), 0.0, _stats(solver))
 
 
 def check_cse_pure_op_needs_commutative(ctx=None) -> tuple[str, str, float, dict]:
@@ -1099,8 +1099,8 @@ REWRITE_CHECKS = [
     ("R23-equality-as-difference", "a == b is a - b == 0 (either sign)", check_equality_as_difference),
     ("R24-select-forms", "select(c,t,t) = t; boolean multiply_add and product are selects", check_select_forms),
     ("R25-interval-transfer", "Interval rules used for 0/1 conditions, load addresses and cut facts", check_interval_transfer),
-    ("R28-header-read", "Header vload lanes through the zero word equal the scalar header loads; p + 0 = p", check_header_read),
-    ("R28-header-read-needs-zero-word", "Through a nonzero address word the lanes are other words (SAT)", check_header_read_needs_zero_word),
+    ("R30-header-read", "Header vload lanes through the zero word equal the scalar header loads; p + 0 = p", check_header_read),
+    ("R30-header-read-needs-zero-word", "Through a nonzero address word the lanes are other words (SAT)", check_header_read_needs_zero_word),
 ]
 
 # Checks that are expected to find a counterexample.
@@ -1118,7 +1118,7 @@ EXPECT_SAT = {
     "R17-index-early-terms-needs-wrap",
     "R26-cse-pure-op-needs-commutative",
     "R27-xor-pair-cancel-needs-same-constant",
-    "R28-header-read-needs-zero-word",
+    "R30-header-read-needs-zero-word",
 }
 
 
