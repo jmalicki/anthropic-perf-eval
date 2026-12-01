@@ -464,6 +464,25 @@ mod tests {
         assert!(!gather.may_alias(&MemLocation::word(MemRegion::Header, 4)));
     }
 
+    #[test]
+    fn input_lease_aliases_both_halves_of_crossing_vector() {
+        let input = MemRegion::InputStorage { batch_size: 256 };
+        let crossing = MemLocation::block(input, 253, VLEN as u32);
+        for (region, word, should_alias) in [
+            (MemRegion::Indices, 252, false),
+            (MemRegion::Indices, 253, true),
+            (MemRegion::Indices, 255, true),
+            (MemRegion::Values, 0, true),
+            (MemRegion::Values, 4, true),
+            (MemRegion::Values, 5, false),
+            (MemRegion::Tree, 253, false),
+        ] {
+            let word = MemLocation::word(region, word);
+            assert_eq!(crossing.may_alias(&word), should_alias);
+            assert_eq!(word.may_alias(&crossing), should_alias);
+        }
+    }
+
     /// Scatter stores, then a vload of the words they wrote, then a vstore over them: the
     /// vload gets a RAW edge from every store (latency 1), the vstore a WAW edge from every
     /// store (latency 1) and a WAR edge from the vload (latency 0). A load from another
