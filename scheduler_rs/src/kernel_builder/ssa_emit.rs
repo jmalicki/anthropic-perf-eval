@@ -1037,15 +1037,26 @@ impl SsaTickTockKernelBuilder {
                 // Leaf pairs: entries 2j and 2j+1 differ in the oldest branch bit only.
                 let mut pairs = Vec::with_capacity(table.len() / 2);
                 for j in 0..table.len() / 2 {
-                    self.emit.set_next_var_type(VarType::TreeCache);
-                    let delta_s = self.emit.emit_alu(Opcode::Sub, table[2 * j + 1], table[2 * j]);
+                    // The delta serves the `Bits` leaf multiply_adds only. `high` is broadcast from
+                    // its scalar node value, not built as `base + delta` (same VALU cost), so a
+                    // `BitsFlow` level needs no delta: its leaf selects are plain SelectChoices,
+                    // and one that takes the FMA form computes `high - base` itself (CP-SAT shares
+                    // that subtraction per pair as a CSE group, present only if some select of the
+                    // pair takes the FMA form). When alternatives are instantiated the delta is
+                    // emitted and dead code elimination drops it if no `Bits` group remains.
+                    let delta_s = bits.then(|| {
+                        self.emit.set_next_var_type(VarType::TreeCache);
+                        self.emit.emit_alu(Opcode::Sub, table[2 * j + 1], table[2 * j])
+                    });
                     self.emit.set_next_var_type(VarType::TreeCache);
                     let base = self.emit.emit_vbroadcast(table[2 * j]);
-                    self.emit.set_next_var_type(VarType::TreeCache);
-                    let delta = self.emit.emit_vbroadcast(delta_s);
+                    let delta = delta_s.map(|delta_s| {
+                        self.emit.set_next_var_type(VarType::TreeCache);
+                        self.emit.emit_vbroadcast(delta_s)
+                    });
                     let high = bits_flow.then(|| {
                         self.emit.set_next_var_type(VarType::TreeCache);
-                        self.emit.emit_valu(Opcode::Add, base, delta)
+                        self.emit.emit_vbroadcast(table[2 * j + 1])
                     });
                     pairs.push(CachedSelectPair { base, delta, high });
                 }
@@ -1259,13 +1270,12 @@ impl SsaTickTockKernelBuilder {
             for pair in pairs {
                 self.emit.set_next_var_type(VarType::Temporary);
                 cur.push(if mode == CachedSelect::BitsFlow {
-                    // vselect(bit, high, base) or bit * delta + base.
-                    let high = pair.high.expect(&missing);
-                    self.emit
-                        .emit_select_choice_shared_delta(bit_at(0), high, pair.delta, pair.base)
+                    // vselect(bit, high, base), or bit * (high - base) + base with the
+                    // subtraction shared per pair (CP-SAT CSE group).
+                    self.emit.emit_select_choice(bit_at(0), pair.high.expect(&missing), pair.base)
                 } else {
                     // bit * delta + base (R4-fma-select).
-                    self.emit.emit_fma(bit_at(0), pair.delta, pair.base)
+                    self.emit.emit_fma(bit_at(0), pair.delta.expect(&missing), pair.base)
                 });
             }
             let last_level = if leave_top { tree_depth - 1 } else { tree_depth };

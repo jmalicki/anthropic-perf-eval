@@ -11,7 +11,8 @@
 //! calibrated structure model (`scripts/emission_structure.py`, `plan_features`):
 //!
 //! * a resource used by every group of the rounds at depth `d` that use some encodings is the
-//!   feature of that set of encodings (`table:d`, `pairs:d`, `pairs_high:d`, `mobius:d`), or
+//!   feature of that set of encodings (`table:d`, `pairs:d`, `pairs_delta:d`, `pairs_high:d`,
+//!   `mobius:d`), or
 //!   `gather_depth:d` / `gather_round:r` for gathers;
 //! * an OR over several such features is expanded by inclusion-exclusion, which yields the
 //!   product terms `and:table:a+table:b[+...]` for setup shared between levels (the derived
@@ -125,6 +126,7 @@ pub(super) enum Liveness {
 enum Term {
     Table(usize),
     Pairs(usize),
+    PairsDelta(usize),
     PairsHigh(usize),
     Mobius(usize),
     GatherDepth(usize),
@@ -136,6 +138,7 @@ impl Term {
         match self {
             Term::Table(d) => format!("table:{}", d),
             Term::Pairs(d) => format!("pairs:{}", d),
+            Term::PairsDelta(d) => format!("pairs_delta:{}", d),
             Term::PairsHigh(d) => format!("pairs_high:{}", d),
             Term::Mobius(d) => format!("mobius:{}", d),
             Term::GatherDepth(d) => format!("gather_depth:{}", d),
@@ -188,7 +191,8 @@ impl Shape {
             for e in BIT_DRIVEN {
                 names.push(format!("groups:{}:{}", d, encoding_name(e)));
             }
-            for t in [Term::Table(d), Term::Pairs(d), Term::PairsHigh(d), Term::Mobius(d), Term::GatherDepth(d)] {
+            for t in [Term::Table(d), Term::Pairs(d), Term::PairsDelta(d), Term::PairsHigh(d), Term::Mobius(d),
+                      Term::GatherDepth(d)] {
                 names.push(t.name());
             }
         }
@@ -265,6 +269,7 @@ fn terms_of(shape: &Shape, atoms: &BTreeSet<Atom>) -> Result<Vec<Term>, String> 
         }
         let term = match (used[1], used[2], used[3]) {
             (false, false, false) => None,
+            (true, false, false) => Some(Term::PairsDelta(d)),
             (false, true, false) => Some(Term::PairsHigh(d)),
             (true, true, false) => Some(Term::Pairs(d)),
             (false, false, true) => Some(Term::Mobius(d)),
@@ -383,6 +388,9 @@ impl DerivedCostTable {
             }
             if uses(AccessEncoding::Bits) || uses(AccessEncoding::BitsFlow) {
                 set(Term::Pairs(d));
+            }
+            if uses(AccessEncoding::Bits) {
+                set(Term::PairsDelta(d));
             }
             if uses(AccessEncoding::BitsFlow) {
                 set(Term::PairsHigh(d));

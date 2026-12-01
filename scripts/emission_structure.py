@@ -399,7 +399,8 @@ def feature_names(ctx: Context) -> list[str]:
     depths = sorted({ctx.depth(r) for r in ctx.choice_rounds()})
     for d in depths:
         names += [f"groups:{d}:{e}" for e in BIT_DRIVEN]
-        names += [f"table:{d}", f"pairs:{d}", f"pairs_high:{d}", f"mobius:{d}", f"gather_depth:{d}"]
+        names += [f"table:{d}", f"pairs:{d}", f"pairs_delta:{d}", f"pairs_high:{d}", f"mobius:{d}",
+                  f"gather_depth:{d}"]
     names += [f"gather_round:{r}" for r in ctx.choice_rounds()]
     names += [interaction_name(c) for c in interactions(ctx)]
     # One pattern is the reference: the pattern counts always sum to the number of groups.
@@ -414,7 +415,8 @@ def plan_features(rows: Sequence[Sequence[str]], ctx: Context) -> dict[str, int]
         groups:d:e        groups using bit-driven encoding e at depth d, over all rounds
         table:d           1 if any group selects level d with the branch bits (node loads,
                           node table XORed with the hash constant, level constants)
-        pairs:d           1 if any uses bits or bits-flow (leaf pair base/delta vectors)
+        pairs:d           1 if any uses bits or bits-flow (leaf pair base vectors)
+        pairs_delta:d     1 if any uses bits (the pair's delta, for the multiply_add leaves)
         pairs_high:d      1 if any uses bits-flow (the pair's high vector)
         mobius:d          1 if any uses mobius (Mobius coefficients)
         gather_depth:d    1 if any group gathers at depth d (the level's end-pointer constant)
@@ -437,6 +439,8 @@ def plan_features(rows: Sequence[Sequence[str]], ctx: Context) -> dict[str, int]
             f[f"table:{d}"] = 1
         if used & {"bits", "bits-flow"}:
             f[f"pairs:{d}"] = 1
+        if "bits" in used:
+            f[f"pairs_delta:{d}"] = 1
         if "bits-flow" in used:
             f[f"pairs_high:{d}"] = 1
         if "mobius" in used:
@@ -988,6 +992,7 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
         lit = lambda es: [u[r, e] for r in rounds for e in es if (r, e) in u]  # noqa: E731
         feat[f"table:{d}"] = any_of(f"table_{d}", lit(BIT_DRIVEN))
         feat[f"pairs:{d}"] = any_of(f"pairs_{d}", lit(("bits", "bits-flow")))
+        feat[f"pairs_delta:{d}"] = any_of(f"delta_{d}", lit(("bits",)))
         feat[f"pairs_high:{d}"] = any_of(f"high_{d}", lit(("bits-flow",)))
         feat[f"mobius:{d}"] = any_of(f"mobius_{d}", lit(("mobius",)))
         feat[f"gather_depth:{d}"] = any_of(f"gdepth_{d}", lit(("gather",)))

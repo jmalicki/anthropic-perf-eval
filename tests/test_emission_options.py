@@ -460,3 +460,17 @@ def test_stats_report_transform_sites(tmp_path):
     # 2 rounds: no wrap round, so prune-index has one site per group (round 0's update).
     rep, _ = build(tmp_path, 2, transform=["prune-index", "values-only"])
     assert rep["transform_sites"] == [("prune-index", BATCH // 8), ("values-only", BATCH // 8)]
+
+
+def test_bits_flow_pairs_broadcast_high_and_emit_no_delta(tmp_path):
+    """A bits-flow level's leaf pair is two broadcasts (base, high): no delta broadcast, no
+    scalar subtraction and no `base + delta` add, and its leaf selects are plain SelectChoices
+    (their FMA form shares `high - base` per pair as a CP-SAT CSE group). 3 rounds select at
+    depths 1 and 2 (3 pairs): 3 x 9 = 27 lanes fewer than the delta form."""
+    _, sched = build(tmp_path, 3, cached_select="bits-flow", tree_reduce_max_depth=2)
+    setup = [o for o in sched["ssa_ops"] if (o.get("region") or {}).get("kind") == "cached_level_setup"]
+    assert sum(o["opcode"] == "vbroadcast" for o in setup) == 1 + 2 * 3  # root + (base, high) x 3
+    assert not any(o["opcode"] in ("+", "-") and o["engine"] in ("alu", "valu") and o["dest"].endswith("_v")
+                   for o in setup)
+    assert not any(o["opcode"] == "-" for o in setup)
+    assert any(o["opcode"] == "select_choice" for o in sched["ssa_ops"])
