@@ -34,23 +34,14 @@ from __future__ import annotations
 
 import collections
 
-from ortools.sat.python import cp_model
-
-from .instance import ckey, site_id, timing
-
-SETS = {
-    "arith": (lambda e, sh: 8 if e == "valu" else (1 if e == "alu" else 0),
-              lambda cap, bg: 8 * (cap["valu"] - bg.get("valu", 0)) + (cap["alu"] - bg.get("alu", 0))),
-    "valu_fixed": (lambda e, sh: 1 if (e == "valu" and not sh) else 0,
-                   lambda cap, bg: cap["valu"] - bg.get("valu", 0)),
-    "flow": (lambda e, sh: 1 if e == "flow" else 0, lambda cap, bg: cap["flow"] - bg.get("flow", 0)),
-    "load": (lambda e, sh: 1 if e == "load" else 0, lambda cap, bg: cap["load"] - bg.get("load", 0)),
-    "store": (lambda e, sh: 1 if e == "store" else 0, lambda cap, bg: cap["store"] - bg.get("store", 0)),
-}
+from .energy_projection import RULE, SETS, bind_machine
+from .instance import check_format, ckey, site_id, timing
 
 
 def analyse(inst) -> dict:
     """Per (site, alternative): op items (engine, shiftable, head, tail), path, eligibility."""
+    check_format(inst)
+    bind_machine(inst)
     T = inst["horizon"]
     caps = inst["resources"]
     setup = inst.get("setup", {})
@@ -97,7 +88,7 @@ def analyse(inst) -> dict:
         for c, k in per.items():
             bg[int(c)][e] = k
     free = {S: [max(0, fn(caps, bg.get(c, {}))) for c in range(T + 1)] for S, (_, fn) in SETS.items()}
-    return dict(T=T, sites=sites, setup=setup_items, free=free)
+    return dict(T=T, sites=sites, setup=setup_items, free=free, energy_rule=RULE)
 
 
 def _weight(items, S, r, q):
@@ -135,6 +126,8 @@ def energy_capacity(prefix, head, tail, horizon):
 
 def build(inst, an=None):
     """Build the relaxation. Returns ``(model, handles)``; handles: M, x, y, cohorts, energy_rows."""
+    from ortools.sat.python import cp_model
+
     an = an or analyse(inst)
     T = an["T"]
     m = cp_model.CpModel()

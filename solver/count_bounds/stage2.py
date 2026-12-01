@@ -21,6 +21,7 @@ import time
 
 from ortools.sat.python import cp_model
 
+from .energy_projection import issue_modes
 from .instance import VEC, check_format, leases, site_id, site_order, site_pred
 from .validate import validate
 
@@ -68,6 +69,7 @@ def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
         s = m.NewIntVar(release, T - 1, f"s_{name}")
         rec = dict(name=name, engine=engine, s=s, present=present, sh=None)
         oprecs.append(rec)
+        modes = issue_modes(engine, shiftable)
         if shiftable:
             sh = m.NewBoolVar(f"sh_{name}")
             rec["sh"] = sh
@@ -80,15 +82,16 @@ def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
                 m.AddBoolOr([present.Not(), sh]).OnlyEnforceIf(pv.Not())
                 m.AddBoolAnd([present, sh]).OnlyEnforceIf(pa)
                 m.AddBoolOr([present.Not(), sh.Not()]).OnlyEnforceIf(pa.Not())
-            demand["valu"].append((m.NewOptionalFixedSizeIntervalVar(s, 1, pv, f"iv_{name}_v"), 1))
-            demand["alu"].append((m.NewOptionalFixedSizeIntervalVar(s, 1, pa, f"iv_{name}_a"), VEC))
+            for (physical, slots), lit in zip(modes, (pv, pa), strict=True):
+                interval = m.NewOptionalFixedSizeIntervalVar(s, 1, lit, f"iv_{name}_{physical}")
+                demand[physical].append((interval, slots))
             sizes["optional_intervals"] += 2
-        elif engine not in caps:
+        elif not modes or engine not in caps:
             pass  # engine "none": a pure timing point, no slot
         elif present is True:
-            demand[engine].append((m.NewFixedSizeIntervalVar(s, 1, f"iv_{name}"), 1))
+            demand[engine].append((m.NewFixedSizeIntervalVar(s, 1, f"iv_{name}"), modes[0][1]))
         else:
-            demand[engine].append((m.NewOptionalFixedSizeIntervalVar(s, 1, present, f"iv_{name}"), 1))
+            demand[engine].append((m.NewOptionalFixedSizeIntervalVar(s, 1, present, f"iv_{name}"), modes[0][1]))
             sizes["optional_intervals"] += 1
         ends.append((s, present))
         return s
