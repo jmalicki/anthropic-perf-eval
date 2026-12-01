@@ -45,27 +45,39 @@ def census(kernel_path, schedule_path):
             continue
         lanes = 1 if engine == 'alu' else 8
         record = source[key]
+        def physical_matches(node, lane):
+            destination = re.fullmatch(r'v(\d+)_([vs])', node.get('dest') or '')
+            if not destination:
+                return False
+            out_width = 'Vector' if destination[2] == 'v' else 'Scalar'
+            base = addresses.get((int(destination[1]), out_width))
+            if base is None or base + lane != slot[1] or node['opcode'] != slot[0]:
+                return False
+            operands = []
+            for src in node.get('srcs', []):
+                if set(src) != {'VReg'}:
+                    return False
+                reg = src['VReg']
+                width = reg['width'].capitalize()
+                address = addresses.get((reg['id'], width))
+                if address is None:
+                    return False
+                operands.append(address + (lane if width == 'Vector' else 0))
+            return operands == list(slot[2:])
+
         if key in split:
             node = ssa[split[key][0]]
             origin = 'verified_split_lane'
         else:
             node = ssa.get(record['id'])
             origin = 'scheduler_id'
+            if node is not None and (node['cycle'] != key[0] or not physical_matches(node, 0)):
+                node = None
         if node is None and engine == 'alu':
             matches = lookup.get((key[0], slot[1], slot[0]), [])
             if len(matches) == 1:
                 candidate, lane = matches[0]
-                operands = []
-                for src in candidate.get('srcs', []):
-                    if 'VReg' not in src:
-                        break
-                    reg = src['VReg']
-                    width = reg['width'].capitalize()
-                    base = addresses.get((reg['id'], width))
-                    if base is None:
-                        break
-                    operands.append(base + (lane if width == 'Vector' else 0))
-                if operands == list(slot[2:]):
+                if physical_matches(candidate, lane):
                     node, origin = candidate, 'ordered_physical_match'
         if node is None:
             unresolved[(engine, slot[0])] += lanes
