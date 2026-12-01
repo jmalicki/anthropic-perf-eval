@@ -176,12 +176,27 @@ pub struct Surgery {
 /// # Returns
 /// One entry per op.
 pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn(usize) -> bool) -> Vec<Option<Vec<ConstEncoding>>> {
+    recompute_alternatives_depth(ops, zero, foreign, Some(4))
+}
+
+/// `recompute_alternatives` with the generator's derivation-depth limit given (`None` when
+/// header lanes are constant producers: any value may be derived from available operands).
+pub(super) fn recompute_alternatives_depth(
+    ops: &[SsaOp],
+    zero: bool,
+    foreign: impl Fn(usize) -> bool,
+    max_alu_depth: Option<usize>,
+) -> Vec<Option<Vec<ConstEncoding>>> {
     let mut available: HashSet<i64> = HashSet::new();
     if zero {
         available.insert(0);
     }
     let mut out = Vec::with_capacity(ops.len());
     for (i, op) in ops.iter().enumerate() {
+        // Known lanes (the header vload under a declared header shape) are operands from here on.
+        for v in op.lane_constants.iter().flatten().flatten() {
+            available.insert(*v);
+        }
         if op.opcode != Opcode::ConstChoice {
             out.push(None);
             continue;
@@ -192,15 +207,11 @@ pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn
                 return own.iter().filter(|e| e.is_ready(&available)).cloned().collect();
             }
             let mut alts = vec![ConstEncoding::Load, ConstEncoding::AddImm { value }];
-            alts.extend(compute_const_encodings_alu_ready(value, &available, 2));
+            alts.extend(crate::types::compute_const_encodings_alu_ready_depth(value, &available, 2, max_alu_depth));
             alts
         }));
         if let Some(v) = op.produces_constant {
             available.insert(v);
-        }
-        // Known lanes (the header vload under a declared header shape) are operands too.
-        for v in op.lane_constants.iter().flatten().flatten() {
-            available.insert(*v);
         }
     }
     out

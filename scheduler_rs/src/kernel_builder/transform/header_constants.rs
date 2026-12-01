@@ -17,7 +17,7 @@
 use crate::kernel_builder::SsaProgram;
 use crate::types::{MemLocation, MemRegion, Opcode, VLEN};
 
-use super::surgery::recompute_alternatives;
+use super::surgery::recompute_alternatives_depth;
 
 /// The shape values header words 0..3 hold under the precondition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +50,8 @@ pub(crate) fn mark_header_constants(program: &mut SsaProgram, shape: HeaderShape
         lanes[k] = Some(v);
     }
     program.ops[idx].lane_constants = Some(lanes);
-    let recomputed = recompute_alternatives(&program.ops, program.zero_vreg.is_some(), |_| false);
+    // No derivation-depth limit here: header lanes make large values derivable (255 = 10 + 245).
+    let recomputed = recompute_alternatives_depth(&program.ops, program.zero_vreg.is_some(), |_| false, None);
     for (op, alts) in program.ops.iter_mut().zip(recomputed) {
         if op.opcode == Opcode::ConstChoice {
             op.const_alternatives = alts;
@@ -70,6 +71,7 @@ mod tests {
         emit.reserve_zero_vreg();
         let six = emit.emit_const_choice(6);
         let _ten = emit.emit_const_choice(10);
+        let _twenty_six = emit.emit_const_choice(26);
         let _sum = emit.emit_alu(Opcode::Add, six, six);
         let mut ops = emit.ops;
         if with_header_vload {
@@ -118,6 +120,9 @@ mod tests {
         mark_header_constants(&mut q, HeaderShape { rounds: 16, batch_size: 256, ..SHAPE });
         let lanes = q.ops.iter().find_map(|o| o.lane_constants.clone()).unwrap();
         assert_eq!(lanes[..4], [Some(16), Some(2047), Some(256), Some(10)]);
+        // Recomputed alternatives read the lanes: 26 = 10 + 16 (16 = rounds lane of `q`).
+        let alts = q.ops.iter().find(|o| o.produces_constant == Some(26)).unwrap().const_alternatives.clone().unwrap();
+        assert!(alts.contains(&crate::types::ConstEncoding::Add { a_value: 10, b_value: 16 }), "{:?}", alts);
         // The lanes are producers: value 64 (batch) at the vload, lane 2.
         assert_eq!(constant_producers(&p.ops, false)[&64][0], (0, 2));
     }
