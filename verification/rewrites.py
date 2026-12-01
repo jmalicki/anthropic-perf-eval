@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 import sys
 
-from z3 import And, BitVec, BitVecSort, BitVecVal, Function, If, Int, LShR, Not, Or, Solver, ULT, URem
+from z3 import And, Array, BitVec, BitVecSort, BitVecVal, Function, If, Int, LShR, Not, Or, Select, Solver, ULT, URem
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -885,6 +885,50 @@ def check_cse_pure_op(ctx=None) -> tuple[str, str, float, dict]:
     return _refute("R26-cse-pure-op", And(same_operands, lanes_differ), *swapped, instances, ctx=ctx)
 
 
+def check_header_read(ctx=None) -> tuple[str, str, float, dict]:
+    """R30 (transform header-read): lane k of `vload` through the zero register is the word a
+    scalar `load` of the constant header address k reads, for k = 0..7, with no store in
+    between (one memory version); and `p + 0 = p` mod 2^32 (zero-offset address).
+
+    This is close to a tautology (mem[0 + k] = mem[k]): it records the arithmetic only. The
+    real preconditions are discharged elsewhere, not here:
+    * the zero word holds 0 when the vload issues: the allocator reserves scratch word 0
+      (address assignment starts at 1 and keeps `zero_vreg` live over the whole program),
+      and the vload's only address operand is `zero_vreg`;
+    * no store reaches words 0..7 before the vload: `header_read.rs` only takes header loads
+      that precede the first memory write in program order, and the vload carries the
+      header MemLocation so memory edges order it against later stores;
+    * all 8 words are in bounds on both layouts and fields 4, 5, 6 agree: memory images of
+      problem.py (8-word header) and the frozen 7-word header;
+    * end to end, per build: `verification.kernel_dataflow` proves the lowered kernel equal
+      to its SSA program on both layouts, and `verification.ssa_equivalence` (2 and 4 rounds)
+      the transformed program equal to the untransformed one."""
+    word = BitVecSort(WIDTH)
+    mem = Array("mem", word, word)
+    zero = BitVecVal(0, WIDTH)  # scratch[zero_vreg] while the zero word is reserved
+    lanes_differ = Or(*[Select(mem, zero + k) != Select(mem, BitVecVal(k, WIDTH)) for k in range(VLEN)])
+    p = _bv("p")
+    return _refute("R30-header-read", lanes_differ, p + zero != p, ctx=ctx)
+
+
+def check_pointer_increment(ctx=None) -> tuple[str, str, float, dict]:
+    """R35 (transform pointer-increments): (B + (K - p)) + p = B + K mod 2^32."""
+    b, k, p = _bv("b"), _bv("k"), _bv("p")
+    return _refute("R35-pointer-increment", (b + (k - p)) + p != b + k, ctx=ctx)
+
+
+def check_header_read_needs_zero_word(ctx=None) -> tuple[str, str, float, dict]:
+    """R30-needs-zero-word: if scratch word 0 no longer holds 0 when the vload issues, its lanes
+    are other words (SAT). Trivially satisfiable; it documents the dependence on the zero-word
+    reservation (see R30), which the allocator, not this check, guarantees."""
+    word = BitVecSort(WIDTH)
+    mem = Array("mem", word, word)
+    z = _bv("z")
+    solver = Solver(ctx=ctx)
+    solver.add(Select(mem, z + 6) != Select(mem, BitVecVal(6, WIDTH)))
+    return ("R30-header-read-needs-zero-word", str(solver.check()), 0.0, _stats(solver))
+
+
 def check_cse_pure_op_needs_commutative(ctx=None) -> tuple[str, str, float, dict]:
     """R26-needs-commutative: with the operands swapped a subtraction is another value (SAT),
     so only the opcodes of obligation 2 are compared as a set."""
@@ -1110,6 +1154,9 @@ REWRITE_CHECKS = [
     ("R23-equality-as-difference", "a == b is a - b == 0 (either sign)", check_equality_as_difference),
     ("R24-select-forms", "select(c,t,t) = t; boolean multiply_add and product are selects", check_select_forms),
     ("R25-interval-transfer", "Interval rules used for 0/1 conditions, load addresses and cut facts", check_interval_transfer),
+    ("R30-header-read", "Header vload lanes through the zero word equal the scalar header loads; p + 0 = p", check_header_read),
+    ("R35-pointer-increment", "Rebased address (B + (K - p)) + p equals B + K", check_pointer_increment),
+    ("R30-header-read-needs-zero-word", "Through a nonzero address word the lanes are other words (SAT)", check_header_read_needs_zero_word),
 ]
 
 # Checks that are expected to find a counterexample.
@@ -1127,6 +1174,7 @@ EXPECT_SAT = {
     "R17-index-early-terms-needs-wrap",
     "R26-cse-pure-op-needs-commutative",
     "R27-xor-pair-cancel-needs-same-constant",
+    "R30-header-read-needs-zero-word",
 }
 
 

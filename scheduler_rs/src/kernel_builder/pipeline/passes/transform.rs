@@ -27,6 +27,8 @@ use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 use crate::kernel_builder::transform::affine_packet_address::apply_affine_packet_address;
 use crate::kernel_builder::transform::two_bit_path::apply_two_bit_path;
 use crate::kernel_builder::transform::coalesce_loads::apply_coalesce_loads;
+use crate::kernel_builder::transform::header_read::apply_header_read;
+use crate::kernel_builder::transform::pointer_increments::apply_pointer_increments;
 use crate::kernel_builder::transform::route_produced_lanes::{apply_selected, RouteSelection};
 use crate::kernel_builder::transform::{
     apply_early_branch_bit, apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
@@ -99,6 +101,8 @@ pub fn apply_transform_with(
     };
     Ok(match t {
         TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
+        TransformKind::HeaderRead => rule_outcome(apply_header_read(program, layout()?)?),
+        TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
         TransformKind::PacketGrandchildBank => packet_grandchild_bank::apply(
@@ -372,6 +376,8 @@ impl Pass for TransformPass {
                     match (&outcome.refused, t) {
                         (Some(r), _) => format!(" (program refused: {})", r),
                         (None, TransformKind::CoalesceLoads) => " (no eligible contiguous scalar loads)".into(),
+                        (None, TransformKind::HeaderRead) => " (no early header load or zero-offset address)".into(),
+                        (None, TransformKind::PointerIncrements) => " (no pointer + 8k address to rebase)".into(),
                         (None, TransformKind::MemoryForward) => " (no eligible store-to-load forwarding pair)".into(),
                         (None, TransformKind::HashMerge) => " (already merged, e.g. with --merge-hash-stages?)".into(),
                         (None, TransformKind::PruneIndex) => " (mirrored index or --prune-dead-index?)".into(),
