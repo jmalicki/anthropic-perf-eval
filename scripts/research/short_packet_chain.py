@@ -129,6 +129,24 @@ def lease(schedule, records):
     }
 
 
+
+def measure(directory, name, options, emission):
+    ssa = directory / (name + ".ssa.json")
+    tape, stats = build_kernel_with_args(
+        emission_plan=emission, output_json=str(ssa.resolve()), verbose=False, **options
+    )
+    if stats["budget_exceeded"]:
+        raise ValueError(f"{name} exceeded the scratch budget")
+    graph = json.loads(ssa.read_bytes())
+    save_kernel_to_json(tape, str(directory / (name + ".kernel.json")), 10, 256, 16, 123)
+    return {
+        **simulator_check(tape),
+        "peak": stats["peak_live"],
+        "slots": dict(Counter(o["engine"] for o in graph["ops"])),
+        "lease": lease(graph, options["packet_records"]),
+    }, graph
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("out", type=Path)
@@ -167,23 +185,7 @@ def main():
         opts = options | {"packet_address_reuse_prefix": reuse}
         for form in ("initial", "rebound"):
             stem = f"{name}-{form}"
-            ssa = args.out / (stem + ".ssa.json")
-            tape, stats = build_kernel_with_args(
-                emission_plan=emission,
-                output_json=str(ssa.resolve()),
-                verbose=False,
-                **opts,
-            )
-            graph = json.loads(ssa.read_bytes())
-            save_kernel_to_json(
-                tape, str(args.out / (stem + ".kernel.json")), 10, 256, 16, 123
-            )
-            result[stem] = {
-                **simulator_check(tape),
-                "peak": stats["peak_live"],
-                "slots": dict(Counter(o["engine"] for o in graph["ops"])),
-                "lease": lease(graph, opts["packet_records"]),
-            }
+            result[stem], graph = measure(args.out, stem, opts, emission)
             if form == "initial":
                 sites = sorted(
                     (s for s in match_sites(graph) if s["region"]["round"] == 3),
@@ -218,17 +220,7 @@ def main():
         records = [source, target]
         opts = options | {"packet_records": records, "deep_pointer_mode": "off",
                           "deep_pointer_prefix": None, "packet_address_reuse_prefix": None}
-        ssa = args.out / (name + ".ssa.json")
-        tape, stats = build_kernel_with_args(emission_plan=emission, output_json=str(ssa.resolve()),
-                                             verbose=False, **opts)
-        graph = json.loads(ssa.read_bytes())
-        save_kernel_to_json(tape, str(args.out / (name + ".kernel.json")), 10, 256, 16, 123)
-        result[name] = {
-            **simulator_check(tape),
-            "peak": stats["peak_live"],
-            "slots": dict(Counter(o["engine"] for o in graph["ops"])),
-            "lease": lease(graph, records),
-        }
+        result[name], _ = measure(args.out, name, opts, emission)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
 
