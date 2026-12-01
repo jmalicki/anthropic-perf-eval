@@ -84,6 +84,8 @@ pub struct GreedyShape {
     pub select_overflow: SelectOverflow,
     /// Wavefront only: native scalar ops before vector ops (see [`AluPriority`]).
     pub alu_priority: AluPriority,
+    /// Prefer ready stores whose written values are read by more memory operations.
+    pub store_fanout_first: bool,
     /// Where a ConstChoice is materialised (see [`ConstPolicy`]).
     pub const_policy: ConstPolicy,
     /// Wavefront only: a different stagger for the first groups (see [`EarlyStagger`]).
@@ -97,6 +99,22 @@ pub struct GreedyShape {
     /// ops count, and only when the scheduler decides shifts itself (shifting enabled, no
     /// `fixed_shifted_ops`); see [`must_shift`]. Empty (the default) changes nothing.
     pub forced_shift_ops: BTreeSet<usize>,
+}
+
+/// Keep other engine positions and ties intact when prioritizing ready stores.
+fn prefer_store_fanout(
+    ready: &mut [usize],
+    ops: &[SsaOp],
+    readers: &std::collections::HashMap<usize, usize>,
+) {
+    let positions: Vec<_> = (0..ready.len())
+        .filter(|&p| ops[ready[p]].engine == Engine::Store)
+        .collect();
+    let mut stores: Vec<_> = positions.iter().map(|&p| ready[p]).collect();
+    stores.sort_by_key(|&i| std::cmp::Reverse(readers.get(&ops[i].id).copied().unwrap_or(0)));
+    for (p, i) in positions.into_iter().zip(stores) {
+        ready[p] = i;
+    }
 }
 
 /// Whether `op` must be placed shifted because its shift is individually forced.
@@ -2371,6 +2389,19 @@ fn schedule_ssa_greedy_core(
     let mem_successors = memory_successors(ops, &id_to_idx);
     let mem_predecessors = memory_predecessors(ops, &id_to_idx);
 
+    // Rank ready stores by the number of loads that need their written data.
+    // Dependency readiness and relative positions of other engines stay intact.
+    let mut store_coverage = std::collections::HashMap::<usize, usize>::new();
+    if shape.store_fanout_first {
+        for op in ops.iter().filter(|op| op.reads_memory()) {
+            for &(source, kind) in &op.mem_deps {
+                if kind == crate::types::MemEdgeKind::Raw {
+                    *store_coverage.entry(source).or_default() += 1;
+                }
+            }
+        }
+    }
+
     // Wavefront priority: per-op keys and the window of chains allowed to run.
     let mut wavefront: Option<Wavefront> = match shape.priority {
         GreedyPriority::Fifo => None,
@@ -2825,6 +2856,10 @@ fn schedule_ssa_greedy_core(
                     ready_this_cycle[p] = idx;
                 }
             }
+        }
+
+        if !store_coverage.is_empty() {
+            prefer_store_fanout(&mut ready_this_cycle, ops, &store_coverage);
         }
 
         // Keep retrying as long as we make progress (schedule something or free VRegs)

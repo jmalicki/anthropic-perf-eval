@@ -924,6 +924,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "or else any a + b that equals it (non-negative, below 2^31); else the default; "
                             "'alu-when-load-full' a load while a load slot is free, else ALU derivation, else "
                             "the default (docs/GREEDY_CONST_CHOICE.md)")
+    group.add_argument("--greedy-store-fanout-first", action="store_true",
+                       help="Prioritize ready stores by the number of memory reads depending on them.")
     group.add_argument("--greedy-alu-priority", choices=["key", "native-first"], default="key",
                        help="Wavefront only (an error otherwise): 'key' (default) native scalar ops and "
                             "shiftable vector ops in one wavefront order; 'native-first' native scalar-ALU ops "
@@ -1253,6 +1255,7 @@ def args_to_build_kwargs(
         "greedy_select_overflow_limit": get("greedy_select_overflow_limit"),
         "greedy_budget_force": get("greedy_budget_force", "same-cycle"),
         "greedy_alu_priority": get("greedy_alu_priority", "key"),
+        "greedy_store_fanout_first": get("greedy_store_fanout_first", False),
         "greedy_const_policy": get("greedy_const_policy", "default"),
         "greedy_early_stagger": get("greedy_early_stagger"),
         "pressure_soft_threshold": get("pressure_soft_threshold"),
@@ -1332,6 +1335,7 @@ def args_to_build_kwargs(
         "greedy_select_overflow_limit": get("greedy_select_overflow_limit"),
         "greedy_budget_force": get("greedy_budget_force", "same-cycle"),
         "greedy_alu_priority": get("greedy_alu_priority", "key"),
+        "greedy_store_fanout_first": get("greedy_store_fanout_first", False),
         "greedy_const_policy": get("greedy_const_policy", "default"),
         "greedy_early_stagger": get("greedy_early_stagger"),
         "pressure_soft_threshold": get("pressure_soft_threshold"),

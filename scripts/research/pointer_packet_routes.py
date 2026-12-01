@@ -57,9 +57,9 @@ def base_options(depth, batch, rounds):
     return options
 
 
-def run(directory, depth, batch, rounds):
+def run(directory, depth, batch, rounds, *, store_fanout_first=False):
     directory.mkdir(exist_ok=True, parents=True)
-    options = base_options(depth, batch, rounds)
+    options = base_options(depth, batch, rounds) | {"greedy_store_fanout_first": store_fanout_first}
     ports = (Port("observed-frame", "original-tree-and-output-values"),)
     candidates, report = [], {}
     for name, records in recipes(depth, batch):
@@ -110,5 +110,6 @@ if __name__ == "__main__":
     parser.add_argument("--depth", type=int, required=True)
     parser.add_argument("--batch", type=int, default=256)
     parser.add_argument("--rounds", type=int, default=16)
+    parser.add_argument("--store-fanout-first", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(run(args.out, args.depth, args.batch, args.rounds), indent=2))
+    print(json.dumps(run(args.out, args.depth, args.batch, args.rounds, store_fanout_first=args.store_fanout_first), indent=2))
