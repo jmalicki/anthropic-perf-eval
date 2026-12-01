@@ -81,7 +81,9 @@ rewritten, the last zero read is at cycle 16, far before the liveness peak at cy
 - Emission: write the copies as `x | x`, so the remaining readers are only ConstChoice
   `add_imm` alternatives.
 - Liveness: the zero VReg's interval is `[0, last zero read]` instead of `[0, max_cycle]`
-  (`address_assign.rs:601-610`).
+  (`address_assign.rs:601-610`), where the last read is taken over **every** reader of the zero
+  VReg, including a `vload` whose address operand is the zero (W2's header vload), not only
+  `add_imm`.
 - Allocator: `start_addr = 0`, with the zero as a fixed VReg at address 0 whose occupancy
   is bounded in time. The fixed-word accounting (`address_assign.rs:1299-1335`) is
   time-agnostic today.
