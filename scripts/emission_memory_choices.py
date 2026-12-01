@@ -35,7 +35,7 @@ PACKET_ADDRESS_REUSE = "packet_address_reuse_prefix"
 PACKET_ADDRESS_FLOW_BIAS = "packet_address_flow_bias"
 PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, ROUTE_SUBSET, CSE_CLASSES, CSE_SIGNATURE,
              PACK_XOR_PREFIX, AFFINE_LIMIT, TWO_BIT_PREFIX, SHARED_ROUTE, PACKET_BANK_LIMIT, "deep_pointer_mode", "deep_pointer_prefix",
-             PACKET_ADDRESS_REUSE, PACKET_ADDRESS_FLOW_BIAS)
+             PACKET_ADDRESS_REUSE, PACKET_ADDRESS_FLOW_BIAS, "address_forms")
 
 
 def scratch_routes_applied(requested, stats):
@@ -81,6 +81,8 @@ def without_graph_choices(options):
     for name in (ROUTE_SITE, ROUTE_SUBSET, PACKET_ADDRESS_REUSE):
         if result.get(name) is not None:
             result[name] = None
+    if result.get("address_forms"):
+        result["address_forms"] = None
     if result.get(PACKET_ADDRESS_FLOW_BIAS):
         result[PACKET_ADDRESS_FLOW_BIAS] = False
     return result

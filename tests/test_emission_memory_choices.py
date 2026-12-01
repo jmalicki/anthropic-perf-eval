@@ -445,3 +445,15 @@ def test_pack_xor_seed_round_trips_and_clears_with_graph_choices(monkeypatch):
     assert trace["best_cycles"] == 945
     assert memory.without_graph_choices(winner) == dict.fromkeys(options)
     assert winner[memory.PACK_XOR_PREFIX] == prefix
+
+
+def test_seed_address_forms_preserved_only_for_same_graph():
+    import kernel_build_args
+    from scripts import emission_memory_choices as memory
+
+    plan = {"build_options": {"address_forms": {"123": "b", "456": "c"}}}
+    options = memory.seed_memory_options(plan, kernel_build_args.EMISSION_DEFAULTS,
+                                         kernel_build_args.TRANSFORM_RULES)
+    assert options["address_forms"] == {"123": "b", "456": "c"}
+    assert memory.without_graph_choices(options)["address_forms"] is None
+    assert options["address_forms"] == {"123": "b", "456": "c"}
