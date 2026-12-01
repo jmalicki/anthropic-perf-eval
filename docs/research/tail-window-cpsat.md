@@ -111,6 +111,37 @@ CPSAT_WINDOW_PROBE=/tmp/tail.json uv run generate_ssa_kernel.py <the arm's optio
 
 Here `WINDOW` is `T − a` (any larger value also works), `A` is `a` and `A1` is `a + 1`.
 
-## Results
+## Results (build slot A, 2026-12-01)
 
-(Pending a build slot.)
+All four runs used the same setup:
+- one window `[700, end)` with W = 400 and rolling adoption;
+- the reduced model, which kept about 8.9k of 13.2k ops. A large W makes the pruning margin
+  large, so a W just past the end would prune more;
+- encodings free and no symmetry rows;
+- `cpsat_greedy_bounds="policy-only"`;
+- a deterministic-time budget of 30 with 2 workers, taking 236–280 s of wall time each;
+- the code W2's 12-entry 891 was built from, `study/integration2` at `bb443fde`.
+
+| Run | Greedy-only | Warm start (CP-SAT pipeline) | Window status | Saved | Lower bound |
+|---|---:|---:|---|---:|---:|
+| (a) 12-entry 891 recipe, plan settings (stagger 9), cap lifted | 932 | 905 | feasible | 0 | 898 |
+| (b) `CP+FOLD+HR+PI+R15-16+R4-8`, stagger 8 (floor 889), cap lifted | 931 | 905 | feasible | 0 | 898 |
+| (c) = (a) with the greedy + 15 ALAP cap kept | 932 | 905 | feasible | 0 | 864 |
+| (d) 891 recipe at stagger 10 (the 891 point), cap lifted | 891 | 906 | feasible | 0 | 898 |
+
+- Every resulting kernel is PROVED and PASSED. Run (a) also passed strict upstream at 905.
+- **The window solve improved nothing** at this budget. Its bound leaves at most 7 cycles
+  (898). With the cap kept, the bound was weaker within the same budget (864); the incumbent
+  was the same.
+- **The warm start differs from the greedy-only schedule.** The CP-SAT pipeline's warm start
+  (`policy-only` greedy with justification) is 905–906 at every point.
+  - For (a) and the greedy-only `plan/justify10` build, the scheduler JSON shows the same
+    op graph (13,202 ops), and the run options differ only in the CP-SAT ones. The peaks
+    are 1,427 and 1,451 words.
+  - The warm start is better than the greedy-only collapse (905 against 932) and worse than
+    the greedy-only 891 (906).
+  - So it is a different greedy and justification outcome, not a CP-SAT search result.
+    cpsat-search's finding, that the greedy-only collapse is justification blocked by
+    scratch, fits this. It was not verified here, because the builds were non-verbose.
+- **Handed over:** the collapse question now belongs to the coarse stage and LNS
+  (cpsat-search).

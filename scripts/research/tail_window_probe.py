@@ -62,18 +62,47 @@ def main() -> int:
     from scripts.research.greedy_neighbourhood import build_one
 
     args.out.mkdir(parents=True, exist_ok=True)
-    spec = {"window_sizes": [args.window], "cycle_range": [args.start, args.start + 1], "sweep": False,
-            "rolling": True, "encodings": ["free"], "deterministic_time": args.deterministic_time,
-            "time_limit_secs": args.time_limit, "workers": args.workers, "prune": not args.no_prune,
-            "output": str(args.out / "window_report.json")}
+    spec = {
+        "window_sizes": [args.window],
+        "cycle_range": [args.start, args.start + 1],
+        "sweep": False,
+        "rolling": True,
+        "encodings": ["free"],
+        "deterministic_time": args.deterministic_time,
+        "time_limit_secs": args.time_limit,
+        "workers": args.workers,
+        "prune": not args.no_prune,
+        "output": str(args.out / "window_report.json"),
+    }
     spec_path = args.out / "window_spec.json"
     spec_path.write_text(json.dumps(spec, indent=1))
-    os.environ["CPSAT_WINDOW_PROBE"] = str(spec_path)
+
+    # build_one first builds an address-matching baseline (without vector-constants), then the
+    # kernel. Only the kernel's build gets the window: set the probe for that call alone.
+    import kernel_build_args
+
+    real_build = kernel_build_args.build_kernel_with_args
+
+    def build(*a, **kw):
+        probe = "baseline" not in str(kw.get("output_json", ""))
+        if probe:
+            os.environ["CPSAT_WINDOW_PROBE"] = str(spec_path)
+        try:
+            return real_build(*a, **kw)
+        finally:
+            os.environ.pop("CPSAT_WINDOW_PROBE", None)
+
+    kernel_build_args.build_kernel_with_args = build
 
     options = json.loads(args.options.read_text())
     options.update(parse_set(args.set))
-    options.update(use_greedy=False, cpsat_greedy_bounds="policy-only", cpsat_symmetry_rows="none",
-                   cpsat_deterministic_time=args.deterministic_time, cpsat_time_limit=args.time_limit)
+    options.update(
+        use_greedy=False,
+        cpsat_greedy_bounds="policy-only",
+        cpsat_symmetry_rows="none",
+        cpsat_deterministic_time=args.deterministic_time,
+        cpsat_time_limit=args.time_limit,
+    )
     if not args.keep_alap_cap:
         options["cpsat_greedy_alap_slack"] = "none"
     plan = json.loads(args.plan.read_text())
@@ -82,8 +111,9 @@ def main() -> int:
     row = {k: v for k, v in row.items() if k != "instrs"}
     row["seconds"] = round(time.time() - t0)
     report = json.loads(Path(spec["output"]).read_text()) if Path(spec["output"]).exists() else {}
-    row["window"] = {k: report.get(k) for k in ("base_makespan", "base_check_status", "rolling_final",
-                                                 "rolling_checks")}
+    row["window"] = {
+        k: report.get(k) for k in ("base_makespan", "base_check_status", "rolling_final", "rolling_checks")
+    }
     row["window"]["entries"] = report.get("entries")
     (args.out / "result.json").write_text(json.dumps(row, indent=1, default=str))
     print(json.dumps({k: row.get(k) for k in ("cycles", "proved", "passed", "error", "seconds")}))
