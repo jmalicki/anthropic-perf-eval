@@ -64,7 +64,9 @@ RULES: dict[str, Rule] = {
     "pointer-increments": Rule(note="rebase B + 8k addresses by power-of-two steps (#252)"),
     # W3 (#254): sites only at the final restores of a values-only plan.
     "hash-tail-fold": Rule(requires={"values_only": True}, note="round-15 sole-reader fold (#254)"),
-    # NW-B (#258): effect at 16 rounds under re-measurement (#286).
+    # NW-B (#258). The "costs 3 cycles at 16" result is refuted: those arms had lost the
+    # address forms. With forms carried, nine-constant VC takes the 892 recipe to 891
+    # (tests/test_891_incumbent_pin.py, #291).
     "vector-constants": Rule(note="small constant vectors from one z == z (#258)"),
     "cached-pair": Rule(append=(), set={"cached_pair_high": "broadcast"}, note="#257"),
     "r15-8": Rule(append=(), set=CHILD_FIRST, extend={"packet_strided_selects": R15_8}, exclusive="r15",
