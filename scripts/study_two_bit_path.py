@@ -20,7 +20,7 @@ def configure(seed, prefix):
     transforms = [*rules[:index], RULE, *rules[index:]]
     options = seed["build_options"] | {"transform": transforms, PREFIX: prefix}
     result = seed | {"transform": transforms, PREFIX: prefix, "build_options": options}
-    if any(prefix) and options.get("address_forms"):
+    if any(prefix) and (seed.get("address_forms") or options.get("address_forms")):
         options["address_forms"] = None
         result["address_forms"] = None
     return result
