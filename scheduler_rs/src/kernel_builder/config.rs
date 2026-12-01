@@ -807,12 +807,10 @@ impl ProblemSpec {
             && (mode == CachedSelect::BitsFlow || (mode == CachedSelect::Bits && tree_depth >= 2))
     }
 
-    /// Gather operands that come directly from a tree lookup instead of a packet.
-    /// The same predicate drives representation validation and discovery.
     /// The record table whose address group `group` continues from in `round` (part B of the
     /// chain): a `continue_pointer` record two levels up, visited two rounds earlier by this
     /// group, with `round` a raw gather.
-    pub(crate) fn record_pointer_source(&self, round: usize, group: usize) -> Option<PacketTable> {
+    pub(super) fn record_pointer_source(&self, round: usize, group: usize) -> Option<PacketTable> {
         let depth = self.round_depth(round).checked_sub(2)?;
         let record = self.packet_records.iter().find(|r| r.depth == depth && r.continue_pointer)?;
         let table = record.table(self.batch_size);
@@ -822,6 +820,8 @@ impl ProblemSpec {
             .then_some(table)
     }
 
+    /// Gather operands that come directly from a tree lookup instead of a packet.
+    /// The same predicate drives representation validation and discovery.
     pub(crate) fn raw_gather_site(&self, round: usize, group: usize) -> bool {
         let depth = self.round_depth(round);
         self.access_encoding(round, depth, group) == AccessEncoding::Gather
