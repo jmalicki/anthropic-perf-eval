@@ -12,7 +12,8 @@ order R4, R6, R15 (R15 sits in the drain), each group in index order, first with
 FLOW stays within T minus a reserve, then with ``route`` while LOAD and STORE stay within 2T minus
 their reserves. The output is the build-option fragment for the overlap sites, which the native
 compiler already emits (``packet_layout: child-first`` and ``packet_strided_selects`` rows
-``[round, group, 2]``), plus the route sites, which no native lowering emits yet.
+``[round, group, 2]``; only two-level packets, i.e. R4 and R15 on the 895 plan), plus the route sites
+as ``child_arm_banks`` rows ``[round, group, 4]`` (the pack_xor route lowering, not yet compiled).
 
 This is a budget, not a schedule: a site that fits the counts can still lengthen a dependency
 chain (one more operation after the hash output at that round) or exceed scratch.
@@ -24,6 +25,7 @@ import json
 
 COSTS = {"overlap": {"lanes": -8, "flow": 1, "load": 0, "store": 0},
          "route": {"lanes": -8, "flow": 0, "load": 1, "store": 16}}
+OVERLAP_ROUNDS = (4, 15)  # demanded packet selects need a two-level packet; R6's has three levels
 GRADED_895 = {"lanes": 53270, "flow": 846, "load": 1684, "store": 1087}
 
 
@@ -39,7 +41,9 @@ def choose(target, base=GRADED_895, rounds=(4, 6, 15), groups=32, reserve=None, 
     forms = {}
     for rnd in rounds:
         for g in range(groups):
-            for form in ("overlap", "route") if allow_route else ("overlap",):
+            menu = [f for f in ("overlap", "route") if (f != "route" or allow_route)
+                    and (f != "overlap" or rnd in OVERLAP_ROUNDS)]
+            for form in menu:
                 cost = COSTS[form]
                 if all(used[e] + cost[e] <= caps[e] for e in caps):
                     for e, d in cost.items():
@@ -67,7 +71,7 @@ def main():
         "target": args.target, "flow_funding": args.flow_funding, "sites": summary,
         "issues_after": used, "lane_floor_after": floor,
         "build_options": {"packet_layout": "child-first", "packet_strided_selects": overlap} if overlap else {},
-        "route_sites_not_yet_compilable": route,
+        "route_build_options": {"child_arm_banks": [[r, g, 4] for r, g in route]} if route else {},
     }, indent=1))
 
 
