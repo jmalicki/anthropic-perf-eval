@@ -9,6 +9,8 @@ import os
 import sys
 import tempfile
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from generate_ssa_kernel import scored_cycle_counts, validate_kernel  # noqa: E402
@@ -56,8 +58,9 @@ def test_full_output_has_no_site():
         assert dict(stats["transform_sites"])[RULE] == 0
 
 
-# The reduced shapes where the fold removes the last latency level of the drain
-# (docs/research/hash-tail-fold.md). Both the control and the folded build are pinned, as
+# Regression pin, not a claim of gain: one greedy build per arm at one setting, which is
+# within the greedy's +-1 noise (the gain claim belongs to a neighbourhood comparison,
+# scripts/research/transform_axis.py). Both builds are validated. Both are pinned, as
 # simulator cycles (`scored_cycle_counts`, what the generator prints as "Cycles"): that is the
 # schedule plus the 2 pause bundles, so 271 / 270 here are 269 / 268 scheduled bundles
 # (`stats["cycles"]`). An unexplained move of either number should fail here.
@@ -68,7 +71,8 @@ SHAPED = dict(batch_size=256, use_greedy=True, values_only=True, greedy_barriers
 PINNED = {4: (271, 270), 6: (416, 415)}
 
 
-def test_fold_gain_at_reduced_shapes_is_pinned():
+@pytest.mark.ci_only  # four batch-256 shaped-greedy builds: CI's ci-only step, not the shallow tier
+def test_fold_builds_at_reduced_shapes_are_pinned():
     for rounds, expected in PINNED.items():
         got = []
         for transform in ([], [RULE]):
@@ -77,6 +81,6 @@ def test_fold_gain_at_reduced_shapes_is_pinned():
                                                        transform=transform, **SHAPED)
             if transform:
                 assert dict(stats["transform_sites"])[RULE] == 32
-                assert validate_kernel(instrs, 10, 256, rounds, 123, values_only=True)
+            assert validate_kernel(instrs, 10, 256, rounds, 123, values_only=True)
             got.append(scored_cycle_counts(instrs, stats, rounds=rounds, values_only=True)["cycles"])
         assert tuple(got) == expected, (rounds, got)

@@ -39,11 +39,13 @@ Independent cross-checks (draft PRs at the time of writing): W8's per-tree-word 
 
 `--transform hash-tail-fold` (or `"hash-tail-fold"` in a plan's `transform` list) is a finished-SSA rule in `transform/critical_path.rs`. Readers that dead code elimination removes do not count against the guard. Under the values-only contract it rewrites the 32 final restores. At rounds 7–9 the branch bit reads the lazy word, so the rule leaves those alone ([hash-tail-calendar](hash-tail-calendar.md) is the true-bit route there). Op counts are unchanged.
 
-| Build (greedy, values-only, PROVED and PASSED) | Without | With the fold |
+| Build (greedy, values-only; one build per arm at one setting; both PROVED and PASSED) | Without | With the fold |
 |---|---:|---:|
 | 4 rounds, batch 256, shaped greedy, `--cached-select bits`, justify 10 | 271 | 270 |
 | 6 rounds, same | 416 | 415 |
 | 16 rounds, the 895 plan (`stage1-graded-address-895-plan.json`) | 895 | 896 |
+
+Every row is a single greedy build per arm at the plan's own settings, so a one-cycle difference is within the greedy's noise. The 4- and 6-round rows are pinned as regression checks, not claimed as gains. A gain needs the control-versus-variant minimum over a greedy-settings neighbourhood (W2's transform axis, #273). The 16-round kernels were checked with `./scripts/check_upstream.sh --strict` locally, not in CI.
 
 At 16 rounds the folded SSA program changes the greedy's whole schedule: bundle counts differ from cycle 1. The run lands one cycle worse, ALU 10,630 / VALU 5,330 against 10,614 / 5,332, with peak live 1,469 against 1,533. Folding only some groups' restores gives 895 (groups 16–31 and subsets of them) or 896 (groups 0–15, 0–7, 0 alone), never less than 895. With every op before cycle 870 fixed, a CP-SAT re-solve of the incumbent's tail is OPTIMAL at 895 (`scripts/research/tail_window_fold.py`). The incumbent's last cycles are full of vector and scalar work up to cycle 889, so its drain is five cycles long. Folding the last restores at the scratch level within that window gives 895 for one site and 896 for three, OPTIMAL in both cases. The splice keeps the allocator's addresses, so a fold has to take a free scratch block and inherit its false dependencies. A 16-round gain therefore needs a schedule whose last groups finish latency-bound with room for one extra vector or 8 scalar issues per fold a cycle earlier. The rule alone does not deliver that.
 
