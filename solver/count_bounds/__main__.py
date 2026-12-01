@@ -40,7 +40,7 @@ SIZE_KEYS = ("variables", "constraints", "encoding_literals", "optional_interval
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m solver.count_bounds", description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["bounds", "solve", "compare", "physical-region"])
+    ap.add_argument("cmd", choices=["bounds", "solve", "compare", "physical-region", "plan-parity"])
     ap.add_argument("instance", help="instance JSON, or with --window a scheduler output JSON")
     ap.add_argument("--window", help="T0:T1: cut the instance from the scheduler output JSON's source cycles "
                                      "[T0, T1) (from-ssa); U defaults to the window's source placement")
@@ -60,7 +60,28 @@ def main(argv=None):
     ap.add_argument("--proof-in", help="verify and reuse an offline certificate from bounds")
     ap.add_argument("--setup-source", help="compatible source instance for constructive upper-witness reuse")
     ap.add_argument("--setup-schedule", help="validated schedule of that compatible source instance")
+    ap.add_argument("--parity-site", action="append", default=[], metavar="ROUND:GROUP",
+                    help="with plan-parity: request an admitted structural site instead of count selection")
     a = ap.parse_args(argv)
+    if a.cmd == "plan-parity":
+        from .parity_forward import make_plan
+
+        try:
+            requested = {tuple(map(int, site.split(":"))) for site in a.parity_site} or None
+            with open(a.instance) as f:
+                plan = make_plan(json.load(f), requested=requested, deterministic_time=a.det_time)
+        except (ValueError, OSError) as exc:
+            ap.error(str(exc))
+        output = json.dumps(plan, indent=2)
+        if a.out:
+            from pathlib import Path
+
+            Path(a.out).write_text(output + "\n")
+        else:
+            print(output)
+        return 0
+    if a.parity_site:
+        ap.error("--parity-site requires plan-parity")
     if a.cmd == "physical-region":
         from .physical_region import solve
 

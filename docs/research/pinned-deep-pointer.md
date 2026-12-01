@@ -95,3 +95,39 @@ A current rebuild can emit different debug metadata with identical machine
 instructions. To regenerate the pinned files, run the first command in a separate worktree at archived-verifier commit
 `4d41fe79`. Omit the `--site` filter for the
 nine-site version.
+
+## Schedule-free provider handoff
+
+The normal count-bound planner also discovers the choice in the virtual SSA
+and emits a source-bound typed provider plan. The layout adapter must establish
+`P=i+1` and the native one-minus-lazy-parity addend for that arm. The virtual production explicitly chooses restored-state AND
+forwarding versus retaining the original select. A plan can select a site
+even when its restored value is scheduled too late in the source. Neither
+the source issue order nor the register-to-scratch map participates in
+matching or binding the plan. The native unplaced SSA export reports hidden
+keep-live uses, precomputed deltas and observations. The matcher also checks
+explicit RAW and memory-edge users of the retired operations. Missing
+auxiliary-use metadata is accepted only for the exact archived source.
+Any constant restoring XOR with an odd low bit admits the parity identity.
+The typed producer counts are a count relaxation, and the source plan still identifies the native cover when the
+optimizer cannot provide a cover.
+
+```sh
+python -m solver.count_bounds plan-parity /tmp/graded895/graded.ssa.json \
+  --parity-site 8:9 --parity-site 8:0 --out /tmp/parity.plan.json
+python -m scripts.research.pinned_deep_pointer \
+  /tmp/graded895/graded.kernel.json /tmp/graded895/graded.ssa.json \
+  --plan /tmp/parity.plan.json --out /tmp/pinned-deep.json
+```
+
+A native `emit_only` graph can be used as the planning source before
+allocation. In that case pass it as `--plan-source` to the realization
+command; the consumer revalidates every selected virtual binding against
+the placed source before trying to allocate it.
+
+The fixed-calendar consumer realizes group 9 and records group 0's refusal
+while keeping its native implementation. Omitting both `--parity-site`
+flags proposes all 64 forwarding sites at the count optimum on this source.
+The fixed-calendar consumer realizes nine, retains the other 55 native
+sites, and replays both layouts at 895. A normal native rebuild consuming
+these provider identities is a separate realization path.
