@@ -9,13 +9,14 @@ import json
 from pathlib import Path
 
 from scripts.research.broadcast_carriers import discover, scalar_witness
-from scripts.research.d5_d9_slot_budget import fixed_cut
+from scripts.research.d5_d9_slot_budget import GRADED_SHA, fixed_cut
 from scripts.research.public_d5_d9_cone import PINS, closure, trace
 from scripts.research.ssa_slot_cut import IssuedGraph, backward_reach, work
 from scripts.research.two_region_dispatch import public_run, variants
 from solver.count_bounds import affine_constant_views as affine
 
 SEEDS = (1, 123, 9241, 0, 2, 7, 17, 42, 2026)
+WOVEN_FILE_SHA = "327a879f67162661a59ef1ef322b42f35dba8dbacf5f92703ab77eb82163ca6f"
 CORE_PREFIX = ("head ", "merged ", "tail FMA", "tail shift", "tail lazy XOR", "tail true from ")
 REPAIR = {"tail C5 into e", "tail C5 into shift", "tail restore lazy"}
 CONTROL = {"jump_indirect", "cond_jump", "cond_jump_rel", "jump", "pause", "halt"}
@@ -33,8 +34,10 @@ def physical(nodes):
     return {node[:3] for node in nodes}
 
 
-def read(path, sha=None):
+def read(path, sha=None, *, file_sha=None):
     raw = path.read_bytes()
+    if file_sha is not None and hashlib.sha256(raw).hexdigest() != file_sha:
+        raise ValueError(f"wrong pinned image: {path}")
     code = json.loads(raw)["instrs"]
     digest = hashlib.sha256(json.dumps(code, separators=(",", ":")).encode()).hexdigest()
     if sha is not None and digest != sha:
@@ -379,29 +382,41 @@ def main():
     parser.add_argument("--export-ports", action="store_true")
     parser.add_argument("--export-membership", action="store_true",
                         help="factor exact issue membership by trial mask")
-    parser.add_argument("--setup-coverage", type=Path, help="verified original tree setup receipt")
+    parser.add_argument("--setup-coverage", type=Path, nargs=2, metavar=("HEADER7", "HEADER8"),
+                        help="per-arm original tree setup receipts from compare_d5_setup_loads")
     parser.add_argument("--cut", action="append", default=[], help="report just these comma-separated sections")
     args = parser.parse_args()
+    if len(set(args.seeds)) != len(args.seeds):
+        parser.error("seeds must be unique")
     public, donor_sha = read(args.public, PINS[861])
-    portable, portable_sha = read(args.portable)
+    portable, portable_sha = read(args.portable, file_sha=GRADED_SHA)
     cases = {"public_861": (public, 861, 7, donor_sha), "portable_895": (portable, 895, 7, portable_sha)}
     if args.woven:
-        woven, woven_sha = read(args.woven)
+        woven, woven_sha = read(args.woven, file_sha=WOVEN_FILE_SHA)
         for layout in (7, 8):
             cases[f"woven_895_{layout}"] = (woven, 895, layout, woven_sha)
     if args.joint and not (args.woven and args.arms and args.woven_recipes):
         parser.error("--joint requires --woven, --arms and --woven-recipes")
     if args.joint:
         budget = json.loads(args.budget.read_bytes()) if args.budget else None
+        if budget and budget["horizon"] != 860:
+            raise ValueError("whole-tape hybrid pricing requires the 860-cycle budget")
         coverage = {}
-        if args.setup_coverage:
-            verified = json.loads(args.setup_coverage.read_bytes())
-            for h in (7, 8):
-                native = verified[f"861-setup-vs-guard{h}-full"]["native"]
-                candidate = args.arms / f"{h}.kernel.json"
-                if hashlib.sha256(candidate.read_bytes()).hexdigest() != native["kernel_sha256"]:
-                    raise ValueError("setup receipt belongs to a different native arm")
-                coverage[h] = native
+        for header in (7, 8):
+            capture = {}
+            for kind in ("kernel", "ssa"):
+                with (args.arms / f"{header}.{kind}.json").open("rb") as stream:
+                    capture[f"{kind}_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+            if budget and any(budget["guarded"][str(header)][key] != value
+                              for key, value in capture.items()):
+                raise ValueError("budget receipt belongs to a different native arm capture")
+            if args.setup_coverage:
+                verified = json.loads(args.setup_coverage[header - 7].read_bytes())
+                native = verified["native"]
+                if (verified["instruction_sha256"] != donor_sha or native["header"] != header
+                        or any(native[key] != value for key, value in capture.items())):
+                    raise ValueError("setup receipt belongs to a different donor or native arm capture")
+                coverage[header] = native
         if args.cut:
             selections = [set(row.split(",")) for row in args.cut]
             if any(names - set(EXTERIOR) for names in selections):
