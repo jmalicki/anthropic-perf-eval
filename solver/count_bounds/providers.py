@@ -186,6 +186,7 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0):
     result = {
         "status": solver.StatusName(status), "objective": None, "objective_lower": None,
         "covers": [], "ties_complete": False, "tie_status": "UNRESOLVED", "baseline": problem.baseline,
+        "higher_count_covers_unresolved": True,
     }
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return result

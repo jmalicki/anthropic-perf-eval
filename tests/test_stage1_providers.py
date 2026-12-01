@@ -24,7 +24,7 @@ def test_multioutput_and_shared_setup():
     assert result["baseline"] == ("base",)
     assert result["covers"] == [("make-x", "make-y-and-close")]
     assert result["objective"] == result["objective_lower"] == 4
-    assert result["ties_complete"]
+    assert result["ties_complete"] and result["higher_count_covers_unresolved"]
 
 
 def test_exact_types_and_cyclic_definitions_do_not_cover_outputs():
