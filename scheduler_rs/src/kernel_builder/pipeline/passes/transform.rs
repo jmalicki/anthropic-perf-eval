@@ -474,15 +474,25 @@ impl Pass for TransformPass {
                 zero_vreg: ctx.zero_vreg,
                 vector_group_lanes: ctx.vector_group_lanes.clone(),
             };
-            let (program, summary) = crate::kernel_builder::transform::address_forms::apply_address_forms(
+            let (program, summary, applied) = crate::kernel_builder::transform::address_forms::apply_address_forms(
                 program, layout, &ctx.config.compiler.address_forms)?;
+            // Every requested non-baseline form must have been applied: never build silently
+            // without part of the plan (the map is keyed by SSA VReg ids, which earlier
+            // transforms can renumber or hide).
+            let requested = ctx.config.compiler.address_forms.values().filter(|&&c| c != 'a').count();
+            if applied != requested {
+                return Err(format!(
+                    "address_forms: {requested} non-baseline forms requested, {applied} applied; the map's \
+                     VReg-id keys do not match this program's address sites"
+                ));
+            }
             ctx.ops = program.ops;
             ctx.vreg_def = program.vreg_def;
             ctx.vreg_count = program.vreg_count;
             ctx.const_alternatives = program.const_alternatives;
             ctx.vector_group_lanes = program.vector_group_lanes;
-            ctx.transform_sites.push(("address-forms".into(),
-                ctx.config.compiler.address_forms.values().filter(|&&c| c != 'a').count()));
+            ctx.transform_sites.push(("address-forms".into(), applied));
+            ctx.transform_sites.push(("address-forms-requested".into(), requested));
             if ctx.config.verbose || ctx.config.greedy_verbose {
                 eprintln!("[transform] {summary}");
             }

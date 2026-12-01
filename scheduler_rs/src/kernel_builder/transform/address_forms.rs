@@ -228,7 +228,7 @@ pub(crate) fn apply_address_forms(
     program: SsaProgram,
     layout: MemoryLayout,
     choices: &BTreeMap<u32, char>,
-) -> Result<(SsaProgram, String), String> {
+) -> Result<(SsaProgram, String, usize), String> {
     if let Some((k, c)) = choices.iter().find(|(_, c)| !"abc".contains(**c)) {
         return Err(format!("address_forms: site v{k}: unknown form {c:?} (expected a, b or c)"));
     }
@@ -242,7 +242,7 @@ pub(crate) fn apply_address_forms(
         return Err(format!("address_forms: v{k} is not the destination of a matched three-bit address site"));
     }
     if choices.values().all(|&form| form == 'a') {
-        return Ok((program, format!("address forms: {} sites, baseline forms retained", sites.len())));
+        return Ok((program, format!("address forms: {} sites, baseline forms retained", sites.len()), 0));
     }
     let offsets_existing: Vec<[Option<VReg>; 4]> = {
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
@@ -328,7 +328,10 @@ pub(crate) fn apply_address_forms(
         created_offsets
     );
     match surgery.finish_or_refuse()? {
-        Finished::Done(program, _) => Ok((program, summary)),
+        Finished::Done(program, _) => {
+            let applied = counts.iter().filter(|(&form, _)| form != 'a').map(|(_, &n)| n).sum();
+            Ok((program, summary, applied))
+        }
         Finished::Refused(_, why) => Err(format!("joint packet address refused: {why}")),
     }
 }
