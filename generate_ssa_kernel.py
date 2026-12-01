@@ -124,7 +124,6 @@ def main():
         status = count_bounds_stage1(args)
         if status:
             return status
-    use_cpsat = not args.use_greedy
     verbose = not args.quiet  # Show Rust scheduler progress by default
 
     scratch_size, scratch_constraint = scratch_settings(lambda name, default=None: getattr(args, name, default))
@@ -781,21 +780,10 @@ def validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only
 
     try:
         run_bounded(machine)
-    except Exception as e:
+    except Exception:
         # Print last few cycles for debug
         print(f"\nCrash at cycle {machine.cycle}, core 0 pc={machine.cores[0].pc}")
         print(f"Last instruction: {instrs[machine.cores[0].pc - 1] if machine.cores[0].pc > 0 else 'N/A'}")
-        raise
-    except IndexError as e:
-        print(f"\nIndexError details: {e}")
-        print(f"  mem_write entries: {len(machine.mem_write) if hasattr(machine, 'mem_write') else 'N/A'}")
-        print(f"  mem length: {len(machine.mem)}")
-        if hasattr(machine, 'mem_write'):
-            for addr, val in machine.mem_write.items():
-                if addr >= len(machine.mem):
-                    print(f"  OUT OF RANGE: addr={addr}, val={val}")
-                else:
-                    print(f"  addr={addr}, val={val}")
         raise
 
     # The headline count is computed from the bundles (simulator_cycles); it must equal what the

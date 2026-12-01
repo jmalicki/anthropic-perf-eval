@@ -2490,8 +2490,9 @@ fn schedule_ssa_greedy_core(
     // Ready heap: (priority, op_idx) - min-heap via Reverse
     // Priority is the earliest cycle this op can be scheduled (ASAP)
     let mut ready_heap: BinaryHeap<Reverse<(i32, usize)>> = BinaryHeap::new();
-    // SCHEDULER_DEADLOCK_DUMP=path: write the state at the first cycle `stall` forces (see
-    // `dump_deadlock_state`). A debugging aid; off unless the variable is set.
+    // SCHEDULER_DEADLOCK_DUMP=path: write the state at the first cycle `stall` forces (the
+    // `deadlock_dump_path` block at the budget force below). A debugging aid; off unless the
+    // variable is set.
     let deadlock_dump_path = std::env::var("SCHEDULER_DEADLOCK_DUMP").ok();
     let mut deadlock_dumped = false;
 
