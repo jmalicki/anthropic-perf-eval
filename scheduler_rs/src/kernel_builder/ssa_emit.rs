@@ -58,8 +58,12 @@ impl SsaTickTockKernelBuilder {
         }
         let record_tables: Vec<_> = self.config.spec.packet_records.iter()
             .map(|record| record.table(self.config.spec.batch_size)).collect();
+        let mut tree_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
         for table in record_tables {
-            self.emit_packet_setup(table);
+            let saved = self.emit_packet_setup(table);
+            if let Some(round) = table.restore_round() {
+                tree_restores.entry(round).or_default().extend(saved);
+            }
         }
 
         // Main loop
@@ -68,6 +72,10 @@ impl SsaTickTockKernelBuilder {
         for rnd in 0..self.config.spec.rounds {
             let is_last_round = rnd == self.config.spec.rounds - 1;
             self.emit.set_round_context(rnd, tree_depth);
+            if let Some(saved) = tree_restores.remove(&rnd) {
+                self.emit.set_phase(EmissionPhase::LoadData);
+                self.emit_tree_packet_restore(saved);
+            }
             // Order the first covering writes immediately before the first
             // lookup. Earlier banks can borrow the same value words.
             if self.config.spec.encoded_gather_depth == Some(rnd) {
@@ -1597,7 +1605,7 @@ impl SsaTickTockKernelBuilder {
         let width = table.stride() as i64;
         let stride = self.v_constant(if mirrored { -width } else { width });
         let shift = width * ((1i64 << table.depth) - 1);
-        let bias = table.start_offset() as i64 + if mirrored { shift } else { -shift };
+        let bias = table.start_offset() + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
         let idx_p = self.ctx.idx_p.unwrap();
         let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, idx_p, offset);
@@ -1736,8 +1744,18 @@ impl SsaTickTockKernelBuilder {
         let addresses = self.emit.decompose_vector(addr);
         let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
         let (mixed, values) = self.emit.fresh_vector_group();
-        let descendants: Vec<_> = (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect();
-        let pointers: Vec<_> = table.anchor.into_iter().flat_map(|a| a.field..a.field + a.width())
+        let strided = self.emit.current_round.is_some_and(|round| {
+            self.config.spec.packet_strided_parity(round + 1, g).is_some()
+        });
+        let bank_anchors = self.config.spec.packet_anchor_bank(table.depth, g).is_some();
+        let mut packets = Vec::new();
+        let descendants: Vec<_> = if strided {
+            Vec::new()
+        } else {
+            (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect()
+        };
+        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors)
+            .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
         for (lane, address) in addresses.into_iter().enumerate() {
@@ -1752,11 +1770,51 @@ impl SsaTickTockKernelBuilder {
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
             }
+            if strided {
+                packets.push((packet, words));
+            }
+            if bank_anchors {
+                self.ctx.packet_anchor_rows[g].push(packet);
+            }
+        }
+        if strided {
+            self.ctx.packet_select_inputs[g] = packets;
         }
         self.ctx.packet_anchors[g] = pointers.into_iter().map(|(_, (vector, _))| vector).collect();
         self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
         self.ctx.packet_mixed[g] = true;
         self.ctx.all_val[g] = Some(mixed);
+    }
+
+    fn emit_packet_child_xor(&mut self, group: usize, bit: VReg, selected: usize) {
+        let packets = std::mem::take(&mut self.ctx.packet_select_inputs[group]);
+        assert_eq!(packets.len(), VLEN, "selected packet producer");
+        let (mixed, lanes) = self.emit.fresh_vector_group();
+        let incoming = self.ctx.all_val[group].unwrap();
+        let inputs = self.emit.vector_group_lanes.get(&incoming).cloned()
+            .unwrap_or_else(|| self.emit.decompose_vector(incoming));
+        let condition = (selected != 2).then(|| self.emit.vector_group_lanes.get(&bit).cloned()
+            .unwrap_or_else(|| self.emit.decompose_vector(bit)));
+
+        for parity in 0..2 {
+            if selected == parity || selected == 2 {
+                let packets = std::array::from_fn(|i| packets[2 * i + parity].0);
+                let select = self.emit.emit_demanded_packet_select(bit, packets, parity);
+                let words = self.emit.decompose_vector(select);
+                for lane in (parity..VLEN).step_by(2) {
+                    self.emit.emit_alu_into(Opcode::Xor, words[lane], inputs[lane], lanes[lane]);
+                }
+            } else {
+                let condition = condition.as_ref().unwrap();
+                for lane in (parity..VLEN).step_by(2) {
+                    let words = &packets[lane].1;
+                    let child = self.emit.emit_select(condition[lane], words[0], words[1]);
+                    self.emit.emit_alu_into(Opcode::Xor, child, inputs[lane], lanes[lane]);
+                }
+            }
+        }
+        self.ctx.all_val[group] = Some(mixed);
+        self.ctx.packet_mixed[group] = true;
     }
 
     fn emit_shared_packet(
@@ -2097,6 +2155,18 @@ impl SsaTickTockKernelBuilder {
                             let path = &self.ctx.path_bits[g];
                             let (left, right) = (path[tree_depth - 2], path[tree_depth - 1]);
                             match anchors.as_slice() {
+                                [] => {
+                                    let offset = self.config.spec.packet_anchor_bank(tree_depth - 2, g).unwrap();
+                                    let rows = std::mem::take(&mut self.ctx.packet_anchor_rows[g]);
+                                    let half = self.emit_packet_anchor_bank(offset, left, &rows);
+                                    let step = self.v_constant(-(table.stride() as i64));
+                                    self.emit.emit_fma(right, step, half)
+                                }
+                                [lr, rr] => {
+                                    let half = self.select_2way(left, *lr, *rr);
+                                    let step = self.v_constant(-(table.stride() as i64));
+                                    self.emit.emit_fma(right, step, half)
+                                }
                                 [anchor] => {
                                     let digit = self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right);
                                     let negative_stride = self.v_constant(-(table.stride() as i64));
@@ -2118,7 +2188,7 @@ impl SsaTickTockKernelBuilder {
                                         pointer
                                     }
                                 }
-                                _ => unreachable!("validated source record must supply one or four pointers"),
+                                _ => unreachable!("validated source record must supply its configured pointers"),
                             }
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix)
@@ -2144,6 +2214,12 @@ impl SsaTickTockKernelBuilder {
                         let children = std::mem::take(&mut self.ctx.packet_children[g]);
                         // emit_branch_bit is one on the left branch.
                         let bit = *self.ctx.path_bits[g].last().unwrap();
+                        if let Some(parity) = self.emit.current_round.and_then(|round| {
+                            self.config.spec.packet_strided_parity(round, g)
+                        }) {
+                            self.emit_packet_child_xor(g, bit, parity);
+                            continue;
+                        }
                         self.ctx.v_nv[it][i] = Some(self.select_2way(bit, children[0], children[1]));
                         if let [_, _, ll, lr, rl, rr] = children.as_slice() {
                             let left = self.select_2way(bit, *ll, *rl);
@@ -2226,12 +2302,18 @@ impl SsaTickTockKernelBuilder {
                 self.emit.set_next_var_type(VarType::Temporary);
                 let (v_nv, result_elements) = self.emit.fresh_vector_group();
 
-                // Scalar loads from each computed address: tree node idx[elem], which lies in
-                // [0, n_nodes) (the problem keeps every index inside the tree).
+                // Mirrored traversal has a proved level-local index range. An ordinary
+                // index may start away from the root, so keep its whole-tree annotation.
                 let n_nodes = self.config.spec.n_nodes as i64;
+                let (first, end) = if mirrored && self.config.spec.packet_records.iter().any(|r| r.tree_lease.is_some()) {
+                    let last = level_last_index(tree_depth);
+                    (last / 2, last + 1)
+                } else {
+                    (0, n_nodes)
+                };
                 for elem in 0..VLEN {
                     self.emit.set_next_var_type(VarType::Temporary);
-                    self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Tree, 0, n_nodes));
+                    self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Tree, first, end));
                     self.emit.emit_load_into(addr_elements[elem], result_elements[elem]);
                 }
 

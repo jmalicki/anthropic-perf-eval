@@ -51,6 +51,19 @@ def _round_trip(width, *, clobber=False):
     return _refute("temporary store/reload", z3.And(_fits(base, width, size), z3.Or(violations)))
 
 
+def _evacuate_and_restore(width):
+    """Check the before, temporary, and restored versions of one disjoint block."""
+    base, size, probe = z3.Ints("base size probe")
+    initial = _memory()
+    original = [initial[base + lane] for lane in range(width)]
+    metadata = [z3.BitVec(f"metadata{lane}", 32) for lane in range(width)]
+    staged = _write_words(initial, base, metadata)
+    restored = _write_words(staged, base, original)
+    violations = [staged[base + lane] != word for lane, word in enumerate(metadata)]
+    violations.append(restored[probe] != initial[probe])
+    return _refute("evacuate and restore", z3.And(_fits(base, width, size), z3.Or(violations)))
+
+
 def _bank_select(width, *, sink_alias=False, collide=False, premature_read=False):
     """Pre-fill false lanes, conditionally route true lanes, then read the bank.
 
@@ -109,6 +122,7 @@ def _vector_bounds(*, only_first_word=False):
 TEMPORARY_MEMORY_CHECKS = [
     ("TM-scalar", "Scalar store/reload and frame", partial(_round_trip, 1)),
     ("TM-vector", "Contiguous vector store/reload and frame", partial(_round_trip, VLEN)),
+    ("TM-restore", "A saved vector restores arbitrary original words and frame", partial(_evacuate_and_restore, VLEN)),
     ("TM-clobber", "An intervening scalar store can invalidate a vector reload",
      partial(_round_trip, VLEN, clobber=True)),
     ("TM-bank", "Conditional stores implement lane-wise select and preserve the frame",

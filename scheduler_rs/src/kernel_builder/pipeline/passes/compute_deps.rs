@@ -1,13 +1,13 @@
 //! Dependency computation pass.
 //!
-//! Computes RAW (read-after-write) dependencies on VRegs, the main-memory edges they do not
-//! already imply (`memory_deps`), and, with `CompilerConfig::greedy_barriers` = round, the
+//! Computes VReg RAW dependencies, main-memory ordering, packet scratch ordering, and, with `CompilerConfig::greedy_barriers` = round, the
 //! round barrier constraints.
 
 use crate::kernel_builder::barrier_elision::{count_barriers, elide_barriers};
 use crate::kernel_builder::config::GreedyBarrierMode;
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::memory_deps::{add_barrier_dependencies, compute_memory_dependencies};
+use crate::kernel_builder::packet_select;
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 
 /// Computes SSA dependencies.
@@ -43,6 +43,16 @@ impl Pass for ComputeDependenciesPass {
         // Memory edges are filtered against data paths only, before the barrier edges are
         // added: barriers are elided before CP-SAT, so they cannot be what implies an edge.
         let mem = compute_memory_dependencies(&mut ctx.ops)?;
+        // These edges order scratch versions of overlapping packet loads. They
+        // have the same issue latencies as the main-memory ordering edges.
+        for (source, target, kind) in packet_select::scratch_edges(
+            &ctx.ops, &ctx.vector_group_lanes,
+        )? {
+            let source_id = ctx.ops[source].id;
+            ctx.ops[target].mem_deps.push((source_id, kind));
+            ctx.ops[target].mem_deps.sort_unstable();
+            ctx.ops[target].mem_deps.dedup();
+        }
         if ctx.config.compiler.greedy_barriers == GreedyBarrierMode::Round {
             add_barrier_dependencies(&mut ctx.ops);
         }
