@@ -7,7 +7,9 @@ import pytest
 from scripts.public_kernel_archive import canonical, sha256, verify_program
 from scripts.research.demanded_packet_select import SelectView
 from scripts.research.frozen_packet_batch import Offer, _joint_layout, study
+from scripts.research.frozen_packet_splice import _full_replay
 from scripts.research.frozen_region import FrozenRegion
+from scripts.research.public_880_frame import load_donor
 
 
 @pytest.mark.deep
@@ -69,3 +71,13 @@ def test_public_880_d3_batch_splice():
     assert counts["compiler_emitted_operations"] == 558
     assert counts["donor_memory_read_issues"] == counts["changed_packet_destinations"] == 248
     assert counts["compiler_scheduled_root_or_select"] == 310
+
+
+def test_full_replay_counts_an_emptied_bundle_on_the_frozen_machine():
+    path = Path(os.environ.get("PUBLIC_880_TAPE", "artifacts/public-kernels/880.kernel.json"))
+    if not path.exists():
+        pytest.skip("set PUBLIC_880_TAPE to the verified local donor capture")
+    donor = load_donor(path)
+    original = [*donor, {"load": [("const", 0, 0)]}]
+    candidate = [*donor, {}]
+    assert _full_replay(original, candidate, 1)["cycles"] == 880

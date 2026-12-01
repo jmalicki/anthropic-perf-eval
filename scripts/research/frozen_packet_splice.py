@@ -118,7 +118,13 @@ def _port_record(port, region, *, is_output=False):
 
 
 def _full_replay(original, splice, cases):
+    if len(original) != len(splice):
+        raise ValueError("a frozen splice must preserve the bundle positions")
     machine = frozen_problem
+    programs = (original, splice)
+    counted = [sum(any(engine != "debug" for engine in bundle) for bundle in tape)
+               for tape in programs]
+    cycles = None
     for seed in range(cases):
         rng = Random(f"frozen packet splice {seed}")
         bits = 30 if seed % 2 == 0 else 32
@@ -126,12 +132,13 @@ def _full_replay(original, splice, cases):
         inputs = machine.Input([0] * 256, [rng.getrandbits(bits) for _ in range(256)], 16)
         memory = machine.build_mem_image(tree, inputs)
         memory_images = []
-        for tape in (original, splice):
+        for tape, expected in zip(programs, counted, strict=True):
             replay = machine.Machine(memory, tape, machine.DebugInfo({}))
             replay.enable_pause = replay.enable_debug = False
             replay.run()
-            if replay.cycle != len(original):
+            if replay.cycle != expected:
                 raise ValueError(f"frozen replay cycle mismatch at seed {seed}: {replay.cycle}")
+            cycles = replay.cycle
             memory_images.append(replay.mem)
         if memory_images[0] != memory_images[1]:
             raise ValueError(f"full final memory differs at seed {seed}")
@@ -139,7 +146,7 @@ def _full_replay(original, splice, cases):
         output = memory[6]
         if memory_images[1][output:output + len(inputs.values)] != inputs.values:
             raise ValueError(f"reference traversal differs at seed {seed}")
-    return {"cases": cases, "cycles": len(original), "observable": "full final memory and reference values"}
+    return {"cases": cases, "cycles": cycles, "observable": "full final memory and reference values"}
 
 
 def study(tape, spec, seconds, *, start=None, stop=None, cases=0):
