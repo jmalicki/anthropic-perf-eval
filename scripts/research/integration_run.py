@@ -41,7 +41,7 @@ from scripts.research.transform_axis import score
 
 FRONTIER = Path.home() / ".cache" / "anthropic-perf-eval" / "frontier"
 CONTROL_SHA = "fcf048e95be1"  # instruction-list digest prefix of the graded 895
-INCUMBENT = 893  # W8: HR + PI + child-first + least-contended-8 (frontier/893-nwa)
+INCUMBENT = 891  # 892 recipe + vector-constants (frontier/891)
 
 # W8 (#245), least FLOW-contended first; parity 2 = overlap consumer on child-first packets.
 R15_8 = [[15, 31, 2], [15, 30, 2], [15, 26, 2], [15, 29, 2], [15, 24, 2], [15, 25, 2], [15, 27, 2], [15, 28, 2]]
@@ -100,7 +100,7 @@ def counts(instrs) -> dict:
 
 
 def finish_best(arm: str, rows: dict, out: Path, control_rows: dict | None) -> dict:
-    good = {k: r for k, r in rows.items() if r.get("proved") and r.get("passed")}
+    good = {k: r for k, r in rows.items() if r.get("proved") and r.get("passed") and not r.get("invalid")}
     if not good:
         return {"arm": arm, "min": None, "failed": sorted(rows)}
     best_label = min(good, key=lambda k: (good[k]["cycles"], good[k]["lanes"]))
@@ -226,7 +226,7 @@ def run_small(features: dict, out: Path, log) -> list[dict]:
             d.mkdir(parents=True, exist_ok=True)
             opts = options_for(plan["build_options"], names, features)
             rows = run_arm(f"r{rounds}-{name}", {"build_options": opts}, opts, rounds, d, None, points)
-            good = [r["cycles"] for r in rows.values() if r.get("proved") and r.get("passed")]
+            good = [r["cycles"] for r in rows.values() if r.get("proved") and r.get("passed") and not r.get("invalid")]
             arms[name] = {"min": min(good) if good else None, "list": sorted(good),
                           "failed": sorted(k for k, r in rows.items() if not (r.get("proved") and r.get("passed")))}
             for r in rows.values():

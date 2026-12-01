@@ -54,7 +54,7 @@ def eligible(options: dict, names: list[str]) -> list[str]:
 
 
 def score(rows: dict) -> tuple:
-    good = [r for r in rows.values() if r.get("proved") and r.get("passed")]
+    good = [r for r in rows.values() if r.get("proved") and r.get("passed") and not r.get("invalid")]
     if not good:
         return (10**9, 10**9, 0)
     best = min(r["cycles"] for r in good)

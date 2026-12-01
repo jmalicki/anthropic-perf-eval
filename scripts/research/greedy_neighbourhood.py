@@ -50,6 +50,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # The 902 plan file: the 895 graded incumbent is this plan with the witness's address forms
 # (`--address-encoding`, default aa + 30 b) under the graded contract.
 PLAN = ROOT / "docs/studies/stage1-portable-address-902-plan.json"
+# Transforms that rewrite the constant broadcasts `match_sites` keys on.
+SITE_REWRITING = {"vector-constants"}
 GROUP_STEPS = [32, 24, 20, 16, 12, 8]
 
 
@@ -102,14 +104,22 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     options = dict(options, rounds=rounds)
     t0 = time.time()
     try:
+        expected_forms = None
         if encoding is not None:
+            # Address sites are matched on a baseline WITHOUT the transforms that rewrite the
+            # constant broadcasts the site matcher keys on (vector-constants turns the stride
+            # and `2` broadcasts into VALU ops, and then no site matches). Those transforms add
+            # vregs but keep existing ids, so the forms keyed by the baseline's ids carry over.
+            base_opts = dict(options, transform=[t for t in (options.get("transform") or [])
+                                                  if t not in SITE_REWRITING])
             base_path = out / f"{tag}.baseline.ssa.json"
-            build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **options)
+            build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **base_opts)
             baseline = json.loads(base_path.read_text())
             sites = sorted(match_sites(baseline), key=lambda s: s["region"]["group"])
             if sites:
                 enc = (encoding * len(sites))[:len(sites)] if len(encoding) < len(sites) else encoding
                 options.update(materialise({str(s["address"]): f for s, f in zip(sites, enc)}, baseline))
+                expected_forms = sum(f != "a" for f in enc[:len(sites)])
             base_path.unlink()
         ssa = out / f"{tag}.ssa.json"
         instrs, stats = build_kernel_with_args(emission_plan=emission, output_json=str(ssa), verbose=False, **options)
@@ -119,6 +129,10 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     save_kernel_to_json(instrs, str(kernel), 10, 256, rounds, 123)
     row = {"peak_scratch": stats.get("peak_live"), "lanes": lanes(instrs),
            "transform_sites": dict(stats.get("transform_sites") or {}), "build_s": round(time.time() - t0, 1)}
+    if expected_forms is not None and row["transform_sites"].get("address-forms", 0) != expected_forms:
+        # A plan-keyed choice that silently applied to fewer sites: not a measurement.
+        row["invalid"] = (f"address-forms applied {row['transform_sites'].get('address-forms', 0)} "
+                          f"of {expected_forms} sites")
     try:
         measured = simulate_samples({"instrs": instrs, "forest_height": 10, "batch_size": 256,
                                      "rounds": rounds, "values_only": True})
@@ -144,7 +158,8 @@ def run_arm(name, plan, options, rounds, out, encoding, points) -> dict:
         tag = f"{name}.{label.replace('/', '.')}"
         rows[label] = build_one(plan, {**options, **over}, rounds, out, tag, encoding)
         r = rows[label]
-        status = "ok" if r.get("proved") and r.get("passed") else "FAIL " + r.get("error", "")
+        status = ("INVALID " + r["invalid"]) if r.get("invalid") else (
+            "ok" if r.get("proved") and r.get("passed") else "FAIL " + r.get("error", ""))
         print(f"  {name:8} {label:28} cycles {r.get('cycles', '-'):>5} lanes {r.get('lanes', '-'):>6} "
               f"idle {r.get('idle_lanes', '-'):>5} peak {r.get('peak_scratch', '-'):>5} {status}", flush=True)
     return rows
@@ -202,7 +217,7 @@ def main() -> int:
 
     summary = {}
     for name, rows in arms.items():
-        good = {k: r for k, r in rows.items() if r.get("proved") and r.get("passed")}
+        good = {k: r for k, r in rows.items() if r.get("proved") and r.get("passed") and not r.get("invalid")}
         cyc = [r["cycles"] for r in good.values()]
         summary[name] = {"cycles": {k: r.get("cycles") for k, r in rows.items()},
                          "min": min(cyc) if cyc else None,
