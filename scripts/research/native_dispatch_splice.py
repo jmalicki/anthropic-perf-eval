@@ -188,9 +188,19 @@ def splice(fixture):
     scratch_available.discard(zero_address)
     early_constants = available(827, cut_cycle) & scratch_available
     early_constants.difference_update(early_held)
-    constant_address = takeblock(early_constants, 2)
-    scratch_available.difference_update(range(constant_address, constant_address + 2))
-    scratch_map = {0: zero_address, 9: constant_address, 10: constant_address + 1}
+    constant_address = takeblock(early_constants, 1)
+    scratch_available.discard(constant_address)
+    early_two = available(802, cut_cycle) & scratch_available
+    early_two.difference_update(early_held)
+    two_address = takeblock(early_two, 1)
+    scratch_available.discard(two_address)
+    early_broadcast = available(806, cut_cycle) & scratch_available
+    early_broadcast.difference_update(early_held)
+    broadcast_address = takeblock(early_broadcast, 8)
+    scratch_available.difference_update(range(broadcast_address, broadcast_address + 8))
+    scratch_map = {0: zero_address, 9: constant_address, 10: two_address}
+    for index in range(8):
+        scratch_map[160 + index] = broadcast_address + index
     for index in range(24):
         scratch_map[32 + index] = table_address + index
 
@@ -201,7 +211,7 @@ def splice(fixture):
 
     bind(1, 8)
     bind(96, 20)
-    bind(160, 16)
+    bind(168, 8)
     for index, address in enumerate(output_addresses):
         scratch_map[64 + index] = address
     for index, address in enumerate(
@@ -226,7 +236,7 @@ def splice(fixture):
     # Each source is an SSA-proved bit, so the formed key is already 0..7.
     # Replace masked aliases with the corresponding key lanes and coissue
     # their target constants with the preceding FMA.
-    logical_fragment = list(materialize_from_bits(base - 4, True)[1:])
+    logical_fragment = list(materialize_from_bits(base - 5, True)[1:])
     normalization = logical_fragment.pop(3)
     assert len(normalization["alu"]) == 8 and "load" not in logical_fragment[2]
     logical_fragment[2] = dict(logical_fragment[2], load=normalization["load"])
@@ -236,6 +246,8 @@ def splice(fixture):
         "load": doubles[0]["load"],
     }
     logical_fragment[3:6] = [multiply]
+    assert logical_fragment[0]["valu"][0][0] == "vbroadcast"
+    logical_fragment.pop(0)
     aliases = dict(zip(range(96, 104), (1, 3, 5, 7, 2, 4, 6, 8)))
     fragment = []
     for bundle in logical_fragment:
@@ -356,11 +368,18 @@ def splice(fixture):
                     (-21, -13, -5)[index],
                 )
             ]
+        if cycle == 802:
+            assert len(bundle.get("load", [])) < 2
+            bundle.setdefault("load", []).append(("const", two_address, 2))
+        if cycle == 806:
+            assert len(bundle.get("valu", [])) < 6
+            bundle.setdefault("valu", []).append(
+                ("vbroadcast", broadcast_address, two_address)
+            )
         if cycle == 827:
             assert not bundle.get("load")
             bundle["load"] = [
                 ("const", constant_address, 8),
-                ("const", constant_address + 1, 2),
             ]
         if cycle == 829:
             assert not bundle.get("load")
@@ -376,7 +395,7 @@ def splice(fixture):
             ]
         if cycle not in (cut_cycle, cut_cycle + 1, cut_cycle + 2):
             image.append({engine: slots for engine, slots in bundle.items() if slots})
-    assert len(image) == 1155 and len(kernel["instrs"]) == 895
+    assert len(image) == 1154 and len(kernel["instrs"]) == 895
     return image, {
         "cut": cut_cycle,
         "capture": capture_cycle,
@@ -384,7 +403,7 @@ def splice(fixture):
         "fields": output_addresses,
         "fusion_placements": fusion_placements,
         "base_pc": base,
-        "extra_dynamic_cycles": 8,
+        "extra_dynamic_cycles": 7,
     }
 
 

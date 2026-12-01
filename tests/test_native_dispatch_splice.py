@@ -13,8 +13,8 @@ def test_fixed_image_splice_dual_layout():
 
     image, metadata = splice(fixture)
     assert metadata["cut"] == 831 and metadata["capture"] == 787
-    assert metadata["extra_dynamic_cycles"] == 8
-    assert simulator_check(image)["cycles"] == 903
+    assert metadata["extra_dynamic_cycles"] == 7
+    assert simulator_check(image)["cycles"] == 902
 
 
 def test_boolean_key_needs_no_mask():
@@ -35,7 +35,7 @@ def test_fused_prefix_scratch_schedule_when_fixture_available():
     from scripts.research.native_dispatch_fusion_check import verify
 
     result = verify(fixture)
-    assert result == {"status": "OPTIMAL", "cycles": 11.0}
+    assert result == {"status": "OPTIMAL", "cycles": 10.0}
     assert verify(fixture, search_four=True) == {"status": "INFEASIBLE", "cycles": None}
     assert verify(fixture, search_four=True, replicated_relaxation=True) == {
         "status": "INFEASIBLE",
