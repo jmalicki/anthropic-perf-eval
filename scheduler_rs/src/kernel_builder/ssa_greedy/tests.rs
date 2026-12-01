@@ -46,7 +46,7 @@ fn test_greedy_fallback_sets_budget_exceeded() {
         "Scheduler should complete (force-schedule): {:?}",
         result.err()
     );
-    let (_cycles, budget_exceeded, peak_live) = result.unwrap();
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live } = result.unwrap();
     assert!(
         budget_exceeded,
         "Force-schedule path must set budget_exceeded=true when budget is exceeded; got budget_exceeded=false, peak_live={}",
@@ -467,7 +467,7 @@ fn test_immediate_dead_store() {
         "Scheduling should succeed: {:?}",
         result.err()
     );
-    let (_cycles, budget_exceeded, _peak_live) = result.unwrap();
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live: _peak_live } = result.unwrap();
     assert!(!budget_exceeded, "Should not exceed budget");
 
     // Only op2 (the add) is an immediate dead store
@@ -2309,7 +2309,7 @@ fn test_greedy_policy_unchanged_regression() {
     );
 
     assert!(result.is_ok(), "GreedyPolicy should schedule: {:?}", result.err());
-    let (cycles, budget_exceeded, _peak_live) = result.unwrap();
+    let GreedyOutcome { cycles, budget_exceeded, peak_live: _peak_live } = result.unwrap();
     assert!(!budget_exceeded, "Should not exceed budget with GreedyPolicy");
     assert!(cycles > 0, "Should produce a valid schedule");
 
@@ -2363,7 +2363,7 @@ fn test_throttled_policy_produces_valid_schedule() {
     );
 
     assert!(result.is_ok(), "PressureThrottledPolicy should schedule: {:?}", result.err());
-    let (_cycles, budget_exceeded, _peak_live) = result.unwrap();
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live: _peak_live } = result.unwrap();
     assert!(!budget_exceeded, "Should not exceed budget with PressureThrottledPolicy");
 }
 
@@ -2404,7 +2404,7 @@ fn test_gated_policy_produces_valid_schedule() {
     );
 
     assert!(result.is_ok(), "PressureGatedPolicy should schedule: {:?}", result.err());
-    let (_cycles, budget_exceeded, _peak_live) = result.unwrap();
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live: _peak_live } = result.unwrap();
     assert!(!budget_exceeded, "Should not exceed budget with PressureGatedPolicy");
 }
 
@@ -2445,7 +2445,7 @@ fn test_adaptive_policy_produces_valid_schedule() {
     );
 
     assert!(result.is_ok(), "AdaptivePolicy should schedule: {:?}", result.err());
-    let (_cycles, budget_exceeded, _peak_live) = result.unwrap();
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live: _peak_live } = result.unwrap();
     assert!(!budget_exceeded, "Should not exceed budget with AdaptivePolicy");
 }
 
@@ -2560,7 +2560,7 @@ fn test_adaptive_no_cascading_deferral() {
     );
 
     assert!(result.is_ok(), "Should complete: {:?}", result.err());
-    let (_cycles, budget_exceeded, _peak_live) = result.unwrap();
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live: _peak_live } = result.unwrap();
     assert!(
         !budget_exceeded,
         "AdaptivePolicy should NOT force-schedule (no cascading deferral); peak_live={}",
@@ -2821,7 +2821,7 @@ fn emit_independent_chains(chains: usize, levels: usize) -> (SsaEmitContext, Vec
 }
 
 /// Schedule `ops` with the given shape, no shifting, the hardware budget and the plain policy.
-fn schedule_with_shape(ops: &mut [SsaOp], shape: &GreedyShape) -> (usize, bool, usize) {
+fn schedule_with_shape(ops: &mut [SsaOp], shape: &GreedyShape) -> GreedyOutcome {
     let mut shifted = HashSet::new();
     let (result, agreement) = schedule_ssa_greedy_shaped(
         ops,
@@ -2909,7 +2909,7 @@ fn test_wavefront_stagger_lets_leading_chains_run_ahead() {
     let (chains, levels) = (12, 5);
     let last_cycle = |shape: &GreedyShape| -> (Vec<i32>, usize) {
         let (mut emit, level_ops) = emit_independent_chains(chains, levels);
-        let (cycles, budget_exceeded, _) = schedule_with_shape(&mut emit.ops, shape);
+        let GreedyOutcome { cycles, budget_exceeded, .. } = schedule_with_shape(&mut emit.ops, shape);
         assert!(!budget_exceeded);
         (level_ops.iter().map(|l| emit.ops[*l.last().unwrap()].cycle).collect(), cycles)
     };
@@ -3069,7 +3069,7 @@ fn schedule_with_shift_and_shape(
 ) -> (usize, HashSet<usize>, HashMap<usize, Vec<i32>>) {
     let mut shifted = HashSet::new();
     let mut lane_cycles = HashMap::new();
-    let ((cycles, budget_exceeded, _), agreement) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { cycles, budget_exceeded, .. }, agreement) = schedule_ssa_greedy_shaped(
         ops,
         true,
         &mut shifted,
@@ -3280,7 +3280,7 @@ fn schedule_with_shift_fixed_to_none(
 ) -> (usize, usize, usize, bool) {
     let (mut emit, _) = emit_independent_chains(30, 12);
     let mut shifted = HashSet::new();
-    let ((_, budget_exceeded, _), _) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { budget_exceeded, .. }, _) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         true,
         &mut shifted,
@@ -3787,7 +3787,7 @@ fn test_cascade_inflation_in_scheduler() {
         "CascadePolicy with inflation should complete: {:?}",
         result_cascade.err()
     );
-    let (cycles_cascade, _, peak_cascade) = result_cascade.unwrap();
+    let GreedyOutcome { cycles: cycles_cascade, peak_live: peak_cascade, .. } = result_cascade.unwrap();
     assert!(
         cycles_cascade > 0,
         "Should produce a non-empty schedule"
@@ -3818,7 +3818,7 @@ fn test_cascade_inflation_in_scheduler() {
     );
 
     assert!(result_greedy.is_ok());
-    let (cycles_greedy, _, peak_greedy) = result_greedy.unwrap();
+    let GreedyOutcome { cycles: cycles_greedy, peak_live: peak_greedy, .. } = result_greedy.unwrap();
 
     // With inflation: may take more cycles but should have lower/equal peak liveness
     // (or at least complete without error). We don't assert strict ordering since
@@ -3933,7 +3933,7 @@ fn test_vector_group_vregs_released_after_last_use() {
         None,
     );
 
-    let (_cycles, budget_exceeded, peak_live) = result.expect("gather chain should schedule");
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live } = result.expect("gather chain should schedule");
     assert!(!budget_exceeded, "vector-group liveness leaked: peak_live={}", peak_live);
     assert!(
         peak_live < 64,
@@ -3958,7 +3958,7 @@ fn schedule_for_agreement(
     enable_valu_shift: bool,
     scratch_budget: usize,
     strategy: &dyn PressurePolicy,
-) -> Result<((usize, bool, usize), LivenessAgreement), String> {
+) -> Result<(GreedyOutcome, LivenessAgreement), String> {
     let groups_opt = if groups.is_empty() { None } else { Some(groups) };
     compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, groups_opt);
     let mut shifted_ops = HashSet::new();
@@ -4219,7 +4219,7 @@ fn check_liveness_agreement_property(seed: u64, cases: usize) {
         let policy = &*policies[rng.below(policies.len())];
 
         let result = schedule_for_agreement(&mut emit, &groups, enable_valu_shift, budget, policy);
-        let ((_cycles, _exceeded, peak), agreement) = result.unwrap_or_else(|e| {
+        let (GreedyOutcome { cycles: _cycles, budget_exceeded: _exceeded, peak_live: peak }, agreement) = result.unwrap_or_else(|e| {
             panic!("seed {} case {} (budget {}, shift {}): {}", seed, case, budget, enable_valu_shift, e)
         });
         let context = format!("seed {} case {} (budget {}): {}", seed, case, budget, agreement);
@@ -4351,7 +4351,7 @@ fn schedule_over_budget_groups(pairs: usize, verbose: bool) -> (GreedyDiagnostic
 
     let mut shifted_ops = HashSet::new();
     let mut diag = GreedyDiagnostics::new(verbose);
-    let (_cycles, budget_exceeded, _peak) = schedule_ssa_greedy_with_diagnostics(
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live: _peak } = schedule_ssa_greedy_with_diagnostics(
         &mut emit.ops,
         false,
         &mut shifted_ops,
@@ -4439,7 +4439,7 @@ fn test_fixed_fma_selects_get_their_latency_and_two_vector_slots() {
         .collect();
     let mut shifted = HashSet::new();
     let mut lane_cycles = HashMap::new();
-    let ((_, budget_exceeded, _), agreement) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { budget_exceeded, .. }, agreement) = schedule_ssa_greedy_shaped(
         ops,
         false,
         &mut shifted,
@@ -4533,7 +4533,7 @@ fn schedule_with_scratch_model(
     let lanes = emit.vector_group_lanes.clone();
     let shape = GreedyShape { scratch_pools: pools, ..Default::default() };
     let mut shifted = HashSet::new();
-    let ((_, budget_exceeded, _), agreement) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { budget_exceeded, .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         false,
         &mut shifted,
@@ -4654,7 +4654,7 @@ fn emit_three_broadcasts() -> SsaEmitContext {
 /// `(budget_exceeded, peak live words)`.
 fn schedule_with_budget_force(emit: &mut SsaEmitContext, budget: usize, force: BudgetForce) -> (bool, usize) {
     let shape = GreedyShape { budget_force: force, ..Default::default() };
-    let ((_, budget_exceeded, peak), agreement) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { budget_exceeded, peak_live: peak, .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         false,
         &mut HashSet::new(),
@@ -5013,7 +5013,7 @@ fn schedule_tight(
     let mut shifted = HashSet::new();
     let mut lanes = HashMap::new();
     let mut diagnostics = GreedyDiagnostics::new(false);
-    let ((_, budget_exceeded, _), _) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { budget_exceeded, .. }, _) = schedule_ssa_greedy_shaped(
         ops,
         true,
         &mut shifted,
@@ -5212,7 +5212,7 @@ fn schedule_collecting_fma(
     let mut shifted = HashSet::new();
     let mut lanes = HashMap::new();
     let mut fma = HashSet::new();
-    let ((_, budget_exceeded, _), _) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { budget_exceeded, .. }, _) = schedule_ssa_greedy_shaped(
         ops,
         true,
         &mut shifted,
@@ -5365,7 +5365,7 @@ fn test_overflow_select_keep_live_agrees_with_interval_liveness() {
     emit.emit_vstore(addr, y);
     compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
     let mut fma = HashSet::new();
-    let ((_, _, _), agreement) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops, true, &mut HashSet::new(), 1536, Some(&mut fma), None, None, None,
         &GreedyBoundsUsage::None, &GreedyPolicy, None, false, false, false, false, None, None, None,
         &mut GreedyDiagnostics::new(false), &shape, &mut HashMap::new(),
@@ -5416,7 +5416,7 @@ fn test_fit_check_respects_multiply_add_read_holds() {
                 &mut lanes,
             );
             // An over-budget run returns Ok with `exceeded`; any error is a failure.
-            let ((_, exceeded, _), _) = result.unwrap_or_else(|e| panic!("budget {}: scheduler error: {}", budget, e));
+            let (GreedyOutcome { budget_exceeded: exceeded, .. }, _) = result.unwrap_or_else(|e| panic!("budget {}: scheduler error: {}", budget, e));
             if exceeded {
                 continue;
             }
@@ -5469,7 +5469,7 @@ fn test_fit_check_respects_a_same_cycle_multiply_add_hold() {
         let mut emit = build();
         let mut fma = HashSet::new();
         let shape = GreedyShape { select_overflow: SelectOverflow::Valu { limit: None }, ..Default::default() };
-        let ((_, exceeded, _), _) = schedule_ssa_greedy_shaped(
+        let (GreedyOutcome { budget_exceeded: exceeded, .. }, _) = schedule_ssa_greedy_shaped(
             &mut emit.ops, true, &mut HashSet::new(), budget, Some(&mut fma), None, None, None,
             &GreedyBoundsUsage::None, &GreedyPolicy, None, false, false, false, false, None, None, None,
             &mut GreedyDiagnostics::new(false), &shape, &mut HashMap::new(),
@@ -5514,7 +5514,7 @@ fn test_fit_estimate_frees_keep_live_only_value_of_multiply_add_select() {
     let forced: HashMap<usize, SelectChoiceEncoding> = [(select_id, SelectChoiceEncoding::Fma)].into_iter().collect();
     let budget = 41;
     let mut fma = HashSet::new();
-    let ((_, exceeded, _), agreement) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { budget_exceeded: exceeded, .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops, true, &mut HashSet::new(), budget, Some(&mut fma), None, None, None,
         &GreedyBoundsUsage::None, &GreedyPolicy, None, false, false, false, false, None, None,
         Some(&forced), &mut GreedyDiagnostics::new(false), &GreedyShape::default(), &mut HashMap::new(),
@@ -5574,7 +5574,7 @@ fn test_scratch_pools_measure_forced_multiply_add_selects() {
             &GreedyBoundsUsage::None, &GreedyPolicy, None, false, false, false, false, None, None,
             Some(&forced), &mut GreedyDiagnostics::new(false), &shape, &mut HashMap::new(),
         );
-        let ((_, exceeded, _), _) = result.unwrap_or_else(|e| panic!("budget {}: scheduler error: {}", budget, e));
+        let (GreedyOutcome { budget_exceeded: exceeded, .. }, _) = result.unwrap_or_else(|e| panic!("budget {}: scheduler error: {}", budget, e));
         if exceeded {
             continue;
         }
@@ -5624,7 +5624,7 @@ fn test_select_whose_condition_is_its_delta_keeps_the_direct_read() {
     }
     compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
     let mut fma = HashSet::new();
-    let ((_, _, _), agreement) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         true,
         &mut HashSet::new(),
@@ -5688,7 +5688,7 @@ fn test_select_keeping_a_lane_of_its_delta_holds_the_delta_group() {
     let lanes = emit.vector_group_lanes.clone();
     compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, Some(&lanes));
     let mut fma = HashSet::new();
-    let ((_, _, _), agreement) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         true,
         &mut HashSet::new(),
@@ -5737,7 +5737,7 @@ fn test_select_overflow_counter_matches_address_assignment_liveness() {
             let mut lanes = HashMap::new();
             let mut fma = HashSet::new();
             let label = format!("split={} limit={:?}", split_shift, limit);
-            let ((_, _, _), agreement) = schedule_ssa_greedy_shaped(
+            let (GreedyOutcome { .. }, agreement) = schedule_ssa_greedy_shaped(
                 &mut emit.ops,
                 true,
                 &mut shifted,
@@ -5939,7 +5939,7 @@ fn test_load_priority_final_last_budget_deferral() {
     let ahead_at = |budget: usize| {
         let (mut emit, finals) = emit_load_chains(8);
         let mut shifted = HashSet::new();
-        let ((_, exceeded, peak), agreement) = schedule_ssa_greedy_shaped(
+        let (GreedyOutcome { budget_exceeded: exceeded, peak_live: peak, .. }, agreement) = schedule_ssa_greedy_shaped(
             &mut emit.ops,
             false,
             &mut shifted,
@@ -5992,7 +5992,7 @@ fn schedule_chains_shaped(budget: usize, force: BudgetForce, split_shift: bool) 
         ..Default::default()
     };
     let mut diagnostics = GreedyDiagnostics::new(false);
-    let ((_, exceeded, peak), agreement) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { budget_exceeded: exceeded, peak_live: peak, .. }, agreement) = schedule_ssa_greedy_shaped(
         &mut emit.ops,
         true,
         &mut HashSet::new(),
@@ -6477,7 +6477,7 @@ fn test_justify_two_cycle_selects() {
         selects.iter().map(|&i| (ops[i].id, SelectChoiceEncoding::Fma)).collect();
     let mut shifted = HashSet::new();
     let mut lanes = HashMap::new();
-    let ((greedy_cycles, _, _), _) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { cycles: greedy_cycles, .. }, _) = schedule_ssa_greedy_shaped(
         ops,
         false,
         &mut shifted,
@@ -6774,7 +6774,7 @@ fn schedule_with_forced_shifts(
     };
     let mut shifted = HashSet::new();
     let mut lane_cycles = HashMap::new();
-    let ((_, budget_exceeded, _), _) = schedule_ssa_greedy_shaped(
+    let (GreedyOutcome { budget_exceeded, .. }, _) = schedule_ssa_greedy_shaped(
         ops,
         run.enable_valu_shift,
         &mut shifted,

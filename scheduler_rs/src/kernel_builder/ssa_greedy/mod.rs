@@ -1531,6 +1531,17 @@ fn build_inflation_candidate(
     }
 }
 
+/// Result of a greedy run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GreedyOutcome {
+    /// Total number of cycles in the schedule.
+    pub cycles: usize,
+    /// True if force-scheduling was needed (the scratch budget was violated).
+    pub budget_exceeded: bool,
+    /// Peak number of live words observed during scheduling.
+    pub peak_live: usize,
+}
+
 /// Schedule SSA ops using a greedy list scheduler with VALU→ALU shifting
 /// and scratch budget constraint.
 ///
@@ -1541,16 +1552,13 @@ fn build_inflation_candidate(
 /// be live simultaneously. If scheduling an op would exceed this budget,
 /// the op is delayed to a later cycle.
 ///
-/// Returns `(cycles, budget_exceeded, peak_live)` where:
-/// - `cycles`: Total number of cycles in the schedule
-/// - `budget_exceeded`: True if force-scheduling was needed (budget violated)
-/// - `peak_live`: Peak number of live words observed during scheduling
+/// Returns the [`GreedyOutcome`] (cycles, whether the budget was exceeded, peak live words).
 pub(super) fn schedule_ssa_greedy_with_shift_budget(
     ops: &mut [SsaOp],
     enable_valu_shift: bool,
     shifted_ops: &mut HashSet<usize>,
     scratch_budget: usize,
-) -> Result<(usize, bool, usize), String> {
+) -> Result<GreedyOutcome, String> {
     schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         ops,
         enable_valu_shift,
@@ -1576,7 +1584,7 @@ pub(super) fn schedule_ssa_greedy_with_shift_budget(
 /// Schedule SSA ops with SelectChoice expansion support, without detailed diagnostics.
 ///
 /// Same as [`schedule_ssa_greedy_with_diagnostics`] with a non-verbose, discarded
-/// [`GreedyDiagnostics`]. Returns (cycles, budget_exceeded, peak_live).
+/// [`GreedyDiagnostics`]. Returns the [`GreedyOutcome`].
 #[allow(dead_code)]
 pub(super) fn schedule_ssa_greedy_with_shift_budget_and_selectchoice(
     ops: &mut [SsaOp],
@@ -1600,7 +1608,7 @@ pub(super) fn schedule_ssa_greedy_with_shift_budget_and_selectchoice(
     fixed_shifted_ops: Option<&HashSet<usize>>,
     // When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
     fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
-) -> Result<(usize, bool, usize), String> {
+) -> Result<GreedyOutcome, String> {
     schedule_ssa_greedy_with_diagnostics(
         ops,
         enable_valu_shift,
@@ -1625,7 +1633,7 @@ pub(super) fn schedule_ssa_greedy_with_shift_budget_and_selectchoice(
 }
 
 /// Schedule SSA ops with SelectChoice expansion support.
-/// Returns (cycles, budget_exceeded, peak_live); `diagnostics` records how often and how far
+/// Returns the [`GreedyOutcome`]; `diagnostics` records how often and how far
 /// the run went over budget (see [`GreedyDiagnostics`]).
 ///
 /// **VALU→ALU shifting (design choice):** We do not prefer shifting in greedy. We only shift
@@ -1663,7 +1671,7 @@ pub(super) fn schedule_ssa_greedy_with_diagnostics(
     fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
     // Verbosity in, budget-overflow record out. Detailed dumps go to stderr only when `verbose`.
     diagnostics: &mut GreedyDiagnostics,
-) -> Result<(usize, bool, usize), String> {
+) -> Result<GreedyOutcome, String> {
     schedule_ssa_greedy_shaped(
         ops,
         enable_valu_shift,
@@ -1701,7 +1709,7 @@ pub(super) fn schedule_ssa_greedy_with_diagnostics(
 ///   (`shape.split_shift`) produce entries; lowering and address assignment need them.
 ///
 /// # Returns
-/// `((cycles, budget_exceeded, peak_live), agreement)`, or `Err` as for
+/// `(outcome, agreement)`, or `Err` as for
 /// [`schedule_ssa_greedy_with_liveness_agreement`].
 /// After a greedy rerun with fixed ConstChoice encodings: every fixed `AluDerive` the rerun
 /// did not place as a derivation (`derived`, the rerun's `GreedyDiagnostics::const_alu_derive`)
@@ -1745,7 +1753,7 @@ pub(crate) fn schedule_ssa_greedy_shaped(
     diagnostics: &mut GreedyDiagnostics,
     shape: &GreedyShape,
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
-) -> Result<((usize, bool, usize), LivenessAgreement), String> {
+) -> Result<(GreedyOutcome, LivenessAgreement), String> {
     if !shape.scratch_pools || shape.pool_caps.is_some() {
         return schedule_ssa_greedy_shaped_once(
             ops,
@@ -1823,7 +1831,7 @@ pub(crate) fn schedule_ssa_greedy_shaped(
         );
     }
     let peaks = scratch_pool_peaks(ops, vector_group_lanes, shifted_lane_cycles, &fma_now, &diagnostics.const_alu_derive)?;
-    if first.0 .1 || peaks.split_words() <= scratch_budget {
+    if first.0.budget_exceeded || peaks.split_words() <= scratch_budget {
         // Within the pools already, or over budget even on words (reported as such).
         return Ok(first);
     }
@@ -1936,7 +1944,7 @@ fn schedule_ssa_greedy_shaped_once(
     diagnostics: &mut GreedyDiagnostics,
     shape: &GreedyShape,
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
-) -> Result<((usize, bool, usize), LivenessAgreement), String> {
+) -> Result<(GreedyOutcome, LivenessAgreement), String> {
     shifted_lane_cycles.clear();
     // Defensive: this run's derivations only. Every caller today passes fresh diagnostics
     // (the pipeline creates them, and the `pools` rerun replaces them with
@@ -1978,7 +1986,7 @@ fn schedule_ssa_greedy_shaped_once(
 /// produced (see [`LivenessAgreement`]).
 ///
 /// # Returns
-/// `((cycles, budget_exceeded, peak_live), agreement)`. `Err` if scheduling fails or the
+/// `(outcome, agreement)`. `Err` if scheduling fails or the
 /// counter disagrees with the intervals (a bug in the counter, never a property of the input;
 /// set `SCHEDULER_LIVENESS_AGREEMENT=warn` to continue with a warning).
 pub(super) fn schedule_ssa_greedy_with_liveness_agreement(
@@ -2005,7 +2013,7 @@ pub(super) fn schedule_ssa_greedy_with_liveness_agreement(
     fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
     // Verbosity in, budget-overflow record out. Detailed dumps go to stderr only when `verbose`.
     diagnostics: &mut GreedyDiagnostics,
-) -> Result<((usize, bool, usize), LivenessAgreement), String> {
+) -> Result<(GreedyOutcome, LivenessAgreement), String> {
     schedule_ssa_greedy_shaped(
         ops,
         enable_valu_shift,
@@ -2041,15 +2049,15 @@ fn check_liveness_agreement(
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     shifted_lane_cycles: &HashMap<usize, Vec<i32>>,
     trace: &CounterTrace,
-    result: (usize, bool, usize),
+    result: GreedyOutcome,
     const_alu_derive_ops: &HashMap<usize, crate::types::AluDeriveInfo>,
-) -> Result<((usize, bool, usize), LivenessAgreement), String> {
+) -> Result<(GreedyOutcome, LivenessAgreement), String> {
     let agreement = compare_counter_with_intervals(
         ops,
         vector_group_lanes,
         shifted_lane_cycles,
         trace,
-        result.2,
+        result.peak_live,
         const_alu_derive_ops,
     )?;
     // SCHEDULER_LIVENESS_AGREEMENT: any value prints the comparison; `warn` also turns a
@@ -2137,9 +2145,9 @@ fn schedule_ssa_greedy_core(
     shape: &GreedyShape,
     // Out: per-lane cycles of split shifts.
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
-) -> Result<(usize, bool, usize), String> {
+) -> Result<GreedyOutcome, String> {
     if ops.is_empty() {
-        return Ok((0, false, 0));
+        return Ok(GreedyOutcome { cycles: 0, budget_exceeded: false, peak_live: 0 });
     }
 
     // Build op_id -> index mapping
@@ -3966,19 +3974,19 @@ fn schedule_ssa_greedy_core(
     diagnostics.pace_shifted = pace_shifted;
     diagnostics.emit(peak_live_words, scratch_budget);
 
-    Ok((cycle, budget_exceeded, peak_live_words))
+    Ok(GreedyOutcome { cycles: cycle, budget_exceeded, peak_live: peak_live_words })
 }
 
 /// Schedule SSA ops using a greedy list scheduler with VALU→ALU shifting.
 /// Uses default scratch budget of 1536 (hardware limit).
 ///
-/// Returns `(cycles, budget_exceeded, peak_live)`. If budget was exceeded,
+/// Returns the [`GreedyOutcome`]. If budget was exceeded,
 /// logs a warning but returns success - caller can decide whether to use CP-SAT.
 pub(super) fn schedule_ssa_greedy_with_shift(
     ops: &mut [SsaOp],
     enable_valu_shift: bool,
     shifted_ops: &mut HashSet<usize>,
-) -> Result<(usize, bool, usize), String> {
+) -> Result<GreedyOutcome, String> {
     // Use hardware scratch budget
     schedule_ssa_greedy_with_shift_budget(ops, enable_valu_shift, shifted_ops, 1536)
 }
