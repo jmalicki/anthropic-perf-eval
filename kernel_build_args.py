@@ -339,7 +339,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Alias of --execution-contract graded")
     group.add_argument("--memory-contract", dest="memory_contract", default=None, metavar="SPEC",
                        help="Which input memory the kernel may leave overwritten (docs/EXECUTION_CONTRACT.md): "
-                            "PRESET[,REGION=preserved|may-overwrite...][,layouts=both|frozen7|local8]. Presets: "
+                            "PRESET[,REGION=preserved|preserved/no-restore|may-overwrite...][,layouts=all|frozen7|local8|frozen7+local8]. Presets: "
                             "frame-preserving (default: header and tree intact, a borrow restored on every path "
                             "allowed; the index array under values-only and the extra room may change) and graded "
                             "(only the output values are observed). Recorded in the scheduler JSON and the saved "

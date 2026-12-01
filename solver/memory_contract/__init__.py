@@ -30,6 +30,9 @@ MAY_OVERWRITE = "may-overwrite"
 MUST_EQUAL = "must-equal"
 FINAL_MODES = (PRESERVED, MAY_OVERWRITE, MUST_EQUAL)
 
+RECORD_KEYS = frozenset({"problem", "preset", "name", "regions", "layouts", "observation", "preconditions"})
+"""Keys of the dict form (``to_json``); any other key is an error (a misspelt key must not drop a rule)."""
+
 DEFAULT_PROBLEM = "tree-hash"
 """Instance used for records without a ``problem`` field (every record written before the field)."""
 
@@ -60,7 +63,10 @@ class Rule:
             unknown = set(value) - {"final", "restore_allowed"}
             if unknown:
                 raise ValueError(f"memory contract: unknown rule fields {sorted(unknown)}")
-            return cls(value["final"], bool(value.get("restore_allowed", True)))
+            restore = value.get("restore_allowed", True)
+            if not isinstance(restore, bool):
+                raise ValueError(f"memory contract: restore_allowed must be true or false, got {restore!r}")
+            return cls(value["final"], restore)
         raise ValueError(f"memory contract: cannot read rule {value!r}")
 
 
@@ -68,11 +74,14 @@ class Rule:
 class RegionDecl:
     """A region a problem declares. ``input``: its entry contents are problem input (readable
     initially). ``output``: how it is observed at exit (None: not observed; else a description of
-    the comparison, e.g. "reference"). Addresses come from :meth:`ProblemInstance.ranges`."""
+    the comparison, e.g. "reference"). ``conditional_output``: the region is an output only under
+    some output contracts (a contract may then give it another rule); every other output region
+    must be ``must-equal`` in every contract. Addresses come from :meth:`ProblemInstance.ranges`."""
 
     name: str
     input: bool
     output: str | None = None
+    conditional_output: bool = False
 
 
 class ProblemInstance:
@@ -151,6 +160,9 @@ class MemoryContract:
             if rule.final == MUST_EQUAL and decl.output is None:
                 raise ValueError(f"memory contract: region {name!r} is not an output of {self.problem}; "
                                  f"it cannot be {MUST_EQUAL}")
+            if decl.output is not None and not decl.conditional_output and rule.final != MUST_EQUAL:
+                raise ValueError(f"memory contract: region {name!r} is an output of {self.problem} and must be "
+                                 f"{MUST_EQUAL}; a contract cannot stop an output being compared")
 
     # ---- construction -------------------------------------------------------------------
     @classmethod
@@ -176,6 +188,10 @@ class MemoryContract:
         if isinstance(spec, MemoryContract):
             return spec
         if isinstance(spec, dict):
+            unknown_keys = set(spec) - RECORD_KEYS
+            if unknown_keys:
+                raise ValueError(f"memory contract: unknown record keys {sorted(unknown_keys)}; "
+                                 f"expected some of {sorted(RECORD_KEYS)}")
             inst = instance(spec.get("problem", problem))
             base = cls.preset(spec.get("preset", inst.default_preset), inst.name)
             rules = dict(base.rules)

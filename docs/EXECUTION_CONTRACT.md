@@ -18,7 +18,7 @@ A problem instance (`ProblemInstance`, registered with `register`) declares:
 
 | Declaration | Meaning |
 |---|---|
-| `regions`: `RegionDecl(name, input, output)` | Named regions. `input`: entry contents are problem input (readable initially). `output`: how the region is observed at exit (`None`: not observed) |
+| `regions`: `RegionDecl(name, input, output, conditional_output)` | Named regions. `input`: entry contents are problem input (readable initially). `output`: how the region is observed at exit (`None`: not observed); an output is always `must-equal` unless declared `conditional_output` (observed only under some output contracts) |
 | `ranges(layout, entry)` | Each region's address range in an entry image; may depend on layout and header words (symbolic in the layout parameters) |
 | `layouts` | Memory layouts the problem is posed in |
 | `presets` | Named rule sets, one rule per region |
@@ -32,7 +32,7 @@ A contract (`MemoryContract`) gives every region a rule:
 | `final` | `preserved` (final contents equal entry contents), `may-overwrite`, `must-equal` (equal the reference; only for regions declared as outputs) |
 | `restore_allowed` | Under `preserved`: may the kernel store into the region if the entry value is back at exit on every path (a borrow)? Default yes |
 
-plus `layouts` (where it must hold), `observation` (when memory is observed: `final`, or `final+yields` with pause points; scratch is always private) and `preconditions` (recorded). Records name their `problem`; a record without one, or no record, is the default instance's default preset. An unknown problem, preset, region, mode or flag is an error: a typo never weakens or silently changes a contract.
+plus `layouts` (where it must hold), `observation` (when memory is observed: `final`, or `final+yields` with pause points; scratch is always private) and `preconditions` (recorded). Records name their `problem`; a record without one, or no record, is the default instance's default preset. An unknown problem, preset, region, mode, flag or record key, or a non-boolean `restore_allowed`, is an error: a typo never weakens or silently changes a contract.
 
 "Overwritten" means the final memory differs from the entry. "Input" is the entry image; when a later step reads a word the kernel itself stored, it reads kernel data, and the contract constrains only what is left at exit (and, with `restore_allowed: false`, whether the region is stored to at all). Pointers are resolved once from the entry image, as in `FragmentMemory`.
 
@@ -63,6 +63,8 @@ Problem `tree-hash`, layouts `frozen7` (upstream image, 7-word header) and `loca
 |---|---|
 | CLI → `kernel_build_args` (or the emission plan's `memory_contract`) → scheduler JSON `run_options.memory_contract` → saved kernel (only when it differs from the default) → `--validate-only` | recorded; legacy files and plans read as frame-preserving |
 | `--validate` / `--validate-only`: every contract layout × seeds {validation seed, 9241}; each region checked against its rule; prints words changed / ever written per region and the presets satisfied | **enforced**, sampled (two seeds, the executed paths of those inputs) |
+| `observation` (`final` / `final+yields`) | **recorded only**: the validator disables pauses and checks final memory; pause behaviour is checked by cycle accounting under `execution_contract` |
+| Output regions | a region the instance declares as an output is always `must-equal` (a contract that weakens it is an error); only a conditional output (`indices`, an output under `--full-output` only) may take another rule |
 | `check_upstream.sh` | verdict unchanged; adds an informational "Memory frame" line |
 | `scripts/memory_contract_report.py --kernel K [--contract S] [--layouts L] [--enforce]` | same check on any tape, donors included |
 | Emission (Stage 1): store legality before scheduling | follow-up PR #263 (Rust, same generic shape) |

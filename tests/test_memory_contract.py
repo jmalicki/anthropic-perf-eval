@@ -175,6 +175,21 @@ def test_typos_are_errors_never_fallbacks():
     for bad in ("frame-preservng", "graded,values=preserved-ish", "graded,stack=preserved", "graded,tree"):
         with pytest.raises(ValueError):
             MemoryContract.parse(bad)
+    # a misspelt key must not silently drop a stricter override
+    with pytest.raises(ValueError, match="unknown record keys"):
+        MemoryContract.parse({"preset": "graded", "regoins": {"tree": "preserved"}})
+    with pytest.raises(ValueError, match="restore_allowed must be true or false"):
+        MemoryContract.parse({"regions": {"header": {"final": "preserved", "restore_allowed": "false"}}})
+
+
+def test_an_output_cannot_be_weakened():
+    for bad in ("graded,values=may-overwrite", "frame-preserving,values=preserved"):
+        with pytest.raises(ValueError, match="must be must-equal"):
+            MemoryContract.parse(bad)
+    with pytest.raises(ValueError, match="must be must-equal"):
+        MemoryContract.parse("strict,dst=may-overwrite", problem=TOY.name)
+    # the index array is a conditional output: unobserved under values-only, so it may take another rule
+    assert MemoryContract.parse("graded,indices=preserved").rule("indices").final == PRESERVED
 
 
 def test_full_output_makes_the_indices_an_output():

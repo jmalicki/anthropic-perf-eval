@@ -26,7 +26,8 @@ class TreeHashBenchmark(ProblemInstance):
     regions = (
         RegionDecl(HEADER, input=True),
         RegionDecl(TREE, input=True),
-        RegionDecl(INDICES, input=True, output="reference_kernel2 final indices (--full-output)"),
+        RegionDecl(INDICES, input=True, output="reference_kernel2 final indices (--full-output)",
+                   conditional_output=True),
         RegionDecl(VALUES, input=True, output="reference_kernel2 final values"),
         RegionDecl(EXTRA_ROOM, input=False),
     )
