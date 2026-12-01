@@ -120,6 +120,26 @@ mapping is exact: 13,203 / 13,203 hinted cycles of the s9 model equal its greedy
 The cap is the only domain restriction that excludes the 891 schedule. Feasibility of the fixed
 891 in `open` (conditional rows, scratch cumulative) needs the solve: pending slot S.
 
+### 2.3 Tail windows cannot repair the collapse [M, w9-cfg-verify]
+
+One window [700, end) (W = 400, reduced model `restrict_to_window`, ~8.9k of 13.2k ops kept,
+encodings free, symmetry rows none, policy-only greedy bounds, deterministic time 30, 2 workers;
+VC12 recipe at bb443fde), everything before cycle 700 pinned:
+
+| run | warm start | status | saved | bound |
+|---|---:|---|---:|---:|
+| plan point (stagger 9), cap lifted | 905 | FEASIBLE | 0 | 898 |
+| R15-16+R4-8 arm, stagger 8, cap lifted | 905 | FEASIBLE | 0 | 898 |
+| plan point, cap kept | 905 | FEASIBLE | 0 | 864 |
+| 891 point (stagger 10), cap lifted | 906 | FEASIBLE | 0 | 898 |
+
+All kernels PROVED and PASSED. With the first 700 cycles pinned the tail is within 7 cycles of
+its bound (898 for that restricted model), so the collapse is decided before cycle 700 (the
+start-up and the group order), consistent with section 1. Open: the window-probe path's warm
+start is 905/906 at every point (greedy-only: 932/931/891), while the plain CP-SAT pipeline's
+hints in the VC9 exports are 891 and 929 (section 2.2); different recipe (VC12 vs VC9) and path,
+not reconciled.
+
 ## 3. Proposal: a staged whole-program solve (before coding)
 
 Target: at 16 rounds, CP-SAT returns a schedule shorter than its greedy start, from a collapsed
