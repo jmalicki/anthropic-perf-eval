@@ -6,7 +6,7 @@
 //! (at least 8) for which that address exists. The offset literals other than the powers of
 //! two lose their readers; `K - p = 0` sites (`B + p`) are left alone. The 880 builds its
 //! value pointers by such increments. Value: `(B + (K - p)) + p = B + K` mod 2^32, the
-//! identity `R31-pointer-increment` (verification/rewrites.py).
+//! identity `R35-pointer-increment` (verification/rewrites.py).
 //!
 //! Motivation (docs/research/endpoint-fill.md, section 7): the executed startup/8 fragment
 //! is LOAD-bound on the offset literals `8 g`; with them replaced it matches the 880.
