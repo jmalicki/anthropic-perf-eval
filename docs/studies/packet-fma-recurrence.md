@@ -26,7 +26,7 @@ python -m scripts.research.product_packet_layout
 
 ## A checkable native layout
 
-With pitch 32, each depth-3 root k reads at I+32k+12. Its three scalar payloads occupy offsets 14, 15 and 16 in the block. The four depth-5 rows begin at offsets 0, 7, 17 and 24. They hold the original seven node values. Each block has one padding word at offset 31. All 256 full-width read footprints and setup stores remain inside the index array on both headers.
+With pitch 32, each depth-3 root k reads at I+32k+12. Its three scalar payloads occupy offsets 14, 15 and 16 in the block. The four depth-5 rows begin at offsets 0, 7, 17 and 24. They hold the original seven node values. Each block has one padding word at offset 31. All 40 possible eight-word read windows and all 32 setup stores stay inside the 256-word index array on both headers.
 
 Let h and l be ordinary right bits and c=l−h. A signed factor is −1 for the left half and +1 for the right. Magnitude is 12 when c is zero and 5 otherwise. One physical FMA adds their product to the depth-3 address. The depth-8 continuation uses the identity R5+c=I+32k+8(2h+l). A FLOW VSELECT tests signed c for nonzero. Arithmetic interpolation would require normalizing it first. The checker selects this row subject to its depth-5 FMA target and exhaustively checks its terminal correction and disjoint live fields on both headers. It gives the incumbent no unconditional time improvement.
 
