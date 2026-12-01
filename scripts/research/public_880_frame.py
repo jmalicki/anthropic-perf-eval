@@ -36,6 +36,10 @@ class FrameError(ValueError):
     pass
 
 
+class BackupHomeConflict(FrameError):
+    pass
+
+
 def require(condition, message):
     if not condition:
         raise FrameError(message)
@@ -104,13 +108,16 @@ def entry_loads(donor, events):
     raise FrameError("donor lacks an original-value load for each backup")
 
 
-def rebind_loads(donor, sites, *, resident_homes=range(1440, 1536, 8), scratch_size=machine.SCRATCH_SIZE):
+def rebind_loads(
+    donor, sites, *, spilled_homes=range(1200, 1320, 8),
+    resident_homes=range(1440, 1536, 8), scratch_size=machine.SCRATCH_SIZE,
+):
     """Rehome intact vector definitions, then compare every donor operand version."""
     issues, uses, _, mixed, operands = trace(donor)
     issue_ids = {(op.tick, op.engine, op.slot_number): i for i, op in enumerate(issues)}
     tape = deepcopy(donor)
     moved_bases = SPILLED[5:] + RESIDENT
-    homes = (*range(1200, 1320, 8), *resident_homes)
+    homes = (*spilled_homes, *resident_homes)
     for base, home in zip(moved_bases, homes, strict=True):
         producer = issue_ids[sites[base]]
         op = issues[producer]
@@ -122,7 +129,12 @@ def rebind_loads(donor, sites, *, resident_homes=range(1440, 1536, 8), scratch_s
             offset = consumer_op.slot[3] if consumer_op.slot[0] == "load_offset" else 0
             tape[consumer_op.tick][consumer_op.engine][consumer_op.slot_number][field] = home + lane - offset
 
-    require(trace(tape, scratch_size=scratch_size)[-1] == operands, "relocation changed a donor reaching definition")
+    try:
+        relocated_operands = trace(tape, scratch_size=scratch_size)[-1]
+    except ValueError as error:
+        raise BackupHomeConflict("relocated backups overlap the native scratch layout") from error
+    if relocated_operands != operands:
+        raise BackupHomeConflict("relocation changed a donor reaching definition")
     return tape
 
 
@@ -140,20 +152,35 @@ def issue(bundle, engine, *slot):
     slots.append(list(slot))
 
 
-def construct(donor, events, last_touch):
+def initial_value_pointer(tape):
+    candidates = [slot[1] for slot in tape[0].get("load", ())
+                  if slot[0] == "const" and slot[2] == VALUES + 8]
+    require(len(candidates) == 1, "missing unique initial pointer constant")
+    return candidates[0]
+
+
+def construct(
+    donor, events, last_touch, *,
+    spilled_homes=range(1200, 1320, 8), resident_homes=range(1440, 1536, 8), tail_homes=TAIL_HOME,
+    pointer_base=1320, zero_word=SCRATCH_ZERO, scratch_size=machine.SCRATCH_SIZE,
+):
     sites = entry_loads(donor, events)
-    tape = rebind_loads(donor, sites)
+    tape = rebind_loads(
+        donor, sites, spilled_homes=spilled_homes, resident_homes=resident_homes,
+        scratch_size=scratch_size,
+    )
     added = [{} for _ in tape]
     inserted = {}
     placed = {base: tape[tick][engine][slot][1]
               for base, (tick, engine, slot) in sites.items()}
 
     # Build spill pointers from the fixed header values loaded by the donor.
-    ptr, step, offset, d2, d4, d8 = 1320, 1340, 1341, 1342, 1343, 1344
+    ptr = pointer_base
+    step, offset, d2, d4, d8 = range(ptr + 20, ptr + 25)
     header = placed[0]
-    issue(added[1], "alu", "-", step, 958, header + 6)         # 2318 - 2310
+    issue(added[1], "alu", "-", step, initial_value_pointer(tape), header + 6)         # 2318 - 2310
     issue(added[1], "alu", "*", offset, header + 3, header + 4) # 10 * 7
-    issue(added[1], "alu", "+", d2, header, SCRATCH_ZERO)
+    issue(added[1], "alu", "+", d2, header, zero_word)
     issue(added[1], "alu", "+", d4, header, header)
     issue(added[2], "alu", "+", ptr, header + 5, offset)       # 2054 + 70
     issue(added[2], "alu", "+", d8, d4, d4)
@@ -170,18 +197,18 @@ def construct(donor, events, last_touch):
                    64, 64, 65, 65, 74, 74, 79, 79, 80, 80)
     for i, (base, tick) in enumerate(zip(SPILLED, spill_ticks, strict=True)):
         issue(inserted if tick is None else added[tick], "store", "vstore", ptr + i, placed[base])
-    for lane, home in enumerate(TAIL_HOME):
-        issue(inserted, "alu", "+", home, placed[TAIL[0]] + lane, SCRATCH_ZERO)
+    for lane, home in enumerate(tail_homes):
+        issue(inserted, "alu", "+", home, placed[TAIL[0]] + lane, zero_word)
 
     writes, live = scratch_liveness(tape)
     resident = [(base, placed[base], 8) for base in RESIDENT]
-    resident += [(word, home, 1) for word, home in zip(TAIL, TAIL_HOME, strict=True)]
+    resident += [(word, home, 1) for word, home in zip(TAIL, tail_homes, strict=True)]
     first_restore = 1 + max(last_touch[word] for base, _, width in resident for word in words(base, width))
     flow_ticks = [k for k in range(first_restore, 789) if not tape[k].get("flow")][:len(resident)]
     require(len(flow_ticks) == len(resident), "insufficient pointer slots for resident restores")
     middle = scratch_home(writes, live, flow_ticks[0], 785, len(resident))
     for i, ((base, source, width), tick) in enumerate(zip(resident, flow_ticks, strict=True)):
-        issue(added[tick], "flow", "add_imm", middle + i, SCRATCH_ZERO, base)
+        issue(added[tick], "flow", "add_imm", middle + i, zero_word, base)
         target = next(k for k in range(tick + 1, 786)
                       if len(tape[k].get("store", ())) + len(added[k].get("store", ())) < 2)
         issue(added[target], "store", "vstore" if width == 8 else "store", middle + i, source)
@@ -195,10 +222,10 @@ def construct(donor, events, last_touch):
     spill_scalar, stride_scalar, shift_scalar, restore7 = range(bank + 96, bank + 100)
     ready = [k for k in range(789, 858) if not tape[k].get("flow")]
     for i, tick in enumerate(ready[:8]):
-        issue(added[tick], "flow", "add_imm", offsets + i, SCRATCH_ZERO, 8 * i)
+        issue(added[tick], "flow", "add_imm", offsets + i, zero_word, 8 * i)
     for tick, addr, value in zip(ready[8:], (spill_scalar, stride_scalar, shift_scalar, restore7),
                                  (SPILL_START, 64, -2, 7), strict=True):
-        issue(added[tick], "flow", "add_imm", addr, SCRATCH_ZERO, value)
+        issue(added[tick], "flow", "add_imm", addr, zero_word, value)
     issue(added[858], "valu", "vbroadcast", spill_bias, spill_scalar)
     issue(added[858], "valu", "vbroadcast", stride, stride_scalar)
     issue(added[859], "valu", "vbroadcast", shift, shift_scalar)
@@ -248,12 +275,19 @@ class SavedWord:
     address: int
 
 
-def verify(donor, schedule, *, resident_homes=range(1440, 1536, 8), scratch_size=machine.SCRATCH_SIZE):
+def verify(
+    donor, schedule, *, spilled_homes=range(1200, 1320, 8),
+    resident_homes=range(1440, 1536, 8), scratch_size=machine.SCRATCH_SIZE,
+):
     """Recompute the donor proof and check the wrapper by entry-word provenance."""
     events, last_touch, _, _ = prove_envelope(donor)
     sites = entry_loads(donor, events)
     tape = schedule.donor
-    require(tape == rebind_loads(donor, sites, resident_homes=resident_homes, scratch_size=scratch_size), "unexpected change to donor instructions")
+    expected_tape = rebind_loads(
+        donor, sites, spilled_homes=spilled_homes, resident_homes=resident_homes,
+        scratch_size=scratch_size,
+    )
+    require(tape == expected_tape, "unexpected change to donor instructions")
     require(analyze(tape, abstract_entry(), scratch_size=scratch_size) == events, "relocation changed the donor address envelope")
     require(len(schedule.added) == len(tape), "missing donor bundles")
     writes, live = scratch_liveness(tape)
@@ -261,7 +295,7 @@ def verify(donor, schedule, *, resident_homes=range(1440, 1536, 8), scratch_size
     for base, (tick, engine, slot_no) in sites.items():
         dest = tape[tick][engine][slot_no][1]
         snapshots.setdefault(tick, []).append((base, dest))
-    require(tape[0]["load"][1] == ["const", 958, 2318], "missing initial pointer constant")
+    initial_pointer = initial_value_pointer(tape)
 
     # None is a donor scratch value not tracked by the wrapper. A SavedWord
     # denotes the exact contents of an original memory location.
@@ -338,7 +372,7 @@ def verify(donor, schedule, *, resident_homes=range(1440, 1536, 8), scratch_size
             for address in writes[tick]:
                 scratch[address] = None
             if tick == 0:
-                scratch[958] = 2318
+                scratch[initial_pointer] = VALUES + 8
             for base, dest in snapshots.get(tick, ()):
                 for lane in range(8):
                     scratch[dest + lane] = SavedWord(base + lane)

@@ -28,3 +28,33 @@ uv run --locked pytest -q tests/test_scratch_version_layout.py
 ```
 
 This establishes a joint executable for the selected packet band and strong frozen7 frame. The frozen exterior retains its donor-derived instruction choices and cycle positions.
+
+## Certified hash extension
+
+The adapter can recertify a sequence of typed hash plans on the packet body before wrapping it. It checks each parent and output instruction digest and re-runs each plan's encoding, typed generated-word, and reaching-definition proof. If a hash plan replaces a previously compiled packet slot, the final slot is attributed to the hash stage. The adapter maps slot ownership through the wrapper insertion and physical recoloring.
+
+A single executable with the 32 certified hash bands across all sixteen depths, the packet compiler, and the strong frozen7 frame runs in **888 cycles**. It passed all 132 strong replays and the strict vendored correctness and speed tests. Its canonical instruction digest is `d7aef893aad4216e1bee0f2a6799d40d1790a2244360f6997b192b2f5d698ced`. The re-certified body uses the plan-rich 32-band capture `c603b4bf7a52e371f8312e4b8f085091d7eb48e4b37afe1094b499cfe454cf24`, a tied alternative to the first all-depth capture.
+
+| Owner in the composed image | ALU | VALU | LOAD | STORE | FLOW | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Frozen exterior | 9,906 | 4,909 | 1,476 | 1,591 | 781 | 18,663 |
+| Packet compiler | 192 | 0 | 248 | 0 | 62 | 502 |
+| Hash compiler | 264 | 337 | 0 | 0 | 0 | 601 |
+| Frame wrapper | 27 | 11 | 20 | 54 | 26 | 138 |
+| **Total** | | | | | | **19,904** |
+
+The hash planner supersedes 56 packet XORs and retains all 248 packet loads and 62 packet selects. Compiler-body issue clocks are preserved in donor coordinates. The shared scratch proof checks 148,467 reaching operands. Physical scratch reaches 1,536 words with a peak of 1,343 versions in the half-tick model.
+
+The constructor assigns logical homes to the frame address builders and long-lived backup values before any native scratch relocation. It can keep additional spill backups in logical homes if their ordinary scratch homes conflict. A capacity repair moves seven wrapper-only VALU issues to nearby free slots after one VALU capacity conflict at donor bundle 858. The repair leaves memory issues fixed, constrains scratch read and write order against native and wrapper slots, and reruns the frame's snapshot, spill, and restore proof. The final physical verifier checks that every slot uses the proved version after recoloring.
+
+An already recorded 80-band tranche passed the certificate chain and the logical frame checks. The physical first-fit allocator could not place the component at logical s1422. The verified physical result covers 32 hash bands, and the 80-band result establishes a limitation of this allocator on that tape.
+
+To reproduce, add the two plan-rich reports in order. The optional expected-body file provides a byte-level check on the re-certified canonical instructions. A multi-stage report can also be supplied if its source digest matches the preceding stage.
+
+```sh
+uv run --locked python -m scripts.research.frozen_packet_strong_frame \
+  "$archive" "$packet_witness" "$packet_report" \
+  --hash-plan "$eighteen_band_report" --hash-plan "$all_depths_report" \
+  --expect-body "$all_depths_witness" --emit "$composed"
+scripts/check_upstream.sh --strict --kernel "$composed"
+```

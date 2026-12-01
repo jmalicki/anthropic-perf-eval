@@ -790,7 +790,7 @@ def study(tape, bands, seconds, cases, *, split_scalar=False, unaligned=False, c
     return report, splice
 
 
-def verify_recorded_plan(tape, report):
+def verify_recorded_plan(tape, report, *, include_replaced_slots=False):
     """Reconstruct and prove a recorded splice without re-solving its calendar."""
     if report["parent_sha256"] != sha256(canonical(tape)):
         raise ValueError("hash plan parent tape digest differs")
@@ -812,6 +812,8 @@ def verify_recorded_plan(tape, report):
                             packet_ports=packet_ports, links=links)
     if report["program_sha256"] != sha256(canonical(output)):
         raise ValueError("hash plan result tape digest differs")
+    if include_replaced_slots:
+        return output, proof, index.refs
     return output, proof
 
 
