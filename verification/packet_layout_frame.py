@@ -6,6 +6,11 @@ from verification.kernel_dataflow import Terms, VLEN, _execute
 
 
 class PacketTerms(Terms):
+    def word_address(self, base, lane):
+        # The Machine indexes vector memory at the Python integer base + lane.
+        # Scratch arithmetic, in contrast, wraps modulo 2**32.
+        return base if lane == 0 else self._intern(("word-address", base, lane))
+
     def fma(self, a, b, c):
         # FMA is opaque so normalization never assumes a selector is Boolean.
         return self._intern(("fma", a, b, c))
@@ -41,6 +46,8 @@ def effects(tape, terms, size):
             if engine not in SLOT_LIMITS or len(slots) > SLOT_LIMITS[engine]:
                 raise ValueError("invalid issue capacity")
             for slot in slots:
+                if not slot or any(type(arg) is not int for arg in slot[1:]):
+                    raise ValueError("expected concrete integer instruction operands")
                 name = slot[0]
                 if engine in ("alu", "valu") and name in ("//", "cdiv", "%"):
                     raise ValueError("potentially trapping arithmetic is outside this proof")
@@ -51,7 +58,7 @@ def effects(tape, terms, size):
                     width = VLEN if name == "vstore" else 1
                     accesses.append((name, base))
                     for lane in range(width):
-                        addr = terms.binop("+", base, terms.const(lane))
+                        addr = terms.word_address(base, lane)
                         stores.append((addr, read(slot[2] + lane)))
                     continue
                 if engine == "flow" and name not in ("vselect", "select", "add_imm"):
@@ -61,8 +68,16 @@ def effects(tape, terms, size):
                     accesses.append((name, read(slot[2] + offset)))
                 if engine not in ("alu", "valu", "flow", "load"):
                     raise ValueError("unmodeled engine")
-                dests, values, _ = _execute(terms, read, engine, slot,
-                    lambda addr: terms._intern(("read", state, addr)))
+                def read_word(addr):
+                    return terms._intern(("read", state, addr))
+
+                if engine == "load" and name == "vload":
+                    _, dest, pointer = slot
+                    base = read(pointer)
+                    dests = range(dest, dest + VLEN)
+                    values = [read_word(terms.word_address(base, lane)) for lane in range(VLEN)]
+                else:
+                    dests, values, _ = _execute(terms, read, engine, slot, read_word)
                 for dst, value in zip(dests, values):
                     if dst in pending or not 0 <= dst < size:
                         raise ValueError("ambiguous or out-of-range scratch write")

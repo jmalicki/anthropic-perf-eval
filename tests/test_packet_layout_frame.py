@@ -28,3 +28,12 @@ def test_rejects_incompatible_machine_program():
         compare([], [{"load": [["const", i, i] for i in range(3)]}])
     with pytest.raises(ValueError, match="straight-line"):
         compare([], [{"flow": [["jump", 1]]}])
+
+
+def test_memory_lane_addresses_do_not_wrap_like_alu_values():
+    from verification.packet_layout_frame import PacketTerms
+    terms = PacketTerms()
+    end = terms.const(2**32 - 1)
+    assert terms.word_address(end, 1) != terms.binop("+", end, terms.const(1))
+    with pytest.raises(ValueError, match="trapping"):
+        compare([], [{"alu": [["//", 4, 0, 1]]}])
