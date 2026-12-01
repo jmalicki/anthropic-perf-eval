@@ -43,7 +43,7 @@ def main() -> int:
     ap.add_argument("--options", required=True)
     ap.add_argument("--plan", default=PLAN)
     ap.add_argument("--set", nargs="*", default=[], help="KEY=JSON overrides")
-    ap.add_argument("--encoding", default="aa" + "b" * 30)
+    ap.add_argument("--encoding", default="aa" + "b" * 30, help='address-form encoding; "" = none (no baseline build)')
     ap.add_argument("--out", required=True)
     ap.add_argument("--tag", required=True)
     ap.add_argument("--greedy-only", action="store_true", help="build the greedy point only, no export")
@@ -64,19 +64,22 @@ def main() -> int:
         k, v = kv.split("=", 1)
         options[k] = json.loads(v)
     options["rounds"] = 16
-    with open(a.plan) as f:
+    with open(os.path.expanduser(a.plan)) as f:
         plan = json.load(f)
     emission = expand_plan(plan, 16, 32, 10) if "access" in plan else None
 
     t0 = time.time()
-    base_opts = dict(options, use_greedy=True,
-                     transform=[t for t in (options.get("transform") or []) if t not in SITE_REWRITING])
-    base_path = out / f"{a.tag}.baseline.ssa.json"
-    build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **base_opts)
-    baseline = json.loads(base_path.read_text())
-    sites = sorted(match_sites(baseline), key=lambda s: s["region"]["group"])
-    options.update(materialise({str(s["address"]): f for s, f in zip(sites, a.encoding)}, baseline))
-    base_path.unlink()
+    if not a.encoding:
+        sites = []
+    else:
+        base_opts = dict(options, use_greedy=True,
+                         transform=[t for t in (options.get("transform") or []) if t not in SITE_REWRITING])
+        base_path = out / f"{a.tag}.baseline.ssa.json"
+        build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **base_opts)
+        baseline = json.loads(base_path.read_text())
+        sites = sorted(match_sites(baseline), key=lambda s: s["region"]["group"])
+        options.update(materialise({str(s["address"]): f for s, f in zip(sites, a.encoding)}, baseline))
+        base_path.unlink()
     print(f"address sites: {len(sites)}", flush=True)
 
     greedy_path = out / f"{a.tag}.greedy.ssa.json"
