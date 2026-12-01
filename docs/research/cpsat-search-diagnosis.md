@@ -167,6 +167,26 @@ r4b64 71, so 76 leaves at most 5.)
   keep them in a bound run. This is the first concrete change: separate primal and bound
   portfolios.
 
+### 2.5 The Stage 1 all64 graph (bound 883, greedy 953) is flow-bound by a select encoding [M]
+
+W2's calibrated Stage 1 graph (CF+CP+FOLD+HR, overlap at all 64 R4/R15 sites;
+`~/.cache/anthropic-perf-eval/frontier/stage1/all64.*`): measured valid bound 883, greedy 953.
+From its scheduler JSON:
+
+| | all64 (953) | VC9 (891) |
+|---|---:|---:|
+| flow ops | **910** (slot full in every 50-cycle bucket) | 860 |
+| VALU ops | 5,495 (saturated) | 5,317 |
+| scalar-ALU lanes | 8,769 (about 2,700 idle) | 10,577 |
+
+Flow: 608 fixed ops (478 vselect, 128 demanded packet selects, 2 add_imm), 16 add_imm constants,
+and all 288 SelectChoice ops on flow (each has a 2-op multiply-add alternative). Vector work:
+6,591 vector-op equivalents, 879 cycles at 7.5 per cycle. With m selects on the vector ALU,
+flow ~ 912 - m and vector ~ (6,591 + 2m) / 7.5: they balance at m ~ 26, ~886 cycles, consistent
+with the bound 883 plus ramps. So about 65 of the 70 cycles are one global encoding decision
+(about 26 to 30 of 288 selects to the multiply-add form, more vector ops shifted to the idle
+scalar ALU) that the greedy never takes. This is the coarse stage's per-bucket `sel` split.
+
 ### Pitfalls met in this study (tooling)
 
 - `shifted_alu_cycles` in the scheduler JSON lists the lane cycles of **split** shifts only (499
