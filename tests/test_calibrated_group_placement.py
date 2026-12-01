@@ -32,7 +32,8 @@ def test_placement_replays_legacy_seed_and_records_selected_contract(monkeypatch
 
     def build(**opts):
         builds.append(opts)
-        return [{"flow": [("pause",)]}], {"budget_exceeded": False}
+        pause = {"flow": [("pause",)]}
+        return [pause, {}, pause], {"budget_exceeded": False, "cycles": 1}
 
     monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build)
     for kwargs, expected in (({}, True), ({"values_only": False}, False), ({"build_options": {}}, True)):

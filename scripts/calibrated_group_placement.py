@@ -67,7 +67,7 @@ def propose(rows, costs, distances, per_distance):
 
 def search(plan, distances, per_distance, passes, *, build_options=None, values_only=True):
     import scheduler_rs
-    from generate_ssa_kernel import simulator_cycles
+    from generate_ssa_kernel import scored_cycle_counts
     from kernel_build_args import build_kernel_with_args
 
     if build_options is None:
@@ -82,7 +82,7 @@ def search(plan, distances, per_distance, passes, *, build_options=None, values_
             try:
                 instrs, stats = build_kernel_with_args(emission_plan=candidate, output_json=os.devnull, use_git_sha=False,
                     verbose=False, **build_options)
-                cache[key] = None if stats["budget_exceeded"] else simulator_cycles(instrs)[0]
+                cache[key] = None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, values_only=build_options.get("values_only", True))["cycles"]
             except scheduler_rs.ScratchBudgetExceeded:
                 cache[key] = None
         return cache[key]

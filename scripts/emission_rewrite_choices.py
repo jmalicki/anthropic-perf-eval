@@ -76,14 +76,14 @@ def _propose(seed, seen, effects, calibration):
 
 
 def _measure(rows, options):
-    from generate_ssa_kernel import simulator_cycles
+    from generate_ssa_kernel import scored_cycle_counts
     from kernel_build_args import build_kernel_with_args
     import scheduler_rs
 
     try:
         instrs, stats = build_kernel_with_args(emission_plan=rows, verbose=False, output_json=os.devnull,
                                               use_git_sha=False, **options)
-        return None if stats["budget_exceeded"] else simulator_cycles(instrs)[0]
+        return None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, values_only=options.get("values_only", True))["cycles"]
     except scheduler_rs.ScratchBudgetExceeded:
         return None
 
