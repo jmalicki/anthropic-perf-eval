@@ -103,6 +103,9 @@ extend-ignore = [
 [tool.ruff.format]
 # Not enforced until the one-off reformat PR lands (its SHA goes in .git-blame-ignore-revs).
 quote-style = "double"
+# Python code blocks in Markdown docs are left as written. The upstream-mirror files stay
+# textually close to upstream.
+exclude = ["*.md", "problem.py", "perf_takehome.py", "frozen_problem.py", "tests/submission_tests.py"]
 
 [tool.ty.environment]
 python-version = "3.11"
