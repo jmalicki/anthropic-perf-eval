@@ -34,7 +34,8 @@ def donated_counts(nodes):
 
 
 def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=None, boundary=False,
-          ledger_only=False, layout=7, operand_words=False, group_costs=False):
+          ledger_only=False, layout=7, operand_words=False, group_costs=False, observe=None,
+          all_select_arms=False, d10_bindings=None):
     """Replay one path and optionally expose the physical reaching-version graph."""
     state = random.getstate()
     try:
@@ -53,6 +54,7 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
     expected, _ = signatures(tree, inputs)
     parents, dependent, geometry_only, load_address = {}, {}, {}, {}
     load_slots = {}
+    observations = {}
     heads, tails, early, d10_nodes = defaultdict(set), defaultdict(set), set(), defaultdict(set)
     tail_kind, word_sites, node_mix = {}, {}, defaultdict(list)
     d9_raw_nodes = defaultdict(set)
@@ -75,10 +77,11 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
     class Machine(frozen.Machine):
         def step(self, bundle, core):
             nonlocal tick, branched, dynamic_store
+            pc = core.pc - 1
             scratch_pending, memory_pending = {}, {}
             pending_dynamic_store = False
             if capture is not None:
-                pcs[tick] = pc = core.pc - 1
+                pcs[tick] = pc
                 if extra_reads is not None and pc in extra_reads:
                     extra_versions[tick] = {
                         addr: (scratch_version.get(addr), core.scratch[addr]) for addr in extra_reads[pc]
@@ -107,7 +110,12 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                         pending_dynamic_store |= writer is not None and not geometry_only[writer]
                         for lane in range(frozen.VLEN if opcode == "vstore" else 1):
                             token = (*position, lane)
-                            record(token, (scratch_version.get(address), scratch_version.get(source + lane)))
+                            source_word = source + lane
+                            operands = (writer, scratch_version.get(source_word))
+                            record(token, operands)
+                            if observe:
+                                value = core.scratch[source_word]
+                                observations[token] = (pc, opcode, (core.scratch[address], value), operands, value)
                             memory_pending[core.scratch[address] + lane] = token
                             if capture is not None:
                                 stores[token] = (
@@ -134,10 +142,13 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                                 load_address[token] = (address, uses[0], opcode, lane, stored,
                                                        stable_address and untouched and not branched)
                                 uses.append(stored)
+                            if observe:
+                                observations[token] = (pc, opcode, args, tuple(uses))
                             if opcode in ("select", "vselect"):
                                 if capture is not None:
                                     select_arms[token] = tuple(uses)
-                                uses = [uses[0], uses[1 if args[0] else 2]]
+                                if not all_select_arms:
+                                    uses = [uses[0], uses[1 if args[0] else 2]]
                             record(token, uses, initial_input, unknown)
                             if boundary:
                                 word_sites[token] = (core.pc - 1, slot, dest + lane, args)
@@ -181,6 +192,9 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                                         if boundary:
                                             node_mix[item].append((name, token, uses[1 - index_of_node]))
             super().step(bundle, core)
+            if observe:
+                for dest, token in scratch_pending.items():
+                    observations[token] += (core.scratch[dest],)
             scratch_version.update(scratch_pending)
             memory_version.update(memory_pending)
             dynamic_store |= pending_dynamic_store
@@ -219,19 +233,30 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
         raise ValueError("expected distinct D5–D9 mix words")
 
     address_roots = set()
-    address_by_item = {}
+    address_by_item, address_reads = {}, {}
     d10_formats = Counter()
-    for item, matches in d10_nodes.items():
+    for item in range(256):
         addr = memory[4] + reference[10, item, "idx"]
-        reaching = closure(parents, matches, hash_outputs)
-        reads = {load_address[node][1:4] for node in reaching if node in load_address
-                 and load_address[node][0] == addr}
+        if d10_bindings is None:
+            reaching = closure(parents, d10_nodes[item], hash_outputs)
+            candidates = {node for node in reaching if node in load_address
+                          and load_address[node][0] == addr}
+        else:
+            candidates = {d10_bindings[item]}
+        reads = {load_address[token][1:4] for token in candidates}
         if len(reads) == 1:
             (start, opcode, offset), = reads
             if start is not None:
                 address_roots.add(start)
                 address_by_item[item] = start
                 d10_formats[f"{opcode}:{offset}"] += 1
+                if d10_bindings is not None or observe:
+                    token, = candidates
+                    if load_address[token][0] != addr or (
+                        observe and observations[token][-1] != reference[10, item, "node_val"]
+                    ):
+                        raise ValueError(f"D10 raw load differs for item {item}")
+                    address_reads[item] = token
     if len(address_roots) != 256 or sum(d10_formats.values()) != 256:
         raise ValueError("D10 address producers are incomplete or ambiguous")
 
@@ -245,6 +270,11 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                        reference=reference, memory=memory, load_address=load_address,
                        branch_bits=branch_bits, deep_charged=with_setup, select_arms=select_arms,
                        extra_versions=extra_versions)
+    if observe:
+        observe(observations=observations, expected=expected, reference=reference,
+                heads={cell: next(iter(hits)) for cell, hits in heads.items()}, addresses=address_by_item,
+                address_reads=address_reads, stops=stops, side=side, geometry=geometry_only,
+                loads=load_address, memory=memory, warm=paid, warm_address=with_address)
     protected = (*range(memory[5]), *range(value_start + 256, len(memory)))
     changed = sum(machine.mem[i] != memory[i] for i in protected)
     result = {"seed": seed, "cycles": machine.cycle, "mix_words": len(roots),
