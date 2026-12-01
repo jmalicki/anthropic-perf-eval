@@ -47,6 +47,12 @@ The portable literal public pair is four LOAD issues and 489 pooled lanes over b
 
 Without setup or the late change, 861's demand-only arithmetic rises from a worst 3,135 to 3,391 portable or 3,647 fixed, leaving 253, 273 and 283 pooled lanes. The 864 warm arithmetic rises from 3,584 to 3,840 or 4,096, exceeding the corresponding budgets by 196, 176 and 166 lanes. These scoped count screens do not supply a calendar.
 
+## R4 parity depends on the selected D5 consumer
+
+The original native D5 entry reads a binary bit from each lazy R4 hash. The joined public prefix and deep providers already charge all 256 signed offsets `L | 0xfffffffe`, each computed from its full lazy R4 word `L`. The nine donor replays resolve every offset to its actual pre-dispatch D5 address FMA. The selected ownership sets retain all 256 native full hash words, remove all 32 readers of old native parity, and retain every paid donor offset and its reader. This permits retiring the 40 ALU and 27 VALU operations that supplied the old bits. The proof counts the retirement once, even when a region boundary and startup pass both see the same physical issue.
+
+The same check passes when all six exterior sections are selected. Adding that retirement to the all-six count moves the seven-word arm from 43 to 299 pooled lanes of slack and the eight-word arm from 45 to 301. Both retain 26 LOAD and 19 FLOW slots of slack. Peak ALU and VALU usage becomes 10,061 and 5,155 on seven words and 10,051 and 5,156 on eight words. The totals fit the original engine caps before frame repair and calendar placement. The D8/D9 charges remain included. An exterior selection that retains an old parity reader or omits a paid donor offset cannot claim this credit. [Exterior issue ownership](whole-tape-exterior-ownership.md#closing-the-cuts)
+
 ## Reproduction
 
 Use the pinned public archives and native SSA/kernel pairs from the [slot budget](d5-d9-slot-budget.md). Run the native command with the portable pair at headers 7 and 8, and with each specialized capture at the matching header. Repeat for the 864 boundary capture with seeds 1, 123 and 9241.
@@ -57,4 +63,13 @@ python -m scripts.research.public_d5_d9_cone "$PUBLIC/861.kernel.json" \
 python -m scripts.research.d5_d9_boundary "$OUT/graded/graded" 7 \
   --donor "$OUT/861-boundary.json" > "$OUT/portable-7-boundary.json"
 python -m pytest -q tests/test_d5_d9_boundary.py tests/test_ssa_slot_cut.py
+```
+
+Apply the R4 egress witness to an explicit selection using its matching whole-tape ownership and startup receipts.
+
+```sh
+python -m scripts.research.r4_egress_context "$OWNERSHIP" "$STARTUP" "$R4_EGRESS" \
+  --cut prefix012,prefix34,terminal10,wrap11_13,late14_15,final_values \
+  > "$OUT/r4-all-six-egress-context.json"
+python -m pytest -q tests/test_r4_egress_context.py
 ```
