@@ -3,6 +3,7 @@ reduced: optimum, the set of optimal encoding vectors, model sizes)."""
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import sys
 
@@ -39,7 +40,7 @@ SIZE_KEYS = ("variables", "constraints", "encoding_literals", "optional_interval
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m solver.count_bounds", description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["bounds", "solve", "compare"])
+    ap.add_argument("cmd", choices=["bounds", "solve", "compare", "physical-region"])
     ap.add_argument("instance", help="instance JSON, or with --window a scheduler output JSON")
     ap.add_argument("--window", help="T0:T1: cut the instance from the scheduler output JSON's source cycles "
                                      "[T0, T1) (from-ssa); U defaults to the window's source placement")
@@ -58,6 +59,24 @@ def main(argv=None):
                     help="use checked static row proofs instead of endpoint solves")
     ap.add_argument("--proof-in", help="verify and reuse an offline certificate from bounds")
     a = ap.parse_args(argv)
+    if a.cmd == "physical-region":
+        from .physical_region import solve
+
+        if a.window or a.proof_in or a.upper or a.address_forms or a.write_instance:
+            ap.error("physical-region reads a witnessed physical region and its embedded source placement")
+        opener = gzip.open if a.instance.endswith(".gz") else open
+        with opener(a.instance, "rt") as f:
+            region = json.load(f)
+        try:
+            result, plan = solve(region, limit=a.det_time)
+        except ValueError as exc:
+            print(f"physical region refused: {exc}", file=sys.stderr)
+            return 2
+        if a.out:
+            with open(a.out, "w") as f:
+                json.dump({"report": result, "schedule": plan}, f, indent=1)
+        print(f"physical region {result['status']}, consumer={result.get('consumer')}, model={result['sizes']}")
+        return 0 if plan is not None else 2
     if a.proof_in:
         a.offline = True
     if not a.offline:
