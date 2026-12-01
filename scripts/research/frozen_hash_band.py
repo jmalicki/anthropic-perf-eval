@@ -72,11 +72,17 @@ def formulas(nodes, x):
 
 
 HASH_LABELS = dict(zip(
-    ("a", "s", "p", "b", "l", "t", "j", "e", "u"),
-    ("head FMA", "head shift", "head XOR C1 into a", "head join after a^C1",
+    ("a", "s", "l", "t", "j", "e", "u"),
+    ("head FMA", "head shift",
      "merged FMA 33", "merged FMA 16896", "merged XOR", "tail FMA", "tail shift"),
     strict=True,
 ))
+HEAD_LABELS = (
+    {"p": "head XOR a with shift", "b": "head join after a^shift"},
+    {"p": "head XOR C1 into a", "b": "head join after a^C1"},
+    {"p": "head XOR C1 into shift", "b": "head join after shift^C1"},
+)
+HASH_TRACE_LABELS = {*HASH_LABELS.values(), *(label for head in HEAD_LABELS for label in head.values())}
 TAIL_LABELS = {
     "lazy": {"hash": "tail lazy XOR", "bit": "branch lazy bit"},
     "lazy-no-bit": {"hash": "tail lazy XOR"},
@@ -94,7 +100,7 @@ INPUT_LABELS = ("node lazy and encoded", "node true and raw")
 
 def trace_bands(tape, requests, seeds):
     """Identify candidate physical lane matches on independent full-machine traces."""
-    labels = {*HASH_LABELS.values(), *INPUT_LABELS}
+    labels = HASH_TRACE_LABELS | set(INPUT_LABELS)
     labels.update(label for tails in TAIL_LABELS.values() for label in tails.values())
     results = []
     for seed in seeds:
@@ -134,9 +140,9 @@ def trace_bands(tape, requests, seeds):
 
 
 def discover(tape, requests, seeds=range(2), *, with_census=False):
-    """Infer tail shape from uniquely matched nodes, then separately bind dataflow."""
+    """Infer head association and tail shape before proving physical dataflow."""
     traces = trace_bands(tape, requests, seeds)
-    groups, modes, incoming = {}, {}, {}
+    groups, modes, donor_associations, incoming = {}, {}, {}, {}
     for band in sorted(requests):
         def lane_matches(label):
             return [set.intersection(*(set(trace[band, label, lane].items()) for trace in traces))
@@ -146,21 +152,27 @@ def discover(tape, requests, seeds=range(2), *, with_census=False):
         incoming[band] = {label: sum(len(matches) == 1 for matches in lanes)
                           for label, lanes in matching.items()}
         matched = {}
-        for label in {*HASH_LABELS.values(),
+        for label in {*HASH_TRACE_LABELS,
                       *(label for tails in TAIL_LABELS.values() for label in tails.values())}:
             lanes = lane_matches(label)
             if all(len(matches) == 1 for matches in lanes):
                 matched[label] = tuple(matches.pop() for matches in lanes)
         shapes = [(mode, tails) for mode, tails in TAIL_LABELS.items()
                   if set(tails.values()) <= matched.keys()]
-        if not shapes or not set(HASH_LABELS.values()) <= matched.keys():
+        heads = [association for association, head in enumerate(HEAD_LABELS)
+                 if set(head.values()) <= matched.keys()]
+        if len(heads) != 1 or not shapes or not set(HASH_LABELS.values()) <= matched.keys():
             raise ValueError(f"{band}: no complete observed hash shape, {sorted(matched)}")
         # Prefer the fullest matching formula. The structural walk validates its
         # actual inputs and rejects any missing or incompatible tail edge.
         mode, tails = max(shapes, key=lambda row: len(row[1]))
-        groups[band] = {node: matched[label] for node, label in (HASH_LABELS | tails).items()}
+        association, = heads
+        labels = HASH_LABELS | HEAD_LABELS[association] | tails
+        groups[band] = {node: matched[labels[node]] for node in spec(mode, association)}
+        donor_associations[band] = association
         modes[band] = mode
-    return (groups, modes, incoming) if with_census else (groups, modes)
+    bindings = groups, modes, donor_associations
+    return (*bindings, incoming) if with_census else bindings
 
 
 def constant_reader(tape, index):
@@ -214,7 +226,7 @@ def operand_versions(tape, index, ref, word):
     return tuple((arg + word - dest, index.source(arg + word - dest, ref[0])) for arg in args)
 
 
-def bind(tape, groups, modes):
+def bind(tape, groups, modes, donor_associations):
     owners = {(word, ref): (band, node, lane) for band, group in groups.items()
               for node, lanes in group.items() for lane, (ref, word) in enumerate(lanes)}
     refs = {ref for _, ref in owners}
@@ -231,7 +243,7 @@ def bind(tape, groups, modes):
             operands = operand_versions(tape, index, ref, word)
             x, = (v for v in operands[:2] if const_value(*v) is None)
             inputs[band, lane] = x
-            expected = formulas(spec(modes[band], 1), ("input", lane))
+            expected = formulas(spec(modes[band], donor_associations[band]), ("input", lane))
             seen = {x: expected["input"]}
             for node, versions in group.items():
                 ref, word = versions[lane]
@@ -370,15 +382,24 @@ def entry_versions(inputs, packet_ports=None, links=None):
             for id, items in ports.items() if id not in (links or {})}
 
 
-def _geometry(index, owners, inputs, constants, groups, specs, association, seconds, *, split_scalar=False, unaligned=False, packet_ports=None, links=None):
+def _changes_exported_head(index, owners, specs, donor_associations):
+    for port in index.live_outs():
+        band, node, _ = owners[port.word, port.producer]
+        if node == "p" and specs[band][node] != spec("lazy", donor_associations[band])[node]:
+            return True
+    return False
+
+
+def _geometry(index, owners, inputs, constants, groups, specs, association, seconds, *,
+              donor_associations, split_scalar=False, unaligned=False, packet_ports=None, links=None):
+    if _changes_exported_head(index, owners, specs, donor_associations):
+        return {"status": "BLOCKED_INTERMEDIATE_ASSOCIATION"}, None
     model = cp_model.CpModel()
     lo, hi = index.window.start, index.window.stop - 1
     ports = {(port.word, port.producer): port for port in index.live_outs()}
     outputs = defaultdict(list)
     for version, port in ports.items():
         band, node, lane = owners[version]
-        if node == "p" and association != 1:
-            return {"status": "BLOCKED_INTERMEDIATE_ASSOCIATION"}, None
         outputs[band, node].append((lane, port))
 
     # Constants stay fixed through each candidate version's available interval.
@@ -630,8 +651,10 @@ def _inside_conflict(model, ceiling, sentinel, label):
     return conflict
 
 
-def install(tape, index, owners, inputs, specs, plan, *, packet_ports=None, links=None):
+def install(tape, index, owners, inputs, specs, plan, *, donor_associations, packet_ports=None, links=None):
     """Verify actual encoding, full-width producer identities and untouched exterior."""
+    if _changes_exported_head(index, owners, specs, donor_associations):
+        raise ValueError("alternate association cannot replace an exported p")
     emitted = defaultdict(list)
     for item in plan:
         pc, engine, slot, id, lane = item
@@ -709,8 +732,8 @@ def install(tape, index, owners, inputs, specs, plan, *, packet_ports=None, link
 
 
 def study(tape, bands, seconds, cases, *, split_scalar=False, unaligned=False, coupled=()):
-    groups, modes = discover(tape, bands)
-    index, owners, inputs, constants = bind(tape, groups, modes)
+    groups, modes, donor_associations = discover(tape, bands)
+    index, owners, inputs, constants = bind(tape, groups, modes, donor_associations)
     if not set(coupled) <= bands:
         raise ValueError("coupled packet bands must be selected hash bands")
     packet_ports, links = {}, {}
@@ -722,7 +745,8 @@ def study(tape, bands, seconds, cases, *, split_scalar=False, unaligned=False, c
         for band in coupled:
             specs[band] = add_packet_prehash(specs[band])
         result, plan = _geometry(index, owners, inputs, constants, groups, specs, a, seconds,
-                                 split_scalar=split_scalar, unaligned=unaligned, packet_ports=packet_ports, links=links)
+                                 donor_associations=donor_associations, split_scalar=split_scalar, unaligned=unaligned,
+                                 packet_ports=packet_ports, links=links)
         trials.append(result)
         if plan is not None:
             candidates.append((len(plan), a, specs, plan))
@@ -746,7 +770,8 @@ def study(tape, bands, seconds, cases, *, split_scalar=False, unaligned=False, c
     if not candidates:
         return report, None
     _, a, specs, plan = min(candidates)
-    splice, proof = install(tape, index, owners, inputs, specs, plan, packet_ports=packet_ports, links=links)
+    splice, proof = install(tape, index, owners, inputs, specs, plan, donor_associations=donor_associations,
+                            packet_ports=packet_ports, links=links)
     generated = Counter(engine for _, engine, *_ in plan)
     generated_words = {
         (band, node, lane + offset): (slot[1] + offset, tick)
@@ -797,10 +822,10 @@ def verify_recorded_plan(tape, report, *, include_replaced_slots=False):
     if report["parent_sha256"] != sha256(canonical(tape)):
         raise ValueError("hash plan parent tape digest differs")
     expected_modes = {(row["depth"], row["group"]): row["tail"] for row in report["bands"]}
-    groups, modes = discover(tape, set(expected_modes))
+    groups, modes, donor_associations = discover(tape, set(expected_modes))
     if modes != expected_modes:
         raise ValueError("hash plan tail modes differ from the parent")
-    index, owners, inputs, _ = bind(tape, groups, modes)
+    index, owners, inputs, _ = bind(tape, groups, modes, donor_associations)
     coupled = [tuple(pair) for pair in report["coupled_bands"]]
     packet_ports, links = {}, {}
     if coupled:
@@ -810,7 +835,7 @@ def verify_recorded_plan(tape, report, *, include_replaced_slots=False):
         specs[band] = add_packet_prehash(specs[band])
     plan = [(row["tick"], row["engine"], tuple(row["slot"]),
              (tuple(row["band"]), row["node"]), row["start_lane"]) for row in report["plan"]]
-    output, proof = install(tape, index, owners, inputs, specs, plan,
+    output, proof = install(tape, index, owners, inputs, specs, plan, donor_associations=donor_associations,
                             packet_ports=packet_ports, links=links)
     if report["program_sha256"] != sha256(canonical(output)):
         raise ValueError("hash plan result tape digest differs")
@@ -822,8 +847,8 @@ def verify_recorded_plan(tape, report, *, include_replaced_slots=False):
 def census(tape):
     """Inventory typed, full-width hashes and actual live boundary ports."""
     requested = {(depth, group) for depth in range(16) for group in range(256 // W)}
-    groups, modes, incoming = discover(tape, requested, with_census=True)
-    index, owners, inputs, _ = bind(tape, groups, modes)
+    groups, modes, donor_associations, incoming = discover(tape, requested, with_census=True)
+    index, owners, inputs, _ = bind(tape, groups, modes, donor_associations)
     rows = []
     for band, group in groups.items():
         taps = Counter()
@@ -849,7 +874,8 @@ def census(tape):
             if readers:
                 outside_prehash.append({"word": word, "producer": ref, "readers": readers})
         rows.append({
-            "band": band, "tail": modes[band], "live_taps": dict(taps),
+            "band": band, "tail": modes[band], "donor_association": donor_associations[band],
+            "live_taps": dict(taps),
             "input_anchor": [min(ref[0] for ref in anchors), max(ref[0] for ref in anchors) + 1],
             "input_contiguous": input_words == list(range(input_words[0], input_words[0] + W)),
             "prehash_trace_matches": incoming[band], "packet_xor_lanes": packet_xor,
@@ -884,6 +910,8 @@ def main():
                         help="Offer every scratch base instead of only aligned bases")
     parser.add_argument("--census", action="store_true", help="Inventory every group without compiling")
     args = parser.parse_args()
+    if args.cases < 1:
+        parser.error("--cases must be positive")
     if args.census == bool(args.band):
         parser.error("specify either --census or one or more --band")
     capture = json.loads(args.kernel.read_text())

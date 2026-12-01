@@ -147,6 +147,8 @@ uv run python -m scripts.research.frozen_hash_band \
 uv run python -m scripts.research.frozen_hash_growth \
   --kernel "$CAPTURE" --input-witness connected-all-depths.kernel.json \
   --witness connected-80.kernel.json > connected-80.report.json
+jq -e '(.solved | sort) == ([3,4] | map(. as $d | range(8;32) | [$d,.]))' \
+  connected-80.report.json
 sh scripts/check_upstream.sh --strict --kernel connected-80.kernel.json
 PUBLIC_880_TAPE="$CAPTURE" uv run pytest -q tests/test_frozen_hash_band.py
 ```
