@@ -197,11 +197,11 @@ mod ssa_tests {
     }
 
     /// The `capacity_load` row and the capacity floor must not count a ConstChoice that takes an
-    /// ALU derivation as a load. Constants 1 and 2 (Load | AddImm) and four constants that are one
-    /// ALU op of them (3 = 1 + 2, 4 = 2 + 2, 8 = 2 << 2, -1 = 1 - 2): 1 and 2 load at cycle 0, the
-    /// four derivations run on the ALU at cycle 1, makespan 2. The old row
-    /// (`2 * makespan + binary add_imm >= 6`, at most one add_imm at cycle 0) required 3
-    /// (BUGS.md, T15-load-row-nway).
+    /// ALU derivation as a load. Constants 1, 2, 3 (Load | AddImm) and seven constants that are one
+    /// ALU op of them: 1 and 2 load and 3 is an add_imm at cycle 0, the seven derivations run on
+    /// the ALU at cycle 1, makespan 2 (Load and Flow alone hold 6 constants in 2 cycles). The old
+    /// row (`2 * makespan + binary add_imm >= 10`) and the old floor (every ConstChoice on Load or
+    /// Flow) both required 4 (BUGS.md, T15-load-row-nway / T14-capacity-floor-nway).
     #[cfg(feature = "cpsat")]
     #[test]
     fn test_capacity_load_row_counts_alu_derived_constants() {
@@ -216,13 +216,18 @@ mod ssa_tests {
             op.const_alternatives = Some(alternatives);
             op
         };
+        let add = |a_value, b_value| Some(ConstEncoding::Add { a_value, b_value });
         let ops = vec![
             constant(1, 1, None),
             constant(2, 2, None),
-            constant(3, 3, Some(ConstEncoding::Add { a_value: 1, b_value: 2 })),
-            constant(4, 4, Some(ConstEncoding::Add { a_value: 2, b_value: 2 })),
-            constant(5, 8, Some(ConstEncoding::Shift { base_value: 2, shift_amount: 2 })),
-            constant(6, -1, Some(ConstEncoding::Sub { a_value: 1, b_value: 2 })),
+            constant(3, 3, None),
+            constant(4, 4, add(1, 3)),
+            constant(5, 5, add(2, 3)),
+            constant(6, 6, add(3, 3)),
+            constant(7, 9, Some(ConstEncoding::Mul { a_value: 3, b_value: 3 })),
+            constant(8, -1, Some(ConstEncoding::Sub { a_value: 1, b_value: 2 })),
+            constant(9, 8, Some(ConstEncoding::Shift { base_value: 2, shift_amount: 2 })),
+            constant(10, 12, Some(ConstEncoding::Shift { base_value: 3, shift_amount: 2 })),
         ];
         let solve = |disable: bool| {
             let mut config = SsaCpsatConfig {
@@ -243,7 +248,7 @@ mod ssa_tests {
         };
         let without_row = solve(true);
         let with_row = solve(false);
-        assert_eq!(without_row.makespan, 2, "the case: 2 loads, then 4 ALU derivations");
+        assert_eq!(without_row.makespan, 2, "the case: 2 loads and an add_imm, then 7 ALU derivations");
         assert_eq!(with_row.makespan, 2, "the capacity_load row or the floor cut the 2-cycle schedule");
         assert!(with_row.lb_cycles.unwrap_or(0) <= 2);
     }
