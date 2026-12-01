@@ -23,6 +23,11 @@ def _graded_options():
         "memory_contract": "graded",
         "cached_select": "bits",
         "tree_reduce_max_depth": 2,
+        # The shaped greedy (as test_packet_records uses at depth 5) keeps scratch in budget.
+        "greedy_barriers": "none",
+        "greedy_stagger_cycles": 9,
+        "greedy_groups_in_flight": 8,
+        "pressure_inflation_threshold": 0.95,
     }
 
 
@@ -62,8 +67,9 @@ def test_tree_resident_records_refused_under_frame_preserving():
 
 
 def test_refuses_a_level_still_gathered():
-    # Without cached selects, rounds 0-2 gather from the words the table overwrites.
-    options = _options(DEPTH, BATCH) | {"memory_contract": "graded", "packet_records": _records()}
+    # Without the D3 records, rounds 3-4 gather from words the D5 table overwrites.
+    _, deep = dict(plans(DEPTH))["packed/mirrored"]
+    options = _graded_options() | {"packet_records": [deep | {"offset": 0, "tree_resident": 0}]}
     with pytest.raises(ValueError, match="still gathers from"):
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
 

@@ -25,6 +25,8 @@ def test_padded_shallow_records_replay(strided):
     groups = BATCH // 8
     options = _options(DEPTH, BATCH) | {"packet_records": _records()}
     if strided:
+        options |= {"greedy_barriers": "none", "greedy_stagger_cycles": 9, "greedy_groups_in_flight": 8,
+                    "pressure_inflation_threshold": 0.95}
         options["packet_strided_selects"] = [[4, g, 2] for g in range(groups)]
     instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
     assert not stats["budget_exceeded"]

@@ -1476,9 +1476,12 @@ impl ProblemSpec {
                 let tree_overlap = table.tree_lease.zip(other_table.tree_lease).is_some_and(|(a, b)| {
                     a.offset < b.offset + other_table.tree_words() && b.offset < a.offset + table.tree_words()
                 });
+                // A tree-resident table lives in tree memory, apart from the index-side tables.
+                let same_space = (table.region == crate::types::MemRegion::Tree)
+                    == (other_table.region == crate::types::MemRegion::Tree);
                 if other.depth.abs_diff(record.depth) < depth_span
-                    || (table.offset < other.offset + other_table.input_words()
-                        && other.offset < table.offset + table.input_words())
+                    || (same_space && table.offset < other_table.offset + other_table.input_words()
+                        && other_table.offset < table.offset + table.input_words())
                     || tree_overlap
                 {
                     return Err(format!("packet records overlap at depths {} and {}", other.depth, record.depth));
