@@ -1489,7 +1489,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 .map(crate::kernel_builder::memory_contract::MemoryContract::from_json)
                 .transpose()
                 .map_err(pyo3::exceptions::PyValueError::new_err)?
-                .unwrap_or_default(),
+                .unwrap_or_else(crate::kernel_builder::memory_contract::benchmark::frame_preserving),
             cached_select,
             select_bit_source,
             depth4_select_after_wrap_only,

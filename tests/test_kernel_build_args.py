@@ -859,7 +859,7 @@ def test_memory_contract_is_recorded_in_run_options():
     args = parser.parse_args(["--use-greedy", "--memory-contract", "graded"])
     graded = json.loads(args_to_build_kwargs(args, use_git_sha=False)["run_options_json"])["memory_contract"]
     assert MemoryContract.parse(graded).rules == MemoryContract.preset("graded").rules
-    assert "memory_contract" not in args_to_build_kwargs(args, use_git_sha=False)  # not a binding kwarg yet
+    assert json.loads(args_to_build_kwargs(args, use_git_sha=False)["memory_contract"]) == graded
     plan = {"memory_contract": "frame-preserving,tree=may-overwrite"}
     assert resolve_memory_contract(None, plan).rule("tree").final == "may-overwrite"
     assert resolve_memory_contract("graded", plan) == MemoryContract.preset("graded")

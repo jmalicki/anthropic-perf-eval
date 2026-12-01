@@ -860,14 +860,16 @@ impl SsaTickTockKernelBuilder {
         self.instantiation.take().map(|inst| (self.config.spec.clone(), inst))
     }
 
-    /// What `ComputeDependenciesPass` checks stores against (`PipelineContext::memory_contract`).
+    /// What `ComputeDependenciesPass` checks stores against (`PipelineContext::memory_contract`):
+    /// the spec's contract and this benchmark's region map for the problem size.
     pub fn store_contract(&self) -> crate::kernel_builder::pipeline::StoreContract {
         let spec = &self.config.spec;
         crate::kernel_builder::pipeline::StoreContract {
             contract: spec.memory_contract.clone(),
-            values_only: spec.values_only,
-            n_nodes: spec.n_nodes,
-            batch_size: spec.batch_size,
+            regions: std::sync::Arc::new(crate::kernel_builder::memory_contract::benchmark::BenchmarkRegions {
+                n_nodes: spec.n_nodes,
+                batch_size: spec.batch_size,
+            }),
         }
     }
 
