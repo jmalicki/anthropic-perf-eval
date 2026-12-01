@@ -281,7 +281,7 @@ impl Pass for ScheduleWithFixedChoicesPass {
         let shape = ctx.config.compiler.greedy_shape();
         let mut shifted_lane_cycles = std::collections::HashMap::new();
         let greedy_budget = ctx.greedy_budget();
-        let ((cycles, budget_exceeded, peak_live), _agreement) =
+        let (ssa_greedy::GreedyOutcome { cycles, budget_exceeded, peak_live }, _agreement) =
             ssa_greedy::schedule_ssa_greedy_shaped(
                 &mut ctx.ops,
                 enable_valu_shift,

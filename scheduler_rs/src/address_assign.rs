@@ -685,8 +685,9 @@ pub fn compute_peak_liveness(intervals: &HashMap<VReg, LiveInterval>) -> usize {
 /// the one-pass allocator's expiry loop (replaced by the two-pass allocator, commit 3a47ccbb): a
 /// value read at `c` may hand its address to one written at `c` (`2c < 2c + 1`); a point interval
 /// at `c` conflicts with anything read or written at `c`; two values written at the same cycle
-/// always conflict (that loop's per-cycle `addrs_written_this_cycle` set). An interval with `end < start` (a precedence bug reported elsewhere) is treated as the
-/// point interval at `start`, which only makes it conflict with more values.
+/// always conflict (that loop's per-cycle `addrs_written_this_cycle` set). An interval with
+/// `end < start` (a precedence bug reported elsewhere) is treated as the point interval at
+/// `start`, which only makes it conflict with more values.
 ///
 /// # Arguments
 /// * `interval` - Live interval `[start, end]` from `compute_live_intervals`

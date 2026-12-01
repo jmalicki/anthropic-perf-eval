@@ -1,6 +1,7 @@
 use super::*;
 use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies_with_barriers, eliminate_ssa_dead_code};
 use crate::kernel_builder::ssa_greedy;
+use crate::kernel_builder::ssa_greedy::GreedyOutcome;
 use crate::kernel_builder::ssa_lower::expand_ssa_valu_to_alu;
 use crate::types::{Engine, Opcode, Operand, SlotVal};
 use std::collections::HashMap;
@@ -182,7 +183,7 @@ fn test_greedy_scratch_budget_delays_ops() {
         "Budget=8 should still succeed (emergency force-scheduling): {:?}",
         result2.err()
     );
-    let (_cycles2, budget_exceeded, _peak2) = result2.unwrap();
+    let GreedyOutcome { cycles: _cycles2, budget_exceeded, peak_live: _peak2 } = result2.unwrap();
     assert!(
         budget_exceeded,
         "When force-schedule is used (budget=8), budget_exceeded must be true"
@@ -418,7 +419,7 @@ fn test_greedy_scratch_budget_generous_allows_parallel() {
     let mut shifted = HashSet::new();
 
     // Schedule with generous budget (1000 words)
-    let (cycles, _, _) = ssa_greedy::schedule_ssa_greedy_with_shift_budget(
+    let GreedyOutcome { cycles, .. } = ssa_greedy::schedule_ssa_greedy_with_shift_budget(
         &mut ops, false, &mut shifted, 1000,
     )
     .expect("Should find feasible schedule");
@@ -566,7 +567,7 @@ fn test_greedy_scratch_budget_tight_increases_makespan() {
     let _builder = SsaTickTockKernelBuilder::new(config);
 
     let mut shifted_generous = HashSet::new();
-    let (cycles_generous, _, _) = ssa_greedy::schedule_ssa_greedy_with_shift_budget(
+    let GreedyOutcome { cycles: cycles_generous, .. } = ssa_greedy::schedule_ssa_greedy_with_shift_budget(
         &mut ops_generous,
         false,
         &mut shifted_generous,
@@ -575,7 +576,7 @@ fn test_greedy_scratch_budget_tight_increases_makespan() {
     .expect("Should find feasible schedule with generous budget");
 
     let mut shifted_tight = HashSet::new();
-    let (cycles_tight, _, _) = ssa_greedy::schedule_ssa_greedy_with_shift_budget(
+    let GreedyOutcome { cycles: cycles_tight, .. } = ssa_greedy::schedule_ssa_greedy_with_shift_budget(
         &mut ops_tight,
         false,
         &mut shifted_tight,
@@ -762,7 +763,7 @@ fn test_greedy_scratch_budget_vreg_death() {
     // - Cycle 2: op4 -> v2, v3 die, v4 born
     //
     // Without same-cycle reuse, op3 would be delayed to cycle 2.
-    let (cycles, _, _) = ssa_greedy::schedule_ssa_greedy_with_shift_budget(
+    let GreedyOutcome { cycles, .. } = ssa_greedy::schedule_ssa_greedy_with_shift_budget(
         &mut ops, false, &mut shifted, 24,
     )
     .expect("Should find feasible schedule");
@@ -1141,7 +1142,7 @@ fn test_greedy_handles_external_deps() {
 
     assert!(result.is_ok(), "Should schedule chain: {:?}", result.err());
 
-    let (cycles, _, _) = result.unwrap();
+    let GreedyOutcome { cycles, .. } = result.unwrap();
     assert_eq!(cycles, 4, "Chain of 4 ops should take 4 cycles");
 
     for (i, op) in ops.iter().enumerate() {
@@ -1463,7 +1464,7 @@ fn test_greedy_slot_overflow_all_scheduled() {
         result.err()
     );
 
-    let (cycles, _, _) = result.unwrap();
+    let GreedyOutcome { cycles, .. } = result.unwrap();
 
     // Verify ALL ops were scheduled
     for (i, op) in ops.iter().enumerate() {
@@ -1807,7 +1808,7 @@ fn test_greedy_real_kernel_small() {
         result.err()
     );
 
-    let (_cycles, budget_exceeded, _peak_live) = result.unwrap();
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live: _peak_live } = result.unwrap();
     // When budget is exceeded, greedy may leave some ops unscheduled (force-schedule path).
     // Only assert all non-dead-store ops scheduled when we stayed within budget.
     if !budget_exceeded {
@@ -1870,7 +1871,7 @@ fn test_greedy_real_kernel_medium() {
         result.err()
     );
 
-    let (_cycles, budget_exceeded, _peak_live) = result.unwrap();
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live: _peak_live } = result.unwrap();
     if !budget_exceeded {
         // Build set of AddImm alternative indices (same logic as ssa_greedy)
         let mut add_imm_alternatives: HashSet<usize> = HashSet::new();
@@ -1947,7 +1948,7 @@ fn test_greedy_real_kernel_full_scale() {
         result.err()
     );
 
-    let (_cycles, budget_exceeded, peak_live) = result.unwrap();
+    let GreedyOutcome { cycles: _cycles, budget_exceeded, peak_live } = result.unwrap();
     // Greedy can exceed scratch budget for 16-round production config; CP-SAT is used for correct output.
     if !budget_exceeded {
         let mut vreg_users: HashSet<VReg> = HashSet::new();
@@ -4127,7 +4128,7 @@ fn test_greedy_cpsat_roundtrip_budget_check() {
 
     // Run greedy scheduler to get hints
     let mut greedy_shifted = HashSet::new();
-    let (greedy_cycles, greedy_budget_exceeded, greedy_peak_live) =
+    let GreedyOutcome { cycles: greedy_cycles, budget_exceeded: greedy_budget_exceeded, peak_live: greedy_peak_live } =
         ssa_greedy::schedule_ssa_greedy_with_shift(
             &mut ssa_ops,
             false, // no VALU shift
