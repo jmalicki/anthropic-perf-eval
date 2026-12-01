@@ -86,13 +86,14 @@ def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
                 interval = m.NewOptionalFixedSizeIntervalVar(s, 1, lit, f"iv_{name}_{physical}")
                 demand[physical].append((interval, slots))
             sizes["optional_intervals"] += 2
-        elif not modes or engine not in caps:
-            pass  # engine "none": a pure timing point, no slot
-        elif present is True:
-            demand[engine].append((m.NewFixedSizeIntervalVar(s, 1, f"iv_{name}"), modes[0][1]))
-        else:
-            demand[engine].append((m.NewOptionalFixedSizeIntervalVar(s, 1, present, f"iv_{name}"), modes[0][1]))
-            sizes["optional_intervals"] += 1
+        elif modes and engine in caps:
+            (physical, slots), = modes
+            if present is True:
+                interval = m.NewFixedSizeIntervalVar(s, 1, f"iv_{name}")
+            else:
+                interval = m.NewOptionalFixedSizeIntervalVar(s, 1, present, f"iv_{name}")
+                sizes["optional_intervals"] += 1
+            demand[physical].append((interval, slots))
         ends.append((s, present))
         return s
 

@@ -52,16 +52,23 @@ def prove():
     }
 
 
+def check_registered_rule():
+    record = prove()
+    result = "unsat" if record == json.loads(PATH.read_bytes()) else "manifest mismatch"
+    return "CE1-interval-energy", result, 0.0, {}
+
+
 def main():
-    parser = argparse.ArgumentParser(__doc__)
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="write the regenerated manifest")
     args = parser.parse_args()
-    raw = (json.dumps(prove(), indent=2, sort_keys=True) + "\n").encode()
+    record = prove()
+    raw = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode()
     if args.write:
         PATH.write_bytes(raw)
     elif PATH.read_bytes() != raw:
         raise SystemExit("checked proof differs from registered manifest")
-    print(f"5 obligations UNSAT; manifest sha256 {hashlib.sha256(raw).hexdigest()}")
+    print(f"{len(record['counterexample_sha256_unsat'])} obligations UNSAT; manifest sha256 {hashlib.sha256(raw).hexdigest()}")
 
 
 if __name__ == "__main__":

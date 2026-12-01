@@ -13,6 +13,7 @@ MANIFEST = Path(__file__).with_name("interval_energy.json")
 MANIFEST_SHA256 = "6d1c099e2ec1dc4b7d28b6bfb8f19968c2d051db9c58624ad04a841885b9de72"
 # Stage 1 emits CP-SAT integer domains. Keep room for signed expression differences.
 MAX_BOUND = (1 << 62) - 1
+REFERENCE = f"{RULE}#{MANIFEST_SHA256}"
 
 
 @cache
@@ -41,6 +42,9 @@ def _registered_lanes():
 
 
 def _projection(prices):
+    if not prices.keys() <= ENGINES or any(type(p) is not int or not 0 <= p <= MAX_BOUND for p in prices.values()):
+        raise ValueError("interval energy requires nonnegative integer prices on physical engines")
+
     @cache
     def minimum_charge(engine, shiftable):
         return min((prices.get(e, 0) * n for e, n in issue_modes(engine, shiftable)), default=0)

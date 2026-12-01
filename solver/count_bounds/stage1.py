@@ -35,12 +35,12 @@ from __future__ import annotations
 import collections
 
 from .energy_projection import RULE, SETS, bind_machine
-from .instance import check_format, ckey, site_id, timing
+from .instance import check_projection_domain, ckey, site_id, timing
 
 
 def analyse(inst) -> dict:
     """Per (site, alternative): op items (engine, shiftable, head, tail), path, eligibility."""
-    check_format(inst)
+    check_projection_domain(inst)
     bind_machine(inst)
     T = inst["horizon"]
     caps = inst["resources"]
