@@ -12,11 +12,13 @@ import json
 from solver import row_proof
 
 from . import stage1
+from .energy_projection import REFERENCE
 from .instance import check_projection_domain
 from .validate import validate
 
 
-SCHEMA = "count-bounds-offline/1"
+SCHEMA = "count-bounds-offline/2"
+LEGACY_SCHEMA = "count-bounds-offline/1"
 
 
 def _id(*parts):
@@ -170,7 +172,7 @@ def derive(instance, schedule, *, lower_horizon=None):
         proof = _lower(low_rows, low_groups)
         if proof is not None:
             lower = [lower_horizon, proof]
-    return {"schema": SCHEMA, "instance_sha256": _digest(instance), "upper": upper,
+    return {"schema": SCHEMA, "energy_rule": REFERENCE, "instance_sha256": _digest(instance), "upper": upper,
             "excludes": [[sid, alt, proof] for (_, sid, alt), proof in excludes.items()], "lower_proof": lower}
 
 
@@ -178,7 +180,14 @@ def assess(instance, schedule, certificate):
     """Check queried claims and return restrictions and a proved lower bound, if any."""
     upper = _upper(instance, schedule)
     keys = {"schema", "instance_sha256", "upper", "excludes", "lower_proof"}
-    if not isinstance(certificate, dict) or set(certificate) != keys or certificate["schema"] != SCHEMA:
+    if isinstance(certificate, dict) and certificate.get("schema") == SCHEMA:
+        keys.add("energy_rule")
+        if certificate.get("energy_rule") != REFERENCE:
+            raise ValueError("interval-energy rule reference mismatch")
+    # Legacy sparse row proofs are rechecked in full against the current registered
+    # row provider. Neither schema can import cached per-instance conclusions.
+    if (not isinstance(certificate, dict) or set(certificate) != keys
+            or certificate["schema"] not in (SCHEMA, LEGACY_SCHEMA)):
         raise ValueError("invalid offline count-bound schema")
     if certificate["instance_sha256"] != _digest(instance) or type(certificate["upper"]) is not int \
             or certificate["upper"] != upper:

@@ -539,7 +539,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: [0, 1, 2], anchor: None, region: crate::types::MemRegion::Indices, lookbehind: false }
+            fields: [0, 1, 2], anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -550,7 +550,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: [0, 1, 2], anchor: None, region: crate::types::MemRegion::Indices, lookbehind: false }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: [0, 1, 2], anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -567,16 +567,31 @@ impl ProblemSpec {
             .is_some_and(|record| record.uses_anchor(group))
     }
 
+    pub(super) fn shared_record_user(&self, depth: usize, group: usize) -> bool {
+        self.packet_records.iter().find(|r| r.depth == depth)
+            .and_then(|r| r.shared_users.as_ref())
+            .is_none_or(|users| users.contains(&group))
+    }
+
+    pub(super) fn packet_group_reads(&self, table: PacketTable, depth: usize, group: usize) -> bool {
+        self.packet_record_uses(table.depth, group)
+            && (table.shared.is_none() || depth != table.depth + 3 || self.shared_record_user(table.depth, group))
+    }
+
     /// Match a producer and its consumers inside the same tree visit.
     pub(super) fn packet_visit(&self, rnd: usize) -> Option<(PacketTable, usize, usize)> {
         let depth = self.round_depth(rnd);
-        if let Some(table) = self.packet_record_at(depth) {
-            if rnd + 1 < self.rounds {
+        for relative in 0..=3 {
+            let Some(table) = depth.checked_sub(relative).and_then(|d| self.packet_record_at(d)) else {
+                continue;
+            };
+            if table.shared.is_some() {
+                if relative % 2 == 1 || rnd + 1 < self.rounds {
+                    return Some((table, self.n_groups(), 4));
+                }
+            } else if relative == 1 || (relative == 0 && rnd + 1 < self.rounds) {
                 return Some((table, self.n_groups(), 2));
             }
-        }
-        if let Some(table) = depth.checked_sub(1).and_then(|parent| self.packet_record_at(parent)) {
-            return Some((table, self.n_groups(), 2));
         }
         for (table, count) in [
             (self.shallow_packet_table(), self.shallow_packet_count(rnd, depth)),
@@ -630,7 +645,7 @@ impl ProblemSpec {
     /// encoding of `cached_select`.
     pub fn access_encoding(&self, rnd: usize, tree_depth: usize, g: usize) -> AccessEncoding {
         if !self.packet_records.is_empty() && self.packet_visit(rnd)
-            .is_some_and(|(table, _, _)| self.packet_record_uses(table.depth, g))
+            .is_some_and(|(table, _, _)| self.packet_group_reads(table, tree_depth, g))
         {
             return AccessEncoding::Gather;
         }
@@ -952,7 +967,7 @@ impl ProblemSpec {
             return Ok(());
         }
         if self.packet_groups != 0 || !self.shallow_packet_groups.is_empty()
-            || self.packet_address_reuse_prefix.is_some() || self.deep_pointer_mode != DeepPointerMode::Off
+            || self.packet_third_level_groups.is_some() || self.packet_address_reuse_prefix.is_some() || self.deep_pointer_mode != DeepPointerMode::Off
             || self.raw_root_groups != 0 || self.enable_partition_stores
             || self.enable_lazy_partition || self.index_form != IndexForm::Mirrored
             || !self.values_only || self.batch_size == 0 || self.batch_size % crate::types::VLEN != 0
@@ -968,12 +983,6 @@ impl ProblemSpec {
             {
                 return Err(format!("invalid packet record depth or offset: {record:?}"));
             }
-            let table = record.table(self.batch_size);
-            if table.offset < table.read_prefix() || table.read_end() > capacity {
-                return Err(format!("full vector read for packet record at depth {} escapes its {}-word input lease",
-                    table.depth, capacity));
-            }
-            let mut fields = record.fields.to_vec();
             let valid_mask = |users: &[usize]| {
                 !users.is_empty() && users.iter().all(|&g| g < self.n_groups())
                     && users.iter().copied().collect::<std::collections::HashSet<_>>().len() == users.len()
@@ -986,31 +995,56 @@ impl ProblemSpec {
             {
                 return Err(format!("invalid packet record user groups at depth {}", record.depth));
             }
-            if let Some(anchor) = record.anchor {
-                if anchor.target_depth != record.depth + 2
-                    || !self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
+            if let Some(users) = &record.shared_users {
+                if record.shared.is_none() || users.iter().any(|&g| g >= self.n_groups() || !record.uses_group(g))
+                    || users.iter().collect::<std::collections::BTreeSet<_>>().len() != users.len()
                 {
-                    return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
-                }
-                fields.push(anchor.field);
-            }
-            if record.lookup == RecordLookup::Anchor {
-                let source = self.packet_records.iter().find(|source| {
-                    source.anchor.is_some_and(|anchor| anchor.target_depth == record.depth)
-                });
-                if source.is_none_or(|source| (0..self.n_groups())
-                    .any(|g| record.uses_anchor(g) && !source.uses_group(g)))
-                {
-                    return Err(format!("packet record at depth {} has no incoming anchor for a selected group", record.depth));
+                    return Err(format!("invalid shared lookup users: {users:?}"));
                 }
             }
-            fields.sort_unstable();
-            if fields != (0..table.stride()).collect::<Vec<_>>() {
-                return Err(format!("packet record fields must cover the record exactly: {record:?}"));
+            if let Some(layout) = record.shared {
+                if !layout.validate() || record.lookbehind || record.anchor.is_some()
+                    || record.lookup != RecordLookup::Mirrored || record.depth + 3 > self.forest_height
+                    || record.depth + 3 >= self.rounds || record.fields != layout.parent_fields
+                {
+                    return Err(format!("invalid shared record geometry: {record:?}"));
+                }
+            }
+            let table = record.table(self.batch_size);
+            if table.offset < table.read_prefix() || table.read_end() > capacity {
+                return Err(format!("full vector read for packet record at depth {} escapes its {}-word input lease",
+                    table.depth, capacity));
+            }
+            if record.shared.is_none() {
+                let mut fields = record.fields.to_vec();
+                if let Some(anchor) = record.anchor {
+                    if anchor.target_depth != record.depth + 2
+                        || !self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
+                    {
+                        return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
+                    }
+                    fields.push(anchor.field);
+                }
+                if record.lookup == RecordLookup::Anchor {
+                    let source = self.packet_records.iter().find(|source| {
+                        source.anchor.is_some_and(|anchor| anchor.target_depth == record.depth)
+                    });
+                    if source.is_none_or(|source| (0..self.n_groups())
+                        .any(|g| record.uses_anchor(g) && !source.uses_group(g)))
+                    {
+                        return Err(format!("packet record at depth {} has no incoming anchor for a selected group", record.depth));
+                    }
+                }
+                fields.sort_unstable();
+                if fields != (0..table.stride()).collect::<Vec<_>>() {
+                    return Err(format!("packet record fields must cover the record exactly: {record:?}"));
+                }
             }
             for other in &self.packet_records[..i] {
                 let other_table = other.table(self.batch_size);
-                if other.depth.abs_diff(record.depth) < 2
+                let earlier = if other.depth < record.depth { other } else { record };
+                let depth_span = if earlier.shared.is_some() { 4 } else { 2 };
+                if other.depth.abs_diff(record.depth) < depth_span
                     || (table.offset < other.offset + other_table.stored_words()
                         && other.offset < table.offset + table.stored_words())
                 {
