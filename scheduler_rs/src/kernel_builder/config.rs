@@ -1044,10 +1044,15 @@ impl ProblemSpec {
         if self.packet_records.is_empty() {
             return Ok(());
         }
+        // These carries consume the preceding physical address. Complex
+        // record windows have additional offsets and need a separate adapter.
+        let carry = self.packet_address_reuse_prefix.is_some() || self.deep_pointer_mode != DeepPointerMode::Off;
+        let ordinary_records = self.packet_records.iter().all(|r| !r.lookbehind
+            && r.shared.is_none() && r.anchor.is_none() && r.lookup == RecordLookup::Mirrored);
         if self.packet_groups != 0 || !self.shallow_packet_groups.is_empty()
-            || self.packet_third_level_groups.is_some() || self.packet_address_reuse_prefix.is_some() || self.deep_pointer_mode != DeepPointerMode::Off
-            || self.raw_root_groups != 0 || self.enable_partition_stores
-            || self.enable_lazy_partition || self.index_form != IndexForm::Mirrored
+            || self.packet_third_level_groups.is_some() || (carry && !ordinary_records)
+            || (self.raw_root_groups != 0 && self.packet_records.iter().any(|r| r.depth == 0))
+            || self.enable_partition_stores || self.enable_lazy_partition || self.index_form != IndexForm::Mirrored
             || !self.values_only || self.batch_size == 0 || self.batch_size % crate::types::VLEN != 0
             || self.forest_height >= 29 || self.n_nodes != (1 << (self.forest_height + 1)) - 1
         {
@@ -1931,7 +1936,10 @@ impl KernelConfig {
     /// would have nothing to rewrite); with the critical-path rewrites R16 to R18
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
-        if self.spec.packet_records.iter().any(|r| r.lease_values) && self.compiler.has_transforms() {
+        let changes_memory = !self.compiler.child_arm_banks.is_empty()
+            || self.compiler.transforms.iter().any(|kind| !matches!(kind,
+                TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress | TransformKind::PackXor | TransformKind::CoalesceLoads));
+        if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }
 
