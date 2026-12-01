@@ -173,7 +173,11 @@ def splice(fixture):
     early_zero.difference_update(early_held)
     zero_address = takeblock(early_zero, 1)
     scratch_available.discard(zero_address)
-    scratch_map = {0: zero_address}
+    early_constants = available(827, cut_cycle) & scratch_available
+    early_constants.difference_update(early_held)
+    constant_address = takeblock(early_constants, 2)
+    scratch_available.difference_update(range(constant_address, constant_address + 2))
+    scratch_map = {0: zero_address, 9: constant_address, 10: constant_address + 1}
     for index in range(24):
         scratch_map[32 + index] = table_address + index
     base_vreg = candidate["base_vreg"]
@@ -193,7 +197,6 @@ def splice(fixture):
             scratch_map[value + index] = address + index
 
     bind(1, 8)
-    bind(9, 2)
     bind(96, 20)
     bind(160, 16)
     for index, address in enumerate(output_addresses):
@@ -222,7 +225,7 @@ def splice(fixture):
             engine: [translate_slot(slot, engine) for slot in slots]
             for engine, slots in bundle.items()
         }
-        for bundle in materialize_from_bits(base, True)
+        for bundle in materialize_from_bits(base - 1, True)[1:]
     ]
     remove = {
         index
@@ -261,6 +264,12 @@ def splice(fixture):
                     (-21, -13, -5)[index],
                 )
             ]
+        if cycle == 827:
+            assert not bundle.get("load")
+            bundle["load"] = [
+                ("const", constant_address, 7),
+                ("const", constant_address + 1, 2),
+            ]
         if cycle == 829:
             assert not bundle.get("load")
             bundle["load"] = [
@@ -274,14 +283,14 @@ def splice(fixture):
                 ("const", zero_address, 0),
             ]
         image.append({engine: slots for engine, slots in bundle.items() if slots})
-    assert len(image) == 1162 and len(kernel["instrs"]) == 895
+    assert len(image) == 1161 and len(kernel["instrs"]) == 895
     return image, {
         "cut": cut_cycle,
         "capture": capture_cycle,
         "saved": saved,
         "fields": output_addresses,
         "base_pc": base,
-        "extra_dynamic_cycles": 15,
+        "extra_dynamic_cycles": 14,
     }
 
 
