@@ -1001,12 +1001,11 @@ impl ProblemSpec {
             return Err(format!("packet_third_level_groups requires packet_levels=3 and a count from 0 to {}", self.n_groups()));
         }
         if !self.shallow_scratch_groups.is_empty() {
-            let last_visit = (self.rounds - 1) / self.tree_height();
+            let last_visit = self.rounds.saturating_sub(1) / self.tree_height();
             let last_packet = last_visit * self.tree_height() + 3;
             let staged_groups = self.shallow_packet_count(last_packet, 3);
-            if last_visit == 0 || last_packet + 2 != self.rounds
+            if last_visit == 0 || self.forest_height < 4 || last_packet + 2 != self.rounds
                 || self.select_bit_source != SelectBitSource::Path
-                || self.packet_record_at(3).is_some()
                 || self.shallow_scratch_fma_leaves > 12
                 || self.shallow_scratch_groups.iter().any(|&group| group >= staged_groups)
             {

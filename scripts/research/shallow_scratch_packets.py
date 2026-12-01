@@ -141,11 +141,20 @@ def main():
                         default="default")
     parser.add_argument("--groups-in-flight", type=int)
     parser.add_argument("--cases", type=int, default=16)
+    parser.add_argument("--prove-ssa", action="store_true")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     instrs, report = build(args.out, args.header, args.groups, args.fma_leaves,
                            args.const_policy, args.groups_in_flight)
     report["replay"] = replay(instrs, args.header, args.groups, args.cases)
+    if args.prove_ssa:
+        from scripts.research.prove_woven_native import proof
+
+        source = json.loads((args.out / (report["label"] + ".ssa.json")).read_text())
+        layouts = [args.header] if args.header else [7, 8]
+        for header in layouts:
+            proof(instrs, source, header)
+        report["machine_to_ssa_proved"] = layouts
     (args.out / (report["label"] + ".report.json")).write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k != "terminal_cone_slots"}, indent=2))
 
