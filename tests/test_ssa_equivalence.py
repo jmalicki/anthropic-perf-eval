@@ -944,3 +944,26 @@ def test_contiguous_adjusted_copy_requires_every_word_and_the_same_mask():
     assert memory.load(lookup) != expected
     del memory.words[dest+1]
     assert memory.load(lookup) != expected
+
+
+def test_temporal_affine_table_requires_every_possible_word():
+    t, layout = _terms()
+    memory = se._TemporalMemory(t)
+    src = t.mem(t.const(layout.forest_p))
+    bit = t.binop("&", src, t.const(1))
+    a = t.linear(layout.values_p, [(bit, 2)])
+    b = t.linear(layout.values_p+1, [(bit, 2)])
+    for off, value in ((0, 51), (1, 51), (2, 90), (3, 90)):
+        memory.store(t.const(layout.values_p+off), t.const(value))
+    assert memory.load(a) == memory.load(b)
+    changed = t.const(19)
+    memory.store(t.const(layout.values_p+3), changed)
+    assert memory.load(a) != memory.load(b)
+    del memory.words[layout.values_p+2]
+    assert memory.covered_affine_words(t.defs[a]) is None
+
+    # A negative coefficient can wrap. An address outside the overlay must
+    # retain its original-memory case even if the other arm was written.
+    wraps = t.linear(0, [(bit, -1)])
+    memory.store(t.const(0), t.const(1))
+    assert memory.covered_affine_words(t.defs[wraps]) is None
