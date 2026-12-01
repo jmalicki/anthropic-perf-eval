@@ -954,6 +954,7 @@ impl SsaTickTockKernelBuilder {
                 transform_batch_size: Some(self.config.spec.batch_size),
                 transform_n_nodes: Some(self.config.spec.n_nodes),
                 header_shape: self.header_lane_shape()?,
+                header_constants_sub: self.config.spec.header_constants_sub,
                 ..self.config.compiler.clone()
             },
             scratch_budget: scratch_budget_override
@@ -1097,6 +1098,7 @@ impl SsaTickTockKernelBuilder {
                 transform_batch_size: Some(self.config.spec.batch_size),
                 transform_n_nodes: Some(self.config.spec.n_nodes),
                 header_shape: self.header_lane_shape()?,
+                header_constants_sub: self.config.spec.header_constants_sub,
                 ..self.config.compiler.clone()
             },
             scratch_budget: self.config.compiler.scratch_size,

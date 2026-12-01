@@ -494,7 +494,7 @@ impl Pass for TransformPass {
                 zero_vreg: ctx.zero_vreg,
                 vector_group_lanes: std::mem::take(&mut ctx.vector_group_lanes),
             };
-            let marked = mark_header_constants(&mut program, shape);
+            let marked = mark_header_constants(&mut program, shape, ctx.config.compiler.header_constants_sub);
             ctx.ops = program.ops;
             ctx.vreg_def = program.vreg_def;
             ctx.const_alternatives = program.const_alternatives;

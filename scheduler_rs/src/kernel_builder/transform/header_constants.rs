@@ -37,7 +37,7 @@ impl HeaderShape {
 
 /// Mark the header vload's lanes 0..3 as known constants and recompute the ConstChoice
 /// alternatives. Returns the number of header vloads marked (0 or 1).
-pub(crate) fn mark_header_constants(program: &mut SsaProgram, shape: HeaderShape) -> usize {
+pub(crate) fn mark_header_constants(program: &mut SsaProgram, shape: HeaderShape, general_sub: bool) -> usize {
     let header = MemLocation::block(MemRegion::Header, 0, VLEN as u32);
     let Some(idx) = program
         .ops
@@ -52,7 +52,9 @@ pub(crate) fn mark_header_constants(program: &mut SsaProgram, shape: HeaderShape
     }
     program.ops[idx].lane_constants = Some(lanes);
     // No derivation-depth limit here: header lanes make large values derivable (255 = 10 + 245).
-    let recomputed = recompute_alternatives_depth(&program.ops, program.zero_vreg.is_some(), |_| false, None);
+    // Stage (c): up to 2 general `a - b` alternatives per constant, only into ALU slots left free.
+    let recomputed = recompute_alternatives_depth(
+        &program.ops, program.zero_vreg.is_some(), |_| false, None, if general_sub { 2 } else { 0 });
     for (op, alts) in program.ops.iter_mut().zip(recomputed) {
         if op.opcode == Opcode::ConstChoice {
             op.const_alternatives = alts;
@@ -111,14 +113,14 @@ mod tests {
     #[test]
     fn marking_records_the_build_shape_on_the_header_vload_only() {
         let mut p = program(true);
-        assert_eq!(mark_header_constants(&mut p, SHAPE), 1);
+        assert_eq!(mark_header_constants(&mut p, SHAPE, false), 1);
         let marked: Vec<_> = p.ops.iter().filter(|o| o.lane_constants.is_some()).collect();
         assert_eq!(marked.len(), 1);
         assert_eq!(marked[0].lane_constants.as_ref().unwrap()[..4], [Some(4), Some(2047), Some(64), Some(10)]);
         assert!(marked[0].lane_constants.as_ref().unwrap()[4..].iter().all(Option::is_none));
         // Another shape gives other values (never reused).
         let mut q = program(true);
-        mark_header_constants(&mut q, HeaderShape { rounds: 16, batch_size: 256, ..SHAPE });
+        mark_header_constants(&mut q, HeaderShape { rounds: 16, batch_size: 256, ..SHAPE }, false);
         let lanes = q.ops.iter().find_map(|o| o.lane_constants.clone()).unwrap();
         assert_eq!(lanes[..4], [Some(16), Some(2047), Some(256), Some(10)]);
         // Recomputed alternatives read the lanes: 26 = 10 + 16 (16 = rounds lane of `q`).
@@ -128,11 +130,26 @@ mod tests {
         assert_eq!(constant_producers(&p.ops, false)[&64][0], (0, 2));
     }
 
+    /// Stage (c): with header lanes 16 and 10 available, 6 gets `16 - 10`; not without (c).
+    #[test]
+    fn general_sub_offers_a_minus_b_of_available_values() {
+        let full = HeaderShape { rounds: 16, n_nodes: 2047, batch_size: 256, forest_height: 10 };
+        let sub = crate::types::ConstEncoding::Sub { a_value: 16, b_value: 10 };
+        let mut p = program(true);
+        mark_header_constants(&mut p, full, true);
+        let six = p.ops.iter().find(|o| o.produces_constant == Some(6)).unwrap();
+        assert!(six.const_alternatives.as_ref().unwrap().contains(&sub), "{:?}", six.const_alternatives);
+        let mut q = program(true);
+        mark_header_constants(&mut q, full, false);
+        let six = q.ops.iter().find(|o| o.produces_constant == Some(6)).unwrap();
+        assert!(!six.const_alternatives.as_ref().unwrap().contains(&sub));
+    }
+
     #[test]
     fn no_header_vload_no_change() {
         let mut p = program(false);
         let before: Vec<_> = p.ops.iter().map(|o| o.const_alternatives.clone()).collect();
-        assert_eq!(mark_header_constants(&mut p, SHAPE), 0);
+        assert_eq!(mark_header_constants(&mut p, SHAPE, false), 0);
         assert!(p.ops.iter().all(|o| o.lane_constants.is_none()));
         assert_eq!(p.ops.iter().map(|o| o.const_alternatives.clone()).collect::<Vec<_>>(), before);
     }

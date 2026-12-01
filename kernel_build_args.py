@@ -259,6 +259,7 @@ EMISSION_DEFAULTS = {
     "reassociate_gather_xor": False,
     "cached_pair_high": "sum",
     "header_lane_constants": False,
+    "header_constants_sub": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
     # Rewrite rules applied to the finished SSA program before scheduling (list of names, in
@@ -393,6 +394,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "constant producers, so constants may be derived on the ALU from those lanes (chosen per "
                             "constant by CP-SAT or --greedy-const-policy alu-first). Specialises the kernel to its "
                             "shape: requires --memory-contract ...,pre=header-matches-shape (else the build fails).")
+    group.add_argument("--header-constants-sub", action="store_true",
+                       default=EMISSION_DEFAULTS["header_constants_sub"],
+                       help="With --header-lane-constants: also offer a - b of two available constants as ALU "
+                            "alternatives of a ConstChoice (at most 2 per constant)")
     group.add_argument("--early-branch-bit-groups", type=int, nargs="+",
                        help="With --transform early-branch-bit, choose one group prefix per branch round")
     group.add_argument("--index-early-terms", choices=["none", "final", "first-gather"],

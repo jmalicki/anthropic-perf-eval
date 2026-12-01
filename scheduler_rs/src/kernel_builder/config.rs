@@ -443,6 +443,9 @@ pub struct ProblemSpec {
     /// (`memory_contract::benchmark::require_header_shape`); otherwise the build fails.
     /// Default false.
     pub header_lane_constants: bool,
+    /// With `header_lane_constants`: also offer `a - b` of two available constants as
+    /// ConstChoice ALU alternatives (stage c; at most 2 per constant). Default false.
+    pub header_constants_sub: bool,
     pub deep_pointer_mode: DeepPointerMode,
     /// Number of eligible groups to start carrying at each round. None selects all.
     pub deep_pointer_prefix: Option<Vec<usize>>,
@@ -505,6 +508,7 @@ impl Default for ProblemSpec {
             reassociate_gather_xor: false,
             cached_pair_high_broadcast: false,
             header_lane_constants: false,
+            header_constants_sub: false,
             deep_pointer_mode: DeepPointerMode::Off,
             deep_pointer_prefix: None,
             deep_pointer_scalar_payload: Vec::new(),
@@ -1634,6 +1638,9 @@ pub struct CompilerConfig {
     /// `header-matches-shape` precondition and requests `ProblemSpec::header_lane_constants`; set by the kernel
     /// builder from its own spec. `None`: header lanes are not constant producers.
     pub header_shape: Option<[i64; 4]>,
+    /// With `header_shape`: also offer `a - b` ConstChoice alternatives (stage c); from
+    /// `ProblemSpec::header_constants_sub`.
+    pub header_constants_sub: bool,
     /// The plan of the `tree-access` transform (`TransformKind::TreeAccess`): `[round][group]`
     /// encodings, as `ProblemSpec::access_plan`. `Some` exactly when that transform is in
     /// `transforms` (`KernelConfig::check_transforms`). Default `None`.
@@ -1887,6 +1894,7 @@ impl Default for CompilerConfig {
             transform_batch_size: None,
             transform_n_nodes: None,
             header_shape: None,
+            header_constants_sub: false,
             transform_access_plan: None,
             route_lane_site: None,
             packet_grandchild_bank_limit: None,

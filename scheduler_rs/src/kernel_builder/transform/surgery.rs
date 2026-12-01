@@ -176,16 +176,20 @@ pub struct Surgery {
 /// # Returns
 /// One entry per op.
 pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn(usize) -> bool) -> Vec<Option<Vec<ConstEncoding>>> {
-    recompute_alternatives_depth(ops, zero, foreign, Some(4))
+    recompute_alternatives_depth(ops, zero, foreign, Some(4), 0)
 }
 
 /// `recompute_alternatives` with the generator's derivation-depth limit given (`None` when
-/// header lanes are constant producers: any value may be derived from available operands).
+/// header lanes are constant producers: any value may be derived from available operands),
+/// plus up to `general_sub` alternatives `a - b` of two available values (stage c; any size,
+/// unlike the generator's `0 - x`), filling the ALU alternatives up to two. Deterministic:
+/// candidates `a` in increasing order.
 pub(super) fn recompute_alternatives_depth(
     ops: &[SsaOp],
     zero: bool,
     foreign: impl Fn(usize) -> bool,
     max_alu_depth: Option<usize>,
+    general_sub: usize,
 ) -> Vec<Option<Vec<ConstEncoding>>> {
     let mut available: HashSet<i64> = HashSet::new();
     if zero {
@@ -208,6 +212,18 @@ pub(super) fn recompute_alternatives_depth(
             }
             let mut alts = vec![ConstEncoding::Load, ConstEncoding::AddImm { value }];
             alts.extend(crate::types::compute_const_encodings_alu_ready_depth(value, &available, 2, max_alu_depth));
+            if general_sub > 0 && alts.len() < 4 {
+                let mut sorted: Vec<i64> = available.iter().copied().collect();
+                sorted.sort_unstable();
+                let subs = sorted
+                    .iter()
+                    .filter(|&&a| a > value && available.contains(&(a - value)))
+                    .map(|&a| ConstEncoding::Sub { a_value: a, b_value: a - value })
+                    .filter(|e| !alts.contains(e))
+                    .take(general_sub.min(4 - alts.len()))
+                    .collect::<Vec<_>>();
+                alts.extend(subs);
+            }
             alts
         }));
         if let Some(v) = op.produces_constant {
