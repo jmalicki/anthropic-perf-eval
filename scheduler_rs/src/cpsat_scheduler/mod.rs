@@ -180,7 +180,7 @@ mod tests;
 
 // Re-exports: all public items from sub-modules
 pub use config::{
-    ConstChoiceMode, CpsatLaneModel, CpsatObjective, CpsatResult, CpsatStatus, CpsatTuning,
+    ConstChoiceMode, CpsatLaneModel, CpsatObjective, CpsatStatus, CpsatTuning,
     ChoiceCountRow, ChoiceRestrictions, CumulativePropagator, MakespanRows, SymmetryRows,
     OptionalConstraintGroup,
     ScratchTime, SelectChoiceMode, ValuShiftMode,
@@ -188,7 +188,7 @@ pub use config::{
 pub use legacy::{compute_asap, compute_alap};
 pub use cse_groups::{build_cse_groups, CseGroup, CseGroupResult};
 pub use bounds::{
-    AsapAlapTightening, CapacityLowerBoundResult, CpsatConfig, CpsatResultWithShift, LiveInterval,
+    AsapAlapTightening, CapacityLowerBoundResult, LiveInterval,
     SsaCpsatConfig, SsaCpsatHints, SsaCpsatResult,
     compute_capacity_lower_bound_global, compute_live_intervals, compute_max_latency_critical_path,
     compute_ssa_alap, compute_ssa_asap,
