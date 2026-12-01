@@ -39,20 +39,20 @@ Independent cross-checks (draft PRs at the time of writing): W8's per-tree-word 
 
 `--transform hash-tail-fold` (or `"hash-tail-fold"` in a plan's `transform` list) is a finished-SSA rule in `transform/critical_path.rs`. Readers that dead code elimination removes do not count against the guard. Under the values-only contract it rewrites the 32 final restores. At rounds 7–9 the branch bit reads the lazy word, so the rule leaves those alone ([hash-tail-calendar](hash-tail-calendar.md) is the true-bit route there). Op counts are unchanged.
 
-| Build (greedy, values-only; one build per arm at one setting; both PROVED and PASSED) | Without | With the fold |
+| Build (greedy, values-only; one build per arm at one setting; both PASSED, dataflow PROVED in local runs) | Without | With the fold |
 |---|---:|---:|
 | 4 rounds, batch 256, shaped greedy, `--cached-select bits`, justify 10 | 271 | 270 |
 | 6 rounds, same | 416 | 415 |
 | 16 rounds, the 895 plan (`stage1-graded-address-895-plan.json`) | 895 | 896 |
 
-**Neighbourhood comparison (W2, branch study/integration2, which merges this PR's head 6582167e).** Same configuration as the pinned test, over the justified greedy neighbourhood: 5 settings (plan, stagger ±1, groups-in-flight one step down, inflation 0.98). Every build PROVED and PASSED.
+**Neighbourhood comparison (W2, integration branch study/integration2, which merges this PR's head 6582167e; logs not in the repo).** Same configuration as the pinned test, over the justified greedy neighbourhood: 5 settings (plan, stagger ±1, groups-in-flight one step down, inflation 0.98). Every build PROVED and PASSED.
 
 | Rounds | Control, min [all] | Fold, min [all] | Verdict |
 |---:|---|---|---|
 | 4 | 270 [270, 270, 271, 271, 271] | **269** [269, 270, 270, 270, 272] | pays by 1 |
 | 6 | 414 [414, 415, 415, 416, 416] | **413** [413, 414, 415, 415, 418] | pays by 1 |
 
-At 16 rounds the fold is one ingredient of the current best, **892**: cached pair + fold + header read + pointer increments + R15 overlap ×8 + R4 overlap ×8, no vector constants, 892 on 4 of the 8 justified settings. Its own 16-round contribution is not isolated: the arms that leave it out also carry vector constants, and both give 895. (Logs: `~/.cache/anthropic-perf-eval/frontier/892/small/fold_r{4,6}.json`, `integration_log.jsonl`.)
+At 16 rounds the fold's own contribution is not isolated. (Logs: `~/.cache/anthropic-perf-eval/frontier/892/small/fold_r{4,6}.json`; not in the repo.)
 
 Each row of the table above it is a single greedy build per arm at the plan's own settings, so a one-cycle difference is within the greedy's noise. The 4- and 6-round rows are pinned as regression checks, not claimed as gains. A gain needs the control-versus-variant minimum over a greedy-settings neighbourhood (W2's transform axis, #273). The 16-round kernels were checked with `./scripts/check_upstream.sh --strict` locally, not in CI.
 
