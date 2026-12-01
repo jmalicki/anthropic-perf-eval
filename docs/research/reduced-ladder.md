@@ -14,7 +14,7 @@ kernel), `public-motif` (a public mechanism re-emitted at this shape), `semantic
 only), `serial-control` (a deliberately serial re-implementation: a verdict against it is not a native-vs-public
 measurement), `none`.
 
-Measured at `2410dba2`, `28e1b4f4` with 256 sampled cases per fragment rung (where the rung samples).
+Measured at `2410dba2`, `28e1b4f4`, `387cc48d+dirty` with 256 sampled cases per fragment rung (where the rung samples).
 
 ## Open deficiencies
 
@@ -34,8 +34,6 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 | `slice/h10-b32-r16/895-vs-880` | W1 | LOSE by 4 | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
 | `861-d5-d6-group0` | W5 | NO-NATIVE | native lowering on the exported 861 boundary | not started |
 | `861-d5-d6-group1-tail` | W5 | NO-NATIVE | native lowering on the exported 861 boundary | not started |
-| `880-group-packet/full` | W1 | NO-NATIVE | 8-lane packet lowering (extend warm-packet to the full group) | not started |
-| `880-group-packet/half` | W1 | NO-NATIVE | 8-lane packet lowering (extend warm-packet to the full group) | not started |
 | `kiet865-d5d6-group0` | W5 | NO-NATIVE | 4-word record D5/D6 lowering | not started |
 | `drain/8` | W3 | run in PR #254 + tail reallocation; verdict not imported | R28 hash-tail fold, tail scratch reallocation | not started |
 | `hash-tail/fragment` | W3 | run in PR #253; verdict not imported | R28 hash-tail fold | not started |
@@ -45,6 +43,10 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 | `setup/cached-pairs` | NW-B | run in PR #257; verdict not imported | cached-pair setup fix | compiler emits it |
 | `startup/4` | W2 | run in PR #241 / #252 (scripts/research/endpoint_rungs.py); verdict not imported | R30 header read, R35 pointer increments | not started |
 | `startup/8` | W2 | run in PR #241 / #252; verdict not imported | R30 header read, R35 pointer increments | not started |
+| `880-group-packet/full` | W1 | BEAT by 1 (spec-inferred native) | move spec packet inference (spec_packet_choice) into the compiler's emission choices | hand-written match |
+| `880-group-packet/half` | W1 | MATCH (spec-inferred native) | move spec packet inference (spec_packet_choice) into the compiler's emission choices | hand-written match |
+| `spec-packet/full` | W1 | BEAT by 1 (spec-inferred native) | move spec packet inference (spec_packet_choice) into the compiler's emission choices | hand-written match |
+| `spec-packet/half` | W1 | MATCH (spec-inferred native) | move spec packet inference (spec_packet_choice) into the compiler's emission choices | hand-written match |
 | `warm-packet/full` | W1 | BEAT by 1 (hand-written native) | emit the packet lowering from the compiler (spec-packet inference is the route) | hand-written match |
 | `warm-packet/half` | W1 | MATCH (hand-written native) | emit the packet lowering from the compiler (spec-packet inference is the route) | hand-written match |
 
@@ -56,8 +58,8 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 | `warm-packet/half` | W1 | half | 5 | 5 | MATCH | 0 | ≥5 (native lowering family (blind_reduced_kernel forms)) | 4/0/4/0/4 | 4/0/4/0/1 | public-tape |
 | `spec-packet/full` | W1 | full | 4 | 5 | BEAT by 1 | 0 | ≥4 (native lowering family (inferred choices)) | 8/0/6/0/4 | 4/0/4/0/1 | public-tape |
 | `spec-packet/half` | W1 | half | 5 | 5 | MATCH | 0 | ≥5 (native lowering family (inferred choices)) | 11/0/5/0/3 | 4/0/4/0/1 | public-tape |
-| `880-group-packet/full` | W1 | full | — | 6 | NO-NATIVE | — | ≥6 (reference fixed DAG) | — | 8/0/8/0/2 | public-tape |
-| `880-group-packet/half` | W1 | half | — | 9 | NO-NATIVE | — | ≥9 (reference fixed DAG) | — | 8/0/8/0/2 | public-tape |
+| `880-group-packet/full` | W1 | full | 5 | 6 | BEAT by 1 | 0 | ≥6 (reference fixed DAG); ≥5 (native lowering family (inferred choices)) | 25/0/10/0/5 | 8/0/8/0/2 | public-tape |
+| `880-group-packet/half` | W1 | half | 9 | 9 | MATCH | 0 | ≥9 (reference fixed DAG); ≥9 (native lowering family (inferred choices)) | 22/0/9/0/6 | 8/0/8/0/2 | public-tape |
 | `bank-handoff/full` | W1 | full | 5 | — | NO-REFERENCE | 0 | ≥5 (native lowering family) | 10/4/1/1/1 | — | none |
 | `kiet865-d5d6-group0` | W5 | full | — | (9 span) | NO-NATIVE | — | — | — | 24/0/8/0/2 | public-tape |
 | `861-d5-d6-group0` | W5 | full | — | (9 span) | NO-NATIVE | — | — | — | 0/1/2/13/1 | public-tape |
@@ -122,8 +124,8 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 - **`warm-packet/half`** (light). Interface: 4 pointers P, 4 states S, 4 Boolean B (scratch) -> X=S^mem[P+2], C=mem[P+B]; memory read-only; 39-word compact scratch. Contract: FragmentMemory: memory immutable, scratch outputs at fixed ports. Native: scripts/research/blind_reduced_kernel.py (hand-modelled forms, CP-SAT). Reference: 880 donor fragment (reduced_880_even.json) retimed by CP-SAT, compacted to 39 words. Doc: `docs/research/warm-reference-comparison.md`.
 - **`spec-packet/full`** (light). Interface: 4 pointers P, 4 states S, 4 Boolean B (scratch) -> X=S^mem[P+2], C=mem[P+B]; memory read-only; 39-word compact scratch. Contract: FragmentMemory: memory immutable, scratch outputs at fixed ports. Native: scripts/research/spec_packet_choice.py (choices inferred from a scalar spec). Reference: 880 donor fragment retimed (as warm-packet). Doc: `docs/research/spec-packet-choice.md`.
 - **`spec-packet/half`** (light). Interface: 4 pointers P, 4 states S, 4 Boolean B (scratch) -> X=S^mem[P+2], C=mem[P+B]; memory read-only; 39-word compact scratch. Contract: FragmentMemory: memory immutable, scratch outputs at fixed ports. Native: scripts/research/spec_packet_choice.py (choices inferred from a scalar spec). Reference: 880 donor fragment retimed (as warm-packet). Doc: `docs/research/spec-packet-choice.md`.
-- **`880-group-packet/full`** (light). Interface: 8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only. Contract: memory immutable; observables at the donor's scratch words. Native: MISSING: no native synthesis of the full 8-lane group (W4). Reference: scripts/research/reduced_exact.py on reduced_880_group.json. Needs: native: extend blind_reduced_kernel.warm_packet to 8 lanes (W4). Doc: `docs/research/reduced-exact-packet.md`.
-- **`880-group-packet/half`** (light). Interface: 8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only. Contract: memory immutable; observables at the donor's scratch words. Native: MISSING: no native synthesis of the full 8-lane group (W4). Reference: scripts/research/reduced_exact.py on reduced_880_group.json. Needs: native: extend blind_reduced_kernel.warm_packet to 8 lanes (W4). Doc: `docs/research/reduced-exact-packet.md`.
+- **`880-group-packet/full`** (light). Interface: 8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only. Contract: memory immutable; observables at the donor's scratch words. Native: scripts/research/group_packet_native.py: the 8-lane scalar spec lowered by spec_packet_choice. Reference: scripts/research/reduced_exact.py on reduced_880_group.json. Doc: `docs/research/reduced-exact-packet.md`.
+- **`880-group-packet/half`** (light). Interface: 8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only. Contract: memory immutable; observables at the donor's scratch words. Native: scripts/research/group_packet_native.py: the 8-lane scalar spec lowered by spec_packet_choice. Reference: scripts/research/reduced_exact.py on reduced_880_group.json. Doc: `docs/research/reduced-exact-packet.md`.
 - **`bank-handoff/full`** (light). Interface: X = H ^ (H&1 ? R : L) over 8 lanes; optional cover store of Q at B-1+(H0&1). Contract: FragmentMemory with one writable cover window. Native: scripts/research/blind_reduced_kernel.py --benchmark bank-handoff. Reference: none: the 861 cut has different live-ins and frame (no donor timing). Needs: reference: a public D5->D6 fragment re-cut to this interface. Doc: `docs/research/blind-reduced-kernel.md`.
 
 ### public-fragment

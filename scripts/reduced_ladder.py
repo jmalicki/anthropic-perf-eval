@@ -100,7 +100,9 @@ class Rung:
     doc: str = ""
     # Gate bookkeeping (WORKER_RULES: every LOSE / NO-NATIVE rung is a tracked defect).
     owner: str = "W1"
-    native_kind: str = "compiler"  # compiler (what the compiler emits at this shape) | hand-written | none
+    # compiler (what generate_ssa_kernel emits at this shape) | spec-inferred (a research lowering
+    # derived from a spec, not the compiler) | hand-written | none
+    native_kind: str = "compiler"
     fix: str = ""  # the optimisation known to close the defect, if any
     fix_state: str = "not started"  # not started | hand-written match | compiler emits it | landed
     reported: str = ""  # external rungs: the owner's reported verdict and where (not run here)
@@ -262,11 +264,20 @@ def _group_packet(profile: str):
         seeds = min(ctx.cases, 128)
         check(ops, spec, solved, caps, seeds)
         program = bundles(ops, solved["times"])
+        from scripts.research.group_packet_native import build as native_build
+
+        native = native_build(profile, cases=ctx.cases)
         return Outcome(
+            native=Program(native["cycles"], native["issues"],
+                           f"replay vs the literal scalar spec and the FragmentMemory frame (reads inside the "
+                           f"declared words, no writes), {native['cases']} sampled entry states incl. aliasing",
+                           note=f"spec-inferred packets (scripts/research/group_packet_native.py), {native['packets']} "
+                                f"packets; literal lowering {native['literal_cycles']} cycles"),
             reference=Program(solved["upper_bound"], issue_counts(program),
                               f"donor-vs-retimed scratch and memory equality + 880-full-packet oracle, {seeds} seeds",
                               note="880 group-0 ops (8 packet loads, 8 root XORs, 2 vselects), retimed"),
-            bounds=[Bound(solved["lower_bound"], "reference fixed DAG", f"CP-SAT {solved['status']}")],
+            bounds=[Bound(solved["lower_bound"], "reference fixed DAG", f"CP-SAT {solved['status']}"),
+                    Bound(native["lower"], "native lowering family (inferred choices)", f"CP-SAT {native['status']}")],
         )
     return run
 
@@ -276,9 +287,9 @@ for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1"))
         name=f"880-group-packet/{_profile}", family="warm-fragment",
         interface="8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only",
         machine=_caps, contract="memory immutable; observables at the donor's scratch words",
-        native_how="MISSING: no native synthesis of the full 8-lane group (W4)",
+        native_how="scripts/research/group_packet_native.py: the 8-lane scalar spec lowered by spec_packet_choice",
         reference_how="scripts/research/reduced_exact.py on reduced_880_group.json", reference_kind="public-tape",
-        run=_group_packet(_profile), needs="native: extend blind_reduced_kernel.warm_packet to 8 lanes (W4)",
+        run=_group_packet(_profile),
         doc="docs/research/reduced-exact-packet.md"))
 
 
@@ -656,9 +667,9 @@ def annotate(prefix: str, **fields) -> None:
 
 annotate("warm-packet/", native_kind="hand-written", fix_state="hand-written match",
          fix="emit the packet lowering from the compiler (spec-packet inference is the route)")
-annotate("spec-packet/", native_kind="compiler", fix_state="compiler emits it",
-         fix="packet reads inferred from the scalar spec")
-annotate("880-group-packet/", native_kind="none", fix="8-lane packet lowering (extend warm-packet to the full group)")
+SPEC_FIX = "move spec packet inference (spec_packet_choice) into the compiler's emission choices"
+annotate("spec-packet/", native_kind="spec-inferred", fix_state="hand-written match", fix=SPEC_FIX)
+annotate("880-group-packet/", native_kind="spec-inferred", fix_state="hand-written match", fix=SPEC_FIX)
 annotate("bank-handoff/", native_kind="hand-written")
 annotate("kiet865-", owner="W5", native_kind="none", fix="4-word record D5/D6 lowering")
 annotate("861-", owner="W5", native_kind="none", fix="native lowering on the exported 861 boundary")
@@ -767,8 +778,8 @@ def deficiencies(results: dict) -> list[tuple]:
             rows.append((1, 0, name, rung, status))
         elif rung.family == "external":
             rows.append((2, 0, name, rung, rung.reported))
-        elif status.split()[0] in PASSING and rung.native_kind == "hand-written":
-            rows.append((3, 0, name, rung, status + " (hand-written native)"))
+        elif status.split()[0] in PASSING and rung.native_kind != "compiler":
+            rows.append((3, 0, name, rung, f"{status} ({rung.native_kind} native)"))
         elif status.split()[0] not in PASSING and status not in ("NO-REFERENCE", "NOT RUN"):  # errors
             rows.append((2, 0, name, rung, status))
     return sorted(rows, key=lambda r: (r[0], r[1], r[2]))
