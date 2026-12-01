@@ -142,6 +142,7 @@ This agrees with W3's write-provenance trace (`scripts/research/node_c5_provenan
   - 510 encodes act on tree words delivered by VLOAD lanes.
   - The 511th encodes the root: one scalar XOR of C5 with a broadcast of `tree[0]`, at cycle 10 on seeds 123 and 9241. Its operand carries no input-value taint, so this partition counts it as tree preprocessing.
   - An earlier version of W3's table counted that lane as a restore (769 + 510).
+  - On seed 9241 the same 510 VLOAD-lane encodes execute, but one of them is `dead` in this partition: its encoded word is never read on that seed's dispatch path. W3's count is by operand provenance, so it stays at 511.
 - **The +256 is not excess work.** The +256 in the hash-repair row and the −256 d8 adjustment net out within this partition. The −260 "other XOR roles" in [child-xor-accounting.md](child-xor-accounting.md) is the same 256.
 - **What is left against 861.** Of the lanes the hash trace matches to a mechanism, only the parity difference (+4) remains. The real XOR excess is the 768 sibling-arm lanes in `select/route`.
 
