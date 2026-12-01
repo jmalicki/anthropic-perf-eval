@@ -764,8 +764,14 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
         print(f"  RELAXED-SCRATCH kernel (not valid on the machine): simulating with {scratch_size} scratch words")
     # The kernel's saved preconditions always apply (they carry the values it was built for); an
     # explicit contract replaces the region rules, adds preconditions of its own, and must agree
-    # with the saved ones. Preconditions still without a value take the validated shape's.
+    # with the saved ones. Preconditions still without a value take the validated shape's. A saved
+    # precondition always carries the value it was built for: builds never write a null, so a null
+    # in a file is refused rather than filled from the shape being validated.
     saved_contract = MemoryContract.from_record(saved_params)
+    unvalued = [name for name, value in saved_contract.preconditions if value is None]
+    if unvalued:
+        print(f"\nREFUSED - the saved kernel declares preconditions without values: {', '.join(unvalued)}")
+        return 1
     try:
         contract = saved_contract if memory_contract is None else \
             MemoryContract.parse(memory_contract).with_declared(saved_contract)
