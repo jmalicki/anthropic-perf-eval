@@ -14,7 +14,7 @@ GROUPS = BATCH // 8
 
 def _family(**extra):
     # The shallow family table (depth 3, two levels) serves groups 0..7.
-    return _options(DEPTH, BATCH) | {"shallow_packet_groups": [8, 8], "packet_layout": "child-first"} | extra
+    return _options(DEPTH, BATCH) | {"shallow_packet_groups": [8], "packet_layout": "child-first"} | extra
 
 
 def _record(**extra):
@@ -47,3 +47,22 @@ def test_group_cannot_read_record_and_family_table_at_one_depth():
 def test_record_words_must_avoid_family_words():
     with pytest.raises(ValueError, match="overlap a family table"):
         _build(_family(packet_records=[_record(offset=0)]))
+
+
+# Instruction sha256 of family-only and plain builds, equal to main at 14517535 (#291):
+# records beside the family must leave default emission unchanged.
+IDENTITY = {
+    "family": "12f277f2829e55a3b58363a050d903c28bec4902de16187226a374f686e3c428",
+    "plain": "e4a066acefd4a20731115f641849993ab96ad01658ff6a3b92c6cab1e1f7a6bc",
+}
+
+
+@pytest.mark.parametrize("name", sorted(IDENTITY))
+def test_default_emission_identity(name):
+    import hashlib
+    import json
+
+    extra = {"shallow_packet_groups": [8]} if name == "family" else {}
+    instructions, _ = _build(_options(DEPTH, BATCH) | extra)
+    digest = hashlib.sha256(json.dumps(instructions, separators=(",", ":")).encode()).hexdigest()
+    assert digest == IDENTITY[name]
