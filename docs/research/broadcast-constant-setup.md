@@ -222,6 +222,23 @@ The compiler change is a choice per constant, {broadcast, derived}:
 - The greedy derives a constant only when its chain is ready no later than its broadcast would be.
 - It is a follow-up to #258.
 
+### 3a″. The setup rung with per-constant deadlines (corrected metric)
+
+`setup_fragment --deadlines-of SSA KERNEL` replaces "ready alone" for this question. It scores each lowering of a build's all-broadcast cone by **lateness**: for each constant, its ready cycle minus the cycle at which the build's own schedule first uses it. The cone is scheduled earliest-deadline-first, executed, and checked against the build's values.
+
+On W2's 892 build (CP+FOLD+HR+PI+R15-8+R4-8, plan/justify-10):
+
+| Lowering | LOAD / FLOW | Last vector ready | Late constants | Total lateness |
+|---|---:|---:|---:|---:|
+| as built (broadcasts) | 19 / 13 | 16 | 0 | 0 |
+| vector-constants, all twelve | 13 / 9 | 12 | 1 (4097) | 2 cycles |
+| vector-constants, original nine | 15 / 9 | 12 | 0 | 0 |
+| per-constant rule | 14 / 9 | 12 | 0 | 0 |
+
+- **What the rule selects.** It derives a constant when its ones-vector chain is ready (depth + 1) no later than its first use. Here it selects the nine plus 16896: depth 5, ready 6, first use 7. It rejects 4097: ready 6, first use 4.
+- **The ranking is now the right way round.** The twelve-constant set is late; the nine and the rule are on time and free 4–5 LOAD roots and 4 FLOW roots.
+- **Caveats.** The deadlines come from the broadcast schedule, and a schedule that uses the freed slots may move first uses earlier. This fragment does not reproduce W2's 16-round 895 for vector-constants. That run also lost the plan's address forms (+256 lanes; section 3a′ and the message to W2), so its VC cost has to be re-measured with the forms carried.
+
 ### 3b. Change #2 implemented (PR #257): the gate and the 16-round build
 
 The compiler change is in #257, made during build slot B. A bits-flow pair's `high` is now `vbroadcast(t1)`. The delta is emitted only for `bits` leaves. Bits-flow leaf selects are plain SelectChoices, and their FMA form shares `high − base` per pair through CP-SAT CSE groups.

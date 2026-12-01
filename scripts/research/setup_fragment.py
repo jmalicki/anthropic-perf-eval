@@ -1096,6 +1096,60 @@ def cone_reading(ssa_path, kernel):
             "cpsat": status, "checked": f"executed, live-outs vs the build's own broadcast values, seeds {list(SEEDS)}"}
 
 
+ONES_DEPTH = {}  # value -> VALU levels from cycle 0 in the ones-vector chain (ready = depth + 1)
+for _v, _op, _srcs in ONES_DERIVATIONS:
+    ONES_DEPTH[_v] = 1 + max((ONES_DEPTH[s] for s in _srcs), default=-1)
+
+
+def lateness(low, sched, deadlines):
+    """Per live-out: ready cycle minus the cycle the kernel first uses it (positive = late)."""
+    late = {v: sched.ready_by[v] - deadlines[oid] for v, oid in low.live_outs.items() if oid in deadlines}
+    return {"late": sum(1 for x in late.values() if x > 0), "lateness": sum(max(0, x) for x in late.values()),
+            "max_lateness": max([0, *late.values()])}
+
+
+def deadline_reading(ssa_path, kernel):
+    """The setup rung with per-constant deadlines: the all-broadcast cone of a compiler build,
+    lowered four ways (as built; every derivable vector constant from the ones vector; the
+    original nine; the per-constant rule), each scheduled earliest-deadline-first on its own and
+    scored by lateness against the first use of each constant in the build's own schedule. A
+    constant ready after its first use delays the body, whatever the cone's overall ready cycle;
+    "ready alone" (the last vector's ready cycle) cannot see that. Executed and checked against
+    the build's own broadcast values."""
+    use_shape(ssa_path)
+    ssa = load_ssa(ssa_path)
+    roots = all_broadcasts(ssa_path)
+    deadlines = first_use(ssa_path)
+    expected = {seed: record_values(kernel, ssa_path, set(roots), seed) for seed in SEEDS}
+    # Per-constant rule: derive v only if its chain is ready no later than its first use.
+    base = lowering_native(roots, ssa)
+    by = {o.name: o for o in base.ops}
+    ops_of = {o.name: o for o in base.ops}
+    value_first_use = {}
+    for oid in roots:
+        o = by.get(f"n{oid}")
+        src = ops_of.get(next((x.name for x in base.ops if x.dst == o.srcs[0]), ""), None) if o else None
+        if src is not None and src.opcode in ("const", "add_imm"):
+            v = src.imm % 2 ** 32
+            value_first_use[v] = min(value_first_use.get(v, 10 ** 9), deadlines.get(oid, 10 ** 9))
+    rule = {v for v, fu in value_first_use.items() if v in ONES_DEPTH and ONES_DEPTH[v] + 1 <= fu}
+    lows = [base, lowering_vector_constants(roots, ssa, name="vector-constants (all)"),
+            lowering_vector_constants(roots, ssa, only=NINE, name="vector-constants (nine)"),
+            lowering_vector_constants(roots, ssa, only=rule, name="vector-constants (per-constant rule)")]
+    out = []
+    for low in lows:
+        sch = schedule(low.ops, low.live_outs, 0, deadlines)
+        execute(low, sch, expected)
+        counts = defaultdict(int)
+        for o in low.ops:
+            counts[o.engine] += 1
+        out.append({"lowering": low.name, "lanes": sum(o.lanes for o in low.ops), "issues": dict(counts),
+                    "ready_all": sch.ready} | lateness(low, sch, deadlines))
+    return {"build": str(ssa_path), "rule_derives": sorted(v if v < 2 ** 31 else v - 2 ** 32 for v in rule),
+            "first_use": {str(v if v < 2 ** 31 else v - 2 ** 32): fu for v, fu in sorted(value_first_use.items())},
+            "lowerings": out}
+
+
 def cp_txt(al):
     c = al.get("cpsat")
     if not c or c["best"] is None:
@@ -1131,9 +1185,14 @@ def main():
     p.add_argument("--cone-of", nargs=2, type=Path, metavar=("SSA_JSON", "KERNEL"), action="append",
                    help="cycles-to-ready of the all-broadcast cone of a compiler build (any shape), "
                         "executed on images of that shape; repeatable")
+    p.add_argument("--deadlines-of", nargs=2, type=Path, metavar=("SSA_JSON", "KERNEL"),
+                   help="setup rung with per-constant first-use deadlines on a compiler build's cone")
     p.add_argument("--build", nargs=2, type=Path, metavar=("SSA_JSON", "KERNEL"),
                    help="cached-pairs: also the pair arms of this compiler build (native-build)")
     a = p.parse_args()
+    if a.deadlines_of:
+        print(json.dumps(deadline_reading(*a.deadlines_of), indent=1))
+        return
     if a.cone_of:
         for ssa_path, kernel in a.cone_of:
             print(json.dumps(cone_reading(ssa_path, kernel)))
