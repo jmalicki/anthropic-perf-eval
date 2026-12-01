@@ -1729,6 +1729,43 @@ impl SsaTickTockKernelBuilder {
         self.deep_pointer_active.get(round).is_some_and(|groups| groups[group])
     }
 
+    fn scalar_terminal_payload(&self, round: usize, group: usize) -> bool {
+        self.config.spec.deep_pointer_scalar_payload.contains(&[round, group])
+    }
+
+    fn mixed_scalar_payload(&mut self, group: usize, address: VReg, depth: usize) {
+        let last = level_last_index(depth);
+        let first = last / 2;
+        let addresses = self.emit.decompose_vector(address);
+        let (payload, lanes) = self.emit.fresh_vector_group();
+        for (address, lane) in addresses.into_iter().zip(lanes) {
+            self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Tree, first, last + 1));
+            self.emit.emit_load_into(address, lane);
+        }
+        let input = self.ctx.deep_pointer_input[group].take().unwrap_or_else(|| {
+            self.emit.emit_valu(Opcode::Xor, self.ctx.all_val[group].unwrap(),
+                self.ctx.v_stage5_xor.unwrap())
+        });
+        self.ctx.all_val[group] = Some(self.emit.emit_valu(Opcode::Xor, payload, input));
+        self.ctx.packet_mixed[group] = true;
+    }
+
+    fn scalar_terminal_bias(&mut self) -> (VReg, VReg) {
+        if let Some(bias) = self.ctx.deep_terminal_scalar_bias {
+            return bias;
+        }
+        // A left-bit b selects heap child 2*i + 2 - b. Starting from
+        // P = B + i - k, the scalar address is 2*P + (2*k + 2 - B) - b.
+        // B is the runtime tree pointer, shared by both header layouts.
+        let lane = self.config.spec.deep_pointer_mode.window_lane().unwrap();
+        let offset = self.emit.emit_const_choice((2 * lane + 2) as i64);
+        let scalar = self.emit.emit_alu(Opcode::Sub, offset, self.ctx.forest_p.unwrap());
+        let base = self.emit.emit_vbroadcast(scalar);
+        let minus_one = self.emit.emit_valu(Opcode::Sub, base, self.ctx.v_1.unwrap());
+        self.ctx.deep_terminal_scalar_bias = Some((base, minus_one));
+        (base, minus_one)
+    }
+
     fn mixed_window(&mut self, group: usize, address: VReg, depth: usize, lane: usize) {
         let n_nodes = self.config.spec.n_nodes as i64;
         let last = level_last_index(depth);
@@ -1805,8 +1842,13 @@ impl SsaTickTockKernelBuilder {
             self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), parity)
         } else if mode == DeepPointerMode::WindowFlow {
             let bit = self.emit.emit_valu(Opcode::And, value, one);
-            let addend = self.emit.emit_vselect(bit, self.ctx.deep_pointer_bias_minus_one.unwrap(),
-                self.ctx.deep_pointer_bias.unwrap());
+            let next_round = self.emit.current_round.unwrap() + 1;
+            let (base, minus_one) = if self.scalar_terminal_payload(next_round, group) {
+                self.scalar_terminal_bias()
+            } else {
+                (self.ctx.deep_pointer_bias.unwrap(), self.ctx.deep_pointer_bias_minus_one.unwrap())
+            };
+            let addend = self.emit.emit_vselect(bit, minus_one, base);
             self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), addend)
         } else {
             let bit = self.emit.emit_valu(Opcode::And, value, one);
@@ -1982,6 +2024,10 @@ impl SsaTickTockKernelBuilder {
                 if carried {
                     let more = round.is_some_and(|r| self.deep_pointer_enabled(r + 1, g));
                     self.prepare_deep_pointer(g, v_addr, more);
+                    if round.is_some_and(|r| self.scalar_terminal_payload(r, g)) {
+                        self.mixed_scalar_payload(g, v_addr, tree_depth);
+                        continue;
+                    }
                     if let Some(lane) = mode.window_lane() {
                         self.mixed_window(g, v_addr, tree_depth, lane);
                         continue;

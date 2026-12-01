@@ -1,4 +1,5 @@
 """Exercise carried gathers at both ends of the leaf range."""
+import json
 import random
 
 import pytest
@@ -13,6 +14,7 @@ from upstream.tests import frozen_problem as upstream
     ("window", upstream), ("window", local),
     ("scalar", upstream), ("scalar", local),
     ("window-flow", upstream), ("window-flow", local),
+    ("mixed-terminal", upstream), ("mixed-terminal", local),
     ("window-7", upstream), ("window-8", local),
 ])
 def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
@@ -33,10 +35,14 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
     inputs = [representatives[15], representatives[30]] * (batch // 2)
     memory = isa.build_mem_image(tree, isa.Input([0] * batch, inputs, rounds))
     research_header = {"window-7": 7, "window-8": 8}.get(mode)
+    mixed = mode == "mixed-terminal"
+    start_count = 2 if mixed else 1
     options = args_to_build_kwargs(
         forest_height=height, batch_size=batch, rounds=rounds, use_greedy=True,
         tree_reduce_max_depth=2, index_form="mirrored", values_only=True,
-        deep_pointer_mode="window" if research_header else mode, deep_pointer_prefix=[0, 0, 0, 1, 0, 0, 0, 0, 0],
+        deep_pointer_mode="window" if research_header else ("window-flow" if mixed else mode),
+        deep_pointer_prefix=[0, 0, 0, start_count, 0, 0, 0, 0, 0],
+        deep_pointer_scalar_payload=[[height, 0]] if mixed else [],
         output_json=str(tmp_path / "schedule.json"), use_git_sha=False,
     )
     instructions, stats = build_tick_tock_kernel_ssa(
@@ -44,9 +50,17 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
     )
     assert not stats["budget_exceeded"]
     assert stats["deep_pointer_available"][3] == 2
-    assert sum(stats["deep_pointer_selected"]) == 1
-    assert stats["deep_pointer_start_prefix"][3] == 1
-    assert sum(stats["deep_pointer_start_prefix"]) == 1
+    assert sum(stats["deep_pointer_selected"]) == start_count
+    assert stats["deep_pointer_start_prefix"][3] == start_count
+    assert sum(stats["deep_pointer_start_prefix"]) == start_count
+    if mixed:
+        schedule = json.loads((tmp_path / "schedule.json").read_text())
+        payloads = {0: [], 1: []}
+        for op in schedule["ssa_ops"]:
+            info = op.get("source_info") or {}
+            if info.get("round") == height and info.get("phase") == "tree_access" and op["engine"] == "load":
+                payloads[info["group"]].append(op["opcode"])
+        assert payloads == {0: ["load"] * 8, 1: ["vload"] * 8}
     machine = isa.Machine(memory, instructions, isa.DebugInfo({}))
     machine.enable_pause = machine.enable_debug = False
     machine.run()
@@ -60,3 +74,12 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
 def test_standard_build_rejects_header_specializations():
     with pytest.raises(ValueError, match="deep_pointer_mode must be off, window, window-flow, or scalar"):
         args_to_build_kwargs(deep_pointer_mode="window-7")
+
+def test_terminal_payload_refuses_a_nonterminal_group():
+    options = args_to_build_kwargs(
+        forest_height=4, batch_size=16, rounds=5, use_greedy=True,
+        tree_reduce_max_depth=2, index_form="mirrored", values_only=True,
+        deep_pointer_mode="window-flow", deep_pointer_scalar_payload=[[3, 0]],
+    )
+    with pytest.raises(ValueError, match="portable carried leaf visits"):
+        build_tick_tock_kernel_ssa(**options)

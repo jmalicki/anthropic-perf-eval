@@ -270,6 +270,7 @@ EMISSION_DEFAULTS = {
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
+    "deep_pointer_scalar_payload": None,
     "packet_address_reuse_prefix": None,
     "packet_address_flow_bias": False,
     "pure_cse_classes": None,
@@ -564,6 +565,21 @@ def emission_options(get) -> dict:
         if value is None and isinstance(plan, dict):
             value = plan.get(name, plan.get("build_options", {}).get(name))
         options[name] = EMISSION_DEFAULTS[name] if value is None else value
+    payload_sites = get("deep_pointer_scalar_payload", missing)
+    if payload_sites is missing:
+        payload_sites = plan.get("deep_pointer_scalar_payload", plan.get("build_options", {}).get(
+            "deep_pointer_scalar_payload")) if isinstance(plan, dict) else None
+    if payload_sites is not None:
+        if not isinstance(payload_sites, (tuple, list)) or any(
+            not isinstance(site, (tuple, list)) or len(site) != 2
+            or any(type(index) is not int or index < 0 for index in site)
+            for site in payload_sites
+        ):
+            raise ValueError("deep_pointer_scalar_payload needs (round, group) pairs")
+        if len({tuple(site) for site in payload_sites}) != len(payload_sites):
+            raise ValueError("deep_pointer_scalar_payload sites must be distinct")
+        payload_sites = [list(site) for site in payload_sites]
+    options["deep_pointer_scalar_payload"] = payload_sites
     reuse_prefix = get("packet_address_reuse_prefix", missing)
     if reuse_prefix is missing:
         reuse_prefix = plan.get("packet_address_reuse_prefix", plan.get("build_options", {}).get(
