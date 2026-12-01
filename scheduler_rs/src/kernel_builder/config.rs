@@ -1094,6 +1094,9 @@ impl ProblemSpec {
         {
             return Err(format!("packet_family_exclude needs distinct groups below {}", self.n_groups()));
         }
+        if let Some(g) = self.shallow_scratch_groups.iter().find(|&&g| !self.in_family(g)) {
+            return Err(format!("shallow_scratch_groups names group {g}, which packet_family_exclude removes from the family"));
+        }
         if !self.shallow_packet_groups.is_empty() {
             let visits = if self.rounds >= 5 && self.forest_height >= 4 {
                 1 + (self.rounds - 5) / self.tree_height()
