@@ -216,6 +216,357 @@
      "lease_values": true
     }
    ]
+  },
+  "28-31 on 892": {
+   "packet_groups": 28,
+   "shallow_packet_groups": [
+    28,
+    28
+   ],
+   "packet_third_level_groups": 28,
+   "packet_address_reuse_prefix": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    28,
+    0,
+    0,
+    28,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "deep_pointer_prefix": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    28,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pack_xor_prefix": [
+    0,
+    0,
+    0,
+    0,
+    28,
+    0,
+    28,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    28
+   ],
+   "affine_packet_limit": 28,
+   "packet_grandchild_bank_limit": 28,
+   "packet_records": [
+    {
+     "depth": 3,
+     "offset": 256,
+     "fields": [
+      0,
+      1,
+      2
+     ],
+     "anchor": {
+      "field": 3,
+      "target_depth": 5,
+      "half_anchors": true
+     },
+     "users": [
+      28,
+      29,
+      30,
+      31
+     ],
+     "lease_values": true
+    },
+    {
+     "depth": 5,
+     "offset": 304,
+     "fields": [
+      2,
+      0,
+      1
+     ],
+     "lookup": "anchor",
+     "users": [
+      28,
+      29,
+      30,
+      31
+     ],
+     "lease_values": true
+    }
+   ],
+   "packet_strided_selects": [
+    [
+     15,
+     26,
+     2
+    ],
+    [
+     15,
+     24,
+     2
+    ],
+    [
+     15,
+     25,
+     2
+    ],
+    [
+     15,
+     27,
+     2
+    ],
+    [
+     4,
+     20,
+     2
+    ],
+    [
+     4,
+     24,
+     2
+    ],
+    [
+     4,
+     21,
+     2
+    ],
+    [
+     4,
+     26,
+     2
+    ],
+    [
+     4,
+     0,
+     2
+    ]
+   ]
+  },
+  "24-31 on 892": {
+   "packet_groups": 24,
+   "shallow_packet_groups": [
+    24,
+    24
+   ],
+   "packet_third_level_groups": 24,
+   "packet_address_reuse_prefix": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    24,
+    0,
+    0,
+    24,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "deep_pointer_prefix": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    24,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pack_xor_prefix": [
+    0,
+    0,
+    0,
+    0,
+    24,
+    0,
+    24,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    24
+   ],
+   "affine_packet_limit": 24,
+   "packet_grandchild_bank_limit": 24,
+   "packet_records": [
+    {
+     "depth": 3,
+     "offset": 256,
+     "fields": [
+      0,
+      1,
+      2
+     ],
+     "anchor": {
+      "field": 3,
+      "target_depth": 5,
+      "half_anchors": true
+     },
+     "users": [
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+     ],
+     "lease_values": true
+    },
+    {
+     "depth": 5,
+     "offset": 304,
+     "fields": [
+      2,
+      0,
+      1
+     ],
+     "lookup": "anchor",
+     "users": [
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+     ],
+     "lease_values": true
+    }
+   ],
+   "packet_strided_selects": [
+    [
+     4,
+     20,
+     2
+    ],
+    [
+     4,
+     21,
+     2
+    ],
+    [
+     4,
+     0,
+     2
+    ]
+   ]
+  }
+ },
+ "note_892": "On the 892 recipe the R15/R4 overlap selects (packet_strided_selects) sit on groups 24-31; a record user cannot also take a family strided select, so the 892 dose arms drop those rows for the dose groups. The 892 comparison therefore mixes the record dose with the loss of those overlap selects: run 'drop rows only' as a third arm to separate them.",
+ "drop_rows_only_on_892": {
+  "28-31": {
+   "packet_strided_selects": [
+    [
+     15,
+     26,
+     2
+    ],
+    [
+     15,
+     24,
+     2
+    ],
+    [
+     15,
+     25,
+     2
+    ],
+    [
+     15,
+     27,
+     2
+    ],
+    [
+     4,
+     20,
+     2
+    ],
+    [
+     4,
+     24,
+     2
+    ],
+    [
+     4,
+     21,
+     2
+    ],
+    [
+     4,
+     26,
+     2
+    ],
+    [
+     4,
+     0,
+     2
+    ]
+   ]
+  },
+  "24-31": {
+   "packet_strided_selects": [
+    [
+     4,
+     20,
+     2
+    ],
+    [
+     4,
+     21,
+     2
+    ],
+    [
+     4,
+     0,
+     2
+    ]
+   ]
   }
  }
 }
