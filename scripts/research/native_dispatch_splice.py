@@ -125,8 +125,23 @@ def splice(fixture):
         )
         for address in range(predicate_addresses[1], predicate_addresses[1] + 8)
     )
+    base_vreg = candidate["base_vreg"]
+    base_address = schedule["vreg_to_addr"][
+        f"VReg {{ id: {base_vreg}, width: Vector }}"
+    ]
+    assert base_address == 329
+    base_born = definitions[base_vreg]["cycle"]
+    assert not any(
+        base_born < cycle < 829 and is_write
+        for cycle, is_read, is_write in events[base_address]
+    )
+
     capture_available = available(capture_cycle, cut_cycle)
     scratch_available = set(available(cut_cycle, cut_cycle))
+    # New address-setup reads are absent from the original event inventory.
+    protected_base = set(range(base_address, base_address + 8))
+    capture_available.difference_update(protected_base)
+    scratch_available.difference_update(protected_base)
 
     def takeblock(pool, width=8):
         for index in range(0, 1536):
@@ -180,16 +195,6 @@ def splice(fixture):
     scratch_map = {0: zero_address, 9: constant_address, 10: constant_address + 1}
     for index in range(24):
         scratch_map[32 + index] = table_address + index
-    base_vreg = candidate["base_vreg"]
-    base_address = schedule["vreg_to_addr"][
-        f"VReg {{ id: {base_vreg}, width: Vector }}"
-    ]
-    assert base_address == 329
-    base_born = definitions[base_vreg]["cycle"]
-    assert not any(
-        base_born < cycle < 829 and is_write
-        for cycle, is_read, is_write in events[base_address]
-    )
 
     def bind(value, width):
         address = takeblock(scratch_available, width)

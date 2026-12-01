@@ -7,3 +7,9 @@ def test_unhoisted_fixed_case_fragment_schedule():
     assert result["operation_count"] == 66
     assert result["lower_cycles"] == result["cycles"] == 15
     assert len(result["critical_path"]) == 15
+
+
+def test_unknown_never_reports_witness():
+    result = solve(time_limit_seconds=0)
+    assert result["status"] == "UNKNOWN"
+    assert "cycles" not in result

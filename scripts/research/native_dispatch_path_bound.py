@@ -30,7 +30,7 @@ def access(engine, slot):
     raise ValueError(engine)
 
 
-def solve():
+def solve(time_limit_seconds=20):
     program = materialize_from_bits()
     selected = list(program[:11]) + [
         program[11],
@@ -41,7 +41,12 @@ def solve():
     operations = []
     last_write = {}
     last_reads = {}
-    dependencies = set()
+    dependencies = {}
+
+    def add_dependency(source, target, latency):
+        pair = (source, target)
+        dependencies[pair] = max(dependencies.get(pair, 0), latency)
+
     stage_operations = []
 
     for tick, successor in enumerate(selected):
@@ -54,16 +59,17 @@ def solve():
                 batch.append((index, reads, writes))
                 for address in reads:
                     if address in last_write:
-                        dependencies.add((last_write[address], index))
+                        add_dependency(last_write[address], index, 1)
                 for address in writes:
                     if address in last_write:
-                        dependencies.add((last_write[address], index))
+                        add_dependency(last_write[address], index, 1)
                     for prior in last_reads.get(address, []):
-                        dependencies.add((prior, index))
+                        add_dependency(prior, index, 0)
         for index, reads, writes in batch:
             for address in writes:
                 last_write[address] = index
                 last_reads[address] = []
+        for index, reads, writes in batch:
             for address in reads:
                 last_reads.setdefault(address, []).append(index)
     stage_operations = [
@@ -80,8 +86,8 @@ def solve():
     start_times = [
         model.NewIntVar(0, 14, f"t{index}") for index in range(len(operations))
     ]
-    for address, successor in dependencies:
-        model.Add(start_times[successor] >= start_times[address] + 1)
+    for (address, successor), latency in dependencies.items():
+        model.Add(start_times[successor] >= start_times[address] + latency)
     for index in range(4):
         for operation in stage_operations[11 + index]:
             model.Add(start_times[operation] >= start_times[flows[index]] + 1)
@@ -99,22 +105,26 @@ def solve():
     model.AddMaxEquality(finish, start_times)
     model.Minimize(finish)
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = 20
+    solver.parameters.max_time_in_seconds = time_limit_seconds
     solver.parameters.num_search_workers = 8
     status = solver.Solve(model)
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return {"status": solver.StatusName(status), "operation_count": len(operations)}
     control = []
     for index in range(4):
         for operation in stage_operations[11 + index]:
             if operation != flows[index + 1]:
                 control.append((flows[index], operation))
         control.append((flows[index], flows[index + 1]))
-    edges = dependencies | set(control)
+    edges = dict(dependencies)
+    for edge in control:
+        edges[edge] = max(edges.get(edge, 0), 1)
     dist = [1] * len(operations)
     prev = [None] * len(operations)
     for index in range(len(operations)):
-        for address, successor in edges:
-            if successor == index and dist[address] + 1 > dist[successor]:
-                dist[successor] = dist[address] + 1
+        for (address, successor), latency in edges.items():
+            if successor == index and dist[address] + latency > dist[successor]:
+                dist[successor] = dist[address] + latency
                 prev[successor] = address
     index = max(range(len(operations)), key=lambda index: dist[index])
     chain = []
