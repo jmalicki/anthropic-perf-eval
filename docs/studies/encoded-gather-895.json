@@ -28,6 +28,10 @@
       "cycles": 1039,
       "values_only": true,
       "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
       "peak": 1509,
       "slots": {
         "alu": 7470,
