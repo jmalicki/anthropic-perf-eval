@@ -1,0 +1,110 @@
+# Endpoint fill: why the 895 idles at start-up and drain, and four rewrites that remove most of it
+
+**Status: analysis and certified window bounds only. No kernel was built.** Every number below is a property of a fixed op graph under the lane-relaxed window relaxation of [frontier-capacity.md](frontier-capacity.md) (vector ops split into eight lanes, the two arithmetic engines pooled at 60 lanes per cycle, scratch read-after-write edges only, capacity outside the window free). A smaller certified idle bound is a necessary condition for a shorter schedule of that graph, not a schedule. Floors are per emission.
+
+Result in one line: four local rewrites of the graded 895's op graph, none of which adds work, lower the certified endpoint idle from **339 to 222 lanes** (head 195 → 106, tail 144 → 116) and the conditional floor of that graph from **894 to 892**. The tail then matches every public kernel (116). The head stays 54 lanes above the 864's 52, and what is left of it is gated by the first data loads.
+
+## 1. What gates the head and the tail
+
+`python -m scripts.research.endpoint_fill KERNEL --characterise` lifts a tape to the lane DAG and reports, per ASAP level (head) and per height to the end (tail), the arithmetic lanes, loads and flow ops at that level. Certified idle from `solver.dag_windows` (LP duals checked in integers), width 6:
+
+| Tape | Head idle (lanes) | Tail idle | Work lanes | Conditional floor | Executed cycles |
+|---|---:|---:|---:|---:|---:|
+| Ours, graded 895 | 195 | 144 | 53,270 | 894 | 895 |
+| Public 880 | 63 | 116 | 52,330 | 876 | 880 |
+| Public 864 | 52 | 116 | 51,665 | 864 | 864 |
+| Public 865 | 66 | 116 | 51,704 | 865 | 865 |
+
+The 895 and 880 rows reproduce [frontier-capacity.md](frontier-capacity.md) (24.375 / 18 eq and 7.875 / 14.5 eq) from the raw tapes. The 861 has indirect jumps and is out of scope for this straight-line tool ([public-861-endpoint-bound](../studies/public-861-endpoint-bound.md) covers it).
+
+**Ready work by ASAP level** (arithmetic lanes / loads / flow ops whose longest predecessor chain has that many edges):
+
+| Level | 895 | 880 | 864 | 865 |
+|---:|---|---|---|---|
+| 0 | **0** / 49 / 14 | 8 / 61 / 9 | 8 / 7 / 13 | 8 / 4 / 5 |
+| 1 | 152 / 3 / 0 | 103 / 45 / 0 | 66 / 62 / 1 | 73 / 14 / 0 |
+| 2 | 86 / 8 / 2 | 260 / 13 / 0 | 70 / 12 / 1 | 69 / 26 / 1 |
+| 3 | 110 / 59 / 0 | 184 / 20 / 0 | 76 / 11 / 1 | 88 / 9 / 1 |
+| 4 | 111 / 29 / 0 | 311 / 21 / 1 | 108 / 9 / 1 | 156 / 26 / 3 |
+
+**The head chains.** In the 895 the first data loads sit three edges deep:
+
+```
+tree packet:  c0 add_imm 377 <- 4      c1 load 481 <- mem[377]   c2 + 27, 481, 0     c3 vload 25 <- [27]
+values g0:    c0 const 1337 <- 6       c1 load 1497 <- mem[1337] c2 + 1498, 1497, 0  c4 vload 49 <- [1498]
+```
+
+The 880 and 864 read the whole header with **one vload from scratch word 0** (which is 0 at entry) in cycle 0 and use the pointer lanes directly: the 880's first value vload issues in cycle 1 (`vload 8, 494`, lane 6 of the header vector). Both also issue `== v, 0, 0` in cycle 0, a vector of ones with no producer: their 8 first-ready lanes. The 895 has **no first-ready arithmetic** (its level-0 nodes are 49 constant loads and 14 flow immediates), so its whole first bundle is idle arithmetic; it broadcasts 1, 2, 3, 9, 16, 19, 33, −3 and −7 from loaded or immediate scalars.
+
+What the public kernels do that we do not adopt: the 880 materialises absolute addresses of the frozen layout as constants (`const 958, 2318`, the value array of group 1). That is not portable to the local eight-word layout and the native compiler keeps header-relative addresses.
+
+**The tail.** No 895 op is dead: at height 0 there are only stores (1,087). The last values of the last groups end in `multiply_add → >> 16 → ^ → ^ C5 → vstore`: three levels after the last multiply-add, the last of which is the deferred C5 XOR of the lazy hash state. The 880 has the same three-level shape and the same restore. The 864 and 865 have no such pattern (0 sites). The store cap matters: with STORE relaxed the 895's tail idle drops from 144 to 60 lanes ([frontier-capacity.md](frontier-capacity.md), reproduced).
+
+## 2. Candidates as modified op graphs, priced
+
+Each candidate is a rewrite of the lane DAG with its precondition checked on the tape (`scripts/research/endpoint_fill.py`, `CANDIDATES`), then dead atoms are removed and the graph is re-certified. "net" is the change in work + certified idle, which is what moves the conditional floor `ceil((work + idle) / 60)`.
+
+| Variant | Work | LOAD | FLOW | Head idle | Tail idle | Floor | Δ idle | **Δ net** |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| base (graded 895) | 53,270 | 1,684 | 846 | 195 | 144 | 894 | 0 | 0 |
+| **header-vload** | 53,270 | 1,682 | 846 | 140 | 144 | 893 | −55 | **−55** |
+| **address-copies** | 53,268 | 1,684 | 846 | 169 | 144 | 894 | −26 | **−28** |
+| **vector-constants** | 53,270 | 1,681 | 845 | 145 | 144 | 893 | −50 | **−50** |
+| **c5-reassoc** | 53,270 | 1,684 | 846 | 195 | 116 | 894 | −28 | **−28** |
+| header + copies | 53,268 | 1,682 | 846 | 117 | 144 | 893 | −78 | −80 |
+| header + copies + vector-constants | 53,268 | 1,679 | 845 | 106 | 144 | 892 | −89 | −91 |
+| **header + copies + vector-constants + c5-reassoc** | 53,268 | 1,679 | 845 | **106** | **116** | **892** | −117 | **−119** |
+| c5-drop (W3's lever, for scale) | 53,014 | 1,684 | 846 | 195 | 144 | 890 | 0 | −256 |
+| alu-constants (all 50 small literals on the ALU) | 53,320 | 1,644 | 836 | 134 | 144 | 894 | −61 | −11 |
+| alu-offsets (address offsets only) | 53,304 | 1,658 | 842 | 166 | 144 | 894 | −29 | +5 |
+| offset-chains (880-style pointer increments) | 53,270 | 1,662 | 846 | 184 | 144 | 894 | −11 | −11 |
+| flow-constants (every const load as add_imm) | 53,270 | 1,635 | 895 | 253 | 144 | 895 | +58 | +58 |
+| best + alu-constants | 53,314 | 1,642 | 836 | 100 | 144 | 893 | −95 | −51 |
+| best head + offset-chains | 53,268 | 1,657 | 845 | 106 | 144 | 892 | −89 | −91 |
+
+Reading the table:
+
+* **The header chain is the largest single cause.** Coalescing the three scalar header loads into one vload from scratch zero takes 55 lanes; dropping the two `+ x, p, 0` address copies on the same chains takes 26 more.
+* **First-ready vector constants** (a ones vector from `==` and the other eight small broadcast constants derived from it with one VALU op each, so no added work) take 50 lanes alone, but only 11 on top of the header fix: both relieve the same LOAD/FLOW congestion in cycles 0 to 3.
+* **Constants were not the problem.** Moving the 22 to 40 small constant loads off LOAD (to the ALU, to FLOW, or by pointer increments) frees load slots but either adds ALU work that only fills its own idle, or moves the congestion to FLOW (1 slot per cycle). None of them improves on the header fix.
+* **The tail rewrite is independent** of the head ones and brings the 895's tail to the public 116.
+
+What is left after the best combination: head 106 lanes. With LOAD relaxed it is 52, with FLOW relaxed 67. 52 lanes is the cycle-0 cap (only the ones vector is first-ready) and equals the 864's head; the other 54 lanes are LOAD-gated: the first value and tree-packet vloads.
+
+**Tightness of the relaxation** (`--exact`: the same window rows with binary issue, solved by CP-SAT, 50 s per window; a feasible solution meeting the LP bound proves the bound exact): none of the head windows closed in 50 s, so these are brackets. Base: head idle in [195, 196], tail exactly 144. Header + copies: head in [117, 120]. c5-reassoc: tail exactly 116. Best combination: head in [106, 112], tail exactly 116. So the LP certificate is within 6 lanes of the best integral window schedule of the relaxation in every case, and exact for every tail.
+
+## 3. Each candidate as a production change
+
+All four are local and none changes the op counts the rest of the schedule sees (except −2 ALU lanes for the copies). Each needs a build with `--validate` (dataflow replay PROVED, PASSED), `./scripts/check_upstream.sh --strict`, and the eight-word replay.
+
+1. **header-vload.** Site: the header pointer loads (`ssa_emit.rs`, the four `emit_load_imm(4..7)`), or better a header case in the `coalesce-loads` transform (`transform/coalesce_loads.rs`), which today covers only the tree, index and value arrays (`MemoryLayout::fixed_location`) and needs at least four reads (`MIN_READS`). Rewrite: one `vload` with address `zero_vreg` and `MemLocation` header words 0..8, decomposed into lanes 4, 5, 6 (and 7 when `extra_room_p` is live). Preconditions: no store to the header precedes it (true; the 895 preserves the header); words 0..7 are in bounds on both layouts and fields 4, 5, 6 agree on both (`problem.py` / frozen); lane 7 is the extra-room pointer on eight words and tree word 0 on seven, read but discarded unless the eight-word path uses it. **Scratch hazard:** the value pointer is read until cycle 736, past the 1,533-word peak near cycle 640, and a decomposed read group keeps all eight words live until its last lane read. Copy lane 6 into a scalar for the late readers (one ALU lane) or give read groups lane-exact liveness; otherwise the change costs five words at the peak, which has three to spare. Obligations: `verification/ssa_equivalence.py` against the uncoalesced program, kernel dataflow, both layouts.
+2. **address-copies.** Site: the group-0 address `forest_p + c[0]` / `val_p + 0` emissions (the zero offset is `zero_vreg`). Rewrite: when an `Add` has the zero word as an operand and its result is read only as the address operand of `load`/`vload`/`store`/`vstore`, use the other operand. Copies that are lanes of an assembled vector group (160 `vselect` readers in the 895) must stay. Proof: `x + 0 = x`. The duplicate address adds found by value numbering (8 scalar lanes, e.g. `+ 1500, 1497, 274` and `+ 1137, 1497, 274`) are the same pattern: one copy is a vector-group lane, so `pure-cse` leaves both; merging the scalar one into the lane is worth 8 lanes more.
+3. **vector-constants.** A transform on finished SSA: replace `vbroadcast(c)` for c in {1, 2, 3, 9, 16, 19, 33, −3, −7} by `ones = (x == x)` and `2 = 1 + 1`, `3 = 1 + 2`, `9 = 3 * 3`, `16 = 2 << 3`, `19 = 3 + 16`, `33 = 2 * 16 + 1` (multiply_add), `−7 = 2 − 9`, `−3 = 16 − 19`, all mod 2^32 (`const` stores `val % 2**32`, so the values agree with the loaded ones). Depth ≤ 5 from cycle 0. **New mechanism:** `x == x` is 1 whatever x holds, so the `ones` op must enter the SSA program without a data dependency (like reads of `zero_vreg`), reading any eight words; no other op may be given that treatment. Obligations: Z3 identity per constant (the test evaluates each derivation), `==` on equal operands, kernel dataflow. These ops are shiftable to the ALU except the multiply_add, as the broadcasts were not.
+4. **c5-reassoc.** Site: the finalisation XOR (`ssa_emit.rs`, `all_val[g] = val ^ v_stage5_xor` after the last round), or a transform with the lane-wise pattern X = Y ^ C5 (X read only by stores), Y = A ^ T (read only by X), T = A >> 16: rewrite Y = A ^ C5, X = Y ^ T. Same ops, one level shallower. Proof: Z3 (in `tests/test_endpoint_fill.py`). If W3 removes the restore altogether (c5-drop, 256 lanes), this one is moot.
+
+## 4. The startup and round-4 retirement of the closeout cannot land alone
+
+The closeout's retirement ([compiler-frontier-closeout.md](compiler-frontier-closeout.md), [exterior-startup-dce.md](exterior-startup-dce.md)) has two parts:
+
+* **R4 parity, 40 scalar + 27 vector issues, 256 lanes.** Each is `p = L & 1` of the lazy state; its only readers are the 32 R5 gather-address multiply-adds. In the native program those readers stay, so the parity is live. The donor's provider forms its signed offset from the full lazy word (`L | 0xfffffffe = −(1 + (H & 1))`), which is also one op per lane: replacing the native parity by that form keeps the count. The saving exists only when the D5 consumer is replaced, because the donor op is charged anyway. The mask broadcast (`vbroadcast 241, 369`) has 1,211 other `&` readers in the 895 and cannot retire either.
+* **Startup release, 170 portable lanes.** These are table and entry setup whose remaining readers were in the replaced R0–R4 and R11–R15 sections; with native shallow code they stay live.
+
+What can land alone: nothing of the 426 lanes. Standalone dead code in the 895 is zero (every non-store op has a reader). Standalone redundancy is the 8 scalar lanes of duplicate address adds (§3, item 2).
+
+## 5. Fragments for the reduced ladder
+
+`scripts/research/endpoint_rungs.py` registers `startup/window-6` and `drain/window-6` with W1's harness (`register_into(reduced_ladder)`). They are **certificates, not executed fragments**: per tape (native, native with the best combination, public 880 and 864) the certified idle lanes in the window and the conditional floor of that graph, with `Program.cycles = None` so the ladder gives no verdict. An executed start-up fragment needs a FragmentMemory interface for the round-0 live-ins, which these window graphs do not define.
+
+## Reproduce
+
+```sh
+uv run python -m scripts.public_kernel_archive import 880 PATH/880.kernel.json   # and 864, 865 (see public-kernels/README.md)
+# graded 895: the compiler output in address_forms_producer.md, SHA-256 44c955eca6bc894580834b9df1a7bedc2d1615772e908f86e0a3bb052f6ffb23
+uv run python -m scripts.research.endpoint_fill artifacts/endpoint/895.kernel.json --characterise --candidates all
+uv run python -m scripts.research.endpoint_fill artifacts/endpoint/895.kernel.json --candidates header+copies+vconst --relax load
+uv run python -m scripts.research.endpoint_fill artifacts/endpoint/895.kernel.json --candidates header+copies+vconst+c5-reassoc --exact
+uv run python -m scripts.research.endpoint_fill artifacts/public-kernels/864.kernel.json --candidates none
+uv run python -m pytest -q tests/test_endpoint_fill.py
+```
+
+The LP pass takes about 20 s per variant; `--exact` runs CP-SAT (2 workers, `--timeout` per window).
