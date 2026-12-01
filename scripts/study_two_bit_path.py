@@ -28,7 +28,7 @@ def configure(seed, prefix):
 
 def measure(seed, out, save=None):
     import scheduler_rs
-    from generate_ssa_kernel import cycle_counts, save_kernel_to_json, validate_kernel
+    from generate_ssa_kernel import scored_cycle_counts, save_kernel_to_json, validate_kernel
     from kernel_build_args import build_kernel_with_args
 
     rounds, groups, height = (seed[key] for key in ("rounds", "groups", "forest_height"))
@@ -51,7 +51,8 @@ def measure(seed, out, save=None):
     if selected is not None and selected != sum(min(prefix[r], n) for r, n in candidates.items()):
         raise ValueError("two-bit path compiler hits differ from requested eligible prefixes")
     row = {
-        PREFIX: prefix, **cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops")),
+        PREFIX: prefix, **scored_cycle_counts(instrs, stats, forest_height=height, batch_size=groups * 8, rounds=rounds,
+                                             values_only=options.get("values_only", True)),
         "peak": stats["peak_live"], "candidates": candidates, "selected": selected or 0,
         "slots": {key: sum(len(bundle.get(key, ())) for bundle in instrs) for key in ENGINES},
     }

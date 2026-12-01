@@ -25,7 +25,7 @@ from solver.emission_plan import expand_plan, load_plan, plan_document
 
 
 def main(argv=None):
-    from generate_ssa_kernel import cycle_breakdown, cycle_counts
+    from generate_ssa_kernel import CycleAccountingError, cycle_breakdown, scored_cycle_counts
     from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES, build_kernel_with_args
     import scheduler_rs
 
@@ -56,6 +56,10 @@ def main(argv=None):
                         help="joint CP-SAT packet bank and carried-pointer proposals after other phases")
     parser.add_argument("--two-bit-budget", type=int, default=0,
                         help="calibrated CP-SAT two-bit path proposals on the best measured packet plan")
+    parser.add_argument("--encoded-gather-budget", type=int, default=1,
+                        help="maximum nonseed gather covers to verify per retained parent")
+    parser.add_argument("--encoded-gather-choice", type=int, metavar="DEPTH",
+                        help="compare raw, consumed-values and restored-tree gathering at one level")
     parser.add_argument("--packet-address-budget", type=int, default=0,
                         help="measured packet-address carries on the best and alternate packet plans")
     parser.add_argument("--provider-budget", type=int, default=0,
@@ -86,6 +90,8 @@ def main(argv=None):
         parser.error("--two-bit-budget must be nonnegative")
     if args.packet_address_budget < 0 or (args.packet_address_budget and not args.values_only):
         parser.error("--packet-address-budget requires a nonnegative budget and values-only output")
+    if args.encoded_gather_budget < 0:
+        parser.error("--encoded-gather-budget must be nonnegative")
     if args.provider_budget < 0:
         parser.error("--provider-budget must be nonnegative")
     if args.budget < 0:
@@ -130,7 +136,8 @@ def main(argv=None):
             requested_subset = trial.get(ROUTE_SUBSET)
             if requested_subset is not None and not scratch_routes_applied(requested_subset, stats):
                 raise ValueError(f"scratch route sites {requested_subset} did not apply to the seed graph")
-            counts = None if stats["budget_exceeded"] else cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
+            counts = None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, forest_height=ctx.forest_height, batch_size=ctx.batch_size,
+                                                                    rounds=ctx.rounds, values_only=trial.get("values_only", True))
             cycles = None if counts is None else counts["cycles"]
             if cycles is not None:
                 if validator is not None:
@@ -141,10 +148,10 @@ def main(argv=None):
                 # Include pause bundles, which consume flow issue slots on the frozen machine.
                 slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "alu", "valu", "flow")}
                 demand = {"load": slots["load"], "flow": slots["flow"], "compute": es.VLEN * slots["valu"] + slots["alu"]}
-                if table is not None:
+                if table is not None and counts["verified_shape"]:
                     predicted = es.issue_demand(table.predict(rows))
                     offsets = {k: v - predicted[k] for k, v in demand.items()}
-        except scheduler_rs.ScratchBudgetExceeded:
+        except (scheduler_rs.ScratchBudgetExceeded, CycleAccountingError):
             cycles = None
         except ValueError as exc:
             if validator is None:
@@ -153,11 +160,15 @@ def main(argv=None):
         trace.append({"source": source, "plan": plan_document(rows, ctx.forest_height, build_options=dict(trial)),
                       "cycles": cycles, "simulator_cycles": cycles,
                       "scheduled_cycles": None if counts is None else counts["scheduled_cycles"], "cycle_format": 2,
+                      "score_kind": None if counts is None else counts.get("score_kind", "exact_linear"),
+                      "samples": None if counts is None else counts.get("samples"),
+                      "static_nonempty_bundles": None if counts is None else counts.get("static_nonempty_bundles"),
                       "issue_offsets": offsets, "solves": result["solves"] if result else [],
                       "model_objective": result["objective"] if result else None})
         if refused is not None:
             trace[-1]["refused"] = refused
-        print(f"{source}: {cycles if cycles is not None else 'over budget'} cycles", flush=True)
+        qualifier = " (sampled maximum, not proven worst)" if counts and counts.get("score_kind") == "sampled_max_not_proven_worst" else ""
+        print(f"{source}: {cycles if cycles is not None else 'over budget or failed replay'} cycles{qualifier}", flush=True)
         return cycles, offsets
 
     # The Python and Rust OR-Tools libraries must live in separate processes. Reuse the
@@ -312,6 +323,7 @@ def main(argv=None):
             raise RuntimeError("packet address search did not reproduce the seed")
         best = address["best_cycles"]
         trace.append({"source": "packet_address", "plan": doc.copy(), **address})
+    encoded_parents = [(options, best)]
     if args.provider_budget:
         if args.provider_family == "packet-records":
             from scripts import emission_record_choices as adapter
@@ -358,10 +370,27 @@ def main(argv=None):
                         cycles, _ = evaluate(rows, "provider cover", trial, capture=capture,
                                              validator=check_candidate)
                         trace[-1]["cover"] = cover
+                        if cycles is not None and args.encoded_gather_choice is not None:
+                            encoded_parents.append((trial, cycles))
                         if cycles is not None and cycles < best:
                             options, best = trial, cycles
                 else:
                     trace.append(discovery | {"status": "NO_MATCH"} | scope)
+    if args.encoded_gather_choice is not None:
+        from scripts.emission_encoded_gather_choices import search
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        # A slower address cover can win once a gather producer changes the graph.
+        # Keep each verified parent in this bounded search. Scratch failures and
+        # measured local scores are not reusable exclusions on other covers.
+        for parent, parent_cycles in encoded_parents:
+            with tempfile.TemporaryDirectory() as tmp:
+                trial, result = search(rows, pinned.SHAPED | parent, args.encoded_gather_choice,
+                                       tmp, ctx.forest_height, args.encoded_gather_budget)
+            if result["seed_cycles"] != parent_cycles:
+                raise RuntimeError("encoded gather comparison did not reproduce its parent")
+            trace.append({"source": "encoded_gather", "parent_address_forms": parent.get("address_forms"), **result})
+            if result["best_cycles"] < best:
+                options, best = trial, result["best_cycles"]
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options
@@ -374,7 +403,8 @@ def main(argv=None):
         if verified.get("simulator_cycles") != best:
             raise RuntimeError(f"winning score {best} did not reproduce: {verified}")
     es.write_json_atomic(args.out, doc)
-    print(f"Validated {best} cycles. Wrote {args.out}")
+    label = " (sampled maximum, not proven worst)" if verified.get("score_kind") == "sampled_max_not_proven_worst" else ""
+    print(f"Validated {best} cycles{label}. Wrote {args.out}")
     if args.show_scheduled_cycles:
         print(f"  [diagnostic] {cycle_breakdown(verified)}")
     return 0

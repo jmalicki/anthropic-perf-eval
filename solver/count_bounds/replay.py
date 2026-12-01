@@ -129,39 +129,60 @@ def memory_matches(mem, expected, indices_p, values_p, values_only) -> bool:
     return list(mem) == list(expected)
 
 
-def simulate(kernel) -> int:
-    """Run ``kernel`` (the saved JSON dict) on the local (8-word header) and frozen (7-word) simulators,
-    seeds 123 and 9241; raise ``ReplayFailure`` on any mismatch; return the (single) cycle count."""
+def simulate_samples(kernel, *, seeds=SEEDS, max_steps=1_000_000) -> dict:
+    """Validate both layouts; report each measured path and frozen observed max.
+
+    No sampled maximum is a proof about unobserved inputs. A bounded number of
+    executed bundles prevents a malformed jump loop from hanging the search.
+    """
     sys.path.insert(0, str(ROOT))
     import problem
     from upstream.tests import frozen_problem
+    if not seeds:
+        raise ValueError("at least one seed is required")
     h, b, r = kernel["forest_height"], kernel["batch_size"], kernel["rounds"]
     values_only = bool(kernel.get("values_only", False))
     instrs = [{e: [tuple(o) for o in ops] for e, ops in bu.items()} for bu in kernel["instrs"]]
-    cycles = set()
-    for model in (problem, frozen_problem):
-        for seed in SEEDS:
-            random.seed(seed)
-            forest = model.Tree.generate(h)
-            inputs = model.Input.generate(forest, b, r)
-            mem = model.build_mem_image(forest, inputs)
-            machine = model.Machine(mem, instrs, model.DebugInfo(scratch_map={}), n_cores=model.N_CORES)
-            machine.enable_pause = False
-            machine.enable_debug = False
-            machine.run()
-            expected = list(model.reference_kernel2(mem))[-1]
-            if not memory_matches(machine.mem, expected, expected[5], expected[6], values_only):
-                raise ReplayFailure(f"{model.__name__}, seed {seed}: final memory differs "
-                                    f"({'values' if values_only else 'values and indices'} compared)")
-            cycles.add(machine.cycle)
-    if len(cycles) != 1:
-        raise ReplayFailure(f"simulators differ in cycle counts: {sorted(cycles)}")
-    return cycles.pop()
+    samples = []
+    state = random.getstate()
+    try:
+        for model in (problem, frozen_problem):
+            for seed in seeds:
+                random.seed(seed)
+                forest = model.Tree.generate(h)
+                inputs = model.Input.generate(forest, b, r)
+                mem = model.build_mem_image(forest, inputs)
+                machine = model.Machine(mem, instrs, model.DebugInfo(scratch_map={}), n_cores=model.N_CORES)
+                machine.enable_pause = False
+                machine.enable_debug = False
+                step, count = machine.step, [0]
+                def bounded(bundle, core):
+                    count[0] += 1
+                    if count[0] > max_steps:
+                        raise ReplayFailure(f"execution exceeded {max_steps} steps")
+                    return step(bundle, core)
+                machine.step = bounded
+                machine.run()
+                expected = list(model.reference_kernel2(mem))[-1]
+                if not memory_matches(machine.mem, expected, expected[5], expected[6], values_only):
+                    raise ReplayFailure(f"{model.__name__}, seed {seed}: final memory differs "
+                                        f"({'values' if values_only else 'values and indices'} compared)")
+                samples.append({'layout': model.__name__, 'seed': seed, 'cycles': machine.cycle})
+    finally:
+        random.setstate(state)
+    frozen_max = max(s['cycles'] for s in samples if s['layout'] == frozen_problem.__name__)
+    return {'cycles': frozen_max, 'samples': samples, 'score_kind': 'sampled_frozen_max_not_proven_worst'}
+
+
+def simulate(kernel) -> int:
+    """Compatibility wrapper: observed maximum over the named frozen benchmark samples."""
+    return simulate_samples(kernel)['cycles']
 
 
 def replay(kernel_path, scheduler_path, dataflow=True) -> dict:
     kernel = json.loads(Path(kernel_path).read_text())
-    out = dict(cycles=simulate(kernel), values_only=bool(kernel.get("values_only", False)))
+    out = simulate_samples(kernel)
+    out["values_only"] = bool(kernel.get("values_only", False))
     if dataflow:
         p = subprocess.run([sys.executable, "-m", "verification.kernel_dataflow", "--kernel", str(kernel_path),
                             "--scheduler", str(scheduler_path)], cwd=ROOT, capture_output=True, text=True)

@@ -34,23 +34,14 @@ from __future__ import annotations
 
 import collections
 
-from ortools.sat.python import cp_model
-
-from .instance import ckey, site_id, timing
-
-SETS = {
-    "arith": (lambda e, sh: 8 if e == "valu" else (1 if e == "alu" else 0),
-              lambda cap, bg: 8 * (cap["valu"] - bg.get("valu", 0)) + (cap["alu"] - bg.get("alu", 0))),
-    "valu_fixed": (lambda e, sh: 1 if (e == "valu" and not sh) else 0,
-                   lambda cap, bg: cap["valu"] - bg.get("valu", 0)),
-    "flow": (lambda e, sh: 1 if e == "flow" else 0, lambda cap, bg: cap["flow"] - bg.get("flow", 0)),
-    "load": (lambda e, sh: 1 if e == "load" else 0, lambda cap, bg: cap["load"] - bg.get("load", 0)),
-    "store": (lambda e, sh: 1 if e == "store" else 0, lambda cap, bg: cap["store"] - bg.get("store", 0)),
-}
+from .energy_projection import RULE, SETS, bind_machine
+from .instance import check_projection_domain, ckey, site_id, timing
 
 
 def analyse(inst) -> dict:
     """Per (site, alternative): op items (engine, shiftable, head, tail), path, eligibility."""
+    check_projection_domain(inst)
+    bind_machine(inst)
     T = inst["horizon"]
     caps = inst["resources"]
     setup = inst.get("setup", {})
@@ -97,7 +88,7 @@ def analyse(inst) -> dict:
         for c, k in per.items():
             bg[int(c)][e] = k
     free = {S: [max(0, fn(caps, bg.get(c, {}))) for c in range(T + 1)] for S, (_, fn) in SETS.items()}
-    return dict(T=T, sites=sites, setup=setup_items, free=free)
+    return dict(T=T, sites=sites, setup=setup_items, free=free, energy_rule=RULE)
 
 
 def _weight(items, S, r, q):
@@ -105,8 +96,38 @@ def _weight(items, S, r, q):
     return sum(w(e, sh) for e, sh, hd, tl in items if hd >= r and tl >= q)
 
 
+def energy_terms(an, resource, head, tail):
+    """Demand in a Stage 1 time window, keyed by the choices and shared setups."""
+    x, y, constant = {}, {}, 0
+    for sid, site in an["sites"].items():
+        for alt, data in site["alts"].items():
+            weight = _weight(data["items"], resource, head, tail)
+            if weight:
+                x[sid, alt] = weight
+    for name, setup in an["setup"].items():
+        weight = _weight([setup["item"]], resource, head, tail)
+        if setup["external"]:
+            constant += weight
+        elif weight:
+            y[name] = weight
+    return x, y, constant
+
+
+def energy_windows(an):
+    items = [item for site in an["sites"].values() for alt in site["alts"].values() for item in alt["items"]]
+    items.extend(setup["item"] for setup in an["setup"].values())
+    return sorted({head for _, _, head, _ in items}), sorted({tail for _, _, _, tail in items})
+
+
+def energy_capacity(prefix, head, tail, horizon):
+    """Free resource slots in the half-open interval [head, horizon - tail)."""
+    return prefix[horizon - tail] - prefix[head] if horizon - tail > head else 0
+
+
 def build(inst, an=None):
     """Build the relaxation. Returns ``(model, handles)``; handles: M, x, y, cohorts, energy_rows."""
+    from ortools.sat.python import cp_model
+
     an = an or analyse(inst)
     T = an["T"]
     m = cp_model.CpModel()
@@ -140,37 +161,23 @@ def build(inst, an=None):
             m.Add(M >= d["path"])
         else:
             m.Add(M >= d["path"]).OnlyEnforceIf(y[s])
-    heads = sorted({hd for s in sites.values() for d in s["alts"].values() for _, _, hd, _ in d["items"]}
-                   | {d["item"][2] for d in an["setup"].values()})
-    tails = sorted({tl for s in sites.values() for d in s["alts"].values() for _, _, _, tl in d["items"]}
-                   | {d["item"][3] for d in an["setup"].values()})
+    heads, tails = energy_windows(an)
     rows = 0
-    for S in SETS:                                                              # R3
-        free = an["free"][S]
-        pref = [0]
-        for c in range(T + 1):
-            pref.append(pref[-1] + free[c])
-        for r in heads:
-            for q in tails:
-                terms, const = [], 0
-                for sid, s in sites.items():
-                    for a, d in s["alts"].items():
-                        w = _weight(d["items"], S, r, q)
-                        if w:
-                            terms.append(w * x[sid, a])
-                for s, d in an["setup"].items():
-                    w = _weight([d["item"]], S, r, q)
-                    if w:
-                        if d["external"]:
-                            const += w
-                        else:
-                            terms.append(w * y[s])
-                if not terms and const == 0:
+    for resource in SETS:                                                       # R3
+        prefix = [0]
+        for free in an["free"][resource]:
+            prefix.append(prefix[-1] + free)
+        for head in heads:
+            for tail in tails:
+                choice_demand, setup_demand, constant = energy_terms(an, resource, head, tail)
+                if not choice_demand and not setup_demand and constant == 0:
                     continue
-                table = [max(0, pref[max(r, mm - q)] - pref[r]) if mm - q > r else 0 for mm in range(T + 1)]
-                g = m.NewIntVar(0, max(table), f"F_{S}_{r}_{q}")
-                m.AddElement(M, table, g)
-                m.Add(sum(terms) + const <= g)
+                table = [energy_capacity(prefix, head, tail, mm) for mm in range(T + 1)]
+                capacity = m.NewIntVar(0, max(table), f"F_{resource}_{head}_{tail}")
+                m.AddElement(M, table, capacity)
+                terms = [w * x[key] for key, w in choice_demand.items()]
+                terms.extend(w * y[key] for key, w in setup_demand.items())
+                m.Add(sum(terms) + constant <= capacity)
                 rows += 1
     cohorts = collections.OrderedDict()
     for sid, s in sites.items():
