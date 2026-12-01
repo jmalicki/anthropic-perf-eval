@@ -44,6 +44,11 @@ def test_parent_read_may_coissue_with_clobber():
     times = schedule_parents(cal, r)
     assert times[:6] == (2, 2, 4, 4, 6, 6)
     assert r.provider().work.alu == 8
+    from solver.count_bounds.packet_readout import readout_calendar
+    solution = readout_calendar(cal, r, times)
+    assert all(t % 4 == 0 for t in solution.values())
+    compact = materialize(cal, r, times, solution)
+    assert len(compact) == len(tape) and compare(tape, compact) == "PROVED"
     result = materialize(cal, r, times)
     assert compare(tape, result) == "PROVED"
     wrong = deepcopy(result)

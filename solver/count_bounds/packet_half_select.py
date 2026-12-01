@@ -224,7 +224,7 @@ def schedule_parents(cal, r, allow_insert=False):
     return tuple(next(t for t,x in row.items() if solver.Value(x)) for row in choices)
 
 
-def materialize(cal, r, ticks):
+def materialize(cal, r, ticks, readout=None):
     """Return a physical realization only after comparing its complete memory frame."""
     if len(ticks) != len(r.parent):
         raise Unresolved("incomplete parent calendar")
@@ -246,20 +246,34 @@ def materialize(cal, r, ticks):
     cut, _, j = r.selector
     condition, output = cal.slots[r.selector][2], cal.slots[r.selector][1]
     even, odd = cal.fresh+32, cal.fresh+40
-    code[cut]["flow"][j] = ["vselect", odd, condition, cal.fresh+16, cal.fresh+17]
+    readout = readout if readout is not None else {
+        "s0": 4*cut-1, "s1": 4*cut, **{f"x{i}": 4*cut+1 for i in range(8)}
+    }
+    code[cut]["flow"][j] = None
+    scheduled = defaultdict(lambda: defaultdict(list))
+    for parity, dest in enumerate((even, odd)):
+        start = cal.fresh+16*parity
+        scheduled[readout[f"s{parity}"]]["flow"].append(
+            ["vselect", dest, condition, start, start+1])
+    for lane, source in enumerate(r.incoming):
+        dest = output+lane
+        source_half = (odd if lane%2 else even) + lane
+        scheduled[readout[f"x{lane}"]]["alu"].append(["^", dest, source, source_half])
     result = []
     for t,bundle in enumerate(code):
         if entries[2*t-1]:
             result.append({"alu": entries[2*t-1]})
-        if t == cut:
-            result.append({"flow":[["vselect", even, condition, cal.fresh, cal.fresh+1]]})
+        for tick in range(4*t-3, 4*t):
+            if tick in scheduled:
+                result.append(dict(scheduled.pop(tick)))
         bundle = {e:[v for v in ops if v is not None] for e,ops in bundle.items()}
         if entries[2*t]:
             bundle.setdefault("alu", []).extend(entries[2*t])
+        for engine, slots in scheduled.pop(4*t, {}).items():
+            bundle.setdefault(engine, []).extend(slots)
         result.append(bundle)
-        if t == cut:
-            result.append({"alu":[["^", output+i, v, (odd if i%2 else even)+i]
-                                  for i,v in enumerate(r.incoming)]})
+    if scheduled:
+        raise Unresolved("readout outside calendar")
     if compare(cal.tape, result, scratch_size=cal.size) != "PROVED":
         raise Unresolved("full physical memory equivalence unresolved")
     return result

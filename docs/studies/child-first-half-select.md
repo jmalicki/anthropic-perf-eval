@@ -18,7 +18,7 @@ The public parent read sees the previous packet even when the next VLOAD rewrite
 
 ## Optional physical refinement
 
-The ordinary packed and banked native providers remain available. A half-select provider has the same typed ports and requires adjacent fields 0 and 1 of eight distinct packets, a shared incoming XOR operand per lane, identified parent reads, and a fixed scratch binding. The current physical lowerer uses 48 unused scratch words. It inserts two parity selects and eight final XORs, and can reschedule parent XORs into free native slots. The two extra bundles for child assembly are a limitation of this lowerer. Whole-program symbolic replay checks the complete final memory and ordered memory access addresses on all defined inputs against the child-first tape. Scratch is private at program exit. The stage can return UNKNOWN and retain the old cover.
+The ordinary packed and banked native providers remain available. A half-select provider has the same typed ports and requires adjacent fields 0 and 1 of eight distinct packets, a shared incoming XOR operand per lane, identified parent reads, and a fixed scratch binding. The current physical lowerer uses 48 unused scratch words. It inserts two parity selects and eight final XORs, and can reschedule parent XORs into free native slots. The readout scheduler can place either parity select or any individual XOR into an existing bundle and can insert up to three bundles before each original bundle. It fixes parent placement first. On all eight admitted native groups, the minimum remains two extra readout bundles. The small regression fixture admits both selects and all eight XORs in existing slots. Whole-program symbolic replay checks the complete final memory and ordered memory access addresses on all defined inputs against the child-first tape. Scratch is private at program exit. The stage can return UNKNOWN and retain the old cover.
 
 | Matched round 15 group | Extra parent bundles from CP-SAT | Actual cycles | ALU | VALU | LOAD | STORE | FLOW |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -58,6 +58,7 @@ python -m scripts.research.packet_half_select build "$OUT"
 python -m scripts.research.packet_parity_fixture "$PUBLIC_880" "$OUT/child-first.kernel.json" "$OUT/child-first.ssa.json"
 python -m scripts.research.packet_parity_fixture "$PUBLIC_880" "$OUT/child-first.kernel.json" "$OUT/child-first.ssa.json" --parity both
 python -m scripts.research.packet_half_select refine "$OUT/child-first.kernel.json" "$OUT/child-first.ssa.json" "$OUT/half"
+python -m scripts.research.packet_half_select refine "$OUT/child-first.kernel.json" "$OUT/child-first.ssa.json" "$OUT/joint" --schedule-readout
 python -m scripts.research.packet_parent_mobility "$OUT/child-first.kernel.json" "$OUT/child-first.ssa.json" --round 15
 sh scripts/check_upstream.sh --strict --kernel "$OUT/half/half-parent-1.kernel.json"
 python -m scripts.research.child_layout_frontier "$BASELINE" --groups 96 --limits 875 876 860 850

@@ -19,7 +19,7 @@ def build_control(out):
         str((site.round, site.fields)) for site in discover(graph)))}
 
 
-def refine(out, kernel, schedule):
+def refine(out, kernel, schedule, schedule_readout=False):
     source = json.loads(kernel.read_text())
     graph = json.loads(schedule.read_text())
     cal = Calendar(graph, source["instrs"])
@@ -35,7 +35,12 @@ def refine(out, kernel, schedule):
                 raise Unresolved(rejected[key])
             r = by_site[key]
             times = schedule_parents(cal, r, allow_insert=True)
-            candidate = materialize(cal, r, times)
+            readout = None
+            if schedule_readout:
+                from solver.count_bounds.packet_readout import readout_calendar
+                readout = readout_calendar(cal, r, times)
+                row["readout_extra_bundles"] = len({t for t in readout.values() if t % 4})
+            candidate = materialize(cal, r, times, readout)
             parent_bundles = len({t for t in times if t % 2})
             row.update(status="PROVED", parent_bundles=parent_bundles,
                        cycles=sum(any(engine != "debug" for engine in b) for b in candidate),
@@ -61,9 +66,10 @@ def main():
     solve.add_argument("kernel", type=Path)
     solve.add_argument("ssa", type=Path)
     solve.add_argument("out", type=Path)
+    solve.add_argument("--schedule-readout", action="store_true")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    report = build_control(args.out) if args.mode == "build" else refine(args.out, args.kernel, args.ssa)
+    report = build_control(args.out) if args.mode == "build" else refine(args.out, args.kernel, args.ssa, args.schedule_readout)
     (args.out / f"{args.mode}.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
