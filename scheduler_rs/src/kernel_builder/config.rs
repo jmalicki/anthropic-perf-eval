@@ -559,7 +559,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -570,7 +570,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -1089,6 +1089,29 @@ impl ProblemSpec {
                 }
             }
             let table = record.table(self.batch_size);
+            if let Some(lease) = record.tree_lease {
+                use crate::types::VLEN;
+                if !record.lease_values || !record.lookbehind || record.shared.is_some()
+                    || record.lookup != RecordLookup::Anchor || record.anchor_users.is_some()
+                    || lease.first_parent == 0 || lease.first_parent >= 1 << record.depth
+                    || lease.first_parent % 4 != 0 || table.input_words() % VLEN != 0
+                    || lease.offset >= self.n_nodes
+                {
+                    return Err(format!("invalid split tree packet geometry at depth {}", record.depth));
+                }
+                let restore = table.restore_round().unwrap();
+                let first = (1usize << restore) - 1;
+                let end = level_last_index(restore) as usize + 1;
+                if lease.offset < first + VLEN - 1 || lease.offset + table.tree_words() > end
+                    || restore <= record.depth || restore >= self.rounds
+                    || (restore..self.rounds).any(|round| {
+                        self.round_depth(round) == record.depth && round + 1 < self.rounds
+                    })
+                {
+                    return Err(format!("tree packet at depth {} has no safe restore before the original tree visit",
+                        record.depth));
+                }
+            }
             if table.offset < table.read_prefix() || table.read_end() > capacity {
                 return Err(format!("full vector read for packet record at depth {} escapes its {}-word input lease",
                     table.depth, capacity));
@@ -1137,9 +1160,13 @@ impl ProblemSpec {
                 let other_table = other.table(self.batch_size);
                 let earlier = if other.depth < record.depth { other } else { record };
                 let depth_span = if earlier.shared.is_some() { 4 } else { 2 };
+                let tree_overlap = table.tree_lease.zip(other_table.tree_lease).is_some_and(|(a, b)| {
+                    a.offset < b.offset + other_table.tree_words() && b.offset < a.offset + table.tree_words()
+                });
                 if other.depth.abs_diff(record.depth) < depth_span
-                    || (table.offset < other.offset + other_table.stored_words()
-                        && other.offset < table.offset + table.stored_words())
+                    || (table.offset < other.offset + other_table.input_words()
+                        && other.offset < table.offset + table.input_words())
+                    || tree_overlap
                 {
                     return Err(format!("packet records overlap at depths {} and {}", other.depth, record.depth));
                 }

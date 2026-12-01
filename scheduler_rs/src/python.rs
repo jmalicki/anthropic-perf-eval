@@ -1685,7 +1685,8 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             pyo3::exceptions::PyValueError::new_err("emit_only requires output_json")
         })?;
         let compiler = builder.config.compiler.clone();
-        let program = builder.build();
+        let program = builder.build_checked()
+            .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))?;
         let mut ctx = PipelineContext::new(program, PipelineConfig {
             compiler: crate::kernel_builder::config::CompilerConfig {
                 transform_batch_size: Some(batch_size),

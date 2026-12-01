@@ -1612,6 +1612,9 @@ pub enum MemRegion {
     /// Contiguous input indices followed by the input and final values.
     /// Offsets are relative to the index base.
     InputStorage { batch_size: usize },
+    /// A record lookup can address either a contiguous input bank or a tree bank.
+    /// Its offset describes the input starts. The tree starts share its width.
+    SplitPacket { batch_size: usize, tree_start: i64, tree_end: i64 },
     /// Extra working memory (offset = word from `extra_room_p`)
     ExtraRoom,
     /// Terminal tree window that can reach the first input-index word.
@@ -1628,6 +1631,7 @@ impl MemRegion {
             MemRegion::Indices => "indices",
             MemRegion::Values => "values",
             MemRegion::InputStorage { .. } => "input_storage",
+            MemRegion::SplitPacket { .. } => "split_packet",
             MemRegion::ExtraRoom => "extra_room",
         }
     }
@@ -1683,7 +1687,17 @@ impl MemLocation {
 
     /// Whether two memory footprints can touch a common word.
     pub fn may_alias(&self, other: &MemLocation) -> bool {
-        use MemRegion::{Indices, InputStorage, Tree, TreeAndIndexTail, Values};
+        use MemRegion::{Indices, InputStorage, SplitPacket, Tree, TreeAndIndexTail, Values};
+        if let SplitPacket { batch_size, tree_start, tree_end } = self.region {
+            let input = Self { region: InputStorage { batch_size }, ..*self };
+            let tree = Self {
+                region: Tree, offset: MemOffset::Range { lo: tree_start, hi: tree_end }, width: self.width,
+            };
+            return input.may_alias(other) || tree.may_alias(other);
+        }
+        if matches!(other.region, SplitPacket { .. }) {
+            return other.may_alias(self);
+        }
         let input_offset = match (self.region, other.region) {
             (InputStorage { batch_size }, Values) => Some(batch_size as i64),
             (Values, InputStorage { .. }) => return other.may_alias(self),
