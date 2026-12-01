@@ -583,3 +583,14 @@ def test_vector_constants_choice_offers_without_changing_the_kernel(tmp_path):
         forest_height=10, n_nodes=2047, batch_size=BATCH, rounds=6, enable_valu_shift=True, verbose=False,
         use_cpsat=False, merge_hash_stages=True, values_only=False, transform=["vector-constants-choice"])[0]
     assert json.loads(json.dumps(list(instrs))) == json.loads(json.dumps(list(instrs_plain)))
+
+
+@pytest.mark.deep
+def test_vector_constants_choice_with_cpsat_is_proved_and_passes(tmp_path):
+    """CP-SAT chooses per offered broadcast between `Broadcast` and its alternative, and may drop
+    a scalar root nothing then reads; the choice is resolved before address assignment, so the
+    scheduler JSON is an ordinary program (no offers left) and the kernel is PROVED and PASSED
+    (`build`)."""
+    _, sched = build(tmp_path, 2, merge_hash_stages=True, transform=["vector-constants-choice"], use_cpsat=True,
+                     cpsat_time_limit=120.0, cpsat_deterministic_time=5.0)
+    assert not [o for o in sched["ssa_ops"] if o.get("vector_const_alternatives")]
