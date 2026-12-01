@@ -37,6 +37,7 @@ W3's lesson applies: a local change perturbs the greedy from its first touched c
 
 Needs the release extension of this checkout (a build slot). Writes into ``--out``.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -66,7 +67,7 @@ def flow_contention(kernel_path: Path, ssa_path: Path, rounds=ELIGIBLE_ROUNDS, w
             if not selects:
                 continue
             c = max(selects)
-            out[(rnd, group)] = sum(busy[max(0, c - window):c + window + 1])
+            out[(rnd, group)] = sum(busy[max(0, c - window) : c + window + 1])
     return out
 
 
@@ -86,27 +87,48 @@ def build(out: Path, label: str, plan: dict, options: dict):
     encoding = {str(site["address"]): form for site, form in zip(sites, "aa" + "b" * 30, strict=True)}
     options.update(materialise(encoding, baseline))
     ssa_path = out / f"{label}.ssa.json"
-    instrs, stats = build_kernel_with_args(emission_plan=emission, output_json=str(ssa_path), verbose=False,
-                                           **options)
+    instrs, stats = build_kernel_with_args(emission_plan=emission, output_json=str(ssa_path), verbose=False, **options)
     kernel_path = out / f"{label}.kernel.json"
     save_kernel_to_json(instrs, str(kernel_path), 10, 256, 16, 123)
     measured = simulator_check(instrs)
-    strict = subprocess.run(["sh", "scripts/check_upstream.sh", "--strict", "--kernel", str(kernel_path)],
-                            cwd=ROOT, capture_output=True, text=True)
-    proof = subprocess.run([sys.executable, "-m", "verification.kernel_dataflow", "--kernel", str(kernel_path),
-                            "--scheduler", str(ssa_path)], cwd=ROOT, capture_output=True, text=True)
+    strict = subprocess.run(
+        ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", str(kernel_path)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    proof = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "verification.kernel_dataflow",
+            "--kernel",
+            str(kernel_path),
+            "--scheduler",
+            str(ssa_path),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
     counts = Counter(engine for bundle in instrs for engine, slots in bundle.items() for _ in slots)
     contract = memory_contract(kernel_path)
     return {
-        "label": label, "cycles": measured["cycles"], "samples": measured["samples"],
-        "peak_scratch": stats["peak_live"], "issues": dict(counts),
+        "label": label,
+        "cycles": measured["cycles"],
+        "samples": measured["samples"],
+        "peak_scratch": stats["peak_live"],
+        "issues": dict(counts),
         "lanes": counts["alu"] + 8 * counts["valu"],
-        "strict": strict.returncode == 0, "proved": "PROVED" in proof.stdout,
+        "strict": strict.returncode == 0,
+        "proved": "PROVED" in proof.stdout,
         "frame_preserving": contract,
-        "kernel": str(kernel_path), "ssa": str(ssa_path),
+        "kernel": str(kernel_path),
+        "ssa": str(ssa_path),
         "sha256": hashlib.sha256(kernel_path.read_bytes()).hexdigest(),
-        "demanded_selects": sum(op["opcode"] == "demanded_packet_select"
-                                for op in json.loads(ssa_path.read_text())["ssa_ops"]),
+        "demanded_selects": sum(
+            op["opcode"] == "demanded_packet_select" for op in json.loads(ssa_path.read_text())["ssa_ops"]
+        ),
     }
 
 
@@ -115,8 +137,21 @@ def memory_contract(kernel_path: Path):
     layouts, via scripts/memory_contract_report.py (PR #262). None if that tool is absent."""
     if not (ROOT / "scripts" / "memory_contract_report.py").exists():
         return None
-    run = subprocess.run([sys.executable, "-m", "scripts.memory_contract_report", "--kernel", str(kernel_path),
-                          "--contract", "frame-preserving", "--enforce"], cwd=ROOT, capture_output=True, text=True)
+    run = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.memory_contract_report",
+            "--kernel",
+            str(kernel_path),
+            "--contract",
+            "frame-preserving",
+            "--enforce",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
     return run.returncode == 0
 
 
@@ -130,8 +165,20 @@ def first_divergence(a: Path, b: Path):
 
 
 def equivalent(control_ssa: str, variant_ssa: str):
-    run = subprocess.run([sys.executable, "-m", "verification.ssa_equivalence", control_ssa, variant_ssa,
-                          "--values-only", "--temporal-memory"], cwd=ROOT, capture_output=True, text=True)
+    run = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "verification.ssa_equivalence",
+            control_ssa,
+            variant_ssa,
+            "--values-only",
+            "--temporal-memory",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
     return run.returncode == 0, (run.stdout.strip().splitlines() or [""])[-1]
 
 
@@ -139,13 +186,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--doses", type=int, nargs="+", default=[8, 16])
-    parser.add_argument("--route-doses", type=int, nargs="*", default=[8, 16, 32],
-                        help="bit-addressed route at R6 for the last N groups (needs the pack_xor route "
-                             "lowering, child_arm_banks mask 4)")
-    parser.add_argument("--budget-sites", type=int, default=34,
-                        help="the joint-budget variant: R4 first, then R15, least contended first in each")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="print the variants' site lists from an existing control build in --out")
+    parser.add_argument(
+        "--route-doses",
+        type=int,
+        nargs="*",
+        default=[8, 16, 32],
+        help="bit-addressed route at R6 for the last N groups (needs the pack_xor route "
+        "lowering, child_arm_banks mask 4)",
+    )
+    parser.add_argument(
+        "--budget-sites",
+        type=int,
+        default=34,
+        help="the joint-budget variant: R4 first, then R15, least contended first in each",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="print the variants' site lists from an existing control build in --out"
+    )
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -160,17 +217,28 @@ def main():
     budget = r4 + [site for site in order if site[0] == 15]
     # least contended overall lands in the R15 drain, where one more operation of latency is
     # most likely to cost a cycle; R4-only doses separate that from the FLOW effect
-    variants = ([("child-first", [])] + [(f"least-contended-{n}", order[:n]) for n in args.doses]
-                + [(f"r4-{n}", r4[:n]) for n in args.doses] + [(f"budget-{args.budget_sites}", budget[:args.budget_sites])])
+    variants = (
+        [("child-first", [])]
+        + [(f"least-contended-{n}", order[:n]) for n in args.doses]
+        + [(f"r4-{n}", r4[:n]) for n in args.doses]
+        + [(f"budget-{args.budget_sites}", budget[: args.budget_sites])]
+    )
     if args.dry_run:
         print(json.dumps({label: [[r, g, 2] for r, g in sites] for label, sites in variants}, indent=1))
         return
-    plans = [(label, sites, dict(base, packet_layout="child-first",
-                                 packet_strided_selects=[[r, g, 2] for r, g in sites]))
-             for label, sites in variants]
+    plans = [
+        (label, sites, dict(base, packet_layout="child-first", packet_strided_selects=[[r, g, 2] for r, g in sites]))
+        for label, sites in variants
+    ]
     # the route keeps the packed layout: it rewrites the pack-XOR site itself (any of R4, R6, R15)
-    plans += [(f"route6-{n}", [(6, g) for g in range(32 - n, 32)],
-               dict(base, child_arm_banks=[[6, g, 4] for g in range(32 - n, 32)])) for n in args.route_doses]
+    plans += [
+        (
+            f"route6-{n}",
+            [(6, g) for g in range(32 - n, 32)],
+            dict(base, child_arm_banks=[[6, g, 4] for g in range(32 - n, 32)]),
+        )
+        for n in args.route_doses
+    ]
     for label, sites, options in plans:
         try:
             row = build(out, label, plan, options)
@@ -182,9 +250,26 @@ def main():
         row["first_divergence"] = first_divergence(out / "control.kernel.json", Path(row["kernel"]))
         row["ssa_equivalent"], row["ssa_equivalence"] = equivalent(results[0]["ssa"], row["ssa"])
         results.append(row)
-        print(json.dumps({k: row.get(k) for k in ("label", "cycles", "lanes", "issues", "strict", "proved",
-                                                   "ssa_equivalent", "first_divergence", "demanded_selects",
-                                                   "error")}), flush=True)
+        print(
+            json.dumps(
+                {
+                    k: row.get(k)
+                    for k in (
+                        "label",
+                        "cycles",
+                        "lanes",
+                        "issues",
+                        "strict",
+                        "proved",
+                        "ssa_equivalent",
+                        "first_divergence",
+                        "demanded_selects",
+                        "error",
+                    )
+                }
+            ),
+            flush=True,
+        )
     (out / "results.json").write_text(json.dumps(results, indent=1, default=str))
     print(json.dumps(results, indent=1, default=str))
 

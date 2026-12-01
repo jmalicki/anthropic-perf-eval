@@ -67,7 +67,12 @@ def test_only_compiler_built_natives_are_marked_compiler():
         if name.startswith("packet-machine/"):
             assert rung.native_kind == "hand-emitter", name
         if rung.native_kind == "compiler":
-            assert name.startswith(("cold/", "public-bank/")), name
+            # nwa/*/today-*: the native side is a slice of the compiler-built graded 895 tape
+            assert name.startswith(("cold/", "public-bank/")) or (name.startswith("nwa/") and "/today-vs-" in name), (
+                name
+            )
+        if name.startswith("nwa-loaded/") or (name.startswith("nwa/") and "/rewrite-vs-" in name):
+            assert rung.native_kind == "hand-emitter", name
 
 
 def test_register_refuses_duplicates():

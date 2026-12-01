@@ -23,6 +23,7 @@ then writes the same values as the original order on the real live-ins and on ``
 perturbations of every non-pointer live-in. Synthetic rewrite: the retimed program equals the
 semantic formulas on ``cases`` random tables, pointers, states and bits.
 """
+
 from __future__ import annotations
 
 from collections import defaultdict
@@ -42,12 +43,14 @@ HALF = {k: max(1, v // 2) for k, v in FULL.items()}
 
 def _reduced_exact():
     from scripts.research import reduced_exact
+
     return reduced_exact
 
 
 # ============================================================================
 # Running bundles while recording what every slot wrote
 # ============================================================================
+
 
 class Recorder(fp.Machine):
     """Frozen machine that records, per executed slot (bundle index, engine, slot index), the
@@ -68,8 +71,7 @@ class Recorder(fp.Machine):
         if self.want is not None and pc not in self.want:
             return super().step(instr, core)
         self.mem_at.setdefault(pc, list(self.mem))
-        engine_fns = {"alu": self.alu, "valu": self.valu, "load": self.load, "store": self.store,
-                      "flow": self.flow}
+        engine_fns = {"alu": self.alu, "valu": self.valu, "load": self.load, "store": self.store, "flow": self.flow}
         self.scratch_write, self.mem_write = {}, {}
         for name, slots in instr.items():
             if name == "debug":
@@ -96,6 +98,7 @@ def run_bundles(bundles, mem, scratch):
 # ============================================================================
 # Tape slices
 # ============================================================================
+
 
 def tape_fragment(path: Path, rnd: int, group: int, seed: int = 123):
     """Extract the consumer slice of (round, group) from a straight-line tape as a fragment."""
@@ -168,8 +171,14 @@ def tape_fragment(path: Path, rnd: int, group: int, seed: int = 123):
         reads_late.append(kinds)
     return {
         "reads_late": reads_late,
-        "name": path.name.split(".")[0], "ops": ops, "edges": edges, "keys": keys, "start": start,
-        "live": live, "pointers": pointers, "mem": full.mem_at[start],
+        "name": path.name.split(".")[0],
+        "ops": ops,
+        "edges": edges,
+        "keys": keys,
+        "start": start,
+        "live": live,
+        "pointers": pointers,
+        "mem": full.mem_at[start],
         "needed": needed,
         "expected": [{w: v for w, v in full.writes[k].items() if w in needed[i]} for i, k in enumerate(keys)],
         "outputs": sorted({w for o in ops for w in o["writes"]}),
@@ -217,13 +226,16 @@ def check_tape(frag, times, cases):
         got = per_op_writes(run_bundles(new, frag["mem"], s), nidx, need)
         if ref != got:
             raise AssertionError(f"{frag['name']}: retimed fragment differs on case {case}")
-    return (f"each of {len(ops)} ops replayed alone writes what the full run wrote (seed 123); "
-            f"retimed = original order on the real live-ins and {cases} perturbations")
+    return (
+        f"each of {len(ops)} ops replayed alone writes what the full run wrote (seed 123); "
+        f"retimed = original order on the real live-ins and {cases} perturbations"
+    )
 
 
 # ============================================================================
 # Synthetic overlap form on our child-first layout
 # ============================================================================
+
 
 def rewrite_program():
     """Overlap consumer for 8 lanes on child-first records [child0, child1, root].
@@ -260,8 +272,7 @@ def rewrite_fragment():
     late = []
     for o in ops:
         words = o["reads"]
-        late.append(({"T"} if words & set(range(16, 24)) else set())
-                    | ({"B"} if o["engine"] == "flow" else set()))
+        late.append(({"T"} if words & set(range(16, 24)) else set()) | ({"B"} if o["engine"] == "flow" else set()))
     return {"name": "native-rewrite", "ops": ops, "edges": edges, "reads_late": late}
 
 
@@ -282,20 +293,23 @@ def check_rewrite(frag, times, cases):
             assert out[72 + i] == scratch[8 + i] ^ mem[p + 2], (case, i, "root")
             child = mem[p + 1] if scratch[24 + i] != 0 else mem[p]
             assert out[120 + i] == scratch[16 + i] ^ child, (case, i, "child")
-    return (f"semantic oracle X = S ^ mem[P+2], Y = T ^ (B ? mem[P+1] : mem[P]) on {cases} random "
-            f"tables, pointers (disjoint and aliased), states and conditions")
+    return (
+        f"semantic oracle X = S ^ mem[P+2], Y = T ^ (B ? mem[P+1] : mem[P]) on {cases} random "
+        f"tables, pointers (disjoint and aliased), states and conditions"
+    )
 
 
 # ============================================================================
 # Measure
 # ============================================================================
 
+
 def measure(frag, caps, seconds=10, late=None):
     """CP-SAT optimum of the fragment's op graph. With ``late = L`` the round r-1 hash output (T)
     is released at cycle L and the branch bit (B, one AND later) at L + 1."""
     bounds = None
     if late is not None:
-        bounds = [(late + 1 if "B" in k else late if "T" in k else 0, 10 ** 4) for k in frag["reads_late"]]
+        bounds = [(late + 1 if "B" in k else late if "T" in k else 0, 10**4) for k in frag["reads_late"]]
     solved = _reduced_exact().solve(frag["ops"], frag["edges"], caps, seconds, bounds=bounds)
     code, _ = bundles_at(frag["ops"], solved["times"])
     return solved, code
@@ -311,14 +325,19 @@ def issue_counts(code):
 
 def main():
     import argparse
+
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--native", type=Path, required=True, help="graded 895 kernel JSON")
     parser.add_argument("--public", type=Path, nargs="+", required=True, help="880 / 864 kernel JSONs")
     parser.add_argument("--round", type=int, default=4)
     parser.add_argument("--group", type=int, default=0)
     parser.add_argument("--cases", type=int, default=64)
-    parser.add_argument("--late", type=int, default=None,
-                        help="also measure with the hash output released at this cycle (bit one later)")
+    parser.add_argument(
+        "--late",
+        type=int,
+        default=None,
+        help="also measure with the hash output released at this cycle (bit one later)",
+    )
     args = parser.parse_args()
     rows = []
     frags = [tape_fragment(args.native, args.round, args.group)]
@@ -326,13 +345,25 @@ def main():
     frags.append(rewrite_fragment())
     for frag in frags:
         for profile, caps, late in (("full", FULL, None), ("half", HALF, None)) + (
-                (("full-late", FULL, args.late), ("half-late", HALF, args.late)) if args.late is not None else ()):
+            (("full-late", FULL, args.late), ("half-late", HALF, args.late)) if args.late is not None else ()
+        ):
             solved, code = measure(frag, caps, late=late)
-            checked = (check_rewrite(frag, solved["times"], args.cases) if frag["name"] == "native-rewrite"
-                       else check_tape(frag, solved["times"], args.cases))
-            rows.append({"program": frag["name"], "profile": profile, "status": solved["status"],
-                         "cycles": solved["upper_bound"], "lower_bound": solved["lower_bound"],
-                         "issues": issue_counts(code), "checked": checked})
+            checked = (
+                check_rewrite(frag, solved["times"], args.cases)
+                if frag["name"] == "native-rewrite"
+                else check_tape(frag, solved["times"], args.cases)
+            )
+            rows.append(
+                {
+                    "program": frag["name"],
+                    "profile": profile,
+                    "status": solved["status"],
+                    "cycles": solved["upper_bound"],
+                    "lower_bound": solved["lower_bound"],
+                    "issues": issue_counts(code),
+                    "checked": checked,
+                }
+            )
     print(json.dumps(rows, indent=1))
 
 

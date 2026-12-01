@@ -16,6 +16,7 @@ lanes of the group it serves), the chain depth from the incoming state and from 
 to the hash input (operations on the longest dependency path), and the issue span. ``census``
 tabulates the distinct forms per kernel and round. Built on scripts/lane_role_attribution.py.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -26,8 +27,16 @@ from pathlib import Path
 from scripts.lane_role_attribution import ADDR, COND, DATA, classify, run
 
 ENGINES = ("alu", "valu", "load", "store", "flow")
-STOP_ROLES = {"hash", "hash C5 repair", "parity", "index/address", "constant/setup", "broadcast",
-              "tree preprocessing", "dispatch key"}
+STOP_ROLES = {
+    "hash",
+    "hash C5 repair",
+    "parity",
+    "index/address",
+    "constant/setup",
+    "broadcast",
+    "tree preprocessing",
+    "dispatch key",
+}
 
 
 def instance(g, n):
@@ -98,8 +107,9 @@ class Trace:
         """Executed slots (engine, cycle, slot index) of the consumer slice, root XORs included."""
         inside, roots, *_ = self.slice_nodes(r, group)
         g = self.m.g
-        return sorted({instance(g, n) for n in inside | roots if instance(g, n) is not None},
-                      key=lambda k: (k[1], k[0], k[2]))
+        return sorted(
+            {instance(g, n) for n in inside | roots if instance(g, n) is not None}, key=lambda k: (k[1], k[0], k[2])
+        )
 
     def slice_nodes(self, r, group):
         g = self.m.g
@@ -139,15 +149,17 @@ class Trace:
         # Routing stores whose word never reaches the hash on this input (e.g. the arm a bit sends
         # to a sink address) are still issued: add every store of a word loaded in the slice.
         sinks = set()
-        reloads = [instance(g, n)[1] for n in inside
-                   if g.kind[n] == "load" and any(p in inside and g.kind[p] == "store" for p, _ in g.preds[n])]
+        reloads = [
+            instance(g, n)[1]
+            for n in inside
+            if g.kind[n] == "load" and any(p in inside and g.kind[p] == "store" for p, _ in g.preds[n])
+        ]
         if reloads:
             last = max(reloads)
             for n, kind in enumerate(g.kind):
                 if kind == "load" and g.info[n] is not None and instance(g, n) in loads:
                     for c, e in self.consumers[n]:
-                        if (g.kind[c] == "store" and e == DATA and c not in inside
-                                and instance(g, c)[1] < last):
+                        if g.kind[c] == "store" and e == DATA and c not in inside and instance(g, c)[1] < last:
                             sinks.add(c)
         inside |= sinks
         return inside, roots, ends, live, sinks
@@ -216,9 +228,16 @@ class Trace:
             "depth_from_bit": max((from_bit.get(e, 0) for e in ends), default=0),
             "span": [min(cycles), max(cycles)] if cycles else None,
             "live_ins": dict(live),
-            "opcodes": dict(Counter(op for op, _ in {
-                (g.info[n][4] if g.kind[n] != "store" else g.info[n][5], instance(g, n))
-                for n in inside | roots if instance(g, n) is not None})),
+            "opcodes": dict(
+                Counter(
+                    op
+                    for op, _ in {
+                        (g.info[n][4] if g.kind[n] != "store" else g.info[n][5], instance(g, n))
+                        for n in inside | roots
+                        if instance(g, n) is not None
+                    }
+                )
+            ),
         }
 
 
@@ -244,18 +263,25 @@ def census(paths, rounds, seed):
                 key = form_key(s)
                 forms[key].append(group)
                 samples.setdefault(key, s)
-            out[name][r] = [{"alu/valu/load/store/flow": list(k[:5]) if k[0] != "unresolved" else None,
-                             "depth_state": k[5] if len(k) > 5 else None,
-                             "depth_bit": k[6] if len(k) > 6 else None,
-                             "groups": gs, "sample": samples.get(k)}
-                            for k, gs in sorted(forms.items(), key=lambda kv: -len(kv[1]))]
+            out[name][r] = [
+                {
+                    "alu/valu/load/store/flow": list(k[:5]) if k[0] != "unresolved" else None,
+                    "depth_state": k[5] if len(k) > 5 else None,
+                    "depth_bit": k[6] if len(k) > 6 else None,
+                    "groups": gs,
+                    "sample": samples.get(k),
+                }
+                for k, gs in sorted(forms.items(), key=lambda kv: -len(kv[1]))
+            ]
     return out
 
 
 def markdown(result):
-    lines = ["| Kernel | Round | Groups | ALU/VALU/LOAD/STORE/FLOW per group | Lanes (ALU + 8 VALU) | "
-             "Depth state→hash input | Depth bit→hash input | Opcodes (sample group) |",
-             "|---|---:|---:|---|---:|---:|---:|---|"]
+    lines = [
+        "| Kernel | Round | Groups | ALU/VALU/LOAD/STORE/FLOW per group | Lanes (ALU + 8 VALU) | "
+        "Depth state→hash input | Depth bit→hash input | Opcodes (sample group) |",
+        "|---|---:|---:|---|---:|---:|---:|---|",
+    ]
     for name, rounds in result.items():
         for r, forms in rounds.items():
             for f in forms:
@@ -267,8 +293,10 @@ def markdown(result):
                 sa = f["sample"].get("store_address")
                 if sa:
                     ops += "; store addresses: " + ", ".join(f"{e} {c}" for e, c in sa.items())
-                lines.append(f"| {name} | {r} | {len(f['groups'])} | {'/'.join(map(str, v))} | {v[0] + 8 * v[1]} | "
-                             f"{f['depth_state']} | {f['depth_bit']} | {ops} |")
+                lines.append(
+                    f"| {name} | {r} | {len(f['groups'])} | {'/'.join(map(str, v))} | {v[0] + 8 * v[1]} | "
+                    f"{f['depth_state']} | {f['depth_bit']} | {ops} |"
+                )
     return "\n".join(lines)
 
 
