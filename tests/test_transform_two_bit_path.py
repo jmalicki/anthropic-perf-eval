@@ -63,3 +63,20 @@ def test_plan_prefix_roundtrip():
     }
     with pytest.raises(ValueError, match="two_bit_path_prefix"):
         emission_options((options | {"two_bit_path_prefix": prefix}).get)
+
+
+def test_two_bit_nonzero_proposal_invalidates_graph_scoped_address_forms():
+    from scripts.study_two_bit_path import configure
+    seed = {"address_forms": {"123": "b"}, "build_options": {"address_forms": {"123": "b"}}}
+    assert configure(seed, [0])["build_options"]["address_forms"] == {"123": "b"}
+    changed = configure(seed, [1])
+    assert changed["address_forms"] is changed["build_options"]["address_forms"] is None
+    assert seed["build_options"]["address_forms"] == {"123": "b"}
+
+
+def test_two_bit_discards_top_level_only_address_forms():
+    from scripts.study_two_bit_path import configure
+    seed = {"address_forms": {"123": "b"}, "build_options": {}}
+    changed = configure(seed, [1])
+    assert changed["address_forms"] is changed["build_options"]["address_forms"] is None
+    assert configure(seed, [0])["address_forms"] == {"123": "b"}

@@ -81,7 +81,7 @@ def measure(plan, point=None, *, discover=False, output=None):
         return {"point": point, "scratch_exceeded": True, "peak_live": stats["peak_live"]}
     if not validate_kernel(instrs, **shape, seed=123, values_only=options["values_only"]):
         raise ValueError(f"shared route {point} failed simulator validation")
-    accounted = cycle_counts(instrs, stats["cycles"])
+    accounted = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
     if output is not None:
         from generate_ssa_kernel import save_kernel_to_json
 

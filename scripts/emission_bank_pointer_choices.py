@@ -193,6 +193,8 @@ def search(rows, options, budget):
                 shape, bank, mode, start, quota = point
                 trial = Trial(shape, bank, MODES[mode], quota, None if start == -1 else start, bool(mode))
                 opts = trial_options(base, trial)
+                if opts.get("address_forms"):
+                    opts["address_forms"] = None  # Re-discover on this proposed graph.
                 actual = score(tmp, opts)
                 applied = actual.get("applied", {})
                 if "cycles" in actual and ((bank > 0 and not applied.get(BANK))

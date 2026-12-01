@@ -35,7 +35,7 @@ PACKET_ADDRESS_REUSE = "packet_address_reuse_prefix"
 PACKET_ADDRESS_FLOW_BIAS = "packet_address_flow_bias"
 PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, ROUTE_SUBSET, CSE_CLASSES, CSE_SIGNATURE,
              PACK_XOR_PREFIX, AFFINE_LIMIT, TWO_BIT_PREFIX, SHARED_ROUTE, PACKET_BANK_LIMIT, "deep_pointer_mode", "deep_pointer_prefix",
-             PACKET_ADDRESS_REUSE, PACKET_ADDRESS_FLOW_BIAS)
+             PACKET_ADDRESS_REUSE, PACKET_ADDRESS_FLOW_BIAS, "address_forms")
 
 
 def scratch_routes_applied(requested, stats):
@@ -81,6 +81,8 @@ def without_graph_choices(options):
     for name in (ROUTE_SITE, ROUTE_SUBSET, PACKET_ADDRESS_REUSE):
         if result.get(name) is not None:
             result[name] = None
+    if result.get("address_forms"):
+        result["address_forms"] = None
     if result.get(PACKET_ADDRESS_FLOW_BIAS):
         result[PACKET_ADDRESS_FLOW_BIAS] = False
     return result
@@ -286,6 +288,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
         return trial
 
     def evaluate(point, trial, origin, prediction=None, status=None, cse_strategy=None):
+        if origin != "seed" and trial.get("address_forms"):
+            trial = trial | {"address_forms": None}  # Proposal may change VReg identities.
         score = measure(rows, trial, point[0])
         if early_rounds:
             requested = point[memory.early_start:memory.early_end]
@@ -373,7 +377,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                         evaluate(point, trial, "cse_discovery")
                         cse_after_discovery = True
                         continue
-                graph_choices = (CSE_CLASSES, PACK_XOR_PREFIX, ROUTE_SUBSET, SHARED_ROUTE, PACKET_ADDRESS_REUSE)
+                graph_choices = (CSE_CLASSES, PACK_XOR_PREFIX, ROUTE_SUBSET, SHARED_ROUTE, PACKET_ADDRESS_REUSE, "address_forms")
                 ordinary = [r for r in history if all(r["build_options"].get(k) is None for k in graph_choices)]
                 if any(history[0]["build_options"].get(k) is not None for k in graph_choices):
                     ordinary.insert(0, history[0] | {"skip_nogood": True})
