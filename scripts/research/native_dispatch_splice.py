@@ -36,8 +36,8 @@ def splice(fixture):
         for value in predicate_vregs
     ]
     cut_cycle = max(ssa[index]["cycle"] for index in candidate["old_load_ops"]) + 1
-    capture_cycle = definitions[predicate_vregs[1]]["cycle"] + 1
-    assert (cut_cycle, capture_cycle) == (831, 785)
+    capture_cycle = min(ssa[index]["cycle"] for index in candidate["old_select_ops"])
+    assert (cut_cycle, capture_cycle) == (831, 787)
     # The table moves from original group loads at 827..830 to the cut.
     # Prove the intervening stores use values_p + 48/72, conditional on
     # the two official layouts' values_p == indices_p + 256 contract.
@@ -117,6 +117,14 @@ def splice(fixture):
             )
             for address in range(addr, addr + 8)
         )
+    born = definitions[predicate_vregs[1]]["cycle"]
+    assert all(
+        not any(
+            born < cycle < capture_cycle and is_write
+            for cycle, is_read, is_write in events[address]
+        )
+        for address in range(predicate_addresses[1], predicate_addresses[1] + 8)
+    )
     capture_available = available(capture_cycle, cut_cycle)
     scratch_available = set(available(cut_cycle, cut_cycle))
 
@@ -132,8 +140,6 @@ def splice(fixture):
         range(predicate_addresses[1], predicate_addresses[1] + 8)
     )
     saved = takeblock(capture_available)
-    capture_zero = takeblock(capture_available, 1)
-    scratch_available.discard(capture_zero)
     # reserve preserved input, all output words, and the saved vector regardless of free analysis
     output_addresses = [
         schedule["vreg_to_addr"][f"VReg {{ id: {value}, width: Scalar }}"]
@@ -173,16 +179,6 @@ def splice(fixture):
     header, offset_register, second_address, third_address = [
         takeblock(scratch_available, 1) for _ in range(4)
     ]
-    # Capture the middle predicate immediately after its definition.
-    capture_bundles = [
-        {"load": [("const", capture_zero, 0)]},
-        {
-            "alu": [
-                ("+", saved + index, predicate_addresses[1] + index, capture_zero)
-                for index in range(8)
-            ]
-        },
-    ]
     # Load index pointer from header and then three contiguous records blocks.
     table_setup = [
         {"load": [("const", scratch_map[0], 0)]},
@@ -198,7 +194,7 @@ def splice(fixture):
         },
         {"load": [("vload", scratch_map[48], third_address)]},
     ]
-    base = cut_cycle + len(capture_bundles) + len(table_setup)
+    base = cut_cycle + len(table_setup)
 
     def translate_slot(slot, engine):
         op, *operands = slot
@@ -227,8 +223,6 @@ def splice(fixture):
     }
     image = []
     for cycle, original_bundle in enumerate(kernel["instrs"]):
-        if cycle == capture_cycle:
-            image.extend(capture_bundles)
         if cycle == cut_cycle:
             image.extend(table_setup + fragment)
         bundle = {
@@ -243,15 +237,19 @@ def splice(fixture):
                     for value in operation["slot"]
                 )
                 bundle[operation["engine"]].remove(slot)
+        if cycle == capture_cycle:
+            assert not bundle.get("flow")
+            source = predicate_addresses[1]
+            bundle["flow"] = [("vselect", saved, source, source, source)]
         image.append({engine: slots for engine, slots in bundle.items() if slots})
-    assert len(image) == 1173 and len(kernel["instrs"]) == 895
+    assert len(image) == 1171 and len(kernel["instrs"]) == 895
     return image, {
         "cut": cut_cycle,
         "capture": capture_cycle,
         "saved": saved,
         "fields": output_addresses,
         "base_pc": base,
-        "extra_dynamic_cycles": 26,
+        "extra_dynamic_cycles": 24,
     }
 
 
