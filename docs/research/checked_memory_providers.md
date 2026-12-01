@@ -13,3 +13,5 @@ Acquisition and release belong to the whole epoch. For example, two width-two mu
 ```sh
 python -m pytest -q tests/test_checked_memory_provider.py tests/test_memory_effects.py tests/test_stage1_providers.py
 ```
+
+After native output allocation, `registration.output_registers(destinations)` maps each typed result port to the load base that produced it. It uses the retained observation-to-port binding, so callers may supply their dictionaries in any order.

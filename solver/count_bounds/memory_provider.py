@@ -72,6 +72,13 @@ class Registration:
     provider: Provider | None
     recipe: Route | None
     native: tuple = ()
+    result_events: tuple[tuple[Port, str], ...] = ()
+
+    def output_registers(self, destinations):
+        """Return verified typed result bindings from the physical load map."""
+        if self.provider is None:
+            raise ValueError("unverified route has no materialized outputs")
+        return {port: destinations[event] for port, event in self.result_events}
 
 
 def checked_provider(
@@ -224,7 +231,13 @@ def checked_provider(
                 ref = inputs[source] if isinstance(source, str) else source
             ops.append((engine, width, addresses[event.address], ref))
         native.append(tuple(ops))
-    return Registration(check, provider, route, tuple(native))
+    return Registration(
+        check,
+        provider,
+        route,
+        tuple(native),
+        tuple((port, event) for event, port in outputs.items()),
+    )
 
 
 def lower_frozen(registration, registers, destinations):

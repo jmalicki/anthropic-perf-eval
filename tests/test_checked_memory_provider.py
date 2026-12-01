@@ -58,6 +58,10 @@ def test_joint_cover_and_shared_lease_across_two_routed_results():
         machine=NativeMemory((1, 2), 2, 2),
     )
     assert registered.check.status == "VERIFIED" and registered.check.cases == 16
+    assert registered.output_registers({"b.result": 2, "a.result": 6}) == {
+        sites["a"][2]: 6,
+        sites["b"][2]: 2,
+    }
     assert registered.provider.work == Work(
         load=4, store=8
     )  # save 2, get 2; route 6, restore 2
