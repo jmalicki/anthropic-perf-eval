@@ -440,3 +440,26 @@ def test_public_861_first_stage_equals_reference_routing_and_mutation_is_caught(
     assert mutated[ROOT_JUMP] == code[ROOT_JUMP]
     bad = prove_stage(mutated, header)
     assert bad["status"] == "REFUTED" and any(f.startswith("s[1135]") for f in bad["failures"])
+
+
+@pytest.mark.parametrize("size", [4096, 5000])
+def test_large_declared_domain_is_not_treated_as_a_finite_address(size):
+    # Review of #274: with a domain larger than the value-set cap, store() kept a symbolic
+    # key while alias tracking treated the address as finite: no Assumption D, false PROVED.
+    # Kernel stores mem[s1] = s3 and then loads mem[2]; the reference loads first.
+    kernel = [{"store": [("store", 1, 3)]}, {"load": [("load", 10, 4)]}]
+    reference = [{"load": [("load", 10, 4)]}, {"store": [("store", 1, 3)]}]
+    report = verify(kernel, lambda m: spec_from_program(m, reference, [10]), live_ins=[1, 3],
+                    scratch_constants={4: 2}, domains={1: range(size)})
+    # s1 may be 2, so the kernel's load can see s3: never PROVED without Assumption D.
+    assert report.status != "PROVED" or any(a.startswith(ASSUMPTION_D) for a in report.assumptions)
+    if size <= 4096:
+        assert report.status == "REFUTED"  # exact memory model: the aliasing path is found
+
+
+def test_report_json_states_whether_cycles_are_exact():
+    from verification.cfg_dataflow import report_json
+
+    code, cases, reference = _correlated()
+    report = verify(code, lambda m: spec_from_program(m, reference, [100]), live_ins=[1, 3, 100])
+    assert report_json(report)["cycles"]["exact"] is True

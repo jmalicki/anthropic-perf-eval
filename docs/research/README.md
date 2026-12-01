@@ -18,6 +18,8 @@ and those tags are the value of the notes. Read a claim's tag before relying on 
 | [public-reference-calendars.md](public-reference-calendars.md) | Verified public 861, 864, 865 and 880 instruction streams, scheduling and allocation mechanisms, and reproducible executed censuses |
 | [public-kernels/README.md](public-kernels/README.md) | Pinned public program provenance, license notices and local verification/replay |
 | [cfg-dataflow.md](cfg-dataflow.md) | All-path symbolic replay of kernels with jumps (`verification/cfg_dataflow.py`): indirect-target domains, case-table coverage, merging at rejoins, exact per-path cycles; the switch provider and the public 861 (861 cycles on every path) |
+| [dispatch-rungs.md](dispatch-rungs.md) | Depth-3 record routing as the 861's dispatch, our dispatch prototype, our 895 gather and two select forms: one interface and one specification, every program proved on every path, cycles unloaded and under LOAD- or FLOW-bound background; what the 861 gains (LOAD) and why the native splice lost |
+| [cfg-emitter-interface.md](cfg-emitter-interface.md) | What `--validate` needs from scheduler_rs for a branching kernel: declared case tables, region markers, key-word domains, both header layouts, the per-path cycle report |
 
 Notes on reading them:
 
