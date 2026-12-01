@@ -288,6 +288,18 @@ def test_derivation_lifetime_binds_in_stage2():
     assert (loose["value"], tight["value"]) == (5, 6)
 
 
+def test_window_refuses_later_conditional_alu_read():
+    """An outside ALU choice can read a window value without an SSA dep_id."""
+    ssa = {0: {"dest": "v1_s"}}
+    d = {"vreg_to_addr": {"VReg { id: 1, width: Scalar }": 12},
+         "ops": [{"from_const_choice": 1, "engine": "alu", "cycle": 5,
+                  "slot": ["+", 30, 12, 20]}]}
+    with pytest.raises(from_ssa.CutRefused, match="conditional boundary dependency"):
+        from_ssa._refuse_external_alu_reads(d, ssa, [0], 4)
+    d["ops"][0]["slot"][2] = 13
+    from_ssa._refuse_external_alu_reads(d, ssa, [0], 4)
+
+
 def test_operands_resolve_to_the_listed_producers_not_to_a_value_lookup():
     """B1 (review): when a value has several producers the model uses the first op; the JSON names it,
     and the instance edge follows that name whatever other op also produces the value."""

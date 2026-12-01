@@ -22,7 +22,9 @@ cutoff U for this instance and nothing else.
 
 SCOPED. The instance is a model of the window, not of the kernel: scratch holds only the window's
 values (values live across the window are not modelled); ConstChoice's ALU-derived alternative is
-not offered (a window whose source used it is refused); a window with split shifts, eliminated
+offered only when requested. A window is refused if a later ALU-derived constant may read a
+window value (its conditional boundary dependency is not modelled); address reuse can cause
+conservative refusals. A window with split shifts, eliminated
 broadcasts, memory edges or non-slot engines is refused. The objective is the window's local
 makespan with the later consumers' deadlines.
 """
@@ -47,6 +49,35 @@ CHOICES = ("select_choice", "const_choice")
 
 class CutRefused(ValueError):
     """The window cannot be cut soundly (reason in the message); nothing is derived from it."""
+
+
+def _refuse_external_alu_reads(d, ssa, win, t1):
+    """Refuse a pinned window if a later lowered constant may read one of its words.
+
+    Conditional ALU operands are absent from SSA dep_ids. Address reuse can make this
+    conservative: a matching word might hold a different value by the later cycle.
+    """
+    later = [o for o in d["ops"] if o.get("from_const_choice") is not None
+             and o.get("engine") == "alu" and o["cycle"] >= t1]
+    if not later:
+        return
+    try:
+        addresses = d["vreg_to_addr"]
+        words = set()
+        for i in win:
+            dest = ssa[i].get("dest")
+            if dest:
+                base = addresses[const_forms._vreg_key(dest)]
+                words.update(range(base, base + _words(ssa[i])))
+        for op in later:
+            _, _, left, right = op["slot"]
+            if int(left) in words or int(right) in words:
+                raise CutRefused("later ALU-derived constant may read a window value; "
+                                 "its conditional boundary dependency is not modelled")
+    except (KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, CutRefused):
+            raise
+        raise CutRefused("cannot check later ALU-derived constant boundary operands") from exc
 
 
 def _words(op):
@@ -168,7 +199,7 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
     adding ``"alu"`` also offers every ALU derivation the emitter listed on the op
     (``const_encodings``, see ``const_forms``), unless a producer of an operand was issued
     after the window (that derivation cannot be realised under the pinned boundary and is left
-    out). The source placement must still use ``load`` or ``add_imm``."""
+    out). ALU source placements must match a listed derivation."""
     if target not in ("window", "scheduler"):
         raise ValueError(f"unknown target {target!r}")
     if t1 <= t0:
@@ -193,6 +224,8 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
     if not win:
         raise CutRefused("no SSA op in the window")
     wset = set(win)
+    if target == "window":
+        _refuse_external_alu_reads(d, ssa, win, t1)
     consumers = collections.defaultdict(list)
     for o in ssa.values():
         for p in o["dep_ids"]:
@@ -281,8 +314,8 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
                                      "deadlines and background slot usage are copied from the source schedule. "
                                      "Deadlines use each later consumer's SSA cycle (for an FMA select that is its "
                                      "madd, so its earlier sub may read sooner than the deadline says). "
-                                     "Window model: scratch of window values only; no ConstChoice ALU-derive "
-                                     "alternative. A statement about this window under these pins, not about "
+                                     "Window model: scratch of window values only; constant forms as listed. "
+                                     "A statement about this window under these pins, not about "
                                      "the kernel.")}}
     sched = {"encoding": encoding, "ops": source_ops}
     missing = set(required(inst, encoding)) ^ set(source_ops)
