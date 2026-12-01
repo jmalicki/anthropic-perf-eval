@@ -1,0 +1,158 @@
+"""Check scratch and slot legality of the fixed-image prefix fusion.
+
+The solver fixes all dispatch and moved-original operation times, models
+pre-bundle reads, latency and capacities, and requires moved work to occur
+before the first indirect transfer. The constructor separately checks memory
+aliasing. This checks one case path with uniform case instruction shapes.
+"""
+
+import json
+from pathlib import Path
+from ortools.sat.python import cp_model
+from scripts.research.native_dispatch_splice import splice
+
+
+def footprint(engine, slot):
+    opcode, *address = slot
+    if engine == "alu":
+        return set(address[1:]), {address[0]}
+    if engine == "valu":
+        return set().union(
+            *(
+                set([value]) if opcode == "vbroadcast" else set(range(value, value + 8))
+                for value in address[1:]
+            )
+        ), set(range(address[0], address[0] + 8))
+    if engine == "load":
+        return (set() if opcode == "const" else {address[1]}), set(
+            range(address[0], address[0] + (8 if opcode == "vload" else 1))
+        )
+    if engine == "flow":
+        if opcode == "jump_indirect":
+            return {address[0]}, set()
+        if opcode == "jump":
+            return set(), set()
+        if opcode == "vselect":
+            return set().union(
+                *(set(range(value, value + 8)) for value in address[1:])
+            ), set(range(address[0], address[0] + 8))
+        raise ValueError(slot)
+    if engine == "store":
+        return {address[0]} | set(range(address[1], address[1] + 8)), set()
+    raise ValueError(engine)
+
+
+def verify(fixture):
+    image, _ = splice(fixture)
+    baseline = json.loads((Path(fixture) / "graded.kernel.json").read_text())["instrs"]
+    batches = (
+        [
+            {engine: list(slots) for engine, slots in bundle.items()}
+            for bundle in image[831:840]
+        ]
+        + [image[index] for index in [840, 904, 968, 1032]]
+        + [baseline[831]]
+    )
+    # Recover the dispatch-only prefix; the original bundle is modeled separately.
+    original = {
+        engine: [tuple(slot) for slot in slots]
+        for engine, slots in baseline[831].items()
+    }
+    delayed = {("multiply_add", 9, 9, 65, 201), ("vload", 817, 265)}
+    for engine, slots in original.items():
+        for slot in slots:
+            batches[4 if slot in delayed else 0][engine].remove(slot)
+
+    operations = []
+    stages = []
+    last_write = {}
+    last_reads = {}
+    dependencies = {}
+
+    def edge(address, target, latency):
+        dependencies[address, target] = max(
+            latency, dependencies.get((address, target), 0)
+        )
+
+    for cycle, bundle in enumerate(batches):
+        stage = []
+        for engine, slots in bundle.items():
+            for slot in slots:
+                index = len(operations)
+                reads, writes = footprint(engine, slot)
+                operations.append((engine, slot, cycle, reads, writes))
+                stage.append(index)
+                for address in reads:
+                    if address in last_write:
+                        edge(last_write[address], index, 1)
+                for address in writes:
+                    if address in last_write:
+                        edge(last_write[address], index, 1)
+                    for prior in last_reads.get(address, []):
+                        edge(prior, index, 0)
+        stages.append(stage)
+        for index in stage:
+            for address in operations[index][4]:
+                last_write[address] = index
+                last_reads[address] = []
+        for index in stage:
+            for address in operations[index][3]:
+                last_reads.setdefault(address, []).append(index)
+    # same original-bundle pre-state reads must occur no later than writes
+    for index in stages[-1]:
+        for other in stages[-1]:
+            if index != other and operations[index][3] & operations[other][4]:
+                edge(index, other, 0)
+    flows = [
+        next(index for index in stages[cycle] if operations[index][0] == "flow")
+        for cycle in (8, 9, 10, 11, 12)
+    ]
+    model = cp_model.CpModel()
+    start_times = [
+        model.NewIntVar(0, 13, f"t{index}") for index in range(len(operations))
+    ]
+    for (address, target), latency in dependencies.items():
+        model.Add(start_times[target] >= start_times[address] + latency)
+    for other in range(4):
+        for opcode in stages[9 + other]:
+            model.Add(start_times[opcode] >= start_times[flows[other]] + 1)
+            model.Add(start_times[opcode] <= start_times[flows[other + 1]])
+    for index in stages[-1]:
+        model.Add(start_times[index] <= start_times[flows[0]])
+    for engine, capacity in [
+        ("alu", 12),
+        ("valu", 6),
+        ("load", 2),
+        ("flow", 1),
+        ("store", 2),
+    ]:
+        intervals = [
+            model.NewFixedSizeIntervalVar(start_times[index], 1, f"i{index}")
+            for index, o in enumerate(operations)
+            if o[0] == engine
+        ]
+        model.AddCumulative(intervals, [1] * len(intervals), capacity)
+    for index, opcode in enumerate(operations):
+        if opcode[2] < 13:
+            model.Add(start_times[index] == opcode[2])
+        else:
+            model.Add(start_times[index] == (4 if tuple(opcode[1]) in delayed else 0))
+    finish = model.NewIntVar(0, 13, "end")
+    model.AddMaxEquality(finish, start_times)
+    model.Minimize(finish)
+    slot = cp_model.CpSolver()
+    slot.parameters.max_time_in_seconds = 30
+    slot.parameters.num_search_workers = 8
+    status = slot.Solve(model)
+    return {
+        "status": slot.StatusName(status),
+        "cycles": slot.ObjectiveValue() + 1
+        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+        else None,
+    }
+
+
+if __name__ == "__main__":
+    import sys
+
+    print(json.dumps(verify(sys.argv[1]), sort_keys=True))

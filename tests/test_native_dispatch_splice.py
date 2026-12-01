@@ -26,3 +26,13 @@ def test_boolean_key_needs_no_mask():
     solver.add(*(z3.Or(bit == 0, bit == 1) for bit in (high, middle, low)))
     solver.add((key & 7) != key)
     assert solver.check() == z3.unsat
+
+
+def test_fused_prefix_scratch_schedule_when_fixture_available():
+    fixture = os.environ.get("NATIVE_DISPATCH_FIXTURE_DIR")
+    if not fixture:
+        pytest.skip("set NATIVE_DISPATCH_FIXTURE_DIR to the exact archived 895 fixture")
+    from scripts.research.native_dispatch_fusion_check import verify
+
+    result = verify(fixture)
+    assert result == {"status": "OPTIMAL", "cycles": 13.0}

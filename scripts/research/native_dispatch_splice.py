@@ -265,6 +265,24 @@ def splice(fixture):
     assert 245 + 7 < 256 + 64
     # Fuse the original cut bundle into common pre-dispatch work. Both
     # delayed operations read values before their original same-bundle writers.
+    # Case targets can read any of the 24 resident table words. Preserve
+    # every one, not just the record selected by a sampled control path.
+    moved_writes = set().union(
+        *(
+            set(operation["writes"])
+            for operation in schedule["ops"]
+            if operation["cycle"] == cut_cycle
+        )
+    )
+    for operation in schedule["ops"]:
+        if (
+            operation["cycle"] == cut_cycle
+            and operation["engine"] == "flow"
+            and operation["opcode"] == "vselect"
+        ):
+            destination = int(operation["slot"][1])
+            moved_writes.update(range(destination, destination + 8))
+    assert not moved_writes.intersection(range(table_address, table_address + 24))
     moved = {
         engine: [tuple(slot) for slot in slots]
         for engine, slots in kernel["instrs"][cut_cycle].items()
