@@ -486,7 +486,7 @@ def cycle_counts(instrs, scheduled_cycles, pause_bundles=PAUSE_BUNDLES, pause_op
     `pause_bundles` is the builder's stats["pause_bundles"] (standalone pause bundles: 2 under the
     default per-yield-wrapped contract, 0 under graded and per-yield, 0 or 1 under
     per-yield-postpass) and `pause_ops` its
-    stats["pause_ops"] (pause slots in all: 2, or 0 under graded). On the verified shape
+    stats["pause_ops"] (2 wrapped, 0 graded, 1 per-yield or per-yield-postpass). On the verified shape
     (straight-line, only those pause slots as control ops) the kernel must be exactly
     `scheduled_cycles + pause_bundles` bundles, and the count is then scheduled + pause_bundles -
     empty bundles (empty bundles occur in greedy schedules: the default 16-round greedy is 2005
