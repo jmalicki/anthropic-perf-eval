@@ -1744,7 +1744,15 @@ impl SsaTickTockKernelBuilder {
         let addresses = self.emit.decompose_vector(addr);
         let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
         let (mixed, values) = self.emit.fresh_vector_group();
-        let descendants: Vec<_> = (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect();
+        let strided = self.config.spec.packet_strided_select.is_some_and(|[round, group, _]| {
+            self.emit.current_round == Some(round - 1) && g == group
+        });
+        let mut packets = Vec::new();
+        let descendants: Vec<_> = if strided {
+            Vec::new()
+        } else {
+            (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect()
+        };
         let pointers: Vec<_> = table.anchor.into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
@@ -1760,11 +1768,47 @@ impl SsaTickTockKernelBuilder {
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
             }
+            if strided {
+                packets.push((packet, words));
+            }
+        }
+        if strided {
+            self.ctx.packet_select_inputs = Some(packets);
         }
         self.ctx.packet_anchors[g] = pointers.into_iter().map(|(_, (vector, _))| vector).collect();
         self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
         self.ctx.packet_mixed[g] = true;
         self.ctx.all_val[g] = Some(mixed);
+    }
+
+    fn emit_packet_child_xor(&mut self, group: usize, bit: VReg, selected: usize) {
+        let packets = self.ctx.packet_select_inputs.take().expect("selected packet producer");
+        let (mixed, lanes) = self.emit.fresh_vector_group();
+        let incoming = self.ctx.all_val[group].unwrap();
+        let inputs = self.emit.vector_group_lanes.get(&incoming).cloned()
+            .unwrap_or_else(|| self.emit.decompose_vector(incoming));
+        let condition = (selected != 2).then(|| self.emit.vector_group_lanes.get(&bit).cloned()
+            .unwrap_or_else(|| self.emit.decompose_vector(bit)));
+
+        for parity in 0..2 {
+            if selected == parity || selected == 2 {
+                let packets = std::array::from_fn(|i| packets[2 * i + parity].0);
+                let select = self.emit.emit_demanded_packet_select(bit, packets, parity);
+                let words = self.emit.decompose_vector(select);
+                for lane in (parity..VLEN).step_by(2) {
+                    self.emit.emit_alu_into(Opcode::Xor, words[lane], inputs[lane], lanes[lane]);
+                }
+            } else {
+                let condition = condition.as_ref().unwrap();
+                for lane in (parity..VLEN).step_by(2) {
+                    let words = &packets[lane].1;
+                    let child = self.emit.emit_select(condition[lane], words[0], words[1]);
+                    self.emit.emit_alu_into(Opcode::Xor, child, inputs[lane], lanes[lane]);
+                }
+            }
+        }
+        self.ctx.all_val[group] = Some(mixed);
+        self.ctx.packet_mixed[group] = true;
     }
 
     fn emit_shared_packet(
@@ -2152,6 +2196,12 @@ impl SsaTickTockKernelBuilder {
                         let children = std::mem::take(&mut self.ctx.packet_children[g]);
                         // emit_branch_bit is one on the left branch.
                         let bit = *self.ctx.path_bits[g].last().unwrap();
+                        if let Some([_, _, parity]) = self.config.spec.packet_strided_select
+                            .filter(|&[round, group, _]| self.emit.current_round == Some(round) && g == group)
+                        {
+                            self.emit_packet_child_xor(g, bit, parity);
+                            continue;
+                        }
                         self.ctx.v_nv[it][i] = Some(self.select_2way(bit, children[0], children[1]));
                         if let [_, _, ll, lr, rl, rr] = children.as_slice() {
                             let left = self.select_2way(bit, *ll, *rl);

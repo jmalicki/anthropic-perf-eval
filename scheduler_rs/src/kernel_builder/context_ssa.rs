@@ -111,6 +111,8 @@ pub struct SsaScratchContext {
     /// Pending descendants in breadth-first order. Reduce the last four to two
     /// once the first branch bit becomes available.
     pub packet_children: Vec<Vec<VReg>>,
+    /// Raw packet vectors and their decomposed lanes for the selected child readout.
+    pub packet_select_inputs: Option<Vec<(VReg, Vec<VReg>)>>,
     /// Most recent packet producer round and physical address vector by group.
     pub packet_address: Vec<Option<(usize, VReg)>>,
     /// One rightmost target anchor or four ordinary-order target addresses per group.
@@ -240,6 +242,7 @@ impl SsaScratchContext {
         SsaScratchContext {
             all_idx: vec![None; n_groups],
             packet_children: vec![Vec::new(); n_groups],
+            packet_select_inputs: None,
             packet_address: vec![None; n_groups],
             packet_anchors: vec![Vec::new(); n_groups],
             packet_mixed: vec![false; n_groups],

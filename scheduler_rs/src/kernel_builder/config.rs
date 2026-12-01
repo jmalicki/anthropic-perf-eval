@@ -407,6 +407,9 @@ pub struct ProblemSpec {
     pub align_packets: bool,
     /// Put the left and right child first in each legacy packed record.
     pub packet_child_first: bool,
+    /// Opt into a demanded packet select at (child round, vector group, parity).
+    /// Both parities can be selected by using 2.
+    pub packet_strided_select: Option<[usize; 3]>,
     /// Round-zero groups using the raw input and raw root.
     pub raw_root_groups: usize,
     /// Prefix of packet groups for each complete depth-3/4 visit.
@@ -470,6 +473,7 @@ impl Default for ProblemSpec {
             packet_third_level_groups: None,
             align_packets: false,
             packet_child_first: false,
+            packet_strided_select: None,
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
             packet_address_reuse_prefix: None,
@@ -1011,6 +1015,22 @@ impl ProblemSpec {
             // Packet reads still consume the staging stores when the final index output is dead.
             if self.enable_partition_stores {
                 return Err("packet_groups is incompatible with partition stores".into());
+            }
+        }
+        if let Some([round, group, parity]) = self.packet_strided_select {
+            let eligible = parity <= 2 && round > 0 && round < self.rounds
+                && self.packet_visit(round).is_some_and(|(table, count, levels)| {
+                    self.round_depth(round) == table.depth + 1
+                        && group < count
+                        && self.packet_levels_for_group(levels, group) == 2
+                        && self.packet_group_reads(table, table.depth, group)
+                        && table.shared.is_none()
+                        && table.anchor.is_none()
+                        && table.read_prefix() == 0
+                        && [table.field(0), table.field(1), table.field(2)] == [2, 0, 1]
+                });
+            if !eligible {
+                return Err(format!("packet_strided_select needs a two-level child-first packet at {round}/{group} and parity 0, 1 or 2"));
             }
         }
         let Some(plan) = &self.access_plan else {

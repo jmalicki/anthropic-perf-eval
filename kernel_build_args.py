@@ -245,6 +245,7 @@ EMISSION_DEFAULTS = {
     "packet_records": None,
     "packet_third_level_groups": None,
     "packet_layout": "packed",
+    "packet_strided_select": None,
     "raw_root_groups": 0,
     "shallow_packet_groups": [],
     "early_branch_bit_groups": None,
@@ -392,6 +393,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of tree levels per deep packet (default 2)")
     group.add_argument("--packet-third-level-groups", type=int, metavar="N", default=None,
                        help="Reuse depth 7 for min(N, packet_groups) deep packet groups (default all)")
+    group.add_argument("--packet-strided-select", nargs=3, type=int, metavar=("ROUND", "GROUP", "PARITY"),
+                       help="Use a demanded packet select at this child-first packet site (parity 2 uses both)")
     group.add_argument("--packet-layout", choices=["packed", "child-first", "aligned"], default=None,
                        help="Pack deep records contiguously or align each record to a vector (default packed)")
     group.add_argument("--emission-plan", default=EMISSION_DEFAULTS["emission_plan"], metavar="PATH",
@@ -693,7 +696,7 @@ def emission_options(get) -> dict:
         if type(count) is not int or not 0 <= count <= get("batch_size", 256) // 8:
             raise ValueError(f"{name} must be an integer from 0 to the number of vector groups")
         options[name] = count
-    for name in ("packet_levels", "packet_layout", "packet_third_level_groups", "packet_records"):
+    for name in ("packet_levels", "packet_layout", "packet_third_level_groups", "packet_records", "packet_strided_select"):
         value = get(name, None)
         if value is None and isinstance(plan, dict):
             value = plan.get(name)

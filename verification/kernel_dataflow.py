@@ -167,6 +167,7 @@ class SsaValues:
     names: dict[int, str] = field(default_factory=dict)  # term id -> "v123[lane] (where)"
     stores: dict[int, tuple[int, str]] = field(default_factory=dict)  # addr term -> (value term, where)
     undefined_vregs: list[int] = field(default_factory=list)
+    demanded_selects: dict[int, tuple[int, list[int]]] = field(default_factory=dict)
 
 
 def _where(op: dict) -> str:
@@ -249,6 +250,18 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
         if opcode == "multiply_add":
             a, b, c = (lanes_of(s, width) for s in srcs)
             return [terms.fma(a[k], b[k], c[k]) for k in range(width)]
+        if opcode == "demanded_packet_select":
+            cond = operand(srcs[0])
+            parity = srcs[-1]["Imm"]
+            packets = [operand(src) for src in srcs[1:-1]]
+            if parity not in (0, 1) or len(packets) != VLEN // 2:
+                raise ValueError(f"invalid demanded packet select at op {op['id']}")
+            # SSA has no value on the other parity. The compiler checks that
+            # those lanes have no users, and the physical replay checks stores.
+            results = [terms.select(cond[k], *packets[k // 2][:2]) if k % 2 == parity
+                       else terms.const(0) for k in range(VLEN)]
+            out.demanded_selects[op["id"]] = (parity, results)
+            return results
         if opcode in ("select_choice", "vselect", "select"):
             c, t, f = (lanes_of(s, width) for s in srcs)
             return [terms.select(c[k], t[k], f[k]) for k in range(width)]
@@ -585,6 +598,16 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
     kernel_stores: dict[int, tuple[int, int, list]] = {}
     findings: list[Finding] = []
     n_ops = 0
+    demands = {}
+    if ssa.demanded_selects:
+        for physical in sched.get("ops", ()):
+            expected = ssa.demanded_selects.get(physical["id"])
+            if expected is not None and physical["opcode"] == "vselect":
+                opcode, *args = physical["slot"]
+                key = (physical["cycle"], (opcode, *map(int, args)))
+                demands[key] = expected
+        if len(demands) != len(ssa.demanded_selects):
+            findings.append(Finding("missing-select", 0, "missing demanded packet select binding"))
 
     for cycle, bundle in enumerate(instrs):
         memory_writes = []
@@ -615,8 +638,16 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
                 if effect is None:
                     continue
                 dests, results, operands = effect
+                demand = demands.pop((cycle, tuple(slot)), None) if engine == "flow" and demands else None
                 for lane, (dest, tid) in enumerate(zip(dests, results)):
                     writes.append((dest, tid, engine, slot))
+                    if demand is not None:
+                        parity, expected = demand
+                        if lane % 2 != parity:
+                            continue
+                        if tid != expected[lane]:
+                            findings.append(Finding("wrong-select", cycle,
+                                                    f"{slot} lane {lane} differs from its packet SSA result"))
                     if tid in ssa.names or terms.const_value(tid) is not None:
                         for addr in operands[lane]:
                             foreign.pop(state.read(addr), None)
@@ -628,6 +659,8 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
                 kernel_memory.store(target, val, scalar)
         findings += state.commit(cycle, writes)
 
+    for cycle, slot in demands:
+        findings.append(Finding("missing-select", cycle, f"demanded select {slot} did not issue"))
     for tid, (cycle, engine, slot, where, held) in foreign.items():
         findings.append(Finding(
             "foreign-value", cycle,
