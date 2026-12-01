@@ -221,15 +221,22 @@ def schedule(kernel, caps, seconds, *, final_forms=None, workers=8,
     visible from the next cycle. The returned span is measured from the anchor.
     """
     model = cp_model.CpModel()
-    start = issue_window.start if issue_window is not None else 0
-    stop = (issue_window.stop if issue_window is not None
-            else sum(max(map(len, site.forms.values())) for site in kernel.choices))
     input_windows = input_windows or {}
     output_windows = output_windows or {}
     if input_windows.keys() - {
         (name, lane) for name, lanes in kernel.inputs.items() for lane in range(len(lanes))
     } or output_windows.keys() - {word for port in kernel.outputs for word in port.words()}:
         raise ValueError("timing bounds must refer to declared input or output lanes")
+    if issue_window is None:
+        start = 0
+        releases = (first for windows in (input_windows, output_windows)
+                    for first, _ in windows.values())
+        latest_release = max(0, max(releases, default=0))
+        # Idle bundles at or after the last release can be removed without
+        # breaking unit dependencies or port bounds.
+        stop = latest_release + sum(max(map(len, site.forms.values())) for site in kernel.choices)
+    else:
+        start, stop = issue_window.start, issue_window.stop
     makespan = model.new_int_var(start + 1, stop, "finish")
     readiness = {
         word: model.new_int_var(start + 1, stop, f"ready:{word}")

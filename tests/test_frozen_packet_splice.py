@@ -5,11 +5,12 @@ from pathlib import Path
 import pytest
 
 from scripts.public_kernel_archive import verify_program
-from scripts.research.blind_reduced_kernel import Kernel, Port, schedule
+from scripts.research.blind_reduced_kernel import Kernel, Port, scalar_binary, schedule
 from scripts.research.demanded_packet_select import SelectView, select_views
 from scripts.research.frozen_packet_splice import study
 from scripts.research.frozen_region import FrozenRegion, ScratchPort
 from scripts.research.reduced_exact import BASE, extract, solve
+from solver.count_bounds.issue_window import IssueWindow
 
 
 def test_frozen_region_sees_old_word_in_writer_bundle():
@@ -107,8 +108,50 @@ def test_forwarded_input_has_no_output_write_window():
         schedule(kernel, BASE, 5, output_windows={("forwarded", 0): (0, 1)})
 
 
+@pytest.mark.deep
 def test_fixed_issue_times_preserve_idle_cycles():
     ops = [{"engine": "alu"}] * 3
     result = solve(ops, [], BASE, 5, fixed_times=[0, 2, 2])
     assert result["times"] == [0, 2, 2]
     assert result["upper_bound"] == 3
+
+@pytest.mark.deep
+@pytest.mark.parametrize("window_kind", ["input", "output"])
+def test_choice_horizon_reaches_late_port_window(window_kind):
+    kernel = Kernel()
+    kernel.inputs["incoming"] = [0]
+    incoming = Port("incoming", 1)
+    first = scalar_binary(kernel, "first", "^", incoming, incoming)
+    second = scalar_binary(kernel, "second", "^", first, first)
+    kernel.outputs = (first, second)
+    windows = ({"input_windows": {("incoming", 0): (5, 5)}} if window_kind == "input"
+               else {"output_windows": {("first", 0): (5, 5)}})
+    result, plan = schedule(kernel, BASE, 5, workers=1, **windows)
+    assert result == {"status": "OPTIMAL", "lower": 7, "cycles": 7}
+    assert sorted(issue for slots in plan.values() for issue, _ in slots) == [5, 6]
+
+    bounded, plan = schedule(kernel, BASE, 5, workers=1,
+                             issue_window=IssueWindow(0, ({},) * 5), **windows)
+    assert bounded == {"status": "INFEASIBLE"}
+    assert plan is None
+
+
+@pytest.mark.deep
+@pytest.mark.parametrize("timing", [{"fixed_times": [2]}, {"bounds": [(2, 2)]}])
+def test_fixed_dag_horizon_reaches_late_single_issue(timing):
+    result = solve([{"engine": "alu"}], [], BASE, 5, **timing)
+    assert result["times"] == [2]
+    assert result["lower_bound"] == result["upper_bound"] == 3
+
+
+@pytest.mark.deep
+@pytest.mark.parametrize("timing, expected", [
+    ({}, [0, 4, 8]),
+    ({"bounds": [(5, 5), (0, 20), (0, 20)]}, [5, 9, 13]),
+])
+def test_fixed_dag_horizon_retains_dependency_gaps(timing, expected):
+    ops = [{"engine": "alu"}] * 3
+    edges = [(0, 1, 4), (1, 2, 4)]
+    result = solve(ops, edges, BASE, 5, **timing)
+    assert result["times"] == expected
+    assert result["lower_bound"] == result["upper_bound"] == expected[-1] + 1

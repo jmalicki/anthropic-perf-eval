@@ -123,7 +123,19 @@ def solve(ops, edges, caps, seconds, *, issue_window=None, bounds=None, fixed_ti
     n = len(ops)
     if not n: raise ValueError('empty region')
     model = cp_model.CpModel()
-    start, stop = (0, n) if issue_window is None else (issue_window.start, issue_window.stop)
+    edges = tuple(edges)
+    if issue_window is None:
+        start = 0
+        bounds = tuple(bounds) if bounds is not None else None
+        fixed_times = tuple(fixed_times) if fixed_times is not None else None
+        latest_anchor = max(0, max(fixed_times or (), default=0),
+                            max((first for first, _ in bounds or ()), default=0))
+        # After the last anchor, gaps can be capped at the largest positive lag
+        # without violating dependencies or upper bounds.
+        max_gap = max(1, max((lag for _, _, lag in edges), default=1))
+        stop = latest_anchor + n * max_gap
+    else:
+        start, stop = issue_window.start, issue_window.stop
     times = [model.NewIntVar(start, stop - 1, f't{i}') for i in range(n)]
     end = model.NewIntVar(start + 1, stop, 'end')
     if bounds is not None:
