@@ -51,14 +51,19 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 # ---------------------------------------------------------------------------
-# Lint, format and type check (pre-commit: .pre-commit-config.yaml; CI: lint job)
+# Lint, format and type check (pre-commit: .pre-commit-config.yaml; local: ./scripts/test.sh lint;
+# CI: the lint job added by #249)
 # ---------------------------------------------------------------------------
 
 [tool.ruff]
 line-length = 120
 target-version = "py310"
 # Vendored upstream harness: never edited (checksummed in upstream/SHA256SUMS).
-extend-exclude = ["upstream"]
+extend-exclude = [
+    "upstream",
+    # Agent worktrees are untracked checkouts of this repository inside it.
+    ".claude/worktrees",
+]
 # Apply the excludes to paths given on the command line too (pre-commit passes file names).
 force-exclude = true
 

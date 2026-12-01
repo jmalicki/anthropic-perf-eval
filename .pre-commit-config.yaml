@@ -1,7 +1,7 @@
 # pre-commit hooks. Install once: `uvx pre-commit install`; run everything:
-# `uvx pre-commit run --all-files`. The same checks run in CI's lint job
-# and locally with `./scripts/test.sh lint` (configuration: pyproject.toml [tool.ruff] and
-# [tool.ty], scheduler_rs/rustfmt.toml).
+# `uvx pre-commit run --all-files`. The same checks run locally with `./scripts/test.sh lint`;
+# CI runs them once the lint job lands (#249). Configuration: pyproject.toml [tool.ruff] and
+# [tool.ty], scheduler_rs/rustfmt.toml.
 #
 # The two format hooks are in the `manual` stage until the one-off reformat lands; run them with
 # `pre-commit run --hook-stage manual ruff-format` / `cargo-fmt`. clippy needs the OR-Tools build
