@@ -22,9 +22,9 @@ pub mod passes;
 use std::collections::HashMap;
 use std::time::Instant;
 
-use crate::address_assign::{build_vreg_metadata, AddressAssignmentResult};
+use crate::address_assign::{build_vreg_metadata, AddressAssignmentResult, VRegMeta};
 use crate::schedule_constraints::ScheduleConstraint;
-use crate::types::{Op, SsaOp, UsageAccounting, VReg, VarType};
+use crate::types::{Op, SsaOp, UsageAccounting, VReg};
 
 use super::emit_ssa::ConstAlternative;
 use super::ssa_program::SsaProgram;
@@ -150,8 +150,7 @@ pub struct PipelineContext {
     /// Usage accounting (computed after address assignment, before lowering).
     pub usage_accounting: UsageAccounting,
     /// VReg metadata for liveness debugging (computed after address assignment, before lowering).
-    pub vreg_metadata:
-        HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)>,
+    pub vreg_metadata: HashMap<VReg, VRegMeta>,
     /// CP-SAT-specific extra results (None for greedy path).
     pub cpsat_extra: Option<CpSatExtra>,
 
