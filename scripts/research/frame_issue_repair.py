@@ -8,6 +8,13 @@ from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research import public_880_frame as frame
 
 
+ARITHMETIC_ENGINES = frozenset({"alu", "valu", "flow"})
+
+
+class _InfeasibleRepair(ValueError):
+    pass
+
+
 def _conflicts(schedule):
     for tick, native, bundle in frame.calendar(schedule):
         for engine, slots in bundle.items():
@@ -27,9 +34,18 @@ def retime_arithmetic(schedule, seconds=10):
     if not conflicts:
         return []
     engines = {engine for _, _, engine, _ in conflicts}
-    if not engines <= {"alu", "valu", "flow"} or any(not native for _, native, _, _ in conflicts):
+    if not engines <= ARITHMETIC_ENGINES or any(not native for _, native, _, _ in conflicts):
         raise ValueError(f"frame has unsupported issue conflicts {conflicts}")
 
+    try:
+        return _retime_arithmetic(schedule, engines, seconds)
+    except _InfeasibleRepair:
+        if engines == ARITHMETIC_ENGINES:
+            raise
+        return _retime_arithmetic(schedule, ARITHMETIC_ENGINES, seconds)
+
+
+def _retime_arithmetic(schedule, engines, seconds):
     model = cp_model.CpModel()
     fixed = Counter()
     operations = []
@@ -79,7 +95,7 @@ def retime_arithmetic(schedule, seconds=10):
                    if (c < frame.INSERT_BEFORE) == before_insertion
                    and fixed[c, engine] < frame.machine.SLOT_LIMITS[engine]]
         if not allowed:
-            raise ValueError(f"no free frame arithmetic issue for {ref}")
+            raise _InfeasibleRepair(f"no free frame arithmetic issue for {ref}")
         issue = model.new_int_var_from_domain(cp_model.Domain.from_values(allowed), str(ref))
         movable[ref] = issue
         intervals[engine].append(model.new_fixed_size_interval_var(issue, 1, str(ref)))
@@ -104,6 +120,8 @@ def retime_arithmetic(schedule, seconds=10):
     solver.parameters.num_workers = 1
     solver.parameters.max_time_in_seconds = seconds
     status = solver.solve(model)
+    if status == cp_model.INFEASIBLE:
+        raise _InfeasibleRepair("cannot fit frame arithmetic into fixed calendar: INFEASIBLE")
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise ValueError(f"cannot fit frame arithmetic into fixed calendar: {solver.status_name(status)}")
 

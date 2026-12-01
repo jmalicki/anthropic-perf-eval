@@ -12,12 +12,17 @@ from scripts.research.public_880_frame import (
     AccessMachine,
     FrameError,
     INITIAL_INDEX_READS,
+    RESIDENT,
+    SPILLED,
+    ScratchClobber,
     abstract_entry,
     benchmark_entry,
     construct,
+    entry_loads,
     load_donor,
     materialize,
     prove_envelope,
+    rebind_loads,
     replay,
     verify,
 )
@@ -91,7 +96,7 @@ def test_actual_scratch_clobber(witness):
         for bundle in tape[:3]:
             sim.step(bundle, core)
         assert min(sim.accesses[2][0]) == load_word
-    with pytest.raises(FrameError, match="scratch clobber at donor boundary 1"):
+    with pytest.raises(ScratchClobber, match="scratch clobber at donor boundary 1"):
         verify(donor, modified)
 
 
@@ -104,3 +109,34 @@ def test_uncovered_restore(witness):
         verify(donor, modified)
     with pytest.raises(ValueError, match="exit memory at word"):
         replay(materialize(modified), (123,))
+
+
+def test_rebind_validates_spill_and_resident_counts_independently(witness):
+    donor, _ = witness
+    events, _, _, _ = prove_envelope(donor)
+    sites = entry_loads(donor, events)
+    with pytest.raises(ValueError, match="zip"):
+        rebind_loads(
+            donor, sites, spilled_homes=range(len(SPILLED[5:]) - 1),
+            resident_homes=range(len(RESIDENT) + 1),
+        )
+
+
+def test_native_spill_backup_overwrite_is_retryable(witness):
+    donor, _ = witness
+    moved = deepcopy(donor)
+    # Rehome a native scalar after the last native use of snapshot 38 and
+    # before that snapshot spills. The donor still reaches the same values.
+    moved[24]["alu"][0][1] = 1200
+    moved[25]["alu"][1][2] = 1200
+    moved[28]["load"][0][2] = 1200
+    events, last_touch, _, _ = prove_envelope(moved)
+    schedule = construct(moved, events, last_touch)
+    with pytest.raises(ScratchClobber, match="scratch clobber of spill"):
+        verify(moved, schedule)
+
+    homes = range(1536, 1536 + 8 * len(SPILLED[5:]), 8)
+    schedule = construct(
+        moved, events, last_touch, spilled_homes=homes, scratch_size=homes.stop,
+    )
+    verify(moved, schedule, spilled_homes=homes, scratch_size=homes.stop)

@@ -40,6 +40,10 @@ class BackupHomeConflict(FrameError):
     pass
 
 
+class ScratchClobber(FrameError):
+    pass
+
+
 def require(condition, message):
     if not condition:
         raise FrameError(message)
@@ -116,9 +120,11 @@ def rebind_loads(
     issues, uses, _, mixed, operands = trace(donor)
     issue_ids = {(op.tick, op.engine, op.slot_number): i for i, op in enumerate(issues)}
     tape = deepcopy(donor)
-    moved_bases = SPILLED[5:] + RESIDENT
-    homes = (*spilled_homes, *resident_homes)
-    for base, home in zip(moved_bases, homes, strict=True):
+    placements = (
+        *zip(SPILLED[5:], spilled_homes, strict=True),
+        *zip(RESIDENT, resident_homes, strict=True),
+    )
+    for base, home in placements:
         producer = issue_ids[sites[base]]
         op = issues[producer]
         require(producer not in mixed and op.width == 8, f"mixed source vector at word {base}")
@@ -303,6 +309,15 @@ def verify(
     spill: dict[int, SavedWord] = {}
     covered = set()
     expected_spill = dict(zip(BACKUPS, SPILLED, strict=True))
+    movable_spill_homes = {base: tape[tick][engine][slot][1]
+                           for base in SPILLED[5:] for tick, engine, slot in (sites[base],)}
+    # A dead native version can still overwrite a frame snapshot before its spill.
+    spill_versions = {
+        (home + lane, SavedWord(base + lane))
+        for base, home in movable_spill_homes.items()
+        for lane in range(8)
+    }
+    overwritten_spills = set()
 
     def numeric(value):
         if isinstance(value, SavedWord) and value.address < len(HEADER):
@@ -322,8 +337,8 @@ def verify(
                 for base, width in destinations + sources:
                     require(0 <= base <= scratch_size - width, "wrapper scratch out of bounds")
                 for base, width in destinations:
-                    require(not words(base, width) & (conflict | scratch_writes.keys()),
-                            f"scratch clobber at donor boundary {tick}")
+                    if words(base, width) & (conflict | scratch_writes.keys()):
+                        raise ScratchClobber(f"scratch clobber at donor boundary {tick}")
 
                 if (engine, op) in {("alu", "+"), ("alu", "-"), ("alu", "*"), ("valu", "+")}:
                     width = 8 if engine == "valu" else 1
@@ -355,7 +370,13 @@ def verify(
                     payload = scratch[args[1]:args[1] + width]
                     if base in expected_spill:
                         source = expected_spill[base]
-                        require(width == 8 and payload == [SavedWord(source + i) for i in range(width)],
+                        expected = [SavedWord(source + i) for i in range(width)]
+                        if (width == 8 and args[1] == movable_spill_homes.get(source)
+                                and payload != expected
+                                and any((args[1] + lane, word) in overwritten_spills
+                                        for lane, word in enumerate(expected))):
+                            raise ScratchClobber(f"scratch clobber of spill at donor boundary {tick}")
+                        require(width == 8 and payload == expected,
                                 f"spill stores the wrong entry words at {base}")
                         require(not words(base) & (spill.keys() | spills.keys()), f"duplicate spill at {base}")
                         spills.update(zip(range(base, base + width), payload, strict=True))
@@ -370,6 +391,9 @@ def verify(
                     raise FrameError(f"unsupported wrapper instruction {engine}.{op}")
         if native:
             for address in writes[tick]:
+                value = scratch[address]
+                if (address, value) in spill_versions:
+                    overwritten_spills.add((address, value))
                 scratch[address] = None
             if tick == 0:
                 scratch[initial_pointer] = VALUES + 8

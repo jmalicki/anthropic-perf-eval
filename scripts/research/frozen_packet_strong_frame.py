@@ -239,23 +239,23 @@ def compose_certified(body, *, repair_seconds=10):
         "resident_homes": resident_homes,
         "scratch_size": logical_size,
     }
-    try:
+    def build_verified_frame():
         schedule = frame.construct(
             body.tape, events, last, tail_homes=tail_homes, pointer_base=pointer_base,
             zero_word=zero_word, **homes,
         )
-    except frame.BackupHomeConflict:
-        # Give the early spill snapshots logical homes too when a compiler
-        # rewrite occupies their usual temporary allocation.
+        moves = retime_arithmetic(schedule, seconds=repair_seconds)
+        frame.verify(body.tape, schedule, **homes)
+        return schedule, moves
+
+    try:
+        schedule, moves = build_verified_frame()
+    except (frame.BackupHomeConflict, frame.ScratchClobber):
+        # Move early spill snapshots when their ordinary homes interfere.
         spilled_homes = range(logical_size, logical_size + 8 * len(frame.SPILLED[5:]), 8)
         logical_size = spilled_homes.stop
         homes.update(spilled_homes=spilled_homes, scratch_size=logical_size)
-        schedule = frame.construct(
-            body.tape, events, last, tail_homes=tail_homes, pointer_base=pointer_base,
-            zero_word=zero_word, **homes,
-        )
-    moves = retime_arithmetic(schedule, seconds=repair_seconds)
-    frame.verify(body.tape, schedule, **homes)
+        schedule, moves = build_verified_frame()
     logical = frame.materialize(schedule)
     tape, result = _color(logical, logical_size)
     owners = {}
