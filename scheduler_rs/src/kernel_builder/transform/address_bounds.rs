@@ -1,5 +1,7 @@
 //! Conservative affine intervals for array addresses, including vector lane reads.
 
+use std::ops::Range;
+
 use super::graph::SsaGraph;
 use super::values::{Address, MemoryLayout, ValueFacts};
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
@@ -109,6 +111,36 @@ impl Bound {
         // Bound the complete access, including the last lane of a vector load.
         (self.lo >= 0 && self.hi.checked_add(width)? <= layout.extent(start.word)?)
             .then_some((start, span))
+    }
+
+    /// Bound all touched words relative to the index base on every admitted
+    /// layout. This also handles affine expressions with non-unit base
+    /// coefficients and windows crossing an array boundary.
+    pub(super) fn physical_access(self, layout: &MemoryLayout, width: i64, headers: &[i64]) -> Option<Range<i64>> {
+        if width <= 0 || headers.is_empty() {
+            return None;
+        }
+        let nodes = i128::from(layout.n_nodes?);
+        let batch = i128::from(layout.batch_size);
+        let mut span: Option<Range<i64>> = None;
+        for &header in headers {
+            let tree = i128::from(header);
+            let index = tree + nodes;
+            let values = index + batch;
+            let affine = self.base.into_iter().zip([tree, index, values])
+                .map(|(coef, base)| i128::from(coef) * base)
+                .sum::<i128>();
+            let first = affine + i128::from(self.lo);
+            let end = affine + i128::from(self.hi) + i128::from(width);
+            if first < 0 || end <= first || end > values + batch || end > 1i128 << 32 {
+                return None;
+            }
+            let current = i64::try_from(first - index).ok()?..i64::try_from(end - index).ok()?;
+            span = Some(span.map_or(current.clone(), |prior| {
+                prior.start.min(current.start)..prior.end.max(current.end)
+            }));
+        }
+        span
     }
 
     fn union(self, rhs: Self) -> Option<Self> {
@@ -246,6 +278,20 @@ impl<'a> AddressBounds<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounds_affine_window_through_tree_index_boundary() {
+        let layout = MemoryLayout::problem_with_tree(31, 16);
+        // For the seven-word header this range starts seven words before
+        // the index base and its final lane can read index word zero.
+        let pointer = Bound { base: [2, 0, 0], lo: 17, hi: 17 };
+        assert!(pointer.array_access(&layout, 8).is_none());
+        assert_eq!(pointer.physical_access(&layout, 8, &[7]), Some(-7..1));
+        assert_eq!(pointer.physical_access(&layout, 8, &[8]), Some(-6..2));
+        assert_eq!(pointer.physical_access(&layout, 8, &[7, 8]), Some(-7..2));
+        assert!(pointer.physical_access(&layout, 40, &[7]).is_none());
+        assert!(Bound::integer(-1).physical_access(&layout, 1, &[7, 8]).is_none());
+    }
 
     #[test]
     fn translated_tree_range_requires_the_base_terms_to_cancel() {
