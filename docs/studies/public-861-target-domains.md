@@ -4,6 +4,8 @@ From its frozen seven-word header and zeroed scratch, every nontrapping executio
 
 The analyzer finds a finite set of 64 possible target addresses for each of the 16 indirect jumps. Each set equals the legal two-bundle family found independently by scanning for its exit jump. The program follows 829 singleton-PC layers and 32 layers with 64 possible PCs, all with one counted issue. The last case rejoins the common suffix at PC 61848. A table entry can be impossible because predicates are correlated. A proof that every input stays inside the enumerated table suffices for the execution bound. It supplies no individual path frequency or reachability guarantee.
 
+The [fixed-work endpoint bound](public-861-endpoint-bound.md) uses these layers to exclude 860 counted bundles under retiming and checks a predicate-reuse rewrite.
+
 ## Check the certificate
 
 ```sh
