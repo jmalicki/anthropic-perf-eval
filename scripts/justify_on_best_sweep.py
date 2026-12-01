@@ -117,11 +117,13 @@ def build(options: dict, *, save_kernel: str | None = None) -> dict:
         raise AssertionError(f"dataflow replay failed: {command(options)}")
     emitted = sched["run_options"]
     values_only = indices_unobserved_after_build(emitted["values_only"], emitted.get("transform"), stats)
-    if not validate_kernel(instrs, 10, 256, 16, 123, values_only=values_only):
+    shape = (opts.get("forest_height", 10), opts.get("batch_size", 256), opts.get("rounds", 16))
+    if not validate_kernel(instrs, *shape, 123, values_only=values_only):
         raise AssertionError(f"validation failed: {command(options)}")
     if save_kernel:
-        save_kernel_to_json(instrs, save_kernel, 10, 256, 16, 123, values_only=values_only)
-    counts = scored_cycle_counts(instrs, stats, values_only=values_only)
+        save_kernel_to_json(instrs, save_kernel, *shape, 123, values_only=values_only)
+    counts = scored_cycle_counts(instrs, stats, forest_height=shape[0], batch_size=shape[1], rounds=shape[2],
+                                 values_only=values_only)
     return {**counts, "simulator_cycles": counts["cycles"],
             "peak_live": stats.get("peak_live"), "justify": stats.get("greedy_justify_summary")}
 

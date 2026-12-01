@@ -534,7 +534,29 @@ def _slice_program(row: dict, what: str, batch: int) -> Program:
 def _slice_bounds(row: dict, side: str) -> list[Bound]:
     return [Bound(capacity_floor(row["rescheduled"]["issues"]), f"{side} slice op multiset", "capacity floor"),
             Bound(row["graph_critical_path"], f"{side} slice graph (kept addresses, Z3 memory edges)",
-                  "longest latency path")]
+                  "longest latency path")] + (
+        [Bound(row["value_critical_path"], f"{side} slice ops under any re-allocation (value and memory edges)",
+               "longest latency path")] if "value_critical_path" in row else [])
+
+
+def native_stage1_row(batch: int, out: str, budget: int = 4) -> dict:
+    """Stage 1 `refine` at h10/r16 and this batch (graded, values only); cached per batch and budget."""
+    from solver.count_bounds.replay import simulate_samples
+
+    root = Path(out) / "stage1" / f"b{batch}-budget{budget}"
+    kernel_path = root / "kernel.json"
+    if not kernel_path.exists():
+        root.mkdir(parents=True, exist_ok=True)
+        cmd = [sys.executable, "-m", "scripts.emission_structure", "refine", "--batch-size", str(batch),
+               "--budget", str(budget), "--execution-contract", "graded", "--out", str(root / "plan.json"),
+               "--save-kernel", str(kernel_path), "--trace", str(root / "trace.json")]
+        proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        (root / "log.txt").write_text(proc.stdout + proc.stderr)
+        if proc.returncode or not kernel_path.exists():
+            raise RuntimeError(f"stage 1 refine failed at b{batch}: {(proc.stderr or proc.stdout).strip()[-300:]}")
+    kernel = json.loads(kernel_path.read_text())
+    sim = simulate_samples(kernel, seeds=(123, 9241))
+    return {"cycles": sim["cycles"], "slots": issue_counts(kernel["instrs"]), "budget": budget}
 
 
 def _batch_slice(public: int, batch: int, native_kind: str):
@@ -551,6 +573,13 @@ def _batch_slice(public: int, batch: int, native_kind: str):
                                     + ("" if tape_sha(tape) == NATIVE_895_SHA else ", NOT the pinned 895") + ")",
                                     batch)
             bounds += _slice_bounds(nat_row, "native")
+        elif native_kind == "stage1":
+            row = call_isolated("scripts.reduced_ladder:native_stage1_row", batch, str(ctx.out))
+            native = Program(row["cycles"], row["slots"],
+                             "PROVED (dataflow replay) + validated in refine; values on both layouts, seeds 123/9241",
+                             note=f"Stage 1 refine --batch-size {batch} --budget {row['budget']} (graded), the "
+                                  "compiler's own plan search at this shape")
+            bounds.append(Bound(capacity_floor(row["slots"]), "native op multiset", "capacity floor"))
         else:
             row = call_isolated("scripts.reduced_ladder:native_cold_row", 10, batch, 16, "packet",
                                 str(ctx.out / "reduced-full"))
@@ -572,24 +601,31 @@ def native_cold_row(height: int, batch: int, rounds: int, mode: str, out: str) -
     return {"cycles": row["cycles"], "slots": {e: row["slots"][e] for e in ENGINES}}
 
 
-for _native in ("895", "generic"):
+for _native in ("895", "generic", "stage1"):
     for _public in (880, 864, 865):
         for _batch in (8, 32, 64, 128):
             if _native == "generic" and _batch == 8:
                 continue  # the generic packet mode needs 32 index words
+            if _native == "stage1" and _batch != 32:
+                continue  # Stage 1 at reduced batch: b32 first
             register(Rung(
                 name=f"slice/h10-b{_batch}-r16/{_native}-vs-{_public}", family="batch-slice",
                 interface=(f"cold h10/r16 kernel on {_batch} items: tree + values[0:{_batch}] (zero indices) -> "
                            f"final values[0:{_batch}]"),
                 machine="full 12/6/2/2/1",
                 contract=("values only. " + (
-                    "Both sides: slices of full b256 tapes on their fixed frozen addresses (items >= {b} ignored)"
-                    if _native == "895" else
+                    "Both sides: slices of full b256 tapes on their fixed frozen addresses (items >= {b} ignored). "
+                    "Fairness: a slice keeps setup amortised over 32 groups and a schedule and scratch allocation "
+                    "shaped for full width" if _native == "895" else
                     "Native: its own batch-{b} graded layout. Reference: the public tape's fixed b256 frozen "
-                    "addresses (items >= {b} ignored)")).format(b=_batch),
-                native_how=("the graded 895 tape (artifacts/native/895.kernel.json), sliced and rescheduled exactly "
-                            "as the reference" if _native == "895" else
-                            f"generate_ssa_kernel.py greedy, reduced_full_kernels packet mode at h10/b{_batch}/r16"),
+                    "addresses (items >= {b} ignored), greedy-rescheduled at its inherited scratch addresses")
+                ).format(b=_batch),
+                native_how={"895": "(1) like for like: the graded 895 tape (artifacts/native/895.kernel.json), "
+                                   "sliced and greedy-rescheduled exactly as the reference",
+                            "generic": f"(2) generic flags: generate_ssa_kernel.py greedy, reduced_full_kernels "
+                                       f"packet mode at h10/b{_batch}/r16",
+                            "stage1": f"(3) compiler's best: Stage 1 `emission_structure refine --batch-size "
+                                      f"{_batch} --budget 4` (graded)"}[_native],
                 reference_how=(f"scripts/research/public_batch_slice.py: word-level slice of the {_public} tape for "
                                f"groups 0..{_batch // 8 - 1}, greedy-rescheduled over kernel_lift's graph"),
                 reference_kind="public-tape", run=_batch_slice(_public, _batch, _native), cost="medium",
@@ -681,7 +717,10 @@ annotate("deep/d5-d9-readout", owner="W5")
 annotate("d10/scalar-payload", owner="W6")
 annotate("hash/boundary-c5-tail", owner="W3")
 for _name, _rung in RUNGS.items():
-    if "/generic-vs-" in _name:
+    if "/stage1-vs-" in _name:
+        _rung.fix = ("reference not yet at its best: re-allocate the slice's scratch (value-edge longest path is "
+                     "far below its inherited-address path) before trusting a BEAT")
+    elif "/generic-vs-" in _name:
         _rung.fix = "Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan)"
     elif "/895-vs-" in _name:
         _rung.fix = ("provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest "
