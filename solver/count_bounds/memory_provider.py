@@ -82,7 +82,17 @@ class Registration:
 
 
 def checked_provider(
-    id, route, *, window, inputs, addresses, outputs, machine, setup=(), case_limit=4096
+    id,
+    route,
+    *,
+    window,
+    inputs,
+    addresses,
+    outputs,
+    machine,
+    setup=(),
+    case_limit=4096,
+    compositional=False,
 ):
     """Build one multi-output provider or return the failed/unknown check.
 
@@ -109,7 +119,12 @@ def checked_provider(
         )
     ):
         raise ValueError("invalid native memory widths or issue limits")
-    check = verify(route, window.layouts, case_limit=case_limit)
+    checker = verify
+    if compositional:
+        from .composed_memory import verify_composed
+
+        checker = verify_composed
+    check = checker(route, window.layouts, case_limit=case_limit)
     if check.status != "VERIFIED":
         return Registration(check, None, None)
     bundles = route.epoch.bundles
