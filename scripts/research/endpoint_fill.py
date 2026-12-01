@@ -377,20 +377,20 @@ def address_copies(dag: LaneDag) -> None:
     dag.notes.append(f"address-copies: {n} address copies bypassed")
 
 
-def _derivations(targets: set[int], limit: int = 1024, max_level: int = 8) -> dict[int, tuple]:
+def _derivations(targets: set[int], limit: int = 1024, max_level: int = 8, zero: bool = True) -> dict[int, tuple]:
     """Shallowest derivation of each small target from 1 = (0 == 0) and 0, over + - << *.
 
     Returns value -> (level, op, a, b); level 0 is the seed 1.
     """
     best: dict[int, tuple] = {1: (0, "==", 0, 0)}
     frontier = {1}
-    known = {0, 1}
+    known = {0, 1} if zero else {1}
     level = 0
     while not targets <= set(best) | {0} and level < max_level:
         level += 1
         new = {}
         pool = sorted(known)
-        fresh = frontier | ({0} if level == 1 else set())
+        fresh = frontier | ({0} if level == 1 and zero else set())
         for a in pool:
             for b in pool:
                 if a not in fresh and b not in fresh:
@@ -472,7 +472,7 @@ def _cheap_derivations(targets: set[int], madd: bool, limit: int = 1024, zero: b
     if zero:
         built[0] = (-1, "zero")
     todo = set(targets) - set(built)
-    shallow = _derivations(todo, limit)
+    shallow = _derivations(todo, limit, zero=zero)
     while todo:
         found = {}
         avail = sorted(built)
@@ -491,8 +491,6 @@ def _cheap_derivations(targets: set[int], madd: bool, limit: int = 1024, zero: b
                             for a in avail for b in avail for c in avail if a * b + c == v), default=None)
             if best is not None:
                 found[v] = best
-        if not found and not zero:
-            break
         if not found:
             # Add the shallowest missing intermediate on the way to some target.
             v = min(todo, key=lambda t: shallow.get(t, (99,))[0])

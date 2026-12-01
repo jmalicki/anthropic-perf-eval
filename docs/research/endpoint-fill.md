@@ -149,3 +149,47 @@ uv run python -m scripts.research.endpoint_verdict artifacts/endpoint/895.kernel
     --reference 880=artifacts/public-kernels/880.kernel.json 864=artifacts/public-kernels/864.kernel.json \
     --candidates hcva,c5-reassoc,hcva+c5-reassoc
 ```
+
+## 7. Executed fragments (`scripts/research/endpoint_fragments.py`)
+
+Each fragment is cut from the real tape. It is put in single assignment on fresh scratch, so register reuse in the source tape adds no false edges, then compacted by CP-SAT (one worker, at most 10 s, scratch RAW/WAR/WAW edges and conservative store→load ordering). It is then **executed on the frozen simulator and checked**. Every row below closed at optimum. Native is checked on the seven-word frozen and the eight-word local layouts. The 880 and 864 build absolute frozen addresses, so they are checked on seven words only.
+
+**startup/4.** Interface: from cold memory, have in scratch the input value vectors of groups 0..3 and every constant vector that native, 880 and 864 all build: 16, 19, 3, 9, 4097, the root `[tree[0]] * 8`, and the hash constants 2127912214, 3345072700, 4251993797. Roles are found by value.
+
+| Program | Ops | Loads | Cycles | Idle lanes | vs 880 (5) | vs 864 (9) |
+|---|---:|---:|---:|---:|---|---|
+| native (895) | 33 | 15 | 8 | 403 | LOSE by 3 | BEAT by 1 |
+| native + header-read (W2, #252) | 28 | 13 | 7 | 345 | LOSE by 2 | BEAT by 2 |
+| native + ones-vector constants (NW-B) | 32 | – | 6 | 267 | LOSE by 1 | BEAT by 3 |
+| **native + header-read + ones-vector constants** | 27 | 10 | **5** | **209** | **MATCH** | BEAT by 4 |
+
+Native loses because the fragment is LOAD-bound: 13 to 15 loads at 2 per cycle. The 880 issues 7: one header vload, the data vloads, and one of the three large constants; it builds the small constants by arithmetic from a ones vector and the header lanes. Header-read removes two loads and the copy level. The ones-vector constants remove three more, and together they MATCH. The 864 is slower on this interface: it materialises 4251993797 through memory (a store, then a vload in cycle 8).
+
+startup/8 is not a usable rung yet. The 880 and 864 fragments take 20 cycles because the conservative store→load ordering pulls in their early stores. The two ones-vector variants also fail the value check at 8 groups. I have not diagnosed that failure, so the startup/8 numbers are not reported.
+
+**drain/8.** Interface: from the stage-4 outputs `a` of the last 8 groups stored (live-ins, seeded from a full-tape run), compute `(a ^ (a >> 16)) ^ C5` in the tape's own form (VALU or split ALU lanes) and store it. The check is the tape's final memory at those addresses.
+
+| Program | Ops | Cycles | Idle lanes | vs 880 (6) | vs 864 (6) |
+|---|---:|---:|---:|---|---|
+| native (895) | 67 | 7 | 228 | LOSE by 1 | LOSE by 1 |
+| **native + W3's round-15 fold** (4 VALU sites) | 67 | **6** | 168 | **MATCH** | **MATCH** |
+
+Native's last-group chain is `>> 16`, `^`, `^ C5`, store; the fold takes one level off it. The fold matched only the 4 groups in VALU form. The other 4 groups are split into ALU lanes, and the fragment matches without folding them. drain/32 mixes in non-final stores and is not used.
+
+Reproduce:
+
+```sh
+uv run python -m scripts.research.endpoint_fragments startup --groups 4
+uv run python -m scripts.research.endpoint_fragments drain --groups 8
+```
+
+`scripts/research/endpoint_rungs.py` `register_executed(reduced_ladder)` registers these as ladder rungs, one per native variant, against the 880.
+
+## 8. The startup / R4 retirement in the 860 composition budget
+
+The closeout's retirement (§4: 256 lanes of R4 parity plus the mask broadcast, and 170 lanes of startup release) is **conditional** on the D5 consumer replacement and on the four-section shallow replacement (R0–R4, R11–R15). None of it can be credited to the native program alone. In the 860 composition it may be counted only once, inside the candidate that performs those replacements; the four-section and six-section headroom figures already include it. The endpoint changes in §2 and §7 are a separate credit:
+* **header-read:** start-up issue order only;
+* **ones-vector constants:** the same lane count, with constants moved off LOAD and FLOW;
+* **the fold:** the same op count.
+
+These touch neither the R4 parity nor the released startup issues, so they add to the budget and do not overlap the retirement. One exception: if the shallow replacement removes the native header pointer readers, the header-read saving belongs to whatever remains.

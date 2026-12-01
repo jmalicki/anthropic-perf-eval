@@ -41,6 +41,38 @@ def certificates(native: Path = NATIVE, public: Path = PUBLIC, width: int = WIDT
     return rows
 
 
+def register_executed(ladder, timeout: float = 10.0) -> None:
+    """Register the executed fragment rungs (`endpoint_fragments`): startup/4 and drain/8,
+    one rung per native variant against the 880 (the binding reference; the 864 rows are in
+    the doc). Cycles are executed, compacted, checked fragment lengths."""
+    from scripts.research import endpoint_fragments as ef
+
+    def make(kind, groups, variant):
+        def run(ctx):
+            rows = ef.startup(groups, timeout)[0] if kind == "startup" else ef.drain(groups, timeout)
+            pick = lambda name: next(r for r in rows if r["program"].split(" (")[0] == name)
+            prog = lambda r: ladder.Program(r["cycles"], {}, f"executed fragment, roles checked on {sorted(r['checked'])}",
+                                           note=f"{r['idle_lanes']} idle lanes, CP-SAT {'optimal' if r['optimal'] else 'feasible'}")
+            n, ref = pick(variant), pick("880")
+            if not all(n["checked"].values()) or not all(ref["checked"].values()):
+                raise RuntimeError("fragment check failed")
+            return ladder.Outcome(native=prog(n), reference=prog(ref), note=f"{variant} vs 880")
+        return run
+
+    for kind, groups, variants in (("startup", 4, ["native", "native+header", "native+header+vconst"]),
+                                   ("drain", 8, ["native", "native+fold"])):
+        for v in variants:
+            ladder.register(ladder.Rung(
+                name=f"{kind}/{groups}/{v}", family="endpoint",
+                interface=("cold memory -> value vectors of groups 0..3 and the shared constant vectors"
+                           if kind == "startup" else "stage-4 outputs of the last 8 groups -> final value stores"),
+                machine="full 12/6/2/2/1",
+                contract="frozen7 (880 uses absolute frozen addresses: seven-word only); native also local8",
+                native_how=f"lifted 895 fragment, {v}", reference_how="lifted 880 fragment",
+                reference_kind="public-tape", run=make(kind, groups, v), cost="light",
+                doc="docs/research/endpoint-fill.md"))
+
+
 def register_into(ladder, native: Path = NATIVE, width: int = WIDTH) -> None:
     """Register the two window rungs with W1's harness module (duck-typed API)."""
 
