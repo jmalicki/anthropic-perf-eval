@@ -155,6 +155,11 @@ pub struct PacketRecord {
     /// words are padding. A 4-word D3 record table lets bilinear D5 placements exist
     /// (docs/research/chain-layout-plan.md, stage 1).
     pub stride: Option<usize>,
+    /// Store the whole table in tree memory at this heap offset (`offset` must then be 0),
+    /// overwriting tree words that only setup reads, and never restore them. Needs a memory
+    /// contract that may write the tree (graded); the 864 layout keeps its depth-7 records
+    /// there (docs/research/chain-layout-plan.md, part A).
+    pub tree_resident: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -168,9 +173,14 @@ pub enum RecordLookup {
 impl PacketRecord {
     pub(super) fn table(&self, batch_size: usize) -> PacketTable {
         PacketTable {
-            depth: self.depth, levels: if self.shared.is_some() { 3 } else { 2 }, offset: self.offset, aligned: false,
+            depth: self.depth, levels: if self.shared.is_some() { 3 } else { 2 },
+            offset: self.tree_resident.unwrap_or(self.offset), aligned: false,
             fields: self.fields, anchor: self.anchor, shared: self.shared, lookbehind: self.lookbehind,
-            region: if self.lease_values { MemRegion::InputStorage { batch_size } } else { MemRegion::Indices },
+            region: match (self.tree_resident, self.lease_values) {
+                (Some(_), _) => MemRegion::Tree,
+                (None, true) => MemRegion::InputStorage { batch_size },
+                (None, false) => MemRegion::Indices,
+            },
             tree_lease: self.tree_lease,
             pad_stride: self.stride,
         }
@@ -191,7 +201,7 @@ impl PacketTable {
         1 << self.depth
     }
 
-    fn record_words(self) -> usize {
+    pub(super) fn record_words(self) -> usize {
         if self.shared.is_some() { 15 } else { (1 << self.levels) - 1 }
     }
 
@@ -446,7 +456,8 @@ impl SsaTickTockKernelBuilder {
                 self.emit.emit_alu(Opcode::Add, base, off)
             };
             let location = MemLocation::block(region, offset as i64, VLEN as u32);
-            if region == MemRegion::Tree {
+            // A tree lease saves the words it borrows; a tree-resident table never restores.
+            if region == MemRegion::Tree && table.tree_lease.is_some() {
                 self.emit.set_next_mem_loc(location);
                 let original = self.emit.emit_vload(address);
                 saved.push((offset, address, original));
