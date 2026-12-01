@@ -227,6 +227,39 @@ Hypothesis: Stage 1 should keep dual-arm where the chain is critical and FLOW is
 
 So the 880's split is not local criticality. It is a global resource balance, where the number of route sites is limited by the spare LOAD and STORE capacity. In this sample the route sites are also the late groups, which are on the critical path. **The policy to record:** choose site forms by the joint budget. Use latency (dual-arm saves one operation after the hash) as a tiebreak for groups on the tail, not as the primary rule.
 
+## Prior evidence, build plan and the route lowering
+
+**Is a build new information?** Yes. No recorded *full rescheduled* build of the graded 895 plan has demanded packet selects (overlap) at R4 or R15 chosen by a joint budget. What exists:
+- **Fixed-calendar splices** into existing tapes, all one or two groups at R15 and none rescheduled:
+  - 902: R15 group 3 fit with no gain; R15 group 1 was infeasible on FLOW and ALU (`docs/PROGRESS.md`);
+  - child-first arms: +2 bundles per window, 896 → 898 and 900 (`fixed-header-child-routing.md`, `child-first-half-select.md`).
+- **The one-arm memory bank** at R15 group 31: 896 cycles (`packet-child-arms/README.md`).
+- **Count projections:** all 64 shallow sites leave a 41.75-equivalent shortfall at 902, with FLOW for 2 spare; 50 groups fit at 860.
+- **D7/D8 strided readout builds** in the four-pointer family, both 979. Those apply to that family, not to this plan.
+
+What the budget does differently:
+- the sites are rescheduled by the greedy instead of spliced;
+- the count follows the FLOW budget (34 at 880), R4 first;
+- R6, where the compiler's demanded select is ineligible (three-level packets), takes the FLOW-free route instead of overlap.
+
+**Build script.** [`build_child_select_sites.py`](../../scripts/research/build_child_select_sites.py) builds one dose-response session. The variants:
+- `control`;
+- `child-first` with no sites (the layout alone, 896 in earlier measurements);
+- `least-contended-8` and `-16`: on the 895 these are R15 groups 23–31, i.e. the drain;
+- `r4-8` and `r4-16`;
+- `budget-34`;
+- `route6-8`, `-16`, `-32`, which need the route lowering below to compile.
+
+Each variant rematerialises the address forms and records cycles on both layouts, strict, PROVED, temporal SSA equivalence against the control, issues, peak scratch and the first diverging bundle. Treat ±1 cycle as noise.
+
+**Route lowering (coded, not built).** `pack_xor.rs`, `child_arm_banks` mask `4` (`ROUTE_MASK`), with config validation updated. At a pack-XOR site:
+- it builds (or reuses, per bank and sink pair) two 8-word address vectors over leased disposable windows;
+- it replaces the data select with `vselect(cond, bank, sink)` on addresses;
+- per lane it stores the false-arm word to the bank word, then the true-arm word to the selected address, with memory location `Pair{bank+i, sink+i}`, so the lanes never alias;
+- it reloads the bank as the selected vector and keeps the original vector XOR.
+
+The dump words are in the disposable index or value arrays (frame-safe). The header variant (graded-only) would need a cross-region location, which `MemOffset::Pair` cannot express, so it is not implemented. A unit test (`routed_child_arms_select_by_store_address_and_preserve_the_image`) is written but not run. The chooser now prints route rows as `child_arm_banks` options.
+
 ## Reproduce
 
 ```sh

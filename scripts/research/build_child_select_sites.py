@@ -10,7 +10,10 @@ One session gives a dose-response curve. The variants are:
   groups 23-31, i.e. the drain);
 - ``r4-N``: the N least contended R4 sites only;
 - ``budget-34``: the joint-budget count at 880 cycles with no other change
-  (choose_child_select_sites.py), R4 first and then R15.
+  (choose_child_select_sites.py), R4 first and then R15;
+- ``route6-N``: the packed control plus the bit-addressed memory route at R6 for the last N groups
+  (``child_arm_banks`` rows ``[6, group, 4]``; the pack_xor route lowering on this branch). This is
+  the FLOW-free form; the loaded rung puts it ahead of native-today at the kernel's FLOW share.
 
 Only rounds 4 and 15 are eligible: the compiler accepts a demanded select only at a two-level
 child-first packet (config.rs), and the 895 plan's R5-R7 packets have three levels.
@@ -120,6 +123,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--doses", type=int, nargs="+", default=[8, 16])
+    parser.add_argument("--route-doses", type=int, nargs="*", default=[8, 16, 32],
+                        help="bit-addressed route at R6 for the last N groups (needs the pack_xor route "
+                             "lowering, child_arm_banks mask 4)")
     parser.add_argument("--budget-sites", type=int, default=34,
                         help="the joint-budget variant: R4 first, then R15, least contended first in each")
     parser.add_argument("--dry-run", action="store_true",
@@ -143,15 +149,20 @@ def main():
     if args.dry_run:
         print(json.dumps({label: [[r, g, 2] for r, g in sites] for label, sites in variants}, indent=1))
         return
-    for label, sites in variants:
-        options = dict(base, packet_layout="child-first", packet_strided_selects=[[r, g, 2] for r, g in sites])
+    plans = [(label, sites, dict(base, packet_layout="child-first",
+                                 packet_strided_selects=[[r, g, 2] for r, g in sites]))
+             for label, sites in variants]
+    # the route keeps the packed layout: it rewrites the pack-XOR site itself (any of R4, R6, R15)
+    plans += [(f"route6-{n}", [(6, g) for g in range(32 - n, 32)],
+               dict(base, child_arm_banks=[[6, g, 4] for g in range(32 - n, 32)])) for n in args.route_doses]
+    for label, sites, options in plans:
         try:
             row = build(out, label, plan, options)
         except Exception as exc:  # report a refused variant rather than lose the curve
             results.append({"label": label, "sites": sites, "error": f"{type(exc).__name__}: {exc}"})
             continue
         row["sites"] = [[r, g] for r, g in sites]
-        row["flow_contention"] = [contention[s] for s in sites]
+        row["flow_contention"] = [contention.get(s) for s in sites]
         row["first_divergence"] = first_divergence(out / "control.kernel.json", Path(row["kernel"]))
         row["ssa_equivalent"], row["ssa_equivalence"] = equivalent(results[0]["ssa"], row["ssa"])
         results.append(row)
