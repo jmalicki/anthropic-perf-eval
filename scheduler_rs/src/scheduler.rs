@@ -124,6 +124,11 @@ impl ScratchPressureTracker {
         }
     }
 
+    /// Get current pressure (number of live addresses)
+    pub fn current_pressure(&self) -> usize {
+        self.live.len()
+    }
+
     /// Get peak pressure observed so far
     pub fn peak_pressure(&self) -> usize {
         self.peak
@@ -417,6 +422,139 @@ fn compute_slack(ops: &[Op], critical_path: &HashMap<usize, usize>) -> HashMap<u
             (op.id, l - a)
         })
         .collect()
+}
+
+/// Proactive lookahead analysis to identify broadcasts that can be eliminated
+/// before scheduling begins. This predicts which VALU ops will shift to ALU
+/// due to VALU saturation, and eliminates broadcasts whose ALL consumers
+/// are predicted to shift.
+pub fn compute_proactive_eliminations(ops: &[Op]) -> HashSet<usize> {
+    const VALU_SLOTS: usize = 6;
+
+    // Identify shiftable ops and broadcasts
+    let mut shiftable_ops: HashSet<usize> = HashSet::new();
+    let mut broadcast_ops: HashMap<usize, i64> = HashMap::new(); // bc_id -> scalar source
+    let mut broadcast_dest_to_id: HashMap<i64, usize> = HashMap::new(); // dest -> bc_id
+
+    for op in ops {
+        if can_convert_valu_to_alu(op) {
+            shiftable_ops.insert(op.id);
+        }
+        // Check for vbroadcast
+        if op.engine == Engine::Valu && op.slot.len() >= 3 {
+            if let SlotVal::Str(op_type) = &op.slot[0] {
+                if op_type == "vbroadcast" {
+                    if let (SlotVal::Int(dest), SlotVal::Int(scalar)) = (&op.slot[1], &op.slot[2]) {
+                        broadcast_ops.insert(op.id, *scalar);
+                        broadcast_dest_to_id.insert(*dest, op.id);
+                    }
+                }
+            }
+        }
+    }
+
+    // Find consumers of each broadcast (ops that depend on broadcast AND read its dest)
+    let mut broadcast_consumers: HashMap<usize, HashSet<usize>> = HashMap::new();
+    for &bc_id in broadcast_ops.keys() {
+        broadcast_consumers.insert(bc_id, HashSet::new());
+    }
+
+    // Build op_by_id for broadcast dest lookup
+    let op_by_id: HashMap<usize, &Op> = ops.iter().map(|op| (op.id, op)).collect();
+
+    for op in ops {
+        for &bc_id in broadcast_ops.keys() {
+            // Must depend on this broadcast
+            if !op.dep_ids.contains(&bc_id) {
+                continue;
+            }
+            // Must read from broadcast dest range
+            let bc_op = op_by_id.get(&bc_id).unwrap();
+            if let SlotVal::Int(dest) = &bc_op.slot[1] {
+                let bc_dest_range: HashSet<i64> = (0..VLEN as i64).map(|i| dest + i).collect();
+                if op.reads.iter().any(|r| bc_dest_range.contains(r)) {
+                    broadcast_consumers.get_mut(&bc_id).unwrap().insert(op.id);
+                }
+            }
+        }
+    }
+
+    // Identify eliminable broadcasts (all consumers are shiftable)
+    let eliminable_broadcasts: HashSet<usize> = broadcast_consumers
+        .iter()
+        .filter(|(_, consumers)| {
+            !consumers.is_empty() && consumers.iter().all(|c| shiftable_ops.contains(c))
+        })
+        .map(|(&bc_id, _)| bc_id)
+        .collect();
+
+    // Predict which ops will shift due to VALU pressure
+    // Count VALU ops by category
+    let valu_ops: Vec<&Op> = ops.iter().filter(|op| op.engine == Engine::Valu).collect();
+    let shiftable_valu: Vec<&Op> = valu_ops
+        .iter()
+        .filter(|op| shiftable_ops.contains(&op.id))
+        .copied()
+        .collect();
+    let non_shiftable_valu: Vec<&Op> = valu_ops
+        .iter()
+        .filter(|op| {
+            !shiftable_ops.contains(&op.id)
+                && !matches!(&op.slot[0], SlotVal::Str(s) if s == "vbroadcast")
+        })
+        .copied()
+        .collect();
+
+    // Estimate minimum cycles for non-shiftable (they MUST use VALU)
+    let min_cycles_for_non_shiftable = (non_shiftable_valu.len() + VALU_SLOTS - 1) / VALU_SLOTS;
+
+    // Total VALU capacity for shiftable ops
+    let total_valu_capacity = min_cycles_for_non_shiftable * VALU_SLOTS;
+    let valu_slots_for_shiftable = total_valu_capacity.saturating_sub(non_shiftable_valu.len());
+
+    // Excess shiftable ops that won't fit in VALU
+    let excess_shiftable = shiftable_valu
+        .len()
+        .saturating_sub(valu_slots_for_shiftable);
+
+    if excess_shiftable == 0 || shiftable_valu.is_empty() {
+        return HashSet::new(); // No shifting needed
+    }
+
+    let shift_ratio = excess_shiftable as f64 / shiftable_valu.len() as f64;
+
+    if shift_ratio < 0.3 {
+        return HashSet::new(); // Too uncertain to predict
+    }
+
+    // Predict which ops will shift: last N by emission order (op.id)
+    let mut sorted_shiftable: Vec<&Op> = shiftable_valu.clone();
+    sorted_shiftable.sort_by_key(|op| op.id);
+
+    // 80% confidence margin
+    let confident_excess = (excess_shiftable as f64 * 0.8) as usize;
+    if confident_excess == 0 {
+        return HashSet::new();
+    }
+
+    let predicted_shifts: HashSet<usize> = sorted_shiftable
+        .iter()
+        .rev()
+        .take(confident_excess)
+        .map(|op| op.id)
+        .collect();
+
+    // Find broadcasts where ALL consumers are predicted to shift
+    let mut proactive_eliminations: HashSet<usize> = HashSet::new();
+
+    for &bc_id in &eliminable_broadcasts {
+        let consumers = broadcast_consumers.get(&bc_id).unwrap();
+        if !consumers.is_empty() && consumers.iter().all(|c| predicted_shifts.contains(c)) {
+            proactive_eliminations.insert(bc_id);
+        }
+    }
+
+    proactive_eliminations
 }
 
 /// Greedy list scheduler with configurable priority mode and VALU→ALU shifting
@@ -1072,6 +1210,137 @@ pub fn try_resolve_pseudo_const(
         // All encodings blocked by slots - also NotReady
         PseudoConstResolution::NotReady
     }
+}
+
+/// Schedule ops with dynamic pseudo-const resolution.
+///
+/// This function wraps the regular scheduler but adds:
+/// 1. Dynamic resolution of pseudo-consts based on available values and slots
+/// 2. Tracking of which constant values are available
+/// 3. Integration of resolved pseudo-const ops into the regular schedule
+///
+/// # Arguments
+/// * `ops` - Regular operations to schedule (may depend on pseudo-consts)
+/// * `pseudo_consts` - Pseudo-const operations to resolve dynamically
+/// * `critical_path` - Critical path information for priority
+/// * `enable_valu_shift` - Whether to enable VALU→ALU shifting
+/// * `priority_mode` - Priority mode for scheduling
+/// * `const_register_start` - Starting register number for constants
+///
+/// # Returns
+/// * Extended ScheduleResult with resolved pseudo-consts included
+pub fn schedule_with_pseudo_consts(
+    ops: &mut Vec<Op>,
+    pseudo_consts: Vec<PseudoConst>,
+    critical_path: &HashMap<usize, usize>,
+    enable_valu_shift: bool,
+    priority_mode: PriorityMode,
+    const_register_start: i64,
+) -> (ScheduleResult, Vec<Op>) {
+    // Initialize constant value tracker
+    let mut tracker = ConstValueTracker::new(const_register_start);
+
+    // Pre-populate with value 0 (always available via ZERO_REG or scratch initialization)
+    // ZERO_REG is register 63 in this architecture
+    tracker.record_value(0, 63);
+
+    // Assign registers to all pseudo-consts first (but don't mark as available yet)
+    let mut pending_consts: Vec<PseudoConst> = pseudo_consts
+        .into_iter()
+        .map(|mut pc| {
+            if pc.dest_register.is_none() {
+                pc.dest_register = Some(tracker.allocate_register());
+            }
+            pc
+        })
+        .collect();
+
+    // Build value-to-register mapping for resolution (needed by resolve_pseudo_const)
+    let value_to_reg: HashMap<i64, i64> = pending_consts
+        .iter()
+        .filter_map(|pc| pc.dest_register.map(|dest| (pc.value, dest)))
+        .chain(std::iter::once((0, 63))) // ZERO_REG
+        .collect();
+
+    // Ops generated from resolved pseudo-consts
+    let mut const_ops: Vec<Op> = Vec::new();
+    let mut next_const_op_id = ops.iter().map(|op| op.id).max().unwrap_or(0) + 10000;
+
+    // TOPOLOGICAL RESOLUTION: Resolve constants in dependency order.
+    // Bootstrap constants (those that use Load or AddImm) can be resolved immediately.
+    // Derived constants (Add, Mul, etc.) must wait for their dependencies.
+    //
+    // This ensures the main scheduler sees proper dependencies between const ops.
+    let max_iterations = 100; // Safety limit
+    let mut iteration = 0;
+
+    while !pending_consts.is_empty() && iteration < max_iterations {
+        let mut resolved_this_iteration = Vec::new();
+
+        for (idx, pc) in pending_consts.iter().enumerate() {
+            // Find first encoding whose dependencies are satisfied
+            let encoding = pc
+                .encodings
+                .iter()
+                .find(|enc| enc.is_ready(&tracker.available_values))
+                .cloned();
+
+            if let Some(enc) = encoding {
+                if let Some(op) = resolve_pseudo_const(pc, &enc, &value_to_reg, next_const_op_id) {
+                    const_ops.push(op);
+                    next_const_op_id += 1;
+
+                    // Mark this value as available for dependent constants
+                    if let Some(dest) = pc.dest_register {
+                        tracker.record_value(pc.value, dest);
+                    }
+
+                    resolved_this_iteration.push(idx);
+                }
+            }
+        }
+
+        if resolved_this_iteration.is_empty() {
+            // No progress - remaining constants have unsatisfiable dependencies
+            // Fall back to Load encoding for all remaining
+            for pc in &pending_consts {
+                let fallback_enc = ConstEncoding::Load;
+                if let Some(op) =
+                    resolve_pseudo_const(pc, &fallback_enc, &value_to_reg, next_const_op_id)
+                {
+                    const_ops.push(op);
+                    next_const_op_id += 1;
+
+                    if let Some(dest) = pc.dest_register {
+                        tracker.record_value(pc.value, dest);
+                    }
+                }
+            }
+            break;
+        }
+
+        // Remove resolved pseudo-consts (in reverse order to preserve indices)
+        for idx in resolved_this_iteration.into_iter().rev() {
+            pending_consts.remove(idx);
+        }
+
+        iteration += 1;
+    }
+
+    // Prepend const_ops to ops (not append!) so dependency computation works correctly.
+    // The compute_dependencies function uses array index to determine order, so const ops
+    // must come BEFORE the regular ops that depend on them.
+    let mut all_ops: Vec<Op> = const_ops.clone();
+    all_ops.extend(std::mem::take(ops));
+    *ops = all_ops;
+
+    // Recompute dependencies to properly link const ops with their consumers
+    compute_dependencies(ops);
+
+    // Run regular scheduler - it will schedule everything optimally
+    let result = schedule_greedy(ops, critical_path, enable_valu_shift, priority_mode);
+
+    (result, const_ops)
 }
 
 /// Compute dependencies between ops based on read/write sets.
