@@ -1,0 +1,334 @@
+//! Address forms of the three-bit packet addresses (choice producer for count bounds).
+//!
+//! A site is a vector multiply_add `addr = P * s + base` whose eight lanes each feed exactly one
+//! VLOAD (other readers, such as the downstream carry, are allowed), where `P = 4*b0 + 2*b1 + b2`
+//! over three Boolean lanes (`x & 1`), proved per site either by `BitPaths` or by exhaustive
+//! 32-bit evaluation of the exclusive cone over the 8 bit assignments. The site's address op is
+//! replaced by an equal computation into the SAME destination VReg, so every reader is unchanged:
+//!   a: keep the emitted cover (baseline);
+//!   b: low=sel(b1,off1,off0); high=sel(b1,off3,off2); pre=sel(b0,high,low); addr=madd(b2,s,pre);
+//!   c: pre=sel(b0,off2,off0); t=madd(b1,2,b2); addr=madd(t,s,pre);
+//! with off_k = base + 2*k*s (an existing broadcast of base_scalar +/- c is reused, else created).
+//! Identities mod 2^32 for symbolic base, stride and Boolean bits: verification/address_form_templates.py.
+//! The old cone dies (Surgery's DCE) unless something else reads it.
+//! Choices: `CompilerConfig::address_forms`, keyed by the address op's destination VReg id.
+//! An empty or absent map leaves the program untouched.
+
+use std::collections::BTreeMap;
+
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+
+use super::super::SsaProgram;
+use super::graph::SsaGraph;
+use super::select_bits::{BitForm, BitPaths};
+use super::surgery::{Finished, Stamp, Surgery};
+use super::values::{MemoryLayout, ValueFacts};
+
+struct AddressSite {
+    pub address: usize,
+    pub round: Option<u32>,
+    pub group: Option<u32>,
+    base_scalar: VReg,
+    base: VReg,
+    stride: VReg,
+    stride_value: u32,
+    bits: [VReg; 3],
+}
+
+fn fma(op: &SsaOp) -> Option<[VReg; 3]> {
+    match op.srcs.as_slice() {
+        [Operand::VReg(x), Operand::VReg(y), Operand::VReg(z)]
+            if op.engine == Engine::Valu && op.opcode == Opcode::MultiplyAdd =>
+        {
+            Some([*x, *y, *z])
+        }
+        _ => None,
+    }
+}
+
+fn mk(engine: Engine, opcode: Opcode, dest: VReg, inputs: &[VReg]) -> SsaOp {
+    SsaOp::new(0, engine, opcode, Some(dest), inputs.iter().copied().map(Operand::VReg).collect())
+}
+
+fn discover(program: &SsaProgram, layout: &MemoryLayout) -> Vec<AddressSite> {
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let values = ValueFacts::compute(&graph, program.zero_vreg, layout, &[]);
+    let paths = BitPaths::compute(&graph, &values, layout, &[]);
+    let live = graph.live();
+    let mut sites = Vec::new();
+    for address in 0..graph.ops.len() {
+        let op = &graph.ops[address];
+        let Some([path, stride, base]) = fma(op) else { continue };
+        let Some(dest) = op.dest.filter(|v| v.is_vector()) else { continue };
+        let Some(lanes) = graph.group_lanes(dest) else { continue };
+        if !live[address] || lanes.len() != VLEN || op.trace_id.is_some() {
+            continue;
+        }
+        // Exactly one VLOAD per lane. Direct readers such as the carry are allowed.
+        let mut lane_loads = [0; VLEN];
+        let mut illegal_reader = false;
+        for &reader in graph.readers(address) {
+            let op = &graph.ops[reader];
+            for (lane, count) in lanes.iter().zip(&mut lane_loads) {
+                if op.srcs.iter().any(|operand| operand.as_vreg() == Some(*lane)) {
+                    if op.engine == Engine::Load && op.opcode == Opcode::Vload && op.srcs.len() == 1 {
+                        *count += 1;
+                    } else {
+                        illegal_reader = true;
+                    }
+                }
+            }
+        }
+        if illegal_reader || lane_loads != [1; VLEN] {
+            continue;
+        }
+        let Some(stride_value) = values.value(&graph, stride).map(|v| v as u32) else { continue };
+        let Some(base_op) = graph.def_index(base) else { continue };
+        let bop = &graph.ops[base_op];
+        let [Operand::VReg(base_scalar)] = bop.srcs.as_slice() else { continue };
+        if bop.engine != Engine::Valu || bop.opcode != Opcode::Vbroadcast || !base_scalar.is_scalar() || base_op >= address {
+            continue;
+        }
+        let bits = match paths.form(&graph, &values, path) {
+            Some(BitForm::Pos(bits)) if bits.len() == 3 => [bits[0], bits[1], bits[2]],
+            _ => match exhaustive_bits(&graph, &values, path) {
+                Some(bits) => bits,
+                None => continue,
+            },
+        };
+        let [b0, b1, b2] = &bits;
+        let Some(path_op) = graph.def_index(path) else { continue };
+        if !graph.readers(path_op).iter().copied().filter(|&i| live[i]).eq([address]) {
+            continue;
+        }
+        if [stride, base].contains(&path) {
+            continue;
+        }
+        sites.push(AddressSite {
+            address,
+            round: op.region.and_then(|r| r.round),
+            group: op.region.and_then(|r| r.group),
+            base_scalar: *base_scalar,
+            base,
+            stride,
+            stride_value,
+            bits: [*b0, *b1, *b2],
+        });
+    }
+    sites
+}
+
+/// A lane value that is 0 or 1: `x & 1` with a constant 1 operand.
+fn is_bit(graph: &SsaGraph, values: &ValueFacts, v: VReg) -> bool {
+    graph.def_index(v).is_some_and(|i| {
+        let op = &graph.ops[i];
+        op.opcode == Opcode::And
+            && op.srcs.iter().any(|s| s.as_vreg().is_some_and(|c| values.value(graph, c) == Some(1)))
+    })
+}
+
+fn leaves(graph: &SsaGraph, values: &ValueFacts, v: VReg, out: &mut Vec<VReg>, seen: &mut Vec<VReg>) -> bool {
+    if seen.contains(&v) || values.value(graph, v).is_some() {
+        return true;
+    }
+    seen.push(v);
+    if is_bit(graph, values, v) {
+        if !out.contains(&v) {
+            out.push(v);
+        }
+        return out.len() <= 3;
+    }
+    let Some(i) = graph.def_index(v) else { return false };
+    let op = &graph.ops[i];
+    if !matches!(op.engine, Engine::Valu | Engine::Flow) || op.srcs.is_empty() || seen.len() > 64 {
+        return false;
+    }
+    op.srcs.iter().all(|s| s.as_vreg().is_some_and(|w| leaves(graph, values, w, out, seen)))
+}
+
+fn eval(graph: &SsaGraph, values: &ValueFacts, v: VReg, env: &[(VReg, u32)]) -> Option<u32> {
+    if let Some(&(_, x)) = env.iter().find(|(w, _)| *w == v) {
+        return Some(x);
+    }
+    if let Some(c) = values.value(graph, v) {
+        return Some(c as u32);
+    }
+    let op = &graph.ops[graph.def_index(v)?];
+    let s: Vec<u32> = op
+        .srcs
+        .iter()
+        .map(|x| x.as_vreg().and_then(|w| eval(graph, values, w, env)))
+        .collect::<Option<_>>()?;
+    Some(match (op.opcode, s.as_slice()) {
+        (Opcode::Vselect, [c, a, b]) => if *c != 0 { *a } else { *b },
+        (Opcode::MultiplyAdd, [a, b, c]) => a.wrapping_mul(*b).wrapping_add(*c),
+        (Opcode::Add, [a, b]) => a.wrapping_add(*b),
+        (Opcode::Sub, [a, b]) => a.wrapping_sub(*b),
+        (Opcode::Mul, [a, b]) => a.wrapping_mul(*b),
+        (Opcode::Xor, [a, b]) => a ^ b,
+        (Opcode::And, [a, b]) => a & b,
+        (Opcode::Or, [a, b]) => a | b,
+        (Opcode::Shl, [a, b]) => if *b < 32 { a << b } else { 0 },
+        (Opcode::Shr, [a, b]) => if *b < 32 { a >> b } else { 0 },
+        _ => return None,
+    })
+}
+
+/// The bits (b0, b1, b2) with path == 4*b0 + 2*b1 + b2 for all 8 assignments of its three
+/// Boolean leaves (exhaustive, 32-bit), or None.
+fn exhaustive_bits(graph: &SsaGraph, values: &ValueFacts, path: VReg) -> Option<[VReg; 3]> {
+    let mut out = Vec::new();
+    let mut seen = Vec::new();
+    if !leaves(graph, values, path, &mut out, &mut seen) || out.len() != 3 {
+        return None;
+    }
+    let perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    'perm: for p in perms {
+        let order = [out[p[0]], out[p[1]], out[p[2]]];
+        for m in 0..8u32 {
+            let bits = [(m >> 2) & 1, (m >> 1) & 1, m & 1];
+            let env: Vec<(VReg, u32)> = order.iter().copied().zip(bits).collect();
+            if eval(graph, values, path, &env) != Some(m) {
+                continue 'perm;
+            }
+        }
+        return Some(order);
+    }
+    None
+}
+
+/// An existing vector equal to base + word (broadcast of an ALU +/- of the base scalar and a
+/// constant) defined before `before`, or None.
+fn existing_offset(program: &SsaProgram, graph: &SsaGraph, values: &ValueFacts, base_scalar: VReg, word: u32, before: usize) -> Option<VReg> {
+    for (i, op) in program.ops.iter().enumerate().take(before) {
+        if op.engine != Engine::Alu || !matches!(op.opcode, Opcode::Add | Opcode::Sub) {
+            continue;
+        }
+        let [Operand::VReg(a), Operand::VReg(c)] = op.srcs.as_slice() else { continue };
+        if *a != base_scalar {
+            continue;
+        }
+        let Some(cv) = values.value(graph, *c) else { continue };
+        let cv = cv as u32;
+        let got = if op.opcode == Opcode::Add { cv } else { cv.wrapping_neg() };
+        if got != word {
+            continue;
+        }
+        for &r in graph.readers(i) {
+            let rop = &program.ops[r];
+            if r < before && rop.engine == Engine::Valu && rop.opcode == Opcode::Vbroadcast {
+                return rop.dest;
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn apply_address_forms(
+    program: SsaProgram,
+    layout: MemoryLayout,
+    choices: &BTreeMap<u32, char>,
+) -> Result<(SsaProgram, String), String> {
+    if let Some((k, c)) = choices.iter().find(|(_, c)| !"abc".contains(**c)) {
+        return Err(format!("address_forms: site v{k}: unknown form {c:?} (expected a, b or c)"));
+    }
+    let sites = discover(&program, &layout);
+    let found: Vec<String> = sites
+        .iter()
+        .map(|s| format!("{}:{}", s.round.map_or(-1, |r| r as i64), s.group.map_or(-1, |g| g as i64)))
+        .collect();
+    let dests: Vec<u32> = sites.iter().map(|s| program.ops[s.address].dest.unwrap().id).collect();
+    if let Some(k) = choices.keys().find(|k| !dests.contains(k)) {
+        return Err(format!("address_forms: v{k} is not the destination of a matched three-bit address site"));
+    }
+    if choices.values().all(|&form| form == 'a') {
+        return Ok((program, format!("address forms: {} sites, baseline forms retained", sites.len())));
+    }
+    let offsets_existing: Vec<[Option<VReg>; 4]> = {
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let values = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+        sites.iter().map(|site| {
+            let mut offsets = [Some(site.base), None, None, None];
+            for (index, offset) in offsets.iter_mut().enumerate().skip(1) {
+                let word = site.stride_value.wrapping_mul(2 * index as u32);
+                *offset = existing_offset(&program, &graph, &values, site.base_scalar, word, site.address);
+            }
+            offsets
+        }).collect()
+    };
+    let mut surgery = Surgery::new(program)?;
+    let mut counts: BTreeMap<char, usize> = BTreeMap::new();
+    let mut created_offsets = 0usize;
+    for (site, existing) in sites.iter().zip(offsets_existing) {
+        let key = surgery.ops()[site.address].dest.unwrap().id;
+        let alt = *choices.get(&key).unwrap_or(&'a');
+        *counts.entry(alt).or_default() += 1;
+        if alt == 'a' {
+            continue;
+        }
+        let stamp = Stamp::of(&surgery.ops()[site.address]);
+        let mut select_stamp = stamp.clone();
+        select_stamp.symmetry_hint = None;
+        let dest = surgery.ops()[site.address].dest.unwrap();
+        let mut off = [site.base; 4];
+        let needed: &[usize] = if alt == 'b' { &[1, 2, 3] } else { &[2] };
+        for &k in needed {
+            off[k] = match existing[k] {
+                Some(v) => v,
+                None => {
+                    // base_scalar + 2ks (mod 2^32), placed right before the address op.
+                    created_offsets += 1;
+                    let word = site.stride_value.wrapping_mul(2 * k as u32);
+                    let distance = i64::from(word as i32);
+                    let base_def = {
+                        let graph = SsaGraph::new(surgery.ops(), surgery.lanes());
+                        graph.def_index(site.base).unwrap()
+                    };
+                    let c = surgery.constant(distance.abs(), base_def, &stamp);
+                    let scalar = surgery.fresh(false);
+                    let opcode = if distance < 0 { Opcode::Sub } else { Opcode::Add };
+                    surgery.insert_after(base_def, mk(Engine::Alu, opcode, scalar, &[site.base_scalar, c]), &stamp);
+                    surgery.broadcast(scalar, base_def, &stamp)
+                }
+            };
+        }
+        let [b0, b1, b2] = site.bits;
+        let replacement: Vec<SsaOp> = if alt == 'b' {
+            let low = surgery.fresh(true);
+            let high = surgery.fresh(true);
+            let pre = surgery.fresh(true);
+            vec![
+                mk(Engine::Flow, Opcode::Vselect, low, &[b1, off[1], off[0]]),
+                mk(Engine::Flow, Opcode::Vselect, high, &[b1, off[3], off[2]]),
+                mk(Engine::Flow, Opcode::Vselect, pre, &[b0, high, low]),
+                mk(Engine::Valu, Opcode::MultiplyAdd, dest, &[b2, site.stride, pre]),
+            ]
+        } else {
+            let two_s = surgery.constant(2, site.address.saturating_sub(1), &stamp);
+            let two = surgery.broadcast(two_s, site.address.saturating_sub(1), &stamp);
+            let pre = surgery.fresh(true);
+            let t = surgery.fresh(true);
+            vec![
+                mk(Engine::Flow, Opcode::Vselect, pre, &[b0, off[2], off[0]]),
+                mk(Engine::Valu, Opcode::MultiplyAdd, t, &[b1, two, b2]),
+                mk(Engine::Valu, Opcode::MultiplyAdd, dest, &[t, site.stride, pre]),
+            ]
+        };
+        for op in replacement {
+            let st = if op.opcode == Opcode::Vselect { &select_stamp } else { &stamp };
+            surgery.insert_before(site.address, op, st);
+        }
+        surgery.remove(site.address);
+    }
+    let summary = format!(
+        "address forms: {} sites [{}], choices {:?}, offsets created {}",
+        sites.len(),
+        found.join(" "),
+        counts,
+        created_offsets
+    );
+    match surgery.finish_or_refuse()? {
+        Finished::Done(program, _) => Ok((program, summary)),
+        Finished::Refused(_, why) => Err(format!("joint packet address refused: {why}")),
+    }
+}
