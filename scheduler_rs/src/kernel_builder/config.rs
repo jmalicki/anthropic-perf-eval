@@ -852,7 +852,8 @@ impl ProblemSpec {
                 .is_some_and(|&count| group < count)
                 && self.packet_visit(round).is_some_and(|(table, count, _)| {
                     self.round_depth(round) == table.depth && group < count
-                        && self.packet_record_lookup(table.depth) == RecordLookup::Mirrored
+                        && self.packet_group_reads(table, table.depth, group)
+                        && !self.packet_record_uses_anchor(table.depth, group)
                         && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
                             table.depth == source.depth + 2
                         })
