@@ -336,7 +336,7 @@ def fold(inst, sched, d):
                     preds.append(setups[int(q)])
                 else:
                     preds.append(p)
-            a_ops.append({"id": local[str(i)], "engine": op["engine"], "preds": preds, "words": op.get("words", 8)})
+            a_ops.append({**op, "id": local[str(i)], "preds": preds})
         b, c = _templates(refs)
         addr_site = by_id[aid]
         new = {"id": aid, "cohort_key": "three_bit_address", "baseline": "a",

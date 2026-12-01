@@ -46,27 +46,30 @@ def test_count_bounds_cli_keeps_address_and_select_choices_open(tmp_path):
         seed = op("load", "vload", k + 9, [base_scalar], vector=True)
         bits.append(op("valu", "&", k + 10, [seed, vec_one], vector=True))
     t = op("valu", "multiply_add", 20, [bits[0], vec_two, bits[1]], vector=True)
-    path = op("valu", "multiply_add", 21, [t, vec_two, bits[2]], vector=True)
-    addr = op("valu", "multiply_add", 22, [path, stride, base], vector=True)
+    doubled = op("valu", "+", 21, [t, t], vector=True)
+    path = op("valu", "+", 22, [doubled, bits[2]], vector=True)
+    addr = op("valu", "multiply_add", 23, [path, stride, base], vector=True)
     select = op("flow", "select_choice", 20, [bits[0], base, stride], vector=True)
     lanes = list(range(100, 108))
     for j, lane in enumerate(lanes):
-        op("load", "vload", 23 + j // 2, [addr], vector=True, address_lanes=lane)
+        op("load", "vload", 24 + j // 2, [addr], vector=True, address_lanes=lane)
     for offset in offsets:
         op("valu", "^", 24, [base, offset], vector=True)
     sched = dict(ssa_ops=ops, ops=lowered, vector_group_lanes={str(addr): lanes},
-                 run_options={"enable_valu_shift": False, "select_choice": "optimize"})
+                 run_options={"enable_valu_shift": True, "select_choice": "optimize"})
     source, instance, result = (tmp_path / n for n in ("source.json", "instance.json", "result.json"))
     source.write_text(json.dumps(sched))
     proc = subprocess.run(
-        [sys.executable, "-m", "solver.count_bounds", "solve", str(source), "--window", "20:23",
+        [sys.executable, "-m", "solver.count_bounds", "solve", str(source), "--window", "20:24",
          "--address-forms", "--write-instance", str(instance), "--out", str(result)],
         capture_output=True, text=True, timeout=30,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    choices = {s["id"]: set(s["alts"]) for s in json.loads(instance.read_text())["sites"]}
-    assert choices[str(addr)] == {"a", "b", "c"}
-    assert choices[str(select)] == {"vselect", "fma"}
+    choices = {s["id"]: s["alts"] for s in json.loads(instance.read_text())["sites"]}
+    assert set(choices[str(addr)]) == {"a", "b", "c"}
+    assert set(choices[str(select)]) == {"vselect", "fma"}
+    baseline = choices[str(addr)]["a"]["ops"]
+    assert {o["id"] for o in baseline if o.get("shiftable")} == {f"o{doubled}", f"o{path}"}
     report = json.loads(result.read_text())
     assert report["solve"]["status"] == "OPTIMAL"
     assert report["solve"]["validation"]["ok"]
