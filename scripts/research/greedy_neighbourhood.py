@@ -97,7 +97,8 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     from solver.count_bounds.replay import simulate_samples
     from solver.emission_plan import expand_plan
 
-    emission = expand_plan(plan, rounds, 32, 10)
+    # A plan without an `access` table (small shapes) builds from its options alone.
+    emission = expand_plan(plan, rounds, 32, 10) if "access" in plan else None
     options = dict(options, rounds=rounds)
     t0 = time.time()
     try:
