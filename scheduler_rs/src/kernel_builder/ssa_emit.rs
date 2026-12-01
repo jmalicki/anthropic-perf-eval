@@ -2254,7 +2254,17 @@ impl SsaTickTockKernelBuilder {
                                     self.emit.emit_fma(right, step, half)
                                 }
                                 [anchor] => {
-                                    let digit = self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right);
+                                    let digit_flow = self.config.spec.packet_records.iter()
+                                        .any(|r| r.depth == tree_depth && r.digit_flow);
+                                    let digit = if digit_flow {
+                                        // 2b + b' for bits b, b' in {0, 1}.
+                                        let three = self.v_constant(3);
+                                        let two = self.v_constant(2);
+                                        let high = self.emit.emit_vselect(right, three, two);
+                                        self.emit.emit_vselect(left, high, right)
+                                    } else {
+                                        self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right)
+                                    };
                                     let negative_stride = self.v_constant(-(table.stride() as i64));
                                     self.emit.emit_fma(digit, negative_stride, *anchor)
                                 }

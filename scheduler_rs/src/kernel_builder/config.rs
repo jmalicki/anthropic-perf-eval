@@ -1437,6 +1437,9 @@ impl ProblemSpec {
             if record.bilinear.is_some() {
                 self.check_bilinear_record(record, table, capacity)?;
             }
+            if record.digit_flow && record.lookup != RecordLookup::Anchor {
+                return Err(format!("digit_flow needs an anchor lookup at depth {}", record.depth));
+            }
             if record.continue_pointer_flow && !record.continue_pointer {
                 return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
             }

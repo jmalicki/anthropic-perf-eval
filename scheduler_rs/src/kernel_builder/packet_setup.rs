@@ -202,6 +202,10 @@ pub struct PacketRecord {
     pub continue_pointer_flow: bool,
     /// Place records relative to the grandparent record table instead of by stride (part C).
     pub bilinear: Option<BilinearPlacement>,
+    /// With an anchor lookup from a single anchor: form the digit 2b + b' with two flow
+    /// VSELECTs (`select(b, select(b', 3, 2), b')`, the 864 form) instead of a multiply_add.
+    #[serde(default)]
+    pub digit_flow: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
