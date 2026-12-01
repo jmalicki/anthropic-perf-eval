@@ -31,4 +31,71 @@ sh scripts/build_scheduler_rs.sh --release
 python -m scripts.research.reduced_full_kernels --out artifacts/reduced-full-kernels
 ```
 
-The fixed matrix includes all six listed shapes and three modes; logs and generated kernel/SSA files remain in the output directory. The JSON report includes both layout/seed observations, issued slots, validation results and explicit footprint refusals. Unexpected build failures abort instead of being labeled as legal refusals.
+The default matrix includes all six listed shapes and three modes; logs and generated kernel/SSA files remain in the output directory. The JSON report includes both layout/seed observations, issued slots, validation results and explicit footprint refusals. Unexpected build failures abort instead of being labeled as legal refusals.
+
+## Mid-sized COLD kernels
+
+These runs start with the raw tree, root indices and input values. The kernel
+pays for setup, all rounds and the final value stores. The native compiler
+was built at `2cad1886`. Both variants use the same options as the reduced
+matrix above. Each shape makes one complete D3/D4 visit.
+
+| Height / batch / rounds | Groups at D3 and D4 | Baseline cycles | Shallow-packet cycles | Cycles saved | Allocated scratch words, baseline / packet |
+|---|---:|---:|---:|---:|---:|
+| 6 / 32 / 7 | 4 | 199 | 172 | 27 | 358 / 294 |
+| 6 / 64 / 7 | 8 | 298 | 250 | 48 | 522 / 458 |
+| 8 / 32 / 9 | 4 | 263 | 236 | 27 | 358 / 294 |
+| 8 / 64 / 9 | 8 | 394 | 346 | 48 | 522 / 458 |
+| 8 / 128 / 9 | 16 | 662 | 571 | 91 | 850 / 786 |
+
+The baseline emits bits-flow lookup at D3 and scalar gather at D4 for every
+group. The shallow-packet variants pass the native setup guard. The emitted
+SSA has eight packet vector loads per group at D3 and one child selection
+with no reload per group at D4. Those are the two packet stages exercised.
+All later depths use the baseline gather path. The standalone packed D5/D6
+table would require 104 aligned index words, so b32 and b64 lack its backing.
+The b128 pair measures the same shallow choice and leaves the deep provider
+disabled.
+
+The packet constructor writes 24 index words with three vector stores. The
+last possible packet starts at offset 21 and reads eight words, so the read
+envelope occupies 29 words and the aligned guard requires 32. Those numbers
+are constant across the measured pairs. The actual index arrays are 32, 64
+and 128 words. A fixed-frame prefix experiment keeps its larger ABI buffers
+and arena while changing how many groups use a provider. Here each batch
+size changes the workload, ABI buffer lengths and index backing together.
+
+| Height / batch / rounds | Baseline ALU / VALU / LOAD / STORE / FLOW | Packet ALU / VALU / LOAD / STORE / FLOW |
+|---|---:|---:|
+| 6 / 32 / 7 | 59 / 423 / 122 / 4 / 60 | 163 / 403 / 123 / 7 / 34 |
+| 6 / 64 / 7 | 195 / 791 / 225 / 8 / 105 | 435 / 758 / 225 / 11 / 56 |
+| 8 / 32 / 9 | 61 / 545 / 186 / 4 / 62 | 165 / 525 / 187 / 7 / 36 |
+| 8 / 64 / 9 | 213 / 1031 / 353 / 8 / 107 | 453 / 998 / 353 / 11 / 58 |
+| 8 / 128 / 9 | 517 / 2003 / 683 / 16 / 201 | 1053 / 1941 / 683 / 19 / 104 |
+
+Allocated scratch is the allocator's highest address plus one. It equals the
+reported peak live words in these rows. At b128 the baseline reaches 850 of
+1,536 words, and packets still reduce both cycles and scratch. The tested
+range shows no scratch-capacity crossover.
+
+All 40 machine replays passed. Each build ran seeds 123 and 9241 under both
+the seven-word frozen ABI and the eight-word local ABI. The four executions
+of each build agree on cycles. Every final value matches its reference,
+and the final header, tree and extra memory match as well. The simulator
+also checks every store target, including transient writes. The baseline
+writes the full values array and leaves the index region intact. The packet
+variant writes the full values array and exactly the first 24 index words.
+All ten machine-to-SSA checks passed.
+
+```sh
+uv run python -m scripts.research.reduced_full_kernels --out artifacts/mid-cold \
+  --mode base --mode packet \
+  --shape 6 32 7 --shape 6 64 7 --shape 8 32 9 --shape 8 64 9
+uv run python -m scripts.research.reduced_full_kernels --out artifacts/mid-cold-b128 \
+  --mode base --mode packet --shape 8 128 9
+```
+
+Repeat `--shape`, `--mode` or `--seed` to select the matrix and replay
+seeds. The runner writes each completed row to `report.json`, including
+the emitted D3/D4 provider census, scratch accounting, issue counts, and
+per-layout seed and write-footprint coverage.
