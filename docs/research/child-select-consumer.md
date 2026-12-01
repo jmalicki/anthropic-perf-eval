@@ -295,9 +295,7 @@ The loaded rung said route at R6 beats native (77 against 78 per 8 groups) becau
 - With these, every route form is STORE-bound at **112 per 8 groups, against native's 78**: the loss the builds showed. The STORE bound binds before the bank recurrence (64).
 - The ladder now carries this as `nwa-loaded/2site/bg3s12/*`, where the route rows LOSE by 32. The older `bg0`/`bg3` rows stay for comparison.
 
-Rotating banks (up to 4 disjoint bank/sink pairs) are coded but unmeasured on a separate draft PR (branch `feat/route-rotating-banks`).
-
-Making the route pay needs per-site or rotating banks (the 880 uses 4 reused banks at R7), and the route sites placed where STORE has room. That room is not around R6–R7 in our 895, where the grandchild bank already saturates STORE.
+Rotating banks are coded, unbuilt, in draft #277. Even with them, the route pays only where STORE has room, and that is not around R6–R7 in our 895, where the grandchild bank already saturates STORE.
 
 **Reduced shapes** (`scripts/research/nwa_small.py`; the 895 plan cut to its first N rounds, with the deep pointer and address carries switched off):
 
