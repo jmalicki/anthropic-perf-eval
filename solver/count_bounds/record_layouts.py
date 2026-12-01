@@ -136,8 +136,8 @@ def verify_shape(graph, records):
     ops = graph["ssa_ops"]
     stores = {op["id"] for op in ops if op["opcode"] == "vstore"
               and (op.get("source_info") or {}).get("phase") == "load_data"}
-    producers = {r["depth"]: None for r in records}
-    producers.update({r["depth"] + 2: r.get("shared_users") for r in records
+    producers = {r["depth"]: r.get("users") for r in records}
+    producers.update({r["depth"] + 2: r["shared_users"] if r.get("shared_users") is not None else r.get("users") for r in records
                       if r.get("shared") and r.get("shared_users") != []})
     visits = {(rnd, d) for rnd, d in _visited_accesses(graph) if d in producers}
     lookups = {(r["round"], r["depth"], r["group"]) for op in ops
@@ -152,17 +152,27 @@ def verify_shape(graph, records):
         raise ValueError("record comparison is missing a native producer-to-consumer edge")
 
 
-def propose(options, *, depth_filter=None, verified_layouts=None):
-    """Return Stage 1 problems and native recipes from unplaced compiler SSA."""
+def unplaced_schedule(options, records, path):
     from kernel_build_args import args_to_build_kwargs
     from scheduler_rs import build_tick_tock_kernel_ssa
 
+    kwargs = args_to_build_kwargs(**(options | {"packet_records": list(records), "output_json": str(path)}))
+    build_tick_tock_kernel_ssa(**(kwargs | {"emit_only": True, "verbose": False}))
+    return json.loads(path.read_text())
+
+
+def check_options(options):
     if any(options.get(name) for name in ("packet_records", "packet_groups",
                                           "shallow_packet_groups", "deep_pointer_prefix")):
         raise ValueError("record discovery expects unleased index storage")
     if options.get("index_form") != "mirrored" or options.get("values_only") is not True:
         raise ValueError("record discovery requires mirrored values-only emission")
 
+def propose(options, *, depth_filter=None, verified_layouts=None):
+    """Return Stage 1 problems and native recipes from unplaced compiler SSA."""
+    from kernel_build_args import args_to_build_kwargs
+
+    check_options(options)
     resolved = args_to_build_kwargs(**options)
     # Destination IDs are specific to a preexisting SSA graph. The caller
     # retains that incumbent and can ask the address producer to discover
@@ -175,10 +185,7 @@ def propose(options, *, depth_filter=None, verified_layouts=None):
         path = Path(scratch) / "graph.json"
 
         def analyze(records):
-            kwargs = args_to_build_kwargs(**(options | {"packet_records": list(records),
-                                                        "output_json": str(path)}))
-            build_tick_tock_kernel_ssa(**(kwargs | {"emit_only": True, "verbose": False}))
-            return json.loads(path.read_text())
+            return unplaced_schedule(options, records, path)
 
         plain = analyze(())
         baseline_visits = _visited_accesses(plain)

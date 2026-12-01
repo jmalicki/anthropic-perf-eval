@@ -35,10 +35,13 @@ def candidate(cover, recipes, source, options):
 
 def verify_lookup_edges(schedule, choices):
     """Check that a claimed anchor is the actual addend for each lane address."""
-    targets = {r["depth"] for r in choices if r.get("lookup") == "anchor"}
+    targets = {r["depth"]: r for r in choices if r.get("lookup") == "anchor"}
     if not targets:
         return
-    sources = {r["anchor"]["target_depth"]: r["anchor"]["field"] for r in choices if r.get("anchor")}
+    sources = {
+        r["anchor"]["target_depth"]: r["anchor"]["field"] + (8 - len(r["fields"]) - 1 if r.get("lookbehind") else 0)
+        for r in choices if r.get("anchor")
+    }
     definitions, loads = {}, defaultdict(list)
     ops = {op["id"]: op for op in schedule["ssa_ops"]}
     lanes = schedule["vector_group_lanes"]
@@ -83,7 +86,8 @@ def verify_lookup_edges(schedule, choices):
         depth = round_depth(rnd, height)
         if depth not in targets:
             continue
-        for group in range(groups):
+        target = targets[depth]
+        for group in target.get("anchor_users") or target.get("users") or range(groups):
             prior = loads[rnd - 2, depth - 2, group]
             current = loads[rnd, depth, group]
             if len(prior) != 8 or len(current) != 8 or any(

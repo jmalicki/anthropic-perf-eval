@@ -90,6 +90,10 @@ pub struct PacketRecord {
     pub anchor: Option<PacketAnchor>,
     #[serde(default)]
     pub lookup: RecordLookup,
+    /// Groups that read the shared record; omitted means every group.
+    pub users: Option<Vec<usize>>,
+    /// Restrict an anchor lookup to these users; other users use mirrored lookup.
+    pub anchor_users: Option<Vec<usize>>,
     /// Permit overwriting consumed input values until their final stores.
     #[serde(default)]
     pub lease_values: bool,
@@ -117,6 +121,15 @@ impl PacketRecord {
             fields: self.fields, anchor: self.anchor, shared: self.shared, lookbehind: self.lookbehind,
             region: if self.lease_values { MemRegion::InputStorage { batch_size } } else { MemRegion::Indices },
         }
+    }
+
+    pub(super) fn uses_group(&self, group: usize) -> bool {
+        self.users.as_ref().is_none_or(|users| users.contains(&group))
+    }
+
+    pub(super) fn uses_anchor(&self, group: usize) -> bool {
+        self.lookup == RecordLookup::Anchor && self.uses_group(group)
+            && self.anchor_users.as_ref().is_none_or(|users| users.contains(&group))
     }
 }
 
