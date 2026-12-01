@@ -162,6 +162,14 @@ def propose(options, *, depth_filter=None):
     if options.get("index_form") != "mirrored" or options.get("values_only") is not True:
         raise ValueError("record discovery requires mirrored values-only emission")
 
+    resolved = args_to_build_kwargs(**options)
+    # Destination IDs are specific to a preexisting SSA graph. The caller
+    # retains that incumbent and can ask the address producer to discover
+    # new sites after selecting records.
+    if resolved.get("address_forms"):
+        return {}
+    allow_value_lease = not resolved.get("transform")
+
     with TemporaryDirectory(prefix="ape-record-covers-") as scratch:
         path = Path(scratch) / "graph.json"
 
@@ -174,7 +182,6 @@ def propose(options, *, depth_filter=None):
         plain = analyze(())
         baseline_visits = _visited_accesses(plain)
         candidates = {}
-        allow_value_lease = not args_to_build_kwargs(**options).get("transform")
         for depth in discover(plain, allow_value_lease=allow_value_lease):
             if depth_filter is not None and depth != depth_filter:
                 continue

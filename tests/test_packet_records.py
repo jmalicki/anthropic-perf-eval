@@ -140,3 +140,11 @@ def test_layout_discovery_keeps_legal_packed_candidate():
     assert set(recipes) == {"native", "packed/mirrored"}
     assert recipes["packed/mirrored"]["packet_records"][1]["lookbehind"]
     assert any(provider.id == "packed/mirrored" for provider in model.providers)
+
+
+def test_discovery_preserves_explicit_graph_specific_address_forms():
+    # Record materialization creates a new SSA graph. Fixed IDs from an
+    # incumbent can never be assumed to name that graph's address sites.
+    options = _options(5, 256) | {"forest_height": 10, "rounds": 16,
+                                  "address_forms": {2217: "a"}}
+    assert propose(options, depth_filter=5) == {}
