@@ -89,6 +89,37 @@ the cap removes it.** Its "OPTIMAL" or bound would be for the restricted model.
 
 (Remaining sections are filled in as the measurements land.)
 
+### 2.2 The exported VC9 models: the collapse is justification blocked by scratch [M]
+
+Exports (model build only): `cpsat-bench/r16-vc9-s9/{cap15,open}.pb` (hint = VC9 plan point) and
+`r16-vc9-s8/{cap15,open}.pb` (stagger 8), `scripts/research/export_891_arm.sh`; sha256 in
+`cpsat-bench/r16-vc9.SHA256SUMS`. 75,086 variables, 404,048 constraints, 13,203 ops. From the
+export logs (CP-SAT pipeline greedy, policy-only bounds, split-shift hint):
+
+| point | greedy | after `--greedy-justify 10` | justification candidates | CP-SAT hint |
+|---|---:|---:|---|---|
+| stagger 9 (plan) | 932 | **891** | 3 checked, 1 rejected for scratch | 891, complete and feasible |
+| stagger 8 | 929 | 929 | **20 checked, 20 rejected for scratch** (peak 1,602 > 1,536 words) | 929, complete and feasible |
+
+So the two points start from about the same greedy schedule (932 vs 929); the 891 is the
+justification pass, and at stagger 8 every justified candidate exceeds the scratch budget.
+(The greedy-only build of the stagger-8 point reports 932 in the neighbourhood table; the CP-SAT
+pipeline's greedy gives 929 on the same op graph. The model's hint is the 929.) This points the
+fine stage at scratch-aware compaction: the move that collapses is "compact while staying under
+1,536 words", which is exactly what CP-SAT models and the greedy's justification does not
+search.
+
+Superset test, arithmetic part (`scripts/research/cpsat_fix_check.py`, no solve; the idx -> op
+mapping is exact: 13,203 / 13,203 hinted cycles of the s9 model equal its greedy JSON):
+
+| model (hint 929) | 891 values outside their domain | violated unconditional primary-only rows (of 70,965) |
+|---|---:|---:|
+| `cap15` | 1,175 (all late, up to 429 cycles) | 0 |
+| `open` (cap off) | 0 | 0 |
+
+The cap is the only domain restriction that excludes the 891 schedule. Feasibility of the fixed
+891 in `open` (conditional rows, scratch cumulative) needs the solve: pending slot S.
+
 ## 3. Proposal: a staged whole-program solve (before coding)
 
 Target: at 16 rounds, CP-SAT returns a schedule shorter than its greedy start, from a collapsed
