@@ -301,6 +301,17 @@ So the fix is a choice the solver makes, not a fixed lowering: a **vector ConstC
      - Only the early constants would then take the ALU form.
      - It touches the CP-SAT ConstChoice model, the greedy const policy and lowering.
    - **Proof obligations.** Each derivation is a concrete identity over the shape constants (Z3, one per value, or the derivation search itself). Plus dataflow replay with benchmark headers on both layouts, and the scratch note of #252: a decomposed header vector stays live, all eight words, until its last lane read, so every derivation must read the lanes early. Form B gets this through the solver's liveness; Form A should refuse constants first read after start-up.
+3b. **Stage (b), the scalar seed `1 = z == z`: held** (coordinator, 2026-12-01). Stages (a) and (a)+(c) already reach MATCH in the fragment (9 cycles to ready; 187 lane+load-bound with (c)). Stage (b) would only turn the lane+load-bound MATCH into BEAT by 1 (186). It is to be implemented only if the compiler-built rung still LOSEs after (a)+(c).
+   - **Design (b2), if needed.** Insert a ConstChoice(1) with alternatives {load, add_imm, `EqZero` = `== z, z` on the ALU, no dependency} wherever a Sub/Add alternative of another constant would read 1. Keep it alive with `keep_live` on those consumers.
+   - **What it costs.** A new `ConstEncoding` in the CP-SAT model, the greedy and lowering. When no consumer derives from it, the seed costs one ALU lane or one load.
+   - **What it buys in the fragment.** 9 = 10 − 1 becomes derivable: the load roots left are 245 and 253, and lane+load-bound goes from 187 to 186.
+   - The simpler (b1), `EqZero` only as an encoding of an existing ConstChoice(1), gives other constants nothing to read when the program has no constant 1, and the all-broadcasts cone has none.
+
+3c. **A general limitation: dead code elimination does not count ConstChoice alternatives as uses.** An ALU-derived alternative names its operands by value and resolves them to producer ops, but those reads are not in `srcs`. DCE (`eliminate_ssa_dead_code`, the transform surgery's `dce_live`) therefore removes a producer that only alternatives read. `drop_alternatives_without_producer` then drops the alternatives, instead of keeping the producer for the solver to decide on.
+   - Today this is harmless, because every producer is also read by real ops.
+   - Any feature that adds a producer only for derivations hits it. Examples: a seed constant (stage b), an intermediate constant for two-level derivations (245 = 255 − 10 when 255 is itself derived), or a shared table entry.
+   - The proper fix is to make "read by a chosen alternative" an optional use. The producer would live, as an optional interval in CP-SAT and a candidate in the greedy, only when some consumer picks an alternative that reads it, the same way CP-SAT's CSE groups already make a shared subtraction optional.
+   - Until then, the workaround is per feature (`keep_live`), and it costs the producer even when no consumer uses it.
 3. **R7 bank addresses**: no change proposed here. They go away with the bank (W5). Each per-lane encoding costs one LOAD or FLOW slot per lane saved.
 
 ## What is proved and what is sampled
