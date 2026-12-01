@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 
 from ortools.sat.python import cp_model
 
-from scripts.inspect_schedule import slot_effects
+from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research import public_880_frame as frame
 
 
@@ -48,7 +48,7 @@ def retime_arithmetic(schedule, seconds=10):
             for engine, slots in source.items():
                 for position, slot in enumerate(slots):
                     ref = clock, engine, wrapper, position
-                    written, read = slot_effects(engine, slot)
+                    written, read = straight_line_slot_effects(engine, slot)
                     for base, width in read:
                         for word in frame.words(base, width):
                             if word in last_writer:

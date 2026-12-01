@@ -20,3 +20,11 @@ def test_recolor_keeps_full_vector_and_precommit_store_versions():
     mutation[2]["alu"][0][3] = mutation[0]["load"][0][1]
     with pytest.raises(ValueError, match="reaching word definition"):
         verify_versions(logical, mutation, 24, 12)
+
+
+def test_recoloring_rejects_unmodeled_indirect_control_read():
+    tape = [{"load": [["const", 3, 2]]}, {"flow": [["jump_indirect", 3]]}]
+    with pytest.raises(ValueError, match="unsupported flow"):
+        ScratchLayout(tape, 8)
+    with pytest.raises(ValueError, match="unsupported flow"):
+        verify_versions(tape, tape, 8, 8)

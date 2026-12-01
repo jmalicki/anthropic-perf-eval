@@ -18,7 +18,7 @@ The fixed-timing experiment with the prior scratch assignment reserved a 14-word
 
 The composed tape passed 132 strong frozen-machine replays at 888 cycles. These include paired tests that perturb the other 252 initial index words. The same tape passed strict vendored upstream correctness and all eight speed tests at 888. Its canonical instruction SHA-256 is `7acec215fceba4b9289904e56e12b342a067faa95ed587cdd85108dd91657c12`.
 
-Use the verified local 880 capture and the specific no-hint witness and report from the packet-envelope reproduction at `a4b750e8`. The witness instruction SHA-256 is `3acccf5b57d59d56fbf359387a99ebcbe7a5c3b86b536b283445b89b20762273`. The default invocation runs all 132 paired replays. Keep the archive and generated programs outside version control.
+Use the verified local 880 capture and the specific no-hint witness and report from the [packet-envelope reproduction](frozen-packet-envelope.md). The witness instruction SHA-256 is `3acccf5b57d59d56fbf359387a99ebcbe7a5c3b86b536b283445b89b20762273`. The default invocation runs all 132 paired replays. Keep the archive and generated programs outside version control.
 
 ```sh
 uv run --locked python -m scripts.research.frozen_packet_strong_frame \
@@ -49,12 +49,12 @@ The constructor assigns logical homes to the frame address builders and long-liv
 
 An already recorded 80-band tranche passed the certificate chain and the logical frame checks. The physical first-fit allocator could not place the component at logical s1422. The verified physical result covers 32 hash bands, and the 80-band result establishes a limitation of this allocator on that tape.
 
-To reproduce, add the two plan-rich reports in order. The optional expected-body file provides a byte-level check on the re-certified canonical instructions. A multi-stage report can also be supplied if its source digest matches the preceding stage.
+From the repository root, first run the [packet-envelope commands](frozen-packet-envelope.md#reproduce) and the [two hash-band commands](connected-frozen-hash-bands.md#reproduce) through `connected-all-depths.kernel.json`. The following command uses their generated filenames and writes to a new output path. The optional expected-body file provides a byte-level check on the re-certified canonical instructions. A multi-stage report can also be supplied if its source digest matches the preceding stage.
 
 ```sh
 uv run --locked python -m scripts.research.frozen_packet_strong_frame \
-  "$archive" "$packet_witness" "$packet_report" \
-  --hash-plan "$eighteen_band_report" --hash-plan "$all_depths_report" \
-  --expect-body "$all_depths_witness" --emit "$composed"
-scripts/check_upstream.sh --strict --kernel "$composed"
+  "$CAPTURE" /tmp/ape-880-retimed-independent.json /tmp/ape-880-retimed-independent-report.json \
+  --hash-plan connected-eighteen.report.json --hash-plan connected-all-depths.report.json \
+  --expect-body connected-all-depths.kernel.json --emit framed-32.kernel.json
+sh scripts/check_upstream.sh --strict --kernel framed-32.kernel.json
 ```

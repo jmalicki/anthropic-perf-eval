@@ -19,7 +19,8 @@ class ScratchPort:
     last_issue: int
 
 
-def _effects(engine, slot):
+def straight_line_slot_effects(engine, slot):
+    """Return scratch word ranges for an instruction in a straight-line region."""
     if engine == "flow" and slot[0] not in {"add_imm", "select", "vselect"}:
         raise ValueError(f"non-straight-line or unsupported flow slot: {slot}")
     if engine == "load" and slot[0] not in {"const", "load", "load_offset", "vload"}:
@@ -28,8 +29,7 @@ def _effects(engine, slot):
         raise ValueError(f"unsupported store slot: {slot}")
     if engine not in {"alu", "valu", "flow", "load", "store"}:
         raise ValueError(f"unsupported engine: {engine}")
-    writes, reads = slot_effects(engine, slot)
-    return words(writes), words(reads)
+    return slot_effects(engine, slot)
 
 
 class FrozenRegion:
@@ -52,7 +52,8 @@ class FrozenRegion:
             for engine, slots in bundle.items():
                 for index, slot in enumerate(slots):
                     ref = (pc, engine, index)
-                    written, read = _effects(engine, slot)
+                    writes, reads = straight_line_slot_effects(engine, slot)
+                    written, read = words(writes), words(reads)
                     self.effects[ref] = written, read
                     for word in read:
                         self.readers[word].append(ref)

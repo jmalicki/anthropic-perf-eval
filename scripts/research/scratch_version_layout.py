@@ -3,13 +3,13 @@
 from collections import defaultdict
 from dataclasses import dataclass
 
-from scripts.inspect_schedule import slot_effects
+from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research.scratch_reuse_distance import trace
 
 
 def scratch_fields(engine, slot):
     """Return (slot field, scratch base offset) in write/read footprint order."""
-    writes, reads = slot_effects(engine, slot)
+    writes, reads = straight_line_slot_effects(engine, slot)
     fields = (*((1,) if writes else ()),
               *(range(1, 3) if engine == "store" else range(2, 2 + len(reads))))
     offset = slot[3] if slot[0] == "load_offset" else 0
@@ -40,7 +40,7 @@ class ScratchLayout:
             pending = {}
             for engine, slots in bundle.items():
                 for slot in slots:
-                    writes, reads = slot_effects(engine, slot)
+                    writes, reads = straight_line_slot_effects(engine, slot)
                     operands = []
                     for ordinal, ((field, adjust), (base, width)) in enumerate(
                         zip(scratch_fields(engine, slot), writes + reads, strict=True)

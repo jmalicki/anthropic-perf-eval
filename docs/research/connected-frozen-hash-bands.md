@@ -109,7 +109,7 @@ choose distinct scratch placements.
 ## Reproduce
 
 Use a pinned `CAPTURE` and the [no-hint packet witness](frozen-packet-envelope.md)
-as `PACKETS`. Expected packet compiler provenance is `a4b750e8`. Keep
+as `PACKETS`. For the commands in the packet study, set `PACKETS=/tmp/ape-880-retimed-independent.json`. Keep
 generated tapes in a task directory outside version control and use a
 new path for each output.
 
