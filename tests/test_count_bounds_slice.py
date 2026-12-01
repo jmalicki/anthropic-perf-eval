@@ -11,7 +11,8 @@ under per-site restrictions), SelectChoice free.
 Which oracle established what: the forced-assignment enumeration below runs the SAME Rust CP-SAT
 model (it checks the restrictions against the Stage 2 model, the scope of "optimal"); p-lane's
 independent time-indexed oracle (solver/count_bounds/oracle.py, research/acceptance-harness) checks
-the count_bounds instances separately.
+the count_bounds instances separately. The replayed greedy incumbent uses overflow to VALU,
+wavefront priority, tail-first loads, and no round barriers.
 Scope of "optimal": the scheduler's CP-SAT model for these options with --cpsat-greedy-alap-slack
 none, solved to a proved optimum (lb_cycles == total_cycles). The exhaustive check forces every
 SelectChoice assignment through the same model (fix_not restrictions) and solves each to optimality.
@@ -34,6 +35,8 @@ COMMON = ["--rounds", "2", "--batch-size", "16", "--const-choice", "load", "--va
           "--cpsat-symmetry-rows", "none", "--cpsat-workers", "1",
           "--cpsat-greedy-alap-slack", "none", "--cpsat-time-limit", "600", "--cpsat-deterministic-time", "500",
           "-q"]
+INCUMBENT_POLICY = ["--greedy-select-overflow", "valu", "--greedy-barriers", "none",
+                    "--greedy-priority", "wavefront", "--greedy-load-priority", "tail"]
 
 
 def build(tmp, tag, extra):
@@ -70,13 +73,19 @@ def test_saved_count_bounds_certificate_requires_fresh_derivation(tmp_path):
 
 
 @pytest.mark.deep
+@pytest.mark.timeout(1800)
 def test_count_bounds_slice_is_optimal_within_scope_and_replays(tmp_path):
-    d, out = build(tmp_path, "slice", ["--count-bounds"])
+    d, out = build(tmp_path, "slice", [*INCUMBENT_POLICY, "--count-bounds"])
     cert = json.loads((tmp_path / "slice.count_bounds.json").read_text())
+    incumbent = json.loads((tmp_path / "slice.count_bounds_incumbent.json").read_text())
     assert "refused" not in cert and "contradiction" not in cert
+    assert cert["U"] == max(op["cycle"] for op in incumbent["ssa_ops"]) + 1
+    assert "replayed greedy incumbent" in cert["U_source"]
+    assert cert["restrictions"]["count_rows"]
     recorded = d["run_options"]["cpsat_tuning"]["choice_restrictions"]
     assert recorded["scope"].startswith("SCOPED") and cert["instance_sha256"] in recorded["scope"]
     assert recorded.get("fix_not", {}) == cert["restrictions"].get("fix_not", {})
+    assert recorded["count_rows"] == cert["restrictions"]["count_rows"]
     chosen = selection(d)
     sites = sorted(chosen)
     assert sites and sites == sorted(cert["program"]["choice_sites"])
@@ -89,7 +98,8 @@ def test_count_bounds_slice_is_optimal_within_scope_and_replays(tmp_path):
         restr = force_vector({s: "select_choice" for s in sites}, forced)
         restr.pop("scope")
         path.write_text(json.dumps(restr))
-        df, _ = build(tmp_path, "force_" + "_".join(combo), ["--choice-restrictions", str(path)])
+        df, _ = build(tmp_path, "force_" + "_".join(combo),
+                      [*INCUMBENT_POLICY, "--choice-restrictions", str(path)])
         assert selection(df) == forced
         value[combo] = df["total_cycles"]
     best = min(value.values())
@@ -98,14 +108,21 @@ def test_count_bounds_slice_is_optimal_within_scope_and_replays(tmp_path):
           f"slice {d['total_cycles']} cycles, per assignment {value}")
     assert d["total_cycles"] == best
     assert tuple(chosen[s] for s in sites) in optimal
-    # the restrictions keep every optimal assignment (ties included)
+    assert len(optimal) > 1
+    # Every assignment feasible at the cutoff survives, and the restrictions exclude at least one.
     restr = cert["restrictions"]
-    for combo in optimal:
+    removed = set()
+    for combo in value:
         enc = dict(zip(sites, combo))
-        assert all(enc[s] not in xs for s, xs in restr.get("fix_not", {}).items())
+        if any(enc[s] in xs for s, xs in restr.get("fix_not", {}).items()):
+            removed.add(combo)
         for row in restr.get("count_rows", []):
             k = sum(1 for s in row["sites"] if enc.get(s) == row["enc"])
-            assert row["lo"] <= k <= row["hi"]
+            if not row["lo"] <= k <= row["hi"]:
+                removed.add(combo)
+    assert removed
+    assert best <= cert["U"]
+    assert all(value[combo] > cert["U"] for combo in removed)
 
 
 @pytest.mark.deep

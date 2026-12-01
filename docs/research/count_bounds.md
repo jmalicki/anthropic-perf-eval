@@ -73,19 +73,20 @@ It is not a bound on any kernel.
 ```bash
 uv run generate_ssa_kernel.py --rounds 2 --batch-size 16 --const-choice load --valu-shift valu \
     --cpsat-symmetry-rows none --count-bounds --cpsat-workers 1 --cpsat-greedy-alap-slack none \
-    --cpsat-deterministic-time 500
+    --greedy-select-overflow valu --greedy-barriers none --greedy-priority wavefront \
+    --greedy-load-priority tail --cpsat-time-limit 600 --cpsat-deterministic-time 500
 ```
 
 1. **Incumbent.** The generator builds the greedy schedule of the same options. It must stay
    within the scratch budget, pass the kernel dataflow proof, and pass the simulator. Its makespan
-   is U. If it does not replay, the build stops. If it exceeds the scratch budget, nothing is
-   restricted.
+   is U. The build proceeds without restrictions if the incumbent fails replay or exceeds the
+   scratch budget.
 2. **Stage 1.** `python -m solver.count_bounds.pipeline` runs in a child process. It cuts the
    WHOLE program from the incumbent's scheduler JSON (`from_ssa.cut(..., target="scheduler")`, no
    window and no pins), derives bounds at `makespan <= U`, checks the incumbent against them, and
    writes `<output-json>.count_bounds.json`.
-3. **Stage 2.** The proved restrictions go into the scheduler's own CP-SAT model through
-   `--choice-restrictions` (`CpsatTuning.choice_restrictions`). There, `fix_not` and count rows
+3. **Stage 2.** The generator passes the proved restrictions directly to the scheduler's CP-SAT
+   model (`CpsatTuning.choice_restrictions`). There, `fix_not` and count rows
    become constraints on its `fma_chosen` literals (model.rs section 6c-ter). The greedy warm
    start bounds domains only if it satisfies them. Empty restrictions leave the model unchanged.
    The restrictions and their scope are recorded under `run_options.cpsat_tuning.choice_restrictions`.
@@ -110,21 +111,19 @@ Fail-open: a refused cut, no U, a contradiction, an incumbent that does not repl
 solve that is not proved optimal each give the default kernel (deep test:
 `test_fail_open_refused_cut_gives_the_default_kernel`, byte-identical kernels).
 
-**Acceptance (MEASURED, 2 rounds, batch 16, `--const-choice load --valu-shift valu
---cpsat-symmetry-rows none`, 1 worker, `--cpsat-greedy-alap-slack none`)** (`tests/test_count_bounds_slice.py`, deep tier):
+**Compiler acceptance** (`tests/test_count_bounds_slice.py`, deep tier) uses 2 rounds, batch 16,
+`--const-choice load --valu-shift valu --cpsat-symmetry-rows none --cpsat-workers 1` and
+`--cpsat-greedy-alap-slack none`. The greedy incumbent uses
+`--greedy-select-overflow valu --greedy-barriers none --greedy-priority wavefront --greedy-load-priority tail`.
 
-- U = 46, the replayed greedy incumbent. Stage 1 proves nothing at this U for the 2 SelectChoice
-  sites, so the restrictions are empty and the model is unchanged.
-- The `--count-bounds` build reaches 34 cycles, proved optimal for this model (`lb_cycles ==
-  total_cycles`), with one vselect and one fma.
-- Each of the 4 SelectChoice assignments, forced and solved to optimality: vselect/vselect 35,
-  vselect/fma 34, fma/vselect 34, fma/fma 34. The selection is one of the 3 tied optima, and all 3
-  satisfy the restrictions.
-- Every build passes the dataflow proof and the simulator.
-- `check_upstream.sh` is not run: it checks the 16-round benchmark only.
-
-"Optimal" is within the scheduler's CP-SAT model for these options, with these forms. Nothing here
-is a claim about the benchmark kernel; 880 is the public reference, never a cutoff.
+- The replayed greedy incumbent supplies a measured cutoff of 34 scheduled cycles. Stage 1 proves a
+  count row requiring at least one FMA across the two SelectChoice sites. The compiler records the
+  same row in the restrictions passed to Stage 2.
+- The restricted model proves a 34-cycle optimum (`lb_cycles == total_cycles`). Forcing each
+  assignment separately yields 35 cycles for vselect/vselect and 34 for vselect/FMA, FMA/vselect and
+  FMA/FMA. The row excludes the slower assignment and retains all three ties.
+- Every build passes the kernel dataflow proof and simulator. These results concern the stated
+  scheduler model and two-round emission.
 
 ## Instances cut from the compiler (`from_ssa.py`, SCOPED)
 
