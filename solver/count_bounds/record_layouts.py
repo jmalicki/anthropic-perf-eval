@@ -60,13 +60,12 @@ def discover(schedule):
             continue
         if any((rnd + delta, depth + delta) not in visits for delta in range(1, 4)):
             continue
-        # Four-word source, three-word target, and five ignored VLOAD tail words.
-        if (4 << depth) + (3 << (depth + 2)) + 5 <= batch:
+        if any(plans(depth, batch_size=batch)):
             found.append(depth)
     return tuple(dict.fromkeys(found))
 
 
-def plans(depth):
+def plans(depth, batch_size=None):
     """Equivalent payloads using independent physical layout and coordinate choices."""
     for storage, lookup in (("packed", "mirrored"), ("anchored", "mirrored"), ("anchored", "anchor")):
         first = {"depth": depth, "offset": 0, "fields": [0, 1, 2]}
@@ -76,6 +75,9 @@ def plans(depth):
             stride = 4
         second = {"depth": depth + 2, "offset": stride << depth,
                   "fields": [2, 0, 1], "lookup": lookup}
+        # Charge the complete physical lookup, including the final VLOAD tail.
+        if batch_size is not None and second["offset"] + (3 << second["depth"]) + 5 > batch_size:
+            continue
         yield f"{storage}/{lookup}", (first, second)
 
 
@@ -168,7 +170,7 @@ def propose(options, *, depth_filter=None):
             outputs = tuple(Port(f"hash-input:{rnd}", "deferred-c5-u32-batch") for rnd, _ in visits)
             baseline = LayoutCandidate("native", (), outputs, _work(plain["ssa_ops"]))
             layouts = []
-            for name, records in plans(depth):
+            for name, records in plans(depth, plain["run_options"]["batch_size"]):
                 graph = analyze(records)
                 if not set(visits) <= _visited_accesses(graph):
                     raise ValueError("record materializer changes the logical access use sites")

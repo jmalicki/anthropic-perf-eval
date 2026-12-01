@@ -96,3 +96,16 @@ def test_native_lookup_rejects_missing_anchor():
                                   packet_records=[first, second | {"lookup": "anchor"}])
     with pytest.raises(ValueError, match="no incoming anchor"):
         build_tick_tock_kernel_ssa(**kwargs)
+
+
+def test_layout_discovery_keeps_legal_packed_candidate():
+    options = _options(3, 128)
+    problem, recipes = propose(options, depth_filter=3)[3]
+    assert set(recipes) == {"native", "packed/mirrored"}
+    chosen = choose(problem)
+    assert chosen["status"] == "OPTIMAL"
+    assert any("packed/mirrored" in cover for cover in chosen["covers"])
+    kwargs = args_to_build_kwargs(**(options | recipes["packed/mirrored"]))
+    instructions, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False}))
+    assert not stats["budget_exceeded"]
+    _replay(instructions, options)
