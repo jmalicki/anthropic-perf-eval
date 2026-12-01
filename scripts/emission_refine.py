@@ -67,6 +67,8 @@ def main(argv=None):
                         help="number of compatible Stage 1 provider covers to materialize and score")
     parser.add_argument("--provider-family", choices=("address", "packet-records", "record-groups", "r7-banks"), default="address",
                         help="native provider discovery to apply with --provider-budget")
+    parser.add_argument("--provider-portfolio-from", type=Path, metavar="MEASUREMENTS",
+                        help="use an archived R7 measurement record as diversity anchors (up to three R7 proposals)")
     parser.add_argument("--terminal-payload", action="store_true",
                         help="try one solver-selected terminal scalar payload plan and preserve the measured incumbent")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
@@ -97,6 +99,8 @@ def main(argv=None):
         parser.error("--encoded-gather-budget must be nonnegative")
     if args.provider_budget < 0:
         parser.error("--provider-budget must be nonnegative")
+    if args.provider_portfolio_from and (args.provider_family != "r7-banks" or not 1 <= args.provider_budget <= 3):
+        parser.error("--provider-portfolio-from requires r7-banks and a provider budget of 1–3")
     if args.terminal_payload and not args.values_only:
         parser.error("--terminal-payload requires values-only output")
     if args.budget < 0:
@@ -337,7 +341,8 @@ def main(argv=None):
 
         rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
         with tempfile.TemporaryDirectory() as tmp:
-            options, bank_sites = search(rows, pinned.SHAPED | options, tmp, budget=args.provider_budget)
+            options, bank_sites = search(rows, pinned.SHAPED | options, tmp, budget=args.provider_budget,
+                                         portfolio_from=args.provider_portfolio_from)
         if bank_sites["seed_cycles"] != best:
             raise RuntimeError("R7 provider search did not reproduce the seed")
         best = bank_sites["best_cycles"]
