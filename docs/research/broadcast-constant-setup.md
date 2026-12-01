@@ -348,6 +348,14 @@ So the fix is a choice the solver makes, not a fixed lowering: a **vector ConstC
    - Any feature that adds a producer only for derivations hits it. Examples: a seed constant (stage b), an intermediate constant for two-level derivations (245 = 255 − 10 when 255 is itself derived), or a shared table entry.
    - The proper fix is to make "read by a chosen alternative" an optional use. The producer would live, as an optional interval in CP-SAT and a candidate in the greedy, only when some consumer picks an alternative that reads it, the same way CP-SAT's CSE groups already make a shared subtraction optional.
    - Until then, the workaround is per feature (`keep_live`), and it costs the producer even when no consumer uses it.
+4c. **Per-constant choice (design, for vector-constants and header-lane constants).** Each constant, vector or scalar, chooses among {load or broadcast, add_imm, a derived chain}.
+   - **SSA.** A transform (`vector-constants`, header-lane derivation) no longer replaces the broadcast. It emits the chain ops as *optional* ops and records, per constant, the chain that derives it. A chain op is live iff some constant choosing the derived form needs it.
+   - **CP-SAT.** One choice literal per constant. Each chain op gets a presence literal equal to the OR of the literals of the constants that use it, the same construction as the CSE groups' shared subtraction (`sub_active`). Intervals and scratch are optional on presence. The broadcast and its scalar root are optional on the negation.
+   - **Greedy.** A derived form is eligible only if its chain is ready no later than the constant's first use: chain depth from its operands' ready cycles ≤ the earliest cycle a consumer can issue (its ASAP). In practice: the nine original constants and 16896 at 16 rounds, but not 4097.
+   - **DCE.** Optional ops are kept for the solver and removed after the choice when not present. This is also the proper fix for the limitation in 4b, because an alternative's read then becomes an optional use.
+   - **Default.** No transform, no optional ops: byte-identical.
+   - **Gate.** `setup_fragment --deadlines-of` on the real cones: no late constants, and fewer LOAD/FLOW roots than as built. Then the 16-round composition must keep 892 or better with the transform on, after re-measuring VC with the address forms carried, and the 6-round gain (395 against 398) must be kept.
+
 3. **R7 bank addresses**: no change proposed here. They go away with the bank (W5). Each per-lane encoding costs one LOAD or FLOW slot per lane saved.
 
 ## What is proved and what is sampled
