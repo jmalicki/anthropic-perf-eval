@@ -47,6 +47,10 @@ def main() -> None:
     ap.add_argument("--out")
     ap.add_argument("--shift", choices=["valu-first", "alu-first"], default="valu-first")
     ap.add_argument("--select", choices=["flow-first", "flow-only"], default="flow-first")
+    ap.add_argument("--max-fma", type=int, default=10**9, help="cap on selects placed on the vector ALU")
+    ap.add_argument("--selects-first", action="store_true", help="place ready SelectChoice ops first each cycle")
+    ap.add_argument("--split", action="store_true", help="allow split shifts over two cycles")
+    ap.add_argument("--profile", type=int, default=0, help="print engine use per bucket of this width")
     ap.add_argument("--priority", choices=["tail", "ref"], default="ref",
                     help="tail: longest path to a sink; ref: the cycle in SCHED (keeps the greedy's shape)")
     a = ap.parse_args()
@@ -98,6 +102,7 @@ def main() -> None:
     ready_at = [asap.get(i, 0) for i in range(n)]
     visible = [None] * n
     cyc, shifted, fma = {}, {}, {}
+    lanes_at = {}
     use = defaultdict(lambda: defaultdict(int))
     heap = [(prio[i], ready_at[i], i) for i in range(n) if npred[i] == 0]
     heapq.heapify(heap)
@@ -111,6 +116,8 @@ def main() -> None:
         while heap:
             cand.append(heapq.heappop(heap))
         cand.sort()
+        if a.selects_first:
+            cand.sort(key=lambda x: (kinds[x[2]] != "sel",) + x)
         placed_now = []
         for key in cand:
             _, r, i = key
@@ -139,15 +146,28 @@ def main() -> None:
                     if u[e] + need <= CAP[e]:
                         u[e] += need
                         shifted[i] = e == "alu"
+                        if e == "alu":
+                            lanes_at[i] = [t] * 8
                         ok = True
                         vis = t + 1
                         break
+                if not ok and a.split:
+                    # split shift: the free scalar lanes of this cycle, the rest in the next
+                    f = CAP["alu"] - u["alu"]
+                    if 0 < f < 8 and use[t + 1]["alu"] + (8 - f) <= CAP["alu"]:
+                        u["alu"] += f
+                        use[t + 1]["alu"] += 8 - f
+                        shifted[i] = True
+                        lanes_at[i] = [t] * f + [t + 1] * (8 - f)
+                        ok = True
+                        vis = t + 2
             elif k == "sel":
                 if u["flow"] < 1:
                     u["flow"] += 1
                     fma[i] = False
                     ok, vis = True, t + 1
-                elif a.select == "flow-first" and u["valu"] < 6 and use[t + 1]["valu"] < 6:
+                elif (a.select == "flow-first" and u["valu"] < 6 and use[t + 1]["valu"] < 6
+                      and sum(1 for v in fma.values() if v) < a.max_fma):
                     u["valu"] += 1
                     use[t + 1]["valu"] += 1
                     fma[i] = True
@@ -170,22 +190,32 @@ def main() -> None:
         if t > 100000:
             raise SystemExit("list scheduler did not terminate")
     ms = max(visible)  # makespan = last visibility (all ops' cycle + 1 at least)
-    ms = max(cyc[i] + 1 for i in range(n))
+    ms = max(max(lanes_at.get(i, [cyc[i]])) + 1 for i in range(n))
     nf = sum(1 for v in fma.values() if v)
     ns = sum(1 for v in shifted.values() if v)
     print(f"list schedule: makespan {ms}, {nf} selects on multiply_add of {len(fma)}, {ns} ops shifted, "
           f"{nmem} memory edges from the model; flow ops {sum(use[x]['flow'] for x in use)}")
+    if a.profile:
+        W = a.profile
+        print(f"bucket {W}: flow/{W} valu/{6*W} alu/{12*W} load/{2*W}")
+        for b0 in range(0, ms, W):
+            agg = defaultdict(int)
+            for x in range(b0, b0 + W):
+                for e, v in use[x].items():
+                    agg[e] += v
+            print(f"{b0:4d}: flow {agg['flow']:3d} valu {agg['valu']:4d} alu {agg['alu']:4d} load {agg['load']:3d}")
     if not a.out:
         return
     hint = {}
     for i, ov in ops.items():
         if ov.c is None or i not in cyc:
             continue
-        hint[ov.c] = cyc[i]
+        lanes = lanes_at.get(i)
+        hint[ov.c] = max(lanes) if lanes else cyc[i]
         if ov.shift is not None:
             hint[ov.shift] = int(shifted.get(i, False))
-            for v in ov.lanes:
-                hint[v] = cyc[i]
+            for v, lc in zip(ov.lanes, lanes or [cyc[i]] * len(ov.lanes)):
+                hint[v] = lc
         if i in sel_lit:
             lit = sel_lit[i]
             val = int(fma.get(i, False))
