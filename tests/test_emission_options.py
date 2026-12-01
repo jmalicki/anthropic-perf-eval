@@ -521,6 +521,17 @@ def test_default_pair_form_is_the_broadcast_form_plus_exactly_the_delta_ops(tmp_
 
 @pytest.mark.parametrize("rounds", [3, 6])
 def test_vector_constants_transform_replaces_small_constant_broadcasts(tmp_path, rounds):
+    _vector_constants_build(tmp_path, rounds)
+
+
+def test_vector_constants_read_overlaps_a_live_value(tmp_path):
+    """At 6 rounds some value lives in scratch words 1..7 at the ones op's cycle and the
+    kernel is still PROVED and PASSED: the `z == z` read does not depend on those words."""
+    foreign = _vector_constants_build(tmp_path, 6)
+    assert foreign, "no live value at words 1..7 when the ones op reads them: the case is not exercised"
+
+
+def _vector_constants_build(tmp_path, rounds):
     """`--transform vector-constants`: the broadcasts of 1, 2, 3, 9, 16, 19, 33, -3, -7 become
     VALU ops rooted at one `z == z` (no LOAD or FLOW root); PROVED and PASSED (`build`)."""
     small = {1, 2, 3, 9, 16, 19, 33, 2**32 - 3, 2**32 - 7}
@@ -543,3 +554,14 @@ def test_vector_constants_transform_replaces_small_constant_broadcasts(tmp_path,
     ones = [o for o in sched["ssa_ops"] if o["opcode"] == "==" and o["engine"] in ("valu", "alu")
             and not o["dep_ids"]]
     assert len(ones) == 1
+    # The ones op reads scratch words 0..8, but only the zero VReg (word 0) is its operand:
+    # words 1..7 are ordinary allocations, not reserved and not kept live by it. PROVED above
+    # (`build`) is the check that matters when another value is live there at the read.
+    read_at = ones[0]["cycle"]
+    foreign = [v for v in sched["vregs"] if v["id"] != 0 and not v["is_dead"]
+               and v["address"] is not None and v["address"] < 8 and v["address"] + v["size_words"] > 1
+               and v["interval_start"] <= read_at <= v["interval_end"]]
+    occupied_after = [v for v in sched["vregs"] if v["id"] != 0 and v["address"] is not None
+                      and 1 <= v["address"] < 8]
+    assert occupied_after, "words 1..7 are allocated to other values (not reserved for the ones read)"
+    return foreign
