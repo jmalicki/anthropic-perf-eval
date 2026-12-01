@@ -39,8 +39,8 @@ def recipes(depth, batch):
 
 def base_options(depth, batch, rounds):
     groups = batch // 8
-    if depth < 3 or depth + 4 > 10 or rounds <= depth + 4 or not batch or batch % 8:
-        raise ValueError("the benchmark study needs vector groups and both packet visits followed by a raw visit")
+    if depth < 3 or depth + 5 > 10 or rounds < depth + 6 or not batch or batch % 8:
+        raise ValueError("the benchmark study needs vector groups and both packet visits followed by two raw visits")
     plan = json.loads(PLAN.read_bytes())
     options = plan["build_options"] | {
         "forest_height": 10, "batch_size": batch, "rounds": rounds, "execution_contract": "graded",
