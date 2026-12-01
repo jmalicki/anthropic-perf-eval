@@ -1,9 +1,8 @@
 """Verified Stage 1 facts and nonbinding core hints for a fresh Stage 2 instance.
 
-The envelope is an integrity/scope record, not a portable proof object: before
-using restrictions, the consumer revalidates the incumbent and reruns the
-existing count-bounds endpoint solves on the fresh instance. Typed-provider
-bindings are advisory and must be derived by an application adapter.
+The consumer checks a compact offline certificate against the fresh instance
+and incumbent without endpoint solver calls. Typed-provider bindings are
+advisory and must be derived by an application adapter.
 """
 from __future__ import annotations
 
@@ -11,9 +10,7 @@ import copy
 import hashlib
 import json
 
-from ortools.sat.python import cp_model
-
-from . import bounds, stage1, stage2
+from . import offline, stage2
 from .instance import check_format, site_id
 from .validate import validate
 
@@ -27,18 +24,6 @@ def instance_digest(inst):
     # The source-format digest may be a hash of raw bytes rather than canonical
     # JSON. Bind actual instance content, not its caller-supplied annotation.
     return digest({k: v for k, v in inst.items() if k not in ('_sha256', '_source_schedule')})
-
-
-def lower_bound(inst, *, time_limit=10.0, det_time=5.0):
-    model, h = stage1.build(inst)
-    model.Minimize(h['M'])
-    solver = cp_model.CpSolver()
-    solver.parameters.num_workers = 1
-    solver.parameters.max_time_in_seconds = time_limit
-    solver.parameters.max_deterministic_time = det_time
-    status = solver.Solve(model)
-    return {'status': solver.StatusName(status),
-            'value': int(solver.Value(h['M'])) if status == cp_model.OPTIMAL else None}
 
 
 def classify(inst, restrictions, hints):
@@ -62,7 +47,7 @@ def classify(inst, restrictions, hints):
 
 
 def create(inst, incumbent, graph, interface, *, provider_selection, bindings,
-           time_limit=10.0, det_time=5.0):
+           time_limit=10.0, det_time=5.0, certificate=None):
     """Produce the handoff from an already materialised, replayed incumbent.
 
     `bindings` maps selected typed provider IDs to site/encoding hints; it does
@@ -85,32 +70,25 @@ def create(inst, incumbent, graph, interface, *, provider_selection, bindings,
             hints[sid] = enc
     if not validate(inst, incumbent)['ok']:
         raise ValueError('invalid incumbent')
-    fresh = copy.deepcopy(inst)
-    fresh['_sha256'] = instance_digest(inst)
-    cert = bounds.derive(fresh, schedule=incumbent, time_limit=time_limit, det_time=det_time,
-                         schedule_source='handoff incumbent')
-    if cert['U'] is None or 'contradiction' in cert:
-        raise ValueError('no valid bound certificate')
-    lb = lower_bound(fresh, time_limit=time_limit, det_time=det_time)
-    if lb['value'] is not None and lb['value'] > cert['U']:
-        raise ValueError('relaxation lower bound contradicts incumbent')
-    states = classify(fresh, cert['restrictions'], hints)
-    return {'schema': 'count-bounds-handoff/1', 'instance_sha256': instance_digest(inst),
+    cert = offline.derive(inst, incumbent) if certificate is None else copy.deepcopy(certificate)
+    checked = offline.assess(inst, incumbent, cert)
+    states = classify(inst, checked['restrictions'], hints)
+    return {'schema': 'count-bounds-handoff/2', 'instance_sha256': instance_digest(inst),
             'graph_sha256': digest(graph), 'interface_sha256': digest(interface),
             'incumbent_sha256': digest(incumbent), 'certificate': cert,
-            'lower_bound': lb, 'upper_bound': cert['U'], 'provider_selection': provider_selection,
+            'restrictions': checked['restrictions'], 'lower_bound': checked['lower_bound'],
+            'upper_bound': checked['upper'], 'provider_selection': provider_selection,
             'bindings': bindings, 'sites': states}
+
 
 
 def verify(inst, incumbent, graph, interface, envelope, *, provider_selection, bindings,
            time_limit=10.0, det_time=5.0):
-    """Re-prove all authority-bearing fields against the fresh producer input."""
+    """Check offline evidence and scope against the fresh producer input."""
     expected = create(inst, incumbent, graph, interface,
                       provider_selection=provider_selection, bindings=bindings,
-                      time_limit=time_limit, det_time=det_time)
+                      time_limit=time_limit, det_time=det_time, certificate=envelope['certificate'])
     supplied = copy.deepcopy(envelope)
-    for record in (expected, supplied):
-        record['certificate'].pop('wall', None)
     if supplied != expected:
         raise ValueError('stale, mismatched or unproved handoff')
     return expected
@@ -121,13 +99,12 @@ def consume(inst, incumbent, graph, interface, envelope, *, provider_selection, 
     """Re-prove the envelope and give its proposed encodings as nonbinding CP-SAT hints."""
     expected = verify(inst, incumbent, graph, interface, envelope, provider_selection=provider_selection,
                       bindings=bindings, time_limit=time_limit, det_time=det_time)
-    cert = expected['certificate']
-    built = stage2.build(inst, branch=cert['restrictions'], upper=cert['U'])
+    built = stage2.build(inst, branch=expected['restrictions'], upper=expected['upper_bound'])
     for sid, state in expected['sites'].items():
         hint = state['proposed_hint']
-        if hint is not None:
+        if hint is not None and hint in state['allowed_by_site_proof']:
             lit = built.enc[sid][hint]
-            if lit is not True:
+            if lit is not True and lit is not False:
                 built.model.AddHint(lit, 1)
     result = stage2.run(built, inst, time_limit=time_limit, det_time=det_time)
     if result.get('schedule') is not None and not result['validation']['ok']:
@@ -186,7 +163,9 @@ def replay_materialized(inst, incumbent, graph, interface, envelope, solution, k
     if solution.get('value') is None or solution['value'] > proof['upper_bound']:
         raise ValueError('Stage 2 witness exceeds certified cutoff')
     encoding = schedule['encoding']
-    bounds.check_contains(proof['certificate'], encoding)
+    for sid, excluded in proof['restrictions'].get('fix_not', {}).items():
+        if encoding[sid] in excluded:
+            raise ValueError('witness violates offline exclusion')
     matched = check_materialization(graph, interface, proof, scheduler_path, encoding)
     executed = replay(kernel_path, scheduler_path)
     return {'instance_sha256': proof['instance_sha256'], 'graph_sha256': proof['graph_sha256'],
