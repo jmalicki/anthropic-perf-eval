@@ -1375,6 +1375,9 @@ impl ProblemSpec {
             if record.tree_resident.is_some() {
                 self.check_tree_resident_record(i, record, table)?;
             }
+            if record.continue_pointer_flow && !record.continue_pointer {
+                return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
+            }
             if record.continue_pointer
                 && (table.stride() != 4 || table.read_prefix() != 0 || record.shared.is_some()
                     || record.tree_resident.is_none()

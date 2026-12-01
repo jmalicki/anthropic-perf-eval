@@ -2340,12 +2340,24 @@ impl SsaTickTockKernelBuilder {
                     let lane = if carried { mode.window_lane().unwrap_or(0) } else { 0 };
                     let first_index = (1i64 << (tree_depth - 2)) - 1;
                     let k = 6 - table.offset as i64 + 4 * first_index - lane as i64;
-                    let tail = self.v_constant(k);
-                    let tail = self.emit.emit_valu(Opcode::Sub, tail, second);
-                    let minus_two = self.v_constant(-2);
-                    let head = self.emit.emit_fma(first, minus_two, record_address);
-                    self.emit.set_next_var_type(VarType::Address);
-                    self.emit.emit_valu(Opcode::Add, head, tail)
+                    let flow = self.config.spec.packet_records.iter()
+                        .any(|r| r.depth == tree_depth - 2 && r.continue_pointer_flow);
+                    if flow {
+                        // K - 2b - b' as a select tree over four constants (bits are 1 on the left).
+                        let [c0, c1, c2, c3] = [k, k - 1, k - 2, k - 3].map(|c| self.v_constant(c));
+                        let right_first = self.emit.emit_vselect(second, c1, c0);
+                        let left_first = self.emit.emit_vselect(second, c3, c2);
+                        let offset = self.emit.emit_vselect(first, left_first, right_first);
+                        self.emit.set_next_var_type(VarType::Address);
+                        self.emit.emit_valu(Opcode::Add, record_address, offset)
+                    } else {
+                        let tail = self.v_constant(k);
+                        let tail = self.emit.emit_valu(Opcode::Sub, tail, second);
+                        let minus_two = self.v_constant(-2);
+                        let head = self.emit.emit_fma(first, minus_two, record_address);
+                        self.emit.set_next_var_type(VarType::Address);
+                        self.emit.emit_valu(Opcode::Add, head, tail)
+                    }
                 } else if let Some((prior, depth, _, terms)) =
                     packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && visit.is_none() && self.config.spec.in_family(g))
                 {
