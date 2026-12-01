@@ -296,11 +296,7 @@ def main():
             scratch_state[addr] = val
         scratch_at_cycle[cycle] = dict(enumerate(scratch_state))
 
-    # Get a list of all cycles that had writes
-    write_cycles = sorted(scratch_at_cycle.keys())
-
     # For each reference intermediate value, find when/where it appears in scratch
-    STAGE5_XOR_CONST = 0xB55A4F09
 
     # We care about: initial idx (all 0), initial val, node_val, val_after_xor, hashed_val, next_idx
     # The kernel uses optimized form (hashed_val has stage5 xor), and tree indices

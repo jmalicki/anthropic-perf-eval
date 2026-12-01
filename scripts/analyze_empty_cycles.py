@@ -48,7 +48,6 @@ def main() -> None:
     empty_cycles = [c for c in range(total_cycles) if c not in used_cycles]
     max_used = max(op["cycle"] for op in ops) if ops else -1
     max_used_plus_one = max_used + 1
-    gap = total_cycles - max_used_plus_one if total_cycles > max_used_plus_one else 0
 
     # Gap summary
     print("=== Gap summary ===")

@@ -1,6 +1,5 @@
 """Tests for trace_input and trace_output debug ops in problem.py Machine."""
 
-import pytest
 from problem import Machine, DebugInfo
 
 

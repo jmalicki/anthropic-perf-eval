@@ -3,8 +3,6 @@
 import os
 import tempfile
 
-import pytest
-
 from generate_ssa_kernel import save_kernel_to_json
 from kernel_build_args import build_kernel_with_args
 from scripts.verify_kernel_bundle_consistency import run_consistency_check

@@ -7,7 +7,7 @@ This module provides:
 4. Parameterized analysis of cascade effects
 """
 
-from z3 import And, Int, Ints, Not, Or, Solver, sat, unsat
+from z3 import Int, Ints, Or, Solver
 
 
 def model_fixpoint_convergence(ctx=None):
@@ -286,10 +286,6 @@ def model_fixpoint_iteration_bounded(ctx=None):
     """
     # Model: 3-op chain
     # We encode iterations explicitly and show convergence
-    
-    # Initial bounds
-    asap_init = [0, 0, 0]
-    alap_init = [4, 4, 4]
     
     # After iteration 1
     asap_1 = [0, 1, 2]  # Forward pass propagates

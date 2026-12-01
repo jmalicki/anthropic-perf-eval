@@ -21,7 +21,6 @@ from problem import (
     build_mem_image,
     N_CORES,
     DebugInfo,
-    VLEN,
 )
 
 

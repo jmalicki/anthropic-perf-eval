@@ -10,7 +10,6 @@ Usage:
 
 import json
 import argparse
-import re
 
 
 def vreg_key_from_operand(src):

@@ -36,7 +36,6 @@ import dataclasses
 from typing import Callable, Optional
 
 from . import bounds, fold, oracle, stage2
-from .instance import site_id
 
 
 class AcceptanceFailure(AssertionError):

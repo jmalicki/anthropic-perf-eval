@@ -7,8 +7,6 @@ exists, a ``materialise(inst, encoding, schedule) -> (kernel_json, scheduler_jso
 """
 from __future__ import annotations
 
-import pytest
-
 from solver.count_bounds.acceptance import Producer
 from solver.count_bounds.instance import INSTANCE_DIR, load
 

@@ -12,7 +12,7 @@ The JSON file must be generated with --output-json and include ssa_ops.
 
 import json
 import sys
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional
 
 
 def find_round_hash_ops(ssa_ops: List[Dict], round_num: int) -> List[Dict]:

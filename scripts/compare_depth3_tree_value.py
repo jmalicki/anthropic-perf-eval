@@ -72,7 +72,6 @@ def run_kernel_tracing_mem(instrs, mem):
 
 def depth3_round_index(rounds: int, forest_height: int) -> int:
     """Round index where tree_depth == 3 (mirrors reference: depth increments after each round)."""
-    tree_height = forest_height + 1
     # At start of round 0 depth=0, round 1 depth=1, round 2 depth=2, round 3 depth=3
     if rounds <= 3:
         return -1

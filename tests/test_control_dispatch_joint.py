@@ -1,4 +1,3 @@
-import itertools
 import pytest
 import problem
 from upstream.tests import frozen_problem
