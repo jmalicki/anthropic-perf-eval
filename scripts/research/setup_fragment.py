@@ -574,7 +574,16 @@ def _dce(ops, live):
         ops = [o for o in ops if o not in dead]
 
 
-def lowering_vector_constants(roots, ssa=None, header_read=False):
+NINE = {1, 2, 3, 9, 16, 19, 33, 2 ** 32 - 3, 2 ** 32 - 7}
+# Per-constant rule (proposal): derive a constant only if its chain is ready (VALU depth from
+# cycle 0, + 1) no later than it is first needed when broadcast in the 892 composition kernel
+# (W2, plan/justify10): 1 (1 vs 8), 2 (2 vs 25), 3 (3 vs 25), 9 (4 vs 10), 16 (4 vs 11),
+# 33 (5 vs 7), -3 (6 vs 38), -7 (5 vs 77) derive; 19 (5 vs 5) ties; 4097 (6 vs 4) and
+# 16896 (6 vs 7, but needs 33 and 9 first) and 256 stay broadcasts.
+PER_CONSTANT = {1, 2, 3, 9, 16, 19, 33, 2 ** 32 - 3, 2 ** 32 - 7}
+
+
+def lowering_vector_constants(roots, ssa=None, header_read=False, only=None, name=None):
     """Native cone with rule vector-constants (#258): broadcasts of 1, 2, 3, 9, 16, 19, 33, -3, -7
     become VALU ops rooted at `ones = z == z` (no LOAD/FLOW root); with ``header_read`` (W2,
     #252) the header pointer loads become lanes of one header vload. Other constants unchanged."""
@@ -585,7 +594,8 @@ def lowering_vector_constants(roots, ssa=None, header_read=False):
     for o in native:
         if o.opcode == "vbroadcast" and o.name[1:].isdigit() and int(o.name[1:]) in roots:
             src = by_dst.get(o.srcs[0])
-            if src is not None and src.opcode in ("const", "add_imm") and src.imm % 2 ** 32 in small:
+            if (src is not None and src.opcode in ("const", "add_imm") and src.imm % 2 ** 32 in small
+                    and (only is None or src.imm % 2 ** 32 in only)):
                 value_of_bcast[o.name] = src.imm % 2 ** 32
     need = set()
     stack = list(value_of_bcast.values())
@@ -619,7 +629,7 @@ def lowering_vector_constants(roots, ssa=None, header_read=False):
         if o.name[1:].isdigit() and int(o.name[1:]) in roots:
             live[rename.get(o.dst, o.dst)] = int(o.name[1:])
     ops = _dce(ops, set(live) | {"hdr"})
-    name = "vector-constants" + ("+header-read" if header_read else "")
+    name = name or ("vector-constants" + ("+header-read" if header_read else ""))
     return Lowering(name, ops, live, note="#258 ones-vector constants" + (" + #252 header read" if header_read else ""))
 
 
@@ -1035,7 +1045,9 @@ def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False,
                 lowering_vector_constants(roots, ssa), lowering_vector_constants(roots, ssa, header_read=True),
                 lowering_header_derived(roots, ssa, base=lowering_vector_constants(roots, ssa, header_read=True)),
                 lowering_form_b(roots, ssa), lowering_form_b(roots, ssa, general_sub=True),
-                lowering_form_b(roots, ssa, general_sub=True, ones_seed=True)]
+                lowering_form_b(roots, ssa, general_sub=True, ones_seed=True),
+                lowering_vector_constants(roots, ssa, only=NINE, name="vector-constants (nine)"),
+                lowering_vector_constants(roots, ssa, only=PER_CONSTANT, name="vector-constants (per-constant rule)")]
     elif name == "cached-pairs":
         lows = [lowering_pairs_native(ssa), lowering_pairs_high_bcast(ssa)]
         roots = [h for _b, _d, h in PAIRS]

@@ -203,6 +203,25 @@ This question came from W2: which startup load roots can be freed? The search us
   3925396509 and 4251993797 have depth-4 forms. Byte assembly (`(b3 << 24) | … | b0`) needs at least 5–6 ALU levels, so the vector would be ready by cycle 7–8 at the earliest.
 - **What this means for startup.** The two earliest hash constants (first uses at cycles 6 and 7) must stay `const` loads or `add_imm`. Only C5 (first use 126) and 4251993797 (first use 11) have the slack for an ALU-only source. That source costs about 8–10 ALU lanes each, in idle startup cycles.
 
+### 3a′. Vector-constants in the 16-round composition (W2, 2026-12-01)
+
+**Result.** Leaving out only vector-constants (#258) gives 892 at 16 rounds. With every feature on, the kernel is 895. Read from W2's plan/justify-10 arms:
+- **What the extension does.** It puts the hash multipliers on the derivation chain `ones(0) → 2(1) → 3(2) → 16(3) → 256(4) → 4097(5)`.
+- **4097 is late.** It is ready at cycle 6. Broadcast, it issues at 3 and is first used at 4.
+- **The others are late too.** 16896 issues at 7 (first use 9) against a broadcast at 5 (first use 7), and 19 at 6 against 4.
+- **Net effect.** The first hash stages start about 2 cycles later. The startup is fuller: 169 idle lanes in cycles 0–12 against 341. But the body starts later.
+
+**The fragment metric used above cannot see this.** "Ready alone" is the cycle by which all 38 vectors are ready, and on it every vector-constants variant scores 10–11:
+- all twelve values: 10;
+- the original nine: 11.
+
+What decides the composition is whether each vector is ready by its own first use, and the multipliers are first used at cycles 4–7. So the per-constant choice must compare each constant's chain-ready cycle with its first use. The lowering `vector-constants (per-constant rule)` encodes that rule against the 892 kernel's first uses. For this kernel it selects the original nine.
+
+The compiler change is a choice per constant, {broadcast, derived}:
+- CP-SAT gets a choice literal per constant, with the chain ops optional.
+- The greedy derives a constant only when its chain is ready no later than its broadcast would be.
+- It is a follow-up to #258.
+
 ### 3b. Change #2 implemented (PR #257): the gate and the 16-round build
 
 The compiler change is in #257, made during build slot B. A bits-flow pair's `high` is now `vbroadcast(t1)`. The delta is emitted only for `bits` leaves. Bits-flow leaf selects are plain SelectChoices, and their FMA form shares `high − base` per pair through CP-SAT CSE groups.
