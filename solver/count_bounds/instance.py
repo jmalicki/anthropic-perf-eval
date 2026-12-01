@@ -205,7 +205,7 @@ def site_order(inst):
 
 
 def check_projection_domain(instance):
-    """Validate the integer time and identity domain used by stage projection."""
+    """Validate the issue, allocation and identity domains used by stage projection."""
     check_format(instance)
     horizon = instance["horizon"]
     if type(horizon) is not int or horizon < 1:
@@ -217,6 +217,23 @@ def check_projection_domain(instance):
                   for units in usage.values())
     inputs = instance.get("inputs", {})
     setups = instance.get("setup", {})
+    scratch_words = instance.get("scratch_words", 1536)
+    if type(scratch_words) is not int or scratch_words < 0:
+        raise ValueError("stage projection requires nonnegative integer scratch size")
+
+    def check_rectangle(address, words):
+        if type(address) is not int or type(words) is not int or not 0 <= address <= address + words <= scratch_words:
+            raise ValueError("stage projection requires integer scratch rectangles within the allocation")
+
+    for value in inputs.values():
+        check_rectangle(value.get("addr", 0), value.get("words", VEC))
+    for setup in setups.values():
+        check_rectangle(0, setup.get("words", VEC))
+    for block in instance.get("background", {}).get("scratch_blocks", ()):
+        if type(block["start"]) is not int or type(block["end"]) is not int or block["start"] > block["end"]:
+            raise ValueError("stage projection requires ordered integer scratch lifetimes")
+        check_rectangle(block["addr"], block["words"])
+
     if inputs.keys() & setups.keys():
         raise ValueError("stage projection requires disjoint setup and input IDs")
     external = inputs.keys() | setups.keys()
@@ -236,12 +253,14 @@ def check_projection_domain(instance):
             raise ValueError("stage projection requires unique site IDs and nonempty alternative groups")
         site_ids.add(sid)
         for reader in site.get("readers", ()):
+            check_rectangle(0, reader.get("words", 0))
             check_issue_id(f"{sid}.r.{reader['id']}")
             bounds.append(reader.get("release", 0))
             if "deadline" in reader:
                 bounds.append(reader["deadline"])
         for alt, alternative in site["alts"].items():
             for op in alternative["ops"]:
+                check_rectangle(0, op.get("words", VEC))
                 check_issue_id(f"{sid}.{alt}.{op['id']}")
                 bounds.append(op.get("release", 0))
     if any(type(n) is not int or n < 0 for n in bounds):

@@ -532,3 +532,20 @@ def test_offline_and_exact_stage_resolve_external_before_local_id():
     assert verified["lower_bound"] == 2
     assert verified["restrictions"] == {}
     assert len(exact["optimal"]) == 4
+
+
+@pytest.mark.parametrize("change", ["fractional_address", "negative_width", "fractional_background"])
+def test_offline_rejects_scratch_domains_that_are_not_integer_rectangles(change):
+    from solver.count_bounds import offline
+
+    original = inst("adv_tie_at_U")
+    witness = greedy_schedule(original)
+    proof = offline.derive(original, witness)
+    if change == "fractional_address":
+        original["inputs"]["fixed"] = {"addr": 0.5, "words": 1}
+    elif change == "negative_width":
+        original["sites"][0]["alts"]["a"]["ops"][0]["words"] = -1
+    else:
+        original["background"] = {"scratch_blocks": [{"start": 0, "end": 0.5, "addr": 0, "words": 1}]}
+    with pytest.raises(ValueError, match="integer scratch"):
+        offline.verify(original, witness, proof)
