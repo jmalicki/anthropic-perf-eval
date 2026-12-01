@@ -51,3 +51,5 @@ python -m pytest -q tests/test_cut_frame_effects.py tests/test_whole_tape_owners
 ```
 
 The JSON records the native observer identities, protected address sets, memory live-word peak and each paired replay. The executable patch is constructed in memory and does not write a donor tape.
+
+The same command with `--all-six` joins the six-section ownership trial that also replaces terminal D10 and final Values publication. It independently reproduces the 44 marginal protected write events, two reloads, discounted address setup and zero observed retained-window touches on both arms. The later whole-path resource totals are separate from this four-section budget table.

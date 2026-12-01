@@ -8,7 +8,7 @@ import random
 
 from scripts.inspect_schedule import slot_effects
 from scripts.research.public_d5_d9_cone import PINS
-from scripts.research.whole_tape_ownership import observe, read, site_digest
+from scripts.research.whole_tape_ownership import EXTERIOR, WOVEN_FILE_SHA, observe, read, site_digest
 from upstream.tests import frozen_problem as frozen
 
 SECTIONS = {"prefix012", "prefix34", "wrap11_13", "late14_15"}
@@ -19,10 +19,12 @@ ENTRY = 772
 SPILL_OFFSET = 42
 
 
-def selected_trial(row):
-    index, trial = next((i, t) for i, t in enumerate(row["trials"])
-                        if set(t["sections"]) == SECTIONS)
-    return index, trial
+def selected_trial(row, sections=SECTIONS):
+    matches = [(i, trial) for i, trial in enumerate(row["trials"])
+               if set(trial["sections"]) == sections]
+    if len(matches) != 1:
+        raise ValueError("expected one matching ownership trial")
+    return matches[0]
 
 
 def selected_membership(row, field, index):
@@ -30,11 +32,14 @@ def selected_membership(row, field, index):
             if int(group["mask"], 16) & (1 << index) for site in group["issues"]}
 
 
-def site_sets(receipt, seed):
+def site_sets(receipt, seed, sections=SECTIONS):
     arms = receipt["trials"][str(seed)]
     result = []
-    for row in arms.values():
-        index, trial = selected_trial(row)
+    if arms.keys() != {"7", "8"}:
+        raise ValueError("expected both native arms in the ownership receipt")
+    for header in ("7", "8"):
+        row = arms[header]
+        index, trial = selected_trial(row, sections)
         marginal = selected_membership(row, "required_donor", index)
         deep = set(map(tuple, row["public_deep_issues"]))
         if marginal & deep or site_digest(marginal) != trial["donor_additional_sha256"]:
@@ -47,9 +52,9 @@ def site_sets(receipt, seed):
     return result[0]
 
 
-def native_window(capture, row):
+def native_window(capture, row, sections=SECTIONS):
     """Find native observers of the lease, including preserved exterior slots."""
-    index, trial = selected_trial(row)
+    index, trial = selected_trial(row, sections)
     released = selected_membership(row, "released_original", index)
     deep = set(map(tuple, row["native_deep_issues"]))
     if site_digest(released) != trial["released_sha256"] or site_digest(deep) != row["native_deep_sha256"]:
@@ -291,22 +296,30 @@ def main():
     parser.add_argument("public", type=Path)
     parser.add_argument("receipt", type=Path)
     parser.add_argument("--woven", type=Path)
+    parser.add_argument("--all-six", action="store_true")
     args = parser.parse_args()
     code, digest = read(args.public, PINS[861])
     with gzip.open(args.receipt, "rt") as stream:
         receipt = json.load(stream)
+    if receipt["schema"] != "sampled-whole-tape-exterior/v1":
+        raise ValueError("unknown ownership receipt schema")
+    seeds = receipt["seeds"]
+    if (not seeds or len(seeds) != len(set(seeds))
+            or {str(seed) for seed in seeds} != receipt["trials"].keys()):
+        raise ValueError("ownership receipt needs one trial entry per seed")
     if receipt["public_sha256"] != digest:
         raise ValueError("ownership receipt belongs to a different tape")
     native = None
     if args.woven:
-        native, _ = read(args.woven, receipt["woven_sha256"])
+        native, _ = read(args.woven, receipt["woven_sha256"], file_sha=WOVEN_FILE_SHA)
+    sections = set(EXTERIOR) if args.all_six else SECTIONS
     cases = {}
-    for seed in receipt["seeds"]:
+    for seed in seeds:
         capture = observe(code, 861, seed).capture
         if not cases:
             patches = {mode: rebase(code, capture["memory"][5], mode)
                        for mode in ("literal", "base-plus-offset", "immediate-base")}
-        row = analyze(capture, *site_sets(receipt, seed))
+        row = analyze(capture, *site_sets(receipt, seed, sections))
         row["replay"] = {
             mode: [replay(code, patched, capture, seed, patch["extra_cycles"], perturb=perturb)
                    for perturb in (False, True)]
@@ -315,11 +328,11 @@ def main():
         if native is not None:
             row["native_window"] = {
                 layout: native_window(observe(native, 895, seed, layout).capture,
-                                      receipt["trials"][str(seed)][str(layout)])
+                                      receipt["trials"][str(seed)][str(layout)], sections)
                 for layout in (7, 8)
             }
         cases[seed] = row
-    print(json.dumps({"public_sha256": digest, "patches": {mode: patch for mode, (_, patch) in patches.items()}, "cases": cases}, indent=2))
+    print(json.dumps({"public_sha256": digest, "sections": sorted(sections), "patches": {mode: patch for mode, (_, patch) in patches.items()}, "cases": cases}, indent=2))
 
 
 if __name__ == "__main__":
