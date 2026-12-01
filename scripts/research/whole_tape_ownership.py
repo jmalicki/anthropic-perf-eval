@@ -403,10 +403,12 @@ def main():
             raise ValueError("whole-tape hybrid pricing requires the 860-cycle budget")
         coverage = {}
         for header in (7, 8):
-            capture = {}
-            for kind in ("kernel", "ssa"):
-                with (args.arms / f"{header}.{kind}.json").open("rb") as stream:
-                    capture[f"{kind}_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+            capture = {
+                f"{kind}_sha256": hashlib.sha256(
+                    (args.arms / f"{header}.{kind}.json").read_bytes()
+                ).hexdigest()
+                for kind in ("kernel", "ssa")
+            }
             if budget and any(budget["guarded"][str(header)][key] != value
                               for key, value in capture.items()):
                 raise ValueError("budget receipt belongs to a different native arm capture")
