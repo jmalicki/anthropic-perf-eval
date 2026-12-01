@@ -41,6 +41,7 @@ from scripts.research.transform_axis import score
 
 FRONTIER = Path.home() / ".cache" / "anthropic-perf-eval" / "frontier"
 CONTROL_SHA = "fcf048e95be1"  # instruction-list digest prefix of the graded 895
+KEEP_ALL = False  # --keep-all: keep every setting's kernel and scheduler JSON
 INCUMBENT = 893  # W8: HR + PI + child-first + least-contended-8 (frontier/893-nwa)
 
 # W8 (#245), least FLOW-contended first; parity 2 = overlap consumer on child-first packets.
@@ -160,8 +161,13 @@ def run_16(base_plan: dict, features: dict, out: Path, encoding: str, log, arms_
             # Keep the control's instruction lists (copied: the rows are stripped below) so
             # every later arm records its first divergence from the control at the same setting.
             cache[("control-rows",)] = {lab: {"instrs": r["instrs"]} for lab, r in rows.items() if "instrs" in r}
-        for r in rows.values():
+        for lab, r in rows.items():
             r.pop("instrs", None)
+            if not KEEP_ALL and lab != s.get("best_setting"):
+                # Builds are deterministic: per-setting artifacts are reproducible, keep the best.
+                for field in ("kernel", "scheduler_json"):
+                    if r.get(field):
+                        Path(r[field]).unlink(missing_ok=True)
         (d / "rows.json").write_text(json.dumps(rows, indent=1))
         log(s)
         results.append(s)
@@ -248,8 +254,12 @@ def main() -> int:
     ap.add_argument("--plan", type=Path, default=PLAN)
     ap.add_argument("--out", type=Path, default=ROOT / "artifacts" / "integration")
     ap.add_argument("--dry-run", action="store_true", help="print the arms that would be built")
+    ap.add_argument("--keep-all", action="store_true",
+                    help="keep every setting's kernel and scheduler JSON (default: each arm's best only)")
     ap.add_argument("--arms", nargs="*", help="build only these arms ('+'-joined feature names; '' = control)")
     args = ap.parse_args()
+    global KEEP_ALL
+    KEEP_ALL = args.keep_all
     features = usable(json.loads(args.features.read_text()) if args.features else FEATURES)
     args.out.mkdir(parents=True, exist_ok=True)
     log_path = args.out / "log.jsonl"
