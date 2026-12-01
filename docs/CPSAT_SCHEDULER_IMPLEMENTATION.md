@@ -1,5 +1,7 @@
 # CP-SAT Scheduler Implementation Plan
 
+> **Historical plan.** The Python examples below call entry points that do not exist today: `schedule_cpsat` was never exported, and `schedule_multipass` and `count_cycles` were removed with the non-SSA scheduler. The Python entry point is `scheduler_rs.build_tick_tock_kernel_ssa` (see CLAUDE.md).
+
 This document provides a concrete implementation plan for adding an optional CP-SAT based scheduler to scheduler_rs. The CP-SAT scheduler will use Google's OR-Tools CP-SAT solver via the `jmalicki/cp_sat` Rust crate fork.
 
 ## Overview
