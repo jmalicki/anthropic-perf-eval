@@ -1219,6 +1219,9 @@ pub struct CompilerConfig {
     pub affine_packet_limit: Option<usize>,
     /// Maximum eligible two-bit path sites by producer round.
     pub two_bit_path_prefix: Option<Vec<usize>>,
+    /// Address form per three-bit packet address site (transform/address_forms.rs), keyed by the
+    /// address op's destination VReg id: 'a' (emitted cover), 'b' or 'c'. Empty = untouched.
+    pub address_forms: std::collections::BTreeMap<u32, char>,
     /// Batch size of the problem, for the transforms' memory layout facts (where the indices
     /// array ends). Set by the kernel builder from `ProblemSpec::batch_size`; `None` makes
     /// `prune-index` and `values-only` refuse to run.
@@ -1461,6 +1464,7 @@ impl Default for CompilerConfig {
             early_branch_bit_groups: None,
             affine_packet_limit: None,
             two_bit_path_prefix: None,
+            address_forms: std::collections::BTreeMap::new(),
             transform_batch_size: None,
             transform_n_nodes: None,
             transform_access_plan: None,
@@ -1476,6 +1480,10 @@ impl Default for CompilerConfig {
 }
 
 impl CompilerConfig {
+    pub(crate) fn has_transforms(&self) -> bool {
+        !self.transforms.is_empty() || !self.address_forms.is_empty()
+    }
+
     /// True when the scratch limit is relaxed beyond the machine's: a kernel built this way is
     /// an analysis reference, not a kernel for the real machine.
     pub fn is_relaxed_scratch(&self) -> bool {

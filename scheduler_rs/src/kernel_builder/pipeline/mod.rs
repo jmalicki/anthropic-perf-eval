@@ -307,7 +307,7 @@ impl PipelineContext {
     /// inflation (policy decisions) without activating ASAP deferral or cycle
     /// clamping (core loop mechanics).
     pub fn run_greedy_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
-        if !self.config.compiler.transforms.is_empty() {
+        if self.config.compiler.has_transforms() {
             self.run_pass(&TransformPass)?;
         }
         self.run_pass(&ComputeDependenciesPass)?;
@@ -376,7 +376,7 @@ impl PipelineContext {
     ///   → [Per-section feasibility] → Barriers → CP-SAT → Filter → Addresses → Lower
     #[cfg(feature = "cpsat")]
     pub fn run_cpsat_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
-        if !self.config.compiler.transforms.is_empty() {
+        if self.config.compiler.has_transforms() {
             self.run_pass(&TransformPass)?;
         }
         self.run_pass(&ComputeDependenciesPass)?;
