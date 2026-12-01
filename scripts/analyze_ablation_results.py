@@ -195,7 +195,7 @@ def print_summary(data: Dict[str, Any]):
     print("=" * 80)
     print("ABLATION STUDY ANALYSIS")
     print("=" * 80)
-    print(f"\nConfiguration:")
+    print("\nConfiguration:")
     print(f"  Rounds: {config['rounds']}")
     print(f"  Batch size: {config['batch_size']}")
     print(f"  Time limit: {config['time_limit']}s")
@@ -224,7 +224,7 @@ def print_summary(data: Dict[str, Any]):
             if 'liveness_curve' in json_data:
                 liveness_analysis = analyze_liveness_curve(json_data['liveness_curve'])
                 if liveness_analysis:
-                    print(f"\n   Liveness Analysis:")
+                    print("\n   Liveness Analysis:")
                     print(f"     Peak: {liveness_analysis['peak']} words (cycle {liveness_analysis['peak_cycle']})")
                     print(f"     Average: {liveness_analysis['average']:.1f} words")
                     print(f"     Min: {liveness_analysis['min']} words")
@@ -232,12 +232,12 @@ def print_summary(data: Dict[str, Any]):
             # Usage accounting breakdown
             if 'usage_accounting' in json_data:
                 usage = json_data['usage_accounting']
-                print(f"\n   Usage Accounting:")
+                print("\n   Usage Accounting:")
                 print(f"     Total vregs: {usage.get('total_vregs', 'N/A')}")
                 print(f"     Total words: {usage.get('total_words', 'N/A')}")
                 
                 if 'by_round' in usage:
-                    print(f"     By round:")
+                    print("     By round:")
                     for round_data in usage['by_round']:
                         rnd = round_data.get('round', '?')
                         stats = round_data.get('stats', {})
@@ -246,7 +246,7 @@ def print_summary(data: Dict[str, Any]):
                               f"({stats.get('scalar_count', 0)} scalar, {stats.get('vector_count', 0)} vector)")
                 
                 if 'by_var_type' in usage:
-                    print(f"     By variable type:")
+                    print("     By variable type:")
                     for var_data in usage['by_var_type']:
                         var_type = var_data.get('var_type', '?')
                         stats = var_data.get('stats', {})
@@ -257,17 +257,17 @@ def print_summary(data: Dict[str, Any]):
             if 'valu_shift_debug' in json_data:
                 shift_analysis = analyze_valu_shift(json_data['valu_shift_debug'])
                 if shift_analysis:
-                    print(f"\n   VALU Shift Analysis:")
+                    print("\n   VALU Shift Analysis:")
                     print(f"     Total shifted: {shift_analysis.get('total_shifted', 0)}")
                     if 'by_type' in shift_analysis:
-                        print(f"     By operation type:")
+                        print("     By operation type:")
                         for op_type, count in shift_analysis['by_type'].items():
                             print(f"       {op_type}: {count}")
             
             # Solver stats
             if 'solver_stats' in json_data:
                 solver_stats = json_data['solver_stats']
-                print(f"\n   Solver Statistics:")
+                print("\n   Solver Statistics:")
                 print(f"     Solver time: {solver_stats.get('solve_time_seconds', 'N/A'):.2f}s")
                 print(f"     Branches: {solver_stats.get('num_branches', 'N/A')}")
                 print(f"     Conflicts: {solver_stats.get('num_conflicts', 'N/A')}")
@@ -277,7 +277,7 @@ def print_summary(data: Dict[str, Any]):
             
             # Slot usage
             if 'slot_usage' in json_data:
-                print(f"\n   Slot Usage:")
+                print("\n   Slot Usage:")
                 for engine, usage in json_data['slot_usage'].items():
                     used = usage.get('used', 0)
                     total = usage.get('total', 0)
@@ -294,7 +294,7 @@ def print_summary(data: Dict[str, Any]):
         
         if comparison['makespan_comparison']:
             makespan = comparison['makespan_comparison']
-            print(f"\nMakespan:")
+            print("\nMakespan:")
             print(f"  Baseline: {makespan['baseline']} cycles")
             print(f"  With tightening: {makespan['with_tightening']} cycles")
             diff = makespan['difference']
@@ -304,11 +304,11 @@ def print_summary(data: Dict[str, Any]):
             elif diff > 0:
                 print(f"  ✗ Regression: +{diff} cycles ({pct:.1f}% worse)")
             else:
-                print(f"  → No change")
+                print("  → No change")
         
         if comparison['time_comparison']:
             time_comp = comparison['time_comparison']
-            print(f"\nSolve Time:")
+            print("\nSolve Time:")
             print(f"  Baseline: {time_comp['baseline']:.2f}s")
             print(f"  With tightening: {time_comp['with_tightening']:.2f}s")
             diff = time_comp['difference']
@@ -318,15 +318,15 @@ def print_summary(data: Dict[str, Any]):
             elif diff > 0:
                 print(f"  ✗ Regression: +{diff:.2f}s ({pct:.1f}% slower)")
             else:
-                print(f"  → No change")
+                print("  → No change")
         
         if comparison['solver_stats_comparison']:
             solver_comp = comparison['solver_stats_comparison']
-            print(f"\nSolver Statistics:")
+            print("\nSolver Statistics:")
             
             if 'solver_time' in solver_comp:
                 st = solver_comp['solver_time']
-                print(f"  Solver time:")
+                print("  Solver time:")
                 print(f"    Baseline: {st['baseline']:.2f}s")
                 print(f"    With tightening: {st['with_tightening']:.2f}s")
                 diff = st['difference']
@@ -338,13 +338,13 @@ def print_summary(data: Dict[str, Any]):
             
             if 'num_branches' in solver_comp:
                 nb = solver_comp['num_branches']
-                print(f"  Branches:")
+                print("  Branches:")
                 print(f"    Baseline: {nb['baseline']}")
                 print(f"    With tightening: {nb['with_tightening']}")
             
             if 'num_conflicts' in solver_comp:
                 nc = solver_comp['num_conflicts']
-                print(f"  Conflicts:")
+                print("  Conflicts:")
                 print(f"    Baseline: {nc['baseline']}")
                 print(f"    With tightening: {nc['with_tightening']}")
     

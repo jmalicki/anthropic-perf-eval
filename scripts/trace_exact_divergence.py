@@ -137,7 +137,7 @@ def main():
         
         if got_val != ref_val and not divergence_found:
             divergence_found = True
-            print(f"\n>>> FIRST DIVERGENCE FOUND <<<")
+            print("\n>>> FIRST DIVERGENCE FOUND <<<")
             print(f"  Round: {round_num}")
             print(f"  Cycle: {cycle}")
             print(f"  Trace ID: {trace_id}")
@@ -182,7 +182,7 @@ def main():
     out_values_p = mem_ref[6]
     got_final = machine.mem[out_values_p + batch_idx]
     ref_final = mem_ref[out_values_p + batch_idx]
-    print(f"\nFinal values:")
+    print("\nFinal values:")
     print(f"  Got:  {got_final}")
     print(f"  Ref:  {ref_final}")
     print(f"  Match: {'YES' if got_final == ref_final else 'NO'}")

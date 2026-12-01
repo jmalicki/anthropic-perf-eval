@@ -109,7 +109,7 @@ def main():
         if relevant:
             level0_broadcast_cycle[addr] = max(relevant)
 
-    print(f"\n  Level 0 broadcast cycles identified:")
+    print("\n  Level 0 broadcast cycles identified:")
     for addr in sorted(level0_broadcast_cycle.keys()):
         print(f"    addr {addr}: cycle {level0_broadcast_cycle[addr]}")
 
@@ -232,7 +232,7 @@ def main():
             print(f"\n  addr {addr} ({label}): SAFE")
             print(f"      Broadcast at cycle {bc}")
             print(f"      FMA reads at cycles: {', '.join(str(c) for c,_,_ in refs)}")
-            print(f"      No intervening writes before last FMA read")
+            print("      No intervening writes before last FMA read")
 
     # =========================================================================
     # 4. Also show what's at the cycles with the broadcasts for context

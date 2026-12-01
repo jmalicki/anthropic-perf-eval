@@ -128,7 +128,7 @@ def main():
     out_values_p = mem_ref[6]
     got_final = final_mem[out_values_p + batch_idx]
     ref_final = mem_ref[out_values_p + batch_idx]
-    print(f"\nFinal values:")
+    print("\nFinal values:")
     print(f"  Got:  {got_final}")
     print(f"  Ref:  {ref_final}")
     print(f"  Match: {'YES' if got_final == ref_final else 'NO'}")

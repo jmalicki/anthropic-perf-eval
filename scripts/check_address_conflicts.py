@@ -113,7 +113,7 @@ def main():
     with open(args.scheduler_json) as f:
         sched_data = json.load(f)
     
-    print(f"Checking for address conflicts...")
+    print("Checking for address conflicts...")
     conflicts = check_address_conflicts(sched_data)
     
     if not conflicts:
