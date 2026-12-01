@@ -42,6 +42,7 @@ There are 24 reads, all in the first 133 cycles. Nothing writes word 0. Words 1,
 | `add_imm d, s0, K` (ConstChoice on flow) | 14 | 0–16 | None, if the source is any word not yet written at that cycle (scratch starts zero). This adds a lifetime: the word's first writer must issue in the same cycle or later (WAR, latency 0). Otherwise each costs a `const` on the load engine, which binds the floor. |
 | `+ d, x, s0` copies (2 init address aliases; 8 R7 packet-lane transposes, `ssa_emit.rs:1806-1809`, `1887`) | 10 | 2–132 | None: `| d, x, x` is the same ALU op with no zero operand. |
 | vector zero / `vbroadcast` of s0 / select / pause | 0 | — | — |
+| *Proposed (W2, PR #241):* `vload d, s0` at cycle 0, reading the memory header (memory address 0) in one load instead of three dependent steps; worth about 55 idle head lanes (conditional floor 894 → 893) | 0 today | 0 | None in any option. At cycle 0 **every** scratch word is still 0, so any word can be the pointer: the 864 uses word 26, the 865 and 880 use s0. A cycle-0 reader is the earliest possible reader, so a time-bound release keeps it for free (WAR latency 0: even a write to the pointer word in cycle 0 is allowed). |
 
 The other 2 `add_imm`s read word 481, a constant derived from another. With the copies
 rewritten, the last zero read is at cycle 16, far before the liveness peak at cycles
@@ -104,13 +105,18 @@ source at any never-yet-written word.
 
 | Kernel | Zero use | Writes to word 0 | Notes |
 |---|---|---:|---|
-| 880 | Words 0–7 never written: a permanent zero **vector** (112 `vselect` operands); `vload`/`store` with address word 0, i.e. memory address 0, the header; 9 `add_imm` from s0 (cycles 0–13) | 0 | Reserves 8 words, not 1; 107 words never written |
-| 864 | `add_imm 0, 26, K` at cycle 0 overwrites s0. 13 `add_imm` read word 26, unwritten until cycle 850, as their zero; 0–7 then serve as an ordinary vector register (513 `multiply_add` operands) | 7 | Option A with an allocator-chosen zero word; only 4 `const` loads (ours: 49) |
-| 865 | s0 never written; 27 `x + s0` copies and 5 `add_imm`, all by cycle 15 | 0 | Same as ours; 172 words never written |
+| 880 | Words 0–7 never written: a permanent zero **vector** (112 `vselect` operands). s0 is also a **memory pointer** for the whole run: header `vload d, s0` at cycle 0, then 11 more `vload`s (to cycle 860) and 10 scalar `store`s (cycles 9–846) at memory address 0, which it reuses as memory scratch over the header; 9 `add_imm` from s0 (cycles 0–13) | 0 | Reserves 8 words, not 1; the late pointer uses need a zero until cycle 860; 107 words never written |
+| 864 | Header `vload 326, 26` at cycle 0 uses word 26 (unwritten until cycle 850) as the pointer, not s0. `add_imm 0, 26, K` in the same cycle overwrites s0. 13 `add_imm` read word 26 as their zero; 0–7 then serve as an ordinary vector register (513 `multiply_add` operands) | 7 | Option A with an allocator-chosen zero word; only 4 `const` loads (ours: 49) |
+| 865 | Header `vload 18, s0` at cycle 0; s0 never written; 27 `x + s0` copies and 5 `add_imm`, all by cycle 15 | 0 | Same as ours plus the header pointer; 172 words never written |
 | 861 | Word 0 is an ordinary register | 101 | The cached tape has 61,904 bundles and control flow |
 
 None of them is short of scratch: the highest addresses written are 1,436, 1,300 and
 1,369, and the 861 writes up to 1,535.
+
+The cycle-0 header pointer does not need a reserved word (the 864 shows it). A zero
+**memory pointer used late**, as in the 880 (memory address 0 as spill space until cycle
+860), would extend option A's zero lifetime to that last use. We do not use memory 0 that
+way: it would clobber the header, which our graded frame preserves.
 
 ## 6. Trigger to revisit
 
