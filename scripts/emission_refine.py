@@ -25,7 +25,7 @@ from solver.emission_plan import expand_plan, load_plan, plan_document
 
 
 def main(argv=None):
-    from generate_ssa_kernel import cycle_breakdown, cycle_counts
+    from generate_ssa_kernel import CycleAccountingError, cycle_breakdown, scored_cycle_counts
     from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES, build_kernel_with_args
     import scheduler_rs
 
@@ -128,7 +128,8 @@ def main(argv=None):
             requested_subset = trial.get(ROUTE_SUBSET)
             if requested_subset is not None and not scratch_routes_applied(requested_subset, stats):
                 raise ValueError(f"scratch route sites {requested_subset} did not apply to the seed graph")
-            counts = None if stats["budget_exceeded"] else cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
+            counts = None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, forest_height=ctx.forest_height, batch_size=ctx.batch_size,
+                                                                    rounds=ctx.rounds, values_only=trial.get("values_only", True))
             cycles = None if counts is None else counts["cycles"]
             if cycles is not None:
                 if validator is not None:
@@ -139,10 +140,10 @@ def main(argv=None):
                 # Include pause bundles, which consume flow issue slots on the frozen machine.
                 slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "alu", "valu", "flow")}
                 demand = {"load": slots["load"], "flow": slots["flow"], "compute": es.VLEN * slots["valu"] + slots["alu"]}
-                if table is not None:
+                if table is not None and counts["verified_shape"]:
                     predicted = es.issue_demand(table.predict(rows))
                     offsets = {k: v - predicted[k] for k, v in demand.items()}
-        except scheduler_rs.ScratchBudgetExceeded:
+        except (scheduler_rs.ScratchBudgetExceeded, CycleAccountingError):
             cycles = None
         except ValueError as exc:
             if validator is None:
@@ -151,11 +152,15 @@ def main(argv=None):
         trace.append({"source": source, "plan": plan_document(rows, ctx.forest_height, build_options=dict(trial)),
                       "cycles": cycles, "simulator_cycles": cycles,
                       "scheduled_cycles": None if counts is None else counts["scheduled_cycles"], "cycle_format": 2,
+                      "score_kind": None if counts is None else counts.get("score_kind", "exact_linear"),
+                      "samples": None if counts is None else counts.get("samples"),
+                      "static_nonempty_bundles": None if counts is None else counts.get("static_nonempty_bundles"),
                       "issue_offsets": offsets, "solves": result["solves"] if result else [],
                       "model_objective": result["objective"] if result else None})
         if refused is not None:
             trace[-1]["refused"] = refused
-        print(f"{source}: {cycles if cycles is not None else 'over budget'} cycles", flush=True)
+        qualifier = " (sampled maximum, not proven worst)" if counts and counts.get("score_kind") == "sampled_max_not_proven_worst" else ""
+        print(f"{source}: {cycles if cycles is not None else 'over budget or failed replay'} cycles{qualifier}", flush=True)
         return cycles, offsets
 
     # The Python and Rust OR-Tools libraries must live in separate processes. Reuse the
@@ -367,7 +372,8 @@ def main(argv=None):
         if verified.get("simulator_cycles") != best:
             raise RuntimeError(f"winning score {best} did not reproduce: {verified}")
     es.write_json_atomic(args.out, doc)
-    print(f"Validated {best} cycles. Wrote {args.out}")
+    label = " (sampled maximum, not proven worst)" if verified.get("score_kind") == "sampled_max_not_proven_worst" else ""
+    print(f"Validated {best} cycles{label}. Wrote {args.out}")
     if args.show_scheduled_cycles:
         print(f"  [diagnostic] {cycle_breakdown(verified)}")
     return 0

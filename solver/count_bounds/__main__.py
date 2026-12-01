@@ -6,7 +6,8 @@ import argparse
 import json
 import sys
 
-from . import bounds, fold, from_ssa, stage2
+from . import bounds, fold, from_ssa, offline, stage2
+from .upper import greedy_schedule
 from .instance import load
 
 
@@ -40,6 +41,9 @@ def main(argv=None):
     ap.add_argument("instance", help="instance JSON, or with --window a scheduler output JSON")
     ap.add_argument("--window", help="T0:T1: cut the instance from the scheduler output JSON's source cycles "
                                      "[T0, T1) (from-ssa); U defaults to the window's source placement")
+    ap.add_argument("--const-forms", default="load,add_imm",
+                    help="with --window: ConstChoice encodings offered, comma separated; add `alu` for the "
+                         "emitter's ALU derivations (const_forms.py)")
     ap.add_argument("--address-forms", action="store_true",
                     help="discover address-form alternatives alongside the window’s other choices")
     ap.add_argument("--write-instance", help="with --window: save the cut instance here")
@@ -48,13 +52,23 @@ def main(argv=None):
     ap.add_argument("--time-limit", type=float, default=10.0, help="per CP-SAT solve, seconds")
     ap.add_argument("--det-time", type=float, default=5.0, help="per CP-SAT solve, deterministic time")
     ap.add_argument("--out", help="write the result JSON here")
+    ap.add_argument("--offline", action="store_true",
+                    help="use checked static row proofs instead of endpoint solves")
+    ap.add_argument("--proof-in", help="verify and reuse an offline certificate from bounds")
     a = ap.parse_args(argv)
+    if a.proof_in:
+        a.offline = True
+    if a.offline and a.upper not in (None, "greedy", "source"):
+        ap.error("offline proof uses the source placement or greedy witness")
     if a.address_forms and not a.window:
         ap.error("--address-forms requires --window and a baseline scheduler JSON")
     if a.window:
         t0, t1 = (int(x) for x in a.window.split(":"))
         try:
-            inst, source, rep = from_ssa.cut_file(a.instance, t0, t1, a.write_instance, address_forms=a.address_forms)
+            inst, source, rep = from_ssa.cut_file(
+                a.instance, t0, t1, a.write_instance,
+                forms=tuple(a.const_forms.split(",")), address_forms=a.address_forms,
+            )
         except from_ssa.CutRefused as exc:
             print(f"cut refused, nothing derived or imposed: {exc}")
             if a.out:
@@ -63,19 +77,41 @@ def main(argv=None):
             return 2
         print(f"cut {a.instance} [{t0}, {t1}): {rep['ops']} ops, choice sites {rep['choice_sites']}, "
               f"source placement {rep['source_makespan']} cycles (validated)")
-        if a.upper in (None, "source"):
+        if a.offline:
+            witness = greedy_schedule(inst) if a.upper == "greedy" else source
+        elif a.upper in (None, "source"):
             cert = bounds.derive(inst, time_limit=a.time_limit, det_time=a.det_time, schedule=source,
                                  schedule_source="source window placement")
         else:
             cert = bounds.derive(inst, a.upper, a.time_limit, a.det_time)
-        if cert["U"] is not None and source["makespan"] <= cert["U"]:
+        if not a.offline and cert["U"] is not None and source["makespan"] <= cert["U"]:
             bounds.check_contains(cert, source["encoding"])
     else:
         if a.upper == "source":
             ap.error("--upper source needs --window")
         inst = load(a.instance)
-        cert = bounds.derive(inst, a.upper or "greedy-then-exact", a.time_limit, a.det_time)
-    if a.cmd == "bounds":
+        if a.offline:
+            witness = greedy_schedule(inst)
+        else:
+            cert = bounds.derive(inst, a.upper or "greedy-then-exact", a.time_limit, a.det_time)
+    if a.offline:
+        try:
+            if a.proof_in:
+                with open(a.proof_in) as f:
+                    proof = json.load(f)
+            else:
+                proof = offline.derive(inst, witness)
+            checked = offline.assess(inst, witness, proof)
+        except ValueError as exc:
+            print(f"offline proof refused: {exc}", file=sys.stderr)
+            return 2
+        cert = {"U": checked["upper"], "restrictions": checked["restrictions"],
+                "lower_bound": checked["lower_bound"], "proof": proof}
+    if a.cmd == "bounds" and a.offline:
+        result = proof
+        print(f"{inst.get('name')} checked offline proof, U={cert['U']}, lower bound={cert['lower_bound']}")
+        print("restrictions:", json.dumps(cert["restrictions"]))
+    elif a.cmd == "bounds":
         result = cert
         print(f"{inst.get('name')} sha256 {inst['_sha256'][:12]}  U={cert['U']} ({cert['U_source']})")
         for name, r in cert["endpoints"].items():
@@ -84,7 +120,8 @@ def main(argv=None):
         print("restrictions:", json.dumps(cert["restrictions"]))
     elif a.cmd == "solve":
         fi, fb, rep = reduced(inst, cert)
-        r = stage2.solve(fi, fb, fold_singletons=True, check_inst=inst, time_limit=a.time_limit, det_time=a.det_time)
+        r = stage2.solve(fi, fb, upper=cert["U"] if a.offline else None, fold_singletons=True,
+                         check_inst=inst, time_limit=a.time_limit, det_time=a.det_time)
         result = dict(certificate=cert, fold=rep, solve={k: r.get(k) for k in ("status", "value", "sizes", "validation")},
                       schedule=r.get("schedule"))
         if a.address_forms and r.get("validation", {}).get("ok"):

@@ -406,6 +406,100 @@ struct SsaScheduleOutput {
     vector_group_lanes: std::collections::BTreeMap<u32, Vec<u32>>,
 }
 
+pub(crate) fn unplaced_ssa_json(
+    ops: &[crate::types::SsaOp], forest_height: usize, batch_size: usize, rounds: usize,
+) -> serde_json::Value {
+    serde_json::json!({
+        "ssa_ops": serialize_ssa_ops(ops),
+        "run_options": {"forest_height": forest_height, "batch_size": batch_size, "rounds": rounds},
+    })
+}
+
+fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
+    use crate::types::{Operand, VRegWidth};
+
+    // Values some op produces: what an ALU alternative's operands must be for the model.
+    let produced: HashSet<i64> = ssa_ops.iter().filter_map(|op| op.produces_constant).collect();
+    // The producer the model resolves a value to: the FIRST op (in op order) that produces it.
+    let mut producer: HashMap<i64, usize> = HashMap::new();
+    for op in ssa_ops.iter() {
+        if let Some(v) = op.produces_constant {
+            producer.entry(v).or_insert(op.id);
+        }
+    }
+    ssa_ops
+        .iter()
+        .map(|op| {
+            let srcs: Vec<SsaOperandOut> = op
+                .srcs
+                .iter()
+                .map(|src| match src {
+                    Operand::VReg(vreg) => SsaOperandOut::VReg {
+                        id: vreg.id,
+                        width: match vreg.width {
+                            VRegWidth::Scalar => "scalar".to_string(),
+                            VRegWidth::Vector => "vector".to_string(),
+                        },
+                    },
+                    Operand::Imm(val) => SsaOperandOut::Imm(*val),
+                })
+                .collect();
+
+            let source_info = op.source_info.as_ref().map(|info| SsaSourceInfoOut {
+                round: info.round,
+                phase: Some(info.phase.as_str().to_string()),
+                group: info.group,
+                tree_depth: info.tree_depth,
+                iter: info.iter,
+            });
+
+            SsaOpDebugOut {
+                id: op.id,
+                engine: op.engine.as_str().to_string(),
+                opcode: op.opcode.as_str().to_string(),
+                dest: op.dest.as_ref().map(|v| {
+                    format!(
+                        "v{}_{}",
+                        v.id,
+                        match v.width {
+                            VRegWidth::Scalar => "s",
+                            VRegWidth::Vector => "v",
+                        }
+                    )
+                }),
+                srcs,
+                dep_ids: op.dep_ids.iter().copied().collect(),
+                mem_deps: op
+                    .mem_deps
+                    .iter()
+                    .map(|&(source, kind)| MemDepOut { source, kind: kind.as_str(), latency: kind.latency() })
+                    .collect(),
+                cycle: op.cycle,
+                var_type: op.var_type.as_ref().map(|vt| vt.as_str().to_string()),
+                source_info,
+                select_fma_vector_ops: (op.opcode == crate::types::Opcode::SelectChoice).then(|| {
+                    if op.delta_vreg.is_some() || !op.needs_subtraction {
+                        1
+                    } else {
+                        2
+                    }
+                }),
+                const_alu_derivable: (op.opcode == crate::types::Opcode::ConstChoice)
+                    .then(|| const_alu_derivable(op, &produced)),
+                const_encodings: (op.opcode == crate::types::Opcode::ConstChoice)
+                    .then(|| const_encodings_json(op, &produced, &producer)),
+                region: op.region.map(|r| RegionTagOut {
+                    id: r.id,
+                    kind: r.kind.as_str(),
+                    round: r.round,
+                    group: r.group,
+                    depth: r.depth,
+                }),
+            }
+        })
+        .collect()
+}
+
 #[derive(Serialize)]
 struct SsaOpBulkMoveOut {
     id: usize,
@@ -437,6 +531,13 @@ struct SsaOpDebugOut {
     /// reading the hardware zero, which has no producing op, is kept but switched off).
     #[serde(skip_serializing_if = "Option::is_none")]
     const_alu_derivable: Option<bool>,
+    /// ConstChoice only: every encoding the emitter offered whose operands are all produced by
+    /// some op of the program (`load`, `add_imm`, and the ALU derivations from constants emitted
+    /// earlier), as `{"enc": ..., "opcode"?: ..., "reads"?: [values], "producers"?: [op ids]}`.
+    /// `producers` names, per read value, the op the model resolves it to: the first op that
+    /// produces that constant (a constant load, add_imm or ConstChoice).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    const_encodings: Option<Vec<serde_json::Value>>,
     /// Emitter region tag (`SsaOp::region`): a hint about which region the op was emitted
     /// for, never its semantics. Written only for tagged ops.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -550,6 +651,32 @@ fn const_alu_derivable(op: &crate::types::SsaOp, produced: &HashSet<i64>) -> boo
     })
 }
 
+/// The encodings a ConstChoice offers, as JSON (see `SsaOpDebugOut::const_encodings`).
+fn const_encodings_json(
+    op: &crate::types::SsaOp,
+    produced: &HashSet<i64>,
+    producer: &HashMap<i64, usize>,
+) -> Vec<serde_json::Value> {
+    use crate::types::ConstEncoding as E;
+    let alu = |opcode: &str, reads: Vec<i64>| {
+        let producers: Vec<usize> = reads.iter().map(|v| producer[v]).collect();
+        serde_json::json!({"enc": "alu", "opcode": opcode, "reads": reads, "producers": producers})
+    };
+    op.const_alternatives
+        .iter()
+        .flatten()
+        .filter(|a| a.dependencies().iter().all(|v| produced.contains(v)))
+        .map(|a| match a {
+            E::Load => serde_json::json!({"enc": "load"}),
+            E::AddImm { .. } => serde_json::json!({"enc": "add_imm"}),
+            E::Add { a_value, b_value } => alu("add", vec![*a_value, *b_value]),
+            E::Sub { a_value, b_value } => alu("sub", vec![*a_value, *b_value]),
+            E::Mul { a_value, b_value } => alu("mul", vec![*a_value, *b_value]),
+            E::Shift { base_value, shift_amount } => alu("shl", vec![*base_value, *shift_amount as i64]),
+        })
+        .collect()
+}
+
 /// Write SSA schedule with usage accounting to JSON file.
 pub fn write_ssa_schedule_json(
     result: &crate::kernel_builder::SsaScheduleResult,
@@ -636,82 +763,7 @@ pub fn write_ssa_schedule_json(
         }
     };
 
-    use crate::types::{Operand, VRegWidth};
-
-    // Convert SSA ops to debug format
-    let ssa_ops_debug: Option<Vec<SsaOpDebugOut>> = result.ssa_ops.as_ref().map(|ssa_ops| {
-        // Values some op produces: what an ALU alternative's operands must be for the model.
-        let produced: HashSet<i64> = ssa_ops.iter().filter_map(|op| op.produces_constant).collect();
-        ssa_ops
-            .iter()
-            .map(|op| {
-                let srcs: Vec<SsaOperandOut> = op
-                    .srcs
-                    .iter()
-                    .map(|src| match src {
-                        Operand::VReg(vreg) => SsaOperandOut::VReg {
-                            id: vreg.id,
-                            width: match vreg.width {
-                                VRegWidth::Scalar => "scalar".to_string(),
-                                VRegWidth::Vector => "vector".to_string(),
-                            },
-                        },
-                        Operand::Imm(val) => SsaOperandOut::Imm(*val),
-                    })
-                    .collect();
-
-                let source_info = op.source_info.as_ref().map(|info| SsaSourceInfoOut {
-                    round: info.round,
-                    phase: Some(info.phase.as_str().to_string()),
-                    group: info.group,
-                    tree_depth: info.tree_depth,
-                    iter: info.iter,
-                });
-
-                SsaOpDebugOut {
-                    id: op.id,
-                    engine: op.engine.as_str().to_string(),
-                    opcode: op.opcode.as_str().to_string(),
-                    dest: op.dest.as_ref().map(|v| {
-                        format!(
-                            "v{}_{}",
-                            v.id,
-                            match v.width {
-                                VRegWidth::Scalar => "s",
-                                VRegWidth::Vector => "v",
-                            }
-                        )
-                    }),
-                    srcs,
-                    dep_ids: op.dep_ids.iter().copied().collect(),
-                    mem_deps: op
-                        .mem_deps
-                        .iter()
-                        .map(|&(source, kind)| MemDepOut { source, kind: kind.as_str(), latency: kind.latency() })
-                        .collect(),
-                    cycle: op.cycle,
-                    var_type: op.var_type.as_ref().map(|vt| vt.as_str().to_string()),
-                    source_info,
-                    select_fma_vector_ops: (op.opcode == crate::types::Opcode::SelectChoice).then(|| {
-                        if op.delta_vreg.is_some() || !op.needs_subtraction {
-                            1
-                        } else {
-                            2
-                        }
-                    }),
-                    const_alu_derivable: (op.opcode == crate::types::Opcode::ConstChoice)
-                        .then(|| const_alu_derivable(op, &produced)),
-                    region: op.region.map(|r| RegionTagOut {
-                        id: r.id,
-                        kind: r.kind.as_str(),
-                        round: r.round,
-                        group: r.group,
-                        depth: r.depth,
-                    }),
-                }
-            })
-            .collect()
-    });
+    let ssa_ops_debug = result.ssa_ops.as_deref().map(serialize_ssa_ops);
 
     let valu_shift_debug = if !result.shifted_alu_cycles.is_empty() {
         let mut spread_count = 0;

@@ -1,0 +1,50 @@
+{
+  "schema": "public-kernels/1",
+  "canonicalization": "sha256 of json.dumps(instruction_list, separators=(',', ':'), ensure_ascii=True).encode('utf-8'); preserve insertion order",
+  "kernels": {
+    "861": {
+      "author": "rosadelmar",
+      "commit": "7703d8d1c4c0645dea778203f453005e1c654f11",
+      "source_url": "https://raw.githubusercontent.com/rosadeImar/paradigm-puzzles/7703d8d1c4c0645dea778203f453005e1c654f11/take-home/perf_takehome.py",
+      "source_sha256": "743b3588e9f5c3f1a173c412e163654ddb601452bc0c685a80e3f45f5fdd3230",
+      "program_sha256": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+      "decoder": "sparse-base64-zlib-json",
+      "variable": "_TAPE",
+      "license_url": "https://github.com/rosadeImar/paradigm-puzzles/blob/7703d8d1c4c0645dea778203f453005e1c654f11/LICENSE",
+      "notice_url": "https://github.com/rosadeImar/paradigm-puzzles/blob/7703d8d1c4c0645dea778203f453005e1c654f11/take-home/perf_takehome.py"
+    },
+    "864": {
+      "author": "txdywy",
+      "commit": "c375ba9d3c50ac6239ca06c8999c8b574a19aee4",
+      "source_url": "https://raw.githubusercontent.com/txdywy/aopt/c375ba9d3c50ac6239ca06c8999c8b574a19aee4/codex/perf_takehome_864.py",
+      "source_sha256": "98d0f4ce1ecae152378e31ddae70d52f0ed4cb6ace5b027ce191d4027346a884",
+      "program_sha256": "3f4cc919d7c5b05d105b5e41ba2ea3502020a03ec1318388a1138718abf2d4f1",
+      "decoder": "base85-zlib-json",
+      "variable": "_PAYLOAD",
+      "license_url": null,
+      "notice_url": "https://github.com/txdywy/aopt/blob/c375ba9d3c50ac6239ca06c8999c8b574a19aee4/codex/perf_takehome_864.py"
+    },
+    "880": {
+      "author": "Sakauma",
+      "commit": "cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d",
+      "source_url": "https://raw.githubusercontent.com/Sakauma/my_original_performance_takehome/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d/perf_takehome.py",
+      "source_sha256": "c955068f8ea8c6180e4c55aea32549137228ec37364d04907370731d0431f710",
+      "program_sha256": "40df13783044d0d9f41c58cf749978663383cef8e956a02171d736581c64cfb4",
+      "decoder": "sandbox-capture",
+      "variable": null,
+      "license_url": null,
+      "notice_url": "https://github.com/Sakauma/my_original_performance_takehome/blob/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d/perf_takehome.py"
+    },
+    "865": {
+      "author": "Kiet1308",
+      "commit": "2a13debc6420b43e65e2f9f16e79836321ffb537",
+      "source_url": "https://raw.githubusercontent.com/Kiet1308/take-home-fork/2a13debc6420b43e65e2f9f16e79836321ffb537/perf_takehome.py",
+      "source_sha256": "4dfd4e14958319c61c6469736fabed3a03476ca0e4d4f3b1d039554054ac5ed4",
+      "program_sha256": "c7b31c595738d19b3e0e8ba1b91f7d226afcecd667f617615c807ab2c5401ea3",
+      "decoder": "sandbox-capture",
+      "variable": null,
+      "license_url": null,
+      "notice_url": "https://github.com/Kiet1308/take-home-fork/blob/2a13debc6420b43e65e2f9f16e79836321ffb537/perf_takehome.py"
+    }
+  }
+}

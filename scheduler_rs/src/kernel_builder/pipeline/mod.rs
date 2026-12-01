@@ -298,6 +298,19 @@ impl PipelineContext {
     // Pipeline orchestration
     // ========================================================================
 
+    /// Lower transforms and compute the live dependency graph before scheduling.
+    pub fn run_unplaced_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
+        if self.config.compiler.has_transforms() {
+            self.run_pass(&TransformPass)?;
+        }
+        self.run_pass(&ComputeDependenciesPass)?;
+        if enable_dce {
+            self.run_pass(&DcePass)?;
+            self.run_pass(&ComputeDependenciesPass)?;
+        }
+        Ok(())
+    }
+
     /// Run the greedy-only scheduling pipeline.
     ///
     /// Pipeline: [Transforms] → Dependencies → [DCE → Dependencies] → Bounds → Greedy(PolicyOnly) → Barriers → Filter → Addresses → Lower
@@ -307,14 +320,7 @@ impl PipelineContext {
     /// inflation (policy decisions) without activating ASAP deferral or cycle
     /// clamping (core loop mechanics).
     pub fn run_greedy_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
-        if self.config.compiler.has_transforms() {
-            self.run_pass(&TransformPass)?;
-        }
-        self.run_pass(&ComputeDependenciesPass)?;
-        if enable_dce {
-            self.run_pass(&DcePass)?;
-            self.run_pass(&ComputeDependenciesPass)?;
-        }
+        self.run_unplaced_pipeline(enable_dce)?;
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 

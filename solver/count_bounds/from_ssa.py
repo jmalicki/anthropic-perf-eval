@@ -22,7 +22,9 @@ cutoff U for this instance and nothing else.
 
 SCOPED. The instance is a model of the window, not of the kernel: scratch holds only the window's
 values (values live across the window are not modelled); ConstChoice's ALU-derived alternative is
-not offered (a window whose source used it is refused); a window with split shifts, eliminated
+offered only when requested. A window is refused if a later ALU-derived constant may read a
+window value (its conditional boundary dependency is not modelled); address reuse can cause
+conservative refusals. A window with split shifts, eliminated
 broadcasts, memory edges or non-slot engines is refused. The objective is the window's local
 makespan with the later consumers' deadlines.
 """
@@ -35,6 +37,7 @@ import json
 from scripts.inspect_schedule import SHIFT_LANE_FACTOR
 from scripts.static_bounds import SHIFTABLE_OPCODES
 
+from . import const_forms
 from .instance import SITE_PRED, VEC
 from .validate import required, validate
 
@@ -47,6 +50,35 @@ class CutRefused(ValueError):
     """The window cannot be cut soundly (reason in the message); nothing is derived from it."""
 
 
+def _refuse_external_alu_reads(d, ssa, win, t1):
+    """Refuse a pinned window if a later lowered constant may read one of its words.
+
+    Conditional ALU operands are absent from SSA dep_ids. Address reuse can make this
+    conservative: a matching word might hold a different value by the later cycle.
+    """
+    later = [o for o in d["ops"] if o.get("from_const_choice") is not None
+             and o.get("engine") == "alu" and o["cycle"] >= t1]
+    if not later:
+        return
+    try:
+        addresses = d["vreg_to_addr"]
+        words = set()
+        for i in win:
+            dest = ssa[i].get("dest")
+            if dest:
+                base = addresses[const_forms._vreg_key(dest)]
+                words.update(range(base, base + _words(ssa[i])))
+        for op in later:
+            _, _, left, right = op["slot"]
+            if int(left) in words or int(right) in words:
+                raise CutRefused("later ALU-derived constant may read a window value; "
+                                 "its conditional boundary dependency is not modelled")
+    except (KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, CutRefused):
+            raise
+        raise CutRefused("cannot check later ALU-derived constant boundary operands") from exc
+
+
 def _words(op):
     dest = op.get("dest") or ""
     return (VEC if dest.endswith("_v") else 1) if dest else 0
@@ -56,7 +88,7 @@ FORCED_SELECT = {"fma": "fma", "vselect": "vselect"}
 FORCED_CONST = {"load": "load", "add_imm": "add_imm"}
 
 
-def _alternatives(op, shift_on, opts, target):
+def _alternatives(op, shift_on, opts, target, forms=("load", "add_imm")):
     """``{enc: alternative}`` for one SSA op (choice sites from the matcher, others singletons).
 
     A choice the run forces (``--select-choice``/``--const-choice``) keeps only the forced form,
@@ -73,9 +105,9 @@ def _alternatives(op, shift_on, opts, target):
         forced = (FORCED_SELECT if opc == "select_choice" else FORCED_CONST).get(mode)
         if forced is not None:
             return {forced: alts[forced]}
-        if opc == "const_choice" and target == "scheduler":
+        if opc == "const_choice" and target == "scheduler" and "alu" not in forms:
             raise CutRefused(f"const {op['id']}: a free ConstChoice has an ALU-derived form in the scheduler's model "
-                             "that Stage 1 does not describe; fix --const-choice load|add_imm")
+                             "that Stage 1 does not describe; fix --const-choice load|add_imm, or offer --const-forms load,add_imm,alu")
         return alts
     if eng not in ENGINES:
         raise CutRefused(f"op {op['id']}: engine {eng} has no slot model")
@@ -101,7 +133,37 @@ def _choice_alternatives(op, preds):
     return None
 
 
-def _source_encoding(op, lowered):
+def _with_alu_forms(op, alts, ssa, wset, t0, t1, inputs):
+    """``alts`` plus the emitter's ALU derivations of ConstChoice ``op`` (see ``const_forms``)."""
+    def resolve(p):
+        if p in wset:
+            return SITE_PRED + str(p)
+        if ssa[p]["cycle"] >= t1:
+            raise _Unrealisable
+        nm = f"in{p}"
+        inputs[nm] = {"ready": max(0, ssa[p]["cycle"] + 1 - t0), "words": 1}
+        return nm
+    listed = const_forms.const_alternatives(op, lambda p: p)
+    if listed is None:
+        raise CutRefused(f"const {op['id']}: the scheduler JSON lacks const_encodings; rebuild scheduler_rs")
+    out = dict(alts)
+    for enc, alt in listed.items():
+        if enc in out:
+            continue
+        try:
+            resolved = [resolve(p) for p in alt["ops"][0]["preds"]]
+        except _Unrealisable:
+            continue
+        alt["ops"][0]["preds"] = resolved
+        out[enc] = alt
+    return out
+
+
+class _Unrealisable(Exception):
+    pass
+
+
+def _source_encoding(op, lowered, ctx=None):
     """The alternative the source chose, and (alternative op id -> lowered op) for it."""
     mine = [lo for lo in lowered if lo.get("from_select_choice", lo.get("from_const_choice")) == op["id"]]
     if op["opcode"] == "select_choice":
@@ -118,17 +180,27 @@ def _source_encoding(op, lowered):
             return "load", {"op": mine[0]}
         if len(mine) == 1 and mine[0]["opcode"] == "add_imm":
             return "add_imm", {"op": mine[0]}
-        raise CutRefused(f"const {op['id']}: source lowering {[lo['opcode'] for lo in mine]} not offered "
-                         "(ALU-derived constants are out of scope)")
+        if len(mine) == 1 and mine[0]["engine"] == "alu":
+            if ctx is None or "alu" not in ctx["forms"]:
+                raise CutRefused(f"const {op['id']}: the source derived it on the ALU; offer --const-forms "
+                                 "load,add_imm,alu (ALU-derived constants are not described otherwise)")
+            return const_forms.source_alu_encoding(op, mine[0], ctx["d"]), {"op": mine[0]}
+        raise CutRefused(f"const {op['id']}: source lowering {[lo['opcode'] for lo in mine]} not offered")
     return op["engine"], None
 
 
-def cut(d, t0, t1, name=None, target="window", *, address_forms=False):
+def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, address_forms=False):
     """``(instance, source schedule, report)`` for the window ``[t0, t1)`` of scheduler JSON ``d``.
 
     ``target="window"``: a model of the window (SCOPED, pinned boundary). ``target="scheduler"``: the
     whole program as a relaxation-compatible instance of the scheduler's own CP-SAT model (use
-    ``[0, total cycles)``); refuses what that model has and this format does not describe."""
+    ``[0, total cycles)``); refuses what that model has and this format does not describe.
+
+    ``forms``: ConstChoice encodings offered. The default is today's (``load``, ``add_imm``);
+    adding ``"alu"`` also offers every ALU derivation the emitter listed on the op
+    (``const_encodings``, see ``const_forms``), unless a producer of an operand was issued
+    after the window (that derivation cannot be realised under the pinned boundary and is left
+    out). ALU source placements must match a listed derivation."""
     from .upper import first_fit
 
     if address_forms and target != "window":
@@ -155,6 +227,8 @@ def cut(d, t0, t1, name=None, target="window", *, address_forms=False):
     if not win:
         raise CutRefused("no SSA op in the window")
     wset = set(win)
+    if target == "window":
+        _refuse_external_alu_reads(d, ssa, win, t1)
     if address_forms:
         # Store-to-operation latency-one edges carry ordering but no scratch value.
         # Edges wholly outside the pinned window cannot be affected by its schedule.
@@ -184,7 +258,10 @@ def cut(d, t0, t1, name=None, target="window", *, address_forms=False):
     for i in win:
         op = ssa[i]
         sid = str(i)
-        alts = _alternatives(op, shift_on, opts, target)
+        alts = _alternatives(op, shift_on, opts, target, forms)
+        # a forced --const-choice keeps only the forced form (alts then has one entry)
+        if op["opcode"] == "const_choice" and "alu" in forms and len(alts) > 1:
+            alts = _with_alu_forms(op, alts, ssa, wset, t0, t1, inputs)
         preds = []
         for p in op["dep_ids"]:
             if p not in ssa:
@@ -211,7 +288,7 @@ def cut(d, t0, t1, name=None, target="window", *, address_forms=False):
         cohort = op["opcode"] if op["opcode"] in CHOICES else f"fixed:{op['engine']}"
         sites.append({"id": sid, "cohort_key": cohort, "alts": alts, "readers": readers})
         # source placement of this site
-        enc, parts = _source_encoding(op, d["ops"])
+        enc, parts = _source_encoding(op, d["ops"], dict(d=d, forms=forms))
         if enc not in alts:
             raise CutRefused(f"op {i}: source form {enc} is not an alternative of the cut")
         encoding[sid] = enc
@@ -253,8 +330,8 @@ def cut(d, t0, t1, name=None, target="window", *, address_forms=False):
                                      "deadlines and background slot usage are copied from the source schedule. "
                                      "Deadlines use each later consumer's SSA cycle (for an FMA select that is its "
                                      "madd, so its earlier sub may read sooner than the deadline says). "
-                                     "Window model: scratch of window values only; no ConstChoice ALU-derive "
-                                     "alternative. A statement about this window under these pins, not about "
+                                     "Window model: scratch of window values only; constant forms as listed. "
+                                     "A statement about this window under these pins, not about "
                                      "the kernel.")}}
     sched = {"encoding": encoding, "ops": source_ops}
     missing = set(required(inst, encoding)) ^ set(source_ops)
@@ -284,10 +361,10 @@ def cut(d, t0, t1, name=None, target="window", *, address_forms=False):
                                                      source_makespan=span)
 
 
-def cut_file(path, t0, t1, out=None, *, address_forms=False):
+def cut_file(path, t0, t1, out=None, forms=("load", "add_imm"), *, address_forms=False):
     with open(path) as f:
         d = json.load(f)
-    inst, sched, rep = cut(d, t0, t1, address_forms=address_forms)
+    inst, sched, rep = cut(d, t0, t1, forms=forms, address_forms=address_forms)
     if out:
         with open(out, "w") as f:
             json.dump({k: v for k, v in inst.items() if k != "_sha256"}, f, indent=1)

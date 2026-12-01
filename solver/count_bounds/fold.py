@@ -79,18 +79,26 @@ def propagate(inst, spec):
 
 
 def fold(inst, spec):
-    """``(folded instance, folded branch, report)``, or ``(None, None, report)`` if provably empty."""
+    """Return the reduced model and restrictions, or two Nones if proved empty.
+
+    Retained sites and alternatives keep their IDs for original-instance validation and
+    materialization. The source instance carries the original incumbent and baseline.
+    """
     pr, why = propagate(inst, spec)
     rep = dict(facts=why)
     if pr is None:
         rep["empty"] = True
         return None, None, rep
     dom, timing = pr["dom"], pr["timing"]
-    fi = copy.deepcopy({k: v for k, v in inst.items() if k != "_sha256"})
+    fi = copy.deepcopy({k: v for k, v in inst.items() if k not in ("_sha256", "_source_schedule")})
     fi["name"] = inst.get("name", "?") + ".folded"
     for s in fi["sites"]:
         sid = site_id(s)
         s["alts"] = {a: alt for a, alt in s["alts"].items() if a in dom[sid]}
+        if "eligible" in s:
+            s["eligible"] = [a for a in s["eligible"] if a in dom[sid]]
+        if "baseline" in s and s["baseline"] not in dom[sid]:
+            del s["baseline"]
         for a, alt in s["alts"].items():
             head, _ = timing[sid, a]
             for o in alt["ops"]:
