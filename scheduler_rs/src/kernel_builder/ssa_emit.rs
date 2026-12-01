@@ -1605,7 +1605,7 @@ impl SsaTickTockKernelBuilder {
         let width = table.stride() as i64;
         let stride = self.v_constant(if mirrored { -width } else { width });
         let shift = width * ((1i64 << table.depth) - 1);
-        let bias = table.start_offset() as i64 + if mirrored { shift } else { -shift };
+        let bias = table.start_offset() + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
         let idx_p = self.ctx.idx_p.unwrap();
         let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, idx_p, offset);

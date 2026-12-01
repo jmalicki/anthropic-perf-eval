@@ -1104,6 +1104,7 @@ impl ProblemSpec {
                 let end = level_last_index(restore) as usize + 1;
                 if lease.offset < first + VLEN - 1 || lease.offset + table.tree_words() > end
                     || restore <= record.depth || restore >= self.rounds
+                    || (lease.tree_first && (record.offset != 0 || lease.offset + table.tree_words() != self.n_nodes))
                     || (restore..self.rounds).any(|round| {
                         self.round_depth(round) == record.depth && round + 1 < self.rounds
                     })
@@ -1112,7 +1113,9 @@ impl ProblemSpec {
                         record.depth));
                 }
             }
-            if table.offset < table.read_prefix() || table.read_end() > capacity {
+            if (table.offset < table.read_prefix() && !record.tree_lease.is_some_and(|lease| lease.tree_first))
+                || table.read_end() > capacity
+            {
                 return Err(format!("full vector read for packet record at depth {} escapes its {}-word input lease",
                     table.depth, capacity));
             }
@@ -1126,7 +1129,7 @@ impl ProblemSpec {
                 {
                     let values_start = self.batch_size;
                     let values_end = values_start.saturating_add(width);
-                    if table.offset - table.read_prefix() < values_end && values_start < table.read_end() {
+                    if table.offset.saturating_sub(table.read_prefix()) < values_end && values_start < table.read_end() {
                         return Err("encoded gather values overlap the packet record input lease".into());
                     }
                 }

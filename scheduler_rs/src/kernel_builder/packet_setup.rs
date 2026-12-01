@@ -24,8 +24,12 @@ pub(super) struct PacketTable {
 pub struct TreePacketLease {
     /// First heap offset overwritten in the borrowed tree band.
     pub offset: usize,
-    /// Rows before this parent stay in the input bank.
+    /// Parent at the boundary between the banks.
     pub first_parent: usize,
+    /// Place the first rows at the tree tail and the remaining rows at the
+    /// start of the contiguous input bank, preserving a single affine address.
+    #[serde(default)]
+    pub tree_first: bool,
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
@@ -186,7 +190,10 @@ impl PacketTable {
     }
 
     pub(super) fn input_words(self) -> usize {
-        self.tree_lease.map_or(self.stored_words(), |lease| lease.first_parent * self.stride())
+        self.tree_lease.map_or(self.stored_words(), |lease| {
+            let parents = if lease.tree_first { self.parents() - lease.first_parent } else { lease.first_parent };
+            parents * self.stride()
+        })
     }
 
     pub(super) fn tree_words(self) -> usize {
@@ -195,8 +202,12 @@ impl PacketTable {
 
     pub(super) fn storage_at(self, word: usize) -> (MemRegion, usize) {
         if let Some(lease) = self.tree_lease {
-            if word >= self.input_words() {
-                return (MemRegion::Tree, lease.offset + word - self.input_words());
+            let boundary = lease.first_parent * self.stride();
+            match (lease.tree_first, word < boundary) {
+                (true, true) => return (MemRegion::Tree, lease.offset + word),
+                (true, false) => return (self.region, self.offset + word - boundary),
+                (false, false) => return (MemRegion::Tree, lease.offset + word - boundary),
+                (false, true) => {}
             }
         }
         (self.region, self.offset + word)
@@ -207,28 +218,47 @@ impl PacketTable {
     }
 
     pub fn read_location(self) -> MemLocation {
-        let lo = self.start_offset() as i64;
-        let input_parents = self.input_words() / self.stride();
-        let region = if let Some(lease) = self.tree_lease {
+        let width = VLEN as u32;
+        if let Some(lease) = self.tree_lease {
             let MemRegion::InputStorage { batch_size } = self.region else { unreachable!() };
             let tree_start = (lease.offset - self.read_prefix()) as i64;
-            let tree_end = tree_start + (self.tree_words() - self.stride()) as i64 + 1;
-            MemRegion::SplitPacket { batch_size, tree_start, tree_end }
-        } else {
-            self.region
-        };
+            let tree_end = if lease.tree_first {
+                // A vector at the boundary can span both banks. Describe all
+                // its words in each region, including unused payload lanes.
+                (lease.offset + self.tree_words() - VLEN + 1) as i64
+            } else {
+                tree_start + (self.tree_words() - self.stride()) as i64 + 1
+            };
+            let (lo, hi) = if lease.tree_first {
+                (0, (self.input_words() - VLEN + 1) as i64)
+            } else {
+                let lo = self.start_offset();
+                (lo, lo + (self.input_words() - self.stride()) as i64 + 1)
+            };
+            return MemLocation {
+                region: MemRegion::SplitPacket { batch_size, tree_start, tree_end },
+                offset: MemOffset::Range { lo, hi }, width,
+            };
+        }
+        let lo = self.start_offset();
         MemLocation {
-            region,
+            region: self.region,
             offset: MemOffset::Range {
                 lo,
-                hi: lo + ((input_parents - 1) * self.stride()) as i64 + 1,
+                hi: lo + ((self.parents() - 1) * self.stride()) as i64 + 1,
             },
-            width: VLEN as u32,
+            width,
         }
     }
 
-    pub(super) fn start_offset(self) -> usize {
-        self.offset + self.shared.map_or(0, |layout| layout.legacy_start) - self.read_prefix()
+    pub(super) fn start_offset(self) -> i64 {
+        let tree_prefix = if self.tree_lease.is_some_and(|lease| lease.tree_first) {
+            self.tree_words()
+        } else {
+            0
+        };
+        (self.offset + self.shared.map_or(0, |layout| layout.legacy_start)) as i64
+            - (self.read_prefix() + tree_prefix) as i64
     }
 
     pub(super) fn shared_read_location(self, layout: SharedRecord) -> MemLocation {
@@ -351,8 +381,8 @@ impl SsaTickTockKernelBuilder {
                     // The rightmost depth-(d+2) descendant is the zero digit
                     // of the two complemented path bits. Keep its actual address.
                     let (region, offset) = target.storage_at(target.stride() * (4 * parent + 3));
-                    let offset = offset - target.read_prefix();
-                    let constant = self.emit.emit_const_choice(offset as i64);
+                    let offset = offset as i64 - target.read_prefix() as i64;
+                    let constant = self.emit.emit_const_choice(offset);
                     self.emit.emit_alu_into(Opcode::Add, self.packet_storage_base(region), constant, lane);
                 } else {
                     let record_word = if let Some(fields) = shared_fields {
