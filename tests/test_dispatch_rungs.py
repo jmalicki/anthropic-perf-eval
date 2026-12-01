@@ -16,6 +16,7 @@ from verification.kernel_dataflow import Terms  # noqa: E402
 
 # One group, unloaded: executed cycles and per-path issues (alu, valu, load, store, flow).
 EXPECTED = {
+    "native-chain": (9, (11, 4, 3, 8, 5)),
     "861-dispatch": (13, (27, 4, 3, 0, 5)),
     "861-dispatch-store": (13, (11, 4, 3, 16, 5)),
     "native-dispatch": (19, (63, 3, 9, 0, 5)),
@@ -72,3 +73,17 @@ def test_missing_case_in_the_861_form_is_rejected_against_its_table():
     report = _check(program)
     assert report.status == "REFUTED"
     assert any(f.kind == "target-outside-table" or (f.keys and f.keys[0][1] == hole) for f in report.findings)
+
+
+@pytest.mark.parametrize("layout", ["frozen7", "local8"])
+def test_native_chain_on_both_layouts_stores_only_into_the_indices_region(layout):
+    row = rungs.run("native-chain", 1, layout=layout)
+    assert row["status"] == "PROVED" and row["cycles_worst"] == 9 and row["cycles_exact"]
+    assert row["contract"]["regions_written"] == ["indices"]
+    assert row["contract"]["allowed"] == {"frame-preserving": True, "graded": True}
+
+
+def test_native_chain_matches_the_861_form_where_load_binds():
+    # Four groups, background with FLOW at half: the 861 form takes 43, the gather 56.
+    row = rungs.run("native-chain", 4, 480, 240, 80, 20)
+    assert row["status"] == "PROVED" and row["cycles_worst"] == 43

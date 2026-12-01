@@ -183,6 +183,7 @@ class Program:
     stages: list[list[int]]  # executed path skeleton: pcs executing at each step
     tables: dict = field(default_factory=dict)
     how: str = ""
+    workspace: frozenset = frozenset()  # memory words written but not observed (a may-overwrite region)
 
 
 class Consts:
@@ -233,11 +234,11 @@ def record_word(table, k, f):
 MEM_OUT = 4000  # child ports of 861-dispatch-store: memory words 4000 + 24 g + 3 lane + {1, 2}
 
 
-def build_861_dispatch_store(groups):
-    return build_861_dispatch(groups, children="memory")
+def build_861_dispatch_store(groups, mem_out=MEM_OUT):
+    return build_861_dispatch(groups, children="memory", mem_out=mem_out)
 
 
-def build_861_dispatch(groups, children="scratch"):
+def build_861_dispatch(groups, children="scratch", mem_out=MEM_OUT):
     consts = Consts()
     table = TMP_BASE
     ops = table_load(consts, table)
@@ -277,8 +278,8 @@ def build_861_dispatch(groups, children="scratch"):
         ports[g] = {"x": [out + l for l in range(8)], "c1": [out + 8 + l for l in range(8)],
                     "c2": [out + 16 + l for l in range(8)]}
         if children == "memory":
-            ports[g]["c1"] = [("m", MEM_OUT + 24 * g + 3 * l + 1) for l in range(8)]
-            ports[g]["c2"] = [("m", MEM_OUT + 24 * g + 3 * l + 2) for l in range(8)]
+            ports[g]["c1"] = [("m", mem_out + 24 * g + 3 * l + 1) for l in range(8)]
+            ports[g]["c2"] = [("m", mem_out + 24 * g + 3 * l + 2) for l in range(8)]
         out += 24
     stages = [[pc] for pc in range(n_pro)]
 
@@ -374,6 +375,96 @@ def build_native_dispatch(groups):
     code += tail
     return Program("native-dispatch", code, ports, consts.words, stages, {},
                    "native_dispatch_pair.materialize_from_bits as checked in, per group; table load and XOR epilogue")
+
+
+def build_native_chain(groups, mem_out=MEM_OUT):
+    """Native dispatch built the 861's way, with one-bundle cases (W10 stage 1).
+
+    - The record table is loaded once (3 VLOADs) for all groups.
+    - Keys and targets are vector ops ahead of the chain: K = 4 b0 + 2 b1 + b2 (two FMAs),
+      U = 8 K + family bases (one FMA over a resident base vector), T = K[+1] + U (one add);
+      lane 2j of T is pair j's target. No per-group constant LOADs.
+    - One chain through every lane pair of every group, one rejoin.
+    - A case is one bundle: both XORs folded in (x = V ^ node), lane a's two children
+      stored through the two STORE slots, lane b's two children copied by ALU, and the
+      next jump. The 861's cases take two bundles because they share them with other work.
+    """
+    consts = Consts()
+    table = TMP_BASE
+    ops = table_load(consts, table)
+    two_v, eight_v = consts.vector([2] * 8), consts.vector([8] * 8)
+    keys, tvec, family_pc = {}, {}, {}
+    pairs = [(g, j) for g in range(groups) for j in range(4)]
+    for g in range(groups):
+        inp = group_inputs(g)
+        k1, k = TMP_BASE + 32 + 32 * g, TMP_BASE + 40 + 32 * g
+        ops += [("valu", ("multiply_add", k1, inp["b0"], two_v, inp["b1"])),
+                ("valu", ("multiply_add", k, k1, two_v, inp["b2"]))]
+        keys[g] = k
+    n_pro = 0
+    while True:
+        for idx, pair in enumerate(pairs):
+            family_pc[pair] = n_pro + 64 * idx
+        exit_pc = n_pro + 64 * len(pairs)
+        target_ops = []
+        for g in range(groups):
+            bases = [family_pc[(g, lane // 2)] if lane % 2 == 0 else 0 for lane in range(8)]
+            u, t = TMP_BASE + 48 + 32 * g, TMP_BASE + 56 + 32 * g
+            target_ops += [("valu", ("multiply_add", u, keys[g], eight_v, consts.vector(bases, slot=g))),
+                           ("valu", ("+", t, keys[g] + 1, u))]
+            tvec[g] = t
+        code = list_schedule(list(ops) + target_ops)
+        code = append_jump(code, ("jump_indirect", tvec[0]), ready_cycle(code, [tvec[0]]))
+        if len(code) == n_pro:
+            break
+        n_pro = len(code)
+    code += [{} for _ in range(exit_pc - len(code))]
+    # Each lane has a memory slot of 3 words (node, child1, child2) at mem_out + 24 g + 3 l.
+    # One VSTORE per lane copies the record's 3 words from the scratch table into the slot
+    # (it writes 8: the last 5 land in the next slots, which later lanes overwrite, in
+    # order; the tail after the last lane is workspace). Two VSTOREs fit one bundle.
+    ports, out = {}, OUT_BASE
+    for g in range(groups):
+        ports[g] = {"x": [out + l for l in range(8)],
+                    "c1": [("m", mem_out + 24 * g + 3 * l + 1) for l in range(8)],
+                    "c2": [("m", mem_out + 24 * g + 3 * l + 2) for l in range(8)]}
+        out += 8
+    address_word = {}
+
+    def slot_address(g, lane):
+        addr = mem_out + 24 * g + 3 * lane
+        if addr not in address_word:
+            address_word[addr] = OUT_BASE + 200 + len(address_word)
+            consts.words[address_word[addr]] = addr
+        return address_word[addr]
+
+    stages = [[pc] for pc in range(n_pro)]
+    tables = {n_pro - 1: [family_pc[pairs[0]] + c for c in range(64)]}
+    for idx, (g, j) in enumerate(pairs):
+        pc0, p, v = family_pc[(g, j)], ports[g], group_inputs(g)["v"]
+        la, lb = 2 * j, 2 * j + 1
+        nxt = pairs[idx + 1] if idx + 1 < len(pairs) else None
+        jump = ("jump", exit_pc) if nxt is None else ("jump_indirect", tvec[nxt[0]] + 2 * nxt[1])
+        for ka in range(8):
+            for kb in range(8):
+                code[pc0 + 8 * ka + kb] = {
+                    "alu": [("^", p["x"][la], v + la, record_word(table, ka, 0)),
+                            ("^", p["x"][lb], v + lb, record_word(table, kb, 0))],
+                    # Slot order matters: lane b's VSTORE overlaps lane a's tail and wins.
+                    "store": [("vstore", slot_address(g, la), record_word(table, ka, 0)),
+                              ("vstore", slot_address(g, lb), record_word(table, kb, 0))],
+                    "flow": [jump]}
+        cases = [pc0 + c for c in range(64)]
+        stages.append(cases)
+        if nxt is not None:
+            for c in cases:
+                tables[c] = [family_pc[nxt] + n for n in range(64)]
+    program_workspace = frozenset(range(mem_out, mem_out + 24 * groups + 8))
+    code.append({})
+    stages.append([exit_pc])
+    return Program("native-chain", code, ports, consts.words, stages, tables,
+                   "native dispatch the 861's way: table once, vector targets, one chain, one-bundle cases "
+                   "(2 XOR, 2 record VSTOREs, 1 jump)", workspace=program_workspace)
 
 
 def _remap(bundle, remap):
@@ -522,6 +613,7 @@ def build_native_gather(groups):
 
 
 BUILDERS = {
+    "native-chain": build_native_chain,
     "861-dispatch": build_861_dispatch,
     "861-dispatch-store": build_861_dispatch_store,
     "native-dispatch": build_native_dispatch,
@@ -590,9 +682,9 @@ def add_background(program: Program, n_alu: int, n_valu: int, n_load: int = 0, n
 
 
 def spec(terms: Terms, program: Program, groups: int, n_alu: int, n_valu: int, n_load: int = 0,
-         n_flow: int = 0) -> Spec:
+         n_flow: int = 0, p_value: int | None = None) -> Spec:
     inp = lambda a: terms._intern(("in", a))  # noqa: E731
-    P = inp(P_WORD)
+    P = inp(P_WORD) if p_value is None else terms.const(p_value)
     scratch, memory = {}, {}
     for g in range(groups):
         w = group_inputs(g)
@@ -628,7 +720,7 @@ def spec(terms: Terms, program: Program, groups: int, n_alu: int, n_valu: int, n
         scratch[BG_FLOW] = inp(BG_FLOW)
         for _ in range(n_flow):
             scratch[BG_FLOW] = terms.binop("+", scratch[BG_FLOW], one)
-    return Spec(scratch, memory)
+    return Spec(scratch, memory, unobserved=program.workspace)
 
 
 def live_ins(groups):
@@ -639,9 +731,75 @@ def live_ins(groups):
     return words
 
 
-def run(name: str, groups: int, n_alu: int = 0, n_valu: int = 0, n_load: int = 0, n_flow: int = 0) -> dict:
-    program = BUILDERS[name](groups)
+# Memory layouts (solver/memory_contract/benchmark.py): records at inp_indices_p + 224..247 (the
+# 895's packet table, P = inp_indices_p + 245), child slots from inp_indices_p (the indices
+# region: may-overwrite under the frame-preserving contract, unobserved under values-only).
+LAYOUT_HEADERS = {
+    "frozen7": [16, 2047, 256, 10, 7, 2054, 2310],
+    "local8": [16, 2047, 256, 10, 8, 2055, 2311, 2567],
+}
+SHAPE = {"forest_height": 10, "batch_size": 256, "rounds": 16}
+
+
+def stored_words(code, consts) -> set[int]:
+    """Every memory word any store in `code` can write (store addresses are resident constants)."""
+    words = set()
+    for bundle in code:
+        for slot in bundle.get("store", ()):
+            if slot[1] not in consts:
+                raise ValueError(f"store address s[{slot[1]}] is not a resident constant: {slot}")
+            base = consts[slot[1]]
+            words.update(range(base, base + (VLEN if slot[0] == "vstore" else 1)))
+    return words
+
+
+def contract_check(code, consts, layout: str) -> dict:
+    """Which memory regions the stores write, and which memory contracts allow it.
+
+    Uses the memory contract API (solver/memory_contract, PR #262) when it is importable;
+    otherwise the same region table and presets, copied from docs/EXECUTION_CONTRACT.md.
+    """
+    header = LAYOUT_HEADERS[layout]
+    try:
+        from solver.memory_contract import MemoryContract
+        from solver.memory_contract.benchmark import BENCHMARK
+
+        entry = BENCHMARK.entry(layout, 123, SHAPE)
+        ranges = BENCHMARK.ranges(layout, entry)
+        allowed = {name: MemoryContract.preset(name).may_write for name in ("frame-preserving", "graded")}
+        source = "solver.memory_contract (PR #262)"
+    except ImportError:
+        n, batch, forest_p, idx_p, val_p = header[1], header[2], header[4], header[5], header[6]
+        ranges = {"header": range(0, forest_p), "tree": range(forest_p, forest_p + n),
+                  "indices": range(idx_p, idx_p + batch), "values": range(val_p, val_p + batch),
+                  "extra_room": range(val_p + batch, 1 << 32)}
+        table = {"frame-preserving": {"indices", "extra_room"},
+                 "graded": {"header", "tree", "indices", "extra_room"}}
+        allowed = {name: (lambda region, ok=ok: region in ok) for name, ok in table.items()}
+        source = "local copy of the EXECUTION_CONTRACT.md region table"
+    regions = sorted({r for w in stored_words(code, consts) for r, span in ranges.items() if w in span})
+    return {"layout": layout, "regions_written": regions, "source": source,
+            "allowed": {name: all(ok(r) for r in regions) for name, ok in allowed.items()}}
+
+
+def run(name: str, groups: int, n_alu: int = 0, n_valu: int = 0, n_load: int = 0, n_flow: int = 0,
+        layout: str | None = None) -> dict:
+    """Build, prove and measure one program. With `layout`, P and the child slots are the real
+    addresses of that layout (records in the indices region), the header is known memory, and
+    the stores are checked against the memory contracts."""
+    import inspect
+
+    p_value = mem_out = None
+    kwargs = {}
+    if layout is not None:
+        idx_p = LAYOUT_HEADERS[layout][5]
+        p_value, mem_out = idx_p + 245, idx_p
+        if "mem_out" in inspect.signature(BUILDERS[name]).parameters:
+            kwargs["mem_out"] = mem_out
+    program = BUILDERS[name](groups, **kwargs)
     consts = dict(program.constants)
+    if p_value is not None:
+        consts[P_WORD] = p_value
     assert max(w for w in consts if not OUT_BASE <= w < TMP_BASE) < ONE, f"{name}: constants overflow their region"
     code = program.code
     if n_alu or n_valu or n_load or n_flow:
@@ -650,9 +808,10 @@ def run(name: str, groups: int, n_alu: int = 0, n_valu: int = 0, n_load: int = 0
         code = add_background(program, n_alu, n_valu, n_load, n_flow)
     terms = Terms()
     bits = {group_inputs(g)[b] + l: (0, 1) for g in range(groups) for b in ("b0", "b1", "b2") for l in range(8)}
-    report = verify(code, spec(terms, program, groups, n_alu, n_valu, n_load, n_flow), live_ins=live_ins(groups),
-                    scratch_constants=consts, domains=bits, terms=terms,
-                    tables=program.tables or None, order="time")
+    report = verify(code, spec(terms, program, groups, n_alu, n_valu, n_load, n_flow, p_value),
+                    live_ins=live_ins(groups), scratch_constants=consts, domains=bits, terms=terms,
+                    tables=program.tables or None, order="time",
+                    header=LAYOUT_HEADERS[layout] if layout else ())
     issues = [dict(zip(ENGINES, v)) for v in report.path_issues]
     return {
         "program": name, "groups": groups,
@@ -662,6 +821,8 @@ def run(name: str, groups: int, n_alu: int = 0, n_valu: int = 0, n_load: int = 0
         "issues_per_path": issues,
         "code_bundles": len(code), "resident_constants": len(consts) - 1,
         "indirect_sites": len(report.forks), "assumptions": report.assumptions[1:],
+        "cycles_exact": report.cycles_exact, "layout": layout,
+        "contract": contract_check(code, consts, layout) if layout else None,
         "how": program.how,
     }
 
@@ -683,7 +844,7 @@ def register_ladder(api) -> list:
     lengths over all paths.
     """
     registered = []
-    for native in ("native-gather", "native-dispatch"):
+    for native in ("native-chain", "native-gather", "native-dispatch"):
         for tag, groups, mix, what in LADDER_VARIANTS:
             def run_rung(ctx, native=native, groups=groups, mix=mix):
                 sides = {}
