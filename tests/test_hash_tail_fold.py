@@ -4,6 +4,7 @@ values-only contract that is the final restore of every group. The kernel is pro
 its SSA program, validated, and its SSA program is proved equivalent to the unfolded one.
 docs/research/hash-tail-fold.md.
 """
+
 import json
 import os
 import sys
@@ -20,8 +21,15 @@ from verification.ssa_equivalence import check_equivalence  # noqa: E402
 
 RULE = "hash-tail-fold"
 ROUNDS, BATCH = 4, 32
-BASE = dict(rounds=ROUNDS, batch_size=BATCH, use_greedy=True, merge_hash_stages=True, index_form="mirrored",
-            cached_select="bits", verbose=False)
+BASE = dict(
+    rounds=ROUNDS,
+    batch_size=BATCH,
+    use_greedy=True,
+    merge_hash_stages=True,
+    index_form="mirrored",
+    cached_select="bits",
+    verbose=False,
+)
 
 
 def build(tmp, name, **extra):
@@ -44,8 +52,9 @@ def test_values_only_folds_every_final_restore_and_keeps_the_program():
         with open(folded) as f:
             b = json.load(f)
         assert len(a["ssa_ops"]) == len(b["ssa_ops"]), "same op count"
-        report = check({"instrs": instrs, "forest_height": 10, "batch_size": BATCH, "rounds": ROUNDS,
-                        "values_only": True}, b)
+        report = check(
+            {"instrs": instrs, "forest_height": 10, "batch_size": BATCH, "rounds": ROUNDS, "values_only": True}, b
+        )
         assert report.ok, report
         assert validate_kernel(instrs, 10, BATCH, ROUNDS, 123, values_only=True)
         assert check_equivalence(a, b, values_only=True, timeout_ms=5_000).ok
@@ -64,10 +73,20 @@ def test_full_output_has_no_site():
 # simulator cycles (`scored_cycle_counts`, what the generator prints as "Cycles"): that is the
 # schedule plus the 2 pause bundles, so 271 / 270 here are 269 / 268 scheduled bundles
 # (`stats["cycles"]`). An unexplained move of either number should fail here.
-SHAPED = dict(batch_size=256, use_greedy=True, values_only=True, greedy_barriers="none",
-              greedy_priority="wavefront", greedy_split_shift=True, pressure_inflation_threshold=0.95,
-              merge_hash_stages=True, index_form="mirrored", cached_select="bits", greedy_justify=10,
-              verbose=False)
+SHAPED = dict(
+    batch_size=256,
+    use_greedy=True,
+    values_only=True,
+    greedy_barriers="none",
+    greedy_priority="wavefront",
+    greedy_split_shift=True,
+    pressure_inflation_threshold=0.95,
+    merge_hash_stages=True,
+    index_form="mirrored",
+    cached_select="bits",
+    greedy_justify=10,
+    verbose=False,
+)
 PINNED = {4: (271, 270), 6: (416, 415)}
 
 
@@ -77,8 +96,9 @@ def test_fold_builds_at_reduced_shapes_are_pinned():
         got = []
         for transform in ([], [RULE]):
             with tempfile.TemporaryDirectory() as tmp:
-                instrs, stats = build_kernel_with_args(output_json=os.path.join(tmp, "s.json"), rounds=rounds,
-                                                       transform=transform, **SHAPED)
+                instrs, stats = build_kernel_with_args(
+                    output_json=os.path.join(tmp, "s.json"), rounds=rounds, transform=transform, **SHAPED
+                )
             if transform:
                 assert dict(stats["transform_sites"])[RULE] == 32
             assert validate_kernel(instrs, 10, 256, rounds, 123, values_only=True)

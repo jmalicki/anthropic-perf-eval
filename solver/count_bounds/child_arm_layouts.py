@@ -3,6 +3,7 @@
 Local work omits the common select, pointer setup and surrounding graph.
 The bank options require a native lifetime certificate and a fitting allocation.
 """
+
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -62,9 +63,9 @@ def discover(schedule):
         shared = set(left).intersection(right)
         if len(set(left)) != 2 or len(set(right)) != 2 or len(shared) != 1:
             return None
-        value, = shared
-        la, = (v for v in left if v != value)
-        lb, = (v for v in right if v != value)
+        (value,) = shared
+        (la,) = (v for v in left if v != value)
+        (lb,) = (v for v in right if v != value)
         if la not in parent or lb not in parent:
             return None
         rec, ia = parent[la]
@@ -92,9 +93,18 @@ def discover(schedule):
             continue
         fields = {row[2:] for row in rows}
         if len(fields) == 1 and region.get("group") is not None and region.get("round") is not None:
-            sites.append(PacketChild(region["round"], region["group"], op["id"], bit,
-                                     tuple(row[0] for row in rows), tuple(row[1] for row in rows),
-                                     fields.pop(), tuple(defs[w]["id"] for w in words)))
+            sites.append(
+                PacketChild(
+                    region["round"],
+                    region["group"],
+                    op["id"],
+                    bit,
+                    tuple(row[0] for row in rows),
+                    tuple(row[1] for row in rows),
+                    fields.pop(),
+                    tuple(defs[w]["id"] for w in words),
+                )
+            )
     return sites
 
 
@@ -109,15 +119,20 @@ def project(sites):
         owned.update(footprint)
         prefix = f"packet-child:{site.round}:{site.group}"
         output = Port(str(site.output), "mixed-child-v8")
-        operands = tuple(sorted({
-            Port(str(v), "u32") for v in site.incoming
-        } | {Port(str(v), "packet-v8") for v in site.records} | {Port(str(site.condition), "predicate-v8")}))
+        operands = tuple(
+            sorted(
+                {Port(str(v), "u32") for v in site.incoming}
+                | {Port(str(v), "packet-v8") for v in site.records}
+                | {Port(str(site.condition), "predicate-v8")}
+            )
+        )
         inputs.update(operands)
         outputs.append(output)
         for mask in range(4):
             packed = mask.bit_count()
-            work = Work(alu=16, valu=0) if mask == 0 else Work(
-                alu=8 * (2 - packed), valu=1, store=8 * packed, load=packed)
+            work = (
+                Work(alu=16, valu=0) if mask == 0 else Work(alu=8 * (2 - packed), valu=1, store=8 * packed, load=packed)
+            )
             name = f"{prefix}:{mask}"
             providers.append(Provider(name, operands, (output,), work))
             recipes[name] = (site.round, site.group, mask)

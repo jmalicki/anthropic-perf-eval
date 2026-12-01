@@ -41,9 +41,10 @@ def test_fused_prefix_scratch_schedule_when_fixture_available():
         "status": "INFEASIBLE",
         "cycles": None,
     }
-    assert verify(
-        fixture, search_four=True, replicated_relaxation=True, free_fragment=True
-    ) == {"status": "INFEASIBLE", "cycles": None}
+    assert verify(fixture, search_four=True, replicated_relaxation=True, free_fragment=True) == {
+        "status": "INFEASIBLE",
+        "cycles": None,
+    }
 
 
 def test_multiply_target_matches_three_doublings():

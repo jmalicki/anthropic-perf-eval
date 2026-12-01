@@ -1,4 +1,5 @@
 """Reprove the model law offline and instantiate it with all proof engines unavailable."""
+
 from __future__ import annotations
 
 import hashlib
@@ -20,23 +21,31 @@ def reduction():
         "horizon": 3,
         "background": {"usage": {"valu": {"0": 1, "1": 1, "2": 1}}},
         "inputs": {"x": {}, "weights": {}, "acc": {}},
-        "sites": [{
-            "id": "term",
-            "alts": {
-                "expanded": {"ops": [
-                    {"id": "mul", "engine": "valu", "shiftable": True, "preds": ["x", "weights"]},
-                    {"id": "sum", "engine": "valu", "shiftable": True, "preds": ["mul", "acc"]},
-                ], "out": "sum"},
-                "fused": {"ops": [{"id": "fma", "engine": "valu", "release": 1, "preds": ["x", "weights", "acc"]}],
-                          "out": "fma"},
-            },
-            "readers": [{"id": "write", "engine": "store"}],
-        }],
+        "sites": [
+            {
+                "id": "term",
+                "alts": {
+                    "expanded": {
+                        "ops": [
+                            {"id": "mul", "engine": "valu", "shiftable": True, "preds": ["x", "weights"]},
+                            {"id": "sum", "engine": "valu", "shiftable": True, "preds": ["mul", "acc"]},
+                        ],
+                        "out": "sum",
+                    },
+                    "fused": {
+                        "ops": [{"id": "fma", "engine": "valu", "release": 1, "preds": ["x", "weights", "acc"]}],
+                        "out": "fma",
+                    },
+                },
+                "readers": [{"id": "write", "engine": "store"}],
+            }
+        ],
     }
 
 
 def exercise_without_solvers():
     """Fresh interpreter: all kernel-specific work below is solver free."""
+
     class BlockSolvers:
         def find_spec(self, fullname, path=None, target=None):
             if fullname.partition(".")[0] in {"ortools", "z3"}:
@@ -51,11 +60,14 @@ def exercise_without_solvers():
     from solver.count_bounds.validate import validate
 
     small = reduction()
-    witness = {"encoding": {"term": "expanded"}, "ops": {
-        "term.expanded.mul": {"cycle": 0, "shifted": True},
-        "term.expanded.sum": {"cycle": 1, "shifted": True},
-        "term.r.write": {"cycle": 2, "shifted": False},
-    }}
+    witness = {
+        "encoding": {"term": "expanded"},
+        "ops": {
+            "term.expanded.mul": {"cycle": 0, "shifted": True},
+            "term.expanded.sum": {"cycle": 1, "shifted": True},
+            "term.r.write": {"cycle": 2, "shifted": False},
+        },
+    }
     witness["addrs"] = first_fit(small, witness)
     startup = load(INSTANCE_DIR / "startup_const_2r16_w0_3.json")
     data = json.loads((ROOT / "tests/fixtures/interval_energy_startup_witness.json").read_text())
@@ -99,8 +111,9 @@ def exercise_without_solvers():
 
 
 def test_proof_instantiation_without_solvers():
-    result = subprocess.run([sys.executable, str(Path(__file__).resolve())], cwd=ROOT,
-                            text=True, capture_output=True, check=True)
+    result = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve())], cwd=ROOT, text=True, capture_output=True, check=True
+    )
     print(result.stdout)
 
 

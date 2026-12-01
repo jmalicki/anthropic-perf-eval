@@ -23,12 +23,16 @@ def test_live_memory_counts_old_value_on_coissued_overwrite():
     }
     sites = {*selected_loads, producer[:3], overwrite[:3]}
     assert live_memory_words(capture, sites) == {
-        "peak": 2, "prebundle_tick": 0, "versions": {"initial-values": 2},
+        "peak": 2,
+        "prebundle_tick": 0,
+        "versions": {"initial-values": 2},
     }
     capture["load_address"][(*selected_loads[2], 1)] = (358, None, "vload", 1, None, False)
     capture["load_address"].pop((*selected_loads[0], 0))
     assert live_memory_words(capture, sites) == {
-        "peak": 3, "prebundle_tick": 2, "versions": {"initial-values": 2, "protected": 1},
+        "peak": 3,
+        "prebundle_tick": 2,
+        "versions": {"initial-values": 2, "protected": 1},
     }
 
 
@@ -46,15 +50,21 @@ def test_scratch_holes_keep_the_prebundle_source_of_an_overwrite():
     code = [{"alu": [("+", 2, 2, 3)]}, {"store": [("store", 1, 2)]}]
     pcs = {0: 0, 1: 1}
     assert scratch_holes(code, pcs, 0, 16) == {
-        "live_words": 3, "holes": 13, "aligned_eight_word_holes": 1,
+        "live_words": 3,
+        "holes": 13,
+        "aligned_eight_word_holes": 1,
     }
 
 
 def test_retention_receipt_rejects_a_different_public_tape():
     from scripts.research.cut_frame_effects import validate_ownership
 
-    receipt = {"schema": "sampled-whole-tape-exterior/v1", "public_sha256": "original",
-               "seeds": [7], "trials": {"7": {}}}
+    receipt = {
+        "schema": "sampled-whole-tape-exterior/v1",
+        "public_sha256": "original",
+        "seeds": [7],
+        "trials": {"7": {}},
+    }
     validate_ownership(receipt, "original")
     with pytest.raises(ValueError, match="different tape"):
         validate_ownership(receipt, "replacement")

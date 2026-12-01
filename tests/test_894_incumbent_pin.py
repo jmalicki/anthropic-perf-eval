@@ -5,6 +5,7 @@ its transform list, built at the plan's own greedy settings with the 895 witness
 forms (`aa` then 30 x `b`). Greedy builds are deterministic, so a different cycle count or
 kernel hash means the compiler changed. 16-round build: CI only.
 """
+
 import json
 import subprocess
 import sys
@@ -27,16 +28,19 @@ def test_894_plan_replays_to_894_proved_and_passed():
 
     plan = json.loads(PLAN.read_text())
     with tempfile.TemporaryDirectory() as out:
-        row = build_one(plan, dict(plan["build_options"]), 16, Path(out), "pin",
-                        plan["incumbent"]["address_encoding"])
+        row = build_one(plan, dict(plan["build_options"]), 16, Path(out), "pin", plan["incumbent"]["address_encoding"])
         assert row.get("proved"), row.get("error")
         assert row.get("passed"), row.get("error")
         assert row["cycles"] == plan["incumbent"]["cycles"] == 894
         digest = hashlib.sha256(Path(row["kernel"]).read_bytes()).hexdigest()
         assert digest == plan["incumbent"]["kernel_sha256"]
         # The unmodified upstream harness (frozen 7-word header) on the saved kernel.
-        strict = subprocess.run(["sh", "scripts/check_upstream.sh", "--strict", "--kernel", row["kernel"]],
-                                cwd=ROOT, capture_output=True, text=True)
+        strict = subprocess.run(
+            ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", row["kernel"]],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
         assert strict.returncode == 0, strict.stdout[-2000:] + strict.stderr[-2000:]
         cycles = {line.split()[-1] for line in strict.stdout.splitlines() if line.startswith("CYCLES:")}
         assert cycles == {"894"}, cycles

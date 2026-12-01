@@ -7,6 +7,7 @@ write the encoding as ``fix_not`` restrictions and build through the real pipeli
 assignment). The incumbent and every build run in subprocesses (scheduler_rs and the pip OR-Tools
 package cannot share a process).
 """
+
 from __future__ import annotations
 
 import json
@@ -21,17 +22,49 @@ from solver.count_bounds.producers import force_vector
 ROOT = Path(__file__).resolve().parent.parent.parent
 # v1 scope (docs/research/count_bounds_interface.md, scope rules): ConstChoice fixed, no VALU shifting,
 # no declared symmetry rows when restrictions are passed
-BASE = ["--rounds", "2", "--batch-size", "16", "--const-choice", "load", "--valu-shift", "valu",
-        "--cpsat-symmetry-rows", "none", "-q"]
-SOLVE = ["--cpsat-workers", "1", "--cpsat-greedy-alap-slack", "none", "--cpsat-time-limit", "600",
-         "--cpsat-deterministic-time", "500"]
+BASE = [
+    "--rounds",
+    "2",
+    "--batch-size",
+    "16",
+    "--const-choice",
+    "load",
+    "--valu-shift",
+    "valu",
+    "--cpsat-symmetry-rows",
+    "none",
+    "-q",
+]
+SOLVE = [
+    "--cpsat-workers",
+    "1",
+    "--cpsat-greedy-alap-slack",
+    "none",
+    "--cpsat-time-limit",
+    "600",
+    "--cpsat-deterministic-time",
+    "500",
+]
 
 
 def gen(out_dir: Path, tag, extra):
     sched, kernel = out_dir / f"{tag}.json", out_dir / f"{tag}_kernel.json"
-    r = subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), *BASE, *extra,
-                        "--output-json", str(sched), "--save-kernel", str(kernel)],
-                       cwd=ROOT, capture_output=True, text=True, timeout=1800)
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            *BASE,
+            *extra,
+            "--output-json",
+            str(sched),
+            "--save-kernel",
+            str(kernel),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=1800,
+    )
     if r.returncode != 0:
         raise RuntimeError(f"build {tag} failed: {r.stdout[-1500:]}{r.stderr[-1500:]}")
     return kernel, sched, r.stdout
@@ -61,5 +94,11 @@ def producer(out_dir: Path) -> Producer:
             raise RuntimeError(f"build {tag}: the generator's own replay did not report PROVED/PASSED")
         return kernel, sched
 
-    return Producer("slice_2r16", instance, materialise=materialise, source=incumbent, uppers=("greedy",),
-                    note="whole program, SelectChoice sites only, --const-choice load")
+    return Producer(
+        "slice_2r16",
+        instance,
+        materialise=materialise,
+        source=incumbent,
+        uppers=("greedy",),
+        note="whole program, SelectChoice sites only, --const-choice load",
+    )

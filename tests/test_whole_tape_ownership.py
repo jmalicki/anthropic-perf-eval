@@ -12,8 +12,7 @@ def test_factored_membership_preserves_the_selected_issue_sets():
     rows = [{"selected": sorted(issues)} for issues in expected]
     groups = encode_membership(rows, "selected")
     for index, issues in enumerate(expected):
-        expanded = {site for row in groups if int(row["mask"], 16) >> index & 1
-                    for site in row["issues"]}
+        expanded = {site for row in groups if int(row["mask"], 16) >> index & 1 for site in row["issues"]}
         assert expanded == issues
         assert site_digest(expanded) == site_digest(issues)
 

@@ -12,9 +12,7 @@ from ortools.sat.python import cp_model
 
 
 def witness(instance):
-    return {
-        s: {"form": v["source_form"], "times": dict(v["source_times"])} for s, v in instance["sites"].items()
-    }
+    return {s: {"form": v["source_form"], "times": dict(v["source_times"])} for s, v in instance["sites"].items()}
 
 
 def usage(site, placement):
@@ -233,13 +231,9 @@ def analyse(instance, *, boundary_check=None, limit=5):
                 old = usage(sites[s], source[s])
                 new = usage(sites[s], candidate[s])
                 released = {k for k in old if old[k] > new[k]}
-                for resource in sorted(
-                    {r for _, r in released}, key=lambda r: (r != pressure.get("resource"), r)
-                ):
+                for resource in sorted({r for _, r in released}, key=lambda r: (r != pressure.get("resource"), r)):
                     enforced = set(instance["capacities"]) - {resource}
-                    free, uncapacitated = solve(
-                        instance, active, "earliest", capacities=enforced, limit=limit
-                    )
+                    free, uncapacitated = solve(instance, active, "earliest", capacities=enforced, limit=limit)
                     if uncapacitated is None or uncapacitated[target]["times"][atom] > deadline:
                         continue
                     _, loads = validate(instance, uncapacitated, capacities=enforced)

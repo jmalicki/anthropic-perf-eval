@@ -7,14 +7,16 @@ from verification.memory_alias import KOp, MemLayout
 def test_core_requires_a_later_tick_and_releases_only_its_supported_limit():
     # B's producer pins its earliest tick at 1. C and its consumer must both
     # advance a tick under horizon 3, so B must vacate FLOW tick 1.
-    ops = [KOp(i, tick, engine, []) for i, (tick, engine) in enumerate(
-        [(0, "load"), (1, "flow"), (2, "flow"), (3, "alu")])]
+    ops = [
+        KOp(i, tick, engine, []) for i, (tick, engine) in enumerate([(0, "load"), (1, "flow"), (2, "flow"), (3, "alu")])
+    ]
     graph = Graph(ops, {(0, 1): 1, (0, 2): 1, (2, 3): 1}, 0, set(), {})
     schedule, rounds = retime(graph, 3, (1, 0), (2, 1), seconds=2)
     assert schedule == [0, 2, 1, 2]
     assert [r["status"] for r in rounds] == ["INFEASIBLE", "OPTIMAL"]
-    assert ([1], "later", 1, 2) in [(s["members"], s["side"], s["bound"], s["next_bound"])
-                                      for s in rounds[0]["support"]]
+    assert ([1], "later", 1, 2) in [
+        (s["members"], s["side"], s["bound"], s["next_bound"]) for s in rounds[0]["support"]
+    ]
     assert rounds[1]["later_shifts"] == {0: 3, 1: 1}
 
 
@@ -88,11 +90,13 @@ def test_both_layouts_union_memory_conflicts():
 
 
 def test_cut_core_exposes_an_overload_then_returns_to_full_capacity():
-    ops = [KOp(i, tick, engine, []) for i, (tick, engine) in enumerate(
-        [(0, "load"), (1, "flow"), (2, "flow"), (3, "alu")])]
+    ops = [
+        KOp(i, tick, engine, []) for i, (tick, engine) in enumerate([(0, "load"), (1, "flow"), (2, "flow"), (3, "alu")])
+    ]
     graph = Graph(ops, {(0, 1): 1, (0, 2): 1, (2, 3): 1}, 0, set(), {})
-    schedule, rounds = retime(graph, 3, (1, 0), (2, 1), seconds=2,
-                              capacity_cut=(1, 2), focus_cut=True, check_cut_core=True)
+    schedule, rounds = retime(
+        graph, 3, (1, 0), (2, 1), seconds=2, capacity_cut=(1, 2), focus_cut=True, check_cut_core=True
+    )
     assert schedule == [0, 2, 1, 2]
     assert [r["mode"] for r in rounds] == ["cut_core", "assumptions"]
     assert [r["capacity_cut"]["demand"]["flow"] for r in rounds] == [2, 1]

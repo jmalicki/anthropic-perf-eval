@@ -20,8 +20,16 @@ from verification.memory_alias import AliasTerms  # noqa: E402
 
 def _build(tmp_path_factory, name, **kwargs):
     path = tmp_path_factory.mktemp(name) / "sched.json"
-    args = dict(forest_height=10, n_nodes=2047, batch_size=16, rounds=5, enable_valu_shift=True,
-                verbose=False, use_cpsat=False, output_json=str(path))
+    args = dict(
+        forest_height=10,
+        n_nodes=2047,
+        batch_size=16,
+        rounds=5,
+        enable_valu_shift=True,
+        verbose=False,
+        use_cpsat=False,
+        output_json=str(path),
+    )
     args.update(kwargs)
     instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(**args)
     with open(path) as f:
@@ -74,8 +82,9 @@ def test_clean_cpsat_kernel_is_proved(tmp_path_factory):
     # schedule. 1.0 reaches the same makespan as an unbounded solve (36 cycles, ~5 s locally,
     # first solution at 0.05 s from the greedy hint). The 60 s wall limit is only a backstop and
     # stays below pytest's 120 s timeout (pyproject.toml), leaving room for the build and check.
-    kernel, sched = _build(tmp_path_factory, "cpsat", rounds=2, use_cpsat=True,
-                           cpsat_deterministic_time=1.0, cpsat_time_limit=60.0)
+    kernel, sched = _build(
+        tmp_path_factory, "cpsat", rounds=2, use_cpsat=True, cpsat_deterministic_time=1.0, cpsat_time_limit=60.0
+    )
     report = check(kernel, sched)
     assert report.ok, report.findings[:3]
 

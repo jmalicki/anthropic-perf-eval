@@ -10,8 +10,10 @@ from scripts import scratch_time_overcount as st  # noqa: E402
 
 
 def _sched(rows):
-    return {"total_cycles": 10, "vregs": [{"interval_start": s, "interval_end": e, "size_words": w}
-                                          for s, e, w in rows]}
+    return {
+        "total_cycles": 10,
+        "vregs": [{"interval_start": s, "interval_end": e, "size_words": w} for s, e, w in rows],
+    }
 
 
 def test_chain_handoff_is_counted_once_by_phase_and_twice_by_cycle():

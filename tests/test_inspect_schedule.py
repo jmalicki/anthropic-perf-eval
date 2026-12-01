@@ -19,8 +19,16 @@ from scripts import inspect_schedule as ins  # noqa: E402
 
 def _build(tmp_path_factory, name, **kwargs):
     path = tmp_path_factory.mktemp(name) / "sched.json"
-    args = dict(forest_height=10, n_nodes=2047, batch_size=16, rounds=5, enable_valu_shift=True,
-                verbose=False, use_cpsat=False, output_json=str(path))
+    args = dict(
+        forest_height=10,
+        n_nodes=2047,
+        batch_size=16,
+        rounds=5,
+        enable_valu_shift=True,
+        verbose=False,
+        use_cpsat=False,
+        output_json=str(path),
+    )
     args.update(kwargs)
     instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(**args)
     with open(path) as f:
@@ -38,8 +46,7 @@ def greedy(tmp_path_factory):
 @pytest.fixture(scope="module")
 def fma(tmp_path_factory):
     """Selects forced onto the vector ALU: subtract + multiply_add lowering."""
-    return _build(tmp_path_factory, "fma", rounds=3, use_cpsat=True, cpsat_time_limit=30.0,
-                  select_choice="fma")
+    return _build(tmp_path_factory, "fma", rounds=3, use_cpsat=True, cpsat_time_limit=30.0, select_choice="fma")
 
 
 def _vector_with_definer(sched):
@@ -87,8 +94,9 @@ def test_addr_vector_group_lanes(greedy):
     groups = sched["vector_group_lanes"]
     assert groups, "5 rounds must contain a gather round"
     by_id = {v["id"]: v for v in sched["vregs"]}
-    gid, lanes = next((int(g), l) for g, l in groups.items()
-                      if not any(op.get("dest") == f"v{g}_v" for op in sched["ssa_ops"]))
+    gid, lanes = next(
+        (int(g), l) for g, l in groups.items() if not any(op.get("dest") == f"v{g}_v" for op in sched["ssa_ops"])
+    )
     base = by_id[gid]["address"]
     lane_op = next(op for op in sched["ssa_ops"] if op.get("dest") == f"v{lanes[5]}_s")
     text = "\n".join(ins.cmd_addr(s, base + 5, None))
@@ -97,8 +105,11 @@ def test_addr_vector_group_lanes(greedy):
     assert f"defined by SSA op {lane_op['id']} load" in text
     assert "vector group assembled from 8 scalar lanes" in text
     # The op that reads the assembled vector is a consumer of the lane's load.
-    reader = next(op for op in sched["ssa_ops"]
-                  if any(isinstance(x, dict) and x.get("VReg", {}).get("id") == gid for x in op["srcs"]))
+    reader = next(
+        op
+        for op in sched["ssa_ops"]
+        if any(isinstance(x, dict) and x.get("VReg", {}).get("id") == gid for x in op["srcs"])
+    )
     assert f"SSA op {reader['id']} " in "\n".join(ins.cmd_op(s, lane_op["id"])).split("Consumers")[1]
 
 
@@ -123,8 +134,11 @@ def test_op_shifted_lists_eight_scalar_lanes(greedy):
     s, sched, _ = greedy
     assert sched["valu_shifted"] > 0
     lowered_ids = {o["id"] for o in sched["ops"]}
-    shifted = next(o for o in sched["ssa_ops"] if o["engine"] == "valu" and o["id"] * 1000 in lowered_ids
-                   and o["id"] not in lowered_ids)
+    shifted = next(
+        o
+        for o in sched["ssa_ops"]
+        if o["engine"] == "valu" and o["id"] * 1000 in lowered_ids and o["id"] not in lowered_ids
+    )
     lines = ins.cmd_op(s, shifted["id"])
     lanes = [l for l in lines if "vector op shifted to the scalar ALU" in l]
     assert len(lanes) == 8
@@ -220,8 +234,11 @@ def test_select_lowered_to_subtract_and_multiply_add(fma):
 def test_value_subcommand(greedy):
     s, sched, _ = greedy
     v, name = _vector_with_definer(sched)
-    readers = [o["id"] for o in sched["ssa_ops"]
-               if any(isinstance(x, dict) and x.get("VReg", {}).get("id") == v["id"] for x in o["srcs"])]
+    readers = [
+        o["id"]
+        for o in sched["ssa_ops"]
+        if any(isinstance(x, dict) and x.get("VReg", {}).get("id") == v["id"] for x in o["srcs"])
+    ]
     text = "\n".join(ins.cmd_value(s, str(v["id"])))
     assert text.startswith(f"{name}  addresses {v['address']}..{v['address'] + 7}")
     assert f"Readers ({len(set(readers))}):" in text

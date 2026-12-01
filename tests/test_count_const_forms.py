@@ -1,4 +1,5 @@
 """Constant-form producer for count bounds (solver/count_bounds/const_forms.py)."""
+
 import copy
 import json
 import random
@@ -22,8 +23,14 @@ def simulator(op, a, b):
     """problem.py's scalar ALU on words in [0, 2**32) (the result is reduced mod 2**32)."""
     if op == "shl" and b > 4096:
         return 0  # (a << b) % 2**32 for b >= 32 (the Python big shift would need b bits)
-    return {"add": lambda: a + b, "sub": lambda: a - b, "mul": lambda: a * b, "shl": lambda: a << b,
-            "xor": lambda: a ^ b, "or": lambda: a | b}[op]() % M  # problem.py: res % 2**32, `<<` included
+    return {
+        "add": lambda: a + b,
+        "sub": lambda: a - b,
+        "mul": lambda: a * b,
+        "shl": lambda: a << b,
+        "xor": lambda: a ^ b,
+        "or": lambda: a | b,
+    }[op]() % M  # problem.py: res % 2**32, `<<` included
 
 
 def test_relations_agree_with_the_simulator_on_edge_and_random_words():
@@ -50,8 +57,13 @@ def test_derivable_pairs_is_exhaustive_over_the_given_values():
     # every reported pair is a real relation, and every real relation over distinct sites is reported
     for op, x, y in found:
         assert const_forms.VALU_OPS[op](values[x], values[y]) == 3
-    brute = {(op, x, y) for op, f in const_forms.VALU_OPS.items() for x in values for y in values
-             if x != y and f(values[x], values[y]) == 3 and not (op in ("add", "xor", "or") and x > y)}
+    brute = {
+        (op, x, y)
+        for op, f in const_forms.VALU_OPS.items()
+        for x in values
+        for y in values
+        if x != y and f(values[x], values[y]) == 3 and not (op in ("add", "xor", "or") and x > y)
+    }
     assert set(found) == brute
 
 
@@ -60,8 +72,11 @@ def test_vector_alternatives_are_valid_instance_alternatives():
     alts = const_forms.vector_alternatives(site, {"b1": 1, "b2": 2}, 3, shiftable=True)
     assert {"vbroadcast", "valu_derive:add:b1:b2"} <= set(alts) and "mem_built" not in alts
     assert alts["valu_derive:add:b1:b2"]["ops"][0]["shiftable"] and not alts["vbroadcast"]["ops"][0].get("shiftable")
-    inst = {"resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1}, "horizon": 12,
-            "sites": [{"id": "b3", "cohort_key": "vector_const", "alts": alts, "readers": []}]}
+    inst = {
+        "resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1},
+        "horizon": 12,
+        "sites": [{"id": "b3", "cohort_key": "vector_const", "alts": alts, "readers": []}],
+    }
     check_format(inst)
 
 
@@ -75,15 +90,29 @@ def tiny_chain_instance(scratch):
     issue: with a second one-word value C forced into the same word before B issues, no address
     assignment exists. Returns (instance, schedule) with B late."""
     ops = lambda eng, preds: {"ops": [{"id": "op", "engine": eng, "preds": preds, "words": 1}], "out": "op"}
-    inst = {"name": "tiny_chain", "resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1},
-            "scratch_words": scratch, "horizon": 6, "inputs": {}, "setup": {},
-            "sites": [{"id": "A", "cohort_key": "c", "alts": {"load": ops("load", [])}, "readers": []},
-                      {"id": "B", "cohort_key": "c", "alts": {"alu:add:1:1": ops("alu", ["site:A"])}, "readers": []},
-                      {"id": "C", "cohort_key": "c", "alts": {"load": ops("load", [])}, "readers": []},
-                      {"id": "D", "cohort_key": "c", "alts": {"alu": ops("alu", ["site:C"])}, "readers": []}]}
-    sched = {"encoding": {"A": "load", "B": "alu:add:1:1", "C": "load", "D": "alu"},
-             "ops": {"A.load.op": {"cycle": 0}, "C.load.op": {"cycle": 3}, "D.alu.op": {"cycle": 4},
-                     "B.alu:add:1:1.op": {"cycle": 5}}}
+    inst = {
+        "name": "tiny_chain",
+        "resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1},
+        "scratch_words": scratch,
+        "horizon": 6,
+        "inputs": {},
+        "setup": {},
+        "sites": [
+            {"id": "A", "cohort_key": "c", "alts": {"load": ops("load", [])}, "readers": []},
+            {"id": "B", "cohort_key": "c", "alts": {"alu:add:1:1": ops("alu", ["site:A"])}, "readers": []},
+            {"id": "C", "cohort_key": "c", "alts": {"load": ops("load", [])}, "readers": []},
+            {"id": "D", "cohort_key": "c", "alts": {"alu": ops("alu", ["site:C"])}, "readers": []},
+        ],
+    }
+    sched = {
+        "encoding": {"A": "load", "B": "alu:add:1:1", "C": "load", "D": "alu"},
+        "ops": {
+            "A.load.op": {"cycle": 0},
+            "C.load.op": {"cycle": 3},
+            "D.alu.op": {"cycle": 4},
+            "B.alu:add:1:1.op": {"cycle": 5},
+        },
+    }
     return inst, sched
 
 
@@ -105,9 +134,28 @@ def test_alu_derivation_extends_the_operand_lifetime_in_the_validator():
 @pytest.fixture(scope="module")
 def kernel_2r16(tmp_path_factory):
     path = tmp_path_factory.mktemp("const_forms") / "sched.json"
-    subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", "2", "--batch-size", "16",
-                    "--use-greedy", "--valu-shift", "valu", "-q", "--output-json", str(path), "--save-kernel", str(path.with_name("k.json"))],
-                   cwd=ROOT, check=True, capture_output=True, timeout=300)
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            "--rounds",
+            "2",
+            "--batch-size",
+            "16",
+            "--use-greedy",
+            "--valu-shift",
+            "valu",
+            "-q",
+            "--output-json",
+            str(path),
+            "--save-kernel",
+            str(path.with_name("k.json")),
+        ],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        timeout=300,
+    )
     return json.loads(path.read_text())
 
 
@@ -122,8 +170,11 @@ def test_json_lists_the_emitters_const_encodings(kernel_2r16):
             assert const_forms.check_relation(e["opcode"], a, b, const_forms.const_value(o))
             for value, p in zip((a, b), e["producers"]):
                 # the named producer holds the value, and was emitted earlier (no cycle)
-                assert by_id[p]["produces_constant"] == value if "produces_constant" in by_id[p] else \
-                    const_forms.const_value(by_id[p]) == const_forms.wrap(value)
+                assert (
+                    by_id[p]["produces_constant"] == value
+                    if "produces_constant" in by_id[p]
+                    else const_forms.const_value(by_id[p]) == const_forms.wrap(value)
+                )
                 assert p < o["id"]
             derived += 1
     assert derived
@@ -141,15 +192,20 @@ def test_alu_forms_are_offered_and_the_source_still_validates(kernel_2r16):
     assert validate(inst, source, source["makespan"])["ok"]
     sites = {s["id"]: s for s in inst["sites"]}
     base_sites = {s["id"]: s for s in base["sites"]}
-    extra = {sid: set(s["alts"]) - set(base_sites[sid]["alts"]) for sid, s in sites.items()
-             if s["cohort_key"] == "const_choice"}
+    extra = {
+        sid: set(s["alts"]) - set(base_sites[sid]["alts"])
+        for sid, s in sites.items()
+        if s["cohort_key"] == "const_choice"
+    }
     assert any(extra.values())
     for sid, enc in ((sid, e) for sid, es in extra.items() for e in es):
         assert enc.startswith("alu:")
         (alu,) = sites[sid]["alts"][enc]["ops"]
         assert alu["engine"] == "alu" and alu["preds"]
     # baseline named and untouched
-    assert all("load" in s["alts"] and "add_imm" in s["alts"] for s in sites.values() if s["cohort_key"] == "const_choice")
+    assert all(
+        "load" in s["alts"] and "add_imm" in s["alts"] for s in sites.values() if s["cohort_key"] == "const_choice"
+    )
     assert [s["id"] for s in inst["sites"]] == [s["id"] for s in base["sites"]]
 
 
@@ -166,6 +222,7 @@ def test_reduced_stage2_keeps_every_optimal_encoding_with_alu_forms(kernel_2r16)
 
 def test_whole_program_free_const_choice_is_certified_only_with_alu_forms(kernel_2r16):
     from solver.count_bounds import pipeline
+
     with pytest.raises(from_ssa.CutRefused, match="ALU-derived"):
         pipeline.stage1(kernel_2r16)
     cert = pipeline.stage1(kernel_2r16, time_limit=0.1, det_time=0.1, forms=("load", "add_imm", "alu"))
@@ -180,10 +237,32 @@ def kernel_alu_first(tmp_path_factory):
     """A greedy 3-round, batch-16 build with --greedy-const-policy alu-first: its source placement
     derives some constants on the scalar ALU."""
     path = tmp_path_factory.mktemp("alu_first") / "sched.json"
-    subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", "3", "--batch-size", "16",
-                    "--use-greedy", "-q", "--greedy-const-policy", "alu-first", "--greedy-barriers", "none",
-                    "--greedy-priority", "wavefront", "--const-choice", "optimize", "--output-json", str(path)],
-                   cwd=ROOT, check=True, capture_output=True, timeout=300)
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            "--rounds",
+            "3",
+            "--batch-size",
+            "16",
+            "--use-greedy",
+            "-q",
+            "--greedy-const-policy",
+            "alu-first",
+            "--greedy-barriers",
+            "none",
+            "--greedy-priority",
+            "wavefront",
+            "--const-choice",
+            "optimize",
+            "--output-json",
+            str(path),
+        ],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        timeout=300,
+    )
     return json.loads(path.read_text())
 
 
@@ -210,8 +289,12 @@ def test_source_alu_derivations_are_mapped_or_refused(kernel_alu_first):
     for op, lo, enc in mapped:
         kind, opcode, a, b = enc.split(":")
         assert kind == "alu" and const_forms.check_relation(opcode, int(a), int(b), const_forms.const_value(op))
-        assert any(e["enc"] == "alu" and e["opcode"] == opcode and [const_forms.wrap(v) for v in e["reads"]] == [int(a), int(b)]
-                   for e in op["const_encodings"])
+        assert any(
+            e["enc"] == "alu"
+            and e["opcode"] == opcode
+            and [const_forms.wrap(v) for v in e["reads"]] == [int(a), int(b)]
+            for e in op["const_encodings"]
+        )
 
 
 def test_alu_sourced_window_is_cut_and_keeps_every_optimal_encoding(kernel_alu_first):
@@ -232,8 +315,14 @@ def test_alu_sourced_window_is_cut_and_keeps_every_optimal_encoding(kernel_alu_f
         for a_ in producer_of:
             for b_ in producer_of:
                 if a_ <= b_ and const_forms.check_relation("add", a_, b_, target):
-                    op_["const_encodings"].append({"enc": "alu", "opcode": "add", "reads": [a_, b_],
-                                                   "producers": [producer_of[a_], producer_of[b_]]})
+                    op_["const_encodings"].append(
+                        {
+                            "enc": "alu",
+                            "opcode": "add",
+                            "reads": [a_, b_],
+                            "producers": [producer_of[a_], producer_of[b_]],
+                        }
+                    )
     found = alu_sources(d)
     mapped = [x for x in found if x[2]]
     assert len(mapped) == len(found), [x[0]["id"] for x in found if not x[2]]
@@ -269,17 +358,29 @@ def test_derivation_lifetime_binds_in_stage2():
     share a word at cycle 3 and the makespan is 6. When B reads nothing A frees its word at cycle 1:
     C goes to cycle 1, B to 3, makespan 5."""
     from solver.count_bounds import stage2
+
     one = lambda eng, preds, **kw: {"ops": [{"id": "op", "engine": eng, "preds": preds, "words": 1, **kw}], "out": "op"}
     reader = lambda **kw: [{"id": "r", "engine": "store", "words": 0, **kw}]
 
     def instance(b_reads_a):
-        return {"name": "lifetime", "resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1},
-                "scratch_words": 1, "horizon": 12, "inputs": {}, "setup": {},
-                "sites": [{"id": "A", "cohort_key": "c", "alts": {"load": one("load", [])}, "readers": reader(deadline=1)},
-                          {"id": "B", "cohort_key": "c",
-                           "alts": {"alu:add:1:1": one("alu", ["site:A"] if b_reads_a else [], release=3)},
-                           "readers": reader()},
-                          {"id": "C", "cohort_key": "c", "alts": {"load": one("load", [])}, "readers": reader()}]}
+        return {
+            "name": "lifetime",
+            "resources": {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1},
+            "scratch_words": 1,
+            "horizon": 12,
+            "inputs": {},
+            "setup": {},
+            "sites": [
+                {"id": "A", "cohort_key": "c", "alts": {"load": one("load", [])}, "readers": reader(deadline=1)},
+                {
+                    "id": "B",
+                    "cohort_key": "c",
+                    "alts": {"alu:add:1:1": one("alu", ["site:A"] if b_reads_a else [], release=3)},
+                    "readers": reader(),
+                },
+                {"id": "C", "cohort_key": "c", "alts": {"load": one("load", [])}, "readers": reader()},
+            ],
+        }
 
     tight = stage2.solve(instance(True))
     loose = stage2.solve(instance(False))
@@ -291,9 +392,10 @@ def test_derivation_lifetime_binds_in_stage2():
 def test_window_refuses_later_conditional_alu_read():
     """An outside ALU choice can read a window value without an SSA dep_id."""
     ssa = {0: {"dest": "v1_s"}}
-    d = {"vreg_to_addr": {"VReg { id: 1, width: Scalar }": 12},
-         "ops": [{"from_const_choice": 1, "engine": "alu", "cycle": 5,
-                  "slot": ["+", 30, 12, 20]}]}
+    d = {
+        "vreg_to_addr": {"VReg { id: 1, width: Scalar }": 12},
+        "ops": [{"from_const_choice": 1, "engine": "alu", "cycle": 5, "slot": ["+", 30, 12, 20]}],
+    }
     with pytest.raises(from_ssa.CutRefused, match="conditional boundary dependency"):
         from_ssa._refuse_external_alu_reads(d, ssa, [0], 4)
     d["ops"][0]["slot"][2] = 13
@@ -303,9 +405,16 @@ def test_window_refuses_later_conditional_alu_read():
 def test_operands_resolve_to_the_listed_producers_not_to_a_value_lookup():
     """B1 (review): when a value has several producers the model uses the first op; the JSON names it,
     and the instance edge follows that name whatever other op also produces the value."""
-    op = {"id": 9, "opcode": "const_choice", "srcs": [{"Imm": 3}],
-          "const_encodings": [{"enc": "load"}, {"enc": "add_imm"},
-                              {"enc": "alu", "opcode": "add", "reads": [1, 2], "producers": [4, 7]}]}
+    op = {
+        "id": 9,
+        "opcode": "const_choice",
+        "srcs": [{"Imm": 3}],
+        "const_encodings": [
+            {"enc": "load"},
+            {"enc": "add_imm"},
+            {"enc": "alu", "opcode": "add", "reads": [1, 2], "producers": [4, 7]},
+        ],
+    }
     alts = const_forms.const_alternatives(op, lambda p: f"site:{p}")
     assert alts["alu:add:1:2"]["ops"][0]["preds"] == ["site:4", "site:7"]
     with pytest.raises(ValueError, match="lacks `producers`"):
@@ -322,22 +431,39 @@ def test_const_choice_without_alternatives_is_the_binary_choice():
 def test_pipeline_drops_restrictions_the_model_cannot_take():
     """N1 (review): restrictions on ConstChoice sites stay proved but are not passed on."""
     from solver.count_bounds import pipeline
+
     inst = {"sites": [{"id": "2", "cohort_key": "const_choice"}, {"id": "5", "cohort_key": "select_choice"}]}
-    cert = {"restrictions": {"fix_not": {"2": ["alu:add:2:2"], "5": ["fma"]},
-                             "count_rows": [{"sites": ["2"], "enc": "load", "lo": 0, "hi": 1},
-                                            {"sites": ["5"], "enc": "fma", "lo": 0, "hi": 1}]}}
+    cert = {
+        "restrictions": {
+            "fix_not": {"2": ["alu:add:2:2"], "5": ["fma"]},
+            "count_rows": [
+                {"sites": ["2"], "enc": "load", "lo": 0, "hi": 1},
+                {"sites": ["5"], "enc": "fma", "lo": 0, "hi": 1},
+            ],
+        }
+    }
     pipeline._keep_materialisable(cert, inst)
-    assert cert["restrictions"] == {"fix_not": {"5": ["fma"]},
-                                    "count_rows": [{"sites": ["2"], "enc": "load", "lo": 0, "hi": 1},
-                                                   {"sites": ["5"], "enc": "fma", "lo": 0, "hi": 1}]}
+    assert cert["restrictions"] == {
+        "fix_not": {"5": ["fma"]},
+        "count_rows": [
+            {"sites": ["2"], "enc": "load", "lo": 0, "hi": 1},
+            {"sites": ["5"], "enc": "fma", "lo": 0, "hi": 1},
+        ],
+    }
     assert cert["not_materialised"]["fix_not"] == {"2": ["alu:add:2:2"]}
 
 
 def test_only_full_program_constant_certificate_materialises():
     from solver.count_bounds.producers import to_scheduler
-    cert = {"program": {"kinds": {"2": "const_choice"}}, "scope": "full program",
-            "restrictions": {"fix_not": {"2": ["load"]},
-                             "count_rows": [{"sites": ["2"], "enc": "add_imm", "lo": 1, "hi": 1}]}}
+
+    cert = {
+        "program": {"kinds": {"2": "const_choice"}},
+        "scope": "full program",
+        "restrictions": {
+            "fix_not": {"2": ["load"]},
+            "count_rows": [{"sites": ["2"], "enc": "add_imm", "lo": 1, "hi": 1}],
+        },
+    }
     assert to_scheduler(cert)["fix_not"] == {"2": ["load"]}
     cert["scope"] = "PINNED window"
     with pytest.raises(ValueError, match="full-program"):
