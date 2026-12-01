@@ -70,7 +70,7 @@ def simulator_check(instrs):
     """Validate both layouts and return the observed frozen benchmark maximum."""
     from solver.count_bounds.replay import simulate_samples
     return simulate_samples({'instrs': instrs, 'forest_height': 10, 'batch_size': 256,
-                             'rounds': 16, 'values_only': True})['cycles']
+                             'rounds': 16, 'values_only': True})
 
 
 def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
@@ -90,7 +90,8 @@ def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
     if stats["budget_exceeded"]:
         return {"refused": "scratch budget exceeded"}
     try:
-        cycles = simulator_check(instrs)
+        measured = simulator_check(instrs)
+        cycles = measured["cycles"]
     except (AssertionError, IndexError, ValueError) as err:
         return {"invalid": repr(err), "applied": dict(stats["transform_sites"])}
 
@@ -104,7 +105,7 @@ def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
         accounted["score_kind"] = "sampled_frozen_max_not_proven_worst"
     # Cycle format 2 (scripts/cycle_metric.py): "cycles" is the executed simulator count; rows
     # saved before the format held the schedule length under "schedule".
-    row = dict(cycles=cycles, score_kind=accounted.get("score_kind"), scheduled_cycles=accounted["scheduled_cycles"], cycle_format=accounted["cycle_format"], peak=stats["peak_live"], slots=slots,
+    row = dict(cycles=cycles, score_kind=accounted.get("score_kind"), samples=measured["samples"], scheduled_cycles=accounted["scheduled_cycles"], cycle_format=accounted["cycle_format"], peak=stats["peak_live"], slots=slots,
                arithmetic_equivalents=slots["valu"] + slots["alu"] / 8,
                capacity_floor=floor["cycles"], floor_binding=floor["binding"],
                applied=dict(stats["transform_sites"]), digest=digest)

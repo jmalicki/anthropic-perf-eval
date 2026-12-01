@@ -82,15 +82,17 @@ def search(plan, distances, per_distance, passes, *, build_options=None, values_
             try:
                 instrs, stats = build_kernel_with_args(emission_plan=candidate, output_json=os.devnull, use_git_sha=False,
                     verbose=False, **build_options)
-                cache[key] = None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, values_only=build_options.get("values_only", True))["cycles"]
+                cache[key] = None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, values_only=build_options.get("values_only", True))
             except scheduler_rs.ScratchBudgetExceeded:
                 cache[key] = None
         return cache[key]
 
-    best = score(rows)
-    if best is None:
+    seed_score = score(rows)
+    if seed_score is None:
         raise ValueError("seed exceeds the scratch budget")
-    trace = {"seed_cycles": best, "passes": []}
+    best_score = seed_score
+    best = seed_score["cycles"]
+    trace = {"seed_cycles": best, "seed_score": seed_score, "passes": []}
     # Pip's OR-Tools and the native scheduler must be loaded in separate processes.
     with multiprocessing.get_context("spawn").Pool(1) as pool:
         for _ in range(passes):
@@ -107,9 +109,9 @@ def search(plan, distances, per_distance, passes, *, build_options=None, values_
                             continue
                         candidate = [x.copy() for x in rows]
                         candidate[r][g] = enc
-                        cycles = score(candidate)
-                        if cycles is not None:
-                            effects[enc] = cycles - best
+                        measured_score = score(candidate)
+                        if measured_score is not None:
+                            effects[enc] = measured_score["cycles"] - best
                     costs[r].append(effects)
             if not costs:
                 break
@@ -117,16 +119,17 @@ def search(plan, distances, per_distance, passes, *, build_options=None, values_
             start = rows
             records = []
             for proposal, delta in proposals:
-                measured = score(proposal)
+                measured_score = score(proposal)
+                measured = measured_score["cycles"] if measured_score is not None else None
                 edits = [[r, g, enc] for r in costs for g, enc in enumerate(proposal[r])
                          if enc != start[r][g]]
-                records.append({"edits": edits, "predicted_delta": delta, "simulator_cycles": measured})
+                records.append({"edits": edits, "predicted_delta": delta, "simulator_cycles": measured, "score": measured_score})
                 if measured is not None and measured < best:
-                    best, rows = measured, proposal
+                    best, rows, best_score = measured, proposal, measured_score
             trace["passes"].append({"proposals": records, "best_cycles": best})
             if rows is start:
                 break
-    trace.update(builds=len(cache), best_cycles=best)
+    trace.update(builds=len(cache), best_cycles=best, best_score=best_score)
     doc = plan_document(rows, 10, build_options=build_options)
     doc.update(seed_packet_options(doc))
     return doc, trace
@@ -148,7 +151,7 @@ def main():
                          values_only=args.values_only)
     args.out.write_text(json.dumps(plan, indent=1) + "\n")
     args.trace.write_text(json.dumps(trace, indent=1) + "\n")
-    print(f"{trace['seed_cycles']} -> {trace['best_cycles']} simulator cycles, {trace['builds']} builds")
+    print(f"{trace['seed_cycles']} -> {trace['best_cycles']} simulator cycles ({trace['best_score']['score_kind']}), {trace['builds']} builds")
 
 
 if __name__ == "__main__":

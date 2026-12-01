@@ -68,9 +68,10 @@ def main():
                     instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=str(out),
                                                       verbose=False, **options)
                     score = estimate(json.loads(out.read_text())["ssa_ops"])
-                    cache[key] = (score, scored_cycle_counts(instrs, stats, values_only=options.get("values_only", True))["cycles"])
-                score, actual = cache[key]
-                results.append((score, actual, trial["simulator_cycles"]))
+                    cache[key] = (score, scored_cycle_counts(instrs, stats, values_only=options.get("values_only", True)))
+                score, measured = cache[key]
+                results.append((score, measured["cycles"], trial["simulator_cycles"]))
+                print(trace.stem, "measurement", json.dumps(measured, sort_keys=True), flush=True)
             best_score = min(score for score, _, _ in results)
             tied = [actual for score, actual, _ in results if score == best_score]
             close = [actual for score, actual, _ in results if score <= best_score + 1]

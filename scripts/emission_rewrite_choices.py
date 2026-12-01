@@ -83,7 +83,7 @@ def _measure(rows, options):
     try:
         instrs, stats = build_kernel_with_args(emission_plan=rows, verbose=False, output_json=os.devnull,
                                               use_git_sha=False, **options)
-        return None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, values_only=options.get("values_only", True))["cycles"]
+        return None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, values_only=options.get("values_only", True))
     except scheduler_rs.ScratchBudgetExceeded:
         return None
 
@@ -102,10 +102,12 @@ def search(rows, options, *, budget=8):
     if any(mode not in choices for mode, choices in zip(seed, MODES.values())):
         raise ValueError(f"unsupported seed rewrite modes {seed}")
     best_options = dict(options)
-    best = _measure(rows, best_options)
-    if best is None:
+    seed_score = _measure(rows, best_options)
+    if seed_score is None:
         raise ValueError("rewrite seed exceeds the scratch budget")
-    trace = {"seed_cycles": best, "best_cycles": best, "best_origin": "seed",
+    best_score = seed_score
+    best = seed_score["cycles"]
+    trace = {"seed_cycles": best, "best_cycles": best, "seed_score": seed_score, "best_score": seed_score, "best_origin": "seed",
              "builds": 1, "proposals": []}
     if budget == 1:
         return best_options, trace
@@ -123,16 +125,17 @@ def search(rows, options, *, budget=8):
             point, delta = proposal
             modes = dict(zip(MODES, point))
             build_options = options | modes
-            cycles = _measure(rows, build_options)
+            measured_score = _measure(rows, build_options)
+            cycles = measured_score["cycles"] if measured_score is not None else None
             seen.append(point)
             origin = "cp_sat_calibration" if calibration else "cp_sat_combination"
             if calibration and cycles is not None:
                 changed = next(name for name, mode in modes.items() if mode != options[name])
                 effects[changed, modes[changed]] = cycles - trace["seed_cycles"]
             trace["proposals"].append({"origin": origin, "modes": modes, "predicted_delta": delta,
-                                       "simulator_cycles": cycles})
+                                       "simulator_cycles": cycles, "score": measured_score})
             if cycles is not None and cycles < best:
-                best, best_options = cycles, build_options
+                best, best_options, best_score = cycles, build_options, measured_score
                 trace["best_origin"] = origin
-    trace.update(builds=len(seen), best_cycles=best)
+    trace.update(builds=len(seen), best_cycles=best, best_score=best_score)
     return best_options, trace
