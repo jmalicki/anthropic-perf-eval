@@ -2131,13 +2131,19 @@ impl SsaTickTockKernelBuilder {
         // With the mirrored index n = L_d - idx the address is (forest_p + L_d) - n: still
         // one vector op, against a per-level constant (R10-mirrored-index-uses).
 
-        let packet = self.emit.current_round.and_then(|rnd| self.config.spec.packet_visit(rnd));
+        // Packet records and the packet family may serve disjoint groups in the same round
+        // (`check_packet_records`); each group reads the table `packet_visit_for` names.
+        let record = self.emit.current_round.and_then(|rnd| self.config.spec.record_visit(rnd));
+        let family = self.emit.current_round.and_then(|rnd| self.config.spec.family_visit(rnd));
         let scratch_groups = &self.config.spec.shallow_scratch_groups;
         let scratch_packet = self.emit.current_round.is_some_and(|round| {
             usize::from(round) + 2 == self.config.spec.rounds && tree_depth == 3
         }) && scratch_groups.iter().any(|&group| self.emits_group(group, n_groups));
-        let scratch_leaves = scratch_packet.then(|| self.shallow_scratch_leaves(packet.unwrap().0));
-        let packet_terms = packet
+        let scratch_leaves = scratch_packet.then(|| self.shallow_scratch_leaves(family.unwrap().0));
+        let record_terms = record
+            .filter(|(table, _, _)| tree_depth == table.depth)
+            .map(|(table, _, _)| self.packet_address_terms(table));
+        let family_terms = family
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));
         let forest_p = self.ctx.forest_p.unwrap();
@@ -2161,7 +2167,8 @@ impl SsaTickTockKernelBuilder {
             .map(|(prior, old)| {
                 let round = self.emit.current_round.unwrap();
                 let prefix = self.config.spec.packet_address_reuse_prefix.as_ref().unwrap()[round];
-                let (target_base, offset, stride) = match packet {
+                // Carries belong to the packet family; record users never carry (checked).
+                let (target_base, offset, stride) = match family {
                     Some((next, _, _)) => (self.ctx.idx_p.unwrap(), next.start_offset() as u32, next.stride() as u32),
                     None => {
                         let lane = self.config.spec.deep_pointer_mode.window_lane().unwrap_or(0);
@@ -2205,7 +2212,11 @@ impl SsaTickTockKernelBuilder {
                 }
                 let g = base_g + i;
                 self.emit.set_iter_group(it, g);
-                let group_packet = packet.and_then(|(table, count, levels)| {
+                let (visit, packet_terms) = match record {
+                    Some(v) if self.config.spec.packet_group_reads(v.0, tree_depth, g) => (Some(v), record_terms),
+                    _ => (family, family_terms),
+                };
+                let group_packet = visit.and_then(|(table, count, levels)| {
                     let used = self.config.spec.packet_levels_for_group(levels, g);
                     (g < count && tree_depth < table.depth + used
                         && self.config.spec.packet_group_reads(table, tree_depth, g))
@@ -2314,7 +2325,7 @@ impl SsaTickTockKernelBuilder {
                 let v_addr = if let Some(pointer) = self.ctx.deep_pointer[g].filter(|_| carried) {
                     pointer
                 } else if let Some((prior, depth, _, terms)) =
-                    packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && packet.is_none())
+                    packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && visit.is_none())
                 {
                     let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms, false);
                     if defer_packet_reuse {
