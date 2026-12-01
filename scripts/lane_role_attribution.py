@@ -513,7 +513,6 @@ def profile(path, seeds, schedule=None):
 def markdown(results, names):
     """Tables comparing the first kernel (the native one) with each of the others, seed of the first run."""
     rows = [r["per_seed"][0] for r in results]
-    base = rows[0]
     roles = [role for role in ROLE_ORDER if any(role in r["roles"] for r in rows)]
     out = []
     head = "| Role | " + " | ".join(names) + " | " + " | ".join(f"{names[0]} − {n}" for n in names[1:]) + " |"
