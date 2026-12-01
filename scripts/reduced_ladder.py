@@ -606,7 +606,7 @@ for _site in NWA_SITES:
                 Rung(
                     name=f"nwa/{_site}/{_native}-vs-{_donor}/{_profile}",
                     family="nwa-child-select",
-                    native_kind="compiler" if _native == "today" else "hand-emitter",
+                    native_kind="research-synth" if _native == "today" else "hand-emitter",
                     interface=NWA_INTERFACE,
                     machine=_caps,
                     contract="memory immutable; tape slices replayed against the full run's per-op writes",
@@ -664,16 +664,24 @@ def _nwa_loaded(sites: int, background: tuple, native: str, reference: str):
                 progs.append(None)
                 continue
             per = side["per_block"]
-            progs.append(
-                Program.from_bundles(
-                    side["code"],
-                    ctx,
-                    side["checked"],
-                    cycles=side["marginal"],
-                    note=f"{name}: cycles = II per 8-group block {side['ii']} (floor {side['ii_floor']}, "
-                    f"attained); issue counts are the 32-group program's; lanes per block {per['lanes']}",
-                )
+            prog = Program.from_bundles(
+                side["code"],
+                ctx,
+                side["checked"],
+                cycles=side["marginal"],
+                note=f"{name}: cycles = II per 8-group block {side['ii']} (floor {side['ii_floor']}, "
+                f"attained); issue counts per 8-group block, every shiftable op counted as VALU "
+                f"(the 32-group program was capacity-checked); lanes per block {per['lanes']}",
             )
+            # same unit as the cycles: one 8-group block (from_bundles counted the whole program)
+            prog.issues = {
+                "alu": per["alu"],
+                "valu": per["valu_fixed"] + per["shiftable"],
+                "load": per["load"],
+                "store": per["store"],
+                "flow": per["flow"],
+            }
+            progs.append(prog)
         return Outcome(
             native=progs[0],
             reference=progs[1],
