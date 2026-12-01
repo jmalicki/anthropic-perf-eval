@@ -589,7 +589,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -600,7 +600,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -1352,6 +1352,9 @@ impl ProblemSpec {
                     }
                 }
             }
+            if record.shared.is_some() && record.stride.is_some() {
+                return Err(format!("a shared packet record sets its own row width; drop stride: {record:?}"));
+            }
             if record.shared.is_none() {
                 let mut fields = record.fields.to_vec();
                 if let Some(anchor) = record.anchor {
@@ -1379,8 +1382,13 @@ impl ProblemSpec {
                     }
                 }
                 fields.sort_unstable();
-                if fields != (0..table.stride()).collect::<Vec<_>>() {
+                let width = fields.len();
+                if fields != (0..width).collect::<Vec<_>>() {
                     return Err(format!("packet record fields must cover the record exactly: {record:?}"));
+                }
+                // A padded stride only appends unread words after the record.
+                if record.stride.is_some_and(|stride| stride < width || stride > VLEN) {
+                    return Err(format!("packet record stride must be between its width {width} and {VLEN}: {record:?}"));
                 }
             }
             for other in &self.packet_records[..i] {

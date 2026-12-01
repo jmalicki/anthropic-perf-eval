@@ -17,6 +17,8 @@ pub(super) struct PacketTable {
     pub anchor: Option<PacketAnchor>,
     pub shared: Option<SharedRecord>,
     pub tree_lease: Option<TreePacketLease>,
+    /// Pad each record to this many words (`PacketRecord::stride`); `None` = natural width.
+    pub pad_stride: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
@@ -149,6 +151,10 @@ pub struct PacketRecord {
     pub tree_lease: Option<TreePacketLease>,
     #[serde(default)]
     pub anchor_banks: Vec<AnchorBank>,
+    /// Record stride in words, at least the record's own width (fields + anchor); the extra
+    /// words are padding. A 4-word D3 record table lets bilinear D5 placements exist
+    /// (docs/research/chain-layout-plan.md, stage 1).
+    pub stride: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -166,6 +172,7 @@ impl PacketRecord {
             fields: self.fields, anchor: self.anchor, shared: self.shared, lookbehind: self.lookbehind,
             region: if self.lease_values { MemRegion::InputStorage { batch_size } } else { MemRegion::Indices },
             tree_lease: self.tree_lease,
+            pad_stride: self.stride,
         }
     }
 
@@ -193,6 +200,8 @@ impl PacketTable {
             layout.row_words
         } else if self.aligned {
             VLEN
+        } else if let Some(stride) = self.pad_stride {
+            stride
         } else {
             self.record_words() + self.anchor.map_or(0, PacketAnchor::width)
         }
