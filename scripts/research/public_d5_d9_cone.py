@@ -32,7 +32,8 @@ def donated_counts(nodes):
     return result
 
 
-def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=None, boundary=False):
+def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=None, boundary=False,
+          ledger_only=False, layout=7):
     """Replay one path and optionally expose the physical reaching-version graph."""
     state = random.getstate()
     try:
@@ -41,7 +42,11 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
         inputs = frozen.Input.generate(tree, 256, 16)
     finally:
         random.setstate(state)
-    memory = frozen.build_mem_image(tree, inputs)
+    if layout == 7:
+        memory = frozen.build_mem_image(tree, inputs)
+    else:
+        from problem import build_mem_image
+        memory = build_mem_image(tree, inputs)
     reference = {}
     final = list(frozen.reference_kernel2(memory.copy(), reference))[-1]
     expected, _ = signatures(tree, inputs)
@@ -52,6 +57,7 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
     d9_raw_nodes = defaultdict(set)
     scratch_version, memory_version = {}, {}
     issued_slots, pcs, targets, mix_operands, stores, branch_bits = {}, {}, {}, {}, {}, {}
+    signatures_by_word = {}
     select_arms, extra_versions = {}, {}
     tick = 0
     branched = dynamic_store = False
@@ -87,6 +93,13 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                         issued_slots[position] = tuple(slot)
                         if engine == "flow" and opcode == "jump_indirect":
                             targets[position] = scratch_version.get(slot[1]), core.scratch[slot[1]]
+                    if ledger_only and engine == "flow" and opcode in {
+                        "jump_indirect", "cond_jump", "cond_jump_rel", "jump", "pause", "halt"
+                    }:
+                        latch = scratch_version.get(slot[1]) if opcode in {
+                            "jump_indirect", "cond_jump", "cond_jump_rel"
+                        } else None
+                        record((*position, 0), (latch,))
                     if engine == "store":
                         _, address, source = slot
                         writer = scratch_version.get(address)
@@ -128,7 +141,10 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                             scratch_pending[dest + lane] = token
                             if engine not in ("alu", "valu"):
                                 continue
-                            for name, rnd, item in expected.get(key(opcode, *args), ()):
+                            matches = expected.get(key(opcode, *args), ())
+                            if ledger_only and matches:
+                                signatures_by_word[token] = tuple(matches)
+                            for name, rnd, item in matches:
                                 cell = rnd, item
                                 if name == "head FMA":
                                     raw = reference[rnd, item, "val"] ^ reference[rnd, item, "node_val"]
@@ -180,6 +196,17 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
         raise ValueError("head-input observations are incomplete or ambiguous")
     if tails.keys() != cells:
         raise ValueError("hash live-out observations are incomplete")
+    if ledger_only:
+        if capture is None:
+            raise ValueError("the ownership ledger requires a capture")
+        capture.update(parents=parents, slots=issued_slots, pcs=pcs, targets=targets, heads=heads, tails=tails,
+                       signatures=signatures_by_word, stores=stores, memory_versions=memory_version,
+                       reference=reference, memory=memory, load_address=load_address, dependent=dependent,
+                       geometry_only=geometry_only, branch_bits=branch_bits, select_arms=select_arms,
+                       extra_versions=extra_versions, d10_nodes=d10_nodes)
+        return {"cycles": machine.cycle,
+                "protected_words_changed": sum(a != b for i, (a, b) in enumerate(zip(machine.mem, memory))
+                                               if i < memory[5] or i >= value_start + 256)}
     hash_outputs = set().union(*tails.values())
     pre_d5 = closure(parents, set().union(*(hits for (rnd, _), hits in heads.items() if rnd < 5)),
                      hash_outputs) | early

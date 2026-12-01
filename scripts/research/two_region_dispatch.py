@@ -64,7 +64,7 @@ def variants(code):
     return sources
 
 
-def public_run(code, seed, choices, reads):
+def public_run(code, seed, choices, reads, *, ownership=None):
     graph = {}
     deep = trace(code, 861, seed, capture=graph, extra_reads=reads)
     parents = graph["parents"]
@@ -186,6 +186,8 @@ def public_run(code, seed, choices, reads):
                 "address": address, "writer": prior,
                 "tree_word": address - memory[4] if fixed and memory[4] <= address < memory[5] else None,
             })
+    if ownership is not None:
+        ownership.update(late=slots(late), deep=slots(deep_nodes), late_nodes=late)
     distinct = slots(late) - slots(deep_nodes)
     overlap = slots(late) & slots(deep_nodes)
     # Engine issues are atomic. A partially visited VALU contributes its full
