@@ -8,78 +8,45 @@ import argparse
 import json
 from itertools import groupby
 
-from ortools.linear_solver import pywraplp
+from solver.dag_windows.model import Graph, Window
+from solver.dag_windows.prove import SCALE, prices
+from solver.dag_windows.verify import window_upper
 
 
 # Arithmetic counts are integral eighths of a vector equivalent.
 ARITH = {"alu": 1, "valu": 8}
 CAPACITY = {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1}
-SCALE = 1_000_000
+
+def graph_input(engines, parents, pooled, relaxed, scope):
+    caps = {e: cap for e, cap in CAPACITY.items() if e not in relaxed and not (pooled and e in ARITH)}
+    caps["arith"] = 60
+    nodes = {}
+    for i, e in enumerate(engines):
+        demand = {e: 1} if e in caps else {}
+        if e in ARITH:
+            demand["arith"] = ARITH[e]
+        nodes[str(i)] = demand
+    return {"schema": "mandatory-unit-dag/1", "scope": scope, "capacities": caps, "nodes": nodes,
+            "edges": [[str(p), str(i), 1] for i, ps in enumerate(parents) for p in sorted(ps)]}
 
 
 def upper_bound(engines, parents, order, width, pooled, objective, relaxed=()):
-    """A certified integer upper bound on issued work for the chosen direction."""
-    heights = [0] * len(engines)
-    for i in order:
-        heights[i] = max((heights[p] + 1 for p in parents[i]), default=0)
-    # Only objective-bearing nodes can improve the maximum. Keep their
-    # prerequisite cones; all other nodes can be omitted in this window.
-    needed = {i for i in order if heights[i] < width and objective.get(engines[i], 0)}
-    for i in reversed(order):
-        if i in needed:
-            needed.update(parents[i])
-    active = [i for i in order if i in needed]
-    solver = pywraplp.Solver.CreateSolver("GLOP")
-    solver.SetNumThreads(1)
-    rows = []
-    values = {}
-    weights = []
-    usage = {}
-    for t in range(width):
-        for i in active:
-            if heights[i] > t:
-                continue
-            v = solver.NumVar(0, 1, "")
-            values[i, t] = v
-            engine = engines[i]
-            weight = objective.get(engine, 0) if t == width - 1 else 0
-            solver.Objective().SetCoefficient(v, weight)
-            weights.append(weight)
-            slot_type = "arith" if pooled and engine in ARITH else engine
-            demand = ARITH[engine] if slot_type == "arith" else 1
-            row = usage.setdefault((slot_type, t), [])
-            row.append((v, demand))
-            prev = values.get((i, t - 1))
-            if prev is not None:
-                rows.append((0, [(prev, 1), (v, -1)]))
-                row.append((prev, -demand))
-            for p in parents[i]:
-                rows.append((0, [(v, 1), (values[p, t - 1], -1)]))
-
-    for (engine, _), terms in usage.items():
-        if engine not in relaxed:
-            rows.append((60 if engine == "arith" else CAPACITY[engine], terms))
-    for rhs, terms in rows:
-        c = solver.RowConstraint(-solver.infinity(), rhs, "")
-        for var, coeff in terms:
-            c.SetCoefficient(var, coeff)
-    solver.Objective().SetMaximization()
-    if solver.Solve() != pywraplp.Solver.OPTIMAL:
-        raise RuntimeError("edge window LP did not solve to optimality")
-
-    # A nonnegative row multiplier always gives a valid upper bound.
-    # Round the candidate LP dual and check *every* coefficient exactly.
-    residual = [w * SCALE for w in weights]
-    constant = 0
-    for constraint, (rhs, terms) in zip(solver.constraints(), rows, strict=True):
-        y = max(0, round(constraint.dual_value() * SCALE))
-        constant += y * rhs
-        for var, coeff in terms:
-            residual[var.index()] -= y * coeff
-    return (constant + sum(max(0, r) for r in residual)) // SCALE
+    """Compatibility adapter for a single directed kernel window."""
+    data = graph_input(engines, parents, pooled, relaxed, "lifted kernel value DAG")
+    if objective == ARITH:
+        resource = "arith"
+    elif len(objective) == 1 and list(objective.values()) == [1] and next(iter(objective)) in data["capacities"]:
+        resource = next(iter(objective))
+    else:
+        resource = "objective"
+        for i, engine in enumerate(engines):
+            data["nodes"][str(i)][resource] = objective.get(engine, 0)
+        data["capacities"][resource] = max(1, sum(d[resource] for d in data["nodes"].values()))
+    win = Window(Graph(data), resource, "head", width)
+    return window_upper(win, SCALE, prices(win))
 
 
-def lane_relaxation(graph, memory_raw):
+def lane_relaxation(graph, memory_raw, starts=None):
     """Split every VALU into eight independent lane computations, even FMAs.
 
     All other operations remain atomic. Each lane reads the same scratch
@@ -106,6 +73,8 @@ def lane_relaxation(graph, memory_raw):
             original[i] = len(engines)
             for engine, reads, writes in atoms:
                 node = len(engines)
+                if starts is not None:
+                    starts.append(op["cycle"])
                 engines.append(engine)
                 parents.append({writer[a] for a in reads if a in writer})
                 for a in writes:
@@ -123,7 +92,7 @@ def lane_relaxation(graph, memory_raw):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("graph")
-    parser.add_argument("--width", type=int, required=True)
+    parser.add_argument("--width", type=int)
     parser.add_argument("--memory-raw", action="store_true",
                         help="also retain ordered may-alias store->load edges")
     parser.add_argument("--pooled", action="store_true",
@@ -133,10 +102,14 @@ def main():
     parser.add_argument("--resource", choices=["arith", *CAPACITY], default="arith")
     parser.add_argument("--relax", nargs="+", choices=["load", "store", "flow"], default=(),
                         help="drop these slot limits for a mechanism ablation")
+    parser.add_argument("--export-dag", help="write the mandatory DAG for solver.dag_windows and exit")
+    parser.add_argument("--export-witness", help="also export capture issue times, keyed by exported DAG node")
     args = parser.parse_args()
+    if args.export_witness and not args.export_dag:
+        parser.error("--export-witness requires --export-dag")
     if args.lanes and not args.pooled:
         parser.error("--lanes requires --pooled")
-    if args.width < 1:
+    if not args.export_dag and (args.width is None or args.width < 1):
         parser.error("--width must be positive")
     if args.resource in args.relax:
         parser.error("cannot relax the objective resource")
@@ -156,12 +129,24 @@ def main():
             raise ValueError("non-forward RAW edge")
         preds[i].append(p)
         succs[p].append(i)
+    starts = [op["cycle"] for op in ops]
     if args.lanes:
-        engines, preds, order = lane_relaxation(graph, args.memory_raw)
+        starts = []
+        engines, preds, order = lane_relaxation(graph, args.memory_raw, starts)
         succs = [[] for _ in engines]
         for i, ps in enumerate(preds):
             for p in ps:
                 succs[p].append(i)
+    if args.export_dag:
+        edges = "scratch and ordered may-alias memory RAW" if args.memory_raw else "scratch RAW only"
+        binding = "pooled lane atoms" if args.lanes else ("pooled arithmetic atoms" if args.pooled else "fixed engines")
+        scope = f"{graph.get('name', 'kernel')}, {edges}, {binding}, relaxed quotas {sorted(args.relax)}"
+        with open(args.export_dag, "w") as f:
+            json.dump(graph_input(engines, preds, args.pooled, args.relax, scope), f, separators=(",", ":"))
+        if args.export_witness:
+            with open(args.export_witness, "w") as f:
+                json.dump({str(i): t for i, t in enumerate(starts)}, f, separators=(",", ":"))
+        return
     objective = ARITH if args.resource == "arith" else {args.resource: 1}
     cap = 60 if args.resource == "arith" else CAPACITY[args.resource]
     total = sum(objective.get(e, 0) for e in engines)
