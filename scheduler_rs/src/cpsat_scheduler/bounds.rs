@@ -5,7 +5,7 @@ use crate::types::{Engine, MachineConfig, Op, Opcode, PrecedenceOffset, SsaOp, V
 use super::cse_groups::CseGroup;
 
 use super::config::{
-    ConstChoiceMode, CpsatResult, CpsatStatus, CpsatTuning, OptionalConstraintGroup,
+    ConstChoiceMode, CpsatStatus, CpsatTuning, OptionalConstraintGroup,
     SelectChoiceMode, ValuShiftMode,
 };
 
@@ -189,62 +189,6 @@ pub fn compute_live_intervals(ops: &[Op]) -> Vec<LiveInterval> {
         })
         .collect()
 }
-
-// ============================================================================
-// CP-SAT Scheduling (feature-gated)
-// ============================================================================
-
-/// Result including VALU-shift decisions
-#[derive(Debug, Clone)]
-pub struct CpsatResultWithShift {
-    /// Base result
-    pub result: CpsatResult,
-    /// For each op index, true if the VALU op was shifted to ALU
-    /// (empty if op is not VALU or VALU-shift not enabled)
-    pub valu_shifted: Vec<bool>,
-}
-
-/// Configuration for CP-SAT scheduling
-#[derive(Debug, Clone)]
-pub struct CpsatConfig<'a> {
-    /// Maximum scratch memory budget (0 = no constraint)
-    pub scratch_budget: usize,
-    /// Maximum solving time in seconds (default: 60.0)
-    pub time_limit_secs: f64,
-    /// Hints from greedy scheduler (op_idx -> cycle)
-    pub greedy_hints: Option<&'a [i32]>,
-    /// Hints for VALU-shift decisions (op_idx -> should_shift)
-    pub shift_hints: Option<&'a [bool]>,
-    /// If true, model VALU->ALU shifting in CP-SAT
-    pub enable_valu_shift: bool,
-    /// Print solver progress
-    pub verbose: bool,
-    /// If true, stop after finding the first feasible solution (useful for testing hints)
-    pub stop_after_first_solution: bool,
-}
-
-impl<'a> Default for CpsatConfig<'a> {
-    fn default() -> Self {
-        Self {
-            scratch_budget: 0,
-            time_limit_secs: 600.0, // Default: 10 minutes
-            greedy_hints: None,
-            shift_hints: None,
-            enable_valu_shift: false,
-            verbose: true, // Default: show optimizer output
-            stop_after_first_solution: false,
-        }
-    }
-}
-
-impl<'a> CpsatConfig<'a> {
-    /// Create a new config with default values
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-/// Schedule operations using CP-SAT solver.
 
 // ============================================================================
 // SSA CP-SAT Scheduling

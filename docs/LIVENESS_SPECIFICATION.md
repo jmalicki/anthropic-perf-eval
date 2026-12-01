@@ -138,7 +138,7 @@ for any fixed-point ALAP assignment. *Derives from A3.*
 
 **Theorem**: For each op, `ASAP(op) ≤ cycle(op) ≤ ALAP(op)` defines a sound domain (contains all feasible cycles). *Derives from T3, T4, and the definition of ASAP/ALAP as fixpoints.*
 
-**Domain consistency**: For every op, the bounds must satisfy `ASAP(op) ≤ ALAP(op)`. If `ASAP(op) > ALAP(op)` for any op, the domain is empty and the bounds are invalid (e.g. after inconsistent tightening). The implementation diagnoses this in `diagnose_precedence_bounds` (empty_domain_count).
+**Domain consistency**: For every op, the bounds must satisfy `ASAP(op) ≤ ALAP(op)`. If `ASAP(op) > ALAP(op)` for any op, the domain is empty and the bounds are invalid (e.g. after inconsistent tightening). The implementation diagnoses this in `diagnose_precedence_bounds` (`PrecedenceDiagnosis::empty_domains`).
 
 <a id="t6"></a>
 ### T6. Half-Open Conversion
