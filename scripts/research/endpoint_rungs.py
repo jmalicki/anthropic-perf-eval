@@ -60,11 +60,12 @@ def register_executed(ladder, timeout: float = 10.0) -> None:
         return run
 
     for kind, groups, variants in (("startup", 4, ["native", "native+header", "native+header+vconst"]),
+                                   ("startup", 8, ["native", "native+header+vconst", "native+header+vconst+chains"]),
                                    ("drain", 8, ["native", "native+fold"])):
         for v in variants:
             ladder.register(ladder.Rung(
                 name=f"{kind}/{groups}/{v}", family="endpoint",
-                interface=("cold memory -> value vectors of groups 0..3 and the shared constant vectors"
+                interface=(f"cold memory -> value vectors of groups 0..{groups - 1} and the shared constant vectors"
                            if kind == "startup" else "stage-4 outputs of the last 8 groups -> final value stores"),
                 machine="full 12/6/2/2/1",
                 contract="frozen7 (880 uses absolute frozen addresses: seven-word only); native also local8",

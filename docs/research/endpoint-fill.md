@@ -165,7 +165,18 @@ Each fragment is cut from the real tape. It is put in single assignment on fresh
 
 Native loses because the fragment is LOAD-bound: 13 to 15 loads at 2 per cycle. The 880 issues 7: one header vload, the data vloads, and one of the three large constants; it builds the small constants by arithmetic from a ones vector and the header lanes. Header-read removes two loads and the copy level. The ones-vector constants remove three more, and together they MATCH. The 864 is slower on this interface: it materialises 4251993797 through memory (a store, then a vload in cycle 8).
 
-startup/8 is not a usable rung yet. The 880 and 864 fragments take 20 cycles because the conservative store→load ordering pulls in their early stores. The two ones-vector variants also fail the value check at 8 groups. I have not diagnosed that failure, so the startup/8 numbers are not reported.
+**startup/8** (same interface, groups 0..7). Two fixes since the first version of this section:
+* **The value-check failures were a bug in the fragment tool, not in the rewrite.** The literal map was keyed by register, and the 895 reuses register 273 (`add_imm 16` in cycle 5, then `const 40` in cycle 11). The ones-vector variant therefore rebuilt the broadcast of 16 as a vector of 40. Literals are now resolved through each reader's actual producer, in both rewrites. The startup/4 rows are unchanged, and every startup/8 row now passes its check.
+* **Memory ordering is now resolved.** Previously every store was ordered before every later load. That pulled the early stores of the 880 and 864 into their fragments (the 880's broadcast-through-memory and bit-addressed stores): 68 and 76 ops, 20 cycles each. Each load and store now gets the word range it touches on the run, with the address read from the tape's scratch. Only stores that overlap a load are kept and ordered (`--conservative-memory` restores the old rule). The references drop to 32 and 48 ops, 7 and 9 cycles. The startup/4 rows are the same either way.
+
+| Program (startup/8) | Loads | Cycles | vs 880 (7) | vs 864 (9) |
+|---|---:|---:|---|---|
+| native | 21 | 11 (CP-SAT feasible, not proved) | LOSE by 4 | LOSE by 2 |
+| native + header-read | 19 | 10 (feasible) | LOSE by 3 | LOSE by 1 |
+| native + header-read + ones-vector constants | 16 | 8 | LOSE by 1 | BEAT by 1 |
+| **+ pointer increments** (`offset_chains_ops`: value addresses `base + 8g` rebased as `addr(g - p) + p`, p a power of two, as the 880 does) | 14 | **7** | **MATCH** | BEAT by 2 |
+
+At 8 groups the fragment is again LOAD-bound: 16 loads need at least 8 cycles. The extra loads are the value-address offset literals 8g, and replacing them with pointer increments makes 8 groups MATCH. Pointer increments are an address-form change, so they are mine, not part of constant materialisation. They are the `offset-chains` candidate of §2, which showed no certified head-window gain on top of header-read. The executed fragment, which keeps the vectors atomic, shows they are needed at 8 groups.
 
 **drain/8.** Interface: from the stage-4 outputs `a` of the last 8 groups stored (live-ins, seeded from a full-tape run), compute `(a ^ (a >> 16)) ^ C5` in the tape's own form (VALU or split ALU lanes) and store it. The check is the tape's final memory at those addresses.
 

@@ -88,6 +88,36 @@ def by_cycle(ops: list[Op]):
     return [sorted(groups[c], key=lambda o: o.index) for c in sorted(groups)]
 
 
+FOOT: dict[int, tuple[int, int]] = {}  # op index -> [lo, hi) memory words, when resolved
+
+
+def memory_footprints(ops: list[Op], bundles, mem, upto: int) -> dict[int, tuple[int, int]]:
+    """Memory word range every load / store in cycles < `upto` touches on this run (address
+    registers read from the tape's scratch at the op's cycle)."""
+    foot = {}
+    by_c = defaultdict(list)
+    for o in ops:
+        if o.cycle < upto and o.engine in ("load", "store") and o.slot[0] != "const":
+            by_c[o.cycle].append(o)
+    for c, group in sorted(by_c.items()):
+        scratch, _, _ = run(bundles[:c], mem)
+        for o in group:
+            name = o.slot[0]
+            addr = scratch[o.slot[1] if o.engine == "store" else o.slot[2]]
+            if name == "load_offset":
+                addr = scratch[o.slot[2] + o.slot[3]]
+            width = 8 if name in ("vload", "vstore") else 1
+            foot[o.index] = (addr, addr + width)
+    return foot
+
+
+def _may_alias(a: Op, b: Op) -> bool:
+    fa, fb = FOOT.get(a.index), FOOT.get(b.index)
+    if fa is None or fb is None:
+        return True
+    return fa[0] < fb[1] and fb[0] < fa[1]
+
+
 def edges(ops: list[Op]) -> dict[tuple[int, int], int]:
     """Exact scratch edges in tape order (RAW 1, WAR 0, WAW 1), ops read before writes."""
     e: dict[tuple[int, int], int] = {}
@@ -106,12 +136,15 @@ def edges(ops: list[Op]) -> dict[tuple[int, int], int]:
                 if a in writer:
                     e[writer[a], o.index] = 1
                 writer[a] = o.index
-    # Main memory, conservatively (any store may feed any later load): store -> later load
-    # latency 1, load -> later store and store -> later store latency 0 (program order).
+    # Main memory: store -> later load latency 1, load -> later store and store -> later
+    # store latency 0 (program order), between ops whose resolved footprints overlap
+    # (every pair when a footprint is unknown).
     mem_ops = sorted((o for o in ops if o.engine in ("load", "store") and o.slot[0] != "const"),
                      key=lambda o: (o.cycle, o.index))
     for i, a in enumerate(mem_ops):
         for b in mem_ops[i + 1:]:
+            if not (a.engine == "store" or b.engine == "store") or not _may_alias(a, b):
+                continue
             if a.engine == "store" and b.engine == "load":
                 e[a.index, b.index] = max(e.get((a.index, b.index), 0), 1 if b.cycle > a.cycle else 0)
             elif b.engine == "store":
@@ -178,7 +211,7 @@ def closure(ops: list[Op], targets: set[int]) -> list[Op]:
             stack.extend(prod[i])
             if by[i].engine == "load" and by[i].slot[0] != "const":
                 # A load may read what an earlier store wrote (864 broadcasts through memory).
-                stack.extend(s.index for s in stores if s.cycle < by[i].cycle)
+                stack.extend(s.index for s in stores if s.cycle < by[i].cycle and _may_alias(s, by[i]))
     return [o for o in ops if o.index in keep]
 
 
@@ -228,18 +261,14 @@ def header_read(frag: list[Op]) -> list[Op]:
     copies are dropped (their readers read p)."""
     by_cycle = sorted(frag, key=lambda o: (o.cycle, o.index))
     used = {a for o in frag for a in o.reads + o.writes}
-    lit = {}
-    for o in by_cycle:
-        if o.slot[0] == "const":
-            lit[o.slot[1]] = o.slot[2]
-        elif o.slot[0] == "add_imm" and o.slot[2] == 0:
-            lit[o.slot[1]] = o.slot[3]
+    prod = producers(frag)
     base = next(a for a in range(1, 1536 - 8) if not any(a + k in used for k in range(8)))
     lane = {}  # (op index of the header load) -> lane word
     out = []
     for o in by_cycle:
-        if o.slot[0] == "load" and lit.get(o.slot[2]) in range(0, 8):
-            lane[o.index] = (o.slot[1], base + lit[o.slot[2]])
+        k = literal_of(frag, prod, o, o.slot[2]) if o.slot[0] == "load" else None
+        if k in range(0, 8):
+            lane[o.index] = (o.slot[1], base + k)
             continue
         out.append(o)
     vload = Op(-1, 0, "load", ["vload", base, 0], [0], list(range(base, base + 8)))
@@ -281,20 +310,31 @@ def header_read(frag: list[Op]) -> list[Op]:
     return result
 
 
+def literal_of(frag: list[Op], prod, o: Op, word: int):
+    """Value of `word` as `o` reads it, if a `const` or an `add_imm` from zero wrote it
+    (by the op's actual producer: the source tapes reuse registers for other literals)."""
+    w = prod[o.index].get(word)
+    if w is None:
+        return None
+    src = next(x for x in frag if x.index == w)
+    if src.slot[0] == "const":
+        return src.slot[2]
+    if src.slot[0] == "add_imm" and src.slot[2] == 0 and prod[src.index].get(0) is None:
+        return src.slot[3]
+    return None
+
+
 def vector_constants_ops(frag: list[Op]) -> list[Op]:
     """NW-B's candidate (constants from a ones vector, endpoint-fill section 2) on a lifted
     fragment: `vbroadcast` of a small literal becomes VALU ops from `ones = (z == z)`; the
     literal load or immediate is kept only if something else reads it."""
     from scripts.research.endpoint_fill import _cheap_derivations
 
-    lit = {}
-    for o in sorted(frag, key=lambda o: (o.cycle, o.index)):
-        if o.slot[0] == "const":
-            lit[o.slot[1]] = o.slot[2]
-        elif o.slot[0] == "add_imm" and o.slot[2] == 0:
-            lit[o.slot[1]] = o.slot[3]
-    bcs = [o for o in frag if o.slot[0] == "vbroadcast" and abs(lit.get(o.slot[2], 1 << 40)) <= 1024]
-    deriv = _cheap_derivations({lit[o.slot[2]] for o in bcs}, True, zero=False)
+    prod = producers(frag)
+    value = {o.index: literal_of(frag, prod, o, o.slot[2]) for o in frag if o.slot[0] == "vbroadcast"}
+    bcs = [o for o in frag if o.slot[0] == "vbroadcast" and value[o.index] is not None
+           and abs(value[o.index]) <= 1024]
+    deriv = _cheap_derivations({value[o.index] for o in bcs}, True, zero=False)
     used = {a for o in frag for a in o.reads + o.writes}
     nxt = [max(used) + 1]
     made: dict[int, int] = {}
@@ -320,8 +360,8 @@ def vector_constants_ops(frag: list[Op]) -> list[Op]:
     out = []
     rename = {}
     for o in frag:
-        if o in bcs and lit[o.slot[2]] in deriv:
-            rename[o.slot[1]] = vec(lit[o.slot[2]])
+        if o in bcs and value[o.index] in deriv:
+            rename[o.slot[1]] = vec(value[o.index])
             continue
         out.append(o)
     # Readers of a replaced broadcast read the derived vector (whole-vector operands).
@@ -336,6 +376,39 @@ def vector_constants_ops(frag: list[Op]) -> list[Op]:
                 reads = [new + (r - old) if old <= r < old + 8 else r for r in reads]
         final.append(Op(o.index, o.cycle, o.engine, slot, reads, o.writes))
     return new_ops + final
+
+
+def offset_chains_ops(frag: list[Op]) -> list[Op]:
+    """Address adds `+ d, B, K` (K a literal multiple of 8, same base B) rebased on an
+    earlier address of B: d = d' + p, p the largest power of two with K - p another offset
+    of B (or 0, then d = B + p). Only literals that are powers of two stay read; the rest
+    lose their readers. The 880 builds its value pointers by increments the same way."""
+    prod = producers(frag)
+    sites = defaultdict(dict)  # (base producer, base word) -> offset -> op
+    pow_reg = {}
+    for o in sorted(frag, key=lambda o: (o.cycle, o.index)):
+        if o.engine != "alu" or o.slot[0] != "+":
+            continue
+        for b_pos, k_pos in ((2, 3), (3, 2)):
+            k = literal_of(frag, prod, o, o.slot[k_pos])
+            base_w = prod[o.index].get(o.slot[b_pos])
+            if k and k > 0 and k % 8 == 0 and base_w is not None and literal_of(frag, prod, o, o.slot[b_pos]) is None:
+                sites[base_w, o.slot[b_pos]].setdefault(k, o)
+                if k & (k - 1) == 0:
+                    pow_reg.setdefault(k, o.slot[k_pos])
+                break
+    new = {}
+    for (_, base), offs in sites.items():
+        for k, o in sorted(offs.items()):
+            p = 1 << (k.bit_length() - 1)
+            while p >= 8 and (k - p) not in offs and k - p != 0:
+                p >>= 1
+            if p < 8 or k - p == 0 or p not in pow_reg:
+                continue
+            prev = offs[k - p]
+            slot = ["+", o.slot[1], prev.slot[1], pow_reg[p]]
+            new[o.index] = Op(o.index, o.cycle, o.engine, slot, [prev.slot[1], pow_reg[p]], o.writes)
+    return [new.get(o.index, o) for o in frag]
 
 
 def read_positions(o: Op) -> list[int]:
@@ -356,7 +429,7 @@ def read_positions(o: Op) -> list[int]:
     return []
 
 
-def startup(groups: int, timeout: float) -> list[dict]:
+def startup(groups: int, timeout: float, exact_memory: bool = True) -> list[dict]:
     forest, inp, mems = images()
     tapes = {"native": ROOT / "artifacts/endpoint/895.kernel.json",
              "880": ROOT / "artifacts/public-kernels/880.kernel.json",
@@ -373,6 +446,11 @@ def startup(groups: int, timeout: float) -> list[dict]:
         common &= set(f)
     rows = []
     for name, (ops, f) in found.items():
+        FOOT.clear()
+        if exact_memory:
+            bundles = [b for b in json.loads(tapes[name].read_text())["instrs"] if b.get("flow") != [["pause"]]]
+            FOOT.update(memory_footprints(ops, bundles, mems["frozen7"], max(f[r][0] for r in common) + 1))
+            FOOT[-1] = (0, 8)  # the header vload of header_read
         targets = set().union(*(f[r][2] for r in common))
         frag = closure(ops, targets)
         variants = [(name, frag)]
@@ -387,6 +465,8 @@ def startup(groups: int, timeout: float) -> list[dict]:
             present = {o.index for o in derived}
             keep = (targets | {-1} | {o.index for o in derived if o.index <= -1000}) & present
             variants.append(("native+header+vconst (NW-B)", closure(derived, keep)))
+            chained = offset_chains_ops(closure(derived, keep))
+            variants.append(("native+header+vconst+chains", closure(chained, keep & {o.index for o in chained})))
         for vname, vops in variants:
             # Single assignment on fresh words (cold start: every live-in is an initial 0).
             vops, _ = rename_fragment(vops, [], mems["frozen7"], producers(vops))
@@ -622,9 +702,11 @@ def main() -> int:
     ap.add_argument("--groups", type=int, default=4)
     ap.add_argument("--timeout", type=float, default=10.0)
     ap.add_argument("--json")
+    ap.add_argument("--conservative-memory", action="store_true",
+                    help="startup: order every store before every later load (no address resolution)")
     args = ap.parse_args()
     if args.which == "startup":
-        rows, common = startup(args.groups, args.timeout)
+        rows, common = startup(args.groups, args.timeout, not args.conservative_memory)
         print("interface roles:", ", ".join(common))
     else:
         rows = drain(args.groups, args.timeout)
