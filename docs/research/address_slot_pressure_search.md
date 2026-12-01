@@ -58,7 +58,12 @@ their observed delay when matched by destination, opcode, engine, and region.
 This softens the ranking without using the archived assignment or excluding
 a form on empirical grounds. The concrete projected bounds apply only while
 the remaining outside instructions are pinned. Recompilation checks the
-actual schedule and scratch independently.
+actual schedule and scratch independently. The successor search starts with a
+validated lift of the setup-only schedule and keeps the source consumer
+placements as a hint. With deterministic time 12, opening 288 consumers
+and four broadcasts gave CP-SAT status `FEASIBLE` and returned the same
+assignment as the setup-only solution. The rebuilt kernel stayed at 897
+cycles and 1,501 peak words. This run does not establish that 897 is optimal.
 
 The historical 895 build issues 24 fewer ALU slots and nine fewer VALU slots
 than the first 897, at a cost of 12 more FLOW slots, with other engine counts
@@ -83,3 +88,6 @@ uv run python -m verification.kernel_dataflow \
 rebuilds SHA-256 `0c623ad617b93fa6f9bac7bb90afcfdf9040bce2e780c85fdc5d5b7ac0be2a93`.
 The default tie behavior still keeps the original incumbent. The opt-in
 scratch tie-break lets the lower-peak kernel flow to downstream experiments.
+For the feedback run, change to `--open-boundary successors` and use the
+saved lower-peak plan as the incumbent. The command rebuilds that plan
+before it reads any timing feedback.
