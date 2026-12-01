@@ -82,8 +82,11 @@ def discover(scheduler):
 
 def select(sites, deterministic_time=1.0):
     """Optimize shared-bias amortization. The all-window assignment is feasible."""
+    eligible = [[site.round, site.group] for site in sites]
+    result = {"sites": [], "eligible_sites": eligible, "pending_sites": eligible,
+              "projected_saved_word_cycles": None, "baseline_fallback": True}
     if not sites:
-        return {"sites": [], "projected_saved_word_cycles": 0}
+        return dict(result, status="NO_CANDIDATES", baseline_fallback=False, projected_saved_word_cycles=0)
     from ortools.sat.python import cp_model
 
     model = cp_model.CpModel()
@@ -112,10 +115,14 @@ def select(sites, deterministic_time=1.0):
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.max_deterministic_time = deterministic_time
-    if solver.Solve(model) != cp_model.OPTIMAL:
-        return {"sites": [], "projected_saved_word_cycles": 0}
-    return {"sites": [[s.round, s.group] for s, use in zip(sites, selected) if solver.Value(use)],
-            "projected_saved_word_cycles": solver.Value(gain)}
+    status = solver.Solve(model)
+    result["status"] = solver.StatusName(status)
+    if status in (cp_model.FEASIBLE, cp_model.OPTIMAL):
+        result.update(sites=[site for site, use in zip(eligible, selected) if solver.Value(use)],
+                      projected_saved_word_cycles=solver.Value(gain), baseline_fallback=False)
+    if status == cp_model.OPTIMAL:
+        result["pending_sites"] = []
+    return result
 
 
 def main():
