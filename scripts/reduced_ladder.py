@@ -637,17 +637,13 @@ def _nwa_loaded(sites: int, background: tuple, native: str, reference: str):
                 side["checked"],
                 cycles=side["marginal"],
                 note=f"{name}: cycles = II per 8-group block {side['ii']} (floor {side['ii_floor']}, "
-                f"attained); issue counts per 8-group block, every shiftable op counted as VALU "
-                f"(the 32-group program was capacity-checked); lanes per block {per['lanes']}",
+                f"attained); issue counts = slots issued per 8-group block (32-group minus 24-group "
+                f"program, both capacity-checked); lanes per block {per['lanes']}",
             )
-            # same unit as the cycles: one 8-group block (from_bundles counted the whole program)
-            prog.issues = {
-                "alu": per["alu"],
-                "valu": per["valu_fixed"] + per["shiftable"],
-                "load": per["load"],
-                "store": per["store"],
-                "flow": per["flow"],
-            }
+            # same unit as the cycles: slots issued per 8-group block, exactly the difference between
+            # the 32- and 24-group programs (one modulo packing, so every block issues the same)
+            big, small = issue_counts(side["code"]), issue_counts(side["code_small"])
+            prog.issues = {e: big[e] - small[e] for e in ENGINES}
             progs.append(prog)
         return Outcome(
             native=progs[0],
