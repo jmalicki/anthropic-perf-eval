@@ -1,5 +1,5 @@
 """Reduced hash-boundary fragment (scripts/research/hash_tail_fragment.py, docs/research/hash-tail-fold.md):
-folding C5 into the hash tail before its last XOR (R28) saves one cycle when the drain is
+folding C5 into the hash tail before its last XOR (R30) saves one cycle when the drain is
 latency-bound. Each lowering's DAG is scheduled by CP-SAT, proved optimal by its bound, and
 executed on the frozen simulator against myhash."""
 import json
