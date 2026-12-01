@@ -579,7 +579,9 @@ def _nwa_loaded(sites: int, background: tuple, native: str, reference: str):
         from scripts.research import child_select_loaded as cl
 
         flow, store = background
-        sides = [cl.marginal(name, sites, flow, store_background=store, shared_bank=True)
+        # only the as-built rows (store background) model the compiler's shared bank; the others
+        # are the design target with a bank per routed group
+        sides = [cl.marginal(name, sites, flow, store_background=store, shared_bank=bool(store))
                  for name in (native, reference)]
         progs = []
         for name, side in zip((native, reference), sides):
