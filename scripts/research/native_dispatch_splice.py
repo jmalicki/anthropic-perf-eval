@@ -2,8 +2,8 @@
 
 This requires the exact archived SSA/kernel pair checked by analyze().  The
 scratch proof uses the unmodified schedule as a conservative lifetime envelope,
-including full vector vselect footprints. The record lifetime still requires an
-independent memory alias proof; replay samples are not that proof.
+including full vector vselect footprints. The memory lifetime check assumes
+the two standard disjoint index/value layouts and single-core execution.
 """
 import json
 from scripts.research.native_dispatch_bound import analyze
@@ -15,6 +15,22 @@ def splice(fixture):
     x=json.load(open(p+'graded.ssa.json')); k=json.load(open(p+'graded.kernel.json')); c=next(z for z in analyze(p+'graded.ssa.json',p+'graded.kernel.json')['candidates'] if z['group']==23)
     ssa={o['id']:o for o in x['ssa_ops']}; defs={int(o['dest'][1:].split('_')[0]):o for o in x['ssa_ops'] if o.get('dest')}; physical={o['id']:o for o in x['ops']}; bits=c['bit_vregs']; addrs=[x['vreg_to_addr'][f'VReg {{ id: {v}, width: Vector }}'] for v in bits]; cut=max(ssa[i]['cycle'] for i in c['old_load_ops'])+1; capture=defs[bits[1]]['cycle']+1
     assert (cut,capture)==(831,785)
+    # The table moves from original group loads at 827..830 to the cut.
+    # Prove the intervening stores use values_p + 48/72, conditional on
+    # the two official layouts' values_p == indices_p + 256 contract.
+    first_load=min(ssa[i]['cycle'] for i in c['old_load_ops'])
+    stores=[o for o in x['ops'] if o['engine']=='store' and first_load<=o['cycle']<cut]
+    assert [(o['cycle'],o['id'],o['opcode']) for o in stores]==[(829,13417,'vstore'),(830,13420,'vstore')]
+    offsets=[]
+    for store in stores:
+     source=ssa[store['id']]['srcs'][0]['VReg']['id']; add=defs[source]
+     assert add['opcode']=='+' and len(add['srcs'])==2
+     left,right=[s['VReg']['id'] for s in add['srcs']]; pointer=defs[left]; constant=defs[right]
+     assert pointer['opcode']=='load' and constant['opcode']=='const_choice'
+     header_id=pointer['srcs'][0]['VReg']['id']; header=defs[header_id]
+     assert header['opcode'] in ('const','const_choice') and header['srcs']==[{'Imm':6}]
+     offsets.append(constant['srcs'][0]['Imm'])
+    assert offsets==[48,72] and all(256+off>=248 for off in offsets)
     events=[[] for _ in range(1536)]
     for o in x['ops']:
      reads=set(o['reads']); writes=set(o['writes'])
