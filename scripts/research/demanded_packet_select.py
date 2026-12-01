@@ -78,6 +78,23 @@ def _pin_hazards(model, lanes, roots, select, view):
             model.add(late >= last_read)
 
 
+def write_safe_select_issues(region, lanes, view, allowed):
+    # Include all destination lanes, even when no value is demanded from them.
+    # At a dead lane, a write may consume only an unobserved scratch version.
+    live_through = {lane.child.word: max(ref[0] for ref in lane.child.readers) for lane in lanes}
+    for word in range(view.dest, view.dest + VLEN):
+        last_read = live_through.get(word, 0)
+        blocked = tuple(region.outside_lifetimes(word))
+        allowed = [tick for tick in allowed if all(
+            max(tick + 1, last_read) < first or tick + 1 > last
+            for first, last in blocked
+        )]
+        if not allowed:
+            return [], word
+
+    return allowed, None
+
+
 def _solve_view(region, lanes, view, bases, caps, seconds, fields):
     left, right, root = fields
     window = region.window
@@ -91,18 +108,9 @@ def _solve_view(region, lanes, view, bases, caps, seconds, fields):
     if not allowed:
         return {"status": "NO_COMMON_SELECT_CYCLE"}, None
 
-    # Include all destination lanes, even when no value is demanded from them.
-    # At a dead lane, a write may consume only an unobserved scratch version.
-    live_through = {lane.child.word: max(ref[0] for ref in lane.child.readers) for lane in lanes}
-    for word in range(view.dest, view.dest + VLEN):
-        last_read = live_through.get(word, 0)
-        blocked = tuple(region.outside_lifetimes(word))
-        allowed = [tick for tick in allowed if all(
-            max(tick + 1, last_read) < first or tick + 1 > last
-            for first, last in blocked
-        )]
-        if not allowed:
-            return {"status": "OUTSIDE_SCRATCH_CONFLICT", "word": word}, None
+    allowed, blocked_word = write_safe_select_issues(region, lanes, view, allowed)
+    if not allowed:
+        return {"status": "OUTSIDE_SCRATCH_CONFLICT", "word": blocked_word}, None
 
     select = model.new_int_var_from_domain(cp_model.Domain.from_values(allowed), "select")
     end = model.new_int_var(window.start + 1, window.stop, "end")
@@ -255,7 +263,7 @@ def verify_splice(tape, region, lanes, report, code, caps, *, fields=(0, 1, 2)):
     return verify_splices(tape, region, [(lanes, report, code)], caps, fields=fields)
 
 
-def verify_splices(tape, region, replacements, caps, *, fields=(0, 1, 2)):
+def verify_splices(tape, region, replacements, caps, *, fields=(0, 1, 2), load_permitted=None):
     """Check a simultaneous substitution and every outside read of the full tape."""
     left, right, root = fields
     new_tape = [{} for _ in tape]
@@ -309,6 +317,7 @@ def verify_splices(tape, region, replacements, caps, *, fields=(0, 1, 2)):
         return keep[origin] if origin is not None else None
 
     cross_inputs = 0
+    moved_loads = 0
     for lanes, report, code, refs in emitted:
         n = len(lanes)
         select = refs[-1]
@@ -319,8 +328,11 @@ def verify_splices(tape, region, replacements, caps, *, fields=(0, 1, 2)):
         for i, (lane, base, offset) in enumerate(zip(lanes, report["packet_bases"], view.offsets, strict=True)):
             vload, xor = refs[i], refs[n + i]
             required = ((lane.pointer, vload[0]), (lane.state, xor[0]), (lane.predicate, select[0]))
+            memory_safe = (vload[0] == lane.load_issue if load_permitted is None
+                           else load_permitted(lane.load, vload[0]))
             if not (
-                code[i] == (lane.load_issue, "load", ("vload", base, lane.pointer.word))
+                memory_safe
+                and code[i][1:] == ("load", ("vload", base, lane.pointer.word))
                 and code[n + i][1:] == ("alu", ("^", lane.root.word, lane.state.word, base + root))
                 and view.dest + offset == lane.child.word and view.predicate + offset == lane.predicate.word
                 and rhs + offset == base + right and lhs + offset == base + left
@@ -331,9 +343,10 @@ def verify_splices(tape, region, replacements, caps, *, fields=(0, 1, 2)):
             ):
                 raise ValueError(f"physical packet version mismatch at {lane.load}")
             cross_inputs += sum(port.producer in region.selected for port, _ in required)
+            moved_loads += vload[0] != lane.load_issue
 
     # Induct over the full tape: outside operands keep their version, all stores
-    # are unchanged, and the new loads use the same pointer and pre-store instant.
+    # are unchanged, and the new loads keep the pointer and its packet version.
     outside_reads = 0
     for (word, origin), readers in region.versions.items():
         for reader in readers:
@@ -342,4 +355,5 @@ def verify_splices(tape, region, replacements, caps, *, fields=(0, 1, 2)):
             if new.source(word, reader[0]) != target(word, origin):
                 raise ValueError(f"outside read of word {word} at {reader} changed scratch version")
             outside_reads += 1
-    return new_tape, {"outside_reads": outside_reads, "cross_candidate_inputs": cross_inputs}
+    return new_tape, {"outside_reads": outside_reads, "cross_candidate_inputs": cross_inputs,
+                      "moved_loads": moved_loads}
