@@ -13,13 +13,13 @@ The provenance tracer follows write provenance through scratch and memory. On ro
 
 **A floor within this family** (my arithmetic, not a solver result). Each round's mix is either `true ^ raw node` or `lazy ^ (node ^ C5)`. A level visited by lazy rounds pays one encode per tree word, `2^d`. A raw round after a lazy round pays 256 restores, and the output needs 256. Encoding levels 0–7 costs 255 and saves a restore at each of their rounds. Depth 8 is an exact tie: 256 encodes or 256 restores. Depths 9 and 10 are cheaper restored, at 512. The minimum is 255 + 256 + 512 + 256 = 1,279, and both the 895 and the 861/864/865 reach it. A lower count needs a form outside this family. [deep-xor-domains](deep-xor-domains.md) rules out a single-op join of raw node and lazy word at the D8–D10 ports.
 
-## The fold (R30)
+## The fold (R28)
 
 Independent cross-checks: W8's per-tree-word lane audit reaches the same conclusion, +23 net lanes against 864 for C5 repair plus tree preprocessing (draft #236, `docs/research/lane-attribution-895-vs-public.md`). W2 certified the drain window for this rewrite ("c5-reassoc"): idle lanes in the last 6 cycles drop from 144 to 116 on the graded 895 graph, which is the bound of the 880/864/865 tapes (draft #241, `scripts/research/endpoint_fill.py`).
 
 What the 864 does differently is where the restore sits on the dependency chain, not how many lanes it costs. Its sole-reader raw-hash fold computes the true word as `(e ^ C5) ^ u` instead of `(e ^ u) ^ C5`, where `u = e >> 16`. `e ^ C5` runs alongside the shift, so the true word is ready one level earlier, at the same op count. This only works when the lazy word `e ^ u` has no other reader. If the branch bit `(e ^ u) & 1` also reads it, folding costs an op.
 
-- Proof: `R30-hash-tail-fold` (the instance with C5 and shift 16, and that the folded word is the reference stage 5) and `R30-hash-tail-fold-general` (any `u`, `k`, either operand order), in `verification/rewrites.py`.
+- Proof: `R28-hash-tail-fold` (the instance with C5 and shift 16, and that the folded word is the reference stage 5) and `R28-hash-tail-fold-general` (any `u`, `k`, either operand order), in `verification/rewrites.py`.
 - Reduced fragment: `scripts/research/hash_tail_fragment.py`. G groups, from the mixed word to the stored true hash, VALU 6 and STORE 2, no scalar shift. Each lowering's DAG gets a CP-SAT makespan, and the emitted schedule is executed on the frozen simulator. Every stored word is checked against `myhash`.
 
 | Groups | Stagger | VALU ops | restore-after (bound) | fold-before (bound) | Saved |
@@ -37,6 +37,6 @@ The fold saves exactly one cycle when the drain is latency-bound and nothing whe
 ```sh
 # provenance of the adjusted node and the C5 XOR totals (public tapes: docs/research/public-kernels/README.md)
 uv run python -m scripts.research.node_c5_provenance artifacts/public-kernels/864.kernel.json --rounds 7,8,9 --seed 9241
-uv run python -m verification.rewrites            # R30-hash-tail-fold, R30-hash-tail-fold-general
+uv run python -m verification.rewrites            # R28-hash-tail-fold, R28-hash-tail-fold-general
 uv run python -m scripts.research.hash_tail_fragment --groups 1,2,4,8 --stagger 0,1,2,4
 ```

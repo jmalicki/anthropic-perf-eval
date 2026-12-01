@@ -9,7 +9,7 @@ used; no op is shifted to scalar ALU.
 Two lowerings of the restore of the deferred stage-5 constant C5:
 
 * ``restore-after`` (native 895 at round 15): ``l = e ^ u; h = l ^ C5`` (three levels after e).
-* ``fold-before`` (rule ``hash-tail-fold``, R30; the 861/864 form): ``f = e ^ C5; h = f ^ u``.
+* ``fold-before`` (rule ``hash-tail-fold``, R28; the 861/864 form): ``f = e ^ C5; h = f ^ u``.
 
 Same op count. For each lowering the script builds the DAG, finds the minimum makespan with
 CP-SAT (exact: OPTIMAL is required, so the number is a lower bound for that DAG and the
