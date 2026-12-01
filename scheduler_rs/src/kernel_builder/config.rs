@@ -1142,6 +1142,11 @@ impl ProblemSpec {
     /// 3. the word range each record table stores or reads is disjoint from the ranges the
     ///    family tables store or read (index storage is shared, the tables are written at entry
     ///    and live for the whole kernel, so their time windows always overlap).
+    ///
+    /// The Values tenants are covered elsewhere: anchor banks are checked against every record
+    /// table in `check_packet_anchor_banks` (and the family lives in Indices only), and the R7
+    /// grandchild bank's windows are chosen by `packet-grandchild-bank` with a physical lease
+    /// check against every memory op of the program, record setup stores included.
     fn check_records_beside_family(&self) -> Result<(), String> {
         let deep = (self.packet_groups > 0).then(|| self.deep_packet_table());
         let shallow = self.shallow_packet_groups.iter().any(|&n| n > 0).then(|| self.shallow_packet_table());

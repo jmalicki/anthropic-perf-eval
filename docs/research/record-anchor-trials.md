@@ -43,7 +43,7 @@ uv run python -m scripts.research.deep_cone_rung OUT/half.kernel.json --cycles 9
   - the record's stored or read word range is disjoint from every family table's range. All are entry-to-end tenants, so their time windows always overlap and only words can separate them.
 - Without the family the old checks apply unchanged.
 
-**Dose test once compiled.** On the 895 plan, take groups 28–31 off the family: `packet_groups` 28, shallow counts 28. Give those groups D3/D5 records with half-anchors, in leased Values words clear of the R7 bank. Then run the rung, PROVED/PASSED, and the greedy neighbourhood against the unchanged plan. The R7 grandchild bank and anchor banks live in Values and are not yet in the lease check; validation would catch a collision, and adding them is the next refinement.
+**Dose test once compiled.** On the 895 plan, take groups 28–31 off the family: `packet_groups` 28, shallow counts 28. Give those groups D3/D5 records with half-anchors, in leased Values words clear of the R7 bank. Then run the rung, PROVED/PASSED, and the greedy neighbourhood against the unchanged plan. The Values tenants are already lease-checked elsewhere. Anchor banks are checked against every record table (`check_packet_anchor_banks`), and the family lives in Indices only. The R7 grandchild bank picks its windows in the `packet-grandchild-bank` transform, with a physical lease check against every memory op of the program, record setup stores included. So leased-Values records cannot collide with either.
 
 ## Piece (i): half-anchors to raw-tree D7 nodes (design)
 
