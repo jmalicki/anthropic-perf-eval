@@ -68,6 +68,8 @@ def test_only_compiler_built_natives_are_marked_compiler():
             assert rung.native_kind == "hand-emitter", name
         if rung.native_kind == "compiler":
             assert name.startswith(("cold/", "public-bank/")) or "/generic-vs-" in name, name
+        if rung.family == "external":
+            assert rung.native_kind == "none", name
 
 
 def test_register_refuses_duplicates():
@@ -244,7 +246,7 @@ def test_markdown_and_doc_from_saved_results(tmp_path):
     }
     table = ladder.markdown_table(results)
     assert (
-        "| `bank-handoff/full` | full | research-synth | 5 | — | NO-REFERENCE | "
+        "| `bank-handoff/full` | W1 | full | research-synth | 5 | — | NO-REFERENCE | 0 | "
         "≥5 (native lowering family; CP-SAT OPTIMAL)"
     ) in table
     # the saved "BEAT by 1" is re-rendered from the registry: a research synthesizer never reads as a pass
@@ -264,3 +266,37 @@ def test_markdown_and_doc_from_saved_results(tmp_path):
 def test_committed_doc_matches_registry():
     problems = ladder.check_doc((ROOT / "docs" / "research" / "reduced-ladder.md").read_text())
     assert problems == [], problems
+
+
+def test_gate_fails_on_anything_but_match_or_beat(capsys):
+    a, b = "cold/h4-b32-r5/native-base", "cold/h4-b32-r5/native-packet"  # compiler-built natives
+    results = {
+        "rungs": {
+            a: {"verdict": "BEAT by 1"},
+            b: {"verdict": "LOSE by 2"},
+            "warm-packet/full": _entry(Outcome(native=_program(4), reference=_program(5)), "x"),
+        }
+    }
+    assert ladder.gate([a], results) == 0
+    assert ladder.gate([a, b], results) == 1
+    assert ladder.gate(["warm-packet/full"], results) == 1  # research synthesizer: HAND-WRITTEN BEAT
+    assert ladder.gate(["spec-packet/full"], results) == 1  # not run
+    assert ladder.gate(["startup/first-bundles"], results) == 1  # placeholder
+    out = capsys.readouterr().out
+    assert f"FAIL  {b}" in out and "FAIL  warm-packet/full" in out
+
+
+def test_deficiencies_order_losses_by_size_then_missing_native():
+    results = {
+        "rungs": {
+            "slice/h10-b32-r16/895-vs-880": {"verdict": "LOSE by 4"},
+            "slice/h10-b64-r16/895-vs-880": {"verdict": "LOSE by 40"},
+            "880-group-packet/full": {"verdict": "NO-NATIVE"},
+            "warm-packet/full": {"verdict": "BEAT by 1"},
+        }
+    }
+    names = [row[2] for row in ladder.deficiencies(results)]
+    assert names.index("slice/h10-b64-r16/895-vs-880") < names.index("slice/h10-b32-r16/895-vs-880")
+    assert names.index("slice/h10-b32-r16/895-vs-880") < names.index("880-group-packet/full")
+    assert "warm-packet/full" in names  # hand-written: open until the compiler emits it
+    assert "spec-packet/full" not in names  # not run: not listed as a defect

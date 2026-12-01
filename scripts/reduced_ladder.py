@@ -156,10 +156,19 @@ class Rung:
     cost: str = "light"  # light (seconds) | medium (native builds / CP-SAT < 1 min) | heavy
     needs: str = ""  # for placeholders: what would fill the missing side
     doc: str = ""
+    # Gate bookkeeping (WORKER_RULES: every LOSE / NO-NATIVE rung is a tracked defect).
+    owner: str = "W1"
+    fix: str = ""  # the optimisation known to close the defect, if any
+    fix_state: str = "not started"  # not started | hand-written match | compiler emits it | landed
+    reported: str = ""  # external rungs: the owner's reported verdict and where (not run here)
 
     @property
     def caps(self) -> dict[str, int]:
         return MACHINE_CAPS[self.machine.split()[0]]
+
+
+FIX_STATES = ("not started", "hand-written match", "compiler emits it", "landed")
+PASSING = ("MATCH", "BEAT")
 
 
 @dataclass
@@ -998,6 +1007,90 @@ for _name, _family, _iface, _why, _needs in PLACEHOLDERS:
 
 
 # ============================================================================
+# Rungs owned by other streams (run in their PRs until they register here)
+# ============================================================================
+
+EXTERNAL = (
+    # name, owner, where, known fix, state
+    (
+        "startup/4",
+        "W2",
+        "PR #241 / #252 (scripts/research/endpoint_rungs.py)",
+        "R30 header read, R35 pointer increments",
+        "not started",
+    ),
+    ("startup/8", "W2", "PR #241 / #252", "R30 header read, R35 pointer increments", "not started"),
+    ("drain/8", "W3", "PR #254 + tail reallocation", "R28 hash-tail fold, tail scratch reallocation", "not started"),
+    ("setup/cached-pairs", "NW-B", "PR #257", "cached-pair setup fix", "compiler emits it"),
+    ("setup/all-broadcasts", "NW-B", "PR #251", "R32 vector constants from a ones vector", "not started"),
+    ("setup/addr-arms", "NW-B", "PR #251", "", "not started"),
+    ("nwa-loaded/*", "W8", "PR #245", "R29 bilinear address, R31 signed offset, R33", "not started"),
+    ("hash-tail/fragment", "W3", "PR #253", "R28 hash-tail fold", "not started"),
+)
+
+for _name, _owner, _where, _fix, _state in EXTERNAL:
+    register(
+        Rung(
+            name=_name,
+            family="external",
+            interface=f"see {_where}",
+            machine="full 12/6/2/2/1",
+            contract="see the owner's PR",
+            native_how="owner's PR",
+            reference_how="owner's PR",
+            reference_kind="none",
+            native_kind="none",
+            run=None,
+            owner=_owner,
+            fix=_fix,
+            fix_state=_state,
+            reported=f"run in {_where}; verdict not imported",
+            needs=f"register the runnable rung here ({_where})",
+        )
+    )
+
+
+def annotate(prefix: str, **fields) -> None:
+    if fields.get("native_kind", "none") not in NATIVE_KINDS:
+        raise ValueError(f"unknown native_kind {fields['native_kind']!r}")
+    for name, rung in RUNGS.items():
+        if name.startswith(prefix):
+            for key, value in fields.items():
+                setattr(rung, key, value)
+
+
+annotate(
+    "warm-packet/",
+    fix_state="hand-written match",
+    fix="emit the packet lowering from the compiler (spec-packet inference is the route)",
+)
+annotate(
+    "spec-packet/",
+    fix_state="hand-written match",  # spec_packet_choice is a research synthesizer (#232)
+    fix="packet reads inferred from the scalar spec",
+)
+annotate("880-group-packet/", fix="8-lane packet lowering (extend warm-packet to the full group)")
+annotate("kiet865-", owner="W5", fix="4-word record D5/D6 lowering")
+annotate("861-", owner="W5", fix="native lowering on the exported 861 boundary")
+annotate("startup/first-bundles", owner="W2")
+annotate("drain/final-stores", owner="W2")
+annotate("shallow/d0-d2", owner="W4")
+annotate("deep/d5-d9-readout", owner="W5")
+annotate("d10/scalar-payload", owner="W6")
+annotate("hash/boundary-c5-tail", owner="W3")
+for _name, _rung in RUNGS.items():
+    if "/generic-vs-" in _name:
+        _rung.fix = "Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan)"
+    elif "/895-vs-" in _name:
+        _rung.fix = (
+            "provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest "
+            "path); re-allocate before acting on the verdict"
+        )
+    if _rung.run is None and _rung.family != "external":
+        _rung.native_kind = "none"
+
+
+# ============================================================================
 # Driver
 # ============================================================================
 
@@ -1093,6 +1186,11 @@ def _fmt_cycles(program: dict | None) -> str:
     return str(program["cycles"])
 
 
+def table_rungs() -> list[str]:
+    """Rungs in the results table: every registered rung except external ones (run in their owners' PRs)."""
+    return [n for n, r in RUNGS.items() if r.family != "external"]
+
+
 def entry_verdict(name: str, entry: dict) -> str:
     """The verdict of a saved entry, recomputed from the current registry (kinds may have been
     corrected since the run); errors, refusals and missing inputs keep their status and note."""
@@ -1112,13 +1210,71 @@ def not_run_text(rung: Rung) -> str:
     return f"not run at this revision{needs}"
 
 
+def native_minus_bound(native: dict | None, bounds: list[dict]) -> str:
+    """Native cycles minus the strongest bound that covers the native side (its own lowering
+    family or op graph, or the interface). Never a bound on the reference's graph."""
+    if not native or native.get("cycles") is None or native.get("cycles_kind") != "executed":
+        return "—"
+    own = [b["cycles"] for b in bounds if b["applies_to"].startswith(("native", "interface"))]
+    return str(native["cycles"] - max(own)) if own else "—"
+
+
+def rung_status(name: str, results: dict) -> str:
+    rung = RUNGS[name]
+    if rung.run is None:
+        return placeholder_outcome(rung)
+    entry = results["rungs"].get(name)
+    if entry is None:
+        return "NOT RUN"
+    # recomputed from the registry (native/reference kinds, solver status) when the entry has its outcome
+    return entry_verdict(name, entry) if "outcome" in entry and "status" in entry else entry["verdict"]
+
+
+def deficiencies(results: dict) -> list[tuple]:
+    """Open defects, most severe first: LOSE (by size), NO-NATIVE, other unresolved, then
+    hand-written matches and beats (the compiler does not emit them yet)."""
+    rows = []
+    for name, rung in RUNGS.items():
+        status = rung_status(name, results)
+        if status.startswith("LOSE by "):
+            rows.append((0, -int(status.split()[-1]), name, rung, status))
+        elif status == "NO-NATIVE":
+            rows.append((1, 0, name, rung, status))
+        elif rung.family == "external":
+            rows.append((2, 0, name, rung, rung.reported))
+        elif (
+            status.split()[0] in (*PASSING, "HAND-WRITTEN") and rung.native_kind != "compiler" and "LOSE" not in status
+        ):
+            rows.append(
+                (
+                    3,
+                    0,
+                    name,
+                    rung,
+                    status
+                    if status.startswith("HAND-WRITTEN")
+                    else f"{status} (hand-written native: {rung.native_kind})",
+                )
+            )
+        elif status.split()[0] not in PASSING and status not in ("NO-REFERENCE", "NOT RUN"):  # errors
+            rows.append((2, 0, name, rung, status))
+    return sorted(rows, key=lambda r: (r[0], r[1], r[2]))
+
+
+def deficiency_table(results: dict) -> str:
+    lines = ["| Rung | Owner | Status | Known fix | Fix state |", "|---|---|---|---|---|"]
+    for _, _, name, rung, status in deficiencies(results):
+        lines.append(f"| `{name}` | {rung.owner} | {status} | {rung.fix or '—'} | {rung.fix_state} |")
+    return "\n".join(lines)
+
+
 def markdown_table(results: dict, names=None) -> str:
     rows = [
-        "| Rung | Machine | Native kind | Native cycles | Reference cycles | Verdict | Bounds | "
-        "Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind | Measured at |",
-        "|---|---|---|---:|---:|---|---|---|---|---|---|",
+        "| Rung | Owner | Machine | Native kind | Native cycles | Reference cycles | Verdict | Native − bound | "
+        "Bounds | Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind | Measured at |",
+        "|---|---|---|---|---:|---:|---|---:|---|---|---|---|---|",
     ]
-    for name in names or RUNGS:
+    for name in names or table_rungs():
         rung = RUNGS[name]
         entry = results["rungs"].get(name)
         if rung.run is None:
@@ -1131,10 +1287,12 @@ def markdown_table(results: dict, names=None) -> str:
             native, reference, bounds = outcome["native"], outcome["reference"], outcome["bounds"]
             verdict_text = entry_verdict(name, entry)
         bound_text = "; ".join(f"≥{b['cycles']} ({b['applies_to']}; {b['how']})" for b in bounds) or "—"
+        gap = native_minus_bound(native, bounds)
         rows.append(
-            f"| `{name}` | {rung.machine.split()[0]} | {rung.native_kind} | {_fmt_cycles(native)} | "
-            f"{_fmt_cycles(reference)} | {verdict_text} | {bound_text} | {_fmt_issues(native)} | "
-            f"{_fmt_issues(reference)} | {rung.reference_kind} | {_fmt_measured(entry)} |"
+            f"| `{name}` | {rung.owner} | {rung.machine.split()[0]} | {rung.native_kind} | "
+            f"{_fmt_cycles(native)} | {_fmt_cycles(reference)} | {verdict_text} | {gap} | {bound_text} | "
+            f"{_fmt_issues(native)} | {_fmt_issues(reference)} | {rung.reference_kind} | "
+            f"{_fmt_measured(entry)} |"
         )
     return "\n".join(rows)
 
@@ -1219,10 +1377,12 @@ def doc_text(results: dict) -> str:
     revisions = sorted({entry.get("revision", "?") for entry in results["rungs"].values()})
     runnable = [n for n, r in RUNGS.items() if r.run is not None]
     run = [n for n in runnable if n in results["rungs"]]
-    placeholders = len(RUNGS) - len(runnable)
+    external = sum(r.family == "external" for r in RUNGS.values())
+    placeholders = len(RUNGS) - len(runnable) - external
     measured = (
         f"**{len(run)} of {len(runnable)} runnable rungs were run for this table; {len(runnable) - len(run)} "
-        f"were not run and carry no verdict or number** ({placeholders} further rungs are placeholders). "
+        f"were not run and carry no verdict or number** ({placeholders} further rungs are placeholders; "
+        f"{external} external rungs run in their owners' PRs and are listed only under Open deficiencies). "
         + (
             f"Revisions in this table: {', '.join(f'`{r}`' for r in revisions)}."
             if revisions
@@ -1230,7 +1390,15 @@ def doc_text(results: dict) -> str:
         )
     )
     return (
-        DOC_HEAD + f"\n{measured}\n\n## Results\n\n" + markdown_table(results) + "\n\n## Rungs\n\n" + rung_catalogue()
+        DOC_HEAD + f"\n{measured}\n\n## Open deficiencies\n\n"
+        "Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-12-01), most severe "
+        "first; hand-written matches stay open until the compiler emits the form at that shape. NO-REFERENCE "
+        "rungs are not defects of the compiler and are listed only in the results.\n\n"
+        + deficiency_table(results)
+        + "\n\n## Results\n\n"
+        + markdown_table(results)
+        + "\n\n## Rungs\n\n"
+        + rung_catalogue()
     ).rstrip() + "\n"
 
 
@@ -1240,7 +1408,7 @@ def write_doc(path: Path, results: dict) -> None:
 
 def check_doc(text: str) -> list[str]:
     """Differences between a results doc and the registry: the catalogue section must equal
-    rung_catalogue() and the results table must list exactly the registered rungs, in order."""
+    rung_catalogue() and the results table must list exactly the registered (non-external) rungs, in order."""
     problems = []
     if "\n## Rungs\n\n" not in text or "\n## Results\n\n" not in text:
         return ["missing '## Results' or '## Rungs' section"]
@@ -1249,8 +1417,8 @@ def check_doc(text: str) -> list[str]:
         problems.append("the '## Rungs' catalogue differs from rung_catalogue(); regenerate with --write-doc")
     table = text.split("\n## Results\n\n", 1)[1].split("\n## ", 1)[0]
     listed = [line.split("`")[1] for line in table.splitlines() if line.startswith("| `")]
-    if listed != list(RUNGS):
-        missing, extra = set(RUNGS) - set(listed), set(listed) - set(RUNGS)
+    if listed != table_rungs():
+        missing, extra = set(table_rungs()) - set(listed), set(listed) - set(table_rungs())
         problems.append(
             f"results table rungs differ from the registry (missing {sorted(missing)}, "
             f"unregistered {sorted(extra)}, or out of order)"
@@ -1288,6 +1456,13 @@ def main(argv=None) -> int:
     parser.add_argument("--markdown", action="store_true", help="print the table from saved results; run nothing")
     parser.add_argument("--write-doc", type=Path, help="write the results doc from saved results; run nothing")
     parser.add_argument("--check-doc", type=Path, help="check a results doc against the registry; run nothing")
+    parser.add_argument(
+        "--gate",
+        action="store_true",
+        help="exit 1 unless every selected rung (--rung/--prefix/--family) is MATCH or BEAT in "
+        "the saved results; with --fresh, run the runnable ones first",
+    )
+    parser.add_argument("--fresh", action="store_true", help="with --gate: run the selected rungs before gating")
     parser.add_argument("--child", help=argparse.SUPPRESS)
     parser.add_argument("--child-result", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -1312,6 +1487,14 @@ def main(argv=None) -> int:
             print(f"{args.check_doc}: {problem}")
         return 1 if problems else 0
     results = load_results(out)
+    if args.gate:
+        if not (args.rung or args.prefix or args.family):
+            parser.error("--gate needs the rungs it gates on (--rung, --prefix or --family)")
+        gated = gate_select(args)
+        if args.fresh:
+            runnable = [n for n in gated if RUNGS[n].run is not None]
+            run_rungs(runnable, out, args.cases, results)
+        return gate(gated, results)
     if args.markdown or args.write_doc:
         if args.write_doc:
             write_doc(args.write_doc, results)
@@ -1320,14 +1503,48 @@ def main(argv=None) -> int:
         return 0
 
     names = select(args)
+    run_rungs(names, out, args.cases, results)
+    print()
+    print(markdown_table(results, names))
+    return 0
+
+
+def gate_select(args) -> list[str]:
+    if args.rung:
+        unknown = [n for n in args.rung if n not in RUNGS]
+        if unknown:
+            raise SystemExit(f"unknown rung(s): {unknown}; see --list")
+        return list(args.rung)
+    names = list(RUNGS)
+    if args.family:
+        names = [n for n in names if RUNGS[n].family in args.family]
+    if args.prefix:
+        names = [n for n in names if any(n.startswith(p) for p in args.prefix)]
+    if not names:
+        raise SystemExit("--gate selected no rung")
+    return names
+
+
+def gate(names: list[str], results: dict) -> int:
+    failed = 0
+    for name in names:
+        status = rung_status(name, results)
+        ok = status.split()[0] in PASSING
+        failed += not ok
+        print(f"{'PASS' if ok else 'FAIL'}  {name:48} {status}  owner={RUNGS[name].owner}")
+    print(f"gate: {len(names) - failed}/{len(names)} rungs MATCH or BEAT")
+    return 1 if failed else 0
+
+
+def run_rungs(names: list[str], out: Path, cases: int, results: dict) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    ctx = Context(out=out, cases=args.cases)
+    ctx = Context(out=out, cases=cases)
     revision = git_revision()
     for name in names:
         entry = run_isolated(name, ctx)
         # Each entry carries its own revision, cases and time: results.json is merged per rung,
         # so rows of one table can come from different runs.
-        entry.update(revision=revision, cases=args.cases, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        entry.update(revision=revision, cases=cases, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         results["rungs"][name] = entry
         results.pop("meta", None)  # a table-wide revision would mislabel rows from earlier runs
         (out / "results.json").write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
@@ -1338,9 +1555,6 @@ def main(argv=None) -> int:
             + (f"  {entry['error']}" if entry.get("error") else ""),
             flush=True,
         )
-    print()
-    print(markdown_table(results, names))
-    return 0
 
 
 if __name__ == "__main__":
