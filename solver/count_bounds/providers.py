@@ -185,7 +185,7 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0):
     status = solver.Solve(model)
     result = {
         "status": solver.StatusName(status), "objective": None, "objective_lower": None,
-        "covers": [], "ties_complete": False, "baseline": problem.baseline,
+        "covers": [], "ties_complete": False, "tie_status": "UNRESOLVED", "baseline": problem.baseline,
     }
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return result
@@ -203,12 +203,14 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0):
         return result
     model.Add(bound == best)
     model.ClearObjective()
+    result["tie_status"] = "LIMIT"
     while len(result["covers"]) < tie_limit:
         status = solver.Solve(model)
         if status == cp_model.INFEASIBLE:
-            result["ties_complete"] = True
+            result.update(ties_complete=True, tie_status="EXHAUSTED")
             break
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            result["tie_status"] = solver.StatusName(status)
             break
         record()
     return result
