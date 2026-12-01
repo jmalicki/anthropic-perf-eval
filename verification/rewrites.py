@@ -1313,6 +1313,22 @@ def check_chain_grandchild_address(ctx=None) -> tuple[str, str, float, dict]:
     return _refute("R39-chain-grandchild-address", emitted != wanted, ctx=ctx)
 
 
+def check_chain_table_below_d9(ctx=None) -> tuple[str, str, float, dict]:
+    """R39 placement: the tree-resident depth-7 table (4-word records at heap 0, node m at
+    4 (m - 127)) writes only heap words below 511, the first depth-9 node, except the last
+    record's pad (word 511), which setup writes back with the tree's own word; so every
+    depth-9/10 read (heap >= 511) sees the original tree. Words are compared as integers."""
+    m, k = Int("m"), Int("k")
+    word = 4 * (m - 127) + k
+    in_table = And(m >= 127, m <= 254, k >= 0, k <= 3)
+    record_word = And(in_table, k <= 2)  # fields 0..2; k = 3 is the pad
+    return _refute("R39-chain-table-below-d9",
+                   And(record_word, word >= 511),
+                   And(in_table, k == 3, word >= 511, Not(word == 511)),
+                   And(in_table, word < 0),
+                   ctx=ctx)
+
+
 def check_chain_grandchild_address_needs_stride_four(ctx=None) -> tuple[str, str, float, dict]:
     """R39 guard: at a 3-word stride the offset depends on the node (SAT)."""
     emitted, wanted = _chain_address(3, ctx)
@@ -1371,6 +1387,7 @@ REWRITE_CHECKS = [
     ("R34-bilinear-table-non-overlap", "The 864 shared D3/D5 record table: 40 records pairwise disjoint", check_bilinear_table_non_overlap),
     ("R34-bilinear-table-needs-spacing", "With D5 strides (4, 8) records collide (SAT)", check_bilinear_table_needs_spacing),
     ("R39-chain-grandchild-address", "Heap-ordered 4-word records: p - 2b - b' + (6 - h + 4F - lane) = forest_p + grandchild - lane", check_chain_grandchild_address),
+    ("R39-chain-table-below-d9", "Tree-resident D7 records at heap 0 write below 511 except the written-back pad 511", check_chain_table_below_d9),
     ("R39-chain-grandchild-address-needs-stride-four", "At a 3-word stride the offset depends on the node (SAT)", check_chain_grandchild_address_needs_stride_four),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
