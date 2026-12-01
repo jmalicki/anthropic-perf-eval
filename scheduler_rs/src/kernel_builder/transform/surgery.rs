@@ -206,6 +206,20 @@ pub(super) fn recompute_alternatives_depth(
             if foreign(i) {
                 return own.iter().filter(|e| e.is_ready(&available)).cloned().collect();
             }
+            if max_alu_depth.is_none() {
+                // Header mode: keep every alternative the op already has and add up to two
+                // more that read the new producers, so the model only gains options (the
+                // generator's `take(2)` would otherwise let a lane-based alternative displace
+                // an existing one, and the feature model would not contain the control's).
+                let mut alts = own.clone();
+                let new: Vec<ConstEncoding> = crate::types::compute_const_encodings_alu_ready_depth(value, &available, 4, None)
+                    .into_iter()
+                    .filter(|e| !alts.contains(e))
+                    .take(2)
+                    .collect();
+                alts.extend(new);
+                return alts;
+            }
             let mut alts = vec![ConstEncoding::Load, ConstEncoding::AddImm { value }];
             alts.extend(crate::types::compute_const_encodings_alu_ready_depth(value, &available, 2, max_alu_depth));
             alts

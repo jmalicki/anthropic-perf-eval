@@ -121,6 +121,13 @@ mod tests {
         mark_header_constants(&mut q, HeaderShape { rounds: 16, batch_size: 256, ..SHAPE });
         let lanes = q.ops.iter().find_map(|o| o.lane_constants.clone()).unwrap();
         assert_eq!(lanes[..4], [Some(16), Some(2047), Some(256), Some(10)]);
+        // Header mode only adds alternatives: every alternative the program had is kept.
+        let before = program(true);
+        for (o, b) in q.ops.iter().zip(before.ops.iter()) {
+            if let (Some(after), Some(prior)) = (&o.const_alternatives, &b.const_alternatives) {
+                assert!(prior.iter().all(|e| after.contains(e)), "{:?} lost from {:?}", prior, after);
+            }
+        }
         // Recomputed alternatives read the lanes: 26 = 10 + 16 (16 = rounds lane of `q`).
         let alts = q.ops.iter().find(|o| o.produces_constant == Some(26)).unwrap().const_alternatives.clone().unwrap();
         assert!(alts.contains(&crate::types::ConstEncoding::Add { a_value: 10, b_value: 16 }), "{:?}", alts);
