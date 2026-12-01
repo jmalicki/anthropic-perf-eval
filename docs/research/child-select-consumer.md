@@ -136,7 +136,7 @@ To use all 96 sites in the overlap form, FLOW has to come down. We issue 158 mor
 | R10 | 1 (32) | 0 | d10 window address | — | (not matched) |
 | R9 | 1 (32) | 3 (96) | | 864 spends 64 more here | −64 |
 
-- **Lane-neutral funding.** The R3 and R14 rows each replace one vselect with the same FMA's signed-offset form. The identity is placement-dependent, like NW-C: the 8 addresses `C_{b1} − A_{b0}(1+b2)` must be distinct record positions. The Z3 proofs are in draft PR #244: R28 for the parity half, `lazy | 0xFFFFFFFE = −(1+b)`, and R29 for the four addresses being distinct under stride conditions. That the table places each record at its address is still the emitter's obligation.
+- **Lane-neutral funding.** The R3 and R14 rows each replace one vselect with the same FMA's signed-offset form. The identity is placement-dependent, like NW-C: the 8 addresses `C_{b1} − A_{b0}(1+b2)` must be distinct record positions. The Z3 proofs are in draft PR #244: R31 for the parity half, `lazy | 0xFFFFFFFE = −(1+b)`, and R29 for the four addresses being distinct under stride conditions. That the table places each record at its address is still the emitter's obligation.
 - **What funding buys.** The R3 and R14 rows alone free 64 FLOW, which is enough for all 96 overlap sites at 880: 846 + 96 − 64 = 878. At 876 the R8 row is also needed (846 + 96 − 96 = 846, or less with W5).
 - **Recommended Stage 1 order** [I]:
   1. R4 overlap (32 sites, +32 FLOW, within the current slack at 880).
@@ -157,7 +157,7 @@ The one-group rungs above measure latency. The lever is capacity, so these rungs
 |---|---|---|
 | native-today | pack-XOR | our addresses: 3 vselects + FMA at R3; 2 FMAs + 1 vselect at R5 |
 | rewrite-overlap / 880-form | overlap at every site | ours (the 880's R3 address is the same) |
-| 864-form | overlap | bilinear addresses (R28, R29: 2 vselects + FMA at R3; 1 vselect + 1 FMA at R5) |
+| 864-form | overlap | bilinear addresses (R31, R29: 2 vselects + FMA at R3; 1 vselect + 1 FMA at R5) |
 | native-route6, rewrite-route6, 864-route6 | the 880's bit-addressed memory route at R6; pack-XOR, overlap, overlap respectively at R4 | as the first part of the name |
 
 **The measure.** The rung measures the steady state with blocks of 8 groups. The initiation interval (II) is the number of cycles one more block adds, in executed bundles: 32 groups against 24.
@@ -225,7 +225,7 @@ Hypothesis: Stage 1 should keep dual-arm where the chain is critical and FLOW is
 - Its memory-route groups (5–7, 16–31) are the late ones, with median slack 10 and minimum 1.
 - FLOW is busy in all 7 cycles around every R6 site in both sets. Over the whole run LOAD, FLOW and pooled lanes are 99–100% busy in every 80-cycle window up to cycle 720.
 
-So the 880's split is not local criticality. It is a global resource balance, where the number of route sites is limited by the spare LOAD and STORE capacity. In this sample the route sites are also the late groups, which are on the critical path. **The policy to record:** choose site forms by the joint budget. Use latency (dual-arm saves one operation after the hash) as a tiebreak for groups on the tail, not as the primary rule.
+So the 880's split is not local criticality (measured on the tape, seed 123: dual-arm median slack 78 cycles, minimum 42; route median 10, minimum 1). It is a global resource balance, where the number of route sites is limited by the spare LOAD and STORE capacity. In this sample the route sites are also the late groups, which are on the critical path. **The policy to record:** choose site forms by the joint budget. Use latency (dual-arm saves one operation after the hash) as a tiebreak for groups on the tail, not as the primary rule.
 
 ## Prior evidence, build plan and the route lowering
 
