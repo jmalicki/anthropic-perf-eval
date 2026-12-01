@@ -868,7 +868,29 @@ class _TemporalMemory(_WrittenMemory):
                 delta, mask = copy
                 original = self.terms.linear(delta, [(address, 1)])
                 return self.terms.xor([self.terms.mem(original), self.terms.const(mask)])
+        if term[0] == "lin":
+            words = self.covered_affine_words(term)
+            if words is not None:
+                # Every possible address is already in the overlay, so the last
+                # unmatched case must be the first word. Atom correlations may
+                # add unreachable words to this switch, never remove a real one.
+                result = self.words[words[0]]
+                for word in words[1:]:
+                    result = self.terms.ite_eq(address, self.terms.const(word), self.words[word], result)
+                return result
         return super().load(address)
+
+    def covered_affine_words(self, linear):
+        _, constant, coefficients = linear
+        values = {constant}
+        for atom, factor in coefficients:
+            low, high = self.terms.iv[atom]
+            if high - low > 64:
+                return None
+            values = {(base + factor*x) % MOD for base in values for x in range(low, high+1)}
+            if len(values) > 128:
+                return None
+        return sorted(values) if values.issubset(self.words) else None
 
     def candidate_words(self, address):
         possible = self.possible.get(address)
