@@ -203,7 +203,15 @@ def _actual_work(ops, i, engine, terms):
     kind = ops[i][0]
     shift, fma, load_path = terms["shift"], terms["fma"], terms["load_path"]
     if kind == "select":
-        return If(Not(fma[i]), 1, 0) if engine == "flow" else 0
+        # FLOW path: one FLOW slot. Multiply-add path: at least its multiply_add, one VALU
+        # slot (VLEN joint lanes); the delta subtract may be shared (CSE), so it is not charged.
+        if engine == "flow":
+            return If(Not(fma[i]), 1, 0)
+        if engine == "valu":
+            return If(fma[i], 1, 0)
+        if engine == "joint":
+            return LANES if _UNSOUND_SELECT_JOINT else If(fma[i], LANES, 0)
+        return 0
     if kind == "const":
         if engine == "load":
             return If(load_path[i], 1, 0)
@@ -237,7 +245,7 @@ def _row_violations(ops, M, terms, tail_counts_own_cycle=False, bucket=2, vb_lat
     if tail_counts_own_cycle:
         return Or(viol) if viol else False
     # Literal rows over head windows and tail windows (all thresholds).
-    for e in ["valu", "alu", "load", "flow"]:
+    for e in ["valu", "alu", "load", "store", "flow", "joint"]:
         for side, values in (("head", head), ("tail", tail)):
             for t in range(1, max(values) + 1):
                 work = [_actual_work(ops, i, e, terms) for i in range(n) if values[i] >= t]
@@ -300,6 +308,19 @@ def _row_violations(ops, M, terms, tail_counts_own_cycle=False, bucket=2, vb_lat
     return Or(viol) if viol else False
 
 
+_UNSOUND_SELECT_JOINT = False
+
+
+def _with_unsound_select_joint(fn):
+    """Run fn() with a select charged in the joint row on both paths (negative check)."""
+    global _UNSOUND_SELECT_JOINT
+    _UNSOUND_SELECT_JOINT = True
+    try:
+        return fn()
+    finally:
+        _UNSOUND_SELECT_JOINT = False
+
+
 def _check(name, seeds, with_vb, tail_counts_own_cycle=False, bucket=2, vb_latency=0):
     start = time.time()
     found = None
@@ -322,7 +343,9 @@ def _check(name, seeds, with_vb, tail_counts_own_cycle=False, bucket=2, vb_laten
 
 
 def check_rows_sound(ctx=None):
-    """MR1: no schedule violates a constant, literal or bucketed row (bucket of 2 cycles)."""
+    """MR1: no schedule violates a constant, literal or bucketed row (bucket of 2 cycles).
+    Literal rows cover every engine including STORE and the joint row; a select's
+    multiply_add counts in the VALU and joint rows on the multiply-add path."""
     return _check("MR1-rows-sound", range(60), with_vb=False)
 
 
@@ -347,15 +370,32 @@ def check_vbroadcast_latency_one_unsound(ctx=None):
     return _check("MR3-vbroadcast-latency-1", range(100, 200), with_vb=True, vb_latency=1)
 
 
+def check_select_joint_both_paths_unsound(ctx=None):
+    """MR4-select-joint-unconditional: charging a select's VLEN joint lanes on the FLOW path
+    too gives an unsound row (SAT). Fixed graph: an ALU root, then one select, two VALU ops and
+    three ALU ops, all head 1, fit in cycles 1 and 2 (select on FLOW), makespan 3; the
+    over-charged joint head row demands joint cap * (M - 1) >= 9, i.e. M >= 4 (cap 4)."""
+    def run():
+        start = time.time()
+        ops = [["alu", []], ["select", [0]], ["valu", [0]], ["valu", [0]], ["alu", [0]], ["alu", [0]], ["alu", [0]]]
+        s, M, terms = _encode(ops, 2 * len(ops) + 3)
+        s.add(_row_violations(ops, M, terms))
+        outcome = s.check()
+        return ("MR4-select-joint-unconditional", str(outcome), time.time() - start,
+                {"counterexample": ops if outcome == sat else None})
+    return _with_unsound_select_joint(run)
+
+
 MAKESPAN_ROW_CHECKS = [
     ("MR1-rows-sound", "Makespan rows (constant, literal, bucketed) hold in every schedule", check_rows_sound),
     ("MR2-rows-sound-bucket-1", "Makespan rows hold with one-cycle buckets", check_rows_sound_bucket_1),
     ("MR3-rows-sound-with-vbroadcast", "Makespan rows hold with an eliminable vbroadcast", check_rows_sound_with_vbroadcast),
     ("MR1-old-tail-definition", "A tail that counts the op's own cycle gives an unsound row (SAT)", check_old_tail_definition_unsound),
     ("MR3-vbroadcast-latency-1", "Latency 1 out of an eliminable vbroadcast gives an unsound row (SAT)", check_vbroadcast_latency_one_unsound),
+    ("MR4-select-joint-unconditional", "Charging a select's joint lanes on both paths gives an unsound row (SAT)", check_select_joint_both_paths_unsound),
 ]
 
-EXPECT_SAT = {"MR1-old-tail-definition", "MR3-vbroadcast-latency-1"}
+EXPECT_SAT = {"MR1-old-tail-definition", "MR3-vbroadcast-latency-1", "MR4-select-joint-unconditional"}
 
 
 if __name__ == "__main__":

@@ -330,9 +330,16 @@ pub(crate) fn op_work(ctx: &WorkContext<'_>, idx: usize, engine: RowEngine) -> L
     let none = LinearWork::default();
     match op.opcode {
         Opcode::SelectChoice => {
+            // FLOW path: one FLOW slot. Multiply-add path: at least its multiply_add (one VALU
+            // slot, VLEN joint lanes); the delta subtract may be a CSE-shared SUB, so it is not
+            // charged.
             return match (engine, ctx.times[idx].fma_path()) {
                 (RowEngine::Flow, Some(FmaPath::Never)) => LinearWork::constant(1),
                 (RowEngine::Flow, Some(FmaPath::Chosen(b))) => LinearWork::not_lit(1, b),
+                (RowEngine::Valu, Some(FmaPath::Always)) => LinearWork::constant(1),
+                (RowEngine::Valu, Some(FmaPath::Chosen(b))) => LinearWork::lit(1, b),
+                (RowEngine::Joint, Some(FmaPath::Always)) => LinearWork::constant(VLEN as i64),
+                (RowEngine::Joint, Some(FmaPath::Chosen(b))) => LinearWork::lit(VLEN as i64, b),
                 _ => none,
             };
         }
@@ -352,16 +359,17 @@ pub(crate) fn op_work(ctx: &WorkContext<'_>, idx: usize, engine: RowEngine) -> L
                 (RowEngine::Flow, ConstChoiceMode::Optimize, Some(ConstChoiceVars::Encoding(v))) => {
                     LinearWork::lit(1, v[1])
                 }
-                (RowEngine::Alu, ConstChoiceMode::Optimize, Some(ConstChoiceVars::Encoding(v))) => LinearWork {
-                    constant: 0,
-                    terms: v[2..].iter().map(|&b| (1, b)).collect(),
-                },
+                (RowEngine::Alu | RowEngine::Joint, ConstChoiceMode::Optimize, Some(ConstChoiceVars::Encoding(v))) => {
+                    LinearWork { constant: 0, terms: v[2..].iter().map(|&b| (1, b)).collect() }
+                }
                 _ => none,
             };
         }
         _ => {}
     }
     match (engine, ctx.times[idx].shift()) {
+        // A shifted op is VLEN joint lanes either way: min_work's constant.
+        (RowEngine::Joint, _) => LinearWork::constant(min_work(ctx.ops, idx, engine, &ctx.classes)),
         (RowEngine::Valu, Some(s)) => LinearWork::not_lit(1, s),
         (RowEngine::Alu, Some(s)) => LinearWork::lit(VLEN as i64, s),
         _ => LinearWork::constant(min_work(ctx.ops, idx, engine, &ctx.classes)),
@@ -501,7 +509,7 @@ pub(crate) fn add_makespan_rows(
     }
 
     // 2. Literal rows over head windows (head >= t) and tail windows (tail >= q).
-    for engine in [RowEngine::Valu, RowEngine::Alu, RowEngine::Load, RowEngine::Flow] {
+    for engine in RowEngine::ALL {
         let cap = caps.of(engine);
         let works: Vec<LinearWork> = (0..n).map(|i| op_work(ctx, i, engine)).collect();
         if cap <= 0 || !works.iter().any(LinearWork::has_literals) {
@@ -510,7 +518,7 @@ pub(crate) fn add_makespan_rows(
         // VALU and ALU thresholds are ranked by the joint cheapest-encoding bound (the two
         // rows together are never weaker than it); Load and Flow by their largest work.
         let (score_work, score_cap): (Vec<i64>, i64) = match engine {
-            RowEngine::Valu | RowEngine::Alu => (
+            RowEngine::Valu | RowEngine::Alu | RowEngine::Joint => (
                 (0..n).map(|i| min_work(ctx.ops, i, RowEngine::Joint, &ctx.classes)).collect(),
                 caps.of(RowEngine::Joint),
             ),
@@ -640,11 +648,7 @@ pub(crate) fn add_makespan_rows(
             .map(|ms| {
                 let mut w = LinearWork::default();
                 for &i in ms {
-                    if engine == RowEngine::Joint {
-                        w.add(&LinearWork::constant(min_work(ctx.ops, i, engine, &ctx.classes)));
-                    } else {
-                        w.add(&op_work(ctx, i, engine));
-                    }
+                    w.add(&op_work(ctx, i, engine));
                 }
                 w
             })
