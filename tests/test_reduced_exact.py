@@ -93,3 +93,24 @@ def test_public_even_compact_39_word_witness_when_cache_available():
                 pointer = initial[31+2*i]
                 assert actual[32+2*i] == initial[8+2*i] ^ mem[pointer+2]
                 assert actual[23+2*i] == mem[pointer+initial[15+2*i]]
+
+
+@pytest.mark.parametrize("opcode", ["//", "cdiv", "%"])
+def test_unused_vector_lane_preserves_its_divisor(opcode):
+    tape = [{"load": [["const", 11, 1]]}, {"valu": [[opcode, 20, 30, 10]]}]
+    spec = {"start_pc": 0, "endpoints": [{"slot": [1, "valu", 0], "lanes": [0]}],
+            "memory_immutable": True}
+    ops, edges = extract(tape, spec)
+    scratch = [1] * 64
+    scratch[11] = 0
+    plan = solve(ops, edges, BASE, 5)
+    reduced, _, cycles = run(bundles(ops, plan["times"]), [], scratch, BASE)
+    expected, _, _ = run(tape, [], scratch, BASE)
+    assert reduced[20] == expected[20]
+    assert cycles == plan["upper_bound"] == 2
+
+
+def test_standalone_issue_times_remove_idle_bundles_without_splitting_a_tie():
+    from scripts.research.reduced_exact import compact_issue_times
+
+    assert compact_issue_times([5, 2, 5, 9]) == [1, 0, 1, 2]

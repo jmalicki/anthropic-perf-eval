@@ -53,7 +53,9 @@ def backward_slots(tape, spec):
         selected.add(ref)
         seen.update((ref, w) for w in new)
         if eng in ('valu', 'flow') and len(output) == problem.VLEN:
-            if slot[0] == 'vbroadcast':
+            if slot[0] in {'vbroadcast', '//', 'cdiv', '%', '<<'}:
+                # Every lane executes, including unused lanes with a zero
+                # divisor or an oversized left shift.
                 needed = words(reads)
             else:
                 offsets = {w - writes[0][0] for w in new}
@@ -111,6 +113,12 @@ def extract(tape, spec):
     return ops, sorted(edges)
 
 
+def compact_issue_times(times):
+    """Delete empty bundles while preserving order and simultaneous issue."""
+    clocks = {tick: i for i, tick in enumerate(sorted(set(times)))}
+    return [clocks[tick] for tick in times]
+
+
 def solve(ops, edges, caps, seconds):
     n = len(ops)
     if not n: raise ValueError('empty region')
@@ -131,8 +139,11 @@ def solve(ops, edges, caps, seconds):
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise RuntimeError(f'no feasible solution: {solver.StatusName(status)}')
     schedule = [solver.Value(t) for t in times]
+    # Extracted RAW, WAW and WAR edges have lag one or zero.
+    if all(lag <= 1 for _, _, lag in edges):
+        schedule = compact_issue_times(schedule)
     return {'status': solver.StatusName(status), 'lower_bound': math.ceil(solver.BestObjectiveBound() - 1e-9),
-            'upper_bound': solver.Value(end), 'times': schedule}
+            'upper_bound': max(schedule) + 1, 'times': schedule}
 
 
 def bundles(ops, times):

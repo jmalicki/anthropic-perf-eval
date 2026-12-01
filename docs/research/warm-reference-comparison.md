@@ -21,8 +21,8 @@ the ports is available as temporary storage.
 The table measures fragment cycles. The literal compiler produces a deterministic baseline. Donor and optimized
 schedules are independently solved, with matching compact ports and footprint.
 The test exercises all 16 predicate combinations with distinct, identical, and
-overlapping packet windows, and compares actual machine execution for 4096 seeded
-entries per profile. For each entry, readable memory outside the semantic inputs
+overlapping packet windows, and compares machine execution for 64 seeded entries per profile. The CLI
+default runs 4,096 entries per profile. For each entry, readable memory outside the semantic inputs
 is also perturbed and all outputs rechecked. A separate Z3 test checks values and
 read permissions for arbitrary input words, scratch, and aliased pointers using
 one shared symbolic memory. The packet windows must be valid, and the four
