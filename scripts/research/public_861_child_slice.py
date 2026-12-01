@@ -138,7 +138,7 @@ def observe(code, seeds):
             "immediate_table_definitions": sorted(table_writers)}
 
 
-def descriptor():
+def descriptor(sinks=SINKS):
     """Register exact overwrite order, including the cover in the reload packet."""
     bank = Base("bank")
     def where(off):
@@ -171,7 +171,7 @@ def descriptor():
             result.append(Case(key, (f"{i}:1", f"{i}:0")))
         else:
             home = where(i)
-            address = Case(key, (Base("values", SINKS[i // 2]), home))
+            address = Case(key, (Base("values", sinks[i // 2]), home))
             addresses[address] = addr_operand
             addresses[home] = Operand(table, SELECT_LANES[i])
             events[DEFAULT[i // 2]] = Store(f"default:{i}", home, (f"{i}:0",))
@@ -180,6 +180,9 @@ def descriptor():
     cover = Store("following-owner", events[85, 0].address, tuple(f"cover:{j}" for j in range(8)))
     grouped = tuple(tuple(events[pc, slot] for slot in range(2) if (pc, slot) in events)
                     for pc in range(85, 91))
+    if sinks[2] == sinks[3]:
+        # Both PC90 routes can use the same false sink in a reduced frame.
+        grouped = (*grouped[:-1], *((op,) for op in grouped[-1]))
     reload = Load("bank-output", bank, 8)
     route = Route(dict.fromkeys(axis, 2), tuple(symbols), Epoch((), (grouped + ((reload, cover),),), ()),
                   {"bank-output": tuple(result)})
