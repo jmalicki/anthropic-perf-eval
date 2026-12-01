@@ -27,6 +27,9 @@ reference `val xor node_val` at round six. The depth labels describe the
 selected semantic boundary. The warm live-ins determine which setup work is
 included in each physical cut.
 
+The [two-group D5→D7 replay](public-861-owner-replay.md) extends this cut to
+the later successor reads and checks a shared logical output frame.
+
 ## Reproduce
 
 Use the [archive procedure](public-kernels/README.md) to supply the tape.

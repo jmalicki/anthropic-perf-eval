@@ -7,7 +7,7 @@ from typing import Literal
 from problem import SCRATCH_SIZE, SLOT_LIMITS, VLEN, Instruction
 
 Word = str
-Opcode = Literal["load", "packet", "xor", "and", "select", "constant", "offset", "add", "store"]
+Opcode = Literal["load", "packet", "xor", "and", "select", "constant", "offset", "add", "shl", "shr", "store"]
 MASK = (1 << 32) - 1
 
 
@@ -48,6 +48,10 @@ def evaluate(
                 words = [left ^ right]
             case "and", [left, right]:
                 words = [left & right]
+            case "shl", [left, right]:
+                words = [(left << right) & MASK]
+            case "shr", [left, right]:
+                words = [left >> right]
             case "select", [predicate, right, left]:
                 words = [right if predicate else left]
             case "constant", []:
@@ -149,6 +153,10 @@ def compile_literal(
                 engine, slot = "alu", ("&", start, left, right)
             case "add", 1, (left, right):
                 engine, slot = "alu", ("+", start, left, right)
+            case "shl", 1, (left, right):
+                engine, slot = "alu", ("<<", start, left, right)
+            case "shr", 1, (left, right):
+                engine, slot = "alu", (">>", start, left, right)
             case "select", 1, (predicate, right, left):
                 engine, slot = "flow", ("select", start, predicate, right, left)
             case "constant", 1, ():

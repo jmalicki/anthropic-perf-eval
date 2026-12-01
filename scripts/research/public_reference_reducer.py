@@ -212,7 +212,7 @@ def ordered_hazards(bundles):
     return edges, issue_constraints
 
 
-def reduce_trace(trace, selection):
+def reduce_trace(trace, selection, *, roots=()):
     if trace.exit is None:
         raise ValueError("Donor did not execute both requested boundaries in order.")
     outputs = {o.name: observed_words(trace, o) for o in selection.observations}
@@ -222,6 +222,7 @@ def reduce_trace(trace, selection):
         outputs["store-frame"] = sorted({word for op in stores for word in op.writes})
     needed = [trace.versions.get(word) for words in outputs.values() for word in words]
     needed.extend(op.site for op in stores)
+    needed.extend(roots)
     needed.extend(op.site for op in operations.values() if op.instruction[0] in TRANSFERS)
     retained = set()
     while needed:
@@ -293,7 +294,7 @@ def reduce_trace(trace, selection):
     return case, replay(case, expected_reads=expected_reads)
 
 
-def replay(case, *, expected_reads=None):
+def replay(case, *, expected_reads=None, check_commit=None):
     """Run the projected kernel with the exported boundary and trace guards."""
     kernel, dag = case["kernel"], case["dag"]
     boundary = dag["boundary"]
@@ -325,6 +326,8 @@ def replay(case, *, expected_reads=None):
                     raise ValueError(f"Memory footprint guard failed at {op_id}")
         core.pc += 1
         machine.step(bundle, core)
+        if check_commit is not None:
+            check_commit(step["pc"], state)
         if core.pc != step["next_pc"]:
             raise ValueError(f"Control guard failed at PC {step['pc']}")
     observed = {}
