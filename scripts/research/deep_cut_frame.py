@@ -9,6 +9,7 @@ from scripts.research.cut_frame_effects import SECTIONS, live_memory_words, repl
 from scripts.research.deep_cut_restore import plan_restore
 from scripts.research.frame_provenance import commit, entry_state
 from scripts.research.public_861_frame_effects import analyze, get_products
+from scripts.research.cut_frame_effects import validate_ownership
 from scripts.research.public_d5_d9_cone import PINS
 from scripts.research.ssa_slot_cut import backward_reach
 from scripts.research.two_region_dispatch import public_run, variants
@@ -121,8 +122,7 @@ def main():
     code, digest = read(args.public, PINS[861])
     with gzip.open(args.ownership, "rt") as stream:
         receipt = json.load(stream)
-    if receipt["public_sha256"] != digest:
-        raise ValueError("ownership receipt belongs to a different tape")
+    validate_ownership(receipt, digest)
     choices = variants(code)
     reads = {pc: {addr + lane for regs in slots.values() for addr in regs for lane in range(8)}
              for pc, slots in choices.items()}

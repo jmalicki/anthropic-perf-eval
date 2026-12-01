@@ -10,8 +10,9 @@ import gzip
 import json
 from pathlib import Path
 
-from scripts.research.cut_frame_effects import scratch_effects, site_sets, width_cover
+from scripts.research.cut_frame_effects import scratch_effects, site_sets, validate_ownership, width_cover
 from scripts.research.frame_provenance import entry_state, isa, span
+from scripts.research.public_d5_d9_cone import PINS
 from scripts.research.public_861_frame_effects import analyze, get_products
 from scripts.research.two_region_dispatch import public_run, variants
 from scripts.research.whole_tape_ownership import EXTERIOR, deep_entry, donor_demand, observe
@@ -494,7 +495,7 @@ def inspect(code, events, receipt, seed, exact, extra_reads, frame=None):
         for full in (True,False):
             headroom = base[not full]
             for raw in (True,False):
-                choices,missing = choose_intervals(carriers,ends,full=full,raw_only=raw)
+                choices,missing = choose_intervals(carriers,ends,full=full,raw_only=raw,closed_only=True)
                 key=f"{name}/{ 'all_donor_scratch' if full else 'selected_scratch' }/{'raw_tap' if raw else 'paid_carrier'}"
                 row = score(choices,missing,headroom,isa.SCRATCH_SIZE,len(events))
                 occupancy=intervals([bounds for _,bounds in choices.values()],len(events))
@@ -522,6 +523,7 @@ def main():
     code,layers=get_products(args.public)
     with gzip.open(args.ownership,"rt") as handle:
         receipt=json.load(handle)
+    validate_ownership(receipt, PINS[861])
     frame = json.loads(args.frame_receipt.read_bytes()) if args.frame_receipt else None
     if frame is not None and (frame["public_sha256"]!=receipt["public_sha256"]
                               or set(frame["sections"])!=set(EXTERIOR)):

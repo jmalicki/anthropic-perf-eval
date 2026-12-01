@@ -103,5 +103,8 @@ python -m scripts.research.deep_cut_retention "$PUBLIC/861.kernel.json" \
   --frame-receipt "$TMPDIR/cut-frame-effects-six.json"
 
 python -m scripts.research.deep_cut_retention "$PUBLIC/861.kernel.json" \
-  "$OUT/whole-tape-stage1-nine.json.gz" --seed 1 --cp --cohorts
+  "$OUT/whole-tape-stage1-nine.json.gz" --seed 1 --cp --cohorts --pointer-remats 0
+
+python -m scripts.research.deep_cut_retention "$PUBLIC/861.kernel.json" \
+  "$OUT/whole-tape-stage1-nine.json.gz" --cp --cohorts --pointer-remats 16
 ```
