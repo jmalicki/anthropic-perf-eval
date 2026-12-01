@@ -41,7 +41,7 @@ from scripts.research.transform_axis import score
 
 FRONTIER = Path.home() / ".cache" / "anthropic-perf-eval" / "frontier"
 CONTROL_SHA = "fcf048e95be1"  # instruction-list digest prefix of the graded 895
-INCUMBENT = 894
+INCUMBENT = 893  # W8: HR + PI + child-first + least-contended-8 (frontier/893-nwa)
 
 # W8 (#245), least FLOW-contended first; parity 2 = overlap consumer on child-first packets.
 R15_8 = [[15, 31, 2], [15, 30, 2], [15, 26, 2], [15, 29, 2], [15, 24, 2], [15, 25, 2], [15, 27, 2], [15, 28, 2]]
