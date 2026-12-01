@@ -13,6 +13,7 @@ from scripts.research.ssa_slot_cut import backward_reach, work
 from upstream.tests import frozen_problem as frozen
 
 PINS = {
+    865: "c7b31c595738d19b3e0e8ba1b91f7d226afcecd667f617615c807ab2c5401ea3",
     861: "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
     864: "3f4cc919d7c5b05d105b5e41ba2ea3502020a03ec1318388a1138718abf2d4f1",
 }
@@ -33,7 +34,7 @@ def donated_counts(nodes):
 
 
 def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=None, boundary=False,
-          ledger_only=False, layout=7, operand_words=False):
+          ledger_only=False, layout=7, operand_words=False, group_costs=False):
     """Replay one path and optionally expose the physical reaching-version graph."""
     state = random.getstate()
     try:
@@ -252,6 +253,56 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
             "warm_with_d10_starts": donated_counts(with_address),
             "charged_with_setup_candidate": donated_counts(with_setup),
             "protected_words_changed": changed}
+    if group_costs:
+        def issue_cost(nodes):
+            issued = {token[:3] for token in nodes}
+            counts = work(issued)
+            return {**counts, "arith": counts["alu"] + frozen.VLEN * counts["valu"]}
+
+        def group_scope(group, rounds, terminal, free):
+            items = range(group * frozen.VLEN, (group + 1) * frozen.VLEN)
+            ports = set().union(*(heads[rnd, item] for rnd in rounds for item in items))
+            if terminal:
+                ports.update(address_by_item[item] for item in items)
+            return closure(parents, ports, free)
+
+        warm_groups = [group_scope(group, range(5, 10), True, stops | side)
+                       for group in range(256 // frozen.VLEN)]
+        charged_groups = [group_scope(group, range(5, 10), True, stops)
+                          for group in range(256 // frozen.VLEN)]
+        if set().union(*warm_groups) != with_address or set().union(*charged_groups) != with_setup:
+            raise ValueError("group ports do not cover the whole deep cone")
+        incidence = Counter(token for group in charged_groups for token in {n[:3] for n in group})
+        result["group_costs"] = {
+            "warm_union": issue_cost(with_address),
+            "charged_union": issue_cost(with_setup),
+            "shared_charged_issues": work(slot for slot, users in incidence.items() if users > 1),
+            "rows": [
+                {
+                    "group": group,
+                    "warm": issue_cost(warm),
+                    "charged": issue_cost(charged),
+                    "exclusive_charged": issue_cost(n for n in charged if incidence[n[:3]] == 1),
+                    "warm_prefix": [
+                        issue_cost(group_scope(group, range(5, rnd + 1), False, stops | side))
+                        for rnd in range(5, 10)
+                    ],
+                }
+                for group, (warm, charged) in enumerate(zip(warm_groups, charged_groups))
+            ],
+        }
+        if capture is not None:
+            capture.update(deep_warm_groups=warm_groups, deep_charged_groups=charged_groups,
+                           deep_stops=stops, deep_address_by_item=address_by_item)
+        result["frame_dirty"] = {
+            name: [addr for addr in words if addr in memory_version]
+            for name, words in (
+                ("header", range(memory[4])),
+                ("tree", range(memory[4], memory[5])),
+                ("indices", range(memory[5], value_start)),
+                ("extra", range(value_start + 256, len(memory))),
+            )
+        }
     if boundary:
         users = defaultdict(list)
         for consumer, operands in parents.items():
@@ -342,6 +393,7 @@ def main():
     parser.add_argument("--score", required=True, type=int, choices=PINS)
     parser.add_argument("--setup-loads", action="store_true")
     parser.add_argument("--boundary", action="store_true")
+    parser.add_argument("--group-costs", action="store_true")
     parser.add_argument("--seeds", type=int, nargs="+", default=[1, 123, 9241])
     args = parser.parse_args()
     instrs = json.loads(args.kernel.read_bytes())["instrs"]
@@ -349,7 +401,8 @@ def main():
     if sha != PINS[args.score]:
         raise ValueError("wrong donor")
     print(json.dumps({"instruction_sha256": sha, "runs": [trace(instrs, args.score, seed,
-                                                               setup_loads=args.setup_loads, boundary=args.boundary)
+                                                               setup_loads=args.setup_loads, boundary=args.boundary,
+                                                               group_costs=args.group_costs)
                                                           for seed in args.seeds]}, indent=2))
 
 
