@@ -238,14 +238,15 @@ def exact_window(window: Window, timeout: float) -> tuple[int, bool]:
     m.Maximize(sum(g.demand[n].get(window.resource, 0) * x for (n, t), x in issue.items()))
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = timeout
-    solver.parameters.num_workers = 2
+    solver.parameters.num_workers = 1  # WORKER_RULES: fragment solves use one worker
     status = solver.Solve(m)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise RuntimeError("exact window found no solution")
     return int(solver.ObjectiveValue()), status == cp_model.OPTIMAL
 
 
-def price(dag: LaneDag, width: int, exact: bool = False, timeout: float = 50.0, relax=()) -> dict:
+def price(dag: LaneDag, width: int, exact: bool = False, timeout: float = 10.0, relax=(),
+          sides=("head", "tail")) -> dict:
     engines, parents, _ = dag.compact()
     data = graph_input(engines, [sorted(p) for p in parents], True, tuple(relax), "endpoint lane DAG")
     graph = Graph(data)
@@ -253,7 +254,7 @@ def price(dag: LaneDag, width: int, exact: bool = False, timeout: float = 50.0, 
     out = {"work_lanes": total, "loads": engines.count("load"), "flows": engines.count("flow"),
            "stores": engines.count("store")}
     idle = 0
-    for side in ("head", "tail"):
+    for side in sides:
         win = Window(graph, "arith", side, width)
         upper = window_upper(win, SCALE, prices(win))
         out[f"{side}_upper"] = upper
@@ -515,7 +516,7 @@ def _cheap_derivations(targets: set[int], madd: bool, limit: int = 1024, zero: b
     return built
 
 
-def vector_constants(dag: LaneDag, limit: int = 1024) -> None:
+def vector_constants(dag: LaneDag, limit: int = 1024, lane_alias: bool = False) -> None:
     """Build small broadcast constants on the vector ALU from a first-ready ones vector
     `== v, z, z` (z: eight words still zero in cycle 0), instead of `vbroadcast` of a loaded
     or immediate scalar. Each derived vector is one VALU op (8 lanes, as the broadcast it
@@ -547,9 +548,29 @@ def vector_constants(dag: LaneDag, limit: int = 1024) -> None:
             for lane, node in enumerate(dag.op_nodes[o.index]):
                 dag.bypass(node, {vec(v)[lane]})
             replaced += 1
+    aliased = 0
+    if lane_alias:
+        # A scalar literal equal to a built vector constant is lane 0 of that vector:
+        # scalar readers (ALU, address operands, scalar flow) read it there, no op needed.
+        readers = defaultdict(list)
+        for (r, w), p in dag.writer_of_read.items():
+            readers[p].append(r)
+        for o in dag.ops:
+            if not (o.slot[0] == "const" or o.slot[0] == "add_imm"
+                    and dag.writer_of_read.get((o.index, o.slot[2])) is None):
+                continue
+            v = o.slot[2] if o.slot[0] == "const" else o.slot[3]
+            node = dag.op_nodes[o.index][0]
+            rs = [dag.ops[r] for r in readers[o.index]]
+            scalar = all(r.engine in ("alu", "load", "store") or r.slot[0] in ("add_imm", "select")
+                         for r in rs if r.slot[0] != "vbroadcast")
+            if v in lanes_for and dag.engine[node] is not None and scalar:
+                dag.bypass(node, {lanes_for[v][0]})
+                aliased += 1
     extra = len(lanes_for) - len([v for v in targets if v in deriv])
     dag.notes.append(f"vector-constants: {replaced} broadcasts of {sorted(v for v in targets if v in deriv)} "
-                     f"-> {len(lanes_for)} VALU ops from a first-ready ones vector ({extra} intermediates)")
+                     f"-> {len(lanes_for)} VALU ops from a first-ready ones vector ({extra} intermediates)"
+                     + (f", {aliased} scalar literals read from lane 0" if lane_alias else ""))
 
 
 def alu_constants(dag: LaneDag, limit: int = 1024, keep=lambda v: True) -> None:
@@ -645,6 +666,7 @@ CANDIDATES = {
     "flow-constants": flow_constants,
     "offset-chains": offset_chains,
     "vector-constants": vector_constants,
+    "vector-constants-alias": lambda d: vector_constants(d, lane_alias=True),
     "vector-constants-64k": lambda d: vector_constants(d, limit=1 << 16),
     "large-to-flow": lambda d: flow_constants(d, keep=lambda v: abs(v) > 1024),
     "c5-reassoc": lambda d: c5_tail(d, "reassoc"),
@@ -662,12 +684,49 @@ COMBOS = {
     "hcv+large-to-flow": ["header-vload", "address-copies", "vector-constants", "large-to-flow"],
     "hcv+alu-constants+large-to-flow": ["header-vload", "address-copies", "vector-constants", "alu-constants",
                                         "large-to-flow"],
+    "hcva": ["header-vload", "address-copies", "vector-constants-alias"],
+    "hcva+c5-reassoc": ["header-vload", "address-copies", "vector-constants-alias", "c5-reassoc"],
     "hcv64k": ["header-vload", "address-copies", "vector-constants-64k"],
     "hcv64k+c5-reassoc": ["header-vload", "address-copies", "vector-constants-64k", "c5-reassoc"],
     "hcv+offset-chains": ["header-vload", "address-copies", "vector-constants", "offset-chains"],
     "head-all": ["header-vload", "address-copies", "alu-constants"],
     "head-all+c5-reassoc": ["header-vload", "address-copies", "alu-constants", "c5-reassoc"],
 }
+
+
+def greedy_constants(base: LaneDag, names: list[str], width: int = 6, limit: int = 1024) -> tuple[set, list]:
+    """Choose, one literal value at a time, which small literals to derive on the scalar ALU
+    (from the first-ready seed 1) on top of the rewrites `names`: accept a value when
+    head idle + work strictly drops. Values are tried in order of first issue in the tape.
+    Returns the accepted set and the trace [(value, head idle, work, accepted)]."""
+    vals = []
+    for o in sorted(base.ops, key=lambda o: o.cycle):
+        if o.slot[0] == "const" or o.slot[0] == "add_imm" and base.writer_of_read.get((o.index, o.slot[2])) is None:
+            v = o.slot[2] if o.slot[0] == "const" else o.slot[3]
+            if abs(v) <= limit and v not in vals:
+                vals.append(v)
+
+    def score(chosen):
+        dag = base.copy()
+        for name in names:
+            CANDIDATES[name](dag)
+        if chosen:
+            alu_constants(dag, limit, keep=lambda v: v in chosen)
+        dag.dce()
+        r = price(dag, width, sides=("head",))
+        return r["head_idle"] + r["work_lanes"], r
+
+    chosen: set = set()
+    best, r = score(chosen)
+    trace = [(None, r["head_idle"], r["work_lanes"], True)]
+    for v in vals:
+        s, r = score(chosen | {v})
+        ok = s < best
+        trace.append((v, r["head_idle"], r["work_lanes"], ok))
+        if ok:
+            chosen.add(v)
+            best = s
+    return chosen, trace
 
 
 def apply(base: LaneDag, names: list[str]) -> LaneDag:
@@ -687,7 +746,7 @@ def main() -> int:
     ap.add_argument("--candidates", default="all",
                     help="comma list of candidate or combo names, 'all' or 'none'")
     ap.add_argument("--exact", action="store_true", help="also solve each window integrally (CP-SAT)")
-    ap.add_argument("--timeout", type=float, default=50.0)
+    ap.add_argument("--timeout", type=float, default=10.0)
     ap.add_argument("--characterise", action="store_true")
     ap.add_argument("--relax", nargs="+", choices=["load", "store", "flow"], default=(),
                     help="drop these slot limits (mechanism ablation, not a schedule)")

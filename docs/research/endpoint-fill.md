@@ -108,3 +108,44 @@ uv run python -m pytest -q tests/test_endpoint_fill.py
 ```
 
 The LP pass takes about 20 s per variant; `--exact` runs CP-SAT (2 workers, `--timeout` per window).
+
+## 6. Start-up and drain as fragments: verdicts against the 880 and 864
+
+`python -m scripts.research.endpoint_verdict` treats the first and last 6 cycles as fragments. The measure is idle arithmetic lanes in the window (60 per cycle; lower is better). For each program it gives the certified lower bound for every schedule of its op graph (**bound**) and the idle its tape actually issued (**tape**, a real schedule). A **proved** loss is native's bound minus the reference's tape: every native schedule loses by at least that much.
+
+| Fragment | Native graph | vs | Native bound / tape | Reference bound / tape | Bound vs bound | Proved |
+|---|---|---|---|---|---|---|
+| startup/window-6 | graded 895 | 864 | 195 / 259 | 52 / 52 | LOSE by 143 | LOSE by ≥ 143 |
+| startup/window-6 | graded 895 | 880 | 195 / 259 | 63 / 87 | LOSE by 132 | LOSE by ≥ 108 |
+| startup/window-6 | + header vload, copies, vector constants (lane aliases) | 864 | 105 / – | 52 / 52 | LOSE by 53 | LOSE by ≥ 53 |
+| startup/window-6 | same | 880 | 105 / – | 63 / 87 | LOSE by 42 | LOSE by ≥ 18 |
+| drain/window-6 | graded 895 | 864 | 144 / 162 | 116 / 116 | LOSE by 28 | LOSE by ≥ 28 |
+| drain/window-6 | graded 895 | 880 | 144 / 162 | 116 / 160 | LOSE by 28 | not proved (tapes: LOSE by 2) |
+| drain/window-6 | + c5-reassoc (W3's round-15 sole-reader fold `(e ^ u) ^ C5 → (e ^ C5) ^ u`) | 864, 880 | 116 / – | 116 | **MATCH** | – |
+
+**Drain.** The deficiency is the last-round restore chain: every last vstore reads a `^ C5` issued in the cycle before, which W3 also measured on the tape. The sole-reader fold makes the native drain bound equal to both references. It is the same rewrite as c5-reassoc in §2 and W3 implements it. Bound-MATCH is necessary, not sufficient: a native tape is needed to turn it into an executed MATCH.
+
+**Start-up: still LOSE by 53 lanes against the 864 after every zero-work rewrite.** Cause, from ablations on the rewritten graph:
+
+* Making the first eight `const` loads free (in tape order: 6, 2127912214, 3345072700, 3042594569, 16896, 8, 3925396509, 4251993797) gives exactly 52, the 864's bound. Freeing the first 2, 4 or 6 gives 95, 78 or 63. Freeing all 43 remaining const loads still gives 52. The loss is therefore a **LOAD-slot deficit of about seven literal roots in cycles 0 to 5**: mainly the hash-stage constants, which the first hash needs at the same time as the first value and tree vloads.
+* No reassignment of these literals within the current op set closes it:
+  * moving them to FLOW one by one (greedy): 104 at best;
+  * deriving small literals on the ALU from the seed 1 (greedy, value by value): every value trades about as many added lanes as idle it removes, so none is accepted;
+  * reading scalar literals from lane 0 of the built constant vectors: −1 lane;
+  * the most favourable FLOW case, every existing `add_imm` made free and the eight large constants put on FLOW: 58, still LOSE by 6.
+
+  The 864 spends its first-cycle FLOW slots on a chained `add_imm` of the hash constants. It derives the small constants with 12 cycle-1 ALU ops on header words, and its FLOW is not also carrying address immediates (our `add_imm 609, forest_p, 31`, `785, forest_p, 7`, and the small offsets 4, 5, 12, 24, 32, 48).
+
+What would fix it is a materialisation of the hash-stage constants that uses no LOAD or FLOW slot in cycles 0 to 5, or freeing about seven such slots elsewhere in the head. Two options, neither yet priced:
+* address immediates moved off FLOW together with the hash constants put on FLOW;
+* header-word arithmetic for the small literals, which is valid only under the fixed-shape contract that the unrolled kernel already assumes.
+
+The start-up rung stays LOSE until one of them is priced to 52.
+
+CP-SAT note: the `--exact` brackets in §2 were solved before the fragment rule (one worker, ≤ 10 s, a few hundred ops). The defaults are now one worker and 10 s, and the head window (thousands of lane atoms) is too large for that rule. All verdicts above use the integer-checked LP certificates and the tapes only.
+
+```sh
+uv run python -m scripts.research.endpoint_verdict artifacts/endpoint/895.kernel.json \
+    --reference 880=artifacts/public-kernels/880.kernel.json 864=artifacts/public-kernels/864.kernel.json \
+    --candidates hcva,c5-reassoc,hcva+c5-reassoc
+```
