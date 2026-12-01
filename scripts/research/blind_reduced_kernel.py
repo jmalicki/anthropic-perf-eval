@@ -9,8 +9,6 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from ortools.sat.python import cp_model
-
 from upstream.tests.frozen_problem import DebugInfo, Machine, SCRATCH_SIZE, SLOT_LIMITS, VLEN
 
 
@@ -220,6 +218,8 @@ def schedule(kernel, caps, seconds, *, final_forms=None, workers=8,
     constrains each read. An output bound constrains the writer, whose value is
     visible from the next cycle. The returned span is measured from the anchor.
     """
+    from ortools.sat.python import cp_model  # lazy: OR-Tools must not load at import (tests/test_no_toplevel_ortools.py)
+
     model = cp_model.CpModel()
     input_windows = input_windows or {}
     output_windows = output_windows or {}
@@ -382,6 +382,8 @@ def allocate_warm_lifetimes(lifetimes, budget, seconds, layout=None, *, independ
     A caller may identify independently addressed scalar result words even
     when they share a logical choice with other results.
     """
+    from ortools.sat.python import cp_model  # lazy: OR-Tools must not load at import (tests/test_no_toplevel_ortools.py)
+
     model = cp_model.CpModel()
     abi, _ = warm_layout()
     places = {}
