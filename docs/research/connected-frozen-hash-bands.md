@@ -92,7 +92,9 @@ mixes, including D14 group 23. All 504 generated prehash words move
 to new scratch locations. The compiler links 31 D3→D4 hash-state
 vectors directly across its own generated region boundaries. The
 three disjoint hash passes emit 1,967 arithmetic slots (1,168 ALU,
-799 VALU) and move 500 lane-operation issue times. These counts
+799 VALU). The first verified witness moves 500 lane-operation issues.
+The saved-plan rerun moves 501. D3/D4 group 21 selects the alternate
+head XOR association and moves 32 lane issues in both runs. These counts
 cover the hash passes. Some prehash issues were already emitted by
 the packet compiler, so its count cannot simply be added.
 
