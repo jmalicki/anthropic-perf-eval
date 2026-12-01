@@ -179,3 +179,43 @@ def test_correlated_envelope_integrates_with_path_aware_core_when_present():
     result=api.solve(problem,paths=correlated_envelope(api))
     assert result['status']=='OPTIMAL' and result['objective']==4
     assert result['path_coverage_complete'] and set(result['modeled_paths'])=={'key.0','key.1'}
+
+
+def test_guarded_dispatch_theorem_on_switch_and_distinct_router():
+    from dataclasses import replace
+    from solver.control_dispatch.theorem import Contract, Case, Effect, verify
+    b0,b1=z3.BitVecs('th_b0 th_b1',32)
+    vals=z3.BitVecs(' '.join('th_v'+str(i) for i in range(12)),32)
+    addrs=z3.BitVecs('th_a0 th_a1 th_a2',32)
+    key=2*(b0&1)+(b1&1); base=100
+    def pick(i):
+        x=vals[i*4:i*4+4]
+        return z3.If(key==0,x[0],z3.If(key==1,x[1],z3.If(key==2,x[2],x[3])))
+    ref=tuple(Effect(addrs[i],pick(i)) for i in range(3))
+    cases=tuple(Case(k,base+5+k,(),tuple(Effect(addrs[i],vals[4*i+k]) for i in range(3)),1)
+                for k in range(4))
+    spec=Contract((b0,b1,*vals,*addrs),z3.BoolVal(True),key,z3.BitVecVal(base+5,32)+key,
+                  cases,(),ref,5,2,11,base)
+    result=verify(spec)
+    assert result['status']=='PROVED' and result['reachable_keys']==(0,1,2,3)
+    assert result['worst_cycles']==8 and result['code_bundles']==11
+    wrong=replace(cases[1],effects=(Effect(addrs[0],vals[0]),*cases[1].effects[1:]))
+    assert verify(replace(spec,cases=(cases[0],wrong,*cases[2:])))['status']=='REFUTED'
+    assert verify(replace(spec,target=spec.target+1))['status']=='REFUTED'
+    assert verify(replace(spec,cases=cases[:-1]))['status']=='REFUTED'
+
+    # A different client: guarded 3-way router, one value output and one store,
+    # unequal body times and stride-two relocated case entries.
+    x,u,v,w,a=z3.BitVecs('route_key route_u route_v route_w route_addr',32)
+    choice=(u,v,w);guard=z3.ULT(x,3); route=z3.If(x==0,u,z3.If(x==1,v,w))
+    route_cases=tuple(Case(k,204+2*k,(choice[k]^w,),(Effect(a,choice[k]),),n)
+                      for k,n in enumerate((2,4,1)))
+    router=Contract((x,u,v,w,a),guard,x,z3.BitVecVal(204,32)+2*x,route_cases,
+                    (route^w,),(Effect(a,route),),3,1,12,200)
+    checked=verify(router)
+    assert checked['status']=='PROVED' and checked['path_cycles']=={0:6,1:8,2:5}
+    assert checked['worst_cycles']==8 and checked['code_bundles']==12
+    assert verify(replace(router,guard=z3.BoolVal(True)))['status']=='REFUTED'
+    assert verify(replace(router,guard=z3.BoolVal(False)))['status']=='UNREACHABLE'
+    with pytest.raises(ValueError,match='declared'):
+        verify(replace(router,inputs=(x,u,v,w)))
