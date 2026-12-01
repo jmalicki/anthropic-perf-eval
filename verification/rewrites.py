@@ -869,6 +869,42 @@ def check_bilinear_two_bit_step(ctx=None) -> tuple[str, str, float, dict]:
     return _refute("R29-bilinear-two-bit-step", And(pre, collision), ctx=ctx)
 
 
+def _within(d, w):
+    """d, read as a signed 32-bit difference, lies in (-w, w): ULT(d + (w - 1), 2w - 1)."""
+    return ULT(d + (w - _const(1)), _const(2) * w - _const(1))
+
+
+def check_bilinear_two_bit_step_wide(ctx=None) -> tuple[str, str, float, dict]:
+    """R29-wide: the four w-word records at p - s_b * (1 + t) do not overlap.
+
+    Precondition (one parent): each of the six start differences s0, s1, s1 - s0, 2*s1 - s0,
+    s1 - 2*s0 and 2*(s1 - s0) is at least w in absolute value (signed 32-bit), 1 <= w <= 2^16.
+    Conclusion: for any p, no record start lies within another record. Non-overlap across
+    different parents p depends on the table's parent spacing and is not claimed here.
+    """
+    p, s0, s1, w = _bv("p"), _bv("s0"), _bv("s1"), _bv("w")
+    two = _const(2)
+
+    def start(b, t):
+        return p + (s1 if b else s0) * -(_const(1) + _const(t))
+
+    starts = [start(b, t) for b in (0, 1) for t in (0, 1)]
+    diffs = [s0, s1, s1 - s0, two * s1 - s0, s1 - two * s0, two * (s1 - s0)]
+    pre = And(ULT(_const(0), w), ULT(w, _const((1 << 16) + 1)), *[Not(_within(d, w)) for d in diffs])
+    overlap = Or(*[_within(starts[i] - starts[j], w) for i in range(4) for j in range(4) if i != j])
+    return _refute("R29-bilinear-two-bit-step-wide", And(pre, overlap), ctx=ctx)
+
+
+def check_bilinear_two_bit_step_wide_needs_spacing(ctx=None) -> tuple[str, str, float, dict]:
+    """R29-wide-needs-spacing: 4-word records with s0 = -4, s1 = -6 overlap (SAT)."""
+    p = _bv("p")
+    w, s0, s1 = _const(4), _const(-4 & 0xFFFFFFFF), _const(-6 & 0xFFFFFFFF)
+    starts = [p + s * -(_const(1) + _const(t)) for s in (s0, s1) for t in (0, 1)]
+    solver = Solver(ctx=ctx)
+    solver.add(Or(*[_within(starts[i] - starts[j], w) for i in range(4) for j in range(4) if i != j]))
+    return ("R29-bilinear-two-bit-step-wide-needs-spacing", str(solver.check()), 0.0, _stats(solver))
+
+
 def check_bilinear_two_bit_step_needs_distinct_strides(ctx=None) -> tuple[str, str, float, dict]:
     """R29-needs-distinct: with s1 = 2*s0 two records collide (SAT)."""
     p, s0 = _bv("p"), _bv("s0")
@@ -1202,6 +1238,8 @@ REWRITE_CHECKS = [
     ("R31-signed-branch-offset", "(h ^ C5) | ~1 is -(1 + true bit) for the odd deferred constant", check_signed_branch_offset),
     ("R31-signed-branch-offset-needs-odd-constant", "With an even constant the signed offset is wrong (SAT)", check_signed_branch_offset_needs_odd_constant),
     ("R29-bilinear-two-bit-step", "p - s_b(1 + t): four distinct record addresses under the stride conditions", check_bilinear_two_bit_step),
+    ("R29-bilinear-two-bit-step-wide", "The four w-word records p - s_b(1 + t) do not overlap when the start differences are >= w", check_bilinear_two_bit_step_wide),
+    ("R29-bilinear-two-bit-step-wide-needs-spacing", "4-word records with s0 = -4, s1 = -6 overlap (SAT)", check_bilinear_two_bit_step_wide_needs_spacing),
     ("R29-bilinear-two-bit-step-needs-distinct-strides", "With s1 = 2*s0 two records collide (SAT)", check_bilinear_two_bit_step_needs_distinct_strides),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
@@ -1236,6 +1274,7 @@ EXPECT_SAT = {
     "R28-signed-branch-offset-needs-odd-constant",
     "R31-signed-branch-offset-needs-odd-constant",
     "R29-bilinear-two-bit-step-needs-distinct-strides",
+    "R29-bilinear-two-bit-step-wide-needs-spacing",
 }
 
 
