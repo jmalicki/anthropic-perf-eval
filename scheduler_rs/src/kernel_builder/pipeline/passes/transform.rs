@@ -44,6 +44,7 @@ use crate::kernel_builder::transform::fused_load_window::apply_fused_load_window
 use crate::kernel_builder::transform::pack_xor::{apply_pack_xor, apply_pack_xor_banks};
 use crate::kernel_builder::transform::packet_grandchild_bank;
 use crate::kernel_builder::transform::pure_cse::apply_pure_cse;
+use crate::kernel_builder::transform::vector_constants::apply_vector_constants;
 use crate::kernel_builder::SsaProgram;
 
 /// What one transform did.
@@ -114,6 +115,7 @@ pub fn apply_transform_with(
         )?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
+        TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
         TransformKind::PureCse => {
             let (p, report, _) = apply_pure_cse(program, None, None)?;
             rule_outcome((p, report))
@@ -415,6 +417,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::PacketGrandchildBank) => format!(" ({})", outcome.summary),
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
                         (None, TransformKind::SharedRoute) => String::new(),
+                        (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
                         (None, TransformKind::PureCse) => " (no eligible duplicate pure expressions)".into(),
                         (None, TransformKind::HashTailFold) => {
                             " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
