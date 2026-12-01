@@ -56,6 +56,8 @@ def main(argv=None):
                         help="joint CP-SAT packet bank and carried-pointer proposals after other phases")
     parser.add_argument("--two-bit-budget", type=int, default=0,
                         help="calibrated CP-SAT two-bit path proposals on the best measured packet plan")
+    parser.add_argument("--encoded-gather-budget", type=int, default=1,
+                        help="maximum nonseed gather covers to verify per retained parent")
     parser.add_argument("--encoded-gather-choice", type=int, metavar="DEPTH",
                         help="compare raw, consumed-values and restored-tree gathering at one level")
     parser.add_argument("--packet-address-budget", type=int, default=0,
@@ -86,6 +88,8 @@ def main(argv=None):
         parser.error("--two-bit-budget must be nonnegative")
     if args.packet_address_budget < 0 or (args.packet_address_budget and not args.values_only):
         parser.error("--packet-address-budget requires a nonnegative budget and values-only output")
+    if args.encoded_gather_budget < 0:
+        parser.error("--encoded-gather-budget must be nonnegative")
     if args.provider_budget < 0:
         parser.error("--provider-budget must be nonnegative")
     if args.budget < 0:
@@ -369,7 +373,7 @@ def main(argv=None):
         for parent, parent_cycles in encoded_parents:
             with tempfile.TemporaryDirectory() as tmp:
                 trial, result = search(rows, pinned.SHAPED | parent, args.encoded_gather_choice,
-                                       tmp, ctx.forest_height)
+                                       tmp, ctx.forest_height, args.encoded_gather_budget)
             if result["seed_cycles"] != parent_cycles:
                 raise RuntimeError("encoded gather comparison did not reproduce its parent")
             trace.append({"source": "encoded_gather", "parent_address_forms": parent.get("address_forms"), **result})

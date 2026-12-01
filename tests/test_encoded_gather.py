@@ -1,5 +1,6 @@
 """Exercise the typed hash/node join and both physical backings on repeated visits."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -47,3 +48,54 @@ def test_reopen_encoded_seed_and_drop_graph_bound_choice_on_other_rows(tmp_path)
     assert [entry["encoding"] for entry in report["encodings"]] == ["tree", "raw", "values"]
     assert all(entry["temporal_frame"] == ["proved", "proved"] for entry in report["encodings"][1:])
     assert report["best_cycles"] <= report["seed_cycles"]
+
+
+def test_shared_preparation_and_pending_covers_use_native_sites_without_cycles(tmp_path):
+    from scripts.encoded_gather_providers import discover, rank
+
+    rows = ([["bits"]] + [["gather"]] * 3) * 2
+    capture = tmp_path / "source.json"
+    _, stats = build_kernel_with_args(forest_height=3, batch_size=8, rounds=8, use_greedy=True, values_only=True,
+                                       emission_plan=rows, output_json=str(capture), verbose=False)
+    graph = json.loads(capture.read_text())
+    graph = {"ssa_ops": [{k: v for k, v in op.items() if k != "cycle"} for op in graph["ssa_ops"]]}
+    problem, info = discover(graph, stats["raw_gather_consumers"], 3, 8, "raw")
+    assert info["sites"] == [[3, 0], [7, 0]]
+    assert info["constructor_vectors"] == 1
+    values = next(p for p in problem.providers if p.id == "values")
+    assert values.setup == ("prepare-values",)
+    assert len(values.outputs) == 3  # two consumers and a protected tree
+    assert rank(problem, "raw", 0)["pending"] == ["tree", "values"]
+
+
+def test_packet_address_form_follows_semantic_site_on_another_gather_graph(tmp_path):
+    from scripts.address_forms_producer import implements, match_sites, rematch_packet_addresses
+    from solver.emission_plan import expand_plan
+
+    path = Path(__file__).resolve().parents[1] / "docs/studies/stage1-portable-address-902-plan.json"
+    plan = json.loads(path.read_text())
+    rows = expand_plan(plan, 16, 32, 10)
+    rows[3][-1] = "gather"
+    # Split packet and ordinary consumers at the same depth so constructor
+    # insertion moves the VRegs of matched packet addresses after it.
+    reuse = list(plan["build_options"]["packet_address_reuse_prefix"])
+    reuse[5] = 16
+    options = dict(plan["build_options"], emission_plan=rows, shallow_packet_groups=[16, 32],
+                   packet_address_reuse_prefix=reuse, scratch_budget_override=8192, verbose=False)
+
+    def emit(name, **extra):
+        capture = tmp_path / f"{name}.json"
+        build_kernel_with_args(**dict(options, **extra), output_json=str(capture))
+        return json.loads(capture.read_text())
+
+    raw = emit("raw")
+    site = match_sites(raw)[0]
+    original, _, _ = rematch_packet_addresses(raw, {site["dest"]: "b"}, {})
+    adjusted = dict(encoded_gather_depth=3, encoded_gather_in_place=True)
+    # Use the relaxed cap for structural discovery and checking of templates.
+    # The integration benchmark tests the separately scored physical cap.
+    new = emit("new", **adjusted)
+    _, encoding, mapped = rematch_packet_addresses(new, None, original)
+    assert set(map(int, mapped["address_forms"])) != {site["dest"]}
+    checked = emit("lowered", **adjusted, **mapped)
+    assert implements(checked, encoding, new)["checked"] == [f"site {addr}=b" for addr in encoding]

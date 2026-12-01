@@ -1911,6 +1911,20 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         transform_sites.append((name.as_str(), *sites))?;
     }
     stats.set_item("transform_sites", transform_sites)?;
+    // These are emission-plan consumers before placement or instruction shifting.
+    let spec = &builder.config.spec;
+    let mut gather_consumers = Vec::new();
+    for round in 0..spec.rounds {
+        let depth = spec.round_depth(round);
+        if depth > 0 {
+            for group in 0..spec.n_groups() {
+                if spec.raw_gather_site(round, group) {
+                    gather_consumers.push((depth, round, group));
+                }
+            }
+        }
+    }
+    stats.set_item("raw_gather_consumers", gather_consumers)?;
     stats.set_item("deep_pointer_available", deep_pointer_available)?;
     stats.set_item("deep_pointer_selected", deep_pointer_selected)?;
     stats.set_item("deep_pointer_start_prefix", deep_pointer_start_prefix)?;

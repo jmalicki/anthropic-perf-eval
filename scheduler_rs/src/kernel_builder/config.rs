@@ -656,6 +656,16 @@ impl ProblemSpec {
             && (mode == CachedSelect::BitsFlow || (mode == CachedSelect::Bits && tree_depth >= 2))
     }
 
+    /// Gather operands that come directly from a tree lookup instead of a packet.
+    /// The same predicate drives representation validation and discovery.
+    pub(crate) fn raw_gather_site(&self, round: usize, group: usize) -> bool {
+        let depth = self.round_depth(round);
+        self.access_encoding(round, depth, group) == AccessEncoding::Gather
+            && !self.packet_visit(round).is_some_and(|(table, count, levels)| {
+                group < count && depth < table.depth + self.packet_levels_for_group(levels, group)
+            })
+    }
+
     /// Find gather suffixes that can discard their mirrored index on exit.
     ///
     /// Every selected group stays in the same representation until wrap or the
@@ -679,13 +689,7 @@ impl ProblemSpec {
             }
             let cap = self.deep_pointer_prefix.as_ref().map_or(self.n_groups(), |p| p[start]);
             for group in 0..self.n_groups() {
-                let legal = (start..end).all(|round| {
-                    self.access_encoding(round, self.round_depth(round), group) == AccessEncoding::Gather
-                        && !self.packet_visit(round).is_some_and(|(table, count, levels)| {
-                            group < count && self.round_depth(round) < table.depth
-                                + self.packet_levels_for_group(levels, group)
-                        })
-                });
+                let legal = (start..end).all(|round| self.raw_gather_site(round, group));
                 if !legal {
                     continue;
                 }
@@ -724,14 +728,8 @@ impl ProblemSpec {
             {
                 return Err("encoded_gather_depth needs a complete vector-aligned nonroot level fitting ordinary value storage".into());
             }
-            let active = (0..self.rounds).filter(|&r| self.round_depth(r) == depth).any(|r| {
-                (0..self.n_groups()).any(|g| {
-                    self.access_encoding(r, depth, g) == AccessEncoding::Gather &&
-                        !self.packet_visit(r).is_some_and(|(table, count, levels)| {
-                            g < count && depth < table.depth + self.packet_levels_for_group(levels, g)
-                        })
-                })
-            });
+            let active = (0..self.rounds).any(|r| self.round_depth(r) == depth
+                && (0..self.n_groups()).any(|g| self.raw_gather_site(r, g)));
             if !active {
                 return Err("encoded_gather_depth has no raw gather consumers".into());
             }

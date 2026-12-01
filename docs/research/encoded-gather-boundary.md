@@ -28,7 +28,7 @@ uv run python -m scripts.verify_address_execution_contracts --out artifacts/addr
 uv run python -m scripts.emission_encoded_gather_choices \
   --plan docs/studies/stage1-portable-address-902-plan.json \
   --address-seed artifacts/address-contracts/graded.ssa.json --depth 8 --out artifacts/encoded-gather
-uv run python -m scripts.emission_structure refine --budget 0 --provider-budget 1 \
+uv run python -m scripts.emission_structure refine --budget 0 --provider-budget 1 --encoded-gather-budget 2 \
   --seed-plan artifacts/encoded-gather/winner-plan.json --encoded-gather-choice 8 \
   --trace artifacts/encoded-gather/refine-trace.json --out artifacts/encoded-gather/refined-plan.json
 sh scripts/check_upstream.sh --strict --kernel artifacts/encoded-gather/tree.kernel.json
@@ -37,4 +37,8 @@ uv run python -m verification.ssa_equivalence --temporal-memory --values-only \
 uv run pytest -q tests/test_encoded_gather.py tests/test_ssa_equivalence.py
 ```
 
-The standard Stage 1 refinement CLI exposes the comparison as `--encoded-gather-choice DEPTH`. For each parent the refinement compares the three physical alternatives, rematches its address forms and requires temporal frame equality on both layouts before accepting a changed representation. With `--provider-budget N` it reopens the comparison on every verified address cover returned within that budget, including covers that were slower on raw nodes. The unchanged seed wins cycle ties. A scratch failure is recorded for that parent. The output includes the rematched winner plan and per-alternative costs. [Recorded comparison](../studies/encoded-gather-895.json)
+The standard Stage 1 refinement CLI exposes this family as `--encoded-gather-choice DEPTH`. Its CP-SAT cover model binds the compiler's nonpacket gather consumers to emitted gather regions using round and group. Each whole-level alternative supplies their mixed hash inputs and the original tree frame. It charges each native vector load, XOR and store in the eager constructor once per chunk. A restored-tree cover additionally pays the restoration loop once. In the raw graph it charges a private correction only when it finds a vector XOR with the stage-five constant in that consumer region. It relaxes common body work, scalar address construction, occupancy and memory ordering. The resulting count objectives rank these constructors. A changed constructor or fusion needs its own projection.
+
+On the graded seed, the matcher found 32 distinct consumers and 32 raw correction ops. CP-SAT scored the first nonseed cover, consumed values, at 16 pooled issue cycles for the represented work. With the default one-cover budget it left the restored tree pending when the values schedule exceeded scratch. At budget two it scored the restored-tree cover at 32 and materialized it. Both figures use only the modeled work. The physical results appear in the table.
+
+Refinement reopens the model on every verified address cover within its address-provider budget, including slower raw parents. It rematches address forms and requires both physical replay and temporal frame equality on both layouts before accepting a changed representation. The incumbent wins cycle ties. The trace records model statuses, pending covers and per-parent scratch failures. [Recorded comparison](../studies/encoded-gather-895.json)

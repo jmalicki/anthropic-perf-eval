@@ -1,27 +1,18 @@
 """Compare materialized raw and C5-adjusted gather representations for one heap level."""
 import argparse
 import json
+import multiprocessing
 from pathlib import Path
 
 from generate_ssa_kernel import save_kernel_to_json
 from kernel_build_args import build_kernel_with_args
-from scripts.address_forms_producer import implements, match_sites, materialise
+from scripts.address_forms_producer import implements, rematch_packet_addresses
 from solver.count_bounds.replay import ReplayFailure, replay
 from solver.emission_plan import expand_plan
 from verification.ssa_equivalence import EquivalenceError, check_temporal_equivalence
 
 
-def _packet_sites(data):
-    result = {}
-    for site in match_sites(data):
-        key = (site["region"]["round"], site["region"]["group"])
-        if key in result:
-            raise ValueError(f"ambiguous packet address identity {key}")
-        result[key] = site
-    return result
-
-
-def search(rows, options, depth, work, forest_height):
+def search(rows, options, depth, work, forest_height, budget=2):
     """Hold every other choice fixed, rediscover packet identities, and score the feasible forks."""
     import scheduler_rs
     if not 0 < depth <= forest_height or 1 << depth < 8:
@@ -49,7 +40,12 @@ def search(rows, options, depth, work, forest_height):
     else:
         seed_label = "seed"
         choices[seed_label] = {"encoded_gather_depth": source_depth, "encoded_gather_in_place": source_tree}
-    for name in [seed_label, *(key for key in choices if key != seed_label)]:
+    if type(budget) is not int or budget < 0:
+        raise ValueError("encoded gather proposal budget must be nonnegative")
+    queue = [seed_label]
+    selection = {}
+    while queue:
+        name = queue.pop(0)
         is_seed = name == seed_label
         # Packed-address VRegs identify a single graph. Reattach each seed choice
         # to the uniquely matched round/group on the new graph.
@@ -70,15 +66,7 @@ def search(rows, options, depth, work, forest_height):
             try:
                 build_kernel_with_args(output_json=str(discovery), **discovery_args)
                 data = json.loads(discovery.read_text())
-                sites = _packet_sites(data)
-                if is_seed:
-                    original = {key: forms[site["dest"]] for key, site in sites.items() if site["dest"] in forms}
-                    if len(original) != len(forms):
-                        raise ValueError("seed address map does not fit its pre-address graph")
-                if not original.keys() <= sites.keys():
-                    raise ValueError("seed packet addresses unavailable")
-                encoding = {str(sites[key]["address"]): form for key, form in original.items()}
-                mapped = materialise(encoding, data)
+                original, encoding, mapped = rematch_packet_addresses(data, forms if is_seed else None, original)
             except (scheduler_rs.ScratchBudgetExceeded, ValueError) as exc:
                 if is_seed:
                     raise
@@ -115,6 +103,15 @@ def search(rows, options, depth, work, forest_height):
             score = replay(kernel, ssa)
             if is_seed:
                 seed_ssa = graph
+                from scripts.encoded_gather_providers import discover, rank
+                problem, selection = discover(graph, stats["raw_gather_consumers"], depth, batch, seed_label)
+                if problem is None:
+                    selection["pending"] = [key for key in choices if key != seed_label]
+                else:
+                    # Native and Python OR-Tools binaries need separate processes.
+                    with multiprocessing.get_context("spawn").Pool(1) as pool:
+                        selection.update(pool.apply(rank, (problem, seed_label, budget)))
+                    queue.extend(selection["selected"])
             else:
                 comparisons = check_temporal_equivalence(seed_ssa, graph, values_only=values_only,
                                                          shape=(rounds, batch, forest_height))
@@ -136,13 +133,14 @@ def search(rows, options, depth, work, forest_height):
         if best_score is None or record["cycles"] < best_score:
             best_score, winner = record["cycles"], trial
     return winner, {"depth": depth, "seed_cycles": results[0]["cycles"], "best_cycles": best_score,
-                    "encodings": results}
+                    "encodings": results, "provider_model": selection}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--plan", required=True, type=Path)
     ap.add_argument("--depth", required=True, type=int)
+    ap.add_argument("--budget", type=int, default=2, help="maximum nonseed covers to materialize")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--address-seed", type=Path,
                     help="use an independently graded seed's address map and execution contract")
@@ -153,7 +151,7 @@ def main():
         run = json.loads(args.address_seed.read_text())["run_options"]
         options.update(address_forms=run["address_forms"], execution_contract=run["execution_contract"])
     rows = expand_plan(plan, plan["rounds"], plan["groups"], plan["forest_height"])
-    winner, report = search(rows, options, args.depth, args.out, plan["forest_height"])
+    winner, report = search(rows, options, args.depth, args.out, plan["forest_height"], args.budget)
     (args.out / "result.json").write_text(json.dumps(report, indent=2) + "\n")
     saved = dict(plan, build_options=winner)
     for field in ("address_forms", "encoded_gather_depth", "encoded_gather_in_place", "execution_contract"):
