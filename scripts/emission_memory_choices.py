@@ -288,6 +288,8 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
         return trial
 
     def evaluate(point, trial, origin, prediction=None, status=None, cse_strategy=None):
+        if origin != "seed" and trial.get("address_forms"):
+            trial = trial | {"address_forms": None}  # Proposal may change VReg identities.
         score = measure(rows, trial, point[0])
         if early_rounds:
             requested = point[memory.early_start:memory.early_end]
@@ -375,7 +377,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
                         evaluate(point, trial, "cse_discovery")
                         cse_after_discovery = True
                         continue
-                graph_choices = (CSE_CLASSES, PACK_XOR_PREFIX, ROUTE_SUBSET, SHARED_ROUTE, PACKET_ADDRESS_REUSE)
+                graph_choices = (CSE_CLASSES, PACK_XOR_PREFIX, ROUTE_SUBSET, SHARED_ROUTE, PACKET_ADDRESS_REUSE, "address_forms")
                 ordinary = [r for r in history if all(r["build_options"].get(k) is None for k in graph_choices)]
                 if any(history[0]["build_options"].get(k) is not None for k in graph_choices):
                     ordinary.insert(0, history[0] | {"skip_nogood": True})

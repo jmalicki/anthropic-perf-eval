@@ -457,3 +457,30 @@ def test_seed_address_forms_preserved_only_for_same_graph():
     assert options["address_forms"] == {"123": "b", "456": "c"}
     assert memory.without_graph_choices(options)["address_forms"] is None
     assert options["address_forms"] == {"123": "b", "456": "c"}
+
+
+def test_memory_search_keeps_seed_address_forms_but_drops_them_on_proposal(monkeypatch):
+    import kernel_build_args
+    from scripts import emission_memory_choices as memory
+
+    monkeypatch.setattr(kernel_build_args, "TRANSFORM_RULES", [])
+    seen = []
+    def fake_measure(rows, opts, count):
+        seen.append(dict(opts))
+        return {"simulator_cycles": 100 if len(seen) == 1 else 101,
+                "demand": dict.fromkeys(CAPACITY, 20)}
+    class Pool:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def apply(self, fn, args):
+            seed = list(args[0]); seed[0] = 0 if seed[0] else 1
+            return seed, 100, "OPTIMAL"
+    class Context:
+        def Pool(self, *args): return Pool()
+    monkeypatch.setattr(memory, "measure", fake_measure)
+    monkeypatch.setattr(memory.multiprocessing, "get_context", lambda _: Context())
+    seed = {"packet_groups": 12, "address_forms": {"123": "b"}}
+    winner, _ = memory.search([["gather"] * 32 for _ in range(16)], seed, 1)
+    assert seen[0]["address_forms"] == {"123": "b"}
+    assert len(seen) == 2 and seen[1]["address_forms"] is None
+    assert winner == seed

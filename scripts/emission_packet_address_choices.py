@@ -71,6 +71,8 @@ def candidates(parents, pool):
                 # Emission changes the graph before the CSE discovery point.
                 trial = parent | {PACKET_ADDRESS_REUSE: prefix, PACKET_ADDRESS_FLOW_BIAS: bias,
                                   CSE_CLASSES: None, CSE_SIGNATURE: None}
+                if trial.get("address_forms"):
+                    trial["address_forms"] = None  # Form keys belong to the parent graph.
                 if trial not in seen:
                     seen.append(trial)
                     yield trial, floor

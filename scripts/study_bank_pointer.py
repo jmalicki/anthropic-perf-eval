@@ -48,6 +48,8 @@ def trial_options(options, trial):
                      or transforms != list(options.get("transform") or ()))
     if changed_graph or trial.unsigned_cse:
         opts.update(pure_cse_classes=None, pure_cse_signature=None)
+        if opts.get("address_forms"):
+            opts["address_forms"] = None
     if changed_graph and "packet_address_reuse_prefix" in opts:
         opts["packet_address_reuse_prefix"] = None
         if "packet_address_flow_bias" in opts:

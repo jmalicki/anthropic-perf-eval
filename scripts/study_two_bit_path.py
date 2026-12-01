@@ -19,7 +19,11 @@ def configure(seed, prefix):
                   if i >= after_affine and (rule == "pack-xor" or rule in TERMINALS)), len(rules))
     transforms = [*rules[:index], RULE, *rules[index:]]
     options = seed["build_options"] | {"transform": transforms, PREFIX: prefix}
-    return seed | {"transform": transforms, PREFIX: prefix, "build_options": options}
+    result = seed | {"transform": transforms, PREFIX: prefix, "build_options": options}
+    if any(prefix) and options.get("address_forms"):
+        options["address_forms"] = None
+        result["address_forms"] = None
+    return result
 
 
 def measure(seed, out, save=None):
