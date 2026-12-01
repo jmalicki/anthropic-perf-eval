@@ -40,3 +40,17 @@ def test_saved_constructor_requires_ready_word_and_exact_lane_value():
     with pytest.raises(ValueError, match="unavailable"):
         saved_constructor([{}], {37: [20, 21]}, 20,
                           [[("load", ["const", 20, 37]), ("alu", ["+", 21, 0, 20])]])
+
+
+def test_existing_uniform_carrier_must_still_hold_all_lanes_at_the_reader():
+    from copy import deepcopy
+    from scripts.research.broadcast_carriers import reuse_resident
+
+    kernel = {"instrs": [{"load": [["const", 1, 7]]}, {"valu": [["vbroadcast", 8, 1]]},
+                         {"valu": [["vbroadcast", 16, 1]]}, {}, {"valu": [["+", 24, 8, 16]]}]}
+    lowered, matches = reuse_resident(kernel)
+    assert matches == [{"pc": 2, "old": 16, "resident": 8}]
+    assert lowered["instrs"][-1]["valu"] == [["+", 24, 8, 8]]
+    changed = deepcopy(kernel)
+    changed["instrs"][3] = {"load": [["const", 9, 99]]}
+    assert reuse_resident(changed)[1] == []

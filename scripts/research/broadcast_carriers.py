@@ -86,6 +86,27 @@ def discover(kernel):
     return covered, free
 
 
+def reuse_resident(kernel):
+    """Replace a broadcast by a disjoint live vector with the same per-read words."""
+    new, replacements = deepcopy(kernel), []
+    while True:
+        sites, _ = discover(new)
+        chosen = next((s for s in sites if s["resident_candidates"] and all(
+            new["instrs"][t][engine][i][0] != "load_offset" for (t, engine, i), *_ in s["reads"]
+        )), None)
+        if chosen is None:
+            return new, replacements
+        base = chosen["resident_candidates"][0]
+        for (t, engine, i), operand, address, _, _ in chosen["reads"]:
+            slot = new["instrs"][t][engine][i]
+            field = operand + (1 if engine == "store" else 2)
+            if slot[field] != address:
+                raise ValueError("unrecognized scratch operand")
+            slot[field] = base + address - chosen["dest"]
+        del new["instrs"][chosen["pc"]]["valu"][chosen["slot"]]
+        replacements.append({"pc": chosen["pc"], "old": chosen["dest"], "resident": base})
+
+
 def scalar_witness(kernel, sites, free):
     """Materialize single-use scalar producers through previously unused scratch."""
     new = deepcopy(kernel)
@@ -106,9 +127,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("kernel", type=Path)
     ap.add_argument("ssa", type=Path)
+    ap.add_argument("--reuse-resident", action="store_true", help="apply available uniform vector substitutions first")
     ap.add_argument("--out", type=Path, help="write the checked fixed-schedule scalar witness")
     args = ap.parse_args()
     kernel = json.loads(args.kernel.read_text())
+    resident_edits = []
+    if args.reuse_resident:
+        kernel, resident_edits = reuse_resident(kernel)
     sites, free = discover(kernel)
     new, edits = scalar_witness(kernel, sites, free)
     report = check(new, json.loads(args.ssa.read_text()))
@@ -116,7 +141,7 @@ def main():
         raise SystemExit(format_report(report))
     from solver.count_bounds.replay import simulate
 
-    print(json.dumps({"broadcasts_with_readers": len(sites), "globally_unused_words": free,
+    print(json.dumps({"resident_replacements": resident_edits, "broadcasts_with_readers": len(sites), "globally_unused_words": free,
                       "resident_vectors": [(s["pc"], s["slot"], s["resident_candidates"]) for s in sites
                                            if s["resident_candidates"]],
                       "scalar_only": [(s["pc"], s["slot"], s["scalar_reads"]) for s in sites if not s["vector_reads"]],
