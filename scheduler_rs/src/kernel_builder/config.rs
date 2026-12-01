@@ -1628,6 +1628,10 @@ pub struct CompilerConfig {
     /// tree access can be shown not to alias the indices). `None`: no tree access is taken to
     /// be inside the tree (sound, less precise).
     pub transform_n_nodes: Option<usize>,
+    /// Header words 0..3 (rounds, n_nodes, batch, height) when the build declares the
+    /// header-shape precondition (`ProblemSpec::header_shape_declared`); set by the kernel
+    /// builder from its own spec. `None`: header lanes are not constant producers.
+    pub header_shape: Option<[i64; 4]>,
     /// The plan of the `tree-access` transform (`TransformKind::TreeAccess`): `[round][group]`
     /// encodings, as `ProblemSpec::access_plan`. `Some` exactly when that transform is in
     /// `transforms` (`KernelConfig::check_transforms`). Default `None`.
@@ -1880,6 +1884,7 @@ impl Default for CompilerConfig {
             address_forms: std::collections::BTreeMap::new(),
             transform_batch_size: None,
             transform_n_nodes: None,
+            header_shape: None,
             transform_access_plan: None,
             route_lane_site: None,
             packet_grandchild_bank_limit: None,

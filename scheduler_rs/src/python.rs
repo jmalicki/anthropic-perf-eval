@@ -1562,6 +1562,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             transforms,
             transform_batch_size: Some(batch_size),
             transform_n_nodes: Some(n_nodes),
+            header_shape: None, // set by the kernel builder from the spec (header_shape_declared)
             early_branch_bit_groups,
             affine_packet_limit,
             two_bit_path_prefix,
