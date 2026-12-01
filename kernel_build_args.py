@@ -256,6 +256,7 @@ EMISSION_DEFAULTS = {
     # VReg id (scheduler_rs transform/address_forms.rs): "a" (emitted), "b" or "c". None/{} = off.
     "address_forms": None,
     "reassociate_gather_xor": False,
+    "cached_pair_high": "sum",
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
     # Rewrite rules applied to the finished SSA program before scheduling (list of names, in
@@ -371,6 +372,11 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Gather rounds: XOR the deferred hash constant into the value, not the loaded node: "
                             "val ^ (node ^ K) = (val ^ K) ^ node, so one XOR instead of two follows the load "
                             "(same op count; proof: R16-gather-xor-reassociation; docs/CRITICAL_PATH.md)")
+    group.add_argument("--cached-pair-high", choices=["sum", "broadcast"],
+                       default=EMISSION_DEFAULTS["cached_pair_high"],
+                       help="bits-flow cached-level leaf pairs: sum (default) builds high = base + delta and "
+                            "always emits the delta; broadcast builds high = vbroadcast(node) and emits the "
+                            "delta only for bits leaves (9 lanes, 2 ops fewer per pair; R5)")
     group.add_argument("--early-branch-bit-groups", type=int, nargs="+",
                        help="With --transform early-branch-bit, choose one group prefix per branch round")
     group.add_argument("--index-early-terms", choices=["none", "final", "first-gather"],
