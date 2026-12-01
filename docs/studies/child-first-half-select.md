@@ -12,6 +12,8 @@ The fixture compares the actual first public parity stream with the matching typ
 | Four parent XORs read field 2 | 38, 39, 40, 41 | 65, 65, 65, 65 |
 | Child readout | One parity VSELECT at 51, four XORs at 52 | Eight arm XORs at 74–75, one full-group VSELECT at 76 |
 
+Using the original 895 tape as the native input to the same command gives even-lane loads at 49–52, parent reads at 53, eight arm XORs at 64–65 and the select at 66. That tape stores the parent at field 0 and its children at fields 1 and 2. Both seeds also agree with the same traversal at all four observed outputs.
+
 The public parent read sees the previous packet even when the next VLOAD rewrites that scratch word in the same bundle. Three of the four native parent reads miss that deadline if the public overlap is imposed on the issued native calendar. The odd stream also passes at the same four load times, with child select at 52 and XOR at 53. Across all eight lanes, both forms use eight loads and eight parent XORs. Child assembly changes from sixteen XORs and one select to eight XORs and two selects. The per-stream comparison shares the native select between both parities. [Pinned public source](https://github.com/Sakauma/my_original_performance_takehome/tree/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d) · [Prior standalone replay](shallow-overlap-consumer.md)
 
 ## Optional physical refinement

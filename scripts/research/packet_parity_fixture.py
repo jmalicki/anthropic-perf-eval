@@ -1,4 +1,4 @@
-"""Observe one four-lane parity stream of the pinned 880 and the native child-first control."""
+"""Observe one four-lane parity stream of the pinned 880 and a matched native packet control."""
 import argparse
 import hashlib
 import json
@@ -47,7 +47,8 @@ def compare_parity(public, native, cal, site, parity, seed):
     inputs = f.Input.generate(tree, 256, 16)
     reads = [cal.location(cal.defs[v]["id"]) for v in site.records]
     ns = cal.location(site.output)
-    parents = [cal.uses[k, 2] for k in reads]
+    parent_field, = set(range(3)).difference(site.fields)
+    parents = [cal.uses[k, parent_field] for k in reads]
     if any(len(uses) != 1 for uses in parents):
         raise ValueError("unexpected native parent liveness")
     parent_cycles = [uses[0][0][0] for uses in parents]
@@ -76,12 +77,12 @@ def compare_parity(public, native, cal, site, parity, seed):
         nwords = ncap[nk[0]][1][cal.slots[nk][1]]
         ncond = cal.slots[ns][2] + lane
         nbit = int(bool(ncap[ns[0]][0][ncond]))
-        nchild = nwords[0 if nbit else 1]
+        nchild = nwords[site.fields[0 if nbit else 1]]
         p, c, incoming = reference(tree, inputs, lane)
         encoded = 0xb55a4f09
-        if not (packet[2] == nwords[2] == p ^ encoded
+        if not (packet[2] == nwords[parent_field] == p ^ encoded
                 and child == nchild == c ^ encoded
-                and pcap[load+1][0][base+2] == ncap[parent_cycles[lane]][0][cal.slots[nk][1]+2] == packet[2]
+                and pcap[load+1][0][base+2] == ncap[parent_cycles[lane]][0][cal.slots[nk][1]+parent_field] == packet[2]
                 and pcap[ps+2][0][target] == c ^ incoming
                 and ncap[ns[0]+1][0][cal.slots[ns][1]+lane] == c ^ incoming):
             raise ValueError("captured inputs, parent read or final XOR diverge from reference")
@@ -90,7 +91,7 @@ def compare_parity(public, native, cal, site, parity, seed):
                      "native_load": nk[0], "native_parent": parent_cycles[lane],
                      "native_arm_xors": [cal.location(site.arm_ops[a*8+lane])[0] for a in (0,1)],
                      "native_select": ns[0], "public_parent_dest": root[1]})
-    return {"seed": seed, "parity": parity, "observed_branch_values": sorted(bit_values), "lanes": rows}
+    return {"seed": seed, "parity": parity, "native_child_fields": site.fields, "native_parent_field": parent_field, "observed_branch_values": sorted(bit_values), "lanes": rows}
 
 
 def main():
@@ -106,7 +107,7 @@ def main():
     native = json.loads(args.native.read_text())["instrs"]
     schedule = json.loads(args.ssa.read_text())
     cal = Calendar(schedule,native)
-    site, = [s for s in discover(schedule) if (s.round,s.group,s.fields)==(4,0,(0,1))]
+    site, = [s for s in discover(schedule) if (s.round,s.group)==(4,0) and s.fields in ((0,1),(1,2))]
     parities = (0,1) if args.parity == "both" else (int(args.parity=="odd"),)
     print(json.dumps([compare_parity(public,native,cal,site,a,seed)
                       for a in parities for seed in (1,7)], indent=2))
