@@ -50,9 +50,9 @@ def verify(fixture, search_four=False, replicated_relaxation=False):
     batches = (
         [
             {engine: list(slots) for engine, slots in bundle.items()}
-            for bundle in image[831:840]
+            for bundle in image[831:838]
         ]
-        + [image[index] for index in [840, 904, 968, 1032]]
+        + [image[index] for index in [838, 902, 966, 1030]]
         + [baseline[831], baseline[832], baseline[833]]
         + ([baseline[834]] if search_four else [])
     )
@@ -118,16 +118,16 @@ def verify(fixture, search_four=False, replicated_relaxation=False):
                         edge(index, other, 1)
     flows = [
         next(index for index in stages[cycle] if operations[index][0] == "flow")
-        for cycle in (8, 9, 10, 11, 12)
+        for cycle in (6, 7, 8, 9, 10)
     ]
     model = cp_model.CpModel()
     start_times = [
-        model.NewIntVar(0, 13, f"t{index}") for index in range(len(operations))
+        model.NewIntVar(0, 11, f"t{index}") for index in range(len(operations))
     ]
     for (address, target), latency in dependencies.items():
         model.Add(start_times[target] >= start_times[address] + latency)
     for other in range(4):
-        for opcode in stages[9 + other]:
+        for opcode in stages[7 + other]:
             model.Add(start_times[opcode] >= start_times[flows[other]] + 1)
             model.Add(start_times[opcode] <= start_times[flows[other + 1]])
     for stage in original_stages:
@@ -148,14 +148,14 @@ def verify(fixture, search_four=False, replicated_relaxation=False):
         ]
         model.AddCumulative(intervals, [1] * len(intervals), capacity)
     for index, opcode in enumerate(operations):
-        if opcode[2] < 13:
+        if opcode[2] < 11:
             model.Add(start_times[index] == opcode[2])
         elif not search_four:
             model.Add(
                 start_times[index]
-                == placement[(opcode[2] - 13, opcode[0], tuple(opcode[1]))]
+                == placement[(opcode[2] - 11, opcode[0], tuple(opcode[1]))]
             )
-    finish = model.NewIntVar(0, 13, "end")
+    finish = model.NewIntVar(0, 11, "end")
     model.AddMaxEquality(finish, start_times)
     model.Minimize(finish)
     slot = cp_model.CpSolver()

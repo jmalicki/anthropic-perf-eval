@@ -226,10 +226,16 @@ def splice(fixture):
     # Each source is an SSA-proved bit, so the formed key is already 0..7.
     # Replace masked aliases with the corresponding key lanes and coissue
     # their target constants with the preceding FMA.
-    logical_fragment = list(materialize_from_bits(base - 2, True)[1:])
+    logical_fragment = list(materialize_from_bits(base - 4, True)[1:])
     normalization = logical_fragment.pop(3)
     assert len(normalization["alu"]) == 8 and "load" not in logical_fragment[2]
     logical_fragment[2] = dict(logical_fragment[2], load=normalization["load"])
+    doubles = logical_fragment[3:6]
+    multiply = {
+        "alu": [("*", 104 + index, 1 + 2 * index, 9) for index in range(4)],
+        "load": doubles[0]["load"],
+    }
+    logical_fragment[3:6] = [multiply]
     aliases = dict(zip(range(96, 104), (1, 3, 5, 7, 2, 4, 6, 8)))
     fragment = []
     for bundle in logical_fragment:
@@ -353,7 +359,7 @@ def splice(fixture):
         if cycle == 827:
             assert not bundle.get("load")
             bundle["load"] = [
-                ("const", constant_address, 7),
+                ("const", constant_address, 8),
                 ("const", constant_address + 1, 2),
             ]
         if cycle == 829:
@@ -370,7 +376,7 @@ def splice(fixture):
             ]
         if cycle not in (cut_cycle, cut_cycle + 1, cut_cycle + 2):
             image.append({engine: slots for engine, slots in bundle.items() if slots})
-    assert len(image) == 1157 and len(kernel["instrs"]) == 895
+    assert len(image) == 1155 and len(kernel["instrs"]) == 895
     return image, {
         "cut": cut_cycle,
         "capture": capture_cycle,
@@ -378,7 +384,7 @@ def splice(fixture):
         "fields": output_addresses,
         "fusion_placements": fusion_placements,
         "base_pc": base,
-        "extra_dynamic_cycles": 10,
+        "extra_dynamic_cycles": 8,
     }
 
 
