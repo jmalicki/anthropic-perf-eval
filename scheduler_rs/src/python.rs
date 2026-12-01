@@ -1159,7 +1159,7 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 #[pyfunction]
 #[pyo3(signature = (forest_height, n_nodes, batch_size, rounds, enable_valu_shift=true, verbose=true, use_cpsat=false, cpsat_time_limit=600.0, per_section_optimize_secs=None, output_json=None, tree_reduce_max_depth=3, const_choice="optimize", select_choice="optimize", valu_shift="optimize", *,
     merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_third_level_groups=None, packet_layout="packed", raw_root_groups=0, shallow_packet_groups=None, transform=None, transform_plan=None, early_branch_bit_groups=None, affine_packet_limit=None, two_bit_path_prefix=None, route_lane_site=None, pack_xor_prefix=None, packet_grandchild_bank_limit=None, shared_route=None, deep_pointer_mode="off", deep_pointer_prefix=None, packet_address_reuse_prefix=None, packet_address_flow_bias=false, _deep_pointer_research_header=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, index_early_terms="none", select_xor_pushdown="none",
-    cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None, route_lane_sites=None))]
+    cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None, route_lane_sites=None, emit_pauses=true, execution_contract=None))]
 pub fn build_tick_tock_kernel_ssa<'py>(
     py: Python<'py>,
     forest_height: usize,
@@ -1262,6 +1262,8 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     greedy_const_policy: &str,
     greedy_early_stagger: Option<(usize, u32)>,
     route_lane_sites: Option<Vec<usize>>,
+    emit_pauses: bool,
+    execution_contract: Option<&str>,
 ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyDict>)> {
     let cpsat_tuning = crate::cpsat_scheduler::CpsatTuning::from_json(cpsat_tuning_json)
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -1454,6 +1456,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             max_alu_depth: None,
             tree_reduce_max_depth,
             merge_hash_stages,
+            emit_pause_op: execution_contract == Some("per-yield"),
             index_form,
             prune_dead_index,
             values_only,
@@ -1776,30 +1779,95 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     // Emit scheduled ops (one bundle per cycle; do not elide empty cycles)
     let scheduled = emit_scheduled(py, &result.ops, result.cycles)?;
 
-    // Build final list with pause wrappers
+    // Execution contract (an input): which pause observability the kernel must provide.
+    //  * "per-yield-wrapped" (default; `emit_pauses=true`): the schedule between a leading and a
+    //    trailing standalone `pause` bundle, as before.
+    //  * "graded" (`emit_pauses=false`): no pause (the upstream tests run enable_pause = False and
+    //    compare only the final memory).
+    //  * "per-yield": the pause is an op of the SSA program (`ProblemSpec::emit_pause_op`), ordered
+    //    by memory edges and placed by the scheduler like any other FLOW op; nothing is added here.
+    //  * "per-yield-postpass" (legacy fallback): one pause is enough for the two yields of reference_kernel2: run() #1 stops at
+    //    it and run() #2 runs to the end of the program. A bundle commits all its slots before the
+    //    pause parks the core, so the pause must sit in a bundle strictly before the first bundle
+    //    holding any store (a store in the pause's own bundle would already be observed at
+    //    yield 0), and may share that bundle's other engines but needs a free FLOW slot; without
+    //    one it becomes a standalone leading bundle. Every store counts as observed (a safe
+    //    superset of the stores that may write the compared values and indices; an exact window
+    //    needs the memory-location analysis, which the lowered ops do not carry).
+    let contract = match execution_contract {
+        Some(c) => c.to_string(),
+        None => (if emit_pauses { "per-yield-wrapped" } else { "graded" }).to_string(),
+    };
+    if !["graded", "per-yield", "per-yield-postpass", "per-yield-wrapped"].contains(&contract.as_str()) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "unknown execution_contract {contract:?}; expected graded, per-yield, per-yield-postpass or per-yield-wrapped"
+        )));
+    }
+    let pause_slot = || -> PyResult<Bound<'py, PyTuple>> {
+        PyTuple::new(py, &["pause".into_pyobject(py).unwrap().into_any()])
+    };
+    let standalone = || -> PyResult<Bound<'py, PyDict>> {
+        let d = PyDict::new(py);
+        d.set_item("flow", PyList::new(py, &[pause_slot()?])?)?;
+        Ok(d)
+    };
+    let mut flow_used = vec![0usize; result.cycles];
+    let mut first_store = usize::MAX;
+    for op in result.ops.iter() {
+        let c = op.cycle;
+        if c < 0 || (c as usize) >= result.cycles {
+            continue;
+        }
+        let c = c as usize;
+        if op.engine == Engine::Flow {
+            flow_used[c] += 1;
+        }
+        if op.engine == Engine::Store {
+            first_store = first_store.min(c);
+        }
+    }
+    let mut lead_standalone = contract == "per-yield-wrapped";
+    let trail_standalone = contract == "per-yield-wrapped";
+    let mut pause_cycles: Vec<usize> = Vec::new();
+    if contract == "per-yield-postpass" {
+        let pause0 = if first_store != usize::MAX {
+            (0..first_store).find(|&c| flow_used[c] == 0)
+        } else {
+            None
+        };
+        match pause0 {
+            Some(c) => {
+                let bundle = scheduled.get_item(c)?;
+                let bundle = bundle.downcast::<PyDict>()?;
+                if !bundle.contains("flow")? {
+                    bundle.set_item("flow", PyList::empty(py))?;
+                }
+                bundle.get_item("flow")?.unwrap().downcast::<PyList>()?.append(pause_slot()?)?;
+                pause_cycles.push(c);
+            }
+            None => lead_standalone = true,
+        }
+    }
     let instrs = PyList::empty(py);
-    let pause_dict = PyDict::new(py);
-    pause_dict.set_item(
-        "flow",
-        PyList::new(
-            py,
-            &[PyTuple::new(
-                py,
-                &["pause".into_pyobject(py).unwrap().into_any()],
-            )?],
-        )?,
-    )?;
-    instrs.append(&pause_dict)?;
-
+    if lead_standalone {
+        instrs.append(standalone()?)?;
+    }
     for item in scheduled.iter() {
         instrs.append(item)?;
     }
-
-    instrs.append(&pause_dict)?;
+    if trail_standalone {
+        instrs.append(standalone()?)?;
+    }
+    let pause_bundles = lead_standalone as usize + trail_standalone as usize;
 
     // Build stats dict
     let stats = PyDict::new(py);
     stats.set_item("cycles", result.cycles)?;
+    stats.set_item("emit_pauses", contract != "graded")?;
+    stats.set_item("execution_contract", contract.as_str())?;
+    stats.set_item("pause_bundles", pause_bundles)?;
+    stats.set_item("pause_ops", match contract.as_str() { "graded" => 0, "per-yield" | "per-yield-postpass" => 1, _ => 2 })?;
+    stats.set_item("pause_cycles", pause_cycles)?;
     stats.set_item("vreg_count", result.vreg_count)?;
     stats.set_item("peak_live", result.address_result.peak_live)?;
     // Peak of the per-section scratch check on the greedy schedule and the allocator's peak
@@ -1910,6 +1978,14 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             .as_ref()
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or_default();
+        // The actual build's pause shape, whatever the caller recorded: tools that turn
+        // scheduled cycles into simulator cycles read these, not a guess from the contract.
+        run_options.insert("execution_contract".into(), contract.as_str().into());
+        run_options.insert("pause_bundles".into(), pause_bundles.into());
+        run_options.insert(
+            "pause_ops".into(),
+            (match contract.as_str() { "graded" => 0usize, "per-yield" | "per-yield-postpass" => 1, _ => 2 }).into(),
+        );
         // Physical memory replay needs the shape actually used by the build.
         run_options.insert("forest_height".into(), forest_height.into());
         run_options.insert("batch_size".into(), batch_size.into());

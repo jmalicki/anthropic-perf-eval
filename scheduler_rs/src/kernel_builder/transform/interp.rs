@@ -147,7 +147,7 @@ pub fn run_with(p: &SsaProgram, mem: &mut [u32], select: SelectLowering) -> Resu
         };
         let n = op.dest.map(width).unwrap_or(1);
         let out: Option<Vec<u32>> = match op.opcode {
-            Opcode::Barrier | Opcode::DebugPrint => None,
+            Opcode::Barrier | Opcode::DebugPrint | Opcode::Pause => None,
             Opcode::Halt | Opcode::Jump | Opcode::CondJump => {
                 return Err(format!("interp: op {} is control flow ({:?}); programs are straight-line", i, op.opcode))
             }

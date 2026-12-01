@@ -1,0 +1,32 @@
+
+== G1 count-interval exclusion: P2||Cmax, jobs {3,2,2,1} on 2 identical machines
+   OPT 4; optimal projections k = [2]; interval at <= U: [0,2]; at < U: []
+   OK   <= U interval contains every optimal projection (and every optimal solution)
+   OK   < U keeps no solution at U = OPT: ties lost (value only via the incumbent)
+
+== G2 folding: facility f opened iff some customer uses it (y_f = OR x_cf); branch y_f = 1
+   branch y_F=1 exact (12, 'F', 'G'); folded without the OR link (8, 'G', 'G')
+   OK   an equivalence-preserving fold keeps the branch value; dropping the definitional link changes it (superset: value lower, solution not in the branch)
+   OK   folding y_F := 1 while keeping OR(x_cF) >= 1 gives the exact branch value
+
+== G3 aggregate dominance: two recipes for one product; a material arrives at t = 2; one machine
+   aggregate (tasks, chain length): A (2,2) < B (3,3); makespan A 4, B 3
+   OK   A dominates B on every aggregate yet B is strictly better
+
+== G4 cohort relaxation: orders o1, o2; 'express' for o1 needs a rented truck (fixed 10), for o2 a courier (no truck)
+   exact optimum 4; cohort lb with 'any member' 6; with 'n >= nonusers + 1' 4
+   OK   'any member' cohort activation gives lb > exact optimum (false prune of the whole space)
+   OK   'n >= nonusers + 1' keeps lb <= exact
+
+== G5 Pareto-only pruning: two routes to a customer with a deadline; Stage 1 sees (distance, vehicles)
+   A dominates B in (distance, vehicles): True; lateness A 3, B 0
+   OK   Pareto-only pruning removes B, the unique optimum (value lost)
+
+== G6 symmetry: jobs {2,1} on 2 machines
+   identical machines: OPT 2 at [(0, 1), (1, 0)]; breaking load0 >= load1 keeps [(0, 1)]; orbit [(0, 1), (1, 0)]
+   OK   proved symmetry: one per orbit, value kept, orbit regenerates every optimum
+   OK   two individually valid breakings (load0 >= load1 and load0 <= load1) together: no solution
+   machine 1 available from t = 1: OPT 2 at [(0, 1)]; assumed-symmetry breaking load0 <= load1 -> 3
+   OK   assumed symmetry (machines differ in availability) loses the optimal value
+
+FAILED CHECKS: 0

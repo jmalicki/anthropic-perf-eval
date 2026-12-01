@@ -363,6 +363,10 @@ pub struct ProblemSpec {
     /// multiply_add, add, shift, XOR (4). Proved by `R8-hash-stage-merge` in
     /// `verification/rewrites.py`. Default false.
     pub merge_hash_stages: bool,
+    /// Emit the per-yield `pause` as a FLOW op of the SSA program (execution contract
+    /// `per-yield`): it precedes, through memory edges, every store that may write the compared
+    /// values or indices, and the schedulers place it like any other op. Default false.
+    pub emit_pause_op: bool,
     /// Representation of the tree index between rounds. Default `IndexForm::ZeroBased`.
     pub index_form: IndexForm,
     /// Do not emit index work whose result is known (`IndexForm::ZeroBased` only; the
@@ -438,6 +442,7 @@ impl Default for ProblemSpec {
             enable_const_alu: true,
             max_alu_depth: None,
             merge_hash_stages: false,
+            emit_pause_op: false,
             index_form: IndexForm::ZeroBased,
             prune_dead_index: false,
             values_only: true,

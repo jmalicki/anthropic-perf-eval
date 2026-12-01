@@ -302,6 +302,18 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "not loaded; the wrap round shares one zero vector. Output unchanged (proof: "
                             "R12-index-update-from-root). No effect with --index-form mirrored, which has none "
                             "of this work")
+    group.add_argument("--execution-contract", dest="execution_contract", default="per-yield-wrapped",
+                       choices=["per-yield-wrapped", "per-yield", "graded"],
+                       help="Which pause observability the kernel must provide (an input). per-yield-wrapped "
+                            "(default): the schedule between a leading and a trailing standalone `pause` bundle "
+                            "(2 cycles). graded: no pause (the upstream tests run enable_pause=False and compare only "
+                            "the final memory); 2 cycles shorter, but a per-yield harness (perf_takehome, "
+                            "enable_pause=True) cannot step it. per-yield: one SSA FLOW pause, ordered before "
+                            "compared stores, is placed by the scheduler and serves both reference yields. "
+                            "The binding also supports per-yield-postpass, a legacy fallback that places one "
+                            "pause after scheduling or adds a leading standalone bundle")
+    group.add_argument("--no-pause", dest="execution_contract", action="store_const", const="graded",
+                       help="Alias of --execution-contract graded")
     output = group.add_mutually_exclusive_group()
     output.add_argument("--values-only", dest="values_only", action="store_true", default=argparse.SUPPRESS,
                         help="produce output values and eliminate dead final index stores (benchmark default)")
@@ -1171,6 +1183,10 @@ def args_to_build_kwargs(
         "scratch_constraint": scratch_constraint,
         "relaxed_scratch": relaxed,
         "scratch_model": get("scratch_model", "words"),
+        "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
+        "pause_ops": 0 if (get("execution_contract") == "graded" or get("emit_pauses", True) is False)
+                     else (2 if get("execution_contract") in (None, "per-yield-wrapped") else 1),
+        "pause_bundles": 2 if get("execution_contract") in (None, "per-yield-wrapped") and get("emit_pauses", True) is not False else 0,
     }
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
@@ -1244,6 +1260,7 @@ def args_to_build_kwargs(
         "scratch_size": scratch_size,
         "scratch_constraint": scratch_constraint,
         "scratch_model": get("scratch_model", "words"),
+        "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
     }
 
 

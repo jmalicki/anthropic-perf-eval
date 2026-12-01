@@ -1,0 +1,60 @@
+
+== C1 strict '< U' vs tie-preserving '<= U' (witness (a); exact per-projection bounds)
+   OPT 2; optimal projections ['PPQ', 'PQP', 'QPP'], optimal schedules 6
+   exact per-projection lb: {'PPP': 3, 'PPQ': 2, 'PQP': 2, 'PQQ': 4, 'QPP': 2, 'QPQ': 4, 'QQP': 4, 'QQQ': 6}
+   strict keeps [] -> {'value': None, 'opt_schedules': 0, 'opt_projections': []}
+   tie-preserving keeps ['PPQ', 'PQP', 'QPP'] -> {'value': 2, 'opt_schedules': 6, 'opt_projections': ['PPQ', 'PQP', 'QPP']}
+   OK   strict at U = OPT keeps NO optimal projection (value survives only through the incumbent)
+   OK   tie-preserving keeps every optimal projection and every optimal schedule
+   OK   strict with a loose U = OPT + 1 keeps every optimum (strict loses ties only when U = OPT)
+
+== C2 symmetry breaking: one representative per orbit
+   full {'value': 2, 'opt_schedules': 6, 'opt_projections': ['PPQ', 'PQP', 'QPP']}
+   lex-leader x0<=x1<=x2 {'value': 2, 'opt_schedules': 2, 'opt_projections': ['PPQ']}
+   OK   (proved automorphism: sites identical) lex-leader keeps the optimal value
+   OK   lex-leader keeps 1 of 3 optimal projections (one per orbit), so NOT all optimal projections
+   OK   regenerating the orbit by G recovers every optimal projection (all optima up to symmetry)
+   lex AND anti-lex (each valid alone) {'value': 3, 'opt_schedules': 6, 'opt_projections': ['PPP']}
+   OK   two individually valid breakings with incompatible orders lose the optimal value
+   site 2 Q released at 1: full {'value': 2, 'opt_schedules': 4, 'opt_projections': ['PQP', 'QPP']}; lex-leader {'value': 3, 'opt_schedules': 12, 'opt_projections': ['PPP', 'PPQ']}
+   OK   assumed symmetry (equal counts, different interface) loses the optimal VALUE
+
+== C3 dominance on counts is not dominance on cycles (witness (b), R17 shape)
+   bit release 2, 0 context ops: full {'value': 3, 'opt_schedules': 1, 'opt_projections': ['B']}; Pareto-only (A) {'value': 4, 'opt_schedules': 1, 'opt_projections': ['A']}
+   OK   count-dominated B is the unique optimum; Pareto-only pruning loses the VALUE
+   bit release 0, 2 context ops: full {'value': 4, 'opt_schedules': 12, 'opt_projections': ['A']}; Pareto-only (A) {'value': 4, 'opt_schedules': 12, 'opt_projections': ['A']}
+   measured (ov-e-address, simulator): cabb (6,658.75 eq, 847 FLOW, 1,525 peak) weakly dominates aabb (6,658.75, 848, 1,533) yet is 898 vs 897 cycles
+
+== C5 weighted sums vs epsilon-constraint on the measured (eq, FLOW) points
+   weighted sums (w in (0,1)) ever pick: ['P1', 'all-b']
+   OK   no positive weighting picks the 897 (unsupported point)
+   epsilon-constraint finds: ['all-b', 'aabb (897)', 'P1']
+   OK   epsilon-constraint enumerates all three, including the 897
+   OK   897 lies strictly above the all-b..P1 segment (FLOW 844 < 848)
+
+== C6 #135 2.2: envelope dominance gives WEAK dominance only
+   OK   A envelope-dominates B and B envelope-dominates A (equal point envelopes)
+   OK   yet neither realisation strictly dominates the other (2.1's definition): 'dominates' is false
+   OK   a pruner that drops every envelope-dominated entry drops BOTH
+
+== C7 lemmas: ceil subadditivity (2.4), sound cohort activation rule, tail-energy row (theory R3)
+   OK   Z3: ceil((a+b)/c) <= ceil(a/c) + ceil(b/c) for a, b >= 0, c >= 1 (unsat negation)
+   OK   'ANY member' rule forces y in 20 (m,u,n) cases where no user need take a (unsound)
+   OK   rule 'n[C,a] >= nonusers + 1 => y' never forces y without a user (sound, exhaustive m <= 5)
+   OK   theory R3 tail-energy row never exceeds the exact optimum (300 random DAGs)
+
+== C4 cohort vs site granularity: cohort setup activation via ANY member (l2_stage1.py:259)
+   exact (l4_stage2): OPTIMAL value 2 encoding {'1': 'b', '2': 'a'}
+   Stage 1 site  : lb 2 (OPTIMAL)
+   OK   site granularity, root: lb <= exact optimum
+   Stage 1 cohort: lb 2 (OPTIMAL)
+   OK   cohort granularity, root: lb <= exact optimum
+   branch n[a]=1: exact OPTIMAL 2; Stage 1 site: lb 2 (OPTIMAL)
+   OK   site granularity, branch n[a]=1: lb <= exact
+   branch n[a]=1: exact OPTIMAL 2; Stage 1 cohort: lb 13 (OPTIMAL)
+   OK   cohort granularity, branch n[a]=1: lb > exact -> FALSE PRUNE of the optimal branch at any U in [2, lb-1]
+   cohort OBBT at U = 2: n[select][a] = [0, 0] (OPTIMAL/OPTIMAL)
+   OK   cohort OBBT interval excludes the exact optimum's count n[a] = 1
+   OK   site OBBT interval [1, 1] contains it
+
+FAILED CHECKS: 0
