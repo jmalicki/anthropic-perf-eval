@@ -1677,6 +1677,10 @@ pub enum TransformKind {
     SelectXorPushdownAll,
     /// Compute the branch bit feeding a nearby load independently of the last hash XOR.
     EarlyBranchBit,
+    /// `(e ^ u) ^ K` as `(e ^ K) ^ u` where `u` is computed from `e` and the lazy word `e ^ u`
+    /// has no other reader (`transform::critical_path`, proof R28): the restore of the true
+    /// hash no longer waits for the lazy tail XOR. Same op count.
+    HashTailFold,
     /// The tree access of every round and group as `CompilerConfig::transform_access_plan`
     /// says (`transform::apply`, catalogue rules 10, 10a and 15): the program
     /// `ProblemSpec::access_plan` emits. Unlike the other rules its alternatives are not built
@@ -1731,7 +1735,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 29] = [
+    pub const ALL: [TransformKind; 30] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1761,6 +1765,7 @@ impl TransformKind {
         TransformKind::HeaderRead,
         TransformKind::PointerIncrements,
         TransformKind::VectorConstants,
+        TransformKind::HashTailFold,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1810,6 +1815,7 @@ impl TransformKind {
             TransformKind::HeaderRead => "header-read",
             TransformKind::PointerIncrements => "pointer-increments",
             TransformKind::VectorConstants => "vector-constants",
+            TransformKind::HashTailFold => "hash-tail-fold",
         }
     }
 }
@@ -2104,7 +2110,8 @@ impl KernelConfig {
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
                 TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
-                    | TransformKind::HeaderRead | TransformKind::PointerIncrements | TransformKind::VectorConstants));
+                    | TransformKind::HeaderRead | TransformKind::PointerIncrements | TransformKind::VectorConstants
+                    | TransformKind::HashTailFold));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }
