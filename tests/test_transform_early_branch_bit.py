@@ -42,8 +42,11 @@ def test_bad_prefix_is_rejected(prefix):
 
 def test_plan_prefix_is_used_and_can_be_overridden():
     prefix = [0, 0, 0, 1, 0, 0]
-    opts = {"rounds": 6, "batch_size": 16, "transform": [RULE],
-            "emission_plan": {"access": ["bits"] + ["bits-flow"] * 3 + ["gather"] * 2,
-                              "early_branch_bit_groups": prefix}}
+    opts = {
+        "rounds": 6,
+        "batch_size": 16,
+        "transform": [RULE],
+        "emission_plan": {"access": ["bits"] + ["bits-flow"] * 3 + ["gather"] * 2, "early_branch_bit_groups": prefix},
+    }
     assert emission_options(opts.get)["early_branch_bit_groups"] == prefix
     assert emission_options(dict(opts, early_branch_bit_groups=[0] * 6).get)["early_branch_bit_groups"] == [0] * 6

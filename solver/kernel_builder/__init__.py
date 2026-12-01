@@ -17,6 +17,6 @@ from .ssa_wrapper import SSAKernelBuilder
 KernelBuilder = SSAKernelBuilder
 
 __all__ = [
-    'SSAKernelBuilder',
-    'KernelBuilder',
+    "SSAKernelBuilder",
+    "KernelBuilder",
 ]

@@ -1,4 +1,5 @@
 """Construct checked overlapping coefficient windows for paired affine vector arms."""
+
 import argparse
 from collections import Counter, defaultdict
 from copy import deepcopy
@@ -55,6 +56,7 @@ def fixed_slots(graph, program):
         if len(matches) != 1:
             raise ValueError("physical operation is missing or ambiguous")
         return pc, engine, matches[0]
+
     return locate
 
 
@@ -66,8 +68,11 @@ def cut(facts, pairs, locate, program):
             new_operands[locate(oid)] = (pos, phase)
             for v in (m, b):
                 broadcast = facts.def_of[v]
-                if broadcast["opcode"] != "vbroadcast" or any(r["id"] not in arms for r in facts.readers[v]) \
-                        or any(facts.readers[lane] for lane in facts.lanes.get(v, ())):
+                if (
+                    broadcast["opcode"] != "vbroadcast"
+                    or any(r["id"] not in arms for r in facts.readers[v])
+                    or any(facts.readers[lane] for lane in facts.lanes.get(v, ()))
+                ):
                     raise ValueError("coefficient broadcast has other readers")
                 source = _vid(broadcast["srcs"][0])
                 if len(facts.readers[source]) != 1:
@@ -90,8 +95,11 @@ def compact(program, substitutions, removed):
                 key = pc, engine, index
                 if key in removed:
                     continue
-                if engine not in {"alu", "valu", "load", "store", "flow"} or slot[0] == "load_offset" \
-                        or (engine == "flow" and slot[0] not in {"add_imm", "select", "vselect", "pause", "halt"}):
+                if (
+                    engine not in {"alu", "valu", "load", "store", "flow"}
+                    or slot[0] == "load_offset"
+                    or (engine == "flow" and slot[0] not in {"add_imm", "select", "vselect", "pause", "halt"})
+                ):
                     raise ValueError("compaction requires modeled straight-line physical scratch operands")
                 if slot[0] == "halt" and pc + 1 != len(program):
                     raise ValueError("fixed issue counts require every measured bundle to execute")
@@ -138,8 +146,9 @@ def known_constants(prefix, reserved):
             for j, slot in enumerate(slots):
                 if engine == "store":
                     continue
-                effect = _execute(terms, scratch.__getitem__, engine, slot,
-                                  lambda a: terms._intern(("load", pc, engine, j, a)))
+                effect = _execute(
+                    terms, scratch.__getitem__, engine, slot, lambda a: terms._intern(("load", pc, engine, j, a))
+                )
                 if effect is not None:
                     writes.update(zip(effect[0], effect[1]))
         for addr, value in writes.items():
@@ -154,14 +163,24 @@ def scalar_forms(known, targets):
     forms = defaultdict(dict)
     mask = (1 << 32) - 1
     for a, b in product(known.keys() | targets.keys(), repeat=2):
-        for op, value in (("+", a+b), ("-", a-b), ("^", a^b), ("|", a|b), ("&", a&b), ("*", a*b),
-                          ("<<", a << b if b < 32 else 0), (">>", a >> b if b < 32 else 0)):
+        for op, value in (
+            ("+", a + b),
+            ("-", a - b),
+            ("^", a ^ b),
+            ("|", a | b),
+            ("&", a & b),
+            ("*", a * b),
+            ("<<", a << b if b < 32 else 0),
+            (">>", a >> b if b < 32 else 0),
+        ):
             value &= mask
             if value in targets:
                 required = frozenset(v for v in (a, b) if v not in known)
                 forms[value].setdefault(required, (op, a, b))
-    return {value: {r: form for r, form in variants.items() if not any(q < r for q in variants)}
-            for value, variants in forms.items()}
+    return {
+        value: {r: form for r, form in variants.items() if not any(q < r for q in variants)}
+        for value, variants in forms.items()
+    }
 
 
 def initialize(prefix, targets, reserved, max_loads=None):
@@ -293,7 +312,7 @@ def materialize(kernel, graph, *, extra_cycles=0, max_loads=None, recipe=None):
     targets = defaultdict(list)
     for component in range(2):
         for lane in range(VLEN + 1):
-            targets[coefficients[lane % 2][component]].append(band + component*(VLEN+1) + lane)
+            targets[coefficients[lane % 2][component]].append(band + component * (VLEN + 1) + lane)
     first = min(substitutions)[0]
     source_hash = tape_digest(kernel)
     if recipe is not None:
@@ -319,15 +338,29 @@ def materialize(kernel, graph, *, extra_cycles=0, max_loads=None, recipe=None):
         if inserted is None:
             continue
         result = dict(kernel, instrs=prefix + body[first:])
-        writes = [[(engine, slot) for engine, slots in bundle.items() for slot in slots[len(base.get(engine, ())):]]
-                  for base, bundle in zip(base_prefix, prefix)]
-        witness = {"schema": "affine-window-constructor/1", "source_sha256": source_hash,
-                   "result_sha256": tape_digest(result), "additional_bundles": gap, "writes": writes}
+        writes = [
+            [(engine, slot) for engine, slots in bundle.items() for slot in slots[len(base.get(engine, ())) :]]
+            for base, bundle in zip(base_prefix, prefix)
+        ]
+        witness = {
+            "schema": "affine-window-constructor/1",
+            "source_sha256": source_hash,
+            "result_sha256": tape_digest(result),
+            "additional_bundles": gap,
+            "writes": writes,
+        }
         if recipe is not None and recipe["result_sha256"] != witness["result_sha256"]:
             raise ValueError("replayed kernel digest differs from the recorded constructor")
-        return result, {"coefficient_pairs": coefficients, "pairs": len(pairs), "removed": len(removed),
-                        "construction": inserted, "additional_bundles": gap, "solves": solves,
-                        "addressed_words": band + 2*(VLEN+1), "recipe": witness}
+        return result, {
+            "coefficient_pairs": coefficients,
+            "pairs": len(pairs),
+            "removed": len(removed),
+            "construction": inserted,
+            "additional_bundles": gap,
+            "solves": solves,
+            "addressed_words": band + 2 * (VLEN + 1),
+            "recipe": witness,
+        }
     raise ValueError(f"no constructor found in the requested prefix: {solves}")
 
 
@@ -357,7 +390,7 @@ def provider_problem(kernel, graph, candidates):
     for bundle in kernel["instrs"]:
         for engine, slots in bundle.items():
             counts[engine] += len(slots)
-    background = Work(**(counts-original))
+    background = Work(**(counts - original))
     setups = [Setup("uniform", Work(**original))]
     for name, evidence in candidates.items():
         setups.append(Setup(name, Work(**evidence["construction"])))
@@ -374,13 +407,17 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--write-recipe", type=Path)
     parser.add_argument("--use-recipe", type=Path, help="check and apply saved constructor writes without solving")
-    parser.add_argument("--compare-covers", action="store_true",
-                        help="compare uniform and constructed plans in the typed Stage 1 issue-count model")
+    parser.add_argument(
+        "--compare-covers",
+        action="store_true",
+        help="compare uniform and constructed plans in the typed Stage 1 issue-count model",
+    )
     args = parser.parse_args()
     kernel, ssa = (json.loads(path.read_text()) for path in (args.kernel, args.ssa))
     recipe = json.loads(args.use_recipe.read_text()) if args.use_recipe else None
-    new, evidence = materialize(kernel, ssa, extra_cycles=args.extra_cycles,
-                                max_loads=args.max_constructor_loads, recipe=recipe)
+    new, evidence = materialize(
+        kernel, ssa, extra_cycles=args.extra_cycles, max_loads=args.max_constructor_loads, recipe=recipe
+    )
     report = check(new, ssa)
     if not report.ok or report.unproven_bool_conds:
         raise SystemExit(format_report(report))

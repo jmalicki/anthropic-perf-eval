@@ -10,6 +10,7 @@ from the kernel JSON (``forest_height``, ``batch_size``, ``rounds``, ``values_on
 values are always compared, the final index array too unless the kernel says ``values_only``; then
 ``verification.kernel_dataflow`` against the scheduler JSON.
 """
+
 from __future__ import annotations
 
 import json
@@ -29,8 +30,21 @@ class ReplayFailure(AssertionError):
 # run options that may differ between the instance's source build and the materialising build:
 # they steer the solver or the output, not which SSA program is emitted (H7)
 _FREE_PREFIXES = ("cpsat", "choice_restrictions", "count_", "greedy_justify", "per_section")
-_FREE_KEYS = {"comment", "output_json", "save_kernel", "use_greedy", "use_cpsat", "validate", "seed", "quiet",
-              "select_choice", "const_choice", "verbose", "bulk_move", "force_zero_gap"}
+_FREE_KEYS = {
+    "comment",
+    "output_json",
+    "save_kernel",
+    "use_greedy",
+    "use_cpsat",
+    "validate",
+    "seed",
+    "quiet",
+    "select_choice",
+    "const_choice",
+    "verbose",
+    "bulk_move",
+    "force_zero_gap",
+}
 
 
 def same_emission(source, scheduler, *, address_forms=False) -> list:
@@ -56,6 +70,7 @@ def implements(scheduler, encoding, require_all=False, source=None) -> dict:
     ``unchecked`` (an error with ``require_all``). At least one checked site is required, or the check
     would be vacuous."""
     from .from_ssa import CutRefused, _source_encoding
+
     d = scheduler if isinstance(scheduler, dict) else json.loads(Path(scheduler).read_text())
     ssa = {str(o["id"]): o for o in d["ssa_ops"]}
     src_ssa = None
@@ -140,6 +155,7 @@ def simulate_samples(kernel, *, seeds=SEEDS, max_steps=1_000_000, index_store_wo
     sys.path.insert(0, str(ROOT))
     import problem
     from upstream.tests import frozen_problem
+
     if not seeds:
         raise ValueError("at least one seed is required")
     h, b, r = kernel["forest_height"], kernel["batch_size"], kernel["rounds"]
@@ -175,32 +191,37 @@ def simulate_samples(kernel, *, seeds=SEEDS, max_steps=1_000_000, index_store_wo
                     if count[0] > max_steps:
                         raise ReplayFailure(f"execution exceeded {max_steps} steps")
                     return step(bundle, core)
+
                 machine.step = bounded
                 machine.run()
                 expected = list(model.reference_kernel2(mem))[-1]
                 if not memory_matches(machine.mem, expected, expected[5], expected[6], values_only):
-                    raise ReplayFailure(f"{model.__name__}, seed {seed}: final memory differs "
-                                        f"({'values' if values_only else 'values and indices'} compared)")
-                sample = {'layout': model.__name__, 'seed': seed, 'cycles': machine.cycle}
+                    raise ReplayFailure(
+                        f"{model.__name__}, seed {seed}: final memory differs "
+                        f"({'values' if values_only else 'values and indices'} compared)"
+                    )
+                sample = {"layout": model.__name__, "seed": seed, "cycles": machine.cycle}
                 if index_store_words is not None:
                     expected_writes = set(range(mem[5], mem[5] + index_store_words))
                     expected_writes.update(range(mem[6], mem[6] + b))
                     outside = written_words - expected_writes
                     missing = expected_writes - written_words
                     if outside or missing:
-                        raise ReplayFailure(f"{model.__name__}, seed {seed}: write footprint differs "
-                                            f"(outside={sorted(outside)}, missing={sorted(missing)})")
+                        raise ReplayFailure(
+                            f"{model.__name__}, seed {seed}: write footprint differs "
+                            f"(outside={sorted(outside)}, missing={sorted(missing)})"
+                        )
                     sample.update(abi_words=mem[4], index_store_words=index_store_words, value_store_words=b)
                 samples.append(sample)
     finally:
         random.setstate(state)
-    frozen_max = max(s['cycles'] for s in samples if s['layout'] == frozen_problem.__name__)
-    return {'cycles': frozen_max, 'samples': samples, 'score_kind': 'sampled_frozen_max_not_proven_worst'}
+    frozen_max = max(s["cycles"] for s in samples if s["layout"] == frozen_problem.__name__)
+    return {"cycles": frozen_max, "samples": samples, "score_kind": "sampled_frozen_max_not_proven_worst"}
 
 
 def simulate(kernel) -> int:
     """Compatibility wrapper: observed maximum over the named frozen benchmark samples."""
-    return simulate_samples(kernel)['cycles']
+    return simulate_samples(kernel)["cycles"]
 
 
 def replay(kernel_path, scheduler_path, dataflow=True) -> dict:
@@ -208,8 +229,20 @@ def replay(kernel_path, scheduler_path, dataflow=True) -> dict:
     out = simulate_samples(kernel)
     out["values_only"] = bool(kernel.get("values_only", False))
     if dataflow:
-        p = subprocess.run([sys.executable, "-m", "verification.kernel_dataflow", "--kernel", str(kernel_path),
-                            "--scheduler", str(scheduler_path)], cwd=ROOT, capture_output=True, text=True)
+        p = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "verification.kernel_dataflow",
+                "--kernel",
+                str(kernel_path),
+                "--scheduler",
+                str(scheduler_path),
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
         out["dataflow"] = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-200:]
         if p.returncode != 0 or "PROVED" not in p.stdout:
             raise ReplayFailure(f"kernel_dataflow: {p.stdout[-300:]}{p.stderr[-300:]}")

@@ -18,6 +18,7 @@ none, solved to a proved optimum (lb_cycles == total_cycles). The exhaustive che
 SelectChoice assignment through the same model (fix_not restrictions) and solves each to optimality.
 Deep tier: about ten CP-SAT solves of a few seconds each.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -31,19 +32,57 @@ import pytest
 from solver.count_bounds.producers import force_vector
 
 ROOT = Path(__file__).resolve().parent.parent
-COMMON = ["--rounds", "2", "--batch-size", "16", "--const-choice", "load", "--valu-shift", "valu",
-          "--cpsat-symmetry-rows", "none", "--cpsat-workers", "1",
-          "--cpsat-greedy-alap-slack", "none", "--cpsat-time-limit", "600", "--cpsat-deterministic-time", "500",
-          "-q"]
-INCUMBENT_POLICY = ["--greedy-select-overflow", "valu", "--greedy-barriers", "none",
-                    "--greedy-priority", "wavefront", "--greedy-load-priority", "tail"]
+COMMON = [
+    "--rounds",
+    "2",
+    "--batch-size",
+    "16",
+    "--const-choice",
+    "load",
+    "--valu-shift",
+    "valu",
+    "--cpsat-symmetry-rows",
+    "none",
+    "--cpsat-workers",
+    "1",
+    "--cpsat-greedy-alap-slack",
+    "none",
+    "--cpsat-time-limit",
+    "600",
+    "--cpsat-deterministic-time",
+    "500",
+    "-q",
+]
+INCUMBENT_POLICY = [
+    "--greedy-select-overflow",
+    "valu",
+    "--greedy-barriers",
+    "none",
+    "--greedy-priority",
+    "wavefront",
+    "--greedy-load-priority",
+    "tail",
+]
 
 
 def build(tmp, tag, extra):
     out, kern = tmp / f"{tag}.json", tmp / f"{tag}_kernel.json"
-    r = subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), *COMMON, *extra,
-                        "--output-json", str(out), "--save-kernel", str(kern)],
-                       cwd=ROOT, capture_output=True, text=True, timeout=1800)
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            *COMMON,
+            *extra,
+            "--output-json",
+            str(out),
+            "--save-kernel",
+            str(kern),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=1800,
+    )
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     assert "PROVED" in r.stdout and "PASSED" in r.stdout, "replay (dataflow proof and simulator) must pass"
     d = json.loads(out.read_text())
@@ -59,14 +98,21 @@ def selection(d):
 
 def test_saved_count_bounds_certificate_requires_fresh_derivation(tmp_path):
     path = tmp_path / "saved_certificate.json"
-    path.write_text(json.dumps({
-        "instance_sha256": "previous-emission",
-        "model_options": {"select_choice": "optimize"},
-        "restrictions": {"fix_not": {"123": ["fma"]}},
-    }))
+    path.write_text(
+        json.dumps(
+            {
+                "instance_sha256": "previous-emission",
+                "model_options": {"select_choice": "optimize"},
+                "restrictions": {"fix_not": {"123": ["fma"]}},
+            }
+        )
+    )
     result = subprocess.run(
-        [sys.executable, str(ROOT / "generate_ssa_kernel.py"), *COMMON,
-         "--choice-restrictions", str(path)], cwd=ROOT, capture_output=True, text=True, timeout=30,
+        [sys.executable, str(ROOT / "generate_ssa_kernel.py"), *COMMON, "--choice-restrictions", str(path)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     assert result.returncode == 2
     assert "saved count-bounds certificates cannot be verified against this emission" in result.stderr
@@ -74,23 +120,64 @@ def test_saved_count_bounds_certificate_requires_fresh_derivation(tmp_path):
 
 @pytest.mark.parametrize("rounds,batch,require_alu", [(1, 8, False), (3, 16, True)])
 def test_constant_restrictions_materialise_and_replay(tmp_path, rounds, batch, require_alu):
-    common = [sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", str(rounds), "--batch-size", str(batch),
-              "--cpsat-symmetry-rows", "none", "-q"]
+    common = [
+        sys.executable,
+        str(ROOT / "generate_ssa_kernel.py"),
+        "--rounds",
+        str(rounds),
+        "--batch-size",
+        str(batch),
+        "--cpsat-symmetry-rows",
+        "none",
+        "-q",
+    ]
     baseline = tmp_path / "greedy.json"
-    subprocess.run([*common, "--use-greedy", "--output-json", str(baseline)], cwd=ROOT, check=True,
-                   capture_output=True, text=True, timeout=120)
+    subprocess.run(
+        [*common, "--use-greedy", "--output-json", str(baseline)],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     d = json.loads(baseline.read_text())
-    sites = [str(o["id"]) for o in d["ssa_ops"] if o["opcode"] == "const_choice"
-             and (not require_alu or len(o.get("const_encodings", [])) > 2)]
+    sites = [
+        str(o["id"])
+        for o in d["ssa_ops"]
+        if o["opcode"] == "const_choice" and (not require_alu or len(o.get("const_encodings", [])) > 2)
+    ]
     assert len(sites) >= 2
     restrictions = tmp_path / "restrictions.json"
-    restrictions.write_text(json.dumps({"fix_not": {sites[0]: ["load"]},
-                                        "count_rows": [{"sites": [sites[0]], "enc": "add_imm", "lo": 1, "hi": 1},
-                                                       {"sites": [sites[1]], "enc": "load", "lo": 1, "hi": 1}]}))
+    restrictions.write_text(
+        json.dumps(
+            {
+                "fix_not": {sites[0]: ["load"]},
+                "count_rows": [
+                    {"sites": [sites[0]], "enc": "add_imm", "lo": 1, "hi": 1},
+                    {"sites": [sites[1]], "enc": "load", "lo": 1, "hi": 1},
+                ],
+            }
+        )
+    )
     output = tmp_path / "solved.json"
-    r = subprocess.run([*common, "--cpsat-time-limit", "10", "--cpsat-workers", "1",
-                        "--choice-restrictions", str(restrictions), "--output-json", str(output)],
-                       cwd=ROOT, check=True, capture_output=True, text=True, timeout=120)
+    r = subprocess.run(
+        [
+            *common,
+            "--cpsat-time-limit",
+            "10",
+            "--cpsat-workers",
+            "1",
+            "--choice-restrictions",
+            str(restrictions),
+            "--output-json",
+            str(output),
+        ],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     assert "PROVED" in r.stdout and "PASSED" in r.stdout
     solved = json.loads(output.read_text())
     lowered = {str(o["from_const_choice"]): o["opcode"] for o in solved["ops"] if "from_const_choice" in o}
@@ -123,14 +210,15 @@ def test_count_bounds_slice_is_optimal_within_scope_and_replays(tmp_path):
         restr = force_vector({s: "select_choice" for s in sites}, forced)
         restr.pop("scope")
         path.write_text(json.dumps(restr))
-        df, _ = build(tmp_path, "force_" + "_".join(combo),
-                      [*INCUMBENT_POLICY, "--choice-restrictions", str(path)])
+        df, _ = build(tmp_path, "force_" + "_".join(combo), [*INCUMBENT_POLICY, "--choice-restrictions", str(path)])
         assert selection(df) == forced
         value[combo] = df["total_cycles"]
     best = min(value.values())
     optimal = {c for c, v in value.items() if v == best}
-    print(f"\nMEASURED 2 rounds / batch 16: U={cert['U']}, restrictions {cert['restrictions']}, "
-          f"slice {d['total_cycles']} cycles, per assignment {value}")
+    print(
+        f"\nMEASURED 2 rounds / batch 16: U={cert['U']}, restrictions {cert['restrictions']}, "
+        f"slice {d['total_cycles']} cycles, per assignment {value}"
+    )
     assert d["total_cycles"] == best
     assert tuple(chosen[s] for s in sites) in optimal
     assert len(optimal) > 1
@@ -154,23 +242,50 @@ def test_count_bounds_slice_is_optimal_within_scope_and_replays(tmp_path):
 def test_restriction_on_a_non_select_site_is_an_error(tmp_path):
     path = tmp_path / "bad.json"
     path.write_text(json.dumps({"fix_not": {"0": ["fma"]}}))  # op 0 is not a SelectChoice
-    r = subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), *COMMON, "--choice-restrictions",
-                        str(path), "--output-json", str(tmp_path / "o.json"), "--save-kernel", str(tmp_path / "k.json")],
-                       cwd=ROOT, capture_output=True, text=True, timeout=1800)
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            *COMMON,
+            "--choice-restrictions",
+            str(path),
+            "--output-json",
+            str(tmp_path / "o.json"),
+            "--save-kernel",
+            str(tmp_path / "k.json"),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=1800,
+    )
     assert r.returncode != 0 and "not a SelectChoice op" in (r.stdout + r.stderr)
 
 
 def drop(args, flag):
     """``args`` without ``flag`` and its value."""
     i = args.index(flag)
-    return args[:i] + args[i + 2:]
+    return args[:i] + args[i + 2 :]
 
 
 def kernel(tmp, tag, extra, common=COMMON):
     out, kern = tmp / f"{tag}.json", tmp / f"{tag}_kernel.json"
-    r = subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), *common, *extra,
-                        "--output-json", str(out), "--save-kernel", str(kern)],
-                       cwd=ROOT, capture_output=True, text=True, timeout=1800)
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            *common,
+            *extra,
+            "--output-json",
+            str(out),
+            "--save-kernel",
+            str(kern),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=1800,
+    )
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     return json.loads(kern.read_text())["instrs"], r.stdout
 
@@ -194,7 +309,19 @@ def test_declared_symmetry_rows_with_restrictions_are_refused(tmp_path):
     path = tmp_path / "r.json"
     path.write_text(json.dumps({"fix_not": {"123": ["fma"]}}))
     common = drop(COMMON, "--cpsat-symmetry-rows")
-    r = subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), *common, "--choice-restrictions",
-                        str(path), "--output-json", str(tmp_path / "o.json")],
-                       cwd=ROOT, capture_output=True, text=True, timeout=600)
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            *common,
+            "--choice-restrictions",
+            str(path),
+            "--output-json",
+            str(tmp_path / "o.json"),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
     assert r.returncode != 0 and "symmetry-rows none" in (r.stdout + r.stderr)

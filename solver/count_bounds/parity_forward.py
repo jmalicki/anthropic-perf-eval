@@ -77,8 +77,7 @@ def discover(graph):
         for encoding in op.get("const_encodings", ()):
             for pred in encoding.get("producers", ()):
                 ordered_by[pred].add(op["id"])
-    aliases = {f"v{v}_v": tuple(f"v{i}_s" for i in lanes)
-               for v, lanes in graph.get("vector_group_lanes", {}).items()}
+    aliases = {f"v{v}_v": tuple(f"v{i}_s" for i in lanes) for v, lanes in graph.get("vector_group_lanes", {}).items()}
 
     def is_private(name, user):
         owner = defs[name]["id"]
@@ -87,7 +86,8 @@ def discover(graph):
             and not any(uses[lane] for lane in aliases.get(name, ()))
             and not any(keep_uses[node] for node in (name, *aliases.get(name, ())))
             and ordered_by[owner] <= {user["id"]}
-            and not memory_by[owner] and not defs[name].get("mem_deps")
+            and not memory_by[owner]
+            and not defs[name].get("mem_deps")
             and owner not in observed
         )
 
@@ -117,26 +117,49 @@ def discover(graph):
             (bias_op,) = operands(defs[high])
             num, forest = operands(defs[bias_op])
             (header_word,) = operands(defs[forest])
-            if ((select["engine"], select["opcode"]) != ("flow", "vselect") or
-                    (bit["engine"], bit["opcode"]) != ("valu", "&") or
-                    (defs[high]["engine"], defs[high]["opcode"]) != ("valu", "vbroadcast") or
-                    (defs[bias_op]["engine"], defs[bias_op]["opcode"]) != ("alu", "-") or
-                    (defs[forest]["engine"], defs[forest]["opcode"]) != ("load", "load") or
-                    (defs[low]["engine"], defs[low]["opcode"], operands(defs[low])) != ("valu", "-", (high, one)) or
-                    tuple(map(literal, (two, one, num, header_word))) != (2, 1, 9, 4) or
-                    not all(name.endswith("_v") for name in (pointer, two, addend, parity, low, high, lazy, one)) or
-                    not is_private(addend, fma) or not is_private(parity, select) or
-                    any(op.get("keep_live") or op.get("trace_id") is not None for op in (bit, select))):
+            if (
+                (select["engine"], select["opcode"]) != ("flow", "vselect")
+                or (bit["engine"], bit["opcode"]) != ("valu", "&")
+                or (defs[high]["engine"], defs[high]["opcode"]) != ("valu", "vbroadcast")
+                or (defs[bias_op]["engine"], defs[bias_op]["opcode"]) != ("alu", "-")
+                or (defs[forest]["engine"], defs[forest]["opcode"]) != ("load", "load")
+                or (defs[low]["engine"], defs[low]["opcode"], operands(defs[low])) != ("valu", "-", (high, one))
+                or tuple(map(literal, (two, one, num, header_word))) != (2, 1, 9, 4)
+                or not all(name.endswith("_v") for name in (pointer, two, addend, parity, low, high, lazy, one))
+                or not is_private(addend, fma)
+                or not is_private(parity, select)
+                or any(op.get("keep_live") or op.get("trace_id") is not None for op in (bit, select))
+            ):
                 continue
-            (restored,) = [op["dest"] for op in uses[lazy]
-                           if (op["engine"], op["opcode"]) == ("valu", "^")
-                           and len(operands(op)) == 2 and operands(op)[0] == lazy
-                           and (mask := literal(operands(op)[1])) is not None and mask & 1 and
-                           (uses[op["dest"]] or any(uses[lane] for lane in aliases.get(op["dest"], ())))]
+            (restored,) = [
+                op["dest"]
+                for op in uses[lazy]
+                if (op["engine"], op["opcode"]) == ("valu", "^")
+                and len(operands(op)) == 2
+                and operands(op)[0] == lazy
+                and (mask := literal(operands(op)[1])) is not None
+                and mask & 1
+                and (uses[op["dest"]] or any(uses[lane] for lane in aliases.get(op["dest"], ())))
+            ]
         except (ValueError, KeyError, TypeError):
             continue
-        sites.append(Site((rid, group), pointer, lazy, restored, one, two, high, low, parity,
-                          fma["dest"], bit["id"], select["id"], fma["id"]))
+        sites.append(
+            Site(
+                (rid, group),
+                pointer,
+                lazy,
+                restored,
+                one,
+                two,
+                high,
+                low,
+                parity,
+                fma["dest"],
+                bit["id"],
+                select["id"],
+                fma["id"],
+            )
+        )
     if len({site.identity for site in sites}) != len(sites):
         raise ValueError("ambiguous parity site identity")
     return tuple(sites)
@@ -145,25 +168,47 @@ def discover(graph):
 def provider_problem(sites):
     def pointer(name):
         return Port(name, "v8:u32:index-plus-one")
+
     def vector(name):
         return Port(name, "v8:u32")
+
     outputs = {pointer(site.output) for site in sites}
     providers, baseline = [], []
     for site in sites:
         common = (pointer(site.pointer), vector(site.one), vector(site.two))
         original = site.provider_id("native")
-        providers.append(Provider(original, (*common, vector(site.lazy), vector(site.bias),
-                                             vector(site.bias_minus_one)), (pointer(site.output),), Work(valu=2, flow=1)))
-        providers.append(Provider(site.provider_id("forward"), (*common, vector(site.restored)),
-                                  (pointer(site.output),), Work(valu=2)))
+        providers.append(
+            Provider(
+                original,
+                (*common, vector(site.lazy), vector(site.bias), vector(site.bias_minus_one)),
+                (pointer(site.output),),
+                Work(valu=2, flow=1),
+            )
+        )
+        providers.append(
+            Provider(
+                site.provider_id("forward"), (*common, vector(site.restored)), (pointer(site.output),), Work(valu=2)
+            )
+        )
         baseline.append(original)
     inputs = {operand for provider in providers for operand in provider.inputs} - outputs
     return Problem(tuple(sorted(inputs)), tuple(sorted(outputs)), tuple(providers), tuple(baseline))
 
 
 def source_digest(graph):
-    fields = ("id", "engine", "opcode", "srcs", "dest", "region", "keep_live", "trace_id",
-              "dep_ids", "mem_deps", "const_encodings")
+    fields = (
+        "id",
+        "engine",
+        "opcode",
+        "srcs",
+        "dest",
+        "region",
+        "keep_live",
+        "trace_id",
+        "dep_ids",
+        "mem_deps",
+        "const_encodings",
+    )
     shapes = [{key: op.get(key) for key in fields} for op in graph["ssa_ops"]]
     binding = [shapes, graph.get("vector_group_lanes", {}), graph.get("auxiliary_uses")]
     raw = json.dumps(binding, sort_keys=True, separators=(",", ":")).encode()
@@ -185,14 +230,23 @@ def make_plan(graph, *, requested=None, deterministic_time=1.0):
             raise ValueError("requested parity site is outside the typed source")
         cover = [site.provider_id("forward" if site.identity in requested else "native") for site in sites]
     validate_cover(problem, cover)
-    return {"schema": SCHEMA, "source": source_digest(graph), "coordinate": COORDINATE,
-            "native_addend": NATIVE_ADDEND, "providers": list(cover), "count_result": result}
+    return {
+        "schema": SCHEMA,
+        "source": source_digest(graph),
+        "coordinate": COORDINATE,
+        "native_addend": NATIVE_ADDEND,
+        "providers": list(cover),
+        "count_result": result,
+    }
 
 
 def selection(plan, graph):
     """Re-derive the typed cover from a fresh source before physical placement."""
     if (plan.get("schema"), plan.get("source"), plan.get("coordinate"), plan.get("native_addend")) != (
-        SCHEMA, source_digest(graph), COORDINATE, NATIVE_ADDEND
+        SCHEMA,
+        source_digest(graph),
+        COORDINATE,
+        NATIVE_ADDEND,
     ):
         raise ValueError("parity plan source or coordinate does not match")
     sites = discover(graph)

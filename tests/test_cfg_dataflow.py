@@ -39,8 +39,15 @@ def _code(alt):
 
 def _check_switch(kernel, *, tables=None, merge=True, premises=SWITCH_PREMISES):
     reference = _code(materialize("select"))
-    return verify(kernel, lambda m: spec_from_program(m, reference, []), live_ins=SWITCH_LIVE_INS,
-                  scratch_constants=SWITCH_CONSTANTS, tables=tables, merge=merge, premises=premises)
+    return verify(
+        kernel,
+        lambda m: spec_from_program(m, reference, []),
+        live_ins=SWITCH_LIVE_INS,
+        scratch_constants=SWITCH_CONSTANTS,
+        tables=tables,
+        merge=merge,
+        premises=premises,
+    )
 
 
 @pytest.mark.parametrize("merge", [True, False], ids=["merged", "per-path"])
@@ -199,8 +206,9 @@ def test_infeasible_branch_is_pruned():
         {"alu": [("*", 12, 1, 1)]},  # unreachable: would be wrong
     ]
     terms = Terms()
-    report = verify(code, Spec({12: terms._intern(("in", 1))}, {}), live_ins=[1], terms=terms,
-                    scratch_constants={3: 1, 4: 2})
+    report = verify(
+        code, Spec({12: terms._intern(("in", 1))}, {}), live_ins=[1], terms=terms, scratch_constants={3: 1, 4: 2}
+    )
     assert report.ok, format_report(report)
     assert report.cycle_values == (6,)
 
@@ -299,8 +307,15 @@ def test_time_order_merges_interleaved_dispatch_chain():
     reports = {}
     for order in ("pc", "time"):
         code, terms, spec, live = _interleaved_chain()
-        reports[order] = verify(code, spec, live_ins=live, scratch_constants={3: 3, 4: 2}, terms=terms,
-                                order=order, tables={3: range(20, 24), **{20 + k: range(10, 14) for k in range(4)}})
+        reports[order] = verify(
+            code,
+            spec,
+            live_ins=live,
+            scratch_constants={3: 3, 4: 2},
+            terms=terms,
+            order=order,
+            tables={3: range(20, 24), **{20 + k: range(10, 14) for k in range(4)}},
+        )
         assert reports[order].ok, format_report(reports[order])
         assert reports[order].cycle_values == (7,)  # pcs 0-3, one case per stage, exit
     # PC order runs stage 2 before stage 1 has finished, so nothing merges between the
@@ -319,7 +334,8 @@ def test_split_target_conditions_need_no_z3():
 
 
 PUBLIC_861 = os.environ.get("PUBLIC_861_TAPE") or os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "artifacts", "public-kernels", "861.kernel.json")
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "artifacts", "public-kernels", "861.kernel.json"
+)
 
 
 @pytest.mark.skipif(not os.path.exists(PUBLIC_861), reason="public 861 tape not present (docs/research/public-kernels)")
@@ -374,8 +390,13 @@ def test_first_store_address_is_covered_by_assumption_d():
     # With the premise s1 != s2 it is discharged, and the premise is listed.
     terms = Terms()
     s1, s2, s3, s4 = (terms._intern(("in", a)) for a in (1, 2, 3, 4))
-    report = verify(code, Spec({}, {s1: s3, s2: s4}), live_ins=[1, 2, 3, 4], terms=terms,
-                    premises=[z3.BitVec("s1", 32) != z3.BitVec("s2", 32)])
+    report = verify(
+        code,
+        Spec({}, {s1: s3, s2: s4}),
+        live_ins=[1, 2, 3, 4],
+        terms=terms,
+        premises=[z3.BitVec("s1", 32) != z3.BitVec("s2", 32)],
+    )
     assert report.ok and not any(a.startswith(ASSUMPTION_D) for a in report.assumptions)
     assert any(a.startswith("premise: ") for a in report.assumptions)
 
@@ -384,16 +405,20 @@ def test_infeasible_split_path_does_not_raise_the_worst_case():
     # Target 10 + 2*(s1 & 1) + (s1 % 2): two spellings of one bit, so the split sees keys
     # 0..3 but only 0 and 3 are reachable. Keys 1 and 2 would run longer (9 and 8 cycles);
     # the worst case must be the reachable 7, and exact.
-    code = [{"alu": [("&", 20, 1, 3), ("%", 21, 1, 4)]},  # 0
-            {"alu": [("+", 22, 20, 20)]},  # 1
-            {"alu": [("+", 22, 22, 21)]},  # 2
-            {"alu": [("+", 23, 22, 5)]},  # 3
-            {"flow": [("jump_indirect", 23)]}]  # 4
+    code = [
+        {"alu": [("&", 20, 1, 3), ("%", 21, 1, 4)]},  # 0
+        {"alu": [("+", 22, 20, 20)]},  # 1
+        {"alu": [("+", 22, 22, 21)]},  # 2
+        {"alu": [("+", 23, 22, 5)]},  # 3
+        {"flow": [("jump_indirect", 23)]},
+    ]  # 4
     code += [{}] * 5
-    code += [{"flow": [("jump", 20)]},  # 10: key 0
-             {"alu": [("+", 30, 30, 3)]},  # 11: key 1 falls through 11, 12, 13
-             {"alu": [("+", 30, 30, 3)]},  # 12: key 2
-             {"flow": [("jump", 20)]}]  # 13: key 3
+    code += [
+        {"flow": [("jump", 20)]},  # 10: key 0
+        {"alu": [("+", 30, 30, 3)]},  # 11: key 1 falls through 11, 12, 13
+        {"alu": [("+", 30, 30, 3)]},  # 12: key 2
+        {"flow": [("jump", 20)]},
+    ]  # 13: key 3
     code += [{}] * 6 + [{"alu": [("+", 31, 30, 0)]}]  # 20
     report = verify(code, None, live_ins=[1, 30], scratch_constants={3: 1, 4: 2, 5: 10})
     assert report.status == "EXPLORED"
@@ -449,8 +474,13 @@ def test_large_declared_domain_is_not_treated_as_a_finite_address(size):
     # Kernel stores mem[s1] = s3 and then loads mem[2]; the reference loads first.
     kernel = [{"store": [("store", 1, 3)]}, {"load": [("load", 10, 4)]}]
     reference = [{"load": [("load", 10, 4)]}, {"store": [("store", 1, 3)]}]
-    report = verify(kernel, lambda m: spec_from_program(m, reference, [10]), live_ins=[1, 3],
-                    scratch_constants={4: 2}, domains={1: range(size)})
+    report = verify(
+        kernel,
+        lambda m: spec_from_program(m, reference, [10]),
+        live_ins=[1, 3],
+        scratch_constants={4: 2},
+        domains={1: range(size)},
+    )
     # s1 may be 2, so the kernel's load can see s3: never PROVED without Assumption D.
     assert report.status != "PROVED" or any(a.startswith(ASSUMPTION_D) for a in report.assumptions)
     if size <= 4096:

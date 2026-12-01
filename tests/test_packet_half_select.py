@@ -36,9 +36,7 @@ def example():
     emit(7, "flow", ["vselect", 144, 24, 128, 136], 40)
     emit(9, "store", ["vstore", 8, 144])
     emit(10, "store", ["vstore", 9, 112])
-    site = PacketChild(
-        1, 0, 40, 100, tuple(range(10, 18)), tuple(range(50, 58)), (0, 1), tuple(range(20, 36))
-    )
+    site = PacketChild(1, 0, 40, 100, tuple(range(10, 18)), tuple(range(50, 58)), (0, 1), tuple(range(20, 36)))
     return tape, schedule, site
 
 

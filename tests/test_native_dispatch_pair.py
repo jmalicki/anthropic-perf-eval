@@ -17,9 +17,7 @@ def test_all_pair_keys_on_real_machine(module, base):
     for key in range(64):
         a, b = divmod(key, 8)
         selectors = [a, b] * 4
-        m = module.Machine(
-            [], [{}] * base + list(code), module.DebugInfo(scratch_map={})
-        )
+        m = module.Machine([], [{}] * base + list(code), module.DebugInfo(scratch_map={}))
         s = m.cores[0].scratch
         s[1:9] = selectors
         s[9] = 7
@@ -73,9 +71,7 @@ def test_each_pair_can_choose_independently(module):
             m.enable_pause = False
             m.enable_debug = False
             m.run()
-            assert s[64:88] == [
-                records[3 * (x & 7) + j] for x in selectors for j in range(3)
-            ]
+            assert s[64:88] == [records[3 * (x & 7) + j] for x in selectors for j in range(3)]
 
 
 @pytest.mark.parametrize("module", [problem, frozen_problem])
@@ -112,19 +108,13 @@ def test_real_895_ssa_candidate_binds_all_outputs_when_fixture_available():
     candidate = analyze(ssa, kernel)["candidates"][0]
     region = fragment_for_candidate(candidate)
     assert region["bit_inputs"] == (24390, 24806, 25350)
-    assert len(region["field_outputs"]) == 8 and all(
-        len(row) == 3 for row in region["field_outputs"]
-    )
+    assert len(region["field_outputs"]) == 8 and all(len(row) == 3 for row in region["field_outputs"])
     assert region["record_offsets"] == (245, 242, 239, 236, 233, 230, 227, 224)
     assert not region["native_emitter_integrated"] and len(region["obligations"]) == 5
     records = [1000 + i for i in range(24)]
-    ascending = [
-        word for k in reversed(range(8)) for word in records[3 * k : 3 * k + 3]
-    ]
+    ascending = [word for k in reversed(range(8)) for word in records[3 * k : 3 * k + 3]]
     for module in (problem, frozen_problem):
-        m = module.Machine(
-            [], list(region["instructions"]), module.DebugInfo(scratch_map={})
-        )
+        m = module.Machine([], list(region["instructions"]), module.DebugInfo(scratch_map={}))
         s = m.cores[0].scratch
         s[32:56] = ascending
         s[128:136] = [k >> 2 for k in range(8)]

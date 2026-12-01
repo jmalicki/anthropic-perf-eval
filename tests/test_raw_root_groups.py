@@ -1,4 +1,5 @@
 """Round zero can consume raw values; later root visits use the deferred form."""
+
 import argparse
 import json
 
@@ -15,13 +16,23 @@ def test_raw_root_prefix_with_later_root_visit(tmp_path, mode, prefix, values_on
     # At height three the fifth round revisits the root.
     path = tmp_path / "sched.json"
     program, _ = build_kernel_with_args(
-        forest_height=3, batch_size=16, rounds=5, raw_root_groups=prefix, values_only=values_only,
-        cached_select=mode, use_greedy=True, output_json=str(path), verbose=False,
+        forest_height=3,
+        batch_size=16,
+        rounds=5,
+        raw_root_groups=prefix,
+        values_only=values_only,
+        cached_select=mode,
+        use_greedy=True,
+        output_json=str(path),
+        verbose=False,
     )
     assert validate_kernel(program, 3, 16, 5, 810, values_only=values_only)
     ops = json.loads(path.read_text())["ssa_ops"]
-    entry_xors = [op for op in ops if (op.get("source_info") or {}).get("phase") == "load_data"
-                  and op["engine"] == "valu" and op["opcode"] == "^"]
+    entry_xors = [
+        op
+        for op in ops
+        if (op.get("source_info") or {}).get("phase") == "load_data" and op["engine"] == "valu" and op["opcode"] == "^"
+    ]
     assert len(entry_xors) == 2 - prefix
 
 

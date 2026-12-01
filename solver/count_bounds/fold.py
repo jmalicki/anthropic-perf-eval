@@ -18,6 +18,7 @@ unread inputs are omitted; op and reader releases are raised to their static hea
 precedences); count rows already implied by the domains are dropped. Every remaining choice,
 resource, background block and scratch rule goes to the same builder unchanged.
 """
+
 from __future__ import annotations
 
 import copy
@@ -106,8 +107,15 @@ def fold(inst, spec):
         hmin = min(timing[sid, a][1] for a in s["alts"]) + 1
         for r in s.get("readers", []):
             r["release"] = max(r.get("release", 0), hmin)
-    users = {st: [(site_id(s), a) for s in fi["sites"] for a, alt in s["alts"].items()
-                  if any(st in o.get("preds", []) for o in alt["ops"])] for st in fi.get("setup", {})}
+    users = {
+        st: [
+            (site_id(s), a)
+            for s in fi["sites"]
+            for a, alt in s["alts"].items()
+            if any(st in o.get("preds", []) for o in alt["ops"])
+        ]
+        for st in fi.get("setup", {})
+    }
     setups = {}
     for st, d in fi.get("setup", {}).items():
         rem = users[st]
@@ -128,8 +136,11 @@ def fold(inst, spec):
             continue  # implied by the domains
         rows.append(dict(row, sites=[str(s) for s in row["sites"]]))
     fb = {"count_rows": rows} if rows else {}
-    rep.update(alts_before=sum(len(s["alts"]) for s in inst["sites"]),
-               alts_after=sum(len(s["alts"]) for s in fi["sites"]),
-               folded_sites=sum(1 for s in fi["sites"] if len(s["alts"]) == 1),
-               count_rows_kept=len(rows), domains={sid: sorted(d) for sid, d in dom.items()})
+    rep.update(
+        alts_before=sum(len(s["alts"]) for s in inst["sites"]),
+        alts_after=sum(len(s["alts"]) for s in fi["sites"]),
+        folded_sites=sum(1 for s in fi["sites"] if len(s["alts"]) == 1),
+        count_rows_kept=len(rows),
+        domains={sid: sorted(d) for sid, d in dom.items()},
+    )
     return fi, fb, rep

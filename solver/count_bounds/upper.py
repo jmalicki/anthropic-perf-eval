@@ -7,6 +7,7 @@ the first solution of the unrestricted Stage 2 model within a budget (no optimal
 Either way the schedule must pass ``validate.validate``; otherwise there is no U and nothing is
 pruned (fail open). U is never a measured or remembered constant.
 """
+
 from __future__ import annotations
 
 import collections
@@ -106,7 +107,9 @@ def first_fit(inst, sched):
     for n, spec in need.items():
         for kind, p in spec["preds"]:
             reads[p].append(cyc[n])
-    blocks = [(b["start"], b["end"], b["addr"], b["words"]) for b in inst.get("background", {}).get("scratch_blocks", [])]
+    blocks = [
+        (b["start"], b["end"], b["addr"], b["words"]) for b in inst.get("background", {}).get("scratch_blocks", [])
+    ]
     vals = []
     for name, d in inputs.items():
         if reads.get(name):
@@ -153,9 +156,11 @@ def reuse_setup_schedule(source, target, schedule):
         raise ValueError("setup witness reuse needs the same scheduling graph and engines")
     check_projection_domain(source)
     check_projection_domain(target)
-    if (any(type(op.get("cycle")) is not int for op in schedule["ops"].values())
-            or any(type(addr) is not int for addr in schedule["addrs"].values())
-            or not validate(source, schedule)["ok"]):
+    if (
+        any(type(op.get("cycle")) is not int for op in schedule["ops"].values())
+        or any(type(addr) is not int for addr in schedule["addrs"].values())
+        or not validate(source, schedule)["ok"]
+    ):
         raise ValueError("setup witness reuse needs a validated source schedule")
 
     encoding = dict(schedule["encoding"])
@@ -197,8 +202,7 @@ def reuse_setup_schedule(source, target, schedule):
     # Later setup writes shorten their scratch lives while the readers stay fixed.
     moved = {}
     for first, last, name, engine in sorted(movable, reverse=True):
-        cycle = next((t for t in range(last, first - 1, -1)
-                      if loads[engine, t] < capacities.get(engine, 0)), None)
+        cycle = next((t for t in range(last, first - 1, -1) if loads[engine, t] < capacities.get(engine, 0)), None)
         if cycle is None:
             break
         loads[engine, cycle] += 1
@@ -224,8 +228,11 @@ def upper_bound(inst, method="greedy", time_limit=10.0, det_time=None, *, setup_
     if setup_source is not None:
         source, schedule = setup_source
         result = reuse_setup_schedule(source, inst, schedule)
-        result["source"] = ("compatible setup placement, validated" if result["U"] is not None
-                            else "compatible setup placement supplied no validated target witness")
+        result["source"] = (
+            "compatible setup placement, validated"
+            if result["U"] is not None
+            else "compatible setup placement supplied no validated target witness"
+        )
         return result
     tried = []
     if method in ("greedy", "greedy-then-exact"):

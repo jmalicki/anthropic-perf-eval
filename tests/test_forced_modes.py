@@ -31,8 +31,16 @@ FORCED = [
 def test_forced_mode_builds_and_matches_ssa(mode, tmp_path):
     sched_path = tmp_path / "sched.json"
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        forest_height=10, n_nodes=2047, batch_size=16, rounds=3, enable_valu_shift=True,
-        verbose=False, use_cpsat=True, cpsat_time_limit=30.0, output_json=str(sched_path), **mode,
+        forest_height=10,
+        n_nodes=2047,
+        batch_size=16,
+        rounds=3,
+        enable_valu_shift=True,
+        verbose=False,
+        use_cpsat=True,
+        cpsat_time_limit=30.0,
+        output_json=str(sched_path),
+        **mode,
     )
     assert not stats["budget_exceeded"]
     with open(sched_path) as f:
@@ -68,11 +76,30 @@ def test_forced_fma_hint_is_feasible_at_3_rounds_batch_64(tmp_path):
     env = dict(os.environ)
     env.pop("CPSAT_MAX_DETERMINISTIC_TIME", None)
     result = subprocess.run(
-        [sys.executable, os.path.join(root, "generate_ssa_kernel.py"), "--rounds", "3", "--batch-size", "64",
-         "--select-choice", "fma", "--cpsat-deterministic-time", "2", "--cpsat-time-limit", "300",
-         "--no-validate", "--output-json", str(tmp_path / "sched.json"),
-         "--save-kernel", str(tmp_path / "kernel.json")],
-        cwd=root, env=env, capture_output=True, text=True, timeout=600,
+        [
+            sys.executable,
+            os.path.join(root, "generate_ssa_kernel.py"),
+            "--rounds",
+            "3",
+            "--batch-size",
+            "64",
+            "--select-choice",
+            "fma",
+            "--cpsat-deterministic-time",
+            "2",
+            "--cpsat-time-limit",
+            "300",
+            "--no-validate",
+            "--output-json",
+            str(tmp_path / "sched.json"),
+            "--save-kernel",
+            str(tmp_path / "kernel.json"),
+        ],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
     )
     log = result.stdout + result.stderr
     assert result.returncode == 0, log[-3000:]
@@ -128,7 +155,11 @@ def _forced_shift_build(tmp_path, forced, **kwargs):
     env.pop("CPSAT_MAX_DETERMINISTIC_TIME", None)
     result = subprocess.run(
         [sys.executable, "-c", _FORCED_SHIFT_BUILD, json.dumps(args), str(kernel_path)],
-        cwd=root, env=env, capture_output=True, text=True, timeout=600,
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
     )
     log = result.stdout + result.stderr
     assert result.returncode == 0, log[-3000:]
@@ -153,7 +184,12 @@ def test_forced_shifts_reach_cpsat_as_a_feasible_hint(tmp_path):
     """
     forced = _two_vector_ops_the_greedy_runs_together(tmp_path)
     sched, log = _forced_shift_build(
-        tmp_path, forced, verbose=True, use_cpsat=True, cpsat_time_limit=300.0, cpsat_deterministic_time=2.0,
+        tmp_path,
+        forced,
+        verbose=True,
+        use_cpsat=True,
+        cpsat_time_limit=300.0,
+        cpsat_deterministic_time=2.0,
     )
     hint_lines = [line for line in log.splitlines() if line.startswith("The solution hint is")]
     assert hint_lines and all("complete and is feasible" in line for line in hint_lines), hint_lines

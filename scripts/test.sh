@@ -8,8 +8,7 @@
 #   ./scripts/test.sh kernel     # greedy 2-round and 16-round builds with replay + validation
 #   ./scripts/test.sh upstream   # 16-round greedy kernel on the unmodified upstream simulator and tests
 #   ./scripts/test.sh ci-only    # pytest -m ci_only: 16-round pin builds (CI; not part of 'all')
-#   ./scripts/test.sh lint       # ruff check + ty check (seconds; no build, no test slot)
-#   ./scripts/test.sh lint --format  # also ruff format --check and cargo fmt --check
+#   ./scripts/test.sh lint       # ruff check, ty check, formatting ratchet (seconds; no build, no test slot)
 #   ./scripts/test.sh clippy     # cargo clippy, warnings only (needs the OR-Tools build)
 #
 # Test tiers. The plain suites above run everything (local default). CI splits them:
@@ -104,14 +103,12 @@ run_upstream() {
 }
 
 # Static checks; configuration in pyproject.toml ([tool.ruff], [tool.ty]) and
-# scheduler_rs/rustfmt.toml. Format checks are opt-in until the one-off reformat lands.
+# scheduler_rs/rustfmt.toml. Formatting is checked against .format-pending (scripts/check_format.py).
 run_lint() {
   uv run ruff check .
   uv run ty check
-  if [ "$1" = "--format" ]; then
-    uv run ruff format --check .
-    cargo fmt --manifest-path scheduler_rs/Cargo.toml -- --check
-  fi
+  # Formatting ratchet: everything except the files in .format-pending is formatted.
+  uv run python scripts/check_format.py
 }
 run_clippy() {
   cargo clippy --manifest-path scheduler_rs/Cargo.toml --features cpsat --all-targets "$@"

@@ -27,24 +27,35 @@ def make_problem(regions):
         anchor = providers.Port(name, "address-per-item")
         result = providers.Port(name, "output-value")
         demanded.append(result)
-        choices.extend((
-            providers.Provider(f"{name}:packed-layout", (), (packed,), providers.Work(alu=1)),
-            providers.Provider(f"{name}:anchor-layout", (), (anchored, anchor), providers.Work(store=1)),
-        ))
+        choices.extend(
+            (
+                providers.Provider(f"{name}:packed-layout", (), (packed,), providers.Work(alu=1)),
+                providers.Provider(f"{name}:anchor-layout", (), (anchored, anchor), providers.Work(store=1)),
+            )
+        )
         alts = {}
         for variant, engines in CHAINS.items():
-            inputs = ((packed,) if variant == "packed" else (anchored,) if variant == "anchored-mirrored"
-                      else (anchored, anchor))
+            inputs = (
+                (packed,)
+                if variant == "packed"
+                else (anchored,)
+                if variant == "anchored-mirrored"
+                else (anchored, anchor)
+            )
             consumer = providers.Work(alu=engines[1:].count("alu"), flow=engines[1:].count("flow"))
             choices.append(providers.Provider(f"{name}:{variant}", inputs, (result,), consumer))
-            body = [dict(id=f"p{i}", engine=engine, preds=[f"p{i-1}"] if i else [], words=1)
-                    for i, engine in enumerate(engines)]
+            body = [
+                dict(id=f"p{i}", engine=engine, preds=[f"p{i - 1}"] if i else [], words=1)
+                for i, engine in enumerate(engines)
+            ]
             alts[variant] = {"ops": body, "out": body[-1]["id"]}
         baseline.extend((f"{name}:packed-layout", f"{name}:packed"))
         sites.append(dict(id=name, cohort_key="record", alts=alts, readers=[], baseline="packed"))
     return providers.Problem((), tuple(demanded), tuple(choices), tuple(baseline)), {
         "resources": {k: SLOT_LIMITS[k] for k in ("alu", "valu", "load", "store", "flow")},
-        "horizon": 12, "scratch_words": 16, "sites": sites,
+        "horizon": 12,
+        "scratch_words": 16,
+        "sites": sites,
     }
 
 
@@ -72,14 +83,17 @@ def test_count_and_joint_schedule_against_independent_oracle(regions, optimal_cy
     # The record layout is selected jointly with each consumer. Pinning either
     # alternative without its required capability is never a valid cover.
     for assignment in exact["values"]:
-        cover = tuple(provider for site, variant in assignment for provider in (
-            f"{site}:packed-layout" if variant == "packed" else f"{site}:anchor-layout",
-            f"{site}:{variant}",
-        ))
+        cover = tuple(
+            provider
+            for site, variant in assignment
+            for provider in (
+                f"{site}:packed-layout" if variant == "packed" else f"{site}:anchor-layout",
+                f"{site}:{variant}",
+            )
+        )
         providers.validate_cover(problem, cover)
     with pytest.raises(ValueError, match="selected provider has no demand"):
-        providers.validate_cover(problem, ("region-0:packed-layout", "region-0:anchor-left",
-                                           *problem.baseline[2:]))
+        providers.validate_cover(problem, ("region-0:packed-layout", "region-0:anchor-left", *problem.baseline[2:]))
 
     def score_cover(cover):
         enc = sorted(tuple(name.split(":", 1)) for name in cover if not name.endswith("-layout"))
@@ -102,8 +116,11 @@ def test_native_record_covers_through_materialization(tmp_path, depth, batch, or
 
     ctx = Context(rounds=depth + 4, forest_height=depth + 3, batch_size=batch)
     options = ctx.build_options() | {
-        "use_greedy": True, "greedy_priority": "wavefront", "greedy_barriers": "none",
-        "execution_contract": "graded", "merge_hash_stages": False,
+        "use_greedy": True,
+        "greedy_priority": "wavefront",
+        "greedy_barriers": "none",
+        "execution_contract": "graded",
+        "merge_hash_stages": False,
     }
     if depth == 5:
         options.update(greedy_groups_in_flight=16, greedy_alu_priority="native-first")

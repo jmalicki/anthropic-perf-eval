@@ -68,15 +68,18 @@ def test_only_parallel_search_without_interleave_is_nondeterministic():
     assert not ablation.is_nondeterministic("--no-cpsat-interleave --cpsat-interleave --cpsat-workers 12")
 
 
-@pytest.mark.parametrize("argv", [
-    ["--config", "base:", "--config", "b:--cpsat-deterministic-time 5"],
-    ["--config", "base:", "--config", "b:--cpsat-time-limit=10"],
-    ["--config", "base:", "--config", "b:--cpsat-deterministic-t 5"],
-    ["--config", "base:", "--config", "b:--round 3"],
-    ["--config", "a/b:", "--config", "a_b:--cpsat-workers 2"],
-    ["--config", "foo:--no-cpsat-interleave", "--config", "foo__run1:"],
-    ["--instances", "2x16@10,2x16@20"],
-])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--config", "base:", "--config", "b:--cpsat-deterministic-time 5"],
+        ["--config", "base:", "--config", "b:--cpsat-time-limit=10"],
+        ["--config", "base:", "--config", "b:--cpsat-deterministic-t 5"],
+        ["--config", "base:", "--config", "b:--round 3"],
+        ["--config", "a/b:", "--config", "a_b:--cpsat-workers 2"],
+        ["--config", "foo:--no-cpsat-interleave", "--config", "foo__run1:"],
+        ["--instances", "2x16@10,2x16@20"],
+    ],
+)
 def test_conflicting_studies_are_rejected_before_running(tmp_path, argv):
     with pytest.raises(SystemExit):
         ablation.main(argv + ["--out-dir", str(tmp_path)])
@@ -99,25 +102,44 @@ def test_log_analysis_uses_the_last_solve(tmp_path):
 
 
 def test_makespan_only_log_has_scale_one():
-    log = SOLVE_LOG.split("\n\n")[1].replace("best:1.94013358e+09", "best:194").replace(
-        "best:1.93013351e+09", "best:193").replace("best:1.93013167e+09", "best:193")
+    log = (
+        SOLVE_LOG.split("\n\n")[1]
+        .replace("best:1.94013358e+09", "best:194")
+        .replace("best:1.93013351e+09", "best:193")
+        .replace("best:1.93013167e+09", "best:193")
+    )
     assert ablation.parse_incumbents(ablation.last_solve(log), 1) == [(1.05, 194), (2.77, 193)]
 
 
 def test_wall_clock_warning_and_failed_validation_are_flagged(tmp_path):
-    log = SOLVE_LOG.replace("  PASSED - kernel produces correct output",
-                            "  FAILED - kernel produces incorrect output")
+    log = SOLVE_LOG.replace("  PASSED - kernel produces correct output", "  FAILED - kernel produces incorrect output")
     log += "  WARNING: CP-SAT stopped on the wall-clock limit (10s) after 3.0 of 20 deterministic time\n"
     result = ablation.analyse_run(log, tmp_path / "missing.json", 1, 12.0)
     assert result["wall_clock_limit_hit"] and not result["passed"]
 
 
 def _cell(config, cycles, repeat=0, deterministic=True, **extra):
-    cell = {"instance": "2r_b256", "config": config, "options": "", "repeat": repeat, "deterministic": deterministic,
-            "cycles": cycles, "status": "FEASIBLE", "lb_cycles": 164, "capacity_floor": 163, "greedy_cycles": 194,
-            "final_incumbent_dtime_estimate": 2.1, "final_incumbent_wall": 2.8, "deterministic_time": 60.0,
-            "solver_walltime": 80.0, "peak_live_words": 1129, "proved": True, "passed": True,
-            "wall_clock_limit_hit": False, "returncode": 0}
+    cell = {
+        "instance": "2r_b256",
+        "config": config,
+        "options": "",
+        "repeat": repeat,
+        "deterministic": deterministic,
+        "cycles": cycles,
+        "status": "FEASIBLE",
+        "lb_cycles": 164,
+        "capacity_floor": 163,
+        "greedy_cycles": 194,
+        "final_incumbent_dtime_estimate": 2.1,
+        "final_incumbent_wall": 2.8,
+        "deterministic_time": 60.0,
+        "solver_walltime": 80.0,
+        "peak_live_words": 1129,
+        "proved": True,
+        "passed": True,
+        "wall_clock_limit_hit": False,
+        "returncode": 0,
+    }
     cell.update(extra)
     return cell
 
@@ -127,13 +149,18 @@ def test_markdown_table_reports_spread_and_invalid_runs():
     configs = [("baseline", ""), ("fast", "--no-cpsat-interleave"), ("broken", "--x")]
     results = [
         _cell("baseline", 193),
-        _cell("fast", 190, 0, False), _cell("fast", 192, 1, False), _cell("fast", 191, 2, False),
+        _cell("fast", 190, 0, False),
+        _cell("fast", 192, 1, False),
+        _cell("fast", 191, 2, False),
         _cell("broken", 180, passed=False),
     ]
     table = ablation.markdown(results, instances, configs)
     assert "### 2 rounds, batch 256 (budget 20 deterministic time; greedy hint 194 cycles)" in table
-    rows = {line.split("|")[1].strip(): [c.strip() for c in line.split("|")] for line in table.splitlines()
-            if line.startswith("| ") and "Configuration" not in line}
+    rows = {
+        line.split("|")[1].strip(): [c.strip() for c in line.split("|")]
+        for line in table.splitlines()
+        if line.startswith("| ") and "Configuration" not in line
+    }
     assert rows["baseline"][2] == "193" and rows["baseline"][3] == "0"
     assert rows["baseline"][-2] == "PROVED, PASSED"
     fast = rows["fast (not reproducible)"]
@@ -162,8 +189,18 @@ def test_standard_configs_are_valid_cli_options():
 
 def test_end_to_end_small_instance(tmp_path):
     """Two configurations on a tiny instance: results are saved, reused, and tabulated."""
-    argv = ["--instances", "2x16@0.3", "--config", "baseline:", "--config", "makespan:--cpsat-objective makespan",
-            "--out-dir", str(tmp_path), "--time-limit", "100"]
+    argv = [
+        "--instances",
+        "2x16@0.3",
+        "--config",
+        "baseline:",
+        "--config",
+        "makespan:--cpsat-objective makespan",
+        "--out-dir",
+        str(tmp_path),
+        "--time-limit",
+        "100",
+    ]
     assert ablation.main(argv) == 0
     with open(tmp_path / "cpsat_ablation.json") as f:
         data = json.load(f)

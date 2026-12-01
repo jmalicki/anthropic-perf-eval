@@ -3,6 +3,7 @@ validated, changes the op count by what it claims, and shortens the dependency c
 targets in the static bound's heads and tails. 6 rounds, batch 16, mirrored index, path bits,
 bits-flow on the cached levels: rounds 1 to 3 select, rounds 4 and 5 gather.
 """
+
 import json
 import os
 import sys
@@ -18,8 +19,16 @@ from scripts import static_bounds as sb  # noqa: E402
 from verification.kernel_dataflow import check  # noqa: E402
 
 ROUNDS, BATCH, HEIGHT = 6, 16, 10
-BASE = dict(rounds=ROUNDS, batch_size=BATCH, use_greedy=True, merge_hash_stages=True, index_form="mirrored",
-            cached_select="bits-flow", select_bit_source="path", values_only=False)
+BASE = dict(
+    rounds=ROUNDS,
+    batch_size=BATCH,
+    use_greedy=True,
+    merge_hash_stages=True,
+    index_form="mirrored",
+    cached_select="bits-flow",
+    select_bit_source="path",
+    values_only=False,
+)
 
 
 def build(**options):
@@ -33,20 +42,29 @@ def build(**options):
     instrs = json.loads(json.dumps(list(instrs)))
     assert check({"instrs": instrs}, sched).ok, f"dataflow replay failed for {options}"
     for seed in (123, 7):
-        assert validate_kernel(instrs, height, batch, rounds, seed, values_only=opts["values_only"]), f"validation failed for {options} (seed {seed})"
+        assert validate_kernel(instrs, height, batch, rounds, seed, values_only=opts["values_only"]), (
+            f"validation failed for {options} (seed {seed})"
+        )
     bops = sb.ops_from_schedule_json(sched, "run")
     h, tl = sb.heads(bops), sb.tails(bops)
     ssa = {o["id"]: o for o in sched["ssa_ops"]}
-    gathers = [o.id for o in bops if ssa.get(o.id, {}).get("opcode") == "load"
-               and (ssa[o.id].get("source_info") or {}).get("group") is not None]
+    gathers = [
+        o.id
+        for o in bops
+        if ssa.get(o.id, {}).get("opcode") == "load" and (ssa[o.id].get("source_info") or {}).get("group") is not None
+    ]
     vector_ops = sum(1 for o in sched["ssa_ops"] if o["engine"] == "valu")
     madds = {}
     for o in sched["ssa_ops"]:
         if o["engine"] == "valu" and o["opcode"] == "multiply_add":
             r = (o.get("source_info") or {}).get("round")
             madds[r] = madds.get(r, 0) + 1
-    return {"t": min(h[i] for i in gathers), "q": min(tl[i] for i in gathers), "vector_ops": vector_ops,
-            "madds_by_round": madds}
+    return {
+        "t": min(h[i] for i in gathers),
+        "q": min(tl[i] for i in gathers),
+        "vector_ops": vector_ops,
+        "madds_by_round": madds,
+    }
 
 
 @pytest.fixture(scope="module")
@@ -99,12 +117,15 @@ def vector_ops(**options):
     return build(**dict(WRAP, **options))["vector_ops"]
 
 
-@pytest.mark.parametrize("variant", [
-    {},
-    {"cached_select": "bits"},
-    {"select_bit_source": "index"},
-    {"merge_hash_stages": False},
-])
+@pytest.mark.parametrize(
+    "variant",
+    [
+        {},
+        {"cached_select": "bits"},
+        {"select_bit_source": "index"},
+        {"merge_hash_stages": False},
+    ],
+)
 def test_select_xor_pushdown_after_the_wrap(variant):
     none = vector_ops(**variant)
     first = vector_ops(select_xor_pushdown="first-pass", **variant)
@@ -150,17 +171,37 @@ def test_index_early_terms_final_after_the_wrap_is_used():
 @pytest.mark.parametrize("rounds", [8, 9])
 @pytest.mark.parametrize("merge", [True, False])
 def test_all_three_after_the_wrap(rounds, merge):
-    build(**dict(WRAP, rounds=rounds, merge_hash_stages=merge, reassociate_gather_xor=True,
-                 index_early_terms="first-gather", select_xor_pushdown="all"))
-    build(**dict(WRAP, rounds=7, merge_hash_stages=merge, reassociate_gather_xor=True,
-                 index_early_terms="final", select_xor_pushdown="all", select_bit_source="index"))
+    build(
+        **dict(
+            WRAP,
+            rounds=rounds,
+            merge_hash_stages=merge,
+            reassociate_gather_xor=True,
+            index_early_terms="first-gather",
+            select_xor_pushdown="all",
+        )
+    )
+    build(
+        **dict(
+            WRAP,
+            rounds=7,
+            merge_hash_stages=merge,
+            reassociate_gather_xor=True,
+            index_early_terms="final",
+            select_xor_pushdown="all",
+            select_bit_source="index",
+        )
+    )
 
 
-@pytest.mark.parametrize("options, name", [
-    ({"select_xor_pushdown": "all", "cached_select": "standard"}, "select_xor_pushdown"),
-    ({"select_xor_pushdown": "all", "cached_select": "mobius"}, "select_xor_pushdown"),
-    ({"reassociate_gather_xor": True, "tree_reduce_max_depth": 3}, "reassociate_gather_xor"),
-])
+@pytest.mark.parametrize(
+    "options, name",
+    [
+        ({"select_xor_pushdown": "all", "cached_select": "standard"}, "select_xor_pushdown"),
+        ({"select_xor_pushdown": "all", "cached_select": "mobius"}, "select_xor_pushdown"),
+        ({"reassociate_gather_xor": True, "tree_reduce_max_depth": 3}, "reassociate_gather_xor"),
+    ],
+)
 def test_options_that_would_be_no_ops_are_rejected(options, name):
     """Rejected by ProblemSpec::check_critical_path_options, so a Rust caller gets the same
     error (Rust test test_check_critical_path_options)."""

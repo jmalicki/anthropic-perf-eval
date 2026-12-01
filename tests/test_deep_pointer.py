@@ -1,4 +1,5 @@
 """Exercise carried gathers at both ends of the leaf range."""
+
 import json
 import random
 
@@ -10,15 +11,25 @@ from scheduler_rs import build_tick_tock_kernel_ssa
 from upstream.tests import frozen_problem as upstream
 
 
-@pytest.mark.parametrize("mode,isa", [
-    ("window", upstream), ("window", local),
-    ("scalar", upstream), ("scalar", local),
-    ("window-flow", upstream), ("window-flow", local),
-    ("mixed-terminal", upstream), ("mixed-terminal", local),
-    ("mixed-terminal-adjusted-tree", upstream), ("mixed-terminal-adjusted-tree", local),
-    ("mixed-terminal-adjusted-copy", upstream), ("mixed-terminal-adjusted-copy", local),
-    ("window-7", upstream), ("window-8", local),
-])
+@pytest.mark.parametrize(
+    "mode,isa",
+    [
+        ("window", upstream),
+        ("window", local),
+        ("scalar", upstream),
+        ("scalar", local),
+        ("window-flow", upstream),
+        ("window-flow", local),
+        ("mixed-terminal", upstream),
+        ("mixed-terminal", local),
+        ("mixed-terminal-adjusted-tree", upstream),
+        ("mixed-terminal-adjusted-tree", local),
+        ("mixed-terminal-adjusted-copy", upstream),
+        ("mixed-terminal-adjusted-copy", local),
+        ("window-7", upstream),
+        ("window-8", local),
+    ],
+)
 def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
     height, batch, rounds = 4, 16, 9
     rng = random.Random(2721)
@@ -42,17 +53,24 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
     in_place = mode.endswith("adjusted-tree")
     start_count = 2 if mixed else 1
     options = args_to_build_kwargs(
-        forest_height=height, batch_size=batch, rounds=rounds, use_greedy=True,
-        tree_reduce_max_depth=2, index_form="mirrored", values_only=True,
+        forest_height=height,
+        batch_size=batch,
+        rounds=rounds,
+        use_greedy=True,
+        tree_reduce_max_depth=2,
+        index_form="mirrored",
+        values_only=True,
         deep_pointer_mode="window" if research_header else ("window-flow" if mixed else mode),
         deep_pointer_prefix=[0, 0, 0, start_count, 0, 0, 0, 0, 0],
         deep_pointer_scalar_payload=[[height, 0]] if mixed else [],
         encoded_gather_depth=height if adjusted else None,
         encoded_gather_in_place=in_place,
-        output_json=str(tmp_path / "schedule.json"), use_git_sha=False,
+        output_json=str(tmp_path / "schedule.json"),
+        use_git_sha=False,
     )
     instructions, stats = build_tick_tock_kernel_ssa(
-        **(options | {"verbose": False}), _deep_pointer_research_header=research_header,
+        **(options | {"verbose": False}),
+        _deep_pointer_research_header=research_header,
     )
     assert not stats["budget_exceeded"]
     assert stats["deep_pointer_available"][3] == 2
@@ -82,11 +100,18 @@ def test_standard_build_rejects_header_specializations():
     with pytest.raises(ValueError, match="deep_pointer_mode must be off, window, window-flow, or scalar"):
         args_to_build_kwargs(deep_pointer_mode="window-7")
 
+
 def test_terminal_payload_refuses_a_nonterminal_group():
     options = args_to_build_kwargs(
-        forest_height=4, batch_size=16, rounds=5, use_greedy=True,
-        tree_reduce_max_depth=2, index_form="mirrored", values_only=True,
-        deep_pointer_mode="window-flow", deep_pointer_scalar_payload=[[3, 0]],
+        forest_height=4,
+        batch_size=16,
+        rounds=5,
+        use_greedy=True,
+        tree_reduce_max_depth=2,
+        index_form="mirrored",
+        values_only=True,
+        deep_pointer_mode="window-flow",
+        deep_pointer_scalar_payload=[[3, 0]],
     )
     with pytest.raises(ValueError, match="portable carried leaf visits"):
         build_tick_tock_kernel_ssa(**options)

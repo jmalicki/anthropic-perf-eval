@@ -26,9 +26,7 @@ def test_warm_comparison_with_verified_external_capture():
     tape = os.environ.get("PUBLIC_880_TAPE")
     if not tape:
         pytest.skip("set PUBLIC_880_TAPE to the verified local donor capture")
-    assert comparison.compare(tape, 64) == {
-        profile: {**expected, "donor": 5} for profile, expected in EXPECTED.items()
-    }
+    assert comparison.compare(tape, 64) == {profile: {**expected, "donor": 5} for profile, expected in EXPECTED.items()}
 
 
 @pytest.mark.parametrize(("opcode", "error"), [("+", "scratch output differs"), (None, "undeclared entry word")])
@@ -132,8 +130,13 @@ def test_inferred_programs_prove_outputs_and_reads_for_arbitrary_entry_words(cap
     fragment, ports, scratch_size = warm_word()
     for enabled in (False, True):
         result, program = compile_choices(
-            fragment, ports, warm_memory(ports), scratch_size, capacities,
-            boolean_inputs=frozenset(f"b{lane}" for lane in range(4)), allow_packet=enabled,
+            fragment,
+            ports,
+            warm_memory(ports),
+            scratch_size,
+            capacities,
+            boolean_inputs=frozenset(f"b{lane}" for lane in range(4)),
+            allow_packet=enabled,
         )
         assert result["status"] == "OPTIMAL" and program is not None
         prove_warm_program(program, ports, allow_padding=enabled)

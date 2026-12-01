@@ -26,9 +26,7 @@ def test_capacity_neighbour_is_chosen_and_bound_is_tight():
     assert report["consumer_time_in_supplied_envelope"] == {"lower": 1, "upper": 1}
     assert report["minimum_collateral_for_deadline"]["value"] == 2
     assert [step["widen"]["kind"] for step in report["steps"][:-1]] == ["precedence", "capacity"]
-    assert report["steps"][1]["widen"]["columns"] == [
-        {"tick": 0, "resource": "dual", "load": 2, "capacity": 1}
-    ]
+    assert report["steps"][1]["widen"]["columns"] == [{"tick": 0, "resource": "dual", "load": 2, "capacity": 1}]
     assert report["transfer"] == "unchecked"
 
 
@@ -92,8 +90,14 @@ def test_stored_machine_replays_the_checked_in_kernel(tmp_path):
     out = tmp_path / "selected.json"
     archive = ROOT / "docs/research/897-witness/kernel.json.gz"
     command = [
-        sys.executable, str(FIXTURES.parent / "region_example.py"), "stored-machine", str(fixture),
-        "--wrapped-kernel", str(archive), "--out-kernel", str(out),
+        sys.executable,
+        str(FIXTURES.parent / "region_example.py"),
+        "stored-machine",
+        str(fixture),
+        "--wrapped-kernel",
+        str(archive),
+        "--out-kernel",
+        str(out),
     ]
     completed = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True, timeout=30)
     report = json.loads(completed.stdout)

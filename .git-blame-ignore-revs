@@ -1,0 +1,7 @@
+# Commits that only reformat code; git blame skips them when configured:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub applies this file automatically.) Each entry is a formatter-only commit merged with a
+# merge commit, so its SHA is the one on main.
+
+# ruff format: solver/ and tests/ (subset A1)
+55af8698f9285a0bc0b8e95a19c2b8ff709b2950

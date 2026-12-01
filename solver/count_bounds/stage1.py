@@ -30,6 +30,7 @@ Scratch is dropped (dropping constraints relaxes). ``M`` is a lower bound on the
 every schedule whose projection it is, which is premise R2 of the count-interval theorem
 (``docs/research/stage1_pareto_frontiers.md``, "Count intervals for Stage 2").
 """
+
 from __future__ import annotations
 
 import collections
@@ -69,8 +70,12 @@ def analyse(inst) -> dict:
                 for p in o.get("preds", []):
                     if p in setup:
                         setup_consumer_tail[p].append(1 + tail[o["id"]])
-            per[a] = dict(items=items, path=path, ok=ok,
-                          setups=sorted({p for o in alt["ops"] for p in o.get("preds", []) if p in setup}))
+            per[a] = dict(
+                items=items,
+                path=path,
+                ok=ok,
+                setups=sorted({p for o in alt["ops"] for p in o.get("preds", []) if p in setup}),
+            )
         sites[sid] = dict(cohort=ckey(site.get("cohort_key")), alts=per)
     setup_items = {}
     for s, d in setup.items():
@@ -81,8 +86,11 @@ def analyse(inst) -> dict:
         else:
             tl = min(setup_consumer_tail[s]) if setup_consumer_tail[s] else 0
         hd = d.get("release", 0)
-        setup_items[s] = dict(item=(d["engine"], bool(d.get("shiftable")), hd, tl),
-                              external=bool(d.get("external_readers")), path=hd + 1 + tl)
+        setup_items[s] = dict(
+            item=(d["engine"], bool(d.get("shiftable")), hd, tl),
+            external=bool(d.get("external_readers")),
+            path=hd + 1 + tl,
+        )
     bg = collections.defaultdict(dict)
     for e, per in inst.get("background", {}).get("usage", {}).items():
         for c, k in per.items():
@@ -138,10 +146,10 @@ def build(inst, an=None):
         for a, d in s["alts"].items():
             x[sid, a] = m.NewBoolVar(f"x_{sid}_{a}")
             if not d["ok"]:
-                m.Add(x[sid, a] == 0)                                           # R4
-        m.AddExactlyOne(x[sid, a] for a in s["alts"])                           # R0
+                m.Add(x[sid, a] == 0)  # R4
+        m.AddExactlyOne(x[sid, a] for a in s["alts"])  # R0
     y = {}
-    for s, d in an["setup"].items():                                            # R1
+    for s, d in an["setup"].items():  # R1
         if d["external"]:
             y[s] = 1
             continue
@@ -153,7 +161,7 @@ def build(inst, an=None):
             m.AddBoolOr(users + [y[s].Not()])
         else:
             m.Add(y[s] == 0)
-    for sid, s in sites.items():                                                # R2
+    for sid, s in sites.items():  # R2
         for a, d in s["alts"].items():
             m.Add(M >= d["path"]).OnlyEnforceIf(x[sid, a])
     for s, d in an["setup"].items():
@@ -163,7 +171,7 @@ def build(inst, an=None):
             m.Add(M >= d["path"]).OnlyEnforceIf(y[s])
     heads, tails = energy_windows(an)
     rows = 0
-    for resource in SETS:                                                       # R3
+    for resource in SETS:  # R3
         prefix = [0]
         for free in an["free"][resource]:
             prefix.append(prefix[-1] + free)

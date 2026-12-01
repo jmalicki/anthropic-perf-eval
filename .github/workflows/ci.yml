@@ -22,11 +22,11 @@ env:
   PYTEST_ADDOPTS: "--durations=30"
 
 jobs:
-  # Static checks (ruff, ty): seconds, no OR-Tools, no build. Not a required check (main has no
-  # branch protection); see CLAUDE.md "Lint, format, type check" for when checks become blocking.
-  # Format checks (ruff format, cargo fmt) join this job with the one-off reformat commit.
+  # Static checks (ruff, ty, formatting ratchet): seconds, no OR-Tools, no build. Not a required
+  # check (main has no branch protection); see CLAUDE.md "Lint, format, type check" for when
+  # checks become blocking.
   lint:
-    name: Lint (ruff, ty)
+    name: Lint (ruff, ty, format)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -50,6 +50,16 @@ jobs:
       - name: ty check
         # Concise, not GitHub annotations: the baseline's warnings would annotate every PR.
         run: uv run ty check --output-format concise
+
+      # rustfmt only (no OR-Tools, no compile), for the formatting ratchet below.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      # ruff format + cargo fmt on every file not listed in .format-pending; a listed file that
+      # is already formatted fails too, so the list only shrinks.
+      - name: Formatting ratchet
+        run: uv run python scripts/check_format.py
 
   # scheduler_rs unit tests (debug profile, --features cpsat; deep-tests tests are ignored).
   rust:

@@ -63,8 +63,9 @@ def project(keep_graph, strided_graph, *, child_round):
             raise ValueError(f"untouched group {group} changed issue counts")
 
         prefix = f"packet:{child_round}:{group}"
-        ports = tuple(Port(f"prehash:{round_num}:{group}", "deferred-c5-u32-v8")
-                      for round_num in (child_round - 1, child_round))
+        ports = tuple(
+            Port(f"prehash:{round_num}:{group}", "deferred-c5-u32-v8") for round_num in (child_round - 1, child_round)
+        )
         demand.extend(ports)
         state = Port(f"packet-state:{child_round}:{group}", "incoming-state-and-child-predicate")
         inputs.add(state)
@@ -78,8 +79,9 @@ def project(keep_graph, strided_graph, *, child_round):
 
     if not demand:
         raise ValueError("no native packet readout sites")
-    problem = Problem(tuple(sorted(inputs)), tuple(demand), tuple(providers), tuple(baseline),
-                      background=_work(keep_exterior))
+    problem = Problem(
+        tuple(sorted(inputs)), tuple(demand), tuple(providers), tuple(baseline), background=_work(keep_exterior)
+    )
     return problem, recipes
 
 

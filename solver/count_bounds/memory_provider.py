@@ -47,9 +47,7 @@ class Window:
             self.incoming.kind,
             sorted(geometry),
         ]
-        digest = sha256(
-            json.dumps(contract, separators=(",", ":")).encode()
-        ).hexdigest()
+        digest = sha256(json.dumps(contract, separators=(",", ":")).encode()).hexdigest()
         return Port(self.name + ".exit", "memory-state:" + digest)
 
 
@@ -113,10 +111,7 @@ def checked_provider(
     if (
         not machine.widths
         or any(type(w) is not int or w < 1 for w in machine.widths)
-        or any(
-            type(n) is not int or n < 1
-            for n in (machine.loads_per_packet, machine.stores_per_packet)
-        )
+        or any(type(n) is not int or n < 1 for n in (machine.loads_per_packet, machine.stores_per_packet))
     ):
         raise ValueError("invalid native memory widths or issue limits")
     checker = verify
@@ -154,10 +149,7 @@ def checked_provider(
                 )
             required_addresses.add(event.address)
             issues[engine] += 1
-        if (
-            issues["load"] > machine.loads_per_packet
-            or issues["store"] > machine.stores_per_packet
-        ):
+        if issues["load"] > machine.loads_per_packet or issues["store"] > machine.stores_per_packet:
             return Registration(
                 Check("INVALID", check.cases, detail="native memory issue overflow"),
                 None,
@@ -169,9 +161,7 @@ def checked_provider(
         or set(addresses) != required_addresses
         or set(outputs) != set(route.observations)
     ):
-        raise ValueError(
-            "all source words, address expressions and observed outputs need exact bindings"
-        )
+        raise ValueError("all source words, address expressions and observed outputs need exact bindings")
     for operand in (*inputs.values(), *addresses.values()):
         if (
             not isinstance(operand, Operand)
@@ -180,12 +170,8 @@ def checked_provider(
             or operand.lane < 0
         ):
             raise ValueError("expected a nonnegative lane of a typed operand")
-    if len(set(inputs.values())) != len(inputs) or len(set(addresses.values())) != len(
-        addresses
-    ):
-        raise ValueError(
-            "distinct source words or address expressions alias the same bound lane"
-        )
+    if len(set(inputs.values())) != len(inputs) or len(set(addresses.values())) != len(addresses):
+        raise ValueError("distinct source words or address expressions alias the same bound lane")
     for bundle in bundles:
         for event in bundle:
             if not isinstance(event, Store):
@@ -228,9 +214,7 @@ def checked_provider(
     produced = (*outputs.values(), window.terminal(route.unit))
     if required.intersection(produced) or len(set(produced)) != len(produced):
         raise ValueError("memory-state and value outputs must be fresh")
-    provider = Provider(
-        id, tuple(sorted(required)), tuple(produced), Work(**counts), tuple(setup)
-    )
+    provider = Provider(id, tuple(sorted(required)), tuple(produced), Work(**counts), tuple(setup))
     # Retain the checked, immutable native recipe. Loaded references are
     # memory-SSA values, while Operand references name caller-owned live-ins.
     native = []
@@ -265,14 +249,8 @@ def lower_frozen(registration, registers, destinations):
     """
     from problem import SCRATCH_SIZE, SLOT_LIMITS, VLEN
 
-    if (
-        registration.provider is None
-        or registration.check.status != "VERIFIED"
-        or registration.recipe.unit != "word"
-    ):
-        raise ValueError(
-            "only a verified word-addressed provider can lower to the frozen machine"
-        )
+    if registration.provider is None or registration.check.status != "VERIFIED" or registration.recipe.unit != "word":
+        raise ValueError("only a verified word-addressed provider can lower to the frozen machine")
     occupied = {}
 
     def bind(ref, width):

@@ -35,15 +35,23 @@ def brute_window_floor(c, cap=es.CAP, vlen=es.VLEN):
             if c["flow"] + sf > cap["flow"] * span:
                 continue
             vector = c["vec_fixed"] + c["vec_shiftable"] + c["select"] - sf
-            if any(vector - sh <= cap["valu"] * span and c["alu"] + vlen * sh <= cap["alu"] * span
-                   for sh in range(c["vec_shiftable"] + 1)):
+            if any(
+                vector - sh <= cap["valu"] * span and c["alu"] + vlen * sh <= cap["alu"] * span
+                for sh in range(c["vec_shiftable"] + 1)
+            ):
                 return span
 
 
 def random_window_counts(rng):
-    return {"vec_fixed": rng.randint(0, 20), "vec_shiftable": rng.randint(0, 20), "alu": rng.randint(0, 30),
-            "load": rng.randint(0, 10), "store": rng.randint(0, 4), "flow": rng.randint(0, 4),
-            "select": rng.randint(0, 8)}
+    return {
+        "vec_fixed": rng.randint(0, 20),
+        "vec_shiftable": rng.randint(0, 20),
+        "alu": rng.randint(0, 30),
+        "load": rng.randint(0, 10),
+        "store": rng.randint(0, 4),
+        "flow": rng.randint(0, 4),
+        "select": rng.randint(0, 8),
+    }
 
 
 def test_window_floor_matches_brute_force_and_is_monotone():
@@ -60,10 +68,18 @@ def test_window_floor_matches_brute_force_and_is_monotone():
 def test_capped_floor_is_choice_floor_without_caps():
     rng = random.Random(4)
     for _ in range(200):
-        c = {"vec_fixed": rng.randint(0, 30), "vec_shiftable": rng.randint(0, 30), "alu": rng.randint(0, 40),
-             "load": rng.randint(0, 12), "store": rng.randint(0, 6), "flow": rng.randint(0, 4),
-             "select1": rng.randint(0, 5), "select2": rng.randint(0, 5), "const": rng.randint(0, 3),
-             "const_alu": rng.randint(0, 3)}
+        c = {
+            "vec_fixed": rng.randint(0, 30),
+            "vec_shiftable": rng.randint(0, 30),
+            "alu": rng.randint(0, 40),
+            "load": rng.randint(0, 12),
+            "store": rng.randint(0, 6),
+            "flow": rng.randint(0, 4),
+            "select1": rng.randint(0, 5),
+            "select2": rng.randint(0, 5),
+            "const": rng.randint(0, 3),
+            "const_alu": rng.randint(0, 3),
+        }
         assert el.capped_floor(c) == es.choice_floor(c)["cycles"], c
         assert el.capped_floor(c, {"flow": 0.5}) >= el.capped_floor(c)
 
@@ -139,9 +155,25 @@ def test_windows_objective_is_the_plans_row_bound(table, built):
 
 def test_loop_end_to_end(table, tmp_path):
     state = tmp_path / "state.json"
-    argv = ["run", "--batch-size", "32", "--state", str(state), "--budget", "1", "--patience", "1",
-            "--time-limit", "20", "--modes", "nogood,caps-underfilled,rows", "--seed-plan", "bits",
-            "--json", str(tmp_path / "out.json")]
+    argv = [
+        "run",
+        "--batch-size",
+        "32",
+        "--state",
+        str(state),
+        "--budget",
+        "1",
+        "--patience",
+        "1",
+        "--time-limit",
+        "20",
+        "--modes",
+        "nogood,caps-underfilled,rows",
+        "--seed-plan",
+        "bits",
+        "--json",
+        str(tmp_path / "out.json"),
+    ]
     # Use the calibrated fixture rather than the context's cache.
     table_path = tmp_path / "table.json"
     table_path.write_text(json.dumps(table.to_json()))
@@ -193,8 +225,9 @@ def test_greedy_options_are_part_of_the_state(table, tmp_path):
 def test_scratch_budget_failure_is_a_recorded_outcome(table, tmp_path):
     """A real over-budget build (batch 32 needs about 440 words; give it 300) is recorded as a
     failed plan with the builder's own peak, from the typed exception."""
-    stage2 = el.Stage2(table, str(tmp_path), str(tmp_path / "s.json"), log=None,
-                       greedy_extra={"scratch_budget_override": 300})
+    stage2 = el.Stage2(
+        table, str(tmp_path), str(tmp_path / "s.json"), log=None, greedy_extra={"scratch_budget_override": 300}
+    )
     rec, built = stage2.evaluate(el.resolve_plan("bits", CTX)[1], "seed bits")
     assert built and not rec["valid"] and rec["budget_exceeded"]
     assert rec["peak_live"] > 300 and "scratch budget exceeded" in rec["error"]
@@ -216,7 +249,9 @@ def test_only_the_typed_budget_error_is_a_plan_outcome(table, tmp_path, monkeypa
     with pytest.raises(RuntimeError, match="1600"):
         stage2.evaluate(el.resolve_plan("gather", CTX)[1], "seed gather")
     assert el.scratch_budget_error(scheduler_rs.ScratchBudgetExceeded("m", 1600, 1536)) == {
-        "peak_live": 1600, "budget": 1536}
+        "peak_live": 1600,
+        "budget": 1536,
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -224,9 +259,19 @@ def test_only_the_typed_budget_error_is_a_plan_outcome(table, tmp_path, monkeypa
 # ----------------------------------------------------------------------------
 def _fake_build(rows, cycles=1000):
     """A format-2 build record: `cycles` scheduled, plus the two pause bundles in "cycles"."""
-    return {"name": "fake", "plan": "fake", "rows": [list(r) for r in rows], "valid": True, "cycles": cycles + 2,
-            "simulator_cycles": cycles + 2, "scheduled_cycles": cycles, "cycle_format": 2,
-            "predicted_floor": 900, "rows_bound_before_merge": 0, "rows_bound_after_merge": 0}
+    return {
+        "name": "fake",
+        "plan": "fake",
+        "rows": [list(r) for r in rows],
+        "valid": True,
+        "cycles": cycles + 2,
+        "simulator_cycles": cycles + 2,
+        "scheduled_cycles": cycles,
+        "cycle_format": 2,
+        "predicted_floor": 900,
+        "rows_bound_before_merge": 0,
+        "rows_bound_after_merge": 0,
+    }
 
 
 def _non_canonical(rows):
@@ -321,16 +366,26 @@ def test_state_from_another_scheduler_build_is_refused(table, tmp_path):
     with pytest.raises(ValueError, match="not comparable"):
         el.Stage2(table, str(tmp_path), str(state), log=None, fingerprint={"extension_sha256": "b"})
     # Reports only read it.
-    assert el.Stage2(table, str(tmp_path), str(state), log=None, fingerprint={"extension_sha256": "b"},
-                     check_scheduler=False).scheduler == {"extension_sha256": "a"}
+    assert el.Stage2(
+        table, str(tmp_path), str(state), log=None, fingerprint={"extension_sha256": "b"}, check_scheduler=False
+    ).scheduler == {"extension_sha256": "a"}
     assert "extension_sha256" in el.scheduler_fingerprint() or "error" in el.scheduler_fingerprint()
 
 
 def test_parse_greedy_options():
-    assert el.parse_greedy_options(["greedy_budget_force=stall", "pressure_inflation_threshold=0.98",
-                                    "greedy_groups_in_flight=32", "greedy_split_shift=true"]) == {
-        "greedy_budget_force": "stall", "pressure_inflation_threshold": 0.98,
-        "greedy_groups_in_flight": 32, "greedy_split_shift": True}
+    assert el.parse_greedy_options(
+        [
+            "greedy_budget_force=stall",
+            "pressure_inflation_threshold=0.98",
+            "greedy_groups_in_flight=32",
+            "greedy_split_shift=true",
+        ]
+    ) == {
+        "greedy_budget_force": "stall",
+        "pressure_inflation_threshold": 0.98,
+        "greedy_groups_in_flight": 32,
+        "greedy_split_shift": True,
+    }
     with pytest.raises(ValueError):
         el.parse_greedy_options(["stall"])
 
@@ -379,11 +434,21 @@ def test_greedy_options_are_validated():
         with pytest.raises(ValueError, match="fixed"):
             el.validate_greedy_options(fixed, CTX)
     # Read by the build but no effect on a greedy build (review of #83).
-    for no_effect in ({"cpsat_workers": 4}, {"force_zero_gap": True}, {"per_section_optimize_secs": 10},
-                      {"asap_alap_tightening": "none"}, {"liveness_detail": "none"}, {"no_cse_groups": True}):
+    for no_effect in (
+        {"cpsat_workers": 4},
+        {"force_zero_gap": True},
+        {"per_section_optimize_secs": 10},
+        {"asap_alap_tightening": "none"},
+        {"liveness_detail": "none"},
+        {"no_cse_groups": True},
+    ):
         with pytest.raises(ValueError, match="do not affect a greedy build"):
             el.validate_greedy_options(no_effect, CTX)
-    for ok in ({"greedy_justify": 10}, {"scheduling_pressure_policy": "cascade"}, {"enable_schedule_with_fixed_choices": True}):
+    for ok in (
+        {"greedy_justify": 10},
+        {"scheduling_pressure_policy": "cascade"},
+        {"enable_schedule_with_fixed_choices": True},
+    ):
         el.validate_greedy_options(ok, CTX)
     for name in el.GREEDY_BUILD_OPTIONS:
         assert name in el.build_option_names(), name
@@ -399,8 +464,14 @@ def test_topk_stops_when_the_plan_space_is_exhausted(tmp_path, monkeypatch):
     stage2 = el.Stage2(table, str(tmp_path), None, log=None, fingerprint={"extension_sha256": "test"})
 
     def fake_evaluate(rows, name, *a, **k):
-        rec = dict(_fake_build(rows), name=name, counts=table.predict(rows), proved=True, passed=True,
-                   predicted_floor=es.choice_floor(table.predict(rows))["cycles"])
+        rec = dict(
+            _fake_build(rows),
+            name=name,
+            counts=table.predict(rows),
+            proved=True,
+            passed=True,
+            predicted_floor=es.choice_floor(table.predict(rows))["cycles"],
+        )
         stage2.builds[el.plan_key(rows)] = rec
         return rec, True
 
@@ -429,8 +500,14 @@ def test_topk_after_a_skipped_level_is_not_reported_exhausted(tmp_path, monkeypa
     stage2 = el.Stage2(table, str(tmp_path), None, log=None, fingerprint={"extension_sha256": "test"})
 
     def fake_evaluate(rows, name, *a, **k):
-        rec = dict(_fake_build(rows), name=name, counts=table.predict(rows), proved=True, passed=True,
-                   predicted_floor=es.choice_floor(table.predict(rows))["cycles"])
+        rec = dict(
+            _fake_build(rows),
+            name=name,
+            counts=table.predict(rows),
+            proved=True,
+            passed=True,
+            predicted_floor=es.choice_floor(table.predict(rows))["cycles"],
+        )
         stage2.builds[el.plan_key(rows)] = rec
         return rec, True
 
@@ -454,8 +531,14 @@ def test_topk_plateau_that_cannot_be_exhausted_stops_at_the_solve_budget(tmp_pat
     rows = es.baseline_rows(ctx)
 
     def fake_evaluate(rows, name, *a, **k):
-        rec = dict(_fake_build(rows), name=name, counts=table.predict(rows), proved=True, passed=True,
-                   predicted_floor=es.choice_floor(table.predict(rows))["cycles"])
+        rec = dict(
+            _fake_build(rows),
+            name=name,
+            counts=table.predict(rows),
+            proved=True,
+            passed=True,
+            predicted_floor=es.choice_floor(table.predict(rows))["cycles"],
+        )
         stage2.builds[el.plan_key(rows)] = rec
         return rec, True
 
@@ -524,8 +607,12 @@ def test_valu_diagnostic_counts_selects_on_the_valu(table):
     stage2 = el.Stage2(table, "/nonexistent", None, log=None, fingerprint={"extension_sha256": "test"})
     rows = es.baseline_rows(CTX)
     counts = table.predict(rows)
-    base = dict(_fake_build(rows), counts=counts, predicted_floor=es.choice_floor(counts)["cycles"],
-                summary={"static_bound_any": 0, "valu_shifted": 0})
+    base = dict(
+        _fake_build(rows),
+        counts=counts,
+        predicted_floor=es.choice_floor(counts)["cycles"],
+        summary={"static_bound_any": 0, "valu_shifted": 0},
+    )
     native = counts["vec_fixed"] + counts["vec_shiftable"]
     stage2.builds = {"a": base}
     without = el.surrogates(stage2, None)[0]["valu_after_greedy_shift"]
@@ -542,8 +629,14 @@ def _failing_stage2(table, tmp_path, monkeypatch):
     stage2 = el.Stage2(table, str(tmp_path), None, log=None, fingerprint={"extension_sha256": "test"})
     rows = es.baseline_rows(CTX)
     monkeypatch.setattr(el, "solve", lambda *a, **k: {"status": "optimal", "rows": rows, "solves": []})
-    monkeypatch.setattr(stage2, "evaluate", lambda r, name, *a, **k: (
-        stage2._failed(r, name, el.plan_key(r), "ScratchBudgetExceeded: test", peak_live=1600), True))
+    monkeypatch.setattr(
+        stage2,
+        "evaluate",
+        lambda r, name, *a, **k: (
+            stage2._failed(r, name, el.plan_key(r), "ScratchBudgetExceeded: test", peak_live=1600),
+            True,
+        ),
+    )
     return stage2
 
 
@@ -560,16 +653,23 @@ def test_report_refuses_extra_state_with_other_greedy_options(table, tmp_path):
     rows = es.baseline_rows(CTX)
     paths = []
     for name, extra in (("a.json", {"greedy_load_priority": "final-last"}), ("b.json", {})):
-        st = el.Stage2(table, str(tmp_path), str(tmp_path / name), log=None, greedy_extra=extra,
-                       fingerprint={"extension_sha256": "x"})
+        st = el.Stage2(
+            table,
+            str(tmp_path),
+            str(tmp_path / name),
+            log=None,
+            greedy_extra=extra,
+            fingerprint={"extension_sha256": "x"},
+        )
         st.builds[el.plan_key(rows)] = dict(_fake_build(rows), counts=table.predict(rows))
         st.save()
         paths.append(str(tmp_path / name))
     table_path = tmp_path / "table.json"
     table_path.write_text(json.dumps(table.to_json()))
     with pytest.raises(SystemExit):
-        el.main(["report", "--batch-size", "32", "--state", paths[0], "--extra-state", paths[1],
-                 "--table", str(table_path)])
+        el.main(
+            ["report", "--batch-size", "32", "--state", paths[0], "--extra-state", paths[1], "--table", str(table_path)]
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -593,10 +693,16 @@ def _legacy_best(builds):
 def test_legacy_state_migrates_and_selects_the_same_plan(table, tmp_path):
     """A format-1 loop state read through migrate_state ranks exactly as before, and its records
     now carry the simulator count under "cycles" and the schedule under "scheduled_cycles"."""
-    state = {"context": asdict(table.context), "greedy_extra": {}, "scheduler": {"extension_sha256": "legacy"},
-             "builds": LEGACY_BUILDS, "row_table": el.RowTable(table.context, {}, 0).to_json(),
-             "trace": [{"mode": "nogood", "iter": 0, "built": True, "feedback": "", "cycles": 1000,
-                        "simulator_cycles": 1002}]}
+    state = {
+        "context": asdict(table.context),
+        "greedy_extra": {},
+        "scheduler": {"extension_sha256": "legacy"},
+        "builds": LEGACY_BUILDS,
+        "row_table": el.RowTable(table.context, {}, 0).to_json(),
+        "trace": [
+            {"mode": "nogood", "iter": 0, "built": True, "feedback": "", "cycles": 1000, "simulator_cycles": 1002}
+        ],
+    }
     path = tmp_path / "legacy.json"
     path.write_text(json.dumps(state))
     stage2 = el.Stage2(table, str(tmp_path), str(path), log=None, check_scheduler=False)
@@ -612,8 +718,10 @@ def test_legacy_state_migrates_and_selects_the_same_plan(table, tmp_path):
 
 def test_new_format_builds_rank_by_schedule_length():
     """Format-2 records rank by "scheduled_cycles" (the floor bounds the schedule), ties by cycles."""
-    builds = [{"name": "A", "valid": True, "cycles": 1002, "scheduled_cycles": 1000, "cycle_format": 2},
-              {"name": "B", "valid": True, "cycles": 990, "scheduled_cycles": 1001, "cycle_format": 2},
-              {"name": "A2", "valid": True, "cycles": 1001, "scheduled_cycles": 1000, "cycle_format": 2}]
+    builds = [
+        {"name": "A", "valid": True, "cycles": 1002, "scheduled_cycles": 1000, "cycle_format": 2},
+        {"name": "B", "valid": True, "cycles": 990, "scheduled_cycles": 1001, "cycle_format": 2},
+        {"name": "A2", "valid": True, "cycles": 1001, "scheduled_cycles": 1000, "cycle_format": 2},
+    ]
     assert el.best_build(builds)["name"] == "A2"
     assert el.migrate_state({"builds": {str(i): b for i, b in enumerate(builds)}})[0]["0"] is builds[0]
