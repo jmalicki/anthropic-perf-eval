@@ -1281,7 +1281,8 @@ for _frag, _ref, _kind, _modes in (
 
 PAIR_BUILD_FLAGS = ["--rounds", "4", "--batch-size", "64", "--use-greedy", "--cached-select", "bits-flow",
                     "--tree-reduce-max-depth", "2", "--merge-hash-stages", "--index-form", "mirrored",
-                    "--select-bit-source", "path", "--transform", "coalesce-loads", "--validate", "-q"]
+                    "--select-bit-source", "path", "--transform", "coalesce-loads",
+                    "--cached-pair-high", "broadcast", "--validate", "-q"]
 
 
 def _setup_pairs_build(ctx: Context) -> Outcome:
