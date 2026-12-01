@@ -52,7 +52,6 @@ def _consumer_map(ops):
 def vbroadcast_eliminability(data, shifted, consumers_by_id):
     """Return (eliminable_list, total_slots_saved_by_cycle)."""
     ops = data.get("ops", [])
-    op_by_id = {op["id"]: op for op in ops if "id" in op}
     eliminable = []
     slots_by_cycle = {}
 
@@ -86,7 +85,6 @@ def vbroadcast_elimination_asap_impact(data, shifted, consumers_by_id):
     Returns (list of (vb_id, vb_cycle, valu1_id, completion_valu1, valu2_id, asap_current, asap_if_elim, reduction), set of vbroadcast ids that are profitably eliminable).
     """
     ops = data.get("ops", [])
-    op_by_id = {op["id"]: op for op in ops if "id" in op}
     EARLIEST_SCALAR = 0
     VALU1_COMPLETION_IF_ELIM = EARLIEST_SCALAR + 1
     VALU2_ASAP_IF_ELIM = VALU1_COMPLETION_IF_ELIM + 1
@@ -127,7 +125,6 @@ def vbroadcast_shift_elimination_chains(data, shifted, consumers_by_id):
     Returns (chains with (vb_id, vb_cycle, valu1_id, valu1_cycle, completion_v1, valu1_already_shifted, valu2_id, asap_current, asap_if_combined, reduction), set of vb ids with positive reduction).
     """
     ops = data.get("ops", [])
-    op_by_id = {op["id"]: op for op in ops if "id" in op}
     EARLIEST_SCALAR = 0
     VALU1_COMPLETION_IF_ELIM = EARLIEST_SCALAR + 1
     VALU2_ASAP_IF_ELIM = VALU1_COMPLETION_IF_ELIM + 1
@@ -173,7 +170,6 @@ def vbroadcast_shift_elimination_chains(data, shifted, consumers_by_id):
 def element_wise_slack(data, shifted):
     """Return (slack_list per (producer_id, consumer_id), theoretical_cycle_saving)."""
     ops = data.get("ops", [])
-    op_by_id = {op["id"]: op for op in ops if "id" in op}
     consumers_by_id = _consumer_map(ops)
     slack_pairs = []
     theoretical_saving = 0
@@ -501,7 +497,6 @@ def main():
     for d, c_lo, c_hi, alu_slack, valu_slack, cycles_with_alu in early_slot_slack(
         data, total_cycles, num_deciles=2
     ):
-        n_cy = c_hi - c_lo + 1
         print(
             f"Decile {d} (cycles {c_lo}–{c_hi}): ALU slack {alu_slack} slot-cycles, VALU slack {valu_slack} slot-cycles"
         )

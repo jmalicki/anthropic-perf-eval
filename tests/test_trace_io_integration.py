@@ -1,8 +1,6 @@
 """Integration test for trace_input/trace_output with SSA kernel builder."""
 
-import pytest
 from problem import Machine, Tree, Input, build_mem_image, DebugInfo, N_CORES
-from generate_ssa_kernel import load_kernel_from_json
 from kernel_build_args import build_kernel_with_args
 import random
 

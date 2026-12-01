@@ -18,7 +18,6 @@ Or with defaults: policy_only.json, full_greedy.json, cpsat_ref.json
 import argparse
 import json
 import sys
-from typing import Any
 
 
 # Slot limits (from Engine::slot_limit)

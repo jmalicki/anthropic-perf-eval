@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 
-from .providers import Port, Problem, Provider, Setup, Work, _by_id, _check_work
+from .providers import Port, Problem, Provider, Work, _by_id, _check_work
 
 
 _CAPACITY = (60, 2, 2, 1)

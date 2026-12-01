@@ -26,7 +26,6 @@ from problem import (
     N_CORES,
     DebugInfo,
     CoreState,
-    VLEN,
 )
 
 
@@ -53,7 +52,6 @@ def trace_kernel_step_by_step(instrs, mem):
         if core.pc >= len(instrs):
             break
         
-        old_scratch = list(core.scratch)
         instr = instrs[core.pc]
         
         core.pc += 1

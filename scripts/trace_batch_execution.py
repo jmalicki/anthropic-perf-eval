@@ -29,7 +29,6 @@ from problem import (
     N_CORES,
     DebugInfo,
     CoreState,
-    VLEN,
 )
 
 

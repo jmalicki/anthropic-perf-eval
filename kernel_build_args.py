@@ -1169,10 +1169,9 @@ def args_to_build_kwargs(
     check_encoding_option_combinations(get)
     # Not with --no-valu-shift: shifting is off, so --valu-shift alu shifts nothing.
     if get("use_greedy", False) and get("valu_shift", "optimize") == "alu" and get("enable_valu_shift", True):
-        import sys as _sys
         print("WARNING: --valu-shift alu under --use-greedy runs every shiftable vector op as 8 scalar ops, "
               "about one per cycle on the 12 scalar slots: expect a schedule several times longer "
-              "(16 rounds: 7,148 cycles against 2,007)", file=_sys.stderr)
+              "(16 rounds: 7,148 cycles against 2,007)", file=sys.stderr)
     forest_height = get("forest_height", 10)
     n_nodes_val = get("n_nodes")
     n_nodes = n_nodes_val if n_nodes_val is not None else _n_nodes(forest_height)

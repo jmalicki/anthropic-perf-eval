@@ -12,7 +12,7 @@ This script analyzes what happens when VALU ops are shifted to ALU:
 import json
 import sys
 from collections import defaultdict
-from typing import List, Dict, Tuple, Set
+from typing import List, Dict
 
 
 def load_schedule(json_path: str) -> Dict:
