@@ -1043,6 +1043,21 @@ impl ProblemSpec {
                 return Err(format!("full vector read for packet record at depth {} escapes its {}-word input lease",
                     table.depth, capacity));
             }
+            // Encoded gathers stage the level in a prefix of the input values.
+            // Record setup starts at entry, so refuse spatial overlap without an
+            // explicit proof that the two uses have disjoint lifetimes.
+            if record.lease_values && !self.encoded_gather_in_place {
+                if let Some(width) = self.encoded_gather_depth
+                    .and_then(|depth| u32::try_from(depth).ok())
+                    .and_then(|depth| 1usize.checked_shl(depth))
+                {
+                    let values_start = self.batch_size;
+                    let values_end = values_start.saturating_add(width);
+                    if table.offset - table.read_prefix() < values_end && values_start < table.read_end() {
+                        return Err("encoded gather values overlap the packet record input lease".into());
+                    }
+                }
+            }
             if record.shared.is_none() {
                 let mut fields = record.fields.to_vec();
                 if let Some(anchor) = record.anchor {
