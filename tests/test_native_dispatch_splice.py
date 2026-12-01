@@ -13,5 +13,5 @@ def test_fixed_image_splice_dual_layout():
 
     image, metadata = splice(fixture)
     assert metadata["cut"] == 831 and metadata["capture"] == 787
-    assert metadata["extra_dynamic_cycles"] == 24
-    assert simulator_check(image)["cycles"] == 919
+    assert metadata["extra_dynamic_cycles"] == 14
+    assert simulator_check(image)["cycles"] == 909
