@@ -1732,6 +1732,44 @@ impl SsaTickTockKernelBuilder {
         original
     }
 
+    /// Keep the existing three-word packet contract, but share the staged scalar
+    /// words across groups. A complemented path bit chooses the left half.
+    fn shallow_scratch_leaves(&mut self, table: PacketTable) -> [[(VReg, VReg); 4]; 3] {
+        std::array::from_fn(|field| std::array::from_fn(|pair| {
+            let left = self.ctx.shallow_packet_words[(2 * pair) * table.stride() + table.field(field)];
+            let right = self.ctx.shallow_packet_words[(2 * pair + 1) * table.stride() + table.field(field)];
+            let left_or_delta = if field * 4 + pair < self.config.spec.shallow_scratch_fma_leaves {
+                self.emit.emit_alu(Opcode::Sub, left, right)
+            } else {
+                left
+            };
+            let left_or_delta = self.emit.emit_vbroadcast(left_or_delta);
+            let right = self.emit.emit_vbroadcast(right);
+            (left_or_delta, right)
+        }))
+    }
+
+    fn emit_shallow_scratch_parent(&mut self, group: usize, leaves: &[[(VReg, VReg); 4]; 3]) {
+        let path: [VReg; 3] = self.ctx.path_bits[group][..3].try_into().unwrap();
+        let [parent, left, right] = std::array::from_fn(|field| {
+            let [ll, lr, rl, rr] = std::array::from_fn(|pair| {
+                let (left, right) = leaves[field][pair];
+                if field * 4 + pair < self.config.spec.shallow_scratch_fma_leaves {
+                    self.emit.emit_fma(path[2], left, right)
+                } else {
+                    self.emit.emit_vselect(path[2], left, right)
+                }
+            });
+            let first = self.emit.emit_vselect(path[1], ll, lr);
+            let last = self.emit.emit_vselect(path[1], rl, rr);
+            self.emit.emit_vselect(path[0], first, last)
+        });
+        let incoming = self.ctx.all_val[group].unwrap();
+        self.ctx.all_val[group] = Some(self.emit.emit_valu(Opcode::Xor, parent, incoming));
+        self.ctx.packet_children[group] = vec![left, right];
+        self.ctx.packet_mixed[group] = true;
+    }
+
     /// Transpose only the demanded words, even if the full vector load
     /// also touches the next record or the next table.
     fn emit_packet_parent(
@@ -2071,6 +2109,11 @@ impl SsaTickTockKernelBuilder {
         // one vector op, against a per-level constant (R10-mirrored-index-uses).
 
         let packet = self.emit.current_round.and_then(|rnd| self.config.spec.packet_visit(rnd));
+        let scratch_groups = &self.config.spec.shallow_scratch_groups;
+        let scratch_packet = self.emit.current_round.is_some_and(|round| {
+            usize::from(round) + 2 == self.config.spec.rounds && tree_depth == 3
+        }) && scratch_groups.iter().any(|&group| self.emits_group(group, n_groups));
+        let scratch_leaves = scratch_packet.then(|| self.shallow_scratch_leaves(packet.unwrap().0));
         let packet_terms = packet
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));
@@ -2145,6 +2188,11 @@ impl SsaTickTockKernelBuilder {
                         && self.config.spec.packet_group_reads(table, tree_depth, g))
                         .then_some((table, used))
                 });
+                if let Some(leaves) = scratch_leaves.as_ref().filter(|_| self.config.spec.shallow_scratch_groups.contains(&g)) {
+                    debug_assert!(group_packet.is_some());
+                    self.emit_shallow_scratch_parent(g, leaves);
+                    continue;
+                }
                 if let Some((table, levels)) = group_packet {
                     if let Some((stride, base)) = packet_terms {
                         let round = self.emit.current_round.unwrap();

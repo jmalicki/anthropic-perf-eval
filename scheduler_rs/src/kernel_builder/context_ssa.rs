@@ -113,6 +113,7 @@ pub struct SsaScratchContext {
     pub packet_children: Vec<Vec<VReg>>,
     /// Raw packet vectors and their decomposed lanes for the selected child readout.
     pub packet_select_inputs: Vec<Vec<(VReg, Vec<VReg>)>>,
+    pub shallow_packet_words: Vec<VReg>,
     /// Most recent packet producer round and physical address vector by group.
     pub packet_address: Vec<Option<(usize, VReg)>>,
     /// One rightmost target anchor or four ordinary-order target addresses per group.
@@ -247,6 +248,7 @@ impl SsaScratchContext {
             all_idx: vec![None; n_groups],
             packet_children: vec![Vec::new(); n_groups],
             packet_select_inputs: vec![Vec::new(); n_groups],
+            shallow_packet_words: Vec::new(),
             packet_address: vec![None; n_groups],
             packet_anchors: vec![Vec::new(); n_groups],
             packet_anchor_rows: vec![Vec::new(); n_groups],
