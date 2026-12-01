@@ -18,8 +18,9 @@ def test_joint_layout_keeps_donor_when_a_required_companion_is_missing():
     ref = (0, "load", 0)
     index = FrozenRegion(tape, (), start=0, stop=1)
     region = index.with_selection([ref], start=0, stop=1)
-    offer = Offer((0, 0), region, [], {"view": SelectView(40, 30, (0,))},
-                  [(0, "load", tape[0]["load"][0])], (10,), ((1, 0),))
+    offer = Offer(
+        (0, 0), region, [], {"view": SelectView(40, 30, (0,))}, [(0, "load", tape[0]["load"][0])], (10,), ((1, 0),)
+    )
     result, accepted, failures = _joint_layout(index, [offer], 5)
     assert result["status"] == "OPTIMAL" and not accepted
     assert failures[(0, 0)] == {"status": "UNAVAILABLE_COMPANION", "group_parities": [(1, 0)]}

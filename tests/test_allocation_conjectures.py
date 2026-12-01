@@ -46,7 +46,9 @@ def test_search_layout_agrees_with_z3(alignment):
         if not ac.fits_per_cycle(values, budget):
             continue
         checked += 1
-        assert (ac.search_layout(values, budget, alignment) is None) == (ac.find_layout(values, budget, alignment) is None), values
+        assert (ac.search_layout(values, budget, alignment) is None) == (
+            ac.find_layout(values, budget, alignment) is None
+        ), values
 
 
 def _rust_shares(a: tuple[int, int], b: tuple[int, int]) -> bool:
@@ -103,11 +105,16 @@ def test_real_entries_need_the_real_rule():
 
 def test_greedy_witnesses_reproduce_from_seeded_search():
     """--search-greedy regenerates every stored greedy witness (deterministic search)."""
-    found = [{k: e[k] for k in ("allocator", "align", "budget", "values")}
-             for b in (8, 16) for e in ac.greedy_search(b)]
+    found = [
+        {k: e[k] for k in ("allocator", "align", "budget", "values")} for b in (8, 16) for e in ac.greedy_search(b)
+    ]
     for entry in ac.load_counterexamples()["greedy_failures"]:
-        stored = {"allocator": entry["allocator"], "align": entry.get("align", 1),
-                  "budget": entry["budget"], "values": entry["values"]}
+        stored = {
+            "allocator": entry["allocator"],
+            "align": entry.get("align", 1),
+            "budget": entry["budget"],
+            "values": entry["values"],
+        }
         assert stored in found, entry["allocator"]
 
 

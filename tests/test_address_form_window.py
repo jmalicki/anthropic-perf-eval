@@ -1,4 +1,5 @@
 """Exercise both models on a pinned cut with address forms and an ordinary SelectChoice."""
+
 from __future__ import annotations
 
 import json
@@ -12,14 +13,20 @@ def test_count_bounds_cli_keeps_address_and_select_choices_open(tmp_path):
 
     def op(engine, opcode, cycle, inputs=(), *, vector=False, imm=None, address_lanes=None):
         i = len(ops)
-        srcs = [{"VReg": {"id": v, "width": "vector" if ops[v]["dest"].endswith("_v") else "scalar"}}
-                for v in inputs]
+        srcs = [{"VReg": {"id": v, "width": "vector" if ops[v]["dest"].endswith("_v") else "scalar"}} for v in inputs]
         if imm is not None:
             srcs.append({"Imm": imm})
         if address_lanes is not None:
             srcs = [{"VReg": {"id": address_lanes, "width": "scalar"}}]
-        row = dict(id=i, engine=engine, opcode=opcode, cycle=cycle, dep_ids=list(inputs),
-                   dest=f"v{i}_{'v' if vector else 's'}", srcs=srcs)
+        row = dict(
+            id=i,
+            engine=engine,
+            opcode=opcode,
+            cycle=cycle,
+            dep_ids=list(inputs),
+            dest=f"v{i}_{'v' if vector else 's'}",
+            srcs=srcs,
+        )
         ops.append(row)
         lo = row.copy()
         if opcode == "select_choice":
@@ -55,14 +62,32 @@ def test_count_bounds_cli_keeps_address_and_select_choices_open(tmp_path):
         op("load", "vload", 24 + j // 2, [addr], vector=True, address_lanes=lane)
     for offset in offsets:
         op("valu", "^", 24, [base, offset], vector=True)
-    sched = dict(ssa_ops=ops, ops=lowered, vector_group_lanes={str(addr): lanes},
-                 run_options={"enable_valu_shift": True, "select_choice": "optimize"})
+    sched = dict(
+        ssa_ops=ops,
+        ops=lowered,
+        vector_group_lanes={str(addr): lanes},
+        run_options={"enable_valu_shift": True, "select_choice": "optimize"},
+    )
     source, instance, result = (tmp_path / n for n in ("source.json", "instance.json", "result.json"))
     source.write_text(json.dumps(sched))
     proc = subprocess.run(
-        [sys.executable, "-m", "solver.count_bounds", "solve", str(source), "--window", "20:24",
-         "--address-forms", "--write-instance", str(instance), "--out", str(result)],
-        capture_output=True, text=True, timeout=30,
+        [
+            sys.executable,
+            "-m",
+            "solver.count_bounds",
+            "solve",
+            str(source),
+            "--window",
+            "20:24",
+            "--address-forms",
+            "--write-instance",
+            str(instance),
+            "--out",
+            str(result),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     choices = {s["id"]: s["alts"] for s in json.loads(instance.read_text())["sites"]}

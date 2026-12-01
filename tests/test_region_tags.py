@@ -20,8 +20,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kernel_build_args import build_kernel_with_args  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SHAPED = dict(greedy_barriers="none", greedy_priority="wavefront", greedy_split_shift=True,
-              pressure_inflation_threshold=0.95)
+SHAPED = dict(
+    greedy_barriers="none", greedy_priority="wavefront", greedy_split_shift=True, pressure_inflation_threshold=0.95
+)
 MIRRORED = dict(merge_hash_stages=True, index_form="mirrored")
 
 # Fields outside the original emission fingerprint: region tags, scheduled
@@ -32,18 +33,21 @@ NOT_EMISSION = {"region", "cycle", "const_encodings"}
 MATRIX = {
     "r2_default": (dict(rounds=2), "85822d1d80955e7e"),
     "r4_default": (dict(rounds=4), "988343cd32747388"),
-    "r16_plan_flow90": (dict(rounds=16, **MIRRORED, **SHAPED,
-                             emission_plan=os.path.join(ROOT, "docs", "emission_plans", "flow90.json")),
-                        "3e1b14d2726bcc96"),
-    "r16_zero_mobius": (dict(rounds=16, cached_select="mobius", prune_dead_index=True, **SHAPED),
-                        "235da91a3694ed01"),
+    "r16_plan_flow90": (
+        dict(
+            rounds=16, **MIRRORED, **SHAPED, emission_plan=os.path.join(ROOT, "docs", "emission_plans", "flow90.json")
+        ),
+        "3e1b14d2726bcc96",
+    ),
+    "r16_zero_mobius": (dict(rounds=16, cached_select="mobius", prune_dead_index=True, **SHAPED), "235da91a3694ed01"),
 }
 
 
 def build(tmp_path, name, options):
     path = tmp_path / f"sched_{name}.json"
-    instrs, _ = build_kernel_with_args(None, verbose=False, output_json=str(path), use_git_sha=False,
-                                       use_greedy=True, values_only=False, **options)
+    instrs, _ = build_kernel_with_args(
+        None, verbose=False, output_json=str(path), use_git_sha=False, use_greedy=True, values_only=False, **options
+    )
     with open(path) as f:
         sched = json.load(f)
     return json.loads(json.dumps(list(instrs))), sched
@@ -58,6 +62,7 @@ def test_program_matches_without_region(tmp_path, name):
     options, ssa_sha = MATRIX[name]
     if "emission_plan" in options:
         from solver.emission_plan import load_plan
+
         options = dict(options, emission_plan=load_plan(options["emission_plan"]))
     _, sched = build(tmp_path, name, options)
     ops = [{k: v for k, v in op.items() if k not in NOT_EMISSION} for op in sched["ssa_ops"]]

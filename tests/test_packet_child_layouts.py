@@ -6,13 +6,14 @@ from solver.count_bounds.child_arm_layouts import retained_packet_order
 def test_retained_fields_against_all_write_orders():
     for fields in product(((0,), (1,), (2,), (0, 1), (1, 2)), repeat=3):
         starts = [0, 1, 3]
+
         def holds(order):
             words = {}
             for i in order:
                 for x in range(starts[i], starts[i] + 3):
                     words[x] = i
-            return all(words[starts[i] + field] == i
-                       for i, row in enumerate(fields) for field in row)
+            return all(words[starts[i] + field] == i for i, row in enumerate(fields) for field in row)
+
         witness = retained_packet_order(starts, fields, 3)
         assert (witness is not None) == any(holds(p) for p in permutations(range(3)))
         if witness is not None:
@@ -36,11 +37,16 @@ def test_typed_arm_covers_preserve_incumbent_and_masks():
     problem, recipes = project([site])
     assert materialize(problem, recipes, problem.baseline) == {"child_arm_banks": []}
     import pytest
+
     with pytest.raises(ValueError, match="disjoint"):
         project([site, site])
     costs = {recipes[p.id][2]: p.work for p in problem.providers}
-    assert costs == {0: Work(alu=16), 1: Work(alu=8, valu=1, load=1, store=8),
-                    2: Work(alu=8, valu=1, load=1, store=8), 3: Work(valu=1, load=2, store=16)}
+    assert costs == {
+        0: Work(alu=16),
+        1: Work(alu=8, valu=1, load=1, store=8),
+        2: Work(alu=8, valu=1, load=1, store=8),
+        3: Work(valu=1, load=2, store=16),
+    }
     for p in problem.providers[1:]:
         assert materialize(problem, recipes, (p.id,)) == {"child_arm_banks": [recipes[p.id]]}
 
@@ -49,8 +55,14 @@ def test_public_projection_rejects_a_second_reader_of_an_arm():
     from solver.count_bounds.child_arm_layouts import discover
 
     def op(i, engine, name, dest, *arguments):
-        return {"id": i, "engine": engine, "opcode": name, "dest": dest,
-                "srcs": [{"VReg": {"id": v}} for v in arguments]}
+        return {
+            "id": i,
+            "engine": engine,
+            "opcode": name,
+            "dest": dest,
+            "srcs": [{"VReg": {"id": v}} for v in arguments],
+        }
+
     ops, groups = [], {}
     for lane in range(8):
         packet = 1000 + lane
@@ -78,8 +90,15 @@ def test_measurement_preserves_scalar_cycles_and_sample_evidence(monkeypatch):
     from scripts.research import check_packet_child_arms as study
 
     samples = [{"layout": "frozen", "seed": 1, "cycles": 12}]
-    monkeypatch.setattr(study, "simulator_check", lambda _: {
-        "cycles": 12, "score_kind": "sampled_frozen_max_not_proven_worst", "samples": samples})
+    monkeypatch.setattr(
+        study,
+        "simulator_check",
+        lambda _: {"cycles": 12, "score_kind": "sampled_frozen_max_not_proven_worst", "samples": samples},
+    )
     assert study.measurement_report([], 10, {"ops": [{"engine": "alu"}]}) == {
-        "cycles": 12, "peak": 10, "score_kind": "sampled_frozen_max_not_proven_worst",
-        "samples": samples, "slots": {"alu": 1}}
+        "cycles": 12,
+        "peak": 10,
+        "score_kind": "sampled_frozen_max_not_proven_worst",
+        "samples": samples,
+        "slots": {"alu": 1},
+    }

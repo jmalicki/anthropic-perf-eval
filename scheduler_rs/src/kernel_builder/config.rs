@@ -379,6 +379,10 @@ pub struct ProblemSpec {
     /// Observe only output values (benchmark default). Final index stores and computations
     /// feeding only those stores can be eliminated. Set false for full-output builds.
     pub values_only: bool,
+    /// Which regions the kernel may leave overwritten (docs/EXECUTION_CONTRACT.md), as rules on
+    /// this benchmark's regions (`memory_contract::benchmark`). Default frame-preserving. A store that can change a preserved region and is not a
+    /// save/restore borrow is rejected before scheduling (`memory_contract::check_store_legality`).
+    pub memory_contract: crate::kernel_builder::memory_contract::MemoryContract,
     /// Selection of the node value on the cached levels. Default `CachedSelect::Standard`.
     pub cached_select: CachedSelect,
     /// Source of the older branch bits for `CachedSelect::Bits` / `BitsFlow` / `Mobius`. Default
@@ -471,6 +475,7 @@ impl Default for ProblemSpec {
             index_form: IndexForm::ZeroBased,
             prune_dead_index: false,
             values_only: true,
+            memory_contract: crate::kernel_builder::memory_contract::benchmark::frame_preserving(),
             cached_select: CachedSelect::Standard,
             select_bit_source: SelectBitSource::Index,
             depth4_select_after_wrap_only: false,
@@ -1772,6 +1777,10 @@ pub enum TransformKind {
     SelectXorPushdownAll,
     /// Compute the branch bit feeding a nearby load independently of the last hash XOR.
     EarlyBranchBit,
+    /// `(e ^ u) ^ K` as `(e ^ K) ^ u` where `u` is computed from `e` and the lazy word `e ^ u`
+    /// has no other reader (`transform::critical_path`, proof R28): the restore of the true
+    /// hash no longer waits for the lazy tail XOR. Same op count.
+    HashTailFold,
     /// The tree access of every round and group as `CompilerConfig::transform_access_plan`
     /// says (`transform::apply`, catalogue rules 10, 10a and 15): the program
     /// `ProblemSpec::access_plan` emits. Unlike the other rules its alternatives are not built
@@ -1812,6 +1821,9 @@ pub enum TransformKind {
     PackXor,
     PacketGrandchildBank,
     SharedRoute,
+    /// Small lane-uniform constant vectors derived from a dependency-free ones vector
+    /// (`z == z`) instead of broadcast from scalar constants.
+    VectorConstants,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1823,7 +1835,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 28] = [
+    pub const ALL: [TransformKind; 30] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -1852,6 +1864,8 @@ impl TransformKind {
         TransformKind::SharedRoute,
         TransformKind::HeaderRead,
         TransformKind::PointerIncrements,
+        TransformKind::VectorConstants,
+        TransformKind::HashTailFold,
     ];
 
     /// Parse the CLI/binding spelling.
@@ -1900,6 +1914,8 @@ impl TransformKind {
             TransformKind::SharedRoute => "shared-route",
             TransformKind::HeaderRead => "header-read",
             TransformKind::PointerIncrements => "pointer-increments",
+            TransformKind::VectorConstants => "vector-constants",
+            TransformKind::HashTailFold => "hash-tail-fold",
         }
     }
 }
@@ -2194,7 +2210,8 @@ impl KernelConfig {
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
                 TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
-                    | TransformKind::HeaderRead | TransformKind::PointerIncrements));
+                    | TransformKind::HeaderRead | TransformKind::PointerIncrements
+                    | TransformKind::HashTailFold));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }

@@ -18,32 +18,57 @@ from scripts import schedule_report as sr  # noqa: E402
 
 def _build(tmp_path_factory, name, **kwargs):
     path = tmp_path_factory.mktemp(name) / "sched.json"
-    args = dict(forest_height=10, n_nodes=2047, batch_size=16, rounds=5, enable_valu_shift=True,
-                verbose=False, use_cpsat=False, output_json=str(path))
+    args = dict(
+        forest_height=10,
+        n_nodes=2047,
+        batch_size=16,
+        rounds=5,
+        enable_valu_shift=True,
+        verbose=False,
+        use_cpsat=False,
+        output_json=str(path),
+    )
     args.update(kwargs)
     # The CLI records its options in the JSON; do the same for the fields the report reads.
     args["run_options_json"] = json.dumps(
-        {"use_cpsat": args["use_cpsat"], "rounds": args["rounds"], "batch_size": args["batch_size"]})
+        {"use_cpsat": args["use_cpsat"], "rounds": args["rounds"], "batch_size": args["batch_size"]}
+    )
     scheduler_rs.build_tick_tock_kernel_ssa(**args)
     with open(path) as f:
         return json.load(f), str(path)
 
 
-@pytest.mark.parametrize("recorded", [
-    None,
-    {},
-    [],
-    {"rounds": 1, "use_cpsat": False},
-    {"forest_height": 4, "batch_size": 32, "rounds": 3, "comment": "keep me"},
-])
+@pytest.mark.parametrize(
+    "recorded",
+    [
+        None,
+        {},
+        [],
+        {"rounds": 1, "use_cpsat": False},
+        {"forest_height": 4, "batch_size": 32, "rounds": 3, "comment": "keep me"},
+    ],
+)
 def test_schedule_records_actual_build_shape(tmp_path, recorded):
     path = tmp_path / "sched.json"
     scheduler_rs.build_tick_tock_kernel_ssa(
-        forest_height=3, n_nodes=15, batch_size=8, rounds=2, use_cpsat=False, verbose=False,
-        output_json=str(path), run_options_json=json.dumps(recorded) if recorded is not None else None,
+        forest_height=3,
+        n_nodes=15,
+        batch_size=8,
+        rounds=2,
+        use_cpsat=False,
+        verbose=False,
+        output_json=str(path),
+        run_options_json=json.dumps(recorded) if recorded is not None else None,
     )
-    expected = {**(recorded or {}), "forest_height": 3, "batch_size": 8, "rounds": 2,
-                "execution_contract": "per-yield-wrapped", "pause_bundles": 2, "pause_ops": 2}
+    expected = {
+        **(recorded or {}),
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "execution_contract": "per-yield-wrapped",
+        "pause_bundles": 2,
+        "pause_ops": 2,
+    }
     assert json.loads(path.read_text())["run_options"] == expected
 
 
@@ -68,16 +93,19 @@ def cpsat(tmp_path_factory):
 # ---------------------------------------------------------------------------
 # Floor formula on hand-made inputs
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("vector, scalar, expected", [
-    (0, 0, 0),
-    (60, 0, 8),      # 7.5 vector-op equivalents per cycle: 48 on valu, 12 as 96 scalar ops
-    (61, 0, 9),
-    (6, 12, 1),      # both ALUs exactly full
-    (7, 0, 1),       # one vector op runs as 8 scalar ops
-    (7, 12, 2),      # ... unless the scalar ALU is already full
-    (0, 13, 2),
-    (9506, 162, 1271),  # the 16-round emission (docs/BOUND_GAP_ANALYSIS.md section 2)
-])
+@pytest.mark.parametrize(
+    "vector, scalar, expected",
+    [
+        (0, 0, 0),
+        (60, 0, 8),  # 7.5 vector-op equivalents per cycle: 48 on valu, 12 as 96 scalar ops
+        (61, 0, 9),
+        (6, 12, 1),  # both ALUs exactly full
+        (7, 0, 1),  # one vector op runs as 8 scalar ops
+        (7, 12, 2),  # ... unless the scalar ALU is already full
+        (0, 13, 2),
+        (9506, 162, 1271),  # the 16-round emission (docs/BOUND_GAP_ANALYSIS.md section 2)
+    ],
+)
 def test_joint_alu_floor(vector, scalar, expected):
     t, shift = sr.joint_alu_floor(vector, scalar)
     assert t == expected
@@ -112,7 +140,8 @@ def test_engine_counts_sum_to_lowered_ops(fixture, request):
     assert sum(e["ops"] for e in rep["engines"].values()) == len(sched["ops"]) == sched["total_ops"]
     em = rep["emission"]
     assert em["vector_ops_on_valu"] + 8 * em["vector_ops_shifted_to_alu"] + em["native_scalar_ops"] == (
-        rep["engines"]["valu"]["ops"] + rep["engines"]["alu"]["ops"])
+        rep["engines"]["valu"]["ops"] + rep["engines"]["alu"]["ops"]
+    )
     assert em["vector_ops"] == _ssa_vector_ops(sched)
 
 
@@ -200,8 +229,12 @@ def test_scratch_usage_absent_in_older_json(greedy):
 
 
 def test_scratch_usage_reports_empty_allocation_as_zero():
-    d = {"scratch_pools": {"vectors": 0, "scalars": 0, "words": 0}, "scratch_words_used": 0,
-         "scratch_start_addr": 1, "max_addr": 0}
+    d = {
+        "scratch_pools": {"vectors": 0, "scalars": 0, "words": 0},
+        "scratch_words_used": 0,
+        "scratch_start_addr": 1,
+        "max_addr": 0,
+    }
     sc = sr.scratch_usage(d)
     assert (sc["words_used"], sc["fragmentation_words"], sc["split_words"]) == (0, 0, 0)
 
@@ -225,7 +258,18 @@ def test_cli_json_and_compare(greedy, cpsat, capsys):
     (_, a), (_, b) = greedy, cpsat
     assert sr.main([a, "--json"]) == 0
     rep = json.loads(capsys.readouterr().out)
-    assert set(rep) == {"run", "engines", "emission", "floor", "gap", "rounds", "round_overlap", "utilisation", "scratch", "static_bound"}
+    assert set(rep) == {
+        "run",
+        "engines",
+        "emission",
+        "floor",
+        "gap",
+        "rounds",
+        "round_overlap",
+        "utilisation",
+        "scratch",
+        "static_bound",
+    }
     assert sr.main([a, "--compare", b]) == 0
     out = capsys.readouterr().out
     assert "emission floor" in out and "span A" in out and "not a bound on the problem" in out
@@ -247,8 +291,15 @@ def _simulated_cycles(rounds, batch_size, **kwargs):
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "sched.json")
         instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(
-            forest_height=10, n_nodes=2047, batch_size=batch_size, rounds=rounds, verbose=False,
-            use_cpsat=False, output_json=path, **kwargs)
+            forest_height=10,
+            n_nodes=2047,
+            batch_size=batch_size,
+            rounds=rounds,
+            verbose=False,
+            use_cpsat=False,
+            output_json=path,
+            **kwargs,
+        )
         with open(path) as f:
             sched = json.load(f)
     random.seed(123)
@@ -261,8 +312,9 @@ def _simulated_cycles(rounds, batch_size, **kwargs):
     return machine.cycle, sched
 
 
-@pytest.mark.parametrize("kwargs", [{}, {"greedy_barriers": "none", "greedy_priority": "wavefront"}],
-                         ids=["default", "wavefront"])
+@pytest.mark.parametrize(
+    "kwargs", [{}, {"greedy_barriers": "none", "greedy_priority": "wavefront"}], ids=["default", "wavefront"]
+)
 def test_simulator_cycles_match_the_machine(kwargs):
     """simulator_cycles = schedule cycles + pause bundles - empty cycles, for a schedule with
     empty barrier cycles (default) and one without (no barriers)."""
@@ -296,8 +348,13 @@ def test_table_mode(greedy, cpsat, capsys):
     assert set(lines[1]) == {"|", "-"} and lines[1].count("|") == lines[0].count("|")
     rep_a = sr.analyze(sr.load(a))
     first = [c.strip() for c in lines[2].strip("|").split("|")]
-    assert first[:5] == ["five rounds", "5", str(rep_a["run"]["cycles"]), str(rep_a["run"]["simulator_cycles"]),
-                         str(rep_a["floor"]["cycles"])]
+    assert first[:5] == [
+        "five rounds",
+        "5",
+        str(rep_a["run"]["cycles"]),
+        str(rep_a["run"]["simulator_cycles"]),
+        str(rep_a["floor"]["cycles"]),
+    ]
     assert first[-1] == str(rep_a["round_overlap"]["total_overlap"])
     assert lines[3].startswith("| sched |"), "an unlabelled file is named after its stem"
     assert all(line.count("|") == lines[0].count("|") for line in lines[2:4])

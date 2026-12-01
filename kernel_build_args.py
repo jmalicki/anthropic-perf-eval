@@ -8,6 +8,7 @@ Rust rejects unknown kwargs via PyO3. Both generate_ssa_kernel.py and bisection 
 """
 
 import argparse
+import dataclasses
 import json
 import math
 import os
@@ -291,7 +292,8 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
+                   "vector-constants", "hash-tail-fold"]
 
 
 def _address_forms_arg(text):
@@ -337,6 +339,14 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "pause after scheduling or adds a leading standalone bundle")
     group.add_argument("--no-pause", dest="execution_contract", action="store_const", const="graded",
                        help="Alias of --execution-contract graded")
+    group.add_argument("--memory-contract", dest="memory_contract", default=None, metavar="SPEC",
+                       help="Which input memory the kernel may leave overwritten (docs/EXECUTION_CONTRACT.md): "
+                            "PRESET[,REGION=preserved|preserved/no-restore|may-overwrite...][,layouts=all|frozen7|local8|frozen7+local8]. Presets: "
+                            "frame-preserving (default: header and tree intact, a borrow restored on every path "
+                            "allowed; the index array under values-only and the extra room may change) and graded "
+                            "(only the output values are observed). Recorded in the scheduler JSON and the saved "
+                            "kernel; --validate checks every preserved region on both header layouts. Default: "
+                            "the emission plan's memory_contract, else frame-preserving")
     output = group.add_mutually_exclusive_group()
     output.add_argument("--values-only", dest="values_only", action="store_true", default=argparse.SUPPRESS,
                         help="produce output values and eliminate dead final index stores (benchmark default)")
@@ -750,6 +760,36 @@ def emission_options(get) -> dict:
         options["transform_plan"], options["transform"], get("rounds", 16), get("batch_size", 256),
         get("forest_height", 10), options["emission_plan"], options["cached_select"], options["depth4_select_rounds"])
     return options
+
+
+def resolve_memory_contract(spec, plan=None, execution_contract=None, shape=None):
+    """The build's memory contract (solver/memory_contract): an explicit --memory-contract,
+    else the emission plan's ``memory_contract`` (top level or in its build_options), else
+    frame-preserving. The binding rejects a store into a preserved region that is not a
+    save/restore borrow; the validator checks the final memory."""
+    from solver.memory_contract import MemoryContract
+
+    if spec is None and isinstance(plan, (str, os.PathLike)):
+        from solver.emission_plan import load_plan
+        plan = load_plan(plan)
+    if spec is None and isinstance(plan, dict):
+        spec = plan.get("memory_contract", (plan.get("build_options") or {}).get("memory_contract"))
+    contract = MemoryContract.parse(spec)
+    if shape is not None:
+        # Declared preconditions take their values from this build's parameters (never the spec).
+        contract = contract.resolve(shape)
+    if execution_contract is not None:
+        # The generic observation field: when memory is observed. Here the pause contract decides it.
+        contract = dataclasses.replace(
+            contract, observation="final" if execution_contract == "graded" else "final+yields")
+    return contract
+
+
+def _binding_memory_contract(record: dict, values_only: bool) -> dict:
+    from solver.memory_contract import MemoryContract
+    from solver.memory_contract.benchmark import observe_indices
+
+    return observe_indices(MemoryContract.parse(record), bool(values_only)).to_json()
 
 
 def non_default_emission_options(build_kwargs: dict) -> dict:
@@ -1295,6 +1335,11 @@ def args_to_build_kwargs(
         "scratch_constraint": scratch_constraint,
         "relaxed_scratch": relaxed,
         "scratch_model": get("scratch_model", "words"),
+        "memory_contract": resolve_memory_contract(
+            get("memory_contract"), get("emission_plan"),
+            get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
+            {"forest_height": forest_height, "n_nodes": n_nodes, "batch_size": batch_size, "rounds": rounds},
+        ).to_json(),
         "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
         "pause_ops": 0 if (get("execution_contract") == "graded" or get("emit_pauses", True) is False)
                      else (2 if get("execution_contract") in (None, "per-yield-wrapped") else 1),
@@ -1375,6 +1420,9 @@ def args_to_build_kwargs(
         "scratch_constraint": scratch_constraint,
         "scratch_model": get("scratch_model", "words"),
         "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
+        # Stage 1 store legality in Rust (scheduler_rs kernel_builder/memory_contract), with this
+        # benchmark's output contract applied (the indices are an output unless values-only).
+        "memory_contract": json.dumps(_binding_memory_contract(run_options["memory_contract"], emission["values_only"])),
     }
 
 

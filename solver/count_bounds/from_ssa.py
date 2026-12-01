@@ -28,6 +28,7 @@ conservative refusals. A window with split shifts, eliminated
 broadcasts, memory edges or non-slot engines is refused. The objective is the window's local
 makespan with the later consumers' deadlines.
 """
+
 from __future__ import annotations
 
 import collections
@@ -56,8 +57,9 @@ def _refuse_external_alu_reads(d, ssa, win, t1):
     Conditional ALU operands are absent from SSA dep_ids. Address reuse can make this
     conservative: a matching word might hold a different value by the later cycle.
     """
-    later = [o for o in d["ops"] if o.get("from_const_choice") is not None
-             and o.get("engine") == "alu" and o["cycle"] >= t1]
+    later = [
+        o for o in d["ops"] if o.get("from_const_choice") is not None and o.get("engine") == "alu" and o["cycle"] >= t1
+    ]
     if not later:
         return
     try:
@@ -71,8 +73,10 @@ def _refuse_external_alu_reads(d, ssa, win, t1):
         for op in later:
             _, _, left, right = op["slot"]
             if int(left) in words or int(right) in words:
-                raise CutRefused("later ALU-derived constant may read a window value; "
-                                 "its conditional boundary dependency is not modelled")
+                raise CutRefused(
+                    "later ALU-derived constant may read a window value; "
+                    "its conditional boundary dependency is not modelled"
+                )
     except (KeyError, TypeError, ValueError) as exc:
         if isinstance(exc, CutRefused):
             raise
@@ -106,8 +110,10 @@ def _alternatives(op, shift_on, opts, target, forms=("load", "add_imm")):
         if forced is not None:
             return {forced: alts[forced]}
         if opc == "const_choice" and target == "scheduler" and "alu" not in forms:
-            raise CutRefused(f"const {op['id']}: a free ConstChoice has an ALU-derived form in the scheduler's model "
-                             "that Stage 1 does not describe; fix --const-choice load|add_imm, or offer --const-forms load,add_imm,alu")
+            raise CutRefused(
+                f"const {op['id']}: a free ConstChoice has an ALU-derived form in the scheduler's model "
+                "that Stage 1 does not describe; fix --const-choice load|add_imm, or offer --const-forms load,add_imm,alu"
+            )
         return alts
     if eng not in ENGINES:
         raise CutRefused(f"op {op['id']}: engine {eng} has no slot model")
@@ -125,16 +131,21 @@ def _choice_alternatives(op, preds):
             # stricter than the scheduler's model
             raise CutRefused(f"select {op['id']}: FMA path without a precomputed delta is not modelled")
         fma = [{"id": "madd", "engine": "valu", "preds": preds}]
-        return {"vselect": {"ops": [{"id": "op", "engine": "flow", "preds": preds}], "out": "op"},
-                "fma": {"ops": fma, "out": "madd"}}
+        return {
+            "vselect": {"ops": [{"id": "op", "engine": "flow", "preds": preds}], "out": "op"},
+            "fma": {"ops": fma, "out": "madd"},
+        }
     if opc == "const_choice":
-        return {"load": {"ops": [{"id": "op", "engine": "load", "preds": preds}], "out": "op"},
-                "add_imm": {"ops": [{"id": "op", "engine": "flow", "preds": preds}], "out": "op"}}
+        return {
+            "load": {"ops": [{"id": "op", "engine": "load", "preds": preds}], "out": "op"},
+            "add_imm": {"ops": [{"id": "op", "engine": "flow", "preds": preds}], "out": "op"},
+        }
     return None
 
 
 def _with_alu_forms(op, alts, ssa, wset, t0, t1, inputs):
     """``alts`` plus the emitter's ALU derivations of ConstChoice ``op`` (see ``const_forms``)."""
+
     def resolve(p):
         if p in wset:
             return SITE_PRED + str(p)
@@ -143,6 +154,7 @@ def _with_alu_forms(op, alts, ssa, wset, t0, t1, inputs):
         nm = f"in{p}"
         inputs[nm] = {"ready": max(0, ssa[p]["cycle"] + 1 - t0), "words": 1}
         return nm
+
     listed = const_forms.const_alternatives(op, lambda p: p)
     if listed is None:
         raise CutRefused(f"const {op['id']}: the scheduler JSON lacks const_encodings; rebuild scheduler_rs")
@@ -182,8 +194,10 @@ def _source_encoding(op, lowered, ctx=None):
             return "add_imm", {"op": mine[0]}
         if len(mine) == 1 and mine[0]["engine"] == "alu":
             if ctx is None or "alu" not in ctx["forms"]:
-                raise CutRefused(f"const {op['id']}: the source derived it on the ALU; offer --const-forms "
-                                 "load,add_imm,alu (ALU-derived constants are not described otherwise)")
+                raise CutRefused(
+                    f"const {op['id']}: the source derived it on the ALU; offer --const-forms "
+                    "load,add_imm,alu (ALU-derived constants are not described otherwise)"
+                )
             return const_forms.source_alu_encoding(op, mine[0], ctx["d"]), {"op": mine[0]}
         raise CutRefused(f"const {op['id']}: source lowering {[lo['opcode'] for lo in mine]} not offered")
     return op["engine"], None
@@ -211,16 +225,20 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, add
         raise CutRefused("empty window")
     opts = d.get("run_options") or {}
     if opts.get("greedy_split_shift") or opts.get("cpsat_split_shift_hint"):
-        raise CutRefused("split shifts are not modelled by the atomic SSA cut; use a witnessed physical region "
-                         "with per-lane issue times (solver.count_bounds physical-region)")
+        raise CutRefused(
+            "split shifts are not modelled by the atomic SSA cut; use a witnessed physical region "
+            "with per-lane issue times (solver.count_bounds physical-region)"
+        )
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
     if opts.get("enable_vbroadcast_elimination"):
         raise CutRefused("vbroadcast elimination (latency-0 edges) is not modelled")
     if target == "scheduler":
         # v1: refuse every scheduler-model feature Stage 1 does not relax (review S1b)
         if shift_on or opts.get("valu_shift", "optimize") == "alu":
-            raise CutRefused("VALU->ALU shifting (per-lane cycles, split shifts, forced shifts) is not relaxed in v1; "
-                             "use --valu-shift valu")
+            raise CutRefused(
+                "VALU->ALU shifting (per-lane cycles, split shifts, forced shifts) is not relaxed in v1; "
+                "use --valu-shift valu"
+            )
         if any(o["engine"] == "shifted_valu" for o in d["ssa_ops"]):
             raise CutRefused("shifted vector ops present")
     ssa = {o["id"]: o for o in d["ssa_ops"] if o["engine"] != "barrier"}
@@ -237,8 +255,7 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, add
             edges = [e for e in (op.get("mem_deps") or ()) if i in wset or e["source"] in wset]
             if not edges:
                 continue
-            if any(e.get("latency") != 1 or e["source"] not in ssa or ssa[e["source"]].get("dest")
-                   for e in edges):
+            if any(e.get("latency") != 1 or e["source"] not in ssa or ssa[e["source"]].get("dest") for e in edges):
                 raise CutRefused(f"op {i}: memory edge is not a latency-one store predecessor")
             ssa[i] = {**op, "dep_ids": sorted(set(op["dep_ids"]) | {e["source"] for e in edges})}
     elif any(o.get("mem_deps") for o in ssa.values()):
@@ -294,8 +311,12 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, add
             raise CutRefused(f"op {i}: source form {enc} is not an alternative of the cut")
         encoding[sid] = enc
         if parts is None:
-            lanes = [lo for c in (op["cycle"],) for lo in lowered_by_cycle[c]
-                     if lo["engine"] == "alu" and lo["id"] // SHIFT_LANE_FACTOR == i and lo["id"] >= SHIFT_LANE_FACTOR]
+            lanes = [
+                lo
+                for c in (op["cycle"],)
+                for lo in lowered_by_cycle[c]
+                if lo["engine"] == "alu" and lo["id"] // SHIFT_LANE_FACTOR == i and lo["id"] >= SHIFT_LANE_FACTOR
+            ]
             direct = [lo for lo in lowered_by_cycle[op["cycle"]] if lo["id"] == i and lo["engine"] == op["engine"]]
             shifted = bool(lanes) and not direct
             if shifted and len(lanes) != VEC:
@@ -321,19 +342,32 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, add
             if e not in ENGINES:
                 raise CutRefused(f"cycle {c}: lowered engine {e} has no slot model")
             usage[e][str(c - t0)] = k
-    inst = {"name": name or f"window_{t0}_{t1}", "resources": dict(CAPS),
-            "scratch_words": int(d.get("scratch_size") or 1536), "horizon": horizon,
-            "inputs": inputs, "setup": {}, "sites": sites,
-            "background": {"usage": {e: dict(v) for e, v in usage.items()}},
-            "provenance": {"kind": "from-ssa window", "t0": t0, "t1": t1, "git_sha": d.get("git_sha"),
-                           "scope": (f"SCOPED to window [{t0}, {t1}) of one scheduler output (git_sha "
-                                     f"{d.get('git_sha')}) with a PINNED boundary: input ready times, reader "
-                                     "deadlines and background slot usage are copied from the source schedule. "
-                                     "Deadlines use each later consumer's SSA cycle (for an FMA select that is its "
-                                     "madd, so its earlier sub may read sooner than the deadline says). "
-                                     "Window model: scratch of window values only; constant forms as listed. "
-                                     "A statement about this window under these pins, not about "
-                                     "the kernel.")}}
+    inst = {
+        "name": name or f"window_{t0}_{t1}",
+        "resources": dict(CAPS),
+        "scratch_words": int(d.get("scratch_size") or 1536),
+        "horizon": horizon,
+        "inputs": inputs,
+        "setup": {},
+        "sites": sites,
+        "background": {"usage": {e: dict(v) for e, v in usage.items()}},
+        "provenance": {
+            "kind": "from-ssa window",
+            "t0": t0,
+            "t1": t1,
+            "git_sha": d.get("git_sha"),
+            "scope": (
+                f"SCOPED to window [{t0}, {t1}) of one scheduler output (git_sha "
+                f"{d.get('git_sha')}) with a PINNED boundary: input ready times, reader "
+                "deadlines and background slot usage are copied from the source schedule. "
+                "Deadlines use each later consumer's SSA cycle (for an FMA select that is its "
+                "madd, so its earlier sub may read sooner than the deadline says). "
+                "Window model: scratch of window values only; constant forms as listed. "
+                "A statement about this window under these pins, not about "
+                "the kernel."
+            ),
+        },
+    }
     sched = {"encoding": encoding, "ops": source_ops}
     missing = set(required(inst, encoding)) ^ set(source_ops)
     if missing:
@@ -356,10 +390,14 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, add
         inst["provenance"]["address_forms"] = folded
     choice_sites = [s["id"] for s in inst["sites"] if len(s["alts"]) > 1]
     # the digest of the bytes cut_file writes (json.dump, indent=1), so a saved cut matches
-    inst["_sha256"] = hashlib.sha256(json.dumps({k: v for k, v in inst.items() if k != "_sha256"},
-                                                indent=1).encode()).hexdigest()
-    return inst, dict(sched, makespan=span), dict(ops=len(win), choice_sites=choice_sites, horizon=horizon,
-                                                     source_makespan=span)
+    inst["_sha256"] = hashlib.sha256(
+        json.dumps({k: v for k, v in inst.items() if k != "_sha256"}, indent=1).encode()
+    ).hexdigest()
+    return (
+        inst,
+        dict(sched, makespan=span),
+        dict(ops=len(win), choice_sites=choice_sites, horizon=horizon, source_makespan=span),
+    )
 
 
 def cut_file(path, t0, t1, out=None, forms=("load", "add_imm"), *, address_forms=False):

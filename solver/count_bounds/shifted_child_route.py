@@ -19,23 +19,13 @@ def shifted_children(sites, width, *, preserve=True, bank="bank", word_names=Non
     attest sufficient discard permission, which the effect checker enforces.
     """
     if type(width) is not int or width < 2 or width % 2:
-        raise ValueError(
-            "shifted packet assembly requires a positive even vector width"
-        )
+        raise ValueError("shifted packet assembly requires a positive even vector width")
     sites = tuple(sites)
-    if (
-        not sites
-        or len(sites) != len(set(sites))
-        or any(not isinstance(s, str) or not s for s in sites)
-    ):
+    if not sites or len(sites) != len(set(sites)) or any(not isinstance(s, str) or not s for s in sites):
         raise ValueError("expected distinct nonempty site names")
     left = Base(bank, -1)
     right = Base(bank, width - 1)
-    acquire = (
-        ((Load("frame.left", left, width), Load("frame.right", right, width)),)
-        if preserve
-        else ()
-    )
+    acquire = ((Load("frame.left", left, width), Load("frame.right", right, width)),) if preserve else ()
     release = ()
     if preserve:
         release = (
@@ -59,10 +49,7 @@ def shifted_children(sites, width, *, preserve=True, bank="bank", word_names=Non
         for i in range(width):
             key = f"{site}.test{i}"
             axes[key] = 2
-            fields = tuple(
-                f"{site}.packet{i}[{lane}]"
-                for lane in range(width if i % 2 == 0 else 2)
-            )
+            fields = tuple(f"{site}.packet{i}[{lane}]" for lane in range(width if i % 2 == 0 else 2))
             if word_names is not None:
                 fields = tuple(word_names[w] for w in fields)
             inputs.extend(fields)
@@ -81,9 +68,7 @@ def shifted_children(sites, width, *, preserve=True, bank="bank", word_names=Non
                 )
         obs = f"{site}.result"
         body = (
-            tuple(
-                tuple(vector_stores[i : i + 2]) for i in range(0, len(vector_stores), 2)
-            )
+            tuple(tuple(vector_stores[i : i + 2]) for i in range(0, len(vector_stores), 2))
             + tuple(odd_stores)
             + ((Load(obs, Base(bank), width),),)
         )
@@ -160,9 +145,7 @@ def register_shifted_children(
             else:
                 arms = (base, Base(bank, lane - 1))
             addresses[Case(f"{name}.test{lane}", arms)] = Operand(ptr, lane)
-    route = shifted_children(
-        sites, width, preserve=preserve, bank=bank, word_names=word_names
-    )
+    route = shifted_children(sites, width, preserve=preserve, bank=bank, word_names=word_names)
     registration = checked_provider(
         id,
         route,
@@ -175,6 +158,4 @@ def register_shifted_children(
         case_limit=case_limit,
         compositional=compositional,
     )
-    return registration, tuple(
-        ptr_producers
-    ) if registration.provider is not None else ()
+    return registration, tuple(ptr_producers) if registration.provider is not None else ()

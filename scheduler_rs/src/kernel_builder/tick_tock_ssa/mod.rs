@@ -860,6 +860,19 @@ impl SsaTickTockKernelBuilder {
         self.instantiation.take().map(|inst| (self.config.spec.clone(), inst))
     }
 
+    /// What `ComputeDependenciesPass` checks stores against (`PipelineContext::memory_contract`):
+    /// the spec's contract and this benchmark's region map for the problem size.
+    pub fn store_contract(&self) -> crate::kernel_builder::pipeline::StoreContract {
+        let spec = &self.config.spec;
+        crate::kernel_builder::pipeline::StoreContract {
+            contract: spec.memory_contract.clone(),
+            regions: std::sync::Arc::new(crate::kernel_builder::memory_contract::benchmark::BenchmarkRegions {
+                n_nodes: spec.n_nodes,
+                batch_size: spec.batch_size,
+            }),
+        }
+    }
+
     /// Build the kernel, returning just the ops (convenience for tests).
     pub fn build_ops(&mut self) -> Vec<SsaOp> {
         self.build().ops
@@ -942,6 +955,7 @@ impl SsaTickTockKernelBuilder {
 
         let mut ctx = PipelineContext::new(program, config);
         ctx.tree_access = self.take_tree_access_transform_input();
+        ctx.memory_contract = Some(self.store_contract());
         ctx.run_greedy_pipeline(self.config.compiler.enable_ssa_dce).map_err(|e| {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);
@@ -1105,6 +1119,7 @@ impl SsaTickTockKernelBuilder {
         };
         let mut ctx = PipelineContext::new(program, config);
         ctx.tree_access = self.take_tree_access_transform_input();
+        ctx.memory_contract = Some(self.store_contract());
 
         // Phase 1: [Transforms] + Dependencies + DCE + Bounds + Greedy (via pipeline passes)
         if ctx.config.compiler.has_transforms() {

@@ -54,17 +54,30 @@ class _G:
         self._c = {}
 
     def const(self, v):
+        """The constant `v` holds in every lane, if shown: constants, broadcasts, and ALU/VALU
+        ops (`multiply_add` included) of known constants, as `ValueFacts` does in Rust. VReg 0
+        is the reserved zero register; `x == x` is 1 whatever x holds (the ones vector of
+        `vector-constants`, which reads the zero register as a vector)."""
         if v in self._c:
             return self._c[v]
         o, r = self.def_of.get(v), None
-        if o is not None:
+        if v == 0 and o is None:
+            r = 0
+        elif o is not None:
             s = o["srcs"]
+            ids = [_vid(x) for x in s]
             if o["opcode"] in ("const", "const_choice") and "Imm" in s[0]:
                 r = s[0]["Imm"] % M
             elif o["opcode"] == "vbroadcast":
-                r = self.const(_vid(s[0]))
-            elif o["engine"] in ("alu", "valu") and len(s) == 2 and all(_vid(x) is not None for x in s):
-                a, b = (self.const(_vid(x)) for x in s)
+                r = self.const(ids[0])
+            elif o["opcode"] == "==" and len(ids) == 2 and ids[0] is not None and ids[0] == ids[1]:
+                r = 1
+            elif o["opcode"] == "multiply_add" and len(ids) == 3 and None not in ids:
+                a, b, c = (self.const(x) for x in ids)
+                if None not in (a, b, c):
+                    r = (a * b + c) % M
+            elif o["engine"] in ("alu", "valu") and len(s) == 2 and None not in ids:
+                a, b = (self.const(x) for x in ids)
                 if a is not None and b is not None:
                     r = _bin(o["opcode"], a, b)
         self._c[v] = r
@@ -73,7 +86,7 @@ class _G:
 
 def _bin(op, a, b):
     return {"+": (a + b) % M, "-": (a - b) % M, "*": (a * b) % M, "^": a ^ b, "&": a & b, "|": a | b,
-            "<<": (a << b) % M if b < 32 else 0, ">>": a >> b if b < 32 else 0}.get(op)
+            "<<": (a << b) % M if b < 32 else 0, ">>": a >> b if b < 32 else 0, "==": int(a == b)}.get(op)
 
 
 def _is_bit(g, v):

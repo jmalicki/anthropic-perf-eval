@@ -84,11 +84,13 @@ impl Pass for ComputeBoundsPass {
                     &current_asap,
                     &current_alap,
                     ordering,
-                    machine.valu_slots as i64,
-                    machine.alu_slots as i64,
-                    machine.load_slots as i64,
-                    machine.store_slots as i64,
-                    machine.flow_slots as i64,
+                    RowCaps {
+                        valu: machine.valu_slots as i64,
+                        alu: machine.alu_slots as i64,
+                        load: machine.load_slots as i64,
+                        store: machine.store_slots as i64,
+                        flow: machine.flow_slots as i64,
+                    },
                     Some(&shiftable_set),
                     false, // verbose
                 );

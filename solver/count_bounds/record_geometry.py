@@ -35,18 +35,21 @@ def verify(geometry, witness, *, fixed_lanes):
     parent = witness["parent_fields"]
     records = witness["descendant_fields"]
     digits = tuple(product((0, 1), repeat=geometry.path_bits))
-    if (not geometry.width <= size <= geometry.row_limit
-            or len(records) != len(starts) or len(records) != len(digits)
-            or len(stride) != geometry.path_bits or len(parent) != geometry.parent_words
-            or any(len(fields) != geometry.descendant_words for fields in records)):
+    if (
+        not geometry.width <= size <= geometry.row_limit
+        or len(records) != len(starts)
+        or len(records) != len(digits)
+        or len(stride) != geometry.path_bits
+        or len(parent) != geometry.parent_words
+        or any(len(fields) != geometry.descendant_words for fields in records)
+    ):
         raise ValueError("invalid witness dimensions")
     if any(start < 0 or start + geometry.width > size for start in (origin, *starts)):
         raise ValueError("a full lookup escapes the row")
     fields = (*parent, *(field for record in records for field in record))
     if len(set(fields)) != len(fields):
         raise ValueError("independently valued fields overlap")
-    if any(not origin <= field < origin + geometry.width
-           for field in (*parent, *(record[0] for record in records))):
+    if any(not origin <= field < origin + geometry.width for field in (*parent, *(record[0] for record in records))):
         raise ValueError("legacy lookup misses a field")
     for bits, start, record in zip(digits, starts, records):
         if start != starts[0] + sum(bit * coeff for bit, coeff in zip(bits, stride)):
@@ -95,10 +98,8 @@ def solve(geometry, *, fixed_lanes, objective="row_words", deterministic_time=5.
         start = model.new_int_var(0, limit - width, f"start_{number}")
         model.add(start == first + sum(coef for bit, coef in zip(bits, coeffs) if bit))
         model.add(start + width <= size)
-        record = [model.new_int_var(0, limit - 1, f"field_{number}_{i}")
-                  for i in range(geometry.descendant_words)]
-        offsets = [model.new_int_var(0, width - 1, f"lane_{number}_{i}")
-                   for i in range(geometry.descendant_words)]
+        record = [model.new_int_var(0, limit - 1, f"field_{number}_{i}") for i in range(geometry.descendant_words)]
+        offsets = [model.new_int_var(0, width - 1, f"lane_{number}_{i}") for i in range(geometry.descendant_words)]
         for i, (field, lane) in enumerate(zip(record, offsets)):
             model.add(field == start + lane)
             if fixed_lanes and lanes:
@@ -114,7 +115,9 @@ def solve(geometry, *, fixed_lanes, objective="row_words", deterministic_time=5.
     if objective == "row_words":
         target = size
     else:
-        groups = (tuple(lane for row in lanes for lane in row),) if objective == "distinct_lanes" else tuple(zip(*lanes))
+        groups = (
+            (tuple(lane for row in lanes for lane in row),) if objective == "distinct_lanes" else tuple(zip(*lanes))
+        )
         used = []
         for group, references in enumerate(groups):
             active = [model.new_bool_var(f"used_{group}_{lane}") for lane in range(width)]
@@ -139,8 +142,10 @@ def solve(geometry, *, fixed_lanes, objective="row_words", deterministic_time=5.
             "descendant_fields": tuple(tuple(solver.value(field) for field in record) for record in records),
         }
         witness["distinct_lanes"] = verify(geometry, witness, fixed_lanes=fixed_lanes)
-        witness["role_lanes"] = sum(len({field - start for start, field in zip(witness["starts"], fields)})
-                                    for fields in zip(*witness["descendant_fields"]))
+        witness["role_lanes"] = sum(
+            len({field - start for start, field in zip(witness["starts"], fields)})
+            for fields in zip(*witness["descendant_fields"])
+        )
         report.update(bound=round(solver.best_objective_bound), witness=witness)
     return report
 
@@ -150,8 +155,7 @@ def native_recipe(geometry, witness, *, depth, offset, batch_size, users=None):
     verify(geometry, witness, fixed_lanes=False)
     if (geometry.width, geometry.path_bits, geometry.parent_words, geometry.descendant_words) != (8, 2, 3, 3):
         raise ValueError("native shared record expects a four-level binary tree")
-    native_keys = ("row_words", "legacy_start", "starts", "digit_stride",
-                   "parent_fields", "descendant_fields")
+    native_keys = ("row_words", "legacy_start", "starts", "digit_stride", "parent_fields", "descendant_fields")
     size = witness["row_words"]
     end = offset + (size << depth)
     if not 0 <= offset or end > 2 * batch_size:

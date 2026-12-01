@@ -156,10 +156,7 @@ def transfer(engine, s, state, memory):
         lanes = VLEN if engine == "valu" else 1
         if op == "vbroadcast":
             return {a[0] + i: state[a[1]] for i in range(lanes)}
-        return {
-            a[0] + i: arithmetic(op, tuple(state[src + i] for src in a[1:]))
-            for i in range(lanes)
-        }
+        return {a[0] + i: arithmetic(op, tuple(state[src + i] for src in a[1:])) for i in range(lanes)}
     if engine == "load":
         if op == "const":
             return {a[0]: singleton(a[1])}
@@ -224,12 +221,8 @@ def analyse(code, max_steps=1000, header=()):
         for step in range(max_steps + 1):
             running = {pc for pc in pcs if pc is not None and pc < len(code)}
             if running != pcs:
-                exit_minimum = (
-                    minimum if exit_minimum is None else min(exit_minimum, minimum)
-                )
-                exit_maximum = (
-                    maximum if exit_maximum is None else max(exit_maximum, maximum)
-                )
+                exit_minimum = minimum if exit_minimum is None else min(exit_minimum, minimum)
+                exit_maximum = maximum if exit_maximum is None else max(exit_maximum, maximum)
             if not running:
                 return {
                     "status": "PROVED",
@@ -297,9 +290,7 @@ def analyse(code, max_steps=1000, header=()):
                     }
                 )
             for word, val in pending.items():
-                state[word] = (
-                    val if writes[word] == len(pcs) else join(state[word], val)
-                )
+                state[word] = val if writes[word] == len(pcs) else join(state[word], val)
             memory = next_memory
             widths[len(pcs)] += 1
             minimum += min(charges)
@@ -315,13 +306,8 @@ def analyse(code, max_steps=1000, header=()):
 
 
 def frozen_header(kernel):
-    height, batch, rounds = (
-        kernel[key] for key in ("forest_height", "batch_size", "rounds")
-    )
-    if (
-        not all(type(v) is int and v >= 0 for v in (height, batch, rounds))
-        or height >= 31
-    ):
+    height, batch, rounds = (kernel[key] for key in ("forest_height", "batch_size", "rounds"))
+    if not all(type(v) is int and v >= 0 for v in (height, batch, rounds)) or height >= 31:
         raise ValueError("invalid frozen problem dimensions")
     nodes = (1 << (height + 1)) - 1
     return [rounds, nodes, batch, height, 7, 7 + nodes, 7 + nodes + batch]

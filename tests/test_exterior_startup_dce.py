@@ -34,10 +34,8 @@ def test_last_bundle_uses_only_strict_retained_readers_and_export_ports():
     read = (2, "flow", 0)
     removed = (3, "load", 0)
     ledger = SimpleNamespace(
-        parents={(*read, 0): ((*consumed, 0), (*inactive, 0)),
-                 (*removed, 0): ((*abandoned, 0),)},
-        capture={"parents": {(*read, 0): ((*consumed, 0),),
-                             (*removed, 0): ((*abandoned, 0),)}},
+        parents={(*read, 0): ((*consumed, 0), (*inactive, 0)), (*removed, 0): ((*abandoned, 0),)},
+        capture={"parents": {(*read, 0): ((*consumed, 0),), (*removed, 0): ((*abandoned, 0),)}},
     )
     issued = {consumed, inactive, exported, abandoned, read}
     assert without_successor(ledger, issued, {(*exported, 0)}) == {abandoned}

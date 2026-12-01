@@ -8,6 +8,7 @@ the check counted on the cycle timeline without lane cycles: 1,597 words on the 
 path kernel whose allocator peak is 1,496, so the CP-SAT pipeline repaired a schedule that fits
 (BUGS.md). Greedy builds take about a second each.
 """
+
 import argparse
 import json
 import os

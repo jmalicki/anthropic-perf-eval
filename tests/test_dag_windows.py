@@ -26,8 +26,7 @@ def enumerate_reduction(data):
     for cycles in range(1, len(nodes) + 1):
         after = set()
         for done in states:
-            ready = [n for n in nodes if n not in done and
-                     all(p in done for p, dst, _ in data["edges"] if dst == n)]
+            ready = [n for n in nodes if n not in done and all(p in done for p, dst, _ in data["edges"] if dst == n)]
             for size in range(1, len(ready) + 1):
                 for bundle in itertools.combinations(ready, size):
                     if all(sum(nodes[n].get(r, 0) for n in bundle) <= cap for r, cap in caps.items()):
@@ -56,10 +55,12 @@ def test_reduction_certificate_and_independent_optimum():
 def test_bad_claim_graph_price_or_witness_is_rejected():
     data = read("reduction")
     cert = read("reduction-certificate")
-    for mutate in [lambda c: c["result"].update(status="FEASIBLE"),
-                   lambda c: c["prices"]["head"].append(["capacity", "fp", 0, -1]),
-                   lambda c: c["prices"]["head"].append(["edge", "a", "sum", 1, 1]),
-                   lambda c: c["witness"].update(write=0)]:
+    for mutate in [
+        lambda c: c["result"].update(status="FEASIBLE"),
+        lambda c: c["prices"]["head"].append(["capacity", "fp", 0, -1]),
+        lambda c: c["prices"]["head"].append(["edge", "a", "sum", 1, 1]),
+        lambda c: c["witness"].update(write=0),
+    ]:
         broken = deepcopy(cert)
         mutate(broken)
         with pytest.raises(ValueError):
@@ -73,10 +74,15 @@ def test_bad_claim_graph_price_or_witness_is_rejected():
 
 
 def test_lag_zero_lag_three_and_multiple_resources():
-    graph = Graph({"schema": "mandatory-unit-dag/1", "scope": "fused forwarding",
-                   "capacities": {"unit": 2, "port": 1},
-                   "nodes": {"a": {"unit": 1}, "b": {"unit": 1, "port": 1}, "c": {"port": 1}},
-                   "edges": [["a", "b", 0], ["b", "c", 3]]})
+    graph = Graph(
+        {
+            "schema": "mandatory-unit-dag/1",
+            "scope": "fused forwarding",
+            "capacities": {"unit": 2, "port": 1},
+            "nodes": {"a": {"unit": 1}, "b": {"unit": 1, "port": 1}, "c": {"port": 1}},
+            "edges": [["a", "b", 0], ["b", "c", 3]],
+        }
+    )
     witness = {"a": 0, "b": 0, "c": 3}
     assert graph.witness_length(witness) == 4
     assert verify(graph, prove(graph, "port", 4, 2, 1, witness))["status"] == "FEASIBLE"

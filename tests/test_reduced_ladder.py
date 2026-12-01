@@ -1,0 +1,241 @@
+"""Harness logic of scripts/reduced_ladder.py.
+
+Nothing here loads Python OR-Tools in the main pytest process (it segfaults next to scheduler_rs):
+the one test that solves runs the rung in a child interpreter (run_isolated) and is deep-tier.
+"""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+from scripts import reduced_ladder as ladder
+from scripts.reduced_ladder import Bound, Context, Outcome, Program, RUNGS, Rung, verdict
+
+ROOT = Path(__file__).resolve().parent.parent
+FULL_CTX = Context(out=ROOT, machine="full 12/6/2/2/1")
+HALF_CTX = Context(out=ROOT, machine="half 6/3/1/1/1")
+
+
+def _program(cycles, kind="executed", status=""):
+    return Program(
+        cycles,
+        {e: 0 for e in ladder.ENGINES},
+        "test",
+        cycles_kind=kind,
+        solver_status=status,
+        caps=dict(ladder.FULL_CAPS),
+    )
+
+
+def _rung(native_kind="compiler", reference_kind="public-tape"):
+    return Rung(
+        name="t",
+        family="t",
+        interface="t",
+        machine="full 12/6/2/2/1",
+        contract="t",
+        native_how="t",
+        reference_how="t",
+        reference_kind=reference_kind,
+        native_kind=native_kind,
+    )
+
+
+def test_registry_rungs_are_complete():
+    assert RUNGS, "the ladder must register rungs"
+    for name, rung in RUNGS.items():
+        assert rung.name == name
+        assert rung.interface and rung.machine and rung.contract
+        assert rung.cost in {"light", "medium", "heavy"}
+        assert rung.reference_kind in ladder.REFERENCE_KINDS
+        assert rung.native_kind in ladder.NATIVE_KINDS
+        assert rung.caps in (ladder.FULL_CAPS, ladder.HALF_CAPS)
+        if rung.run is None:
+            assert rung.needs, f"placeholder {name} must say what would fill it"
+            assert rung.native_kind == "none"
+
+
+def test_only_compiler_built_natives_are_marked_compiler():
+    # The project rule: a rung closes only when the compiler matches. Research synthesizers
+    # and hand emitters must never be labelled "compiler".
+    for name, rung in RUNGS.items():
+        if name.startswith(("warm-packet/", "spec-packet/", "bank-handoff/")):
+            assert rung.native_kind == "research-synth", name
+        if name.startswith("packet-machine/"):
+            assert rung.native_kind == "hand-emitter", name
+        if rung.native_kind == "compiler":
+            assert name.startswith(("cold/", "public-bank/")), name
+
+
+def test_register_refuses_duplicates():
+    rung = next(iter(RUNGS.values()))
+    with pytest.raises(ValueError):
+        ladder.register(rung)
+
+
+@pytest.mark.parametrize(
+    "native, reference, expected",
+    [
+        (4, 5, "BEAT by 1"),
+        (5, 5, "MATCH"),
+        (9, 6, "LOSE by 3"),
+        (None, 5, "NO-NATIVE"),
+        (5, None, "NO-REFERENCE"),
+    ],
+)
+def test_verdict_compares_executed_cycles(native, reference, expected):
+    outcome = Outcome(
+        native=_program(native) if native is not None else None,
+        reference=_program(reference) if reference is not None else None,
+    )
+    assert verdict(outcome, _rung()) == expected
+
+
+@pytest.mark.parametrize(
+    "native_kind, reference_kind, first_word",
+    [
+        ("research-synth", "public-tape", "HAND-WRITTEN"),
+        ("hand-emitter", "public-tape", "HAND-WRITTEN"),
+        ("compiler", "serial-control", "CONTROL-ONLY"),
+        ("research-synth", "serial-control", "CONTROL-ONLY"),
+    ],
+)
+def test_non_compiler_or_control_verdicts_never_read_as_a_pass(native_kind, reference_kind, first_word):
+    text = verdict(Outcome(native=_program(4), reference=_program(5)), _rung(native_kind, reference_kind))
+    assert text.split()[0] == first_word and "BEAT by 1" in text
+    assert text.split()[0] not in ("MATCH", "BEAT")
+
+
+def test_unproved_solve_gives_no_verdict():
+    outcome = Outcome(native=_program(4, status="FEASIBLE"), reference=_program(5, status="OPTIMAL"))
+    assert verdict(outcome, _rung()) == "NOT PROVED (native CP-SAT FEASIBLE)"
+    outcome = Outcome(native=_program(4, status="OPTIMAL"), reference=_program(5, status="OPTIMAL"))
+    assert verdict(outcome, _rung()) == "BEAT by 1"
+
+
+def test_uncompacted_reference_span_is_never_compared():
+    outcome = Outcome(native=_program(3), reference=_program(9, "uncompacted-span"))
+    assert verdict(outcome, _rung()) == "NO-REFERENCE"
+
+
+def test_from_bundles_checks_the_rung_machine():
+    bundles = [{"load": [("vload", 0, 1), ("vload", 8, 2)], "alu": [("+", 1, 2, 3)]}, {"debug": [("x",)]}]
+    program = Program.from_bundles(bundles, FULL_CTX, "test")
+    assert program.cycles == 2 and program.issues["load"] == 2 and program.issues["alu"] == 1
+    assert program.caps == ladder.FULL_CAPS
+    with pytest.raises(ladder.CapacityError):
+        Program.from_bundles(bundles, HALF_CTX, "test")
+    with pytest.raises(ValueError):
+        Program.from_bundles(bundles, FULL_CTX, "test", cycles=3)
+
+
+def test_harness_refuses_programs_not_checked_against_the_rung_machine():
+    half = next(r for r in RUNGS.values() if r.machine.startswith("half") and r.native_kind != "none")
+    unchecked = Program(5, {e: 0 for e in ladder.ENGINES}, "test")
+    with pytest.raises(ladder.CapacityError):
+        ladder.check_outcome(Outcome(native=unchecked), half)
+    full_checked = _program(5)  # checked against the full widths, not the rung's half widths
+    with pytest.raises(ladder.CapacityError):
+        ladder.check_outcome(Outcome(native=full_checked), half)
+    ok = Program.from_bundles([{"load": [("vload", 0, 1)]}], HALF_CTX, "test")
+    ladder.check_outcome(Outcome(native=ok), half)
+
+
+def test_missing_public_tape_is_reported_not_raised(tmp_path, monkeypatch):
+    loaded_before = "ortools.sat.python.cp_model" in sys.modules
+    monkeypatch.setattr(ladder, "PUBLIC", tmp_path)
+    result = ladder.run_child("warm-packet/full", Context(out=tmp_path, cases=1))
+    assert result["status"] == "missing-input"
+    assert "public_kernel_archive fetch 880" in result["error"]
+    if not loaded_before:
+        assert "ortools.sat.python.cp_model" not in sys.modules, "the tape check must precede any solve"
+
+
+def test_child_refuses_python_optimize(tmp_path):
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            "-m",
+            "scripts.reduced_ladder",
+            "--child",
+            "warm-packet/full",
+            "--out",
+            str(tmp_path),
+            "--child-result",
+            str(tmp_path / "r.json"),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode != 0 and "PYTHONOPTIMIZE" in proc.stderr
+    assert not (tmp_path / "r.json").exists()
+
+
+def test_rung_selection_is_explicit():
+    with pytest.raises(SystemExit):
+        ladder.main(["--rung", "startup/first-bundles"])  # a placeholder has nothing to run
+    with pytest.raises(SystemExit):
+        ladder.main(["--rung", "warm-packet/full", "--family", "cold-kernel"])
+
+
+@pytest.mark.deep
+def test_semantic_rung_runs_and_checks(tmp_path):
+    # CP-SAT solve (1 worker, 10 s cap), in a child interpreter.
+    result = ladder.run_isolated("bank-handoff/full", Context(out=tmp_path, cases=4))
+    assert result["status"] == "ok", result["error"]
+    assert result["verdict"] == "NO-REFERENCE"
+    native = result["outcome"]["native"]
+    assert native["caps"] == ladder.FULL_CAPS
+    assert native["solver_status"] == "OPTIMAL"
+    assert native["cycles"] >= result["outcome"]["bounds"][0]["cycles"]
+    assert sum(native["issues"].values()) > 0
+
+
+def _entry(outcome, revision, verdict_text="NO-REFERENCE"):
+    return {
+        "status": "ok",
+        "verdict": verdict_text,
+        "error": "",
+        "cases": 4,
+        "revision": revision,
+        "outcome": json.loads(json.dumps(ladder.asdict(outcome))),
+    }
+
+
+def test_markdown_and_doc_from_saved_results(tmp_path):
+    results = {
+        "rungs": {
+            "bank-handoff/full": _entry(
+                Outcome(native=_program(5), bounds=[Bound(5, "native lowering family", "CP-SAT OPTIMAL")]), "abc"
+            ),
+            "warm-packet/full": _entry(Outcome(native=_program(4), reference=_program(5)), "def", "BEAT by 1"),
+        }
+    }
+    table = ladder.markdown_table(results)
+    assert (
+        "| `bank-handoff/full` | full | research-synth | 5 | — | NO-REFERENCE | "
+        "≥5 (native lowering family; CP-SAT OPTIMAL)"
+    ) in table
+    # the saved "BEAT by 1" is re-rendered from the registry: a research synthesizer never reads as a pass
+    assert "| HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) |" in table
+    assert "`abc` (4 cases)" in table and "`def` (4 cases)" in table
+    assert "PLACEHOLDER" in table and "not run at this revision (needs a scheduler_rs build)" in table
+    doc = tmp_path / "ladder.md"
+    ladder.write_doc(doc, results)
+    text = doc.read_text()
+    assert text.startswith("# Reduced reference ladder") and "## Rungs" in text
+    assert "Revisions in this table: `abc`, `def`." in text
+    assert f"**2 of {sum(r.run is not None for r in RUNGS.values())} runnable rungs were run" in text
+    assert ladder.check_doc(text) == []
+    assert ladder.check_doc(text.replace("research-synth): scripts/research/blind", "x): blind", 1))
+
+
+def test_committed_doc_matches_registry():
+    problems = ladder.check_doc((ROOT / "docs" / "research" / "reduced-ladder.md").read_text())
+    assert problems == [], problems

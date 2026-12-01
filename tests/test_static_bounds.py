@@ -82,9 +82,11 @@ def test_whole_schedule_cells_equal_the_joint_floor(seed):
     max(ceil(N/6), ceil(S/12), ceil((8V+S)/60)) = schedule_report.joint_alu_floor."""
     rng = random.Random(seed)
     non_shift, shift, scalar = rng.randrange(200), rng.randrange(400), rng.randrange(300)
-    ops = ([op(i, valu=1, joint=8) for i in range(non_shift)]
-           + [op(10_000 + i, joint=8) for i in range(shift)]
-           + [op(20_000 + i, alu=1, joint=1) for i in range(scalar)])
+    ops = (
+        [op(i, valu=1, joint=8) for i in range(non_shift)]
+        + [op(10_000 + i, joint=8) for i in range(shift)]
+        + [op(20_000 + i, alu=1, joint=1) for i in range(scalar)]
+    )
     t, _ = sr.joint_alu_floor(non_shift + shift, scalar, max_shift=shift)
     assert sb.makespan_rows(ops)["bound"] == t
 
@@ -93,16 +95,35 @@ def test_whole_schedule_cells_equal_the_joint_floor(seed):
 # Scheduler JSON adapter
 # ---------------------------------------------------------------------------
 def _json(ssa, run_options=None):
-    return {"ssa_ops": [dict(id=i, engine=e, opcode=o, dep_ids=list(d)) for i, (e, o, d) in enumerate(ssa)],
-            "ops": [], "run_options": run_options or {}}
+    return {
+        "ssa_ops": [dict(id=i, engine=e, opcode=o, dep_ids=list(d)) for i, (e, o, d) in enumerate(ssa)],
+        "ops": [],
+        "run_options": run_options or {},
+    }
 
 
 def test_min_work_over_encodings():
-    d = _json([("load", "const_choice", []), ("flow", "select_choice", [0]), ("valu", "^", [1]),
-               ("valu", "multiply_add", [2]), ("alu", "+", [3]), ("store", "store", [4]), ("valu", "cdiv", [])])
+    d = _json(
+        [
+            ("load", "const_choice", []),
+            ("flow", "select_choice", [0]),
+            ("valu", "^", [1]),
+            ("valu", "multiply_add", [2]),
+            ("alu", "+", [3]),
+            ("store", "store", [4]),
+            ("valu", "cdiv", []),
+        ]
+    )
     work = {o.id: o.work for o in sb.ops_from_schedule_json(d)}
-    assert work == {0: {}, 1: {}, 2: {sb.JOINT: 8}, 3: {"valu": 1, sb.JOINT: 8}, 4: {"alu": 1, sb.JOINT: 1},
-                    5: {"store": 1}, 6: {"valu": 1, sb.JOINT: 8}}
+    assert work == {
+        0: {},
+        1: {},
+        2: {sb.JOINT: 8},
+        3: {"valu": 1, sb.JOINT: 8},
+        4: {"alu": 1, sb.JOINT: 1},
+        5: {"store": 1},
+        6: {"valu": 1, sb.JOINT: 8},
+    }
 
 
 def test_shift_disabled_keeps_vector_ops_on_valu():
@@ -119,8 +140,9 @@ def test_barriers_are_dropped_with_their_edges():
 
 @pytest.mark.parametrize("elim, latency, work", [(True, 0, {}), (False, 1, {"valu": 1, sb.JOINT: 8})])
 def test_eliminable_vbroadcast(elim, latency, work):
-    d = _json([("alu", "+", []), ("valu", "vbroadcast", [0]), ("valu", "^", [1])],
-              {"enable_vbroadcast_elimination": elim})
+    d = _json(
+        [("alu", "+", []), ("valu", "vbroadcast", [0]), ("valu", "^", [1])], {"enable_vbroadcast_elimination": elim}
+    )
     ops = {o.id: o for o in sb.ops_from_schedule_json(d)}
     assert ops[1].work == work
     assert ops[2].deps == ((1, latency),)
@@ -173,11 +195,20 @@ def test_json_without_ssa_ops_is_rejected():
 # ---------------------------------------------------------------------------
 def _build(tmp_path_factory, name, **kwargs):
     path = tmp_path_factory.mktemp(name) / "sched.json"
-    args = dict(forest_height=10, n_nodes=2047, batch_size=16, rounds=5, enable_valu_shift=True,
-                verbose=False, use_cpsat=False, output_json=str(path))
+    args = dict(
+        forest_height=10,
+        n_nodes=2047,
+        batch_size=16,
+        rounds=5,
+        enable_valu_shift=True,
+        verbose=False,
+        use_cpsat=False,
+        output_json=str(path),
+    )
     args.update(kwargs)
-    args["run_options_json"] = json.dumps({"use_cpsat": args["use_cpsat"], "rounds": args["rounds"],
-                                           "batch_size": args["batch_size"]})
+    args["run_options_json"] = json.dumps(
+        {"use_cpsat": args["use_cpsat"], "rounds": args["rounds"], "batch_size": args["batch_size"]}
+    )
     scheduler_rs.build_tick_tock_kernel_ssa(**args)
     with open(path) as f:
         return json.load(f)

@@ -47,11 +47,13 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# The 902 plan file: the 895 graded incumbent is this plan with the witness's address forms
+# (`--address-encoding`, default aa + 30 b) under the graded contract.
 PLAN = ROOT / "docs/studies/stage1-portable-address-902-plan.json"
 GROUP_STEPS = [32, 24, 20, 16, 12, 8]
 
 
-def neighbourhood(options: dict) -> list[tuple[str, dict]]:
+def neighbourhood(options: dict, justified_only: bool = False) -> list[tuple[str, dict]]:
     """(label, overrides) of the fixed neighbourhood around the plan's own settings."""
     stagger = options.get("greedy_stagger_cycles", 12)
     gif = options.get("greedy_groups_in_flight", 16)
@@ -71,7 +73,8 @@ def neighbourhood(options: dict) -> list[tuple[str, dict]]:
     out = []
     for label, over in points:
         out.append((f"{label}/justify{justify}", {**over, "greedy_justify": justify}))
-        out.append((f"{label}/nojustify", {**over, "greedy_justify": 0}))
+        if not justified_only:
+            out.append((f"{label}/nojustify", {**over, "greedy_justify": 0}))
     return out
 
 
@@ -86,7 +89,26 @@ def first_divergence(a, b) -> int | None:
     return None if len(a) == len(b) else min(len(a), len(b))
 
 
-def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encoding: str | None) -> dict:
+# Plan-keyed transform sites: a variant whose count differs from the control's at the same
+# setting did not build what it claims (e.g. vector-constants once hid every address site).
+PLAN_KEYED = ("address-forms", "packet-grandchild-bank", "pure-cse", "packet-address-reuse",
+              "affine-packet-address", "two-bit-path")
+
+
+def check_site_count(matched: int, encoding: str, expected_sites: int | None = None) -> None:
+    """Raise unless `matched` address sites is what the encoding asks for. Never build
+    silently with fewer (or other) forms than requested: a transform that renumbers or
+    rewrites the address cone can hide some or all sites. An all-'a' encoding asks for nothing."""
+    want = expected_sites if expected_sites is not None else len(encoding)
+    if set(encoding) != {"a"} and matched != want:
+        raise ValueError(f"address forms {encoding!r}: {matched} three-bit address sites matched, {want} expected")
+
+
+def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encoding: str | None,
+              expected_sites: int | None = None) -> dict:
+    """Build one setting. With an address `encoding`, the number of matched address sites must
+    equal `expected_sites` (default: len(encoding)); a partial match is an error, never a
+    silent truncation. Pass `expected_sites` explicitly to accept a different count."""
     import scheduler_rs
     from generate_ssa_kernel import save_kernel_to_json
     from kernel_build_args import build_kernel_with_args
@@ -97,15 +119,18 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     emission = expand_plan(plan, rounds, 32, 10)
     options = dict(options, rounds=rounds)
     t0 = time.time()
+    requested_forms = None
     try:
         if encoding is not None:
             base_path = out / f"{tag}.baseline.ssa.json"
             build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **options)
             baseline = json.loads(base_path.read_text())
             sites = sorted(match_sites(baseline), key=lambda s: s["region"]["group"])
+            check_site_count(len(sites), encoding, expected_sites)
+            enc = (encoding * len(sites))[:len(sites)] if len(encoding) < len(sites) else encoding
             if sites:
-                enc = (encoding * len(sites))[:len(sites)] if len(encoding) < len(sites) else encoding
                 options.update(materialise({str(s["address"]): f for s, f in zip(sites, enc)}, baseline))
+            requested_forms = sum(f != "a" for f in enc[:len(sites)])
             base_path.unlink()
         ssa = out / f"{tag}.ssa.json"
         instrs, stats = build_kernel_with_args(emission_plan=emission, output_json=str(ssa), verbose=False, **options)
@@ -115,6 +140,9 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     save_kernel_to_json(instrs, str(kernel), 10, 256, rounds, 123)
     row = {"peak_scratch": stats.get("peak_live"), "lanes": lanes(instrs),
            "transform_sites": dict(stats.get("transform_sites") or {}), "build_s": round(time.time() - t0, 1)}
+    applied = row["transform_sites"].get("address-forms", 0)
+    if requested_forms and applied != requested_forms:
+        row["invalid"] = f"address-forms applied {applied} of {requested_forms} requested"
     try:
         measured = simulate_samples({"instrs": instrs, "forest_height": 10, "batch_size": 256,
                                      "rounds": rounds, "values_only": True})
@@ -134,13 +162,33 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     return row
 
 
+def mark_invalid(control: dict, variant: dict, allowed: set[str] = frozenset()) -> None:
+    """Mark VARIANT rows INVALID where a plan-keyed site count differs from the CONTROL's at
+    the same setting (keys in `allowed` may differ, e.g. pack-xor when overlap sites replace
+    its consumers, or the counts of rules the variant itself adds)."""
+    for label, v in variant.items():
+        c = control.get(label)
+        if not c or "transform_sites" not in c or "transform_sites" not in v or v.get("invalid"):
+            continue
+        diff = {k: (c["transform_sites"].get(k, 0), v["transform_sites"].get(k, 0)) for k in PLAN_KEYED
+                if k not in allowed and c["transform_sites"].get(k, 0) != v["transform_sites"].get(k, 0)}
+        if diff:
+            v["invalid"] = "plan-keyed sites differ from control: " + ", ".join(
+                f"{k} {a} -> {b}" for k, (a, b) in sorted(diff.items()))
+
+
+def valid(r: dict) -> bool:
+    return bool(r.get("proved") and r.get("passed") and not r.get("invalid"))
+
+
 def run_arm(name, plan, options, rounds, out, encoding, points) -> dict:
     rows = {}
     for label, over in points:
         tag = f"{name}.{label.replace('/', '.')}"
         rows[label] = build_one(plan, {**options, **over}, rounds, out, tag, encoding)
         r = rows[label]
-        status = "ok" if r.get("proved") and r.get("passed") else "FAIL " + r.get("error", "")
+        status = ("INVALID " + r["invalid"]) if r.get("invalid") else (
+            "ok" if r.get("proved") and r.get("passed") else "FAIL " + r.get("error", ""))
         print(f"  {name:8} {label:28} cycles {r.get('cycles', '-'):>5} lanes {r.get('lanes', '-'):>6} "
               f"idle {r.get('idle_lanes', '-'):>5} peak {r.get('peak_scratch', '-'):>5} {status}", flush=True)
     return rows
@@ -159,6 +207,10 @@ def main() -> int:
     ap.add_argument("--address-encoding", default="aa" + "b" * 30,
                     help="address forms per site (plans with address sites); '' = none")
     ap.add_argument("--only", nargs="*", help="restrict to these neighbourhood labels")
+    ap.add_argument("--allow-site-change", nargs="*", default=[], metavar="KEY",
+                    help=f"plan-keyed site counts the VARIANT may change (checked: {', '.join(PLAN_KEYED)})")
+    ap.add_argument("--justified-only", action="store_true",
+                    help="only the justify-10 points (unjustified ones are 30-50 cycles worse on the 895 plan)")
     ap.add_argument("--out", type=Path,
                     help="kernel directory (default artifacts/neighbourhood/<json stem>; runs sharing a "
                          "directory overwrite each other's kernels)")
@@ -166,11 +218,13 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.out is None:
-        args.out = ROOT / "artifacts" / "neighbourhood" / (args.json.stem if args.json else "run")
+        args.out = ROOT / "artifacts" / "neighbourhood" / (args.json.stem if args.json
+                                                          else time.strftime("run-%Y%m%d-%H%M%S"))
     args.out.mkdir(parents=True, exist_ok=True)
     plan = json.loads(args.plan.read_text())
     control = dict(plan["build_options"])
-    if "execution_contract" not in control and args.address_encoding:
+    if args.address_encoding:
+        # The 895 witness's materialisation (address forms by site order) is a graded build.
         control["execution_contract"] = "graded"
     variant = dict(control)
     if args.variant_transform or args.variant_append:
@@ -179,7 +233,7 @@ def main() -> int:
     for item in args.variant_set:
         k, v = item.split("=", 1)
         variant[k] = json.loads(v)
-    points = neighbourhood(control)
+    points = neighbourhood(control, args.justified_only)
     if args.only:
         points = [p for p in points if p[0] in args.only]
     encoding = args.address_encoding or None
@@ -187,6 +241,10 @@ def main() -> int:
     arms = {"control": run_arm("control", plan, control, args.rounds, args.out, encoding, points)}
     if not args.control_only:
         arms["variant"] = run_arm("variant", plan, variant, args.rounds, args.out, encoding, points)
+        mark_invalid(arms["control"], arms["variant"], set(args.allow_site_change))
+        for label, r in arms["variant"].items():
+            if r.get("invalid"):
+                print(f"  variant  {label:28} INVALID {r['invalid']}", flush=True)
         for label in arms["variant"]:
             c, v = arms["control"][label], arms["variant"][label]
             if "instrs" in c and "instrs" in v:
@@ -194,7 +252,7 @@ def main() -> int:
 
     summary = {}
     for name, rows in arms.items():
-        good = {k: r for k, r in rows.items() if r.get("proved") and r.get("passed")}
+        good = {k: r for k, r in rows.items() if valid(r)}
         cyc = [r["cycles"] for r in good.values()]
         summary[name] = {"cycles": {k: r.get("cycles") for k, r in rows.items()},
                          "min": min(cyc) if cyc else None,

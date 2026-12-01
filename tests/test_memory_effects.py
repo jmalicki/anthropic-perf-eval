@@ -21,9 +21,7 @@ def shifted_mux():
     guard = lambda i, a, b: Case(f"p{i}", (a, b))
     packets = [tuple(f"x{i}.{j}" for j in range(4)) for i in range(4)]
     before = ((Load("oldL", bank(-1), 4), Load("oldR", bank(3), 4)),)
-    shifted = tuple(
-        Store(f"wide{i}", guard(i, bank(i), bank(i - 1)), packets[i]) for i in (0, 2)
-    )
+    shifted = tuple(Store(f"wide{i}", guard(i, bank(i), bank(i - 1)), packets[i]) for i in (0, 2))
     scalars = tuple(
         (
             Store(f"default{i}", bank(i), (packets[i][0],)),
@@ -110,9 +108,7 @@ def test_same_bundle_register_forwarding_is_illegal():
 def test_sink_colliding_with_observed_lane_is_rejected():
     route = shifted_mux()
     body = route.epoch.members[0]
-    override = replace(
-        body[1][1], address=Case("p1", (Base("bank", 0), Base("bank", 1)))
-    )
+    override = replace(body[1][1], address=Case("p1", (Base("bank", 0), Base("bank", 1))))
     badbody = (body[0], (body[1][0], override), *body[2:])
     route = replace(route, epoch=replace(route.epoch, members=(badbody,)))
     result = verify(route, [Layout("p", 12, {"bank": 2}, ((1, 9),))])

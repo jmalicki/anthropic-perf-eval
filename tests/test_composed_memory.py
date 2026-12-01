@@ -45,9 +45,7 @@ def test_independent_small_oracle_matches_full_effects_and_frozen_cell_updates()
         memory[1:5] = saved
         assert memory == [90 + i for i in range(8)]
         writes_possible.update(addresses)
-        writes_required = (
-            addresses if writes_required is None else writes_required & addresses
-        )
+        writes_required = addresses if writes_required is None else writes_required & addresses
     summary = factored.layouts[layout.name].events["left.wide0"]
     assert summary.may == writes_possible and summary.must == writes_required
 
@@ -58,9 +56,7 @@ def test_shared_guard_conditioning_keeps_mandatory_union():
     route = Route(
         {"p": 2},
         ("x",),
-        Epoch(
-            (), (((Store("a", p, ("x",)),),), ((Store("b", opposite, ("x",)),),)), ()
-        ),
+        Epoch((), (((Store("a", p, ("x",)),),), ((Store("b", opposite, ("x",)),),)), ()),
         {},
     )
     layout = Layout("shared", 2, {}, ((0, 2),), ((0, 2),))
@@ -73,9 +69,7 @@ def test_cross_member_dependency_requires_fallback_or_unknown():
     route = Route(
         {"p": 2},
         ("x",),
-        Epoch(
-            (), (((Store("s", Case("p", (0, 0)), ("x",)),),), ((Load("r", 0, 1),),)), ()
-        ),
+        Epoch((), (((Store("s", Case("p", (0, 0)), ("x",)),),), ((Load("r", 0, 1),),)), ()),
         {"r": ("x",)},
     )
     layout = Layout("overlap", 2, {}, ((0, 1),), ((0, 1),))
@@ -151,6 +145,4 @@ def test_actual_overlapping_typed_packet_views_are_admitted():
         compositional=True,
     )
     assert route.provider is not None and route.check.domain_cases == 16
-    assert (
-        len(route.recipe.inputs) == 6
-    )  # four requested spans share these same six SSA words
+    assert len(route.recipe.inputs) == 6  # four requested spans share these same six SSA words

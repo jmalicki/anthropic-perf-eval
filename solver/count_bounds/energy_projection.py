@@ -1,4 +1,5 @@
 """Instantiate the registered Stage 2 issue -> Stage 1 interval-energy rule."""
+
 from __future__ import annotations
 
 import hashlib

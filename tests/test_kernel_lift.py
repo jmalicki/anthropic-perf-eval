@@ -18,7 +18,17 @@ import pytest
 from scripts import kernel_lift, reschedule_kernel
 from scripts.capture_public_kernel import capture, check_bundles
 from scripts.kernel_memory_use import memory_use, peak_live_words, scratch_report, scratch_values
-from scripts.kernel_lift import check_schedule, condense, heights, lift, load_graph, report, save_graph, scratch_edges, value_dependency_graph
+from scripts.kernel_lift import (
+    check_schedule,
+    condense,
+    heights,
+    lift,
+    load_graph,
+    report,
+    save_graph,
+    scratch_edges,
+    value_dependency_graph,
+)
 from scripts.reschedule_kernel import emit, greedy
 from verification.memory_alias import MemLayout, SymbolicKernel
 
@@ -45,9 +55,9 @@ def _kernel(*cycles):
 
 def test_scratch_raw_war_waw_latencies():
     k = _kernel(
-        [("load", ("const", 10, 5))],                # 0: write s10
-        [("alu", ("+", 11, 10, 10))],                # 1: read s10 -> RAW 0->1 (lat 1)
-        [("load", ("const", 10, 6))],                # 2: overwrite s10 -> WAR 1->2 (lat 0), WAW 0->2 (lat 1)
+        [("load", ("const", 10, 5))],  # 0: write s10
+        [("alu", ("+", 11, 10, 10))],  # 1: read s10 -> RAW 0->1 (lat 1)
+        [("load", ("const", 10, 6))],  # 2: overwrite s10 -> WAR 1->2 (lat 0), WAW 0->2 (lat 1)
     )
     sym = SymbolicKernel(k).run()
     e, raw = scratch_edges(sym.ops)
@@ -68,9 +78,9 @@ def test_same_cycle_reader_and_writer_get_latency_zero():
 def test_vector_lanes_are_exact():
     # A scalar write to lane 3 of a vector only conflicts with readers of that lane.
     k = _kernel(
-        [("valu", ("vbroadcast", 16, 0))],           # 0: writes s16..s23
+        [("valu", ("vbroadcast", 16, 0))],  # 0: writes s16..s23
         [("alu", ("+", 40, 19, 19)), ("alu", ("+", 41, 20, 20))],  # 1 reads lane 3, 2 reads lane 4
-        [("load", ("const", 19, 7))],                # 3: overwrites lane 3 only
+        [("load", ("const", 19, 7))],  # 3: overwrites lane 3 only
     )
     e, _ = scratch_edges(SymbolicKernel(k).run().ops)
     assert (1, 3) in e and (2, 3) not in e
@@ -104,16 +114,14 @@ def _mem_edge(k):
 
 def test_constant_vs_bit_address_may_alias():
     # store to VAL_P, load from VAL_P + bit: equal when the bit is 0 -> edge.
-    k = _bit_kernel([("load", ("const", 30, VAL_P)), ("load", ("const", 5, VAL_P))],
-                    [("alu", ("+", 31, 5, 2))])
+    k = _bit_kernel([("load", ("const", 30, VAL_P)), ("load", ("const", 5, VAL_P))], [("alu", ("+", 31, 5, 2))])
     sym, edge = _mem_edge(k)
     assert edge
 
 
 def test_value_sets_prove_disjoint():
     # store to VAL_P + 2, load from VAL_P + bit in {VAL_P, VAL_P + 1}: never equal.
-    k = _bit_kernel([("load", ("const", 30, VAL_P + 2)), ("load", ("const", 5, VAL_P))],
-                    [("alu", ("+", 31, 5, 2))])
+    k = _bit_kernel([("load", ("const", 30, VAL_P + 2)), ("load", ("const", 5, VAL_P))], [("alu", ("+", 31, 5, 2))])
     sym, edge = _mem_edge(k)
     assert not edge and sym.stats.disjoint_z3 == 0
 
@@ -132,8 +140,7 @@ def test_z3_proves_disjoint_where_value_sets_overlap():
 def test_must_alias_load_reads_the_stored_value():
     # Store s1 to an address, load it back from the same address term: the loaded word is
     # the stored term itself, so a later address computed from it is exact.
-    k = _bit_kernel([("load", ("const", 5, VAL_P))],
-                    [("alu", ("+", 30, 5, 2)), ("alu", ("+", 31, 5, 2))])
+    k = _bit_kernel([("load", ("const", 5, VAL_P))], [("alu", ("+", 30, 5, 2)), ("alu", ("+", 31, 5, 2))])
     sym = SymbolicKernel(k).run()
     load = max(o.index for o in sym.ops if o.mem == "load")
     store = next(o.index for o in sym.ops if o.mem == "store")
@@ -145,10 +152,10 @@ def test_header_loads_fold_to_constants():
     # mem[4] is forest_values_p = 7 by the preconditions; a store through it hits word 7.
     k = _kernel(
         [("load", ("const", 3, 4))],
-        [("load", ("load", 5, 3))],           # s5 = mem[4] = 7
-        [("store", ("store", 5, 5))],         # mem[7] = 7
+        [("load", ("load", 5, 3))],  # s5 = mem[4] = 7
+        [("store", ("store", 5, 5))],  # mem[7] = 7
         [("load", ("const", 6, L.forest_p))],
-        [("load", ("load", 8, 6))],           # load mem[7]: must alias
+        [("load", ("load", 8, 6))],  # load mem[7]: must alias
     )
     sym = SymbolicKernel(k).run()
     assert (2, 4) in sym.mem_edges
@@ -185,7 +192,12 @@ def test_original_schedule_satisfies_its_graph_and_reports():
     lk = lift(k)
     assert check_schedule(lk, [o.cycle for o in lk.ops]) == []
     r = report(lk, k, "chain")
-    assert r["simulator_cycles"] == 8 and r["critical_path"] == 4 and r["dataflow_critical_path"] == 4 and r["ops"] == {"alu": 6, "load": 2}
+    assert (
+        r["simulator_cycles"] == 8
+        and r["critical_path"] == 4
+        and r["dataflow_critical_path"] == 4
+        and r["ops"] == {"alu": 6, "load": 2}
+    )
 
 
 def test_greedy_and_cpsat_reach_the_critical_path(tmp_path):
@@ -208,9 +220,27 @@ def test_cpsat_reaches_the_critical_path(tmp_path):
     kernel.write_text(json.dumps({"instrs": _chain_kernel()}))
     out = tmp_path / "r.json"
     proc = subprocess.run(
-        [sys.executable, "-I", str(REPO / "scripts" / "reschedule_kernel.py"), str(kernel), "--scheduler", "cpsat",
-         "--cpsat-deterministic-time", "5", "--workers", "1", "--seeds", "0", "-q", "--json", str(out)],
-        capture_output=True, text=True, timeout=600)
+        [
+            sys.executable,
+            "-I",
+            str(REPO / "scripts" / "reschedule_kernel.py"),
+            str(kernel),
+            "--scheduler",
+            "cpsat",
+            "--cpsat-deterministic-time",
+            "5",
+            "--workers",
+            "1",
+            "--seeds",
+            "0",
+            "-q",
+            "--json",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     r = json.loads(out.read_text())
     assert r["cycles"] == 4 and r["cpsat"]["status"] == "OPTIMAL" and r["greedy_cycles"] == 4
@@ -243,9 +273,22 @@ def test_cpsat_makespan_includes_terminal_co_issue_groups(tmp_path):
     kernel.write_text(json.dumps(bundles))
     summary = tmp_path / "summary.json"
     subprocess.run(
-        [sys.executable, "-I", str(REPO / "scripts/reschedule_kernel.py"), str(kernel),
-         "--workers", "1", "--seeds", "0", "-q", "--json", str(summary)],
-        check=True, capture_output=True, timeout=60,
+        [
+            sys.executable,
+            "-I",
+            str(REPO / "scripts/reschedule_kernel.py"),
+            str(kernel),
+            "--workers",
+            "1",
+            "--seeds",
+            "0",
+            "-q",
+            "--json",
+            str(summary),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
     )
     result = json.loads(summary.read_text())
     assert result["cpsat"]["objective"] == result["cycles"] == 2
@@ -256,8 +299,18 @@ def test_rescheduler_rejects_graph_for_another_kernel(tmp_path):
     path = tmp_path / "graph.json"
     save_graph(lift(bundles), str(path))
     kernel = tmp_path / "kernel.json"
-    command = [sys.executable, "-I", str(REPO / "scripts/reschedule_kernel.py"), str(kernel),
-               "--graph", str(path), "--scheduler", "greedy", "--seeds", "0"]
+    command = [
+        sys.executable,
+        "-I",
+        str(REPO / "scripts/reschedule_kernel.py"),
+        str(kernel),
+        "--graph",
+        str(path),
+        "--scheduler",
+        "greedy",
+        "--seeds",
+        "0",
+    ]
     kernel.write_text(json.dumps(bundles))
     subprocess.run(command, capture_output=True, check=True, timeout=60)
     bundles[0]["load"][0][-1] += 1
@@ -280,8 +333,11 @@ def test_lift_table_checks_use_kernel_metadata(tmp_path, monkeypatch, capsys, ro
     layout = MemLayout(forest_height=3, batch_size=8, rounds=rounds)
     kernel = tmp_path / "kernel.json"
     kernel.write_text(json.dumps(vars(layout) | {"instrs": bundles}))
-    monkeypatch.setattr(sys, "argv", ["kernel_lift", f"sample={kernel}", "--table", "--concrete-runs", "1",
-                                     "--save-graph-dir", str(tmp_path)])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["kernel_lift", f"sample={kernel}", "--table", "--concrete-runs", "1", "--save-graph-dir", str(tmp_path)],
+    )
     assert kernel_lift.main() == int(rounds != 0)
     output = capsys.readouterr()
     assert "| sample |" in output.out and "concrete check" not in output.out
@@ -298,8 +354,9 @@ def test_rescheduler_requires_matching_graph_layout(tmp_path, monkeypatch, capsy
     graph_data = json.loads(path.read_text())
     kernel = tmp_path / "kernel.json"
     kernel.write_text(json.dumps(vars(layout) | {"instrs": bundles}))
-    monkeypatch.setattr(sys, "argv", ["reschedule_kernel", str(kernel), "--graph", str(path), "--scheduler", "greedy",
-                                     "--seeds", "1"])
+    monkeypatch.setattr(
+        sys, "argv", ["reschedule_kernel", str(kernel), "--graph", str(path), "--scheduler", "greedy", "--seeds", "1"]
+    )
     assert reschedule_kernel.main() == 0
     assert "on 1 inputs: PASS" in capsys.readouterr().out
     for incompatible in (vars(MemLayout()), None):
@@ -323,7 +380,16 @@ def test_rescheduler_reports_skipped_validation_and_keeps_previous_output_on_fai
     summary = tmp_path / "summary.json"
     layout = {"forest_height": 3, "batch_size": 8, "rounds": 0}
     kernel.write_text(json.dumps(layout | {"instrs": _chain_kernel()}))
-    base = ["reschedule_kernel", str(kernel), "--scheduler", "greedy", "--save-kernel", str(out), "--json", str(summary)]
+    base = [
+        "reschedule_kernel",
+        str(kernel),
+        "--scheduler",
+        "greedy",
+        "--save-kernel",
+        str(out),
+        "--json",
+        str(summary),
+    ]
     monkeypatch.setattr(sys, "argv", [*base, "--seeds", "1"])
     assert reschedule_kernel.main() == 0
     assert "on 1 inputs: PASS" in capsys.readouterr().out
@@ -362,14 +428,14 @@ def test_valu_shift_emits_eight_alu_lanes():
 # Sandboxed capture
 # -----------------------------------------------------------------------------
 
-BUILDER = '''
+BUILDER = """
 from problem import VLEN
 class KernelBuilder:
     def __init__(self):
         self.instrs = []
     def build_kernel(self, forest_height, n_nodes, batch_size, rounds):
         self.instrs = [{"load": [("const", 0, VLEN)], "debug": [("comment", "x")]}]
-'''
+"""
 
 
 def test_check_bundles_rejects_non_data():
@@ -441,8 +507,7 @@ def test_value_dependency_graph_keeps_value_and_memory_edges():
 
 def test_memory_use_classifies_a_scatter_then_load():
     # Store an input value to VAL_P + bit (data-dependent, 2 words), load it back.
-    k = _bit_kernel([("load", ("const", 5, VAL_P))],
-                    [("alu", ("+", 30, 5, 2)), ("alu", ("+", 31, 5, 2))])
+    k = _bit_kernel([("load", ("const", 5, VAL_P))], [("alu", ("+", 30, 5, 2)), ("alu", ("+", 31, 5, 2))])
     sym = SymbolicKernel(k).run()
     pats = memory_use(sym)["patterns"]
     assert len(pats) == 1
@@ -484,10 +549,13 @@ def test_peak_live_words_counts_value_lifetimes():
 def test_sampled_witnesses_agree_with_z3(monkeypatch):
     # Every decision taken from a sampled model must be the one Z3 gives on its own.
     import verification.memory_alias as ma
+
     kernels = [
         _bit_kernel([("load", ("const", 30, VAL_P)), ("load", ("const", 5, VAL_P))], [("alu", ("+", 31, 5, 2))]),
-        _bit_kernel([("load", ("const", 5, VAL_P + 1)), ("load", ("const", 6, VAL_P))],
-                    [("alu", ("-", 30, 5, 2)), ("alu", ("+", 31, 6, 2))]),
+        _bit_kernel(
+            [("load", ("const", 5, VAL_P + 1)), ("load", ("const", 6, VAL_P))],
+            [("alu", ("-", 30, 5, 2)), ("alu", ("+", 31, 6, 2))],
+        ),
     ]
     with_samples = [SymbolicKernel(k).run() for k in kernels]
     monkeypatch.setattr(ma, "N_SAMPLES", 0)

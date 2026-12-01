@@ -2,15 +2,23 @@ from scripts import emission_rewrite_choices as rw
 
 
 def test_solver_calibrates_then_measures_combinations(monkeypatch):
-    original = dict(reassociate_gather_xor=True, index_early_terms="final", select_xor_pushdown="first-pass",
-                    greedy_justify=10)
+    original = dict(
+        reassociate_gather_xor=True, index_early_terms="final", select_xor_pushdown="first-pass", greedy_justify=10
+    )
 
     def measure(rows, options):
         if options["index_early_terms"] == "first-gather":
             return None
-        return {"cycles": (100 - 3 * (not options["reassociate_gather_xor"])
-                - 2 * (options["select_xor_pushdown"] == "all") + (options["index_early_terms"] == "none")),
-                "score_kind": "sampled_max_not_proven_worst", "samples": [{"seed": 123, "cycles": 95}]}
+        return {
+            "cycles": (
+                100
+                - 3 * (not options["reassociate_gather_xor"])
+                - 2 * (options["select_xor_pushdown"] == "all")
+                + (options["index_early_terms"] == "none")
+            ),
+            "score_kind": "sampled_max_not_proven_worst",
+            "samples": [{"seed": 123, "cycles": 95}],
+        }
 
     monkeypatch.setattr(rw, "_measure", measure)
     options, trace = rw.search([], original, budget=7)
@@ -38,6 +46,7 @@ def test_retains_seed_on_ties_and_honors_budget(monkeypatch):
 
 def test_restart_carries_only_recorded_rewrite_choices():
     import pytest
+
     options = {"select_xor_pushdown": "none", "greedy_justify": 0}
     assert rw.seed_rewrites({"build_options": options}) == {"select_xor_pushdown": "none"}
     assert rw.seed_rewrites([["gather"]]) == {}

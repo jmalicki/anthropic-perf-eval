@@ -10,7 +10,8 @@ import re
 from pathlib import Path
 
 
-def census(kernel_path, schedule_path):
+def resolve(kernel_path, schedule_path):
+    """Yield (machine key, lanes, SSA node or None, origin) for every ALU/VALU slot."""
     module_path = Path(__file__).resolve().parents[1] / 'docs/research/adaptive-retiming/region_machine.py'
     spec = importlib.util.spec_from_file_location('region_machine', module_path)
     region = importlib.util.module_from_spec(spec)
@@ -33,12 +34,6 @@ def census(kernel_path, schedule_path):
         if base is not None:
             for lane in range(8 if width == 'Vector' else 1):
                 lookup.setdefault((node['cycle'], base + lane, node['opcode']), []).append((node, lane))
-    phases = Counter()
-    rounds = Counter()
-    branch = Counter()
-    special = Counter()
-    unresolved = Counter()
-    origins = Counter()
     for key in machine:
         _, engine, slot = key
         if engine not in ('alu', 'valu'):
@@ -79,6 +74,31 @@ def census(kernel_path, schedule_path):
                 candidate, lane = matches[0]
                 if physical_matches(candidate, lane):
                     node, origin = candidate, 'ordered_physical_match'
+        yield key, lanes, node, origin
+
+
+def lane_sources(kernel_path, schedule_path):
+    """Map (cycle, engine, slot tuple, lane) to (SSA phase, round, SSA id, region kind) per arithmetic lane."""
+    out = {}
+    for (cycle, engine, slot), lanes, node, _ in resolve(kernel_path, schedule_path):
+        info = (node or {}).get('source_info') or {}
+        region = (node or {}).get('region') or {}
+        value = (info.get('phase') or 'unclassified', info.get('round'), node['id'],
+                 region.get('kind')) if node else None
+        for lane in range(lanes):
+            out[(cycle, engine, slot, lane)] = value
+    return out
+
+
+def census(kernel_path, schedule_path):
+    phases = Counter()
+    rounds = Counter()
+    branch = Counter()
+    special = Counter()
+    unresolved = Counter()
+    origins = Counter()
+    for key, lanes, node, origin in resolve(kernel_path, schedule_path):
+        engine, slot = key[1], key[2]
         if node is None:
             unresolved[(engine, slot[0])] += lanes
             continue

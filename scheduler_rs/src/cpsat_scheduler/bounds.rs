@@ -409,14 +409,17 @@ pub fn compute_capacity_lower_bound_global(
     const_choice_count: i64,
     select_choice_count: i64,
     enable_valu_shift: bool,
-    valu_cap: i64,
-    alu_cap: i64,
-    load_cap: i64,
-    store_cap: i64,
-    _flow_cap: i64,
+    caps: super::makespan_rows::RowCaps,
     critical_path_len: i64,
     cse_groups: Option<&[CseGroup]>,
 ) -> CapacityLowerBoundResult {
+    let super::makespan_rows::RowCaps {
+        valu: valu_cap,
+        alu: alu_cap,
+        load: load_cap,
+        store: store_cap,
+        flow: _flow_cap,
+    } = caps;
     let mut capacity_lower_bound = critical_path_len;
     if !enable_valu_shift && valu_count > 0 && valu_cap > 0 {
         let valu_only = (valu_count + valu_cap - 1) / valu_cap;
@@ -998,14 +1001,17 @@ pub(crate) fn tighten_asap_by_symmetry_ordering(
     asap: &HashMap<usize, i32>,
     alap: &HashMap<usize, i32>,
     ordering: &super::symmetry_ordering::SymmetryOrdering,
-    valu_cap: i64,
-    alu_cap: i64,
-    load_cap: i64,
-    store_cap: i64,
-    flow_cap: i64,
+    caps: super::makespan_rows::RowCaps,
     shiftable_valu: Option<&HashSet<usize>>,
     verbose: bool,
 ) -> (HashMap<usize, i32>, HashMap<usize, i32>) {
+    let super::makespan_rows::RowCaps {
+        valu: valu_cap,
+        alu: alu_cap,
+        load: load_cap,
+        store: store_cap,
+        flow: flow_cap,
+    } = caps;
     use std::collections::HashMap as StdHashMap;
 
     let engine_caps: StdHashMap<Engine, i64> = [

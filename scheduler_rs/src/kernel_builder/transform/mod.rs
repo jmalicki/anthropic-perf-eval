@@ -33,8 +33,9 @@
 //!   value or none (catalogue rule 8), depths from the bit-path forms
 //! - `select_bits` - rule `select-bits-path`: read the branch bits instead of extracting them
 //!   from the index (catalogue rule 11), from bit-path forms proved on the ops
-//! - `critical_path` - rules `reassociate-gather-xor`, `index-early-*`, `select-xor-pushdown-*`
-//!   (proofs R16 to R18): shorter dependency chains by regrouping ops
+//! - `critical_path` - rules `reassociate-gather-xor`, `index-early-*`, `select-xor-pushdown-*`,
+//!   `early-branch-bit`, `hash-tail-fold` (proofs R16 to R19, R28): shorter dependency chains
+//!   by regrouping ops
 //! - `report` - per-site and cascade cost deltas of a rewrite
 
 pub mod apply;
@@ -66,6 +67,7 @@ pub mod temporary_memory;
 pub mod tree_access;
 pub mod values;
 pub mod values_only;
+pub(crate) mod vector_constants;
 
 #[cfg(test)]
 mod tests;
@@ -89,8 +91,8 @@ mod tests_critical_path;
 pub use apply::{apply_tree_access_plan, apply_tree_access_selection};
 pub use cost::{derive_tree_access_costs, instantiate_tree_access, DerivedCostTable, CATEGORIES};
 pub use critical_path::{
-    apply_early_branch_bit, apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
-    EarlyBranchBitRule, EarlyBranchBitSite, SelectXorRule,
+    apply_early_branch_bit, apply_gather_xor, apply_hash_tail_fold, apply_index_early, apply_select_xor, GatherXorRule, HashTailFoldRule,
+    HashTailFoldSite, IndexEarlyRule, IndexEarlySites, SelectXorRounds, EarlyBranchBitRule, EarlyBranchBitSite, SelectXorRule,
 };
 pub use graph::SsaGraph;
 pub use hash_merge::{apply_hash_merge, HashMergeReport, HashMergeRule, HashMergeSite, ProposalSource};

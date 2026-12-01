@@ -4,6 +4,8 @@
 **Date:** 2026-04-10
 **Scope:** `scheduler_rs/src/` — lowering, scheduling, address assignment, emission
 
+> **Historical note:** the non-SSA ("legacy Op") scheduler in `scheduler_rs/src/scheduler.rs` (`schedule_greedy_with_diagnostics`, `compute_priority`, `PriorityMode`) was removed in #256 (2026-12-01). Section 2.2 and the `PriorityHeuristic` proposal refer to that removed code; the other sections are unaffected.
+
 ---
 
 ## 1. Executive Summary

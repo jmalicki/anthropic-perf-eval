@@ -14,6 +14,7 @@ input names. Every requirement is derived from the instance:
   if unread) at ``[addr, addr + words)``; rectangles, background blocks included, are disjoint and
   inside the scratch.
 """
+
 from __future__ import annotations
 
 import collections
@@ -35,26 +36,45 @@ def required(inst, encoding):
             for p in o.get("preds", []):
                 if site_pred(p) is not None:
                     src = next(x for x in inst["sites"] if site_id(x) == site_pred(p))
-                    preds.append(("op", f"{site_pred(p)}.{encoding[site_pred(p)]}.{src['alts'][encoding[site_pred(p)]]['out']}"))
+                    preds.append(
+                        ("op", f"{site_pred(p)}.{encoding[site_pred(p)]}.{src['alts'][encoding[site_pred(p)]]['out']}")
+                    )
                 elif p in setup:
                     preds.append(("setup", p))
                 elif p in inputs:
                     preds.append(("input", p))
                 else:
                     preds.append(("op", f"{sid}.{a}.{p}"))
-            ops[f"{sid}.{a}.{o['id']}"] = dict(engine=o["engine"], release=o.get("release", 0),
-                                               shiftable=bool(o.get("shiftable")), preds=preds,
-                                               words=o.get("words", VEC), value=bool(o.get("words", VEC)))
+            ops[f"{sid}.{a}.{o['id']}"] = dict(
+                engine=o["engine"],
+                release=o.get("release", 0),
+                shiftable=bool(o.get("shiftable")),
+                preds=preds,
+                words=o.get("words", VEC),
+                value=bool(o.get("words", VEC)),
+            )
         for r in site.get("readers", []):
-            ops[f"{sid}.r.{r['id']}"] = dict(engine=r["engine"], release=r.get("release", 0), shiftable=False,
-                                             preds=[("op", f"{sid}.{a}.{alt['out']}")],
-                                             deadline=r.get("deadline"), words=r.get("words"),
-                                             value=bool(r.get("words")))
+            ops[f"{sid}.r.{r['id']}"] = dict(
+                engine=r["engine"],
+                release=r.get("release", 0),
+                shiftable=False,
+                preds=[("op", f"{sid}.{a}.{alt['out']}")],
+                deadline=r.get("deadline"),
+                words=r.get("words"),
+                value=bool(r.get("words")),
+            )
     used = {p for spec in ops.values() for k, p in spec["preds"] if k == "setup"}
     for s, d in setup.items():
         if d.get("external_readers") or s in used:
-            ops[f"setup_{s}"] = dict(engine=d["engine"], release=d.get("release", 0), shiftable=False, preds=[],
-                                     words=d.get("words", VEC), value=True, setup=s)
+            ops[f"setup_{s}"] = dict(
+                engine=d["engine"],
+                release=d.get("release", 0),
+                shiftable=False,
+                preds=[],
+                words=d.get("words", VEC),
+                value=True,
+                setup=s,
+            )
     return ops
 
 

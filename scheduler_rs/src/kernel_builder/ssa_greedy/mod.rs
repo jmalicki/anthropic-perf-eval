@@ -1567,6 +1567,34 @@ impl Default for GreedyRunConfig<'_> {
     }
 }
 
+/// The decisions a greedy run writes back (out-parameters). `shifted_ops` is always recorded;
+/// the SelectChoice and ConstChoice records only when the caller passes a map or set.
+pub(crate) struct GreedyRecords<'a> {
+    /// Ops placed as 8 scalar ALU ops (VALU→ALU shift).
+    pub shifted_ops: &'a mut HashSet<usize>,
+    /// SelectChoice ops lowered as multiply_add (FMA path).
+    pub select_choice_fma_ops: Option<&'a mut HashSet<usize>>,
+    /// SelectChoice op id -> cycle of its sub (FMA path).
+    pub select_sub_cycles: Option<&'a mut HashMap<usize, i32>>,
+    /// SelectChoice op id -> cycle of its multiply_add (FMA path).
+    pub select_fma_cycles: Option<&'a mut HashMap<usize, i32>>,
+    /// ConstChoice ops materialised with AddImm.
+    pub const_add_imm_ops: Option<&'a mut HashSet<usize>>,
+}
+
+impl<'a> GreedyRecords<'a> {
+    /// Record only the shift decisions.
+    pub(crate) fn shifts_only(shifted_ops: &'a mut HashSet<usize>) -> Self {
+        GreedyRecords {
+            shifted_ops,
+            select_choice_fma_ops: None,
+            select_sub_cycles: None,
+            select_fma_cycles: None,
+            const_add_imm_ops: None,
+        }
+    }
+}
+
 /// Encodings the greedy must use instead of deciding them. When a hint pass is enabled it
 /// "owns" its decision, and the greedy uses the fixed default (`*_fixed_to_*`). Forced CP-SAT
 /// modes and `ScheduleWithFixedChoices` pass the encodings themselves (`fixed_*`).
@@ -1618,11 +1646,7 @@ pub(super) fn schedule_ssa_greedy_with_shift_budget(
     schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         ops,
         GreedyRunConfig { enable_valu_shift, scratch_budget, ..Default::default() },
-        shifted_ops,
-        None,
-        None,
-        None,
-        None,
+        GreedyRecords::shifts_only(shifted_ops),
         GreedyFixedChoices::default(),
     )
 }
@@ -1636,22 +1660,15 @@ pub(super) fn schedule_ssa_greedy_with_shift_budget_and_selectchoice(
     ops: &mut [SsaOp],
     // Read-only run parameters (see [`GreedyRunConfig`]).
     run: GreedyRunConfig<'_>,
-    shifted_ops: &mut HashSet<usize>,
-    select_choice_fma_ops: Option<&mut HashSet<usize>>,
-    select_sub_cycles: Option<&mut HashMap<usize, i32>>,
-    select_fma_cycles: Option<&mut HashMap<usize, i32>>,
-    const_add_imm_ops: Option<&mut HashSet<usize>>,
+    // Decisions the run records (see [`GreedyRecords`]).
+    records: GreedyRecords<'_>,
     // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
     fixed_choices: GreedyFixedChoices<'_>,
 ) -> Result<GreedyOutcome, String> {
     schedule_ssa_greedy_with_diagnostics(
         ops,
         run,
-        shifted_ops,
-        select_choice_fma_ops,
-        select_sub_cycles,
-        select_fma_cycles,
-        const_add_imm_ops,
+        records,
         fixed_choices,
         &mut GreedyDiagnostics::new(false),
     )
@@ -1676,11 +1693,8 @@ pub(super) fn schedule_ssa_greedy_with_diagnostics(
     ops: &mut [SsaOp],
     // Read-only run parameters (see [`GreedyRunConfig`]).
     run: GreedyRunConfig<'_>,
-    shifted_ops: &mut HashSet<usize>,
-    select_choice_fma_ops: Option<&mut HashSet<usize>>,
-    select_sub_cycles: Option<&mut HashMap<usize, i32>>,
-    select_fma_cycles: Option<&mut HashMap<usize, i32>>,
-    const_add_imm_ops: Option<&mut HashSet<usize>>,
+    // Decisions the run records (see [`GreedyRecords`]).
+    records: GreedyRecords<'_>,
     // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
     fixed_choices: GreedyFixedChoices<'_>,
     // Verbosity in, budget-overflow record out. Detailed dumps go to stderr only when `verbose`.
@@ -1689,11 +1703,7 @@ pub(super) fn schedule_ssa_greedy_with_diagnostics(
     schedule_ssa_greedy_shaped(
         ops,
         run,
-        shifted_ops,
-        select_choice_fma_ops,
-        select_sub_cycles,
-        select_fma_cycles,
-        const_add_imm_ops,
+        records,
         fixed_choices,
         diagnostics,
         &GreedyShape::default(),
@@ -1739,27 +1749,33 @@ pub(crate) fn schedule_ssa_greedy_shaped(
     ops: &mut [SsaOp],
     // Read-only run parameters (see [`GreedyRunConfig`]).
     run: GreedyRunConfig<'_>,
-    shifted_ops: &mut HashSet<usize>,
-    select_choice_fma_ops: Option<&mut HashSet<usize>>,
-    select_sub_cycles: Option<&mut HashMap<usize, i32>>,
-    select_fma_cycles: Option<&mut HashMap<usize, i32>>,
-    const_add_imm_ops: Option<&mut HashSet<usize>>,
+    // Decisions the run records (see [`GreedyRecords`]).
+    records: GreedyRecords<'_>,
     // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
     fixed_choices: GreedyFixedChoices<'_>,
     diagnostics: &mut GreedyDiagnostics,
     shape: &GreedyShape,
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
 ) -> Result<(GreedyOutcome, LivenessAgreement), String> {
+    let GreedyRecords {
+        shifted_ops,
+        select_choice_fma_ops,
+        select_sub_cycles,
+        select_fma_cycles,
+        const_add_imm_ops,
+    } = records;
     let GreedyRunConfig { scratch_budget, vector_group_lanes, .. } = run;
     if !shape.scratch_pools || shape.pool_caps.is_some() {
         return schedule_ssa_greedy_shaped_once(
             ops,
             run,
-            shifted_ops,
-            select_choice_fma_ops,
-            select_sub_cycles,
-            select_fma_cycles,
-            const_add_imm_ops,
+            GreedyRecords {
+                shifted_ops,
+                select_choice_fma_ops,
+                select_sub_cycles,
+                select_fma_cycles,
+                const_add_imm_ops,
+            },
             fixed_choices,
             diagnostics,
             shape,
@@ -1788,11 +1804,13 @@ pub(crate) fn schedule_ssa_greedy_shaped(
     let first = schedule_ssa_greedy_shaped_once(
         ops,
         run,
-        shifted_ops,
-        select_choice_fma_ops.as_deref_mut(),
-        select_sub_cycles.as_deref_mut(),
-        select_fma_cycles.as_deref_mut(),
-        const_add_imm_ops.as_deref_mut(),
+        GreedyRecords {
+            shifted_ops: &mut *shifted_ops,
+            select_choice_fma_ops: select_choice_fma_ops.as_deref_mut(),
+            select_sub_cycles: select_sub_cycles.as_deref_mut(),
+            select_fma_cycles: select_fma_cycles.as_deref_mut(),
+            const_add_imm_ops: const_add_imm_ops.as_deref_mut(),
+        },
         fixed_choices,
         diagnostics,
         &words_shape,
@@ -1847,11 +1865,13 @@ pub(crate) fn schedule_ssa_greedy_shaped(
     schedule_ssa_greedy_shaped_once(
         ops,
         run,
-        shifted_ops,
-        select_choice_fma_ops,
-        select_sub_cycles,
-        select_fma_cycles,
-        const_add_imm_ops,
+        GreedyRecords {
+            shifted_ops,
+            select_choice_fma_ops,
+            select_sub_cycles,
+            select_fma_cycles,
+            const_add_imm_ops,
+        },
         fixed_choices,
         diagnostics,
         &pools_shape,
@@ -1893,11 +1913,8 @@ fn schedule_ssa_greedy_shaped_once(
     ops: &mut [SsaOp],
     // Read-only run parameters (see [`GreedyRunConfig`]).
     run: GreedyRunConfig<'_>,
-    shifted_ops: &mut HashSet<usize>,
-    select_choice_fma_ops: Option<&mut HashSet<usize>>,
-    select_sub_cycles: Option<&mut HashMap<usize, i32>>,
-    select_fma_cycles: Option<&mut HashMap<usize, i32>>,
-    const_add_imm_ops: Option<&mut HashSet<usize>>,
+    // Decisions the run records (see [`GreedyRecords`]).
+    records: GreedyRecords<'_>,
     // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
     fixed_choices: GreedyFixedChoices<'_>,
     diagnostics: &mut GreedyDiagnostics,
@@ -1915,11 +1932,7 @@ fn schedule_ssa_greedy_shaped_once(
     let result = schedule_ssa_greedy_core(
         ops,
         run,
-        shifted_ops,
-        select_choice_fma_ops,
-        select_sub_cycles,
-        select_fma_cycles,
-        const_add_imm_ops,
+        records,
         fixed_choices,
         &mut trace,
         diagnostics,
@@ -1943,11 +1956,8 @@ pub(super) fn schedule_ssa_greedy_with_liveness_agreement(
     ops: &mut [SsaOp],
     // Read-only run parameters (see [`GreedyRunConfig`]).
     run: GreedyRunConfig<'_>,
-    shifted_ops: &mut HashSet<usize>,
-    select_choice_fma_ops: Option<&mut HashSet<usize>>,
-    select_sub_cycles: Option<&mut HashMap<usize, i32>>,
-    select_fma_cycles: Option<&mut HashMap<usize, i32>>,
-    const_add_imm_ops: Option<&mut HashSet<usize>>,
+    // Decisions the run records (see [`GreedyRecords`]).
+    records: GreedyRecords<'_>,
     // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
     fixed_choices: GreedyFixedChoices<'_>,
     // Verbosity in, budget-overflow record out. Detailed dumps go to stderr only when `verbose`.
@@ -1956,11 +1966,7 @@ pub(super) fn schedule_ssa_greedy_with_liveness_agreement(
     schedule_ssa_greedy_shaped(
         ops,
         run,
-        shifted_ops,
-        select_choice_fma_ops,
-        select_sub_cycles,
-        select_fma_cycles,
-        const_add_imm_ops,
+        records,
         fixed_choices,
         diagnostics,
         &GreedyShape::default(),
@@ -2048,11 +2054,8 @@ fn schedule_ssa_greedy_core(
     ops: &mut [SsaOp],
     // Read-only run parameters (see [`GreedyRunConfig`]).
     run: GreedyRunConfig<'_>,
-    shifted_ops: &mut HashSet<usize>,
-    select_choice_fma_ops: Option<&mut HashSet<usize>>,
-    select_sub_cycles: Option<&mut HashMap<usize, i32>>,
-    select_fma_cycles: Option<&mut HashMap<usize, i32>>,
-    mut const_add_imm_ops: Option<&mut HashSet<usize>>,
+    // Decisions the run records (see [`GreedyRecords`]).
+    records: GreedyRecords<'_>,
     // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
     fixed_choices: GreedyFixedChoices<'_>,
     // Out: what the live-word counter did, for the comparison with interval liveness.
@@ -2064,6 +2067,13 @@ fn schedule_ssa_greedy_core(
     // Out: per-lane cycles of split shifts.
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
 ) -> Result<GreedyOutcome, String> {
+    let GreedyRecords {
+        shifted_ops,
+        select_choice_fma_ops,
+        select_sub_cycles,
+        select_fma_cycles,
+        mut const_add_imm_ops,
+    } = records;
     let GreedyRunConfig {
         enable_valu_shift,
         scratch_budget,

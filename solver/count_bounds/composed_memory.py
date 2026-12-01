@@ -58,23 +58,14 @@ def _parts(route):
                     if not isinstance(event, Load):
                         raise ValueError("an observed event must be a load")
                     expected = route.observations[event.id]
-                    if index and any(
-                        isinstance(v, Original)
-                        for expr in expected
-                        for v in _walk(expr)
-                    ):
-                        raise ValueError(
-                            "member references original epoch memory; requires whole-epoch check"
-                        )
+                    if index and any(isinstance(v, Original) for expr in expected for v in _walk(expr)):
+                        raise ValueError("member references original epoch memory; requires whole-epoch check")
                     observed[event.id] = expected
                     values.extend(expected)
                 for expr in values:
                     for node in _walk(expr):
                         if isinstance(node, Case):
-                            if (
-                                node.key not in route.axes
-                                or len(node.arms) != route.axes[node.key]
-                            ):
+                            if node.key not in route.axes or len(node.arms) != route.axes[node.key]:
                                 raise ValueError("invalid finite case")
                             axes.add(node.key)
         parts.append((replace(route, epoch=epoch, observations=observed), axes))
@@ -140,11 +131,7 @@ def verify_composed(route, layouts, *, case_limit=4096):
     def cardinality(keys):
         return prod(route.axes[k] for k in keys)
 
-    work = (
-        len(layouts)
-        * cardinality(shared)
-        * sum(cardinality(keys - shared) for _, keys in parts)
-    )
+    work = len(layouts) * cardinality(shared) * sum(cardinality(keys - shared) for _, keys in parts)
     if work > case_limit:
         return fallback(f"{work} component cases exceed {case_limit}")
     summaries = {}
@@ -175,12 +162,8 @@ def verify_composed(route, layouts, *, case_limit=4096):
                         clobber_after_acquire=combined.writes.may,
                     )
                 except ValueError as exc:
-                    return fallback(
-                        f"shared frame did not survive arbitrary member writes: {exc}"
-                    )
+                    return fallback(f"shared frame did not survive arbitrary member writes: {exc}")
             _combine(combined, frame_summary, serial=True)
             _combine(report, combined, serial=False)
         summaries[layout.name] = report
-    return Check(
-        "VERIFIED", checked, summaries, method="compositional", domain_cases=domain
-    )
+    return Check("VERIFIED", checked, summaries, method="compositional", domain_cases=domain)
