@@ -1328,6 +1328,8 @@ pub struct CompilerConfig {
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
     pub packet_grandchild_bank_limit: Option<usize>,
     pub pack_xor_prefix: Option<Vec<usize>>,
+    /// Selected round, group and bitmask of child arms assembled through a leased window.
+    pub child_arm_banks: Vec<(usize, usize, u8)>,
     pub shared_route: Option<[usize; 3]>,
     /// Explicit pure CSE class mask. None shares all when the rule is enabled.
     pub pure_cse_classes: Option<Vec<usize>>,
@@ -1559,6 +1561,7 @@ impl Default for CompilerConfig {
             packet_grandchild_bank_limit: None,
             route_lane_sites: None,
             pack_xor_prefix: None,
+            child_arm_banks: Vec::new(),
             shared_route: None,
             pure_cse_classes: None,
             pure_cse_signature: None,
@@ -1806,6 +1809,15 @@ impl KernelConfig {
             && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
         {
             return Err("packet_grandchild_bank_limit requires packet-grandchild-bank".into());
+        }
+        let mut bank_groups = std::collections::HashSet::new();
+        for &(round, group, mask) in &self.compiler.child_arm_banks {
+            if !self.compiler.transforms.contains(&TransformKind::PackXor)
+                || round >= self.spec.rounds || group >= self.spec.n_groups()
+                || !(1..=3).contains(&mask) || !bank_groups.insert((round, group))
+            {
+                return Err("child_arm_banks requires pack-xor and distinct in-range round/group rows with an arm mask in 1..=3".into());
+            }
         }
         if self.compiler.pack_xor_prefix.is_some() && !self.compiler.transforms.contains(&TransformKind::PackXor) {
             return Err("pack_xor_prefix requires the pack-xor transform".into());

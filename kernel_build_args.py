@@ -266,6 +266,7 @@ EMISSION_DEFAULTS = {
     "route_lane_site": None,
     "route_lane_sites": None,
     "pack_xor_prefix": None,
+    "child_arm_banks": None,
     "packet_grandchild_bank_limit": None,
     "shared_route": None,
     "deep_pointer_mode": "off",
@@ -593,6 +594,8 @@ def emission_options(get) -> dict:
         if "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_grandchild_bank_limit requires the packet-grandchild-bank transform")
     options["packet_grandchild_bank_limit"] = bank_limit
+    if options["child_arm_banks"] is None and isinstance(plan, dict):
+        options["child_arm_banks"] = plan.get("child_arm_banks")
     prefix = options["pack_xor_prefix"]
     if prefix is not None:
         if "pack-xor" not in (options["transform"] or []):
