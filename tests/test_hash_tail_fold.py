@@ -56,21 +56,23 @@ def test_full_output_has_no_site():
         assert dict(stats["transform_sites"])[RULE] == 0
 
 
-# The reduced shapes where the fold removes the last latency level of the drain (measured
-# 2026-12-01, docs/research/hash-tail-fold.md): pinned so the gain cannot silently regress.
+# The reduced shapes where the fold removes the last latency level of the drain
+# (docs/research/hash-tail-fold.md): the one-cycle gain is pinned so it cannot silently regress.
+# Absolute cycles follow the greedy (measured 271 -> 270 and 416 -> 415 before a later main
+# change moved 4 rounds to 269 -> 268); only the gain is pinned.
 SHAPED = dict(batch_size=256, use_greedy=True, values_only=True, greedy_barriers="none",
               greedy_priority="wavefront", greedy_split_shift=True, pressure_inflation_threshold=0.95,
               merge_hash_stages=True, index_form="mirrored", cached_select="bits", greedy_justify=10,
               verbose=False)
-PINNED = {4: (271, 270), 6: (416, 415)}
+GAIN = {4: 1, 6: 1}
 
 
 def test_fold_gain_at_reduced_shapes_is_pinned():
-    for rounds, (plain_cycles, folded_cycles) in PINNED.items():
+    for rounds, gain in GAIN.items():
         with tempfile.TemporaryDirectory() as tmp:
             _, plain = build_kernel_with_args(output_json=os.path.join(tmp, "a.json"), rounds=rounds, **SHAPED)
             instrs, folded = build_kernel_with_args(output_json=os.path.join(tmp, "b.json"), rounds=rounds,
                                                     transform=[RULE], **SHAPED)
             assert dict(folded["transform_sites"])[RULE] == 32
-            assert (plain["cycles"], folded["cycles"]) == (plain_cycles, folded_cycles), rounds
+            assert plain["cycles"] - folded["cycles"] == gain, (rounds, plain["cycles"], folded["cycles"])
             assert validate_kernel(instrs, 10, 256, rounds, 123, values_only=True)
