@@ -65,3 +65,33 @@ Every restricted earliest-consumer model still contains the supplied incumbent. 
 `resource_relaxation.lower` bounds the earliest consumer in the supplied instance after all capacities are removed. A feasible schedule in a pinned region is an upper bound for that instance. Their intersection is reported in `consumer_time_in_supplied_envelope`. The `lower` on each restricted row applies only to its listed active sites and fixed exterior. An infeasible deadline excludes that deadline in the named model. An incomplete solve retains its status and any checked source or returned witness. Selecting a support serves region construction and preserves the original and alternate encoding choices there. It does not certify that other regions can be removed from a global search.
 
 The local target measures when a store issues. A global 880-, 860-, or 840-cycle horizon tests a distinct whole-program objective. The 880 kernel is inspectable and 860 is a published verified score with an unpublished implementation. None of those scores enters this solver's exclusion logic.
+
+## Stage 1 count bounds on split physical lanes
+
+The count bridge maps a packed vector to one VALU issue unit and its scalar form to eight independent ALU units. Each scalar unit has its own physical issue time. Fixed slots contribute per-cycle background. One real site at the last tick stays explicit so the validated source makespan is an inclusive cutoff covering every placement in the region. The count instance uses zero temporary words for these units because the physical region already fixes their scratch operands and destinations.
+
+Stage 1 gives each unit a release lower bound from its feasible atom ticks. It relaxes holes in tick domains, intermediate scratch ownership and atom edges. A unit whose joint tick set is empty gets a conservative count-domain release. Exact Stage 2 then reinstates the complete tick sets, equality of all atoms in each selected co-issue unit, and the original latency-0/1 scratch and memory edges. The materializer independently checks source and selected block transfers on symbolic input words. The graded source has 612 split families across two ticks. All 4,896 lane slots match their SSA parent/lane IDs, affine physical operands and recorded issue ticks. The SSA cycle equals the final lane tick for all 612 families. Crossing split families stay pinned to the recorded slots. The atomic SSA cutter still refuses an arbitrary whole-kernel split-shift projection.
+
+| 895 calendar, final store at 885 | Binary sites | Nominal vectors | Survive checked count bounds | Full exact variables / constraints | Folded exact variables / constraints | Optimal store tick |
+|---|---:|---:|---:|---:|---:|---:|
+| Ticks 883–885 | 8 | 256 | 4 | 158 / 615 | 118 / 485 | 884 |
+| Ticks 882–885 | 11 | 2,048 | 7 | 215 / 905 | 175 / 775 | 884 |
+
+In both cases an ALU-only energy row leaves at most eight slots for scalarizing the movable vector operations. Dividing by eight proves a ceiling of one scalar form. The fixed-VALU row and the exactly-one choice constraints require at least one scalar form. Four sites released too late cannot use all eight ALU lanes. The independent time-indexed oracle for the three-bundle region found two feasible form vectors through tick 885. The source scalarizes XOR 13398. The other vector scalarizes the native right shift `native/883/1` and packs XOR 13398. Only the latter reaches tick 884. The exact solver optimizes timing within the four coarse survivors.
+
+Run the checked-in three-bundle example with:
+
+```sh
+python -m solver.count_bounds physical-region docs/research/adaptive-retiming/instances/graded895_883_885.json.gz
+```
+
+To generate the region directly from the compiler outputs, materialize its chosen schedule and replay the frozen grader:
+
+```sh
+PYTHONPATH=. python docs/research/adaptive-retiming/region_example.py machine \
+  graded.kernel.json graded.ssa.json --cycle 885 --engine store --slot 0 \
+  --lookback 2 --count-bounds --report region-report.json --out-kernel retimed.kernel.json
+sh scripts/check_upstream.sh --strict --kernel retimed.kernel.json
+```
+
+Use `--lookback 3` for the four-bundle result. Both materializations passed strict grading at 895 cycles. The explicit 897 input contains this same 895-cycle SSA calendar between two pause-only bundles. Passing `--boundary-pauses` verified both wrappers, solved in SSA time, restored them on output and passed strict grading at 897 cycles. The consumer improvement is local to the selected store.

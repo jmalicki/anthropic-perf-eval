@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import subprocess
@@ -17,6 +18,12 @@ from solver.count_bounds.providers import solve
 from solver.emission_plan import expand_plan
 
 
+def measurement_report(instructions, peak, schedule):
+    measured = simulator_check(instructions)
+    counts = dict(Counter(op["engine"] for op in schedule["ops"]))
+    return measured | {"peak": peak, "slots": counts}
+
+
 def build(out, stem, options, emission):
     first = out / "pre-address.ssa.json"
     build_kernel_with_args(emission_plan=emission, output_json=str(first), verbose=False, **options)
@@ -28,11 +35,9 @@ def build(out, stem, options, emission):
     ssa, kernel = out / f"{stem}.ssa.json", out / f"{stem}.kernel.json"
     instructions, stats = build_kernel_with_args(
         emission_plan=emission, output_json=str(ssa), verbose=False, **options)
-    cycles = simulator_check(instructions)
     save_kernel_to_json(instructions, str(kernel), 10, 256, 16, 0)
     schedule = json.loads(ssa.read_text())
-    counts = dict(Counter(op["engine"] for op in schedule["ops"]))
-    return schedule, {"cycles": cycles, "peak": stats["peak_live"], "slots": counts}
+    return schedule, measurement_report(instructions, stats["peak_live"], schedule)
 
 
 def main():
@@ -55,8 +60,12 @@ def main():
         raise ValueError("no matching child producer on the rebuilt graph")
     site = max(candidates, key=lambda s: s.output)
     model, recipes = project([site])
+    # The native scheduler and the Python solver may load different OR-Tools
+    # builds. The standard provider workflow isolates their shared libraries.
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        selection = pool.apply(solve, (model,), {"tie_limit": len(model.providers)})
     results = {"matched_groups": len(sites), "site": [site.round, site.group], "baseline": baseline,
-               "local_relaxation": solve(model, tie_limit=len(model.providers))}
+               "local_relaxation": selection}
     for cover, (_, _, mask) in recipes.items():
         if not mask:
             continue

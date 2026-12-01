@@ -271,8 +271,12 @@ EMISSION_DEFAULTS = {
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
+    "deep_pointer_scalar_payload": None,
+    "encoded_gather_depth": None,
+    "encoded_gather_in_place": False,
     "packet_address_reuse_prefix": None,
     "packet_address_flow_bias": False,
+    "packet_address_full_bias_sites": None,
     "pure_cse_classes": None,
     "pure_cse_signature": None,
 }
@@ -459,6 +463,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Groups reusing an earlier packet address, one count per target round.")
     group.add_argument("--packet-address-flow-bias", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Use a wider FLOW bias lookup when reusing a packet address for a three-bit tree entry.")
+    group.add_argument("--encoded-gather-in-place", action=argparse.BooleanOptionalAction, default=None,
+                       help="Use the tree level itself for the encoded gather, restoring all of its words after use.")
+    group.add_argument("--encoded-gather-depth", type=int, metavar="DEPTH",
+                       help="Gather a C5-adjusted tree level from consumed value storage; leave it unset for raw nodes.")
     group.add_argument("--deep-pointer-mode", choices=["off", "window", "window-flow", "scalar"],
                        help="Carry node or window pointers across consecutive gathers")
     group.add_argument("--deep-pointer-prefix", nargs="+", type=int, metavar="COUNT",
@@ -560,11 +568,26 @@ def emission_options(get) -> dict:
             raise ValueError("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site")
         route_sites = list(route_sites)
     options["route_lane_sites"] = route_sites
-    for name in ("deep_pointer_mode", "deep_pointer_prefix"):
+    for name in ("deep_pointer_mode", "deep_pointer_prefix", "encoded_gather_depth", "encoded_gather_in_place"):
         value = get(name, None)
         if value is None and isinstance(plan, dict):
             value = plan.get(name, plan.get("build_options", {}).get(name))
         options[name] = EMISSION_DEFAULTS[name] if value is None else value
+    payload_sites = get("deep_pointer_scalar_payload", missing)
+    if payload_sites is missing:
+        payload_sites = plan.get("deep_pointer_scalar_payload", plan.get("build_options", {}).get(
+            "deep_pointer_scalar_payload")) if isinstance(plan, dict) else None
+    if payload_sites is not None:
+        if not isinstance(payload_sites, (tuple, list)) or any(
+            not isinstance(site, (tuple, list)) or len(site) != 2
+            or any(type(index) is not int or index < 0 for index in site)
+            for site in payload_sites
+        ):
+            raise ValueError("deep_pointer_scalar_payload needs (round, group) pairs")
+        if len({tuple(site) for site in payload_sites}) != len(payload_sites):
+            raise ValueError("deep_pointer_scalar_payload sites must be distinct")
+        payload_sites = [list(site) for site in payload_sites]
+    options["deep_pointer_scalar_payload"] = payload_sites
     reuse_prefix = get("packet_address_reuse_prefix", missing)
     if reuse_prefix is missing:
         reuse_prefix = plan.get("packet_address_reuse_prefix", plan.get("build_options", {}).get(
@@ -581,6 +604,20 @@ def emission_options(get) -> dict:
     if type(flow_bias) is not bool:
         raise ValueError("packet_address_flow_bias must be a boolean")
     options["packet_address_flow_bias"] = flow_bias
+    full_bias = get("packet_address_full_bias_sites", missing)
+    if full_bias is missing:
+        full_bias = plan.get("packet_address_full_bias_sites", plan.get("build_options", {}).get(
+            "packet_address_full_bias_sites")) if isinstance(plan, dict) else None
+    if full_bias is not None:
+        if (
+            not isinstance(full_bias, (list, tuple))
+            or any(not isinstance(site, (list, tuple)) or len(site) != 2
+                   or any(type(n) is not int or n < 0 for n in site) for site in full_bias)
+            or len({tuple(site) for site in full_bias}) != len(full_bias)
+        ):
+            raise ValueError("packet_address_full_bias_sites must contain distinct (round, group) pairs")
+        full_bias = sorted(map(tuple, full_bias))
+    options["packet_address_full_bias_sites"] = full_bias
     if options["deep_pointer_mode"] not in ("off", "window", "window-flow", "scalar"):
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):

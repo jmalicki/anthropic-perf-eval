@@ -11,6 +11,7 @@ import json
 import multiprocessing
 import os
 import tempfile
+import time
 from pathlib import Path
 
 from scripts import emission_structure as es
@@ -25,7 +26,7 @@ from solver.emission_plan import expand_plan, load_plan, plan_document
 
 
 def main(argv=None):
-    from generate_ssa_kernel import cycle_breakdown, cycle_counts
+    from generate_ssa_kernel import CycleAccountingError, cycle_breakdown, scored_cycle_counts
     from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES, build_kernel_with_args
     import scheduler_rs
 
@@ -56,10 +57,16 @@ def main(argv=None):
                         help="joint CP-SAT packet bank and carried-pointer proposals after other phases")
     parser.add_argument("--two-bit-budget", type=int, default=0,
                         help="calibrated CP-SAT two-bit path proposals on the best measured packet plan")
+    parser.add_argument("--encoded-gather-budget", type=int, default=1,
+                        help="maximum nonseed gather covers to verify per retained parent")
+    parser.add_argument("--encoded-gather-choice", type=int, metavar="DEPTH",
+                        help="compare raw, consumed-values and restored-tree gathering at one level")
     parser.add_argument("--packet-address-budget", type=int, default=0,
                         help="measured packet-address carries on the best and alternate packet plans")
     parser.add_argument("--provider-budget", type=int, default=0,
                         help="number of compatible Stage 1 provider covers to materialize and score")
+    parser.add_argument("--terminal-payload", action="store_true",
+                        help="try one solver-selected terminal scalar payload plan and preserve the measured incumbent")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
     parser.add_argument("--show-scheduled-cycles", action="store_true",
                         help="diagnostic: also print the winner's schedule length (cycles are always simulator cycles)")
@@ -84,8 +91,12 @@ def main(argv=None):
         parser.error("--two-bit-budget must be nonnegative")
     if args.packet_address_budget < 0 or (args.packet_address_budget and not args.values_only):
         parser.error("--packet-address-budget requires a nonnegative budget and values-only output")
+    if args.encoded_gather_budget < 0:
+        parser.error("--encoded-gather-budget must be nonnegative")
     if args.provider_budget < 0:
         parser.error("--provider-budget must be nonnegative")
+    if args.terminal_payload and not args.values_only:
+        parser.error("--terminal-payload requires values-only output")
     if args.budget < 0:
         parser.error("--budget must be nonnegative")
     if args.max_changed_rounds < 1:
@@ -128,7 +139,8 @@ def main(argv=None):
             requested_subset = trial.get(ROUTE_SUBSET)
             if requested_subset is not None and not scratch_routes_applied(requested_subset, stats):
                 raise ValueError(f"scratch route sites {requested_subset} did not apply to the seed graph")
-            counts = None if stats["budget_exceeded"] else cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
+            counts = None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, forest_height=ctx.forest_height, batch_size=ctx.batch_size,
+                                                                    rounds=ctx.rounds, values_only=trial.get("values_only", True))
             cycles = None if counts is None else counts["cycles"]
             if cycles is not None:
                 if validator is not None:
@@ -139,10 +151,10 @@ def main(argv=None):
                 # Include pause bundles, which consume flow issue slots on the frozen machine.
                 slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "alu", "valu", "flow")}
                 demand = {"load": slots["load"], "flow": slots["flow"], "compute": es.VLEN * slots["valu"] + slots["alu"]}
-                if table is not None:
+                if table is not None and counts["verified_shape"]:
                     predicted = es.issue_demand(table.predict(rows))
                     offsets = {k: v - predicted[k] for k, v in demand.items()}
-        except scheduler_rs.ScratchBudgetExceeded:
+        except (scheduler_rs.ScratchBudgetExceeded, CycleAccountingError):
             cycles = None
         except ValueError as exc:
             if validator is None:
@@ -151,11 +163,15 @@ def main(argv=None):
         trace.append({"source": source, "plan": plan_document(rows, ctx.forest_height, build_options=dict(trial)),
                       "cycles": cycles, "simulator_cycles": cycles,
                       "scheduled_cycles": None if counts is None else counts["scheduled_cycles"], "cycle_format": 2,
+                      "score_kind": None if counts is None else counts.get("score_kind", "exact_linear"),
+                      "samples": None if counts is None else counts.get("samples"),
+                      "static_nonempty_bundles": None if counts is None else counts.get("static_nonempty_bundles"),
                       "issue_offsets": offsets, "solves": result["solves"] if result else [],
                       "model_objective": result["objective"] if result else None})
         if refused is not None:
             trace[-1]["refused"] = refused
-        print(f"{source}: {cycles if cycles is not None else 'over budget'} cycles", flush=True)
+        qualifier = " (sampled maximum, not proven worst)" if counts and counts.get("score_kind") == "sampled_max_not_proven_worst" else ""
+        print(f"{source}: {cycles if cycles is not None else 'over budget or failed replay'} cycles{qualifier}", flush=True)
         return cycles, offsets
 
     # The Python and Rust OR-Tools libraries must live in separate processes. Reuse the
@@ -310,6 +326,7 @@ def main(argv=None):
             raise RuntimeError("packet address search did not reproduce the seed")
         best = address["best_cycles"]
         trace.append({"source": "packet_address", "plan": doc.copy(), **address})
+    encoded_parents = [(options, best)]
     if args.provider_budget:
         from scripts.emission_provider_choices import candidate, discover, verify
         from solver.count_bounds.providers import solve as solve_providers
@@ -353,8 +370,73 @@ def main(argv=None):
                         cycles, _ = evaluate(rows, "provider cover", trial, capture=capture,
                                              validator=check_candidate)
                         trace[-1]["cover"] = cover
+                        if cycles is not None and args.encoded_gather_choice is not None:
+                            encoded_parents.append((trial, cycles))
                         if cycles is not None and cycles < best:
                             options, best = trial, cycles
+    if args.encoded_gather_choice is not None:
+        from scripts.emission_encoded_gather_choices import search
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        # A slower address cover can win once a gather producer changes the graph.
+        # Keep each verified parent in this bounded search. Scratch failures and
+        # measured local scores are not reusable exclusions on other covers.
+        for parent, parent_cycles in encoded_parents:
+            with tempfile.TemporaryDirectory() as tmp:
+                trial, result = search(rows, pinned.SHAPED | parent, args.encoded_gather_choice,
+                                       tmp, ctx.forest_height, args.encoded_gather_budget)
+            if result["seed_cycles"] != parent_cycles:
+                raise RuntimeError("encoded gather comparison did not reproduce its parent")
+            trace.append({"source": "encoded_gather", "parent_address_forms": parent.get("address_forms"), **result})
+            if result["best_cycles"] < best:
+                options, best = trial, result["best_cycles"]
+    if args.terminal_payload and not options.get("deep_pointer_scalar_payload") \
+            and options.get("deep_pointer_mode") == "window-flow":
+        from scripts.select_terminal_payloads import discover, select
+        from solver.count_bounds.replay import ReplayFailure, simulate
+
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+
+        def terminal_replay(instrs):
+            try:
+                return simulate(dict(instrs=instrs, rounds=ctx.rounds, forest_height=ctx.forest_height,
+                                     batch_size=ctx.n_groups * es.VLEN, values_only=True))
+            except ReplayFailure as exc:
+                raise ValueError(str(exc)) from exc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.ssa.json"
+            clock = time.perf_counter()
+            recorded, _ = evaluate(rows, "terminal payload source", options, capture=source,
+                                   validator=terminal_replay)
+            source_wall = time.perf_counter() - clock
+            if recorded != best:
+                raise RuntimeError("terminal payload source did not reproduce the incumbent")
+            schedule = json.loads(source.read_text())
+            sites = discover(schedule)
+            clock = time.perf_counter()
+            if sites:
+                with multiprocessing.get_context("spawn").Pool(1) as pool:
+                    selection = pool.apply(select, (sites,))
+            else:
+                selection = select(sites)
+            solve_wall = time.perf_counter() - clock
+            result = dict(source="terminal payload search", **selection, candidates=len(sites),
+                          source_wall=source_wall, solve_wall=solve_wall, accepted=False)
+            if selection["sites"]:
+                trial = options | {"deep_pointer_scalar_payload": selection["sites"]}
+                capture = Path(tmp) / "candidate.ssa.json"
+                clock = time.perf_counter()
+                cycles, _ = evaluate(rows, "terminal scalar payload", trial, capture=capture,
+                                     validator=terminal_replay)
+                result["candidate_wall"] = time.perf_counter() - clock
+                if cycles is not None:
+                    peak = json.loads(capture.read_text())["peak_live_words"]
+                    incumbent = (best, schedule["peak_live_words"])
+                    result.update(incumbent=list(incumbent), measured=[cycles, peak])
+                    if (cycles, peak) < incumbent:
+                        best, options = cycles, trial
+                        result["accepted"] = True
+            trace.append(result)
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options
@@ -367,7 +449,8 @@ def main(argv=None):
         if verified.get("simulator_cycles") != best:
             raise RuntimeError(f"winning score {best} did not reproduce: {verified}")
     es.write_json_atomic(args.out, doc)
-    print(f"Validated {best} cycles. Wrote {args.out}")
+    label = " (sampled maximum, not proven worst)" if verified.get("score_kind") == "sampled_max_not_proven_worst" else ""
+    print(f"Validated {best} cycles{label}. Wrote {args.out}")
     if args.show_scheduled_cycles:
         print(f"  [diagnostic] {cycle_breakdown(verified)}")
     return 0

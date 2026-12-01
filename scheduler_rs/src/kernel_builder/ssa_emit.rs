@@ -20,6 +20,13 @@ use super::tick_tock_ssa::{
     SsaTickTockKernelBuilder, TICK_STORE_DEPTHS, TOCK_STORE_DEPTHS, UNROLL,
 };
 
+/// Node and running hash must use the same XOR convention at their join.
+#[derive(Clone, Copy)]
+pub(super) enum GatherNodeForm {
+    Raw,
+    Stage5Adjusted,
+}
+
 impl SsaTickTockKernelBuilder {
     /// Internal build logic.
     pub(super) fn build_internal(&mut self) {
@@ -50,7 +57,7 @@ impl SsaTickTockKernelBuilder {
             self.emit_packet_setup(self.config.spec.shallow_packet_table());
         }
         for record in self.config.spec.packet_records.clone() {
-            self.emit_packet_setup(record.table());
+            self.emit_packet_setup(record.table(self.config.spec.batch_size));
         }
 
         // Main loop
@@ -59,8 +66,12 @@ impl SsaTickTockKernelBuilder {
         for rnd in 0..self.config.spec.rounds {
             let is_last_round = rnd == self.config.spec.rounds - 1;
             self.emit.set_round_context(rnd, tree_depth);
+            // Order the first covering writes immediately before the first
+            // lookup. Earlier banks can borrow the same value words.
+            if self.config.spec.encoded_gather_depth == Some(rnd) {
+                self.emit_encoded_gather_setup(tree_depth);
+            }
             self.emit_round(rnd, tree_depth, n_groups, n_iters, is_last_round);
-
             // Snapshot round-(rounds-2) hash output so StoreData xor can attach keep_live
             if self.config.spec.rounds >= 2 && rnd == self.config.spec.rounds - 2 {
                 self.ctx.round_before_last_hash = Some(self.ctx.all_val.clone());
@@ -77,6 +88,13 @@ impl SsaTickTockKernelBuilder {
             if tree_depth >= tree_height {
                 tree_depth = 0;
             }
+        }
+
+        if self.config.spec.encoded_gather_in_place {
+            self.emit.clear_round_context();
+            // Restore the protected tree, reloading the encoded blocks so no
+            // full band of scratch remains live throughout the traversal.
+            self.emit_encoded_gather_setup(self.config.spec.encoded_gather_depth.unwrap());
         }
 
         // Convert values back from optimized form (finalization)
@@ -1577,7 +1595,7 @@ impl SsaTickTockKernelBuilder {
         let width = table.stride() as i64;
         let stride = self.v_constant(if mirrored { -width } else { width });
         let shift = width * ((1i64 << table.depth) - 1);
-        let bias = table.offset as i64 + if mirrored { shift } else { -shift };
+        let bias = table.start_offset() as i64 + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
         let idx_p = self.ctx.idx_p.unwrap();
         let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, idx_p, offset);
@@ -1597,7 +1615,8 @@ impl SsaTickTockKernelBuilder {
         target_base: VReg,
         offset: u32,
         stride: u32,
-    ) -> (VReg, Vec<VReg>, Vec<VReg>) {
+        full_two_bit: bool,
+    ) -> (VReg, Vec<VReg>, Vec<VReg>, Vec<VReg>) {
         let k = depth - old.depth;
         let span = 1u32 << k;
         let old_stride = old.stride() as u32;
@@ -1637,13 +1656,22 @@ impl SsaTickTockKernelBuilder {
             let right = adjusted_bias(bias);
             vec![right, left]
         };
+        let full = if full_two_bit {
+            debug_assert_eq!(k, 2);
+            // Reuse the two baseline arm constants. Additional constants
+            // pay only for the low-bit-one offsets, once for the whole round.
+            vec![biases[0], adjusted_bias(bias.wrapping_sub(stride)),
+                 biases[1], adjusted_bias(bias.wrapping_sub(3 * stride))]
+        } else {
+            Vec::new()
+        };
         let scale = self.v_constant(multiplier as i64);
         let tail = if wide {
             Vec::new()
         } else {
             (0..k - 1).rev().map(|bit| self.v_constant(-((stride as i64) << bit))).collect()
         };
-        (scale, biases, tail)
+        (scale, biases, tail, full)
     }
 
     fn emit_reused_packet_address(
@@ -1651,11 +1679,13 @@ impl SsaTickTockKernelBuilder {
         group: usize,
         prior: usize,
         depth: usize,
-        terms: &(VReg, Vec<VReg>, Vec<VReg>),
+        terms: &(VReg, Vec<VReg>, Vec<VReg>, Vec<VReg>),
+        full_two_bit: bool,
     ) -> VReg {
         let (old_round, old_address) = self.ctx.packet_address[group].unwrap();
         debug_assert_eq!(old_round, prior);
-        let (scale, biases, tail) = terms;
+        let (scale, narrow, tail, full) = terms;
+        let biases = if full_two_bit { full } else { narrow };
         let path = &self.ctx.path_bits[group];
         let bias = match biases.as_slice() {
             [right, left] => self.emit.emit_vselect(path[depth], *left, *right),
@@ -1667,6 +1697,9 @@ impl SsaTickTockKernelBuilder {
             _ => unreachable!("packet address bias cardinality"),
         };
         let mut address = self.emit.emit_fma(old_address, *scale, bias);
+        if full_two_bit {
+            return address;
+        }
         if biases.len() == 4 {
             address = self.emit.emit_valu(Opcode::Sub, address, path[depth + 2]);
         } else {
@@ -1709,12 +1742,12 @@ impl SsaTickTockKernelBuilder {
             let packet = self.emit.emit_vload(address);
             let words = self.emit.decompose_vector(packet);
             // The parent transpose also performs the node XOR.
-            self.emit.emit_alu_into(Opcode::Xor, words[table.field(0)], incoming[lane], values[lane]);
+            self.emit.emit_alu_into(Opcode::Xor, words[table.read_prefix() + table.field(0)], incoming[lane], values[lane]);
             for (role, (_, lanes)) in descendants.iter().enumerate() {
-                self.emit.emit_alu_into(Opcode::Add, words[table.field(role + 1)], zero, lanes[lane]);
+                self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + table.field(role + 1)], zero, lanes[lane]);
             }
             if let Some((field, (_, lanes))) = &anchor {
-                self.emit.emit_alu_into(Opcode::Add, words[*field], zero, lanes[lane]);
+                self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
             }
         }
         if let Some((_, (vector, _))) = anchor {
@@ -1725,19 +1758,154 @@ impl SsaTickTockKernelBuilder {
         self.ctx.all_val[g] = Some(mixed);
     }
 
+    fn emit_shared_packet(
+        &mut self,
+        group: usize,
+        table: PacketTable,
+        layout: super::packet_setup::SharedRecord,
+    ) {
+        let path = &self.ctx.path_bits[group];
+        let first_bit = path[table.depth];
+        let second_bit = path[table.depth + 1];
+        let (_, address) = self.ctx.packet_address[group].unwrap();
+        let delta = layout.starts[3] as i64 - layout.legacy_start as i64;
+        let offset = self.v_constant(delta);
+        let first_stride = self.v_constant(-(layout.digit_stride[0] as i64));
+        let second_stride = self.v_constant(-(layout.digit_stride[1] as i64));
+        let base = self.emit.emit_valu(Opcode::Add, address, offset);
+        let partial = self.emit.emit_fma(first_bit, first_stride, base);
+        let addresses = self.emit.emit_fma(second_bit, second_stride, partial);
+        let mut required = std::collections::BTreeMap::new();
+        for role in 0..3 {
+            for lane in layout.lanes(role) {
+                required.entry(lane).or_insert_with(|| self.emit.fresh_vector_group());
+            }
+        }
+        let zero = self.zero_vreg.unwrap();
+        for (item, scalar) in self.emit.decompose_vector(addresses).into_iter().enumerate() {
+            self.emit.set_next_mem_loc(table.shared_read_location(layout));
+            let loaded = self.emit.emit_vload(scalar);
+            let words = self.emit.decompose_vector(loaded);
+            for (lane, (_, lanes)) in &required {
+                self.emit.emit_alu_into(Opcode::Add, words[*lane], zero, lanes[item]);
+            }
+        }
+        let payload: Vec<_> = (0..3).map(|role| {
+            let [a, b, c, d] = layout.lanes(role).map(|lane| required[&lane].0);
+            if a == b && a == c && a == d {
+                return a;
+            }
+            if a != b && b == c && b == d {
+                let both_left = self.emit.emit_valu(Opcode::And, first_bit, second_bit);
+                return self.select_2way(both_left, a, b);
+            }
+            let left = if a == b { a } else { self.select_2way(second_bit, a, b) };
+            let right = if c == d { c } else { self.select_2way(second_bit, c, d) };
+            if left == right { left } else { self.select_2way(first_bit, left, right) }
+        }).collect();
+        let incoming = self.ctx.all_val[group].unwrap();
+        let mixed = self.emit.emit_valu(Opcode::Xor, incoming, payload[0]);
+        self.ctx.all_val[group] = Some(mixed);
+        self.ctx.packet_children[group] = payload[1..].to_vec();
+        self.ctx.packet_mixed[group] = true;
+        self.ctx.last_gather_round[group] = self.emit.current_round;
+    }
+
     fn deep_pointer_enabled(&self, round: usize, group: usize) -> bool {
         self.deep_pointer_active.get(round).is_some_and(|groups| groups[group])
     }
 
-    fn mixed_window(&mut self, group: usize, address: VReg, depth: usize, lane: usize) {
+    fn scalar_terminal_payload(&self, round: usize, group: usize) -> bool {
+        self.config.spec.deep_pointer_scalar_payload.contains(&[round, group])
+    }
+
+    fn mixed_scalar_payload(&mut self, group: usize, address: VReg, depth: usize, form: GatherNodeForm) {
+        let last = level_last_index(depth);
+        let first = last / 2;
+        let addresses = self.emit.decompose_vector(address);
+        let (payload, lanes) = self.emit.fresh_vector_group();
+        for (address, lane) in addresses.into_iter().zip(lanes) {
+            self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Tree, first, last + 1));
+            self.emit.emit_load_into(address, lane);
+        }
+        let input = self.input_for_node(group, form);
+        self.ctx.all_val[group] = Some(self.emit.emit_valu(Opcode::Xor, payload, input));
+        self.ctx.packet_mixed[group] = true;
+    }
+
+    fn scalar_terminal_bias(&mut self) -> (VReg, VReg) {
+        if let Some(bias) = self.ctx.deep_terminal_scalar_bias {
+            return bias;
+        }
+        // A left-bit b selects heap child 2*i + 2 - b. Starting from
+        // P = B + i - k, the scalar address is 2*P + (2*k + 2 - B) - b.
+        // B is the runtime tree pointer, shared by both header layouts.
+        let lane = self.config.spec.deep_pointer_mode.window_lane().unwrap();
+        let offset = self.emit.emit_const_choice((2 * lane + 2) as i64);
+        let scalar = self.emit.emit_alu(Opcode::Sub, offset, self.ctx.forest_p.unwrap());
+        let base = self.emit.emit_vbroadcast(scalar);
+        let minus_one = self.emit.emit_valu(Opcode::Sub, base, self.ctx.v_1.unwrap());
+        self.ctx.deep_terminal_scalar_bias = Some((base, minus_one));
+        (base, minus_one)
+    }
+
+    /// Encode tree words into the selected backing. On the protected tree
+    /// this operation is an involution. In the values array, output stores
+    /// terminate the temporary table's lifetime.
+    fn emit_encoded_gather_setup(&mut self, depth: usize) {
+        let width = 1usize << depth;
+        let tree = self.ctx.forest_p.unwrap();
+        let values = self.ctx.val_p.unwrap();
+        let mask = self.ctx.v_stage5_xor.unwrap();
+        for offset in (0..width).step_by(VLEN) {
+            let heap = (width - 1 + offset) as i64;
+            let source = self.emit.emit_add_imm(tree, heap);
+            self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Tree, heap, VLEN as u32));
+            let raw = self.emit.emit_vload(source);
+            let encoded = self.emit.emit_valu(Opcode::Xor, raw, mask);
+            let (dest, region, word) = if self.config.spec.encoded_gather_in_place {
+                (source, MemRegion::Tree, heap)
+            } else {
+                let off = self.emit.emit_const_choice(offset as i64);
+                (self.emit.emit_alu(Opcode::Add, values, off), MemRegion::Values, offset as i64)
+            };
+            self.emit.set_next_mem_loc(MemLocation::block(region, word, VLEN as u32));
+            self.emit.emit_vstore(dest, encoded);
+        }
+    }
+
+    /// Consume an adjusted node with the lazy hash. The existing raw physical
+    /// pointer remains available to the next level's pointer recurrence.
+    fn mix_encoded_gather(&mut self, group: usize, pointer: VReg, delta: VReg, width: usize) {
+        let addr = self.emit.emit_valu(Opcode::Add, pointer, delta);
+        let addresses = self.emit.decompose_vector(addr);
+        let (nodes, lanes) = self.emit.fresh_vector_group();
+        for (address, dest) in addresses.into_iter().zip(lanes) {
+            self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Values, 0, width as i64));
+            self.emit.emit_load_into(address, dest);
+        }
+        let state = self.input_for_node(group, GatherNodeForm::Stage5Adjusted);
+        self.ctx.all_val[group] = Some(self.emit.emit_valu(Opcode::Xor, state, nodes));
+        self.ctx.packet_mixed[group] = true;
+    }
+
+    pub(super) fn input_for_node(&mut self, group: usize, form: GatherNodeForm) -> VReg {
+        let restored = self.ctx.deep_pointer_input[group].take();
+        let lazy = self.ctx.all_val[group].unwrap();
+        match form {
+            GatherNodeForm::Raw => restored.unwrap_or_else(|| {
+                self.emit.emit_valu(Opcode::Xor, lazy, self.ctx.v_stage5_xor.unwrap())
+            }),
+            GatherNodeForm::Stage5Adjusted => lazy,
+        }
+    }
+
+    fn mixed_window(&mut self, group: usize, address: VReg, depth: usize, lane: usize, form: GatherNodeForm) {
         let n_nodes = self.config.spec.n_nodes as i64;
         let last = level_last_index(depth);
         let first = last / 2;
         let addresses = self.emit.decompose_vector(address);
-        let input = self.ctx.deep_pointer_input[group].take().unwrap_or_else(|| {
-            self.emit.emit_valu(Opcode::Xor, self.ctx.all_val[group].unwrap(),
-                self.ctx.v_stage5_xor.unwrap())
-        });
+        let input = self.input_for_node(group, form);
         let inputs = self.emit.decompose_vector(input);
         let (mixed, outputs) = self.emit.fresh_vector_group();
         for ((address, incoming), output) in addresses.into_iter().zip(inputs).zip(outputs) {
@@ -1805,8 +1973,13 @@ impl SsaTickTockKernelBuilder {
             self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), parity)
         } else if mode == DeepPointerMode::WindowFlow {
             let bit = self.emit.emit_valu(Opcode::And, value, one);
-            let addend = self.emit.emit_vselect(bit, self.ctx.deep_pointer_bias_minus_one.unwrap(),
-                self.ctx.deep_pointer_bias.unwrap());
+            let next_round = self.emit.current_round.unwrap() + 1;
+            let (base, minus_one) = if self.scalar_terminal_payload(next_round, group) {
+                self.scalar_terminal_bias()
+            } else {
+                (self.ctx.deep_pointer_bias.unwrap(), self.ctx.deep_pointer_bias_minus_one.unwrap())
+            };
+            let addend = self.emit.emit_vselect(bit, minus_one, base);
             self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), addend)
         } else {
             let bit = self.emit.emit_valu(Opcode::And, value, one);
@@ -1843,6 +2016,20 @@ impl SsaTickTockKernelBuilder {
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));
         let forest_p = self.ctx.forest_p.unwrap();
+        // A raw pointer P points at tree[i]-lane; the table entry is
+        // values[i-first]. Both bases come from the header on either layout.
+        let encoded_here = self.config.spec.encoded_gather_depth == Some(tree_depth);
+        let encoded_delta = (encoded_here && !self.config.spec.encoded_gather_in_place).then(|| {
+            let width = 1usize << tree_depth;
+            let diff = self.emit.emit_alu(Opcode::Sub, self.ctx.val_p.unwrap(), forest_p);
+            let table = self.emit.emit_add_imm(diff, 1 - width as i64);
+            let ordinary = self.emit.emit_vbroadcast(table);
+            let window = self.config.spec.deep_pointer_mode.window_lane().map(|lane| {
+                let delta = self.emit.emit_add_imm(table, lane as i64);
+                self.emit.emit_vbroadcast(delta)
+            });
+            (width, ordinary, window)
+        });
         let defer_packet_reuse = !self.config.compiler.transforms.is_empty();
         let packet_reuse = self.emit.current_round
             .and_then(|round| self.config.spec.packet_address_reuse_source(round))
@@ -1856,7 +2043,8 @@ impl SsaTickTockKernelBuilder {
                         (forest_p, (level_last_index(tree_depth) / 2 - lane as i64) as u32, 1)
                     }
                 };
-                let terms = self.packet_address_reuse_terms(old, tree_depth, target_base, offset, stride);
+                let full = self.config.spec.packet_address_full_bias_sites.iter().any(|&(r, _)| r == round);
+                let terms = self.packet_address_reuse_terms(old, tree_depth, target_base, offset, stride, full);
                 (prior, old.depth, prefix, terms)
             });
         let mirrored = self.mirrored_index();
@@ -1894,7 +2082,9 @@ impl SsaTickTockKernelBuilder {
                 self.emit.set_iter_group(it, g);
                 let group_packet = packet.and_then(|(table, count, levels)| {
                     let used = self.config.spec.packet_levels_for_group(levels, g);
-                    (g < count && tree_depth < table.depth + used).then_some((table, used))
+                    (g < count && tree_depth < table.depth + used
+                        && self.config.spec.packet_group_reads(table, tree_depth, g))
+                        .then_some((table, used))
                 });
                 if let Some((table, levels)) = group_packet {
                     if let Some((stride, base)) = packet_terms {
@@ -1912,7 +2102,8 @@ impl SsaTickTockKernelBuilder {
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix)
                         {
-                            let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms);
+                            let full = self.config.spec.packet_address_full_bias_sites.contains(&(round, g));
+                            let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms, full);
                             if defer_packet_reuse {
                                 let original = self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base);
                                 self.defer_packet_address(original, alternative)
@@ -1923,7 +2114,11 @@ impl SsaTickTockKernelBuilder {
                             self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base)
                         };
                         self.ctx.packet_address[g] = Some((round, addr));
-                        self.emit_packet_parent(g, table, levels, addr);
+                        self.emit_packet_parent(g, table, table.levels.min(levels), addr);
+                    } else if let Some(layout) = table.shared.filter(|_| tree_depth == table.depth + 2
+                        && self.config.spec.shared_record_user(table.depth, g))
+                    {
+                        self.emit_shared_packet(g, table, layout);
                     } else {
                         let children = std::mem::take(&mut self.ctx.packet_children[g]);
                         // emit_branch_bit is one on the left branch.
@@ -1953,7 +2148,7 @@ impl SsaTickTockKernelBuilder {
                 } else if let Some((prior, depth, _, terms)) =
                     packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && packet.is_none())
                 {
-                    let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms);
+                    let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms, false);
                     if defer_packet_reuse {
                         let base = pointer_start_base.unwrap_or(v_base);
                         let idx = self.ctx.all_idx[g].unwrap();
@@ -1982,12 +2177,27 @@ impl SsaTickTockKernelBuilder {
                 if carried {
                     let more = round.is_some_and(|r| self.deep_pointer_enabled(r + 1, g));
                     self.prepare_deep_pointer(g, v_addr, more);
+                    let scalar = round.is_some_and(|r| self.scalar_terminal_payload(r, g));
+                    if let Some((width, ordinary, window)) = encoded_delta {
+                        let delta = if scalar { ordinary } else { window.unwrap_or(ordinary) };
+                        self.mix_encoded_gather(g, v_addr, delta, width);
+                        continue;
+                    }
+                    let form = if encoded_here { GatherNodeForm::Stage5Adjusted } else { GatherNodeForm::Raw };
+                    if scalar {
+                        self.mixed_scalar_payload(g, v_addr, tree_depth, form);
+                        continue;
+                    }
                     if let Some(lane) = mode.window_lane() {
-                        self.mixed_window(g, v_addr, tree_depth, lane);
+                        self.mixed_window(g, v_addr, tree_depth, lane, form);
                         continue;
                     }
                 }
 
+                if let Some((width, delta, _)) = encoded_delta {
+                    self.mix_encoded_gather(g, v_addr, delta, width);
+                    continue;
+                }
                 // Decompose address vector into 8 scalar addresses
                 let addr_elements = self.emit.decompose_vector(v_addr);
 
@@ -2004,7 +2214,9 @@ impl SsaTickTockKernelBuilder {
                     self.emit.emit_load_into(addr_elements[elem], result_elements[elem]);
                 }
 
-                if self.config.spec.reassociate_gather_xor {
+                if encoded_here {
+                    self.ctx.v_nv[it][i] = Some(v_nv);
+                } else if self.config.spec.reassociate_gather_xor {
                     // The deferred constant goes into the value in emit_xor (R16).
                     self.ctx.v_nv[it][i] = Some(v_nv);
                     self.ctx.nv_raw[it][i] = true;
