@@ -76,6 +76,11 @@ only the part that lies inside the window.
 | stagger 9, 932 | stagger 10, 891 | 602 | 436 |
 | load-key, 934 | stagger 10, 891 | 842 | 455 |
 | stagger 8, 892 | stagger 10, 891 | 2,792 | 61 |
+| VC9 recipe (13,203 ops): stagger 8, 932 | VC9 plan point (stagger 9), 891 | 731 | 444 |
+| VC9: alu-key, 941 | VC9 plan point, 891 | 530 | 459 |
+
+(VC12 rows: `artifacts/integration_vc12/...`, VC9 rows: `artifacts/integration_vc9b/...`, both in
+`~/src/ape-wt/w2-int2`; the VC9 plan kernel is the frontier 891, `~/.cache/anthropic-perf-eval/frontier/891/VC9_plan_justify10.*`.)
 
 From the collapsed 932 hint, the 891 schedule has 8,553 ops earlier, 692 at the same cycle and
 3,957 later; 602 of the later ones are beyond the cap (413 of them setup ops with no group).
