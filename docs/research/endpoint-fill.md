@@ -234,3 +234,18 @@ All 894 kernels pass `check_upstream.sh --strict`.
 - **Neither pair of changes alone pays, but two different pairs do.** header-read + pointer-increments is the pair the executed startup/8 fragment predicted (§7). header-read + cached-pair also reaches 894, with more 894 points.
 - **The three together do not add up to 893.** Banked sub-cycle gains do not simply add: the min stays 894.
 - **header-read must run after `packet-grandchild-bank` and `pure-cse`.** Placed first it gives 911 and +982 lanes, because it disables those two rules.
+
+## 11. Is 894 at its floor?
+
+These are the certified window bounds of §1 (lane-relaxed, pooled arithmetic, scratch RAW only) on the canonical 894 kernel: cached-pair + header-read, sha256 `fbe896ce…`.
+
+| Window width | Head idle | Tail idle | Work lanes | Conditional floor |
+|---:|---:|---:|---:|---:|
+| 4 | 118 | 142 | 53,241 | 892 |
+| 6 | 119 | 144 | 53,241 | 892 |
+| 8 | 124 | 144 | 53,241 | 892 |
+| 10 | 124 | 144 | 53,241 | 892 |
+
+**The floor of the 894 op graph is 892, so the 2-cycle gap is the greedy's.** The three banked gains do not reach 893 because the greedy does not convert them, not because the op graph cannot. The levers are a schedule-side pass (a tail/head window CP-SAT with reallocation, as W3's tail-window result also showed) or the drain changes.
+
+Adding the fold and the ones-vector constants on top of this graph (`header+copies+vconst+c5-reassoc`) gives a net −42 lanes: head 105, tail 116, floor still 892. A floor of 891 needs −44 lanes.
