@@ -268,6 +268,7 @@ EMISSION_DEFAULTS = {
     "pack_xor_prefix": None,
     "child_arm_banks": None,
     "packet_grandchild_bank_limit": None,
+    "packet_grandchild_bank_sites": None,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -473,6 +474,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-grandchild-bank-sites", type=json.loads, metavar="JSON",
+                       help="Explicit grandchild bank sites as an array of [round, group] pairs")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
                        help="Number of discovered pack-xor sites to apply in each consumer round")
     group.add_argument("--shared-route", type=int, nargs=3, metavar=("FAMILY", "MASK", "SHARE"),
@@ -631,6 +634,19 @@ def emission_options(get) -> dict:
         if "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_grandchild_bank_limit requires the packet-grandchild-bank transform")
     options["packet_grandchild_bank_limit"] = bank_limit
+    bank_sites = options["packet_grandchild_bank_sites"]
+    if bank_sites is None and isinstance(plan, dict):
+        bank_sites = plan.get("packet_grandchild_bank_sites", plan.get("build_options", {}).get(
+            "packet_grandchild_bank_sites"))
+    if bank_sites is not None:
+        if bank_limit is not None or "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError("packet_grandchild_bank_sites requires packet-grandchild-bank without a bank limit")
+        if (not isinstance(bank_sites, (list, tuple))
+                or any(not isinstance(site, (list, tuple)) or len(site) != 2
+                       or any(type(n) is not int or n < 0 for n in site) for site in bank_sites)
+                or len(set(map(tuple, bank_sites))) != len(bank_sites)):
+            raise ValueError("packet_grandchild_bank_sites requires distinct nonnegative (round, group) pairs")
+        options["packet_grandchild_bank_sites"] = sorted(map(tuple, bank_sites))
     if options["child_arm_banks"] is None and isinstance(plan, dict):
         options["child_arm_banks"] = plan.get("child_arm_banks")
     if options["child_arm_banks"] is not None:

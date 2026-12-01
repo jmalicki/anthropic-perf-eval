@@ -1,0 +1,419 @@
+{
+  "implementation_commit": "cf689b64",
+  "checkout_revision": "793420ac3d2e",
+  "anchor_source": "stage1-r7-bank-sites-results.json",
+  "cycle_format": 2,
+  "proposal_budget": 3,
+  "deterministic_seconds_per_solve": 0.08,
+  "phase_windows": [
+    [
+      0,
+      230
+    ],
+    [
+      230,
+      421
+    ],
+    [
+      421,
+      630
+    ],
+    [
+      630,
+      895
+    ]
+  ],
+  "prior_bank_counts": [
+    0,
+    31,
+    32
+  ],
+  "minimum_site_distance": 4,
+  "rank_used_for_pruning": false,
+  "winner_cycles": 895,
+  "searches": [
+    {
+      "status": "OPTIMAL",
+      "objective": 890,
+      "objective_lower": 890,
+      "ties_complete": false,
+      "tie_status": "LIMIT",
+      "higher_count_covers_unresolved": true,
+      "model_sizes": {
+        "variables": 202,
+        "constraints": 239,
+        "intervals": 0
+      },
+      "selection_score": 7744,
+      "rank_objective": 44031594,
+      "rank_objective_lower": 44031594.0,
+      "cost_first": false,
+      "strategy": "work",
+      "peak_store_ceiling_permille": null,
+      "reference_calendar_screen": true,
+      "projected_peak_store_permille": 686,
+      "bank_count": 28,
+      "nearest_anchor_distance": 4
+    },
+    {
+      "status": "OPTIMAL",
+      "objective": 902,
+      "objective_lower": null,
+      "ties_complete": false,
+      "tie_status": "LIMIT",
+      "higher_count_covers_unresolved": true,
+      "model_sizes": {
+        "variables": 202,
+        "constraints": 221,
+        "intervals": 0
+      },
+      "selection_score": 120,
+      "rank_objective": 114062,
+      "rank_objective_lower": 114062.0,
+      "cost_first": true,
+      "strategy": "store-slack",
+      "peak_store_ceiling_permille": null,
+      "reference_calendar_screen": false,
+      "projected_peak_store_permille": 120,
+      "bank_count": 4,
+      "nearest_anchor_distance": 4
+    },
+    {
+      "status": "OPTIMAL",
+      "objective": 894,
+      "objective_lower": 894,
+      "ties_complete": false,
+      "tie_status": "LIMIT",
+      "higher_count_covers_unresolved": true,
+      "model_sizes": {
+        "variables": 202,
+        "constraints": 224,
+        "intervals": 0
+      },
+      "selection_score": 19240,
+      "rank_objective": 44240950,
+      "rank_objective_lower": 44240950.0,
+      "cost_first": false,
+      "strategy": "midpoint",
+      "peak_store_ceiling_permille": 403,
+      "reference_calendar_screen": false,
+      "projected_peak_store_permille": 398,
+      "bank_count": 20,
+      "nearest_anchor_distance": 10
+    }
+  ],
+  "measurements": [
+    {
+      "name": "incumbent",
+      "bank_groups": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ],
+      "bank_sites": 32,
+      "cycles": 895,
+      "scheduled_cycles": 895,
+      "peak_live": 1533,
+      "max_addr": 1532,
+      "slots": {
+        "alu": 10614,
+        "valu": 5332,
+        "load": 1684,
+        "store": 1087,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 150454,
+      "exact_memory_edges": 28576,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "projected_peak_live": 1533,
+      "private_word_cycles": 6240,
+      "phase_port_slack": {
+        "phase-0:load": 11,
+        "phase-0:store": 147,
+        "phase-1:load": 3,
+        "phase-1:store": 120,
+        "phase-2:load": 26,
+        "phase-2:store": 164,
+        "phase-3:load": 66,
+        "phase-3:store": 272
+      },
+      "instruction_sha256": "8afefcd8c859efd162db04991a1a75897499dc16194fd5bca9ea31f704bad419",
+      "dataflow": "proved on both layouts",
+      "reused_control_evidence": true
+    },
+    {
+      "name": "scratch",
+      "bank_groups": [],
+      "bank_sites": 0,
+      "cycles": 912,
+      "scheduled_cycles": 912,
+      "peak_live": 1318,
+      "max_addr": 1317,
+      "slots": {
+        "alu": 10767,
+        "valu": 5432,
+        "load": 1651,
+        "store": 63,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 127739,
+      "exact_memory_edges": 8992,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "projected_peak_live": 1605,
+      "private_word_cycles": 43224,
+      "phase_port_slack": {
+        "phase-0:load": 19,
+        "phase-0:store": 429,
+        "phase-1:load": 11,
+        "phase-1:store": 382,
+        "phase-2:load": 34,
+        "phase-2:store": 418,
+        "phase-3:load": 74,
+        "phase-3:store": 498
+      },
+      "instruction_sha256": "a70b14073821bfe113037d20d658ecd42138e9e3ab607da5a55aa0da37c25670",
+      "dataflow": "proved on both layouts",
+      "reused_control_evidence": true
+    },
+    {
+      "name": "work",
+      "bank_groups": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "bank_sites": 28,
+      "cycles": 898,
+      "scheduled_cycles": 898,
+      "peak_live": 1509,
+      "max_addr": 1508,
+      "slots": {
+        "alu": 10638,
+        "valu": 5345,
+        "load": 1680,
+        "store": 959,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 142702,
+      "exact_memory_edges": 24448,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "projected_peak_live": 1533,
+      "private_word_cycles": 7744,
+      "phase_port_slack": {
+        "phase-0:load": 14,
+        "phase-0:store": 243,
+        "phase-1:load": 3,
+        "phase-1:store": 120,
+        "phase-2:load": 26,
+        "phase-2:store": 164,
+        "phase-3:load": 67,
+        "phase-3:store": 304
+      },
+      "instruction_sha256": "ab0909b3694af0d779dfe9fa83aa71c1079badc48367d7af542efa7db7c01005",
+      "dataflow": "proved on both layouts"
+    },
+    {
+      "name": "store-slack",
+      "bank_groups": [
+        8,
+        12,
+        20,
+        24
+      ],
+      "bank_sites": 4,
+      "cycles": 910,
+      "scheduled_cycles": 910,
+      "peak_live": 1402,
+      "max_addr": 1401,
+      "slots": {
+        "alu": 10752,
+        "valu": 5420,
+        "load": 1656,
+        "store": 191,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 127572,
+      "exact_memory_edges": 10480,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "projected_peak_live": 1597,
+      "private_word_cycles": 37744,
+      "phase_port_slack": {
+        "phase-0:load": 19,
+        "phase-0:store": 405,
+        "phase-1:load": 9,
+        "phase-1:store": 342,
+        "phase-2:load": 33,
+        "phase-2:store": 370,
+        "phase-3:load": 73,
+        "phase-3:store": 482
+      },
+      "instruction_sha256": "1162ae4547aeb78fa3bb831368acd236526d1bcb5555a4478cb15c5dabf7caa4",
+      "dataflow": "proved on both layouts"
+    },
+    {
+      "name": "midpoint",
+      "bank_groups": [
+        3,
+        4,
+        6,
+        7,
+        8,
+        11,
+        12,
+        14,
+        15,
+        16,
+        19,
+        20,
+        22,
+        23,
+        24,
+        26,
+        27,
+        28,
+        30,
+        31
+      ],
+      "bank_sites": 20,
+      "cycles": 902,
+      "scheduled_cycles": 902,
+      "peak_live": 1476,
+      "max_addr": 1475,
+      "slots": {
+        "alu": 10700,
+        "valu": 5367,
+        "load": 1672,
+        "store": 703,
+        "flow": 846
+      },
+      "address_forms_checked": 32,
+      "exact_edges": 137917,
+      "exact_memory_edges": 19912,
+      "temporal_frame": [
+        "proved",
+        "proved"
+      ],
+      "strict_frozen": "passed",
+      "projected_peak_live": 1565,
+      "private_word_cycles": 19240,
+      "phase_port_slack": {
+        "phase-0:load": 15,
+        "phase-0:store": 277,
+        "phase-1:load": 6,
+        "phase-1:store": 230,
+        "phase-2:load": 29,
+        "phase-2:store": 252,
+        "phase-3:load": 68,
+        "phase-3:store": 328
+      },
+      "instruction_sha256": "38d0a2b8bec101eef7babd3176e0007fa7b51596fffaeb2b65e061364e5d5773",
+      "dataflow": "proved on both layouts"
+    }
+  ],
+  "measured_cycle_peak_frontier": [
+    {
+      "name": "incumbent",
+      "bank_sites": 32,
+      "cycles": 895,
+      "peak_live": 1533
+    },
+    {
+      "bank_sites": 31,
+      "cycles": 896,
+      "peak_live": 1501,
+      "name": "previous:proposal-2"
+    },
+    {
+      "name": "midpoint",
+      "bank_sites": 20,
+      "cycles": 902,
+      "peak_live": 1476
+    },
+    {
+      "name": "store-slack",
+      "bank_sites": 4,
+      "cycles": 910,
+      "peak_live": 1402
+    },
+    {
+      "name": "scratch",
+      "bank_sites": 0,
+      "cycles": 912,
+      "peak_live": 1318
+    }
+  ]
+}
