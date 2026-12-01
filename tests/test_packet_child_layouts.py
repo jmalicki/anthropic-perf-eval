@@ -32,11 +32,43 @@ def test_typed_arm_covers_preserve_incumbent_and_masks():
     from solver.count_bounds.child_arm_layouts import PacketChild, materialize, project
     from solver.count_bounds.providers import Work
 
-    site = PacketChild(3, 1, 245, 90, tuple(range(8)), tuple(range(10, 18)), (1, 2))
+    site = PacketChild(3, 1, 245, 90, tuple(range(8)), tuple(range(10, 18)), (1, 2), tuple(range(100, 116)))
     problem, recipes = project([site])
     assert materialize(problem, recipes, problem.baseline) == {"child_arm_banks": []}
+    import pytest
+    with pytest.raises(ValueError, match="disjoint"):
+        project([site, site])
     costs = {recipes[p.id][2]: p.work for p in problem.providers}
     assert costs == {0: Work(alu=16), 1: Work(alu=8, valu=1, load=1, store=8),
                     2: Work(alu=8, valu=1, load=1, store=8), 3: Work(valu=1, load=2, store=16)}
     for p in problem.providers[1:]:
         assert materialize(problem, recipes, (p.id,)) == {"child_arm_banks": [recipes[p.id]]}
+
+
+def test_public_projection_rejects_a_second_reader_of_an_arm():
+    from solver.count_bounds.child_arm_layouts import discover
+
+    def op(i, engine, name, dest, *arguments):
+        return {"id": i, "engine": engine, "opcode": name, "dest": dest,
+                "srcs": [{"VReg": {"id": v}} for v in arguments]}
+    ops, groups = [], {}
+    for lane in range(8):
+        packet = 1000 + lane
+        fields = list(range(100 + 8 * lane, 108 + 8 * lane))
+        groups[str(packet)] = fields
+        ops.append(op(lane, "load", "vload", f"v{packet}_v", 7000 + lane))
+        for arm in (0, 1):
+            dst = 2000 + 8 * arm + lane
+            ops.append(op(dst, "alu", "^", f"v{dst}_s", 4000 + lane, fields[arm + 1]))
+    for arm in (0, 1):
+        groups[str(5000 + arm)] = list(range(2000 + 8 * arm, 2008 + 8 * arm))
+    choose = op(6000, "flow", "vselect", "v6000_v", 99, 5000, 5001)
+    choose["region"] = {"round": 2, "group": 1, "kind": "node_xor"}
+    graph = {"ssa_ops": ops + [choose], "vector_group_lanes": groups}
+    assert len(discover(graph)) == 1
+    extra = op(7001, "alu", "^", "v7001_s", 2000, 7)
+    graph["ssa_ops"].append(extra)
+    assert not discover(graph)
+    extra["srcs"] = []
+    extra["dep_ids"] = [2000]
+    assert not discover(graph)

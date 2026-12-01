@@ -3,6 +3,7 @@
 Local work omits the common select, pointer setup and surrounding graph.
 The bank options require a native lifetime certificate and a fitting allocation.
 """
+from collections import defaultdict
 from dataclasses import dataclass
 
 from .providers import Port, Problem, Provider, Work, validate_cover
@@ -17,6 +18,7 @@ class PacketChild:
     records: tuple[int, ...]
     incoming: tuple[int, ...]
     fields: tuple[int, int]
+    arm_ops: tuple[int, ...]
 
 
 def _sources(op):
@@ -27,7 +29,26 @@ def discover(schedule):
     """Recover the same original record and same XOR operand on both arms of every lane."""
     ops = schedule["ssa_ops"]
     groups = {int(k): tuple(v) for k, v in schedule["vector_group_lanes"].items()}
-    parent = {v: (b, i) for b, lanes in groups.items() for i, v in enumerate(lanes)}
+    parent = {}
+    for base, words in groups.items():
+        for i, word in enumerate(words):
+            if word in parent:
+                raise ValueError("ambiguous scalar lane ownership")
+            parent[word] = base, i
+    declared = {op["id"]: int(op["dest"][1:-2]) for op in ops if op.get("dest")}
+    readers = defaultdict(set)
+    for op in ops:
+        dependencies = (declared[d] for d in op.get("dep_ids", ()) if d in declared)
+        for operand in (*_sources(op), *dependencies):
+            readers[operand].add(op["id"])
+            for word in groups.get(operand, ()):
+                readers[word].add(op["id"])
+    # Some scheduler captures omit auxiliary operands. Reject annotated uses
+    # involving keep-live or debug pinning rather than assuming removability.
+    for op in ops:
+        if op.get("keep_live") or op.get("trace_id") is not None:
+            return []
+
     defs = {int(op["dest"][1:-2]): op for op in ops if op.get("dest")}
 
     def xor_inputs(v):
@@ -63,6 +84,9 @@ def discover(schedule):
         bit, left, right = operands
         if len(groups.get(left, ())) != 8 or len(groups.get(right, ())) != 8:
             continue
+        words = groups[left] + groups[right]
+        if len(set(words)) != 16 or any(readers[w] != {op["id"]} for w in words):
+            continue
         rows = [lane_pair(a, b) for a, b in zip(groups[left], groups[right])]
         if any(row is None for row in rows):
             continue
@@ -70,14 +94,19 @@ def discover(schedule):
         if len(fields) == 1 and region.get("group") is not None and region.get("round") is not None:
             sites.append(PacketChild(region["round"], region["group"], op["id"], bit,
                                      tuple(row[0] for row in rows), tuple(row[1] for row in rows),
-                                     fields.pop()))
+                                     fields.pop(), tuple(defs[w]["id"] for w in words)))
     return sites
 
 
 def project(sites):
     """Return the count relaxation and its materialization map for chosen disjoint sites."""
     inputs, outputs, providers, baseline, recipes = set(), [], [], [], {}
+    owned = set()
     for site in sites:
+        footprint = set(site.arm_ops) | {site.output}
+        if len(footprint) != 17 or owned.intersection(footprint):
+            raise ValueError("packet child providers require disjoint, complete XOR/select footprints")
+        owned.update(footprint)
         prefix = f"packet-child:{site.round}:{site.group}"
         output = Port(str(site.output), "mixed-child-v8")
         operands = tuple(sorted({
