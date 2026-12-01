@@ -478,3 +478,42 @@ def test_bits_flow_pairs_broadcast_high_and_emit_no_delta(tmp_path):
                    for o in setup)
     assert not any(o["opcode"] == "-" for o in setup)
     assert any(o["opcode"] == "select_choice" for o in sched["ssa_ops"])
+
+
+@pytest.mark.parametrize("rounds", [3, 6])
+def test_default_pair_form_is_the_broadcast_form_plus_exactly_the_delta_ops(tmp_path, rounds):
+    """Default (`sum`) op list, exactly and in order: it is the `broadcast` op list with, per
+    leaf pair, the delta's scalar subtraction and the `base + delta` add in place of the
+    `vbroadcast(t1)` of `high`, and the leaf selects reading the shared delta (one-op FMA form).
+    Nothing else differs, so the default emission is the pre-#257 one (also checked byte for
+    byte against pre-change builds at r2/b16, r3/b64, r4/b64, r4/b256 when the PR was made)."""
+    opts = dict(cached_select="bits-flow", tree_reduce_max_depth=2, merge_hash_stages=True,
+                index_form="mirrored", select_bit_source="path")
+    _, default = build(tmp_path, rounds, **opts)
+    _, bcast = build(tmp_path, rounds, cached_pair_high="broadcast", **opts)
+
+    def setup(o):
+        return (o.get("region") or {}).get("kind") == "cached_level_setup"
+
+    def key(o):
+        return (o["opcode"], o["engine"], (o.get("region") or {}).get("kind"), o.get("var_type"),
+                (o.get("source_info") or {}).get("phase"), (o.get("source_info") or {}).get("round"))
+
+    # Default: drop each pair's `t1 - t0` (scalar ALU) and turn `base + delta` (VALU add) into
+    # the high broadcast it equals; drop the delta broadcast (the vbroadcast right before it).
+    seq = []
+    pairs = 0
+    for o in default["ssa_ops"]:
+        if setup(o) and o["opcode"] == "-" and o["engine"] == "alu":
+            pairs += 1
+            continue
+        if setup(o) and o["opcode"] == "+" and o["dest"].endswith("_v"):
+            assert seq[-1][0] == "vbroadcast"  # the delta broadcast
+            seq[-1] = ("vbroadcast",) + seq[-1][1:]
+            continue
+        seq.append(key(o))
+    assert pairs == 3
+    assert seq == [key(o) for o in bcast["ssa_ops"]]
+    # Leaf selects: shared-delta (one-op FMA form) by default, plain (two-op) with broadcast.
+    fma_ops = lambda s: sorted(o["select_fma_vector_ops"] for o in s["ssa_ops"] if o["opcode"] == "select_choice")
+    assert fma_ops(default).count(1) - fma_ops(bcast).count(1) == fma_ops(bcast).count(2) - fma_ops(default).count(2)

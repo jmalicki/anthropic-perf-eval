@@ -548,6 +548,12 @@ def design_plans(ctx: Context, n_random: int, seed: int) -> list[list[list[str]]
             rows = baseline_rows(ctx)
             rows[r] = [pair_mode, "mobius"] + ["gather"] * (ctx.n_groups - 2)
             plans.append(rows)
+        # Both pair encodings at one level: separates the delta (bits only) from the base
+        # (bits or bits-flow) and the high vector (bits-flow only), `pairs_delta:d` from
+        # `pairs:d` - `pairs_high:d`, whatever the random plans happen to contain.
+        rows = baseline_rows(ctx)
+        rows[r] = ["bits", "bits-flow"] + ["gather"] * (ctx.n_groups - 2)
+        plans.append(rows)
     rng = random.Random(seed)
     plans += [random_rows(ctx, rng) for _ in range(n_random)]
     unique, seen = [], set()
