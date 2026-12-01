@@ -1,6 +1,6 @@
 # Endpoint fill: why the 895 idles at start-up and drain, and four rewrites that remove most of it
 
-**Status: analysis and certified window bounds only. No kernel was built.** Every number below is a property of a fixed op graph under the lane-relaxed window relaxation of [frontier-capacity.md](frontier-capacity.md) (vector ops split into eight lanes, the two arithmetic engines pooled at 60 lanes per cycle, scratch read-after-write edges only, capacity outside the window free). A smaller certified idle bound is a necessary condition for a shorter schedule of that graph, not a schedule. Floors are per emission.
+**Status:** sections 1 to 9 are analysis, certified window bounds and executed fragments; no full kernel was built for them. Section 10 reports 16-round builds, which are PROVED, PASSED and strict, with the code in #252 and #257. Apart from that, every number below is a property of a fixed op graph under the lane-relaxed window relaxation of [frontier-capacity.md](frontier-capacity.md) (vector ops split into eight lanes, the two arithmetic engines pooled at 60 lanes per cycle, scratch read-after-write edges only, capacity outside the window free). A smaller certified idle bound is a necessary condition for a shorter schedule of that graph, not a schedule. Floors are per emission.
 
 Result in one line: four local rewrites of the graded 895's op graph, none of which adds work, lower the certified endpoint idle from **339 to 222 lanes** (head 195 → 106, tail 144 → 116) and the conditional floor of that graph from **894 to 892**. The tail then matches every public kernel (116). The head stays 54 lanes above the 864's 52, and what is left of it is gated by the first data loads.
 
@@ -217,6 +217,8 @@ These touch neither the R4 parity nor the released startup issues, so they add t
 
 ## 10. 16-round measurement (build slot B, 2026-12-01)
 
+**Not reproducible from main** until #252 (header-read, pointer-increments) and #257 (cached-pair) land; the neighbourhood script (#261) is merged. The retained 894 kernel is `~/.cache/anthropic-perf-eval/frontier/894/cp_hr.plan_justify10.kernel.json` (sha256 `fbe896ce461ed57082a80aa7cd82f3958cdbcf4d651d2f1d3c89197c59352440`); its plan and pin are in #271. The header-read + pointer-increments 894 kernels were overwritten and are not retained.
+
 Protocol: `scripts/research/greedy_neighbourhood.py` (#261). The 895 plan is built as CONTROL and as VARIANT over the same 16 greedy settings: the plan's own, stagger 8 and 10, groups-in-flight 24, inflation 0.98, and flow, alu and load priority each put back to `key`, every one with and without justify 10. Every build is PROVED and PASSED.
 
 | Variant (rules appended last) | Justified points | Min | Lanes |
@@ -246,6 +248,6 @@ These are the certified window bounds of §1 (lane-relaxed, pooled arithmetic, s
 | 8 | 124 | 144 | 53,241 | 892 |
 | 10 | 124 | 144 | 53,241 | 892 |
 
-**The floor of the 894 op graph is 892, so the 2-cycle gap is the greedy's.** The three banked gains do not reach 893 because the greedy does not convert them, not because the op graph cannot. The levers are a schedule-side pass (a tail/head window CP-SAT with reallocation, as W3's tail-window result also showed) or the drain changes.
+**The relaxation bound of the 894 op graph is 892, so at most 2 cycles of the gap could be the scheduler's.** 892 is a lower bound under the lane-relaxed window relaxation, not a schedule. The three banked gains may stop at 894 because the greedy does not convert them; this bound does not rule out that the op graph itself needs 893 or 894. The levers are a schedule-side pass (a tail/head window CP-SAT with reallocation, as W3's tail-window result also showed) or the drain changes.
 
 Adding the fold and the ones-vector constants on top of this graph (`header+copies+vconst+c5-reassoc`) gives a net −42 lanes: head 105, tail 116, floor still 892. A floor of 891 needs −44 lanes.
