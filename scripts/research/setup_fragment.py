@@ -214,6 +214,77 @@ def broadcast_values(kernel=DEFAULT_KERNEL, seed=123, ssa_path=DEFAULT_SSA):
     return vals
 
 
+def record_values(kernel, ssa_path, ids, seed):
+    """Replay a native kernel and record lane 0 of what each SSA op in ``ids`` writes.
+
+    Ops the scheduler ran as scalar lanes (VALU shift) are not single slots; a shifted
+    ``base + delta`` is recomputed from its recorded operands.
+    """
+    d = json.loads(Path(ssa_path).read_text())
+    ops = {o["id"]: o for o in d["ssa_ops"]}
+    program = json.loads(Path(kernel).read_text())["instrs"]
+    by_pc = defaultdict(list)
+    for o in d["ops"]:
+        if o["id"] in ids and o.get("writes"):
+            # The kernel may hold pause bundles the schedule does not count: find the slot.
+            want = [str(x) for x in o["slot"]]
+            pc = next(pc for pc in range(o["cycle"], min(o["cycle"] + 8, len(program)))
+                      if want in [[str(x) for x in sl] for sl in program[pc].get(o["engine"], ())])
+            by_pc[pc].append(o)
+    m = fp.Machine(memory_image(seed), program, fp.DebugInfo(scratch_map={}), n_cores=1)
+    m.enable_pause = m.enable_debug = False
+    vals = {}
+    orig = m.step
+
+    pending = []  # writes commit at the end of the cycle: read them at the next step
+
+    def flush(core):
+        for o in pending:
+            vals[o["id"]] = core.scratch[o["writes"][0]]
+        pending.clear()
+
+    def step(instr, core):
+        flush(core)
+        pending.extend(by_pc.get(core.pc - 1, ()))
+        orig(instr, core)
+
+    m.step = step
+    m.run()
+    flush(m.cores[0])
+    by_dest = {int(o["dest"][1:].split("_")[0]): o["id"] for o in d["ssa_ops"] if o.get("dest")}
+    for oid in ids:
+        if oid not in vals and ops[oid]["opcode"] == "+":
+            a, b = (by_dest[s["VReg"]["id"]] for s in ops[oid]["srcs"])
+            vals[oid] = (record_values(kernel, ssa_path, {a, b}, seed)[a]
+                         + record_values(kernel, ssa_path, {a, b}, seed)[b]) % 2 ** 32
+    return vals
+
+
+def pair_roots(ssa_path):
+    """(base, high) SSA ids of every cached-level leaf pair a SelectChoice reads: arms whose
+    false operand is a vbroadcast (the lane-uniform node table)."""
+    d = json.loads(Path(ssa_path).read_text())
+    by_dest = {int(o["dest"][1:].split("_")[0]): o for o in d["ssa_ops"] if o.get("dest")}
+    pairs = set()
+    for o in d["ssa_ops"]:
+        if o["opcode"] != "select_choice":
+            continue
+        hi, lo = (by_dest.get(s["VReg"]["id"]) for s in o["srcs"][1:3])
+        if hi and lo and lo["opcode"] == "vbroadcast":
+            pairs.add((lo["id"], hi["id"]))
+    return sorted(pairs)
+
+
+def lowering_pairs_from_build(ssa_path, kernel):
+    """Native lowering read from a compiler build (any shape): the cone of its pair arms."""
+    ssa = load_ssa(ssa_path)
+    roots = [x for pair in pair_roots(ssa_path) for x in pair]
+    ops = native_ops(roots, ssa)
+    by = {o.name: o for o in ops}
+    live = {by[f"n{r}"].dst: f"b:{r}" for r in roots}
+    return Lowering("native-build", ops, live, note=f"compiler build {Path(ssa_path).name}: cone of the pair arms")
+
+
 # ============================================================================
 # Lowerings
 # ============================================================================
@@ -693,7 +764,7 @@ def evaluate(lowering, window, expected, deadlines=None, cpsat=False):
                      "lower_bound": s.lower_bound, "optimal": s.makespan == s.lower_bound,
                      "bound_parts": s.bound_parts, "issues": issue_counts(bundles), "scratch_words": words,
                      "late": sorted(v for v, c in s.ready_by.items()
-                                    if deadlines and c > deadlines[lowering.live_outs[v]]),
+                                    if deadlines and c > deadlines.get(lowering.live_outs[v], 10 ** 9)),
                      "checked": f"live-outs vs 895 replay values, memory outside staging unchanged, "
                                 f"seeds {list(SEEDS)}"}
         if mode == "alone" and cpsat:
@@ -740,7 +811,9 @@ FRAGMENTS = {
 }
 
 
-def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False):
+def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False, build=None):
+    """``build``: (scheduler JSON, kernel) of a compiler build whose pair arms replace the
+    895's as the native side of ``cached-pairs`` (any shape that selects at depths 1 and 2)."""
     ssa = load_ssa(ssa_path)
     expected = {seed: broadcast_values(kernel, seed, ssa_path) for seed in SEEDS}
     deadlines = first_use(ssa_path)
@@ -755,6 +828,16 @@ def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False)
     elif name == "cached-pairs":
         lows = [lowering_pairs_native(ssa), lowering_pairs_high_bcast(ssa)]
         roots = [h for _b, _d, h in PAIRS]
+        if build is not None:
+            b_ssa, b_kernel = build
+            ids = {x for pair in pair_roots(b_ssa) for x in pair}
+            want = {b for b, _d, _h in PAIRS} | {h for _b, _d, h in PAIRS}
+            for seed in SEEDS:
+                got = record_values(b_kernel, b_ssa, ids, seed)
+                if sorted(got.values()) != sorted(expected[seed][i] for i in want):
+                    raise AssertionError(f"build pair values differ from the 895's (seed {seed})")
+                expected[seed].update({f"b:{i}": v for i, v in got.items()})
+            lows = [lowering_pairs_from_build(b_ssa, b_kernel)] + lows
     else:
         raise KeyError(name)
     window = max(deadlines[r] for r in roots)
@@ -794,8 +877,10 @@ def main():
     p.add_argument("--fragment", choices=sorted(FRAGMENTS), action="append")
     p.add_argument("--json", type=Path)
     p.add_argument("--cpsat", action="store_true", help="exact cycles-to-ready per lowering (1 worker, 10 s)")
+    p.add_argument("--build", nargs=2, type=Path, metavar=("SSA_JSON", "KERNEL"),
+                   help="cached-pairs: also the pair arms of this compiler build (native-build)")
     a = p.parse_args()
-    res = [run_fragment(f, cpsat=a.cpsat) for f in (a.fragment or sorted(FRAGMENTS))]
+    res = [run_fragment(f, cpsat=a.cpsat, build=a.build) for f in (a.fragment or sorted(FRAGMENTS))]
     if a.json:
         a.json.write_text(json.dumps(res, indent=1))
     print(markdown(res))

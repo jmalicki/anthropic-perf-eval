@@ -203,6 +203,32 @@ This question came from W2: which startup load roots can be freed? The search us
   3925396509 and 4251993797 have depth-4 forms. Byte assembly (`(b3 << 24) | … | b0`) needs at least 5–6 ALU levels, so the vector would be ready by cycle 7–8 at the earliest.
 - **What this means for startup.** The two earliest hash constants (first uses at cycles 6 and 7) must stay `const` loads or `add_imm`. Only C5 (first use 126) and 4251993797 (first use 11) have the slack for an ALU-only source. That source costs about 8–10 ALU lanes each, in idle startup cycles.
 
+### 3b. Change #2 implemented (PR #257): the gate and the 16-round build
+
+The compiler change is in #257, made during build slot B. A bits-flow pair's `high` is now `vbroadcast(t1)`. The delta is emitted only for `bits` leaves. Bits-flow leaf selects are plain SelectChoices, and their FMA form shares `high − base` per pair through CP-SAT CSE groups.
+
+**Gate.** The rung `setup/cached-pairs-build/lane-bound` reads the native side from a reduced compiler build, r4/b64 (flags in `PAIR_BUILD_FLAGS`). Its live-out values are checked against the 895's pair values on both seeds.
+
+| Native side | Lanes | Lane-bound cycles | Cycles to ready |
+|---|---:|---:|---:|
+| Old emitter | 90 | 21 | 10 |
+| New emitter | 55 | 20 | 6 |
+| `pair-high-bcast` reference | 55 | 20 | 6 |
+
+Verdict: **LOSE by 1 → MATCH**. Cycles to ready are CP-SAT optimal in all three rows.
+
+These numbers come from a build made while the slot was held. Its `--build` path is exercised in `setup_fragment.py`. The rung's own subprocess build has not been run here, because the slot was released.
+
+**Reduced builds.** r2/b16, r3/b64, r4/b64 and r4/b256 all change by −9, −27, −27 and −27 lanes, with no change in cycles or peak scratch. Each is PROVED, PASSED and SSA-equivalent to the old form.
+
+**16 rounds.** One rebuild of the 895 plan:
+- **896 cycles** against 895. PROVED, PASSED, strict upstream.
+- −27 lanes and −6 SSA ops.
+- Peak scratch 1,533 → 1,501.
+- The schedule's slot occupancy diverges from cycle 1.
+
+This is a gain at reduced size that does not yet carry through end to end. The greedy perturbation costs one cycle at 16 rounds.
+
 ## 4. Compiler changes as solver choices
 
 1. **Optional pair delta** (change #2, first to implement).
