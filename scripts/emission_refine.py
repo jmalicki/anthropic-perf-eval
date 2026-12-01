@@ -31,6 +31,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="emission_structure refine", description=__doc__)
     es.add_output_arguments(parser)
     parser.add_argument("--table", help="SSA cost table for the selected output contract (values-only is calibrated on first use)")
+    parser.add_argument("--execution-contract", choices=("graded", "per-yield", "per-yield-wrapped"),
+                        help="execution contract (default: seed contract, otherwise per-yield-wrapped)")
     parser.add_argument("--seed-plan", help="start from an existing access plan and its recorded rewrite choices")
     parser.add_argument("--max-changed-rounds", type=int, default=1, help="number of rounds a local solve can change")
     parser.add_argument("--budget", type=int, default=40, help="maximum local CP-SAT proposals")
@@ -84,13 +86,21 @@ def main(argv=None):
     if args.max_changed_rounds < 1:
         parser.error("--max-changed-rounds must be positive")
     ctx = es.Context(select_bit_source="path", values_only=args.values_only)
-    if args.table or ctx.values_only:
+    replay_only = (args.seed_plan and not any((args.budget, args.place, args.rewrites, args.packet_budget,
+                    args.tree_prefix_budget, args.memory_budget, args.bank_pointer_budget,
+                    args.two_bit_budget, args.packet_address_budget)))
+    if replay_only:
+        table = None  # No proposal needs a calibrated predictor; replay the seed directly.
+    elif args.table or ctx.values_only:
         with tempfile.TemporaryDirectory() as tmp:
             table = es.load_or_calibrate(ctx, args.table, tmp)
     else:
         table, _ = es.derive_table(ctx)
     options = pinned.PRIO | pinned.ALL3 | {"select_bit_source": "path", "values_only": ctx.values_only}
     seed = load_plan(args.seed_plan) if args.seed_plan else None
+    contract = args.execution_contract or (seed or {}).get("build_options", {}).get("execution_contract")
+    if contract is not None:
+        options["execution_contract"] = contract
     options.update(seed_rewrites(seed))
     options.update(seed_packet_options(seed))
     try:
@@ -112,14 +122,15 @@ def main(argv=None):
             requested_subset = trial.get(ROUTE_SUBSET)
             if requested_subset is not None and not scratch_routes_applied(requested_subset, stats):
                 raise ValueError(f"scratch route sites {requested_subset} did not apply to the seed graph")
-            counts = None if stats["budget_exceeded"] else cycle_counts(instrs, stats["cycles"])
+            counts = None if stats["budget_exceeded"] else cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
             cycles = None if counts is None else counts["cycles"]
             if cycles is not None:
                 # Include pause bundles, which consume flow issue slots on the frozen machine.
                 slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "alu", "valu", "flow")}
                 demand = {"load": slots["load"], "flow": slots["flow"], "compute": es.VLEN * slots["valu"] + slots["alu"]}
-                predicted = es.issue_demand(table.predict(rows))
-                offsets = {k: v - predicted[k] for k, v in demand.items()}
+                if table is not None:
+                    predicted = es.issue_demand(table.predict(rows))
+                    offsets = {k: v - predicted[k] for k, v in demand.items()}
         except scheduler_rs.ScratchBudgetExceeded:
             cycles = None
         trace.append({"source": source, "plan": plan_document(rows, ctx.forest_height, build_options=dict(trial)),

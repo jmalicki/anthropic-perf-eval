@@ -47,7 +47,7 @@ def measure(seed, out, save=None):
     if selected is not None and selected != sum(min(prefix[r], n) for r, n in candidates.items()):
         raise ValueError("two-bit path compiler hits differ from requested eligible prefixes")
     row = {
-        PREFIX: prefix, **cycle_counts(instrs, stats["cycles"]),
+        PREFIX: prefix, **cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops")),
         "peak": stats["peak_live"], "candidates": candidates, "selected": selected or 0,
         "slots": {key: sum(len(bundle.get(key, ())) for bundle in instrs) for key in ENGINES},
     }

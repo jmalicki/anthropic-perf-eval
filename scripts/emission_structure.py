@@ -1381,7 +1381,7 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
     emitted = emission_counts(sched)
     predicted = table.predict(rows)
     rep = sr.analyze(sched)
-    accounted = cycle_counts(instrs, stats["cycles"])
+    accounted = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
     proved = check({"instrs": instrs}, sched).ok
     passed = (not stats["budget_exceeded"]) and validate_kernel(
         instrs, ctx.forest_height, ctx.batch_size, ctx.rounds, 123, values_only=ctx.values_only)

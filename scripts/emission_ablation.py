@@ -195,7 +195,7 @@ def run_config(name, options, args, workdir):
     except Exception as e:  # the simulator rejects the kernel, e.g. a write outside the scratch space
         print(f"  {name}: kernel crashed in the simulator: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
         passed = False
-    accounted = cycle_counts(instrs, stats["cycles"])
+    accounted = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
     row = {
         "name": name,
         "options": options,

@@ -94,7 +94,7 @@ def measure(rows, options, count):
         return {"scratch_exceeded": True, "peak_live": stats.get("peak_live")}
     if not validate_kernel(instrs, 10, 256, 16, 123, values_only=trial["values_only"]):
         raise ValueError(f"packet_groups={count} failed simulator validation (values_only={trial['values_only']})")
-    accounted = cycle_counts(instrs, stats["cycles"])
+    accounted = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
     slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "flow", "store", "alu", "valu")}
     return {"cycles": accounted["cycles"], "simulator_cycles": accounted["cycles"], "scheduled_cycles": accounted["scheduled_cycles"], "cycle_format": accounted["cycle_format"],
             "peak_live": stats.get("peak_live"), "transform_sites": stats.get("transform_sites", []),

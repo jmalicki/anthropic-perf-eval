@@ -327,7 +327,7 @@ def test_refine_scopes_graph_choices_to_incumbent_and_persists_winning_options(m
     import generate_ssa_kernel
 
     monkeypatch.setitem(sys.modules, "generate_ssa_kernel", SimpleNamespace(
-        cycle_counts=lambda instrs, scheduled: {"cycles": instrs.cycles, "scheduled_cycles": scheduled,
+        cycle_counts=lambda instrs, scheduled, **kwargs: {"cycles": instrs.cycles, "scheduled_cycles": scheduled,
                                                 "empty_bundles": 0, "verified_shape": True, "cycle_format": 2},
         cycle_breakdown=generate_ssa_kernel.cycle_breakdown))
     table = SimpleNamespace(to_json=lambda: {}, predict=lambda rows: {})
