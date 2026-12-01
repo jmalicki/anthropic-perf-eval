@@ -58,3 +58,76 @@ pub(crate) fn mark_header_constants(program: &mut SsaProgram, shape: HeaderShape
     }
     1
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kernel_builder::SsaEmitContext;
+    use crate::types::{constant_producers, Engine, Operand, SsaOp};
+
+    fn program(with_header_vload: bool) -> SsaProgram {
+        let mut emit = SsaEmitContext::new();
+        emit.reserve_zero_vreg();
+        let six = emit.emit_const_choice(6);
+        let _ten = emit.emit_const_choice(10);
+        let _sum = emit.emit_alu(Opcode::Add, six, six);
+        let mut ops = emit.ops;
+        if with_header_vload {
+            let v = crate::types::VReg::vector(emit.next_vreg_id);
+            let mut vload = SsaOp::new(0, Engine::Load, Opcode::Vload, Some(v),
+                                       vec![Operand::VReg(emit.zero_vreg.unwrap())]);
+            vload.mem_loc = Some(MemLocation::block(MemRegion::Header, 0, VLEN as u32));
+            ops.insert(0, vload);
+            emit.next_vreg_id += 1;
+        }
+        SsaProgram {
+            ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        }
+    }
+
+    const SHAPE: HeaderShape = HeaderShape { rounds: 4, n_nodes: 2047, batch_size: 64, forest_height: 10 };
+
+    /// Without lane constants the producer map is the old one: per value, the first op (in op
+    /// order) whose `produces_constant` is that value, lane 0.
+    #[test]
+    fn producers_without_lanes_are_the_first_constant_ops() {
+        let p = program(true);
+        let got = constant_producers(&p.ops, false);
+        for (v, ps) in &got {
+            let first = p.ops.iter().position(|o| o.produces_constant == Some(*v)).unwrap();
+            assert_eq!(ps[0], (first, 0));
+        }
+        assert!(p.ops.iter().all(|o| o.lane_constants.is_none()));
+    }
+
+    #[test]
+    fn marking_records_the_build_shape_on_the_header_vload_only() {
+        let mut p = program(true);
+        assert_eq!(mark_header_constants(&mut p, SHAPE), 1);
+        let marked: Vec<_> = p.ops.iter().filter(|o| o.lane_constants.is_some()).collect();
+        assert_eq!(marked.len(), 1);
+        assert_eq!(marked[0].lane_constants.as_ref().unwrap()[..4], [Some(4), Some(2047), Some(64), Some(10)]);
+        assert!(marked[0].lane_constants.as_ref().unwrap()[4..].iter().all(Option::is_none));
+        // Another shape gives other values (never reused).
+        let mut q = program(true);
+        mark_header_constants(&mut q, HeaderShape { rounds: 16, batch_size: 256, ..SHAPE });
+        let lanes = q.ops.iter().find_map(|o| o.lane_constants.clone()).unwrap();
+        assert_eq!(lanes[..4], [Some(16), Some(2047), Some(256), Some(10)]);
+        // The lanes are producers: value 64 (batch) at the vload, lane 2.
+        assert_eq!(constant_producers(&p.ops, false)[&64][0], (0, 2));
+    }
+
+    #[test]
+    fn no_header_vload_no_change() {
+        let mut p = program(false);
+        let before: Vec<_> = p.ops.iter().map(|o| o.const_alternatives.clone()).collect();
+        assert_eq!(mark_header_constants(&mut p, SHAPE), 0);
+        assert!(p.ops.iter().all(|o| o.lane_constants.is_none()));
+        assert_eq!(p.ops.iter().map(|o| o.const_alternatives.clone()).collect::<Vec<_>>(), before);
+    }
+}
