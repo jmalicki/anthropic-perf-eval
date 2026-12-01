@@ -165,3 +165,17 @@ def test_correlated_path_envelope_exports_actual_work():
     assert [(s.id,[(p,w.alu,w.flow) for p,w in s.providers]) for s in env.scenarios]==[
         ('key.0',[('branch.0',1,2),('branch.1',4,2)]),
         ('key.1',[('branch.0',4,2),('branch.1',1,2)])]
+
+
+def test_correlated_envelope_integrates_with_path_aware_core_when_present():
+    from solver.control_dispatch.paths import correlated_envelope
+    from solver.count_bounds import providers as api
+    if not hasattr(api,'PathEnvelope'):
+        pytest.skip('path-aware provider API is a separate dependency')
+    source,mid,out=(api.Port(name,'value') for name in ('source','mid','out'))
+    a=api.Provider('branch.0',(source,),(mid,),api.Work(alu=4,flow=2))
+    b=api.Provider('branch.1',(mid,),(out,),api.Work(alu=4,flow=2))
+    problem=api.Problem((source,),(out,),(a,b),('branch.0','branch.1'))
+    result=api.solve(problem,paths=correlated_envelope(api))
+    assert result['status']=='OPTIMAL' and result['objective']==4
+    assert result['path_coverage_complete'] and set(result['modeled_paths'])=={'key.0','key.1'}
