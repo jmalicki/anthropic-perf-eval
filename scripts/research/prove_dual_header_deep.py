@@ -1,5 +1,6 @@
 """Check the cloned dual-header diagnostic by composing two arm proofs."""
 import argparse
+import importlib.util
 import json
 from pathlib import Path
 
@@ -14,6 +15,10 @@ def main():
     args = ap.parse_args()
     d = args.directory
     read = lambda p: json.loads((d / p).read_text())
+    module_path = Path(__file__).resolve().parents[2] / 'docs/research/adaptive-retiming/region_machine.py'
+    spec = importlib.util.spec_from_file_location('region_machine', module_path)
+    region = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(region)
     portable = read('portable.ssa.json')
     dual = read('dual.kernel.json')['instrs']
     arms = {h: (read(f'{h}.kernel.json')['instrs'], read(f'{h}.ssa.json')) for h in (7, 8)}
@@ -28,7 +33,11 @@ def main():
         raise ValueError('dual image does not contain the checked guard and unchanged arms')
     for header in (7, 8):
         code, sched = arms[header]
-        if sched['max_addr'] >= 1534:
+        # Reconstruct all physical slot reads and writes, including vector lanes.
+        # region.load also rejects PC transfer, pause and halt inside an arm.
+        _, _, slots, _ = region.load(d / f'{header}.kernel.json', d / f'{header}.ssa.json')
+        if any(word >= 1534 or word < 0 for slot in slots.values()
+               for word in (*slot['reads'], *slot['writes'])):
             raise ValueError('guard overlaps arm scratch')
         index = header + 2047
         values = index + 256
