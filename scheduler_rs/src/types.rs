@@ -835,6 +835,18 @@ pub fn compute_const_encodings_alu_ready(
     available: &HashSet<i64>,
     max_count: usize,
 ) -> Vec<ConstEncoding> {
+    compute_const_encodings_alu_ready_depth(value, available, max_count, Some(4))
+}
+
+/// `compute_const_encodings_alu_ready` with an explicit derivation-depth limit (`None`: no
+/// limit, every value may be derived from available operands; used when header lanes are
+/// constant producers, so that e.g. 255 = 10 + 245 is offered).
+pub fn compute_const_encodings_alu_ready_depth(
+    value: i64,
+    available: &HashSet<i64>,
+    max_count: usize,
+    max_alu_depth: Option<usize>,
+) -> Vec<ConstEncoding> {
     if max_count == 0 {
         return vec![];
     }
@@ -842,7 +854,7 @@ pub fn compute_const_encodings_alu_ready(
         enable_add_imm: false,
         enable_load: false,
         enable_alu: true,
-        max_alu_depth: Some(4), // keep derivation chain short
+        max_alu_depth, // Some(4) by default: keep derivation chains short
     };
     let all = compute_const_encodings_with_flags(value, flags);
     all.into_iter()
