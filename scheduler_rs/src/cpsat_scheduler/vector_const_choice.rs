@@ -218,19 +218,24 @@ impl Plan {
             if resolution.absent_roots.contains(&ops[*def].id) {
                 continue;
             }
-            let mut readers: Vec<usize> = readers
+            // (reader, reads in the resolved program) for every conditional read of this value
+            let conditional: Vec<(usize, bool)> = self
+                .sites
                 .iter()
-                .copied()
-                .filter(|&r| !self.sites.iter().any(|s| s.idx == r && s.root == *def && taken(s)))
+                .flat_map(|s| {
+                    let root = (s.root == *def).then_some((s.idx, !taken(s)));
+                    let operand = match &s.alt {
+                        AltOperands::Derive { operands, .. } if operands.contains(def) => Some((s.idx, taken(s))),
+                        _ => None,
+                    };
+                    root.into_iter().chain(operand)
+                })
                 .collect();
-            for s in self.sites.iter().filter(|s| taken(s)) {
-                if let AltOperands::Derive { operands, .. } = &s.alt {
-                    if operands.contains(def) && !readers.contains(&s.idx) {
-                        readers.push(s.idx);
-                    }
-                }
-            }
+            let mut readers: Vec<usize> =
+                readers.iter().copied().filter(|r| !conditional.iter().any(|(x, _)| x == r)).collect();
+            readers.extend(conditional.iter().filter(|(_, on)| *on).map(|(r, _)| *r));
             readers.sort_unstable();
+            readers.dedup();
             out.push((*vreg, *def, readers, delta.clone()));
         }
         out
