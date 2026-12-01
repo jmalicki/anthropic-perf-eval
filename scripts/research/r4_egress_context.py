@@ -32,6 +32,22 @@ def check_selected_egress(retirement, old_readers, native_inputs, donor_inputs,
         raise ValueError("selected cut omits a donor R4 offset or its paid consumer")
 
 
+def extra_mask_retirement(mask, removed, held):
+    """Credit the broadcast once when its readers retire and its source is reserved."""
+    if mask is None:
+        return set()
+    slot = tuple(mask["retired_issue"])
+    scalar_source = tuple(mask["reserved_scalar_source"])
+    readers = set(map(tuple, mask["all_readers"]))
+    if slot[1] != "valu" or work({slot}) != mask["work"] or not readers:
+        raise ValueError("invalid R4 mask broadcast witness")
+    if slot in removed | held or readers - removed:
+        return set()
+    if scalar_source not in held or scalar_source in removed:
+        return set()
+    return {slot}
+
+
 def apply_egress(arm, startup_arm, witness, sections):
     indices = [i for i, trial in enumerate(arm["trials"]) if set(trial["sections"]) == sections]
     if len(indices) != 1:
@@ -65,17 +81,26 @@ def apply_egress(arm, startup_arm, witness, sections):
     credit = work(retirement)
     if credit != witness["native_only_credit"]:
         raise ValueError("R4 issue price differs from the witnessed retirement")
+    held = set().union(*(set(map(tuple, startup_arm[field])) for field in (
+        "literal_binding_reservations", "held_adapter_producers", "held_control", "held_deep_raw_sources"
+    )))
+    held.update(map(tuple, startup_arm["raw"][index]["held_shallow_sources"]))
+    mask_retirement = extra_mask_retirement(witness.get("additional_mask_broadcast"),
+                                             removed_native | retirement, held)
+    credit = work(retirement | mask_retirement)
     before = startup_trial["remaining"]
     return {"seed": witness["seed"], "header": witness["header"], "trial": index,
             "native_only_credit": credit, "before": before,
             "remaining_before_frame_and_calendar": {key: value + credit[key] for key, value in before.items()},
-            "retired_native_issues": sorted(retirement),
+            "retired_native_issues": sorted(retirement | mask_retirement),
+            "retired_mask_broadcast": sorted(mask_retirement),
             "verified_native_readers": len(old_readers), "verified_donor_ports": len(ports)}
 
 
 def load_receipt(path):
     raw = path.read_bytes()
-    return json.loads(gzip.decompress(raw)), hashlib.sha256(raw).hexdigest()
+    decoded = gzip.decompress(raw) if raw.startswith(b"\x1f\x8b") else raw
+    return json.loads(decoded), hashlib.sha256(raw).hexdigest()
 
 
 def main():

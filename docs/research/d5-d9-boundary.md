@@ -51,7 +51,7 @@ Without setup or the late change, 861's demand-only arithmetic rises from a wors
 
 The original native D5 entry reads a binary bit from each lazy R4 hash. The joined public prefix and deep providers already charge all 256 signed offsets `L | 0xfffffffe`, each computed from its full lazy R4 word `L`. The nine donor replays resolve every offset to its actual pre-dispatch D5 address FMA. The selected ownership sets retain all 256 native full hash words, remove all 32 readers of old native parity, and retain every paid donor offset and its reader. This permits retiring the 40 ALU and 27 VALU operations that supplied the old bits. The proof counts the retirement once, even when a region boundary and startup pass both see the same physical issue.
 
-The same check passes when all six exterior sections are selected. Adding that retirement to the all-six count moves the seven-word arm from 43 to 299 pooled lanes of slack and the eight-word arm from 45 to 301. Both retain 26 LOAD and 19 FLOW slots of slack. Peak ALU and VALU usage becomes 10,061 and 5,155 on seven words and 10,051 and 5,156 on eight words. The totals fit the original engine caps before frame repair and calendar placement. The D8/D9 charges remain included. An exterior selection that retains an old parity reader or omits a paid donor offset cannot claim this credit. [Exterior issue ownership](whole-tape-exterior-ownership.md#closing-the-cuts)
+The same check passes when all six exterior sections are selected. All 1,218 old readers of the shared parity-mask broadcast also retire on both layouts, and its scalar source stays reserved. The checker releases the broadcast once, for another eight lanes. The total 264-lane retirement moves the seven-word arm from 43 to 307 pooled lanes of slack and the eight-word arm from 45 to 309. Both retain 26 LOAD and 19 FLOW slots of slack. Peak ALU and VALU usage becomes 10,061 and 5,154 on seven words and 10,051 and 5,155 on eight words. The totals fit the original engine caps before frame repair and calendar placement. The D8/D9 charges remain included. An exterior selection that retains an old parity reader or omits a paid donor offset cannot claim the retirement. [Exterior issue ownership](whole-tape-exterior-ownership.md#closing-the-cuts)
 
 ## Reproduction
 
@@ -65,7 +65,7 @@ python -m scripts.research.d5_d9_boundary "$OUT/graded/graded" 7 \
 python -m pytest -q tests/test_d5_d9_boundary.py tests/test_ssa_slot_cut.py
 ```
 
-Apply the R4 egress witness to an explicit selection using its matching whole-tape ownership and startup receipts.
+Generate the R4 egress witness using the [startup and parity replay](exterior-startup-dce.md#replay). Apply it to an explicit selection using its matching whole-tape ownership and startup receipts.
 
 ```sh
 python -m scripts.research.r4_egress_context "$OWNERSHIP" "$STARTUP" "$R4_EGRESS" \
