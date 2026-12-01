@@ -33,3 +33,17 @@ def test_empty_or_undersized_backing_and_plan_precedence():
         build_kernel_with_args(rounds=8,batch_size=8,forest_height=4, encoded_gather_depth=4)
     with pytest.raises(ValueError, match="encoded_gather_in_place"):
         build_kernel_with_args(rounds=4,batch_size=8,forest_height=4, encoded_gather_in_place=True)
+
+
+def test_reopen_encoded_seed_and_drop_graph_bound_choice_on_other_rows(tmp_path):
+    from scripts.emission_encoded_gather_choices import search
+    from scripts.emission_memory_choices import without_graph_choices
+
+    rows = [["bits"]] + [["gather"]] * 3
+    options = dict(use_greedy=True, values_only=True, encoded_gather_depth=3, encoded_gather_in_place=True)
+    changed = without_graph_choices(options)
+    assert changed["encoded_gather_depth"] is None and not changed["encoded_gather_in_place"]
+    _, report = search(rows, options, 3, tmp_path, 3)
+    assert [entry["encoding"] for entry in report["encodings"]] == ["tree", "raw", "values"]
+    assert all(entry["temporal_frame"] == ["proved", "proved"] for entry in report["encodings"][1:])
+    assert report["best_cycles"] <= report["seed_cycles"]

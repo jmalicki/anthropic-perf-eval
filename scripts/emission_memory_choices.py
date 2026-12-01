@@ -81,6 +81,9 @@ def without_graph_choices(options):
     for name in (ROUTE_SITE, ROUTE_SUBSET, PACKET_ADDRESS_REUSE):
         if result.get(name) is not None:
             result[name] = None
+    if result.get("encoded_gather_depth") is not None:
+        result["encoded_gather_depth"] = None
+        result["encoded_gather_in_place"] = False
     if result.get("address_forms"):
         result["address_forms"] = None
     if result.get(PACKET_ADDRESS_FLOW_BIAS):

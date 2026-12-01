@@ -312,6 +312,7 @@ def main(argv=None):
             raise RuntimeError("packet address search did not reproduce the seed")
         best = address["best_cycles"]
         trace.append({"source": "packet_address", "plan": doc.copy(), **address})
+    encoded_parents = [(options, best)]
     if args.provider_budget:
         from scripts.emission_provider_choices import candidate, discover, verify
         from solver.count_bounds.providers import solve as solve_providers
@@ -355,19 +356,25 @@ def main(argv=None):
                         cycles, _ = evaluate(rows, "provider cover", trial, capture=capture,
                                              validator=check_candidate)
                         trace[-1]["cover"] = cover
+                        if cycles is not None and args.encoded_gather_choice is not None:
+                            encoded_parents.append((trial, cycles))
                         if cycles is not None and cycles < best:
                             options, best = trial, cycles
     if args.encoded_gather_choice is not None:
         from scripts.emission_encoded_gather_choices import search
         rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
-        with tempfile.TemporaryDirectory() as tmp:
-            options, encoded = search(rows, pinned.SHAPED | options, args.encoded_gather_choice, tmp, ctx.forest_height)
-        if encoded["seed_cycles"] != best:
-            raise RuntimeError("encoded gather comparison did not reproduce its seed")
-        best = encoded["best_cycles"]
-        if "address_forms" in options:
-            doc["address_forms"] = options["address_forms"]
-        trace.append({"source": "encoded_gather", **encoded})
+        # A slower address cover can win once a gather producer changes the graph.
+        # Keep each verified parent in this bounded search. Scratch failures and
+        # measured local scores are not reusable exclusions on other covers.
+        for parent, parent_cycles in encoded_parents:
+            with tempfile.TemporaryDirectory() as tmp:
+                trial, result = search(rows, pinned.SHAPED | parent, args.encoded_gather_choice,
+                                       tmp, ctx.forest_height)
+            if result["seed_cycles"] != parent_cycles:
+                raise RuntimeError("encoded gather comparison did not reproduce its parent")
+            trace.append({"source": "encoded_gather", "parent_address_forms": parent.get("address_forms"), **result})
+            if result["best_cycles"] < best:
+                options, best = trial, result["best_cycles"]
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options
