@@ -258,7 +258,7 @@ Each variant rematerialises the address forms and records cycles on both layouts
 - per lane it stores the false-arm word to the bank word, then the true-arm word to the selected address, with memory location `Pair{bank+i, sink+i}`, so the lanes never alias;
 - it reloads the bank as the selected vector and keeps the original vector XOR.
 
-The dump words are in the disposable index or value arrays (frame-safe). The header variant (graded-only) would need a cross-region location, which `MemOffset::Pair` cannot express, so it is not implemented. Under contract-spec's input-overwrite contract (`solver.memory_contract.MemoryContract`; Rust `kernel_builder::memory_contract`), the route as written stays legal under `frame-preserving`: it writes only leased `indices` and `values` windows, and frame-preserving allows overwriting indices under values-only. When the Rust contract lands, the route's window choice should keep a window only if `spec.memory_contract.may_write(region)`. A header-sink variant, if ever added, must be gated by `may_write(ContractRegion::Header)`, not by an ad hoc flag. Every NW-A result is frame-preserving. A unit test (`routed_child_arms_select_by_store_address_and_preserve_the_image`) is written but not run. The chooser now prints route rows as `child_arm_banks` options.
+The dump words are in the disposable index or value arrays (frame-safe). The header variant (graded-only) would need a cross-region location, which `MemOffset::Pair` cannot express, so it is not implemented. Under contract-spec's input-overwrite contract (`solver.memory_contract.MemoryContract`; Rust `kernel_builder::memory_contract`), the route as written stays legal under `frame-preserving`: it writes only leased `indices` and `values` windows, and frame-preserving allows overwriting indices under values-only. When the Rust contract (#263) lands, the route's window choice should keep a window only if `spec.memory_contract.may_write(memory_contract::benchmark::INDICES)` (or `VALUES`). A header-sink variant, if ever added, must be gated by `may_write(benchmark::HEADER)`, not by an ad hoc flag. Every NW-A result is frame-preserving. The unit test `routed_child_arms_select_by_store_address_and_preserve_the_image` passes, locally (`./scripts/test.sh rust-shallow -- pack_xor`) and in CI. The chooser now prints route rows as `child_arm_banks` options.
 
 ## Session results (16 rounds, slot B, 2026-12-01)
 
@@ -307,6 +307,37 @@ Making the route pay needs per-site or rotating banks (the 880 uses 4 reused ban
 - **At 6 rounds the compiler's overlap choice pays monotonically:** −1 cycle per 8 sites, about the loaded rung's "lanes bind" prediction (−2 per 8 groups).
 - **At 8 rounds any R4 overlap costs a flat +4.** The cost is the same at every dose, which points to the child-first layout change rather than the sites: at 16 rounds the layout alone costs +1. A layout-only arm at 8 rounds would separate the two; not yet run.
 - **The memory route loses at 8 rounds** for the serialisation reason above, which contradicts the loaded rung. The rung assumed each group has its own bank.
+
+## Stage 1 design note: price FLOW and STORE per time window
+
+Both negatives say the same thing:
+- **budget-34:** the whole-kernel FLOW budget says all 34 overlap sites fit at 880, and the build lost 8 cycles.
+- **The route:** STORE has 673 slots to spare over the kernel, and the route lost because STORE is saturated where the route sites sit.
+
+Stage 1 must price these engines per time window of the control's calendar.
+
+**Window width, measured on the control's 895 calendar.** For each site set, the worst window's overload is the number of added child selects in a window of W bundles minus the FLOW slots the control leaves idle there. The control has 49 idle FLOW slots in all. The table gives the worst overload, and the measured 16-round minimum in brackets:
+
+| W | least-contended-8 (894) | least-contended-16 (894) | r4-8 (895) | r4-16 (895) | budget-34 (903) |
+|---:|---:|---:|---:|---:|---:|
+| 8 | +2 | +2 | +1 | +2 | +2 |
+| 16 | 0 | +1 | +1 | +4 | +4 |
+| 32 | −2 | +1 | +1 | +5 | +5 |
+| 64 | −5 | +1 | +1 | +7 | +7 |
+| 895 (whole kernel) | −7 | −7 | −36 | −33 | −9 |
+
+- **With W between 24 and 64**, the rule "overload ≤ 0 in every window" admits least-contended-8 (it paid) and rejects r4-8, r4-16 and budget-34 (no gain or a loss).
+- **One miss:** least-contended-16 is +1 over and still paid 894.
+- **Magnitude does not predict loss size:** r4-16 and budget-34 are equally over (+5 at W = 32) but tied and lost 8 respectively.
+- **The whole-kernel budget (last row) admits everything,** which is the failure the builds showed.
+
+**Chooser.** `choose_child_select_sites.py --kernel CONTROL.kernel.json --window 32` now adds sites in order of local contention while every 32-bundle window stays within its idle FLOW. On the 895 it picks 16 sites:
+- R15 groups 24–31, 16, 17, 21 and 22;
+- R4 groups 30, 31, 29 and 21.
+
+This set has not been built. The same windowing applies to STORE for the route; the route's sites around R6–R7 have no window with spare STORE.
+
+**Rungs.** The `bg0`/`bg3` loaded rows are labelled the route's **design target**: a bank per routed group, STORE otherwise free. The `bg3s12` rows are **as built**: shared bank plus the kernel's STORE share. There the route LOSES by 32, as the kernel does.
 
 ## Reproduce
 

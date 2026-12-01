@@ -32,7 +32,6 @@ import json
 import random
 import time
 
-from ortools.sat.python import cp_model
 from upstream.tests import frozen_problem as fp
 
 MASK = (1 << 32) - 1
@@ -417,6 +416,8 @@ def schedule(p, seconds=10.0, horizon=None, symmetric=False):
     edges = p.edges()
     n = len(p.tasks)
     horizon = horizon or 4 * n
+    from ortools.sat.python import cp_model  # lazily: never in a process with scheduler_rs
+
     m = cp_model.CpModel()
     t = [m.NewIntVar(0, horizon, f"t{i}") for i in range(n)]
     shift = {}
