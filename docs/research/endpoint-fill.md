@@ -214,3 +214,23 @@ These touch neither the R4 parity nor the released startup issues, so they add t
   The derivations mostly fill head idle with their own work, so they do not move the conditional floor of this graph. In the executed startup/4 rung the ones-vector constants already reach MATCH. NW-B found that the hash constants 2127912214, 3345072700, 2899272192 and C5 have no early derivation from header words 0..3, so they stay `const` or `add_imm`.
 * **W3's drain finding.** On the incumbent's fixed addresses, the tail-window CP-SAT is optimal at 895. A fold spliced in at the same scratch addresses does not reach the lane-relaxed 116; in W3's production build with the fold, the tail becomes store-bound at 896. The executed drain/8 MATCH in §7 renames the fragment to single assignment, so it assumes reallocation. Both results say the same thing: the fold's saving needs fresh scratch (or split ALU lanes) inside the tail window, and stores issued earlier than the greedy now places them. It does not come at fixed addresses.
 * **Zero word.** s0-reservation keeps the reservation: word 0 is never written (the allocator starts at 1, and `zero_vreg` is live over the whole program). The header vload through `zero_vreg` can therefore issue at any cycle. The 865 does the same (`vload 18, s0` at cycle 0).
+
+## 10. 16-round measurement (build slot B, 2026-12-01)
+
+Protocol: `scripts/research/greedy_neighbourhood.py` (#261). The 895 plan is built as CONTROL and as VARIANT over the same 16 greedy settings: the plan's own, stagger 8 and 10, groups-in-flight 24, inflation 0.98, and flow, alu and load priority each put back to `key`, every one with and without justify 10. Every build is PROVED and PASSED.
+
+| Variant (rules appended last) | Justified points | Min | Lanes |
+|---|---|---:|---:|
+| CONTROL | 895 ×3, 896 ×4, 943 | 895 | 53,270 |
+| header-read | 895 ×6, 896, 938 | 895 | 53,268 |
+| pointer-increments | 896 ×7, 944 | 896 | 53,270 |
+| **header-read + pointer-increments** | **894 ×2**, 895 ×5, 937 | **894** | 53,268 |
+| cached-pair `broadcast` (NW-B, #257) | 895, 896 ×6, 939 | 895 | 53,243 |
+| **cached-pair + header-read** | **894 ×3**, 895 ×3, 929, 943 | **894** | 53,241 |
+| cached-pair + header-read + pointer-increments | 894, 895 ×6, 896 | 894 | 53,241 |
+
+All 894 kernels pass `check_upstream.sh --strict`.
+
+- **Neither pair of changes alone pays, but two different pairs do.** header-read + pointer-increments is the pair the executed startup/8 fragment predicted (§7). header-read + cached-pair also reaches 894, with more 894 points.
+- **The three together do not add up to 893.** Banked sub-cycle gains do not simply add: the min stays 894.
+- **header-read must run after `packet-grandchild-bank` and `pure-cse`.** Placed first it gives 911 and +982 lanes, because it disables those two rules.
