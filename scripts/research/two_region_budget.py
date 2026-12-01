@@ -8,6 +8,7 @@ from pathlib import Path
 from ortools.sat.python import cp_model
 
 from problem import VLEN
+from scripts.research.public_d5_d9_cone import PINS
 from scripts.research.ssa_slot_cut import CAPACITY
 from solver.count_bounds.providers import Port
 
@@ -248,16 +249,25 @@ def main():
     audit, budget, overlap = (json.loads(path.read_bytes()) for path in
                               (args.path_audit, args.deep_budget, args.raw_load_overlap))
     deep = budget["guarded"][str(overlap["native"]["header"])] if args.woven else budget["graded"]
-    if deep["kernel_sha256"] != overlap["native"]["kernel_sha256"]:
-        raise ValueError("raw-word matches refer to a different native tape")
+    if audit["instruction_sha256"] != PINS[861] or overlap["instruction_sha256"] != PINS[861]:
+        raise ValueError("both receipts must describe the pinned public 861 donor")
+    for digest in ("kernel_sha256", "ssa_sha256"):
+        if deep[digest] != overlap["native"][digest]:
+            raise ValueError("raw-word matches refer to a different native capture")
+    path_seeds = {row["seed"] for row in audit["public"]}
+    setup_seeds = {row["seed"] for row in overlap["comparison"]}
+    if (not path_seeds or path_seeds != setup_seeds
+            or len(path_seeds) != len(audit["public"])
+            or len(setup_seeds) != len(overlap["comparison"])):
+        raise ValueError("path and setup receipts need the same unique seeds")
     if args.splice_group is not None and (
         args.woven or args.splice_group != NATIVE_902_GROUP or
         audit["native_dispatch_input_sha256"] != [deep["kernel_sha256"], NATIVE_902_SHA]
     ):
         raise ValueError("the measured splice only belongs to its pinned portable image and group")
     observed = audit["native"][args.native_prefix]
-    if observed["kernel_sha256"] != deep["kernel_sha256"]:
-        raise ValueError("late cut refers to a different native tape")
+    if any(observed[key] != deep[key] for key in ("kernel_sha256", "ssa_sha256")):
+        raise ValueError("late cut refers to a different native capture")
     if args.woven and not observed["woven_late_slot_changes_disjoint"]:
         raise ValueError("woven edits have not been checked against this late cut")
     print(json.dumps(screen(audit, deep, overlap, observed,

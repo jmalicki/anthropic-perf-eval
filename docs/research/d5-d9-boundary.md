@@ -35,7 +35,7 @@ The verifier checks every new selected lane has the exact physical VLOAD as its 
 
 ## Combined 860 screen
 
-The [two-region result](two-region-stage1-dispatch.md) at `3e7fffb9` reports four missing LOAD issues after charging the union of the deep donor and the actual late dispatch. Neither D10 endpoint changes that deficit. The count below uses full physical VALU issues and the worst of the nine 861 paths. Adding the traced state adjustments to the existing pooled screen gives:
+The [two-region result](two-region-stage1-dispatch.md) reports four missing LOAD issues after charging the union of the deep donor and the actual late dispatch. Neither D10 endpoint changes that deficit. The count below uses full physical VALU issues and the worst of the nine 861 paths. Adding the traced state adjustments to the existing pooled screen gives:
 
 | Option | Woven 7 LOAD slack | Woven 8 LOAD slack | Woven 7 pooled arithmetic slack | Woven 8 pooled arithmetic slack |
 |---|---:|---:|---:|---:|

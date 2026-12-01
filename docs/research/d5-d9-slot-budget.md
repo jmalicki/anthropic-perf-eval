@@ -47,7 +47,7 @@ Each donor was rebuilt on the full benchmark with both ABI replays. The compare 
 | 496-word phased frame, transform enabled, limit zero | 1,021 | 4,395 | 5,712 | 2,068 | 1,792 |
 | 496-word phased frame, one bank | 1,022 | 4,381 | 5,698 | 2,054 | 1,778 |
 
-One bank saves 14 arithmetic lanes against the phased limit-zero transform control and costs 250 more than the direct selector. The tree-lease direct cone alone sets a pooled floor of 881 cycles with the smaller retained woven exterior and all the grants above. Independently, a change confined to the original D7 bank-routing cone cannot pay the gap even if all its work becomes free. That cone contains 71 arithmetic lanes and 1,024 STORE slots. It leaves 1,599 more arithmetic lanes to remove. Making all D7 non-hash work free still leaves 1,087. A D5-and-D7-only rewrite has just 250 pooled lanes to deliver both rounds and their interface. The result excludes the witnessed lowerings and isolated bank substitution. Algebraic changes that eliminate charged address operations, change the hash boundary or synthesize new multi-group routing remain open. [Tree-lease source `e912fdbb`](https://github.com/jmalicki/anthropic-perf-eval/commit/e912fdbb0f8bb4e3e4fd53f5af45c680547667c7) · [Phased source `71c20cfc`](https://github.com/jmalicki/anthropic-perf-eval/commit/71c20cfc9ae6e70ad81d82951f3f8f208ae619f6)
+One bank saves 14 arithmetic lanes against the phased limit-zero transform control and costs 250 more than the direct selector. The tree-lease direct cone alone sets a pooled floor of 881 cycles with the smaller retained woven exterior and all the grants above. Independently, a change confined to the original D7 bank-routing cone cannot pay the gap even if all its work becomes free. That cone contains 71 arithmetic lanes and 1,024 STORE slots. It leaves 1,599 more arithmetic lanes to remove. Making all D7 non-hash work free still leaves 1,087. A D5-and-D7-only rewrite has just 250 pooled lanes to deliver both rounds and their interface. The result excludes the witnessed lowerings and isolated bank substitution. Algebraic changes that eliminate charged address operations, change the hash boundary or synthesize new multi-group routing remain open. The donor captures came from local research revisions `e912fdbb` and `71c20cfc`. Those revisions are separate from this checkout.
 
 ## What the public tapes leave open
 
@@ -78,7 +78,13 @@ A more optimistic load screen grants all six written-version reloads free and le
 
 ## Reproduction
 
-Build the native extension on the corresponding source revision. Reproduce the archived graded pair with the address execution verifier, the fixed arms with the dual-header diagnostic, and the tree and phased candidates with their source scripts. The count checker and public profiler then use only the captures and vendored simulators. On macOS this run solved the phased layout in a separate Python process before passing its placement to the native replay. Loading the two OR-Tools extensions in one process could segfault.
+Build the native extension at `2cad1886` to reproduce the archived graded pair and fixed arms, or use the existing local captures. Run the analysis from a checkout containing this report. The commands write derived receipts under `$OUT` and use the pinned public archive under `$PUBLIC`. The native pairs can be identified by their kernel file SHA-256. Each receipt also records its SSA file digest.
+
+| Pair prefix | Kernel file SHA-256 |
+| --- | --- |
+| `$OUT/graded/graded` | `44c955eca6bc894580834b9df1a7bedc2d1615772e908f86e0a3bb052f6ffb23` |
+| `$OUT/arms/7` | `af0da595a4b68ca927344cdcda5c48e2e4ce119609acad4635c04101873e35fc` |
+| `$OUT/arms/8` | `2ae00840be724a3187522b9c8a0ed6d43795942e399f90f1afd18e75e2a8f209` |
 
 ```sh
 uv run python -m scripts.verify_address_execution_contracts --out "$OUT/graded"
@@ -87,13 +93,12 @@ uv run python -m scripts.research.coissue_dual_header "$OUT/arms" --out "$OUT/gu
 cp "$OUT/guard/dual.kernel.json" "$OUT/arms/dual-coissued.kernel.json"
 uv run python -m scripts.research.d5_d9_slot_budget "$OUT/graded/graded" \
     --guard-directory "$OUT/arms" --woven-recipes docs/studies/native-woven-recipes \
-    --native "$OUT/tree/tree-120-tail-four-carry" \
-    --native "$OUT/tree/tree-120-tail-four-carry-one-bank" \
-    --native "$OUT/phased/direct" --native "$OUT/phased/zero-bank" \
-    --native "$OUT/phased/one-bank" > "$OUT/d5-d9-860.json"
+    > "$OUT/d5-d9-860.json"
 uv run python -m scripts.research.public_d5_d9_cone "$PUBLIC/861.kernel.json" \
-    --score 861 --setup-loads > "$OUT/861-setup.json"
+    --score 861 --setup-loads --seeds 1 123 9241 > "$OUT/861-setup.json"
 uv run python -m scripts.research.compare_d5_setup_loads "$OUT/861-setup.json" "$OUT/arms/7" --header 7
 uv run python -m scripts.research.public_d5_d9_cone "$PUBLIC/864.kernel.json" --score 864
 uv run python -m pytest -q tests/test_ssa_slot_cut.py
 ```
+
+The optional donor rows need the matching local captures. Generate the tree pair at `e912fdbb` with `python -m scripts.research.tree_packet_lease --one-bank --optimized "$OUT/tree"` and the phased trio at `71c20cfc` with `python -m scripts.research.native_861_bank_lease --geometry reserved "$OUT/phased"`. Add one `--native` capture prefix per pair. Use the `tree-120-tail-four-carry` and `tree-120-tail-four-carry-one-bank` prefixes for the tree layout, and `direct`, `zero-bank` and `one-bank` for the phased layout. On macOS the phased layout was solved separately before invoking the native extension to avoid loading the two OR-Tools extensions in one process.

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from scripts.research.d5_d9_slot_budget import fixed_cut, read
+from scripts.research.public_d5_d9_cone import PINS
 from scripts.research.ssa_slot_cut import IssuedGraph
 from verification.memory_alias import MemLayout, SymbolicKernel
 
@@ -21,7 +22,7 @@ class LocalHeader(MemLayout):
 
 def retained_tree_loads(prefix, header):
     kernel, sha = read(Path(f"{prefix}.kernel.json"))
-    source, _ = read(Path(f"{prefix}.ssa.json"))
+    source, ssa_sha = read(Path(f"{prefix}.ssa.json"))
     graph = IssuedGraph(kernel, source)
     cut = fixed_cut(graph)
     layout = (MemLayout if header == 7 else LocalHeader).from_metadata(kernel)
@@ -58,7 +59,7 @@ def retained_tree_loads(prefix, header):
                 trees[slot].add(address - layout.forest_p)
             elif address in scope:
                 possible_extra.add(address)
-    return {"header": header, "kernel_sha256": sha,
+    return {"header": header, "kernel_sha256": sha, "ssa_sha256": ssa_sha,
             "potential_additional_tree_words": sorted(word - layout.forest_p for word in possible_extra),
             "unresolved_dynamic_loads": sorted(unresolved),
             "loads": [{"slot": key, "tree_words": sorted(nodes)} for key, nodes in sorted(trees.items())]}
@@ -126,8 +127,10 @@ def main():
     args = parser.parse_args()
     native = retained_tree_loads(args.native, args.header)
     public = json.loads(args.public.read_bytes())
-    print(json.dumps({"native": native, "comparison": [compare(run, native) for run in public["runs"]]},
-                     indent=2))
+    if public["instruction_sha256"] != PINS[861]:
+        raise ValueError("setup receipt must describe the pinned public 861 donor")
+    print(json.dumps({"instruction_sha256": public["instruction_sha256"], "native": native,
+                      "comparison": [compare(run, native) for run in public["runs"]]}, indent=2))
 
 
 if __name__ == "__main__":

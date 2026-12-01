@@ -357,7 +357,8 @@ def main():
     for prefix in args.native:
         raw_kernel = Path(f"{prefix}.kernel.json").read_bytes()
         kernel = json.loads(raw_kernel)
-        source = json.loads(Path(f"{prefix}.ssa.json").read_bytes())
+        raw_source = Path(f"{prefix}.ssa.json").read_bytes()
+        source = json.loads(raw_source)
         graph = IssuedGraph(kernel, source)
         sites = native_cut(graph, sorted({region["group"] for slot in graph.slots
                                          if (region := graph.region(slot)).get("round") == 14
@@ -370,6 +371,7 @@ def main():
             woven_disjoint = True
         native[str(prefix)] = {
             "kernel_sha256": hashlib.sha256(raw_kernel).hexdigest(),
+            "ssa_sha256": hashlib.sha256(raw_source).hexdigest(),
             "woven_late_slot_changes_disjoint": woven_disjoint,
             "cover_groups": groups,
             "packet": work(set().union(*(sites[group][1] for group in groups))),
@@ -377,7 +379,7 @@ def main():
             "per_group": {group: {"through_r15_prehash": work(fused), "packet": work(packet)}
                           for group, (fused, packet) in sites.items()},
         }
-    output = {"public": runs, "native": native}
+    output = {"instruction_sha256": digest, "public": runs, "native": native}
     if args.native_splice:
         baseline, emitted = [json.loads(path.read_bytes())["instrs"] for path in args.native_splice]
         output["native_dispatch"] = native_dispatch_replay(baseline, emitted, args.seeds)

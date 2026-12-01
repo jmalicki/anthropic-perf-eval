@@ -1,6 +1,6 @@
 # D5–D9 and R14–R15 at 860 cycles
 
-The two-region issue count is four LOAD slots over the 860-cycle budget on either woven 895 arm. That result gives the public 861 donor all verified original-word reuse, grants the change of representation at the cut, and assigns no instructions to frame restoration. The late dispatch has a genuine budget benefit. It releases 22 marginal LOAD slots under those reuse assumptions, against the deep donor's deficit of 26. The native PR 196 splice adds two LOAD issues to its original 895 path.
+Across nine sampled public paths, the two-region count exceeds the 860-cycle budget by four LOAD slots on both woven 895 arms. That result gives the public 861 donor all verified original-word reuse, grants the change of representation at the cut, and assigns no instructions to frame restoration. The late dispatch has a genuine budget benefit. It releases 22 marginal LOAD slots under those reuse assumptions, against the deep donor's deficit of 26. The native PR 196 splice adds two LOAD issues to its original 895 path.
 
 ## What the public path executes
 
@@ -57,7 +57,7 @@ The 862 figure excludes ≤860 only for the priced literal menu with its stated 
 
 ## Reproduction
 
-Use the native paired captures and the deep budget JSON from the [D5–D9 reproduction](d5-d9-slot-budget.md). Use the pinned 861 instruction archive and an emitted PR 196 image with SHA-256 `1f0969776dd28ca8039cc034659a6b8a234aea695e564b429c4c74887f3032bd` for the optional splice row.
+Use the native paired captures and the deep budget JSON from the [D5–D9 reproduction](d5-d9-slot-budget.md). Use the pinned 861 instruction archive. For the optional splice row, add `--native-splice "$OUT/graded/graded.kernel.json" "$OUT/dispatch196.json"` to the path audit and use an emitted PR 196 image with SHA-256 `1f0969776dd28ca8039cc034659a6b8a234aea695e564b429c4c74887f3032bd`.
 
 ```sh
 python -m scripts.research.public_d5_d9_cone "$PUBLIC/861.kernel.json" \
@@ -66,14 +66,13 @@ python -m scripts.research.two_region_dispatch "$PUBLIC/861.kernel.json" \
   --seeds 1 123 9241 0 2 7 17 42 2026 \
   --native "$OUT/graded/graded" "$OUT/arms/7" "$OUT/arms/8" \
   --woven-recipes docs/studies/native-woven-recipes \
-  --native-splice "$OUT/graded/graded.kernel.json" "$OUT/dispatch196.json" \
   > "$OUT/two-region-paths.json"
 python -m scripts.research.compare_d5_setup_loads \
   "$OUT/861-setup.json" "$OUT/arms/7" --header 7 > "$OUT/861-matches-7.json"
 python -m scripts.research.two_region_budget \
   "$OUT/two-region-paths.json" "$OUT/d5-d9-860.json" \
-  "$OUT/861-matches-7.json" "$OUT/arms/7" --woven
+  "$OUT/861-matches-7.json" "$OUT/arms/7" --woven > "$OUT/two-region-7-budget.json"
 python -m pytest -q tests/test_two_region_budget.py tests/test_ssa_slot_cut.py
 ```
 
-Repeat the last two analysis commands with the eight-word arm and `--header 8`. For the portable row use the graded capture with `--header 7` and replace `--woven` with `--splice-group 23`.
+Repeat the last two analysis commands with the eight-word arm and `--header 8`. For the portable row use the graded capture with `--header 7` and omit `--woven`. Add `--splice-group 23` only when the audit includes the optional pinned splice.
