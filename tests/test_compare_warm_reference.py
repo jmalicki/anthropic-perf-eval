@@ -5,7 +5,8 @@ import pytest
 import z3
 
 from scripts.research import compare_warm_reference as comparison
-from scripts.research.literal_fragment import FULL, HALF, VLEN, sample
+from scripts.research.literal_fragment import FULL, HALF, VLEN, sample, warm_word
+from solver.count_bounds.literal_fragment import compile_literal
 from verification.kernel_dataflow import _execute
 
 
@@ -15,10 +16,12 @@ EXPECTED = {
 }
 
 
+@pytest.mark.deep
 def test_warm_reference_comparison_without_external_capture():
     assert comparison.compare(None, 64) == EXPECTED
 
 
+@pytest.mark.deep
 def test_warm_comparison_with_verified_external_capture():
     tape = os.environ.get("PUBLIC_880_TAPE")
     if not tape:
@@ -30,9 +33,9 @@ def test_warm_comparison_with_verified_external_capture():
 
 @pytest.mark.parametrize(("opcode", "error"), [("+", "scratch output differs"), (None, "undeclared entry word")])
 def test_warm_reference_comparison_rejects_wrong_output_or_undeclared_load(opcode, error):
-    fragment, ports, programs = comparison.programs(None, FULL, "full")
+    fragment, ports, size = warm_word()
     entry, memory = sample("warm-word", fragment.inputs, 0)
-    code = programs["optimized"]
+    code = compile_literal(fragment, ports, size, FULL)
     if opcode is None:
         # Entry word 79 is outside all four packet windows at seed zero.
         code = code + [{"load": [("const", 0, 79)]}, {"load": [("load", 0, 0)]}]
@@ -41,7 +44,7 @@ def test_warm_reference_comparison_rejects_wrong_output_or_undeclared_load(opcod
         i = next(i for i, slot in enumerate(bundle["alu"]) if slot[0] == "^")
         bundle["alu"][i] = (opcode, *bundle["alu"][i][1:])
     with pytest.raises(ValueError, match=error):
-        comparison.check_case(fragment, ports, {"optimized": code}, entry, memory, 0)
+        comparison.check_case(fragment, ports, {"reference": code}, entry, memory, 0)
 
 
 class BitVectorTerms:
@@ -103,6 +106,7 @@ def prove_warm_program(program, ports, *, allow_padding):
 
 
 @pytest.mark.parametrize(("profile", "capacities"), [("full", FULL), ("half", HALF)])
+@pytest.mark.deep
 def test_warm_programs_prove_outputs_and_reads_for_arbitrary_entry_words(profile, capacities):
     _, ports, programs = comparison.programs(os.environ.get("PUBLIC_880_TAPE"), capacities, profile)
     for name, program in programs.items():
@@ -110,15 +114,17 @@ def test_warm_programs_prove_outputs_and_reads_for_arbitrary_entry_words(profile
 
 
 def test_warm_proof_rejects_hidden_scratch_input():
-    _, ports, programs = comparison.programs(None, FULL, "full")
+    fragment, ports, size = warm_word()
     output = ports["x0"]
-    program = programs["reference"] + [{"alu": [("^", output, output, 30)]}]
+    program = compile_literal(fragment, ports, size, FULL)
+    program.append({"alu": [("^", output, output, 30)]})
     # The proof treats every scratch word as an independent arbitrary entry word.
     with pytest.raises(AssertionError, match="unproved read or output: sat"):
         prove_warm_program(program, ports, allow_padding=False)
 
 
 @pytest.mark.parametrize("capacities", [FULL, HALF])
+@pytest.mark.deep
 def test_inferred_programs_prove_outputs_and_reads_for_arbitrary_entry_words(capacities):
     from scripts.research.literal_fragment import warm_memory, warm_word
     from scripts.research.spec_packet_choice import compile_choices

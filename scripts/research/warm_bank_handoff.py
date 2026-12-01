@@ -39,7 +39,7 @@ def compile_pair(profile):
 
 def check_case(programs, ports, entry, memory, *, seed=0):
     """Use the entry ABI alone to determine the frame and expected values."""
-    rng = Random(seed)
+    rng = Random(f"bank scratch {seed}")
     scratch = [rng.getrandbits(32) for _ in range(SCRATCH_SIZE)]
     for name, word in entry.items():
         scratch[ports[name]] = word

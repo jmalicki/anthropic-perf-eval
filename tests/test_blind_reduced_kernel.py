@@ -3,6 +3,9 @@ import pytest
 from scripts.research.blind_reduced_kernel import PACKET_COUNT, run, warm_layout
 
 
+pytestmark = pytest.mark.deep
+
+
 @pytest.mark.parametrize(("profile", "cycles"), [("full", 4), ("half", 5)])
 def test_warm_packet_fits_tight_strided_abi(profile, cycles):
     result = run("warm-packet", profile, 5, 48, workers=1, scratch_budget=39, emit_program=True)
