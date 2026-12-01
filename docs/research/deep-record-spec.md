@@ -103,9 +103,17 @@ So piece 1 is **not independent of the layout**. Our 7-word packed D5 table cann
 - the contiguous 512-word Indices + Values span, which must not hold any other live table while the D5 records are in use;
 - the 864's 4-word records, which split D7 off into its own table (pieces 2 and 3).
 
+## 5b. Records across parents (R34) [proved]
+
+R33 covers the four records of one parent. Records of different parents must also stay apart, which depends on the table. `R34-bilinear-table-non-overlap` in `verification/rewrites.py` takes the lifted 864 shared table (`X = (−60, −40)`, `Y = (2310, 2430)`, `V = (4, 16)`, width 4: 8 D3 and 32 D5 records). Z3 shows the records are pairwise disjoint for every table base (UNSAT). With the base at 0, as in the tape, they span `[2318, 2554)` and the D3 starts are `2350, 2370, 2390, 2430, 2470, 2490, 2510, 2550`, matching the trace. The guard `R34-bilinear-table-needs-spacing` (D5 strides `(4, 8)`) finds a collision (SAT). A native table emitted by the compiler gets the same check with its own constants.
+
+## 5c. Memory contract
+
+Writes are governed by the user's memory contract (#262, `solver.memory_contract.MemoryContract`). The in-tree D7 records of pieces 2 and 3 are legal only where `contract.may_write("tree")` holds: the `graded` contract, or `frame-preserving,tree=may-overwrite`. The emitter must guard them with that call, not with a flag of its own. Under the default `frame-preserving` contract the alternative is either D7 records outside the tree, or a borrow that restores every tree word it overwrites. The two variants are priced and reported separately.
+
 ## 6. Compiler spec, separable pieces (site choice left to Stage 1)
 
-1. **D5 bilinear address (R29/R31, #244).** Replace the two-FMA D5 address with `FMA(sel(b3, s1, s0), lazy4 | ~1, p3)`. Saves 8 lanes and 1 chain level per group; expected to close the D5→D7 rung. It needs a table placed by section 5a: either 7-word records across the 512-word Indices+Values span, or 4-word records.
+1. **D5 bilinear address.** The proofs are R29 (the four starts are distinct), R31 (the signed offset) and R33 (records of width w within one parent do not overlap), all in #244. R34 (here) checks that records of different parents do not overlap on the emitted table. Replace the two-FMA D5 address with `FMA(sel(b3, s1, s0), lazy4 | ~1, p3)`. Saves 8 lanes and 1 chain level per group; expected to close the D5→D7 rung. It needs a table placed by section 5a: either 7-word records across the 512-word Indices+Values span, or 4-word records.
 2. **D5 record pointer to D7.** Add a pointer word to the D5 record and compute `p7 = FMA(b6, 4, ptr7)`. This needs the D5 table to become the 4-word form `[c_r, c_l, self, ptr]` instead of the packed 7-word one. That is a layout choice, priced by the D7 rung.
 3. **D7 records carrying D8 children.** Needs memory for 512 words: graded-only in the tree area, or a frame repair. It removes the raw D8 address (+8 lanes per group) and the round-7 C5 restore (+8 lanes per group, offset by 8 encodes per group in setup).
 4. The D9 and D10 raw paths stay as they are; the lane counts already match.

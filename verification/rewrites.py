@@ -1245,7 +1245,49 @@ def check_vector_constants(ctx=None) -> tuple[str, str, float, dict]:
               (thirty_three, 33), (minus_seven, -7), (minus_three, -3)]
     return _refute("R32-vector-constants", Or(*[got != _const(want) for got, want in claims]), ctx=ctx)
 
+
+# =============================================================================
+# Deep record tables (docs/research/deep-record-spec.md)
+# =============================================================================
+
+# The 864 "shared" layout as lifted from its tape: D3 starts Y[b1] + X[b0]*o2, D5 starts
+# p3 + V[b3]*o4, with signed offsets o in {-1, -2} (R31) and 4-word records.
+TABLE_864_SHARED = dict(x=(-60, -40), y=(2310, 2430), v=(4, 16), width=4)
+
+
+def bilinear_table_starts(base, x, y, v):
+    """All 8 D3 and 32 D5 record starts of a two-level bilinear table, relative to `base`."""
+    d3 = [base + _const(y[b1]) + _const(x[b0]) * o for b0 in (0, 1) for b1 in (0, 1)
+          for o in (_const(-1), _const(-2))]
+    d5 = [p + _const(v[b3]) * o for p in d3 for b3 in (0, 1) for o in (_const(-1), _const(-2))]
+    return d3 + d5
+
+
+def _table_overlap(table, ctx=None):
+    base = _bv("base")
+    starts = bilinear_table_starts(base, table["x"], table["y"], table["v"])
+    w = table["width"]
+    # Two w-word records at a and b overlap iff (b - a) mod 2^32 < w or (a - b) mod 2^32 < w.
+    return [Or(ULT(b - a, _const(w)), ULT(a - b, _const(w)))
+            for i, a in enumerate(starts) for b in starts[i + 1:]]
+
+
+def check_bilinear_table_non_overlap(ctx=None) -> tuple[str, str, float, dict]:
+    """R34: across parents, the 40 records (8 D3, 32 D5) of the lifted 864 shared table are
+    pairwise disjoint for every table base (the within-parent case alone is R33). Holds for
+    any base because overlap is translation-invariant modulo 2^32."""
+    return _refute("R34-bilinear-table-non-overlap", *_table_overlap(TABLE_864_SHARED, ctx), ctx=ctx)
+
+
+def check_bilinear_table_needs_spacing(ctx=None) -> tuple[str, str, float, dict]:
+    """R34 guard: with D5 strides (4, 8) two records of one table collide (SAT)."""
+    solver = Solver(ctx=ctx)
+    solver.add(Or(*_table_overlap(dict(TABLE_864_SHARED, v=(4, 8)), ctx)))
+    return ("R34-bilinear-table-needs-spacing", str(solver.check()), 0.0, _stats(solver))
+
 REWRITE_CHECKS = [
+    ("R34-bilinear-table-non-overlap", "The 864 shared D3/D5 record table: 40 records pairwise disjoint", check_bilinear_table_non_overlap),
+    ("R34-bilinear-table-needs-spacing", "With D5 strides (4, 8) records collide (SAT)", check_bilinear_table_needs_spacing),
     ("R1-hash-fma-fusion", "Hash stages 0/2/4 equal one multiply_add", check_hash_fma_fusion),
     ("R2-stage5-xor-deferral", "Stage-5 constant deferred into the next round's node XOR", check_stage5_xor_deferral),
     ("R3-branch-offset", "Branch on the optimised-form value picks the reference child", check_branch_offset_on_optimised_value),
@@ -1309,6 +1351,7 @@ REWRITE_CHECKS = [
 
 # Checks that are expected to find a counterexample.
 EXPECT_SAT = {
+    "R34-bilinear-table-needs-spacing",
     "R19-early-branch-bit-needs-polarity",
     "R3-branch-offset-needs-odd-constant",
     "R4-fma-select-needs-boolean",
