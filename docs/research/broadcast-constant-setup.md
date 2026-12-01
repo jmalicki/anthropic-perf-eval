@@ -356,6 +356,24 @@ So the fix is a choice the solver makes, not a fixed lowering: a **vector ConstC
    - **Default.** No transform, no optional ops: byte-identical.
    - **Gate.** `setup_fragment --deadlines-of` on the real cones: no late constants, and fewer LOAD/FLOW roots than as built. Then the 16-round composition must keep 892 or better with the transform on, after re-measuring VC with the address forms carried, and the 6-round gain (395 against 398) must be kept.
 
+4d. **SSA interface for the per-constant CP-SAT choice (fixed, 2026-12-01; shared with W2's Stage 1 `feat:vc:<value>` offers).**
+   - **`VectorConstChoice` op.** Every lane-uniform constant vector the program broadcasts (`vbroadcast(s)` with `s` a ConstChoice of value `v`) becomes one op `VectorConstChoice { value: v }`. Its dest is the broadcast's dest, so readers are unchanged. It carries `vector_const_alternatives: Vec<VecConstEncoding>`:
+     - `Broadcast` reads the scalar `s` (VALU, 1 slot);
+     - `Derive { opcode, operands: [values] }` is one VALU op on other vector constants, named by value and resolved to their `VectorConstChoice` producers, the same way scalar `ConstEncoding::{Add, Sub, Mul, Shift}` name theirs;
+     - `Ones` is `== z, z` (VALU, no operands), for value 1 only.
+   - **Offers.** Only offered values get `Derive`/`Ones` alternatives: the `vector-constants` transform, or Stage 1's `feat:vc:<value>`. A value that is not offered keeps `[Broadcast]` and lowers exactly as today.
+   - **Scalar roots.** The scalar ConstChoice `s` becomes optional. It is present iff some reader that is not a `VectorConstChoice` uses it, or some `VectorConstChoice` reading it chooses `Broadcast`. This is the "read by a chosen alternative is an optional use" mechanism of 4b, and it generalises to scalar ConstChoice ALU alternatives later.
+   - **CP-SAT.**
+     - One Boolean per alternative per `VectorConstChoice`, exactly one true.
+     - The `Derive` precedences (issue ≥ the producers' visible cycles) hold only if that alternative is chosen.
+     - A slot interval on VALU in every case, so the VALU count is the same as a broadcast.
+     - An optional interval for the scalar root.
+     - The scratch lifetimes of the operands are extended when chosen, as `const_alu_derive_ops` does for scalars.
+     - The default `ConstChoice` model is unchanged when nothing is offered.
+   - **Greedy.** It chooses `Broadcast` unless the operands of a `Derive` are already live and the scalar root has not been loaded. That is only a hint for CP-SAT, per the ruling.
+   - **Lowering.** `Broadcast` lowers to `vbroadcast d, s`, `Derive` to `<op> d, a, b[, c]` on the producers' addresses, and `Ones` to `== d, 0, 0`.
+   - **Verification.** R32 covers the identities; kernel_dataflow already folds `a == a`.
+
 3. **R7 bank addresses**: no change proposed here. They go away with the bank (W5). Each per-lane encoding costs one LOAD or FLOW slot per lane saved.
 
 ## What is proved and what is sampled
