@@ -271,6 +271,8 @@ EMISSION_DEFAULTS = {
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
+    "encoded_gather_depth": None,
+    "encoded_gather_in_place": False,
     "packet_address_reuse_prefix": None,
     "packet_address_flow_bias": False,
     "pure_cse_classes": None,
@@ -459,6 +461,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Groups reusing an earlier packet address, one count per target round.")
     group.add_argument("--packet-address-flow-bias", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Use a wider FLOW bias lookup when reusing a packet address for a three-bit tree entry.")
+    group.add_argument("--encoded-gather-in-place", action=argparse.BooleanOptionalAction, default=None,
+                       help="Use the tree level itself for the encoded gather, restoring all of its words after use.")
+    group.add_argument("--encoded-gather-depth", type=int, metavar="DEPTH",
+                       help="Gather a C5-adjusted tree level from consumed value storage; leave it unset for raw nodes.")
     group.add_argument("--deep-pointer-mode", choices=["off", "window", "window-flow", "scalar"],
                        help="Carry node or window pointers across consecutive gathers")
     group.add_argument("--deep-pointer-prefix", nargs="+", type=int, metavar="COUNT",
@@ -560,7 +566,7 @@ def emission_options(get) -> dict:
             raise ValueError("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site")
         route_sites = list(route_sites)
     options["route_lane_sites"] = route_sites
-    for name in ("deep_pointer_mode", "deep_pointer_prefix"):
+    for name in ("deep_pointer_mode", "deep_pointer_prefix", "encoded_gather_depth", "encoded_gather_in_place"):
         value = get(name, None)
         if value is None and isinstance(plan, dict):
             value = plan.get(name, plan.get("build_options", {}).get(name))
