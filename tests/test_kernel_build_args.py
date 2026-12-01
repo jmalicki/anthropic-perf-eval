@@ -564,6 +564,7 @@ def test_saved_contract_replay_uses_metadata_or_explicit_override(tmp_path, monk
     seen = []
     monkeypatch.setattr(generate_ssa_kernel, "validate_kernel",
                         lambda *args, values_only, **kwargs: seen.append(values_only) or True)
+    monkeypatch.setattr(generate_ssa_kernel, "check_memory_contract", lambda *args, **kwargs: True)
     assert generate_ssa_kernel.run_validate_only(kernel, 2, 8, 1, 123, values_only=override) == 0
     assert seen == [expected]
 
@@ -840,3 +841,24 @@ def test_report_matches_the_simulator_for_direct_binding_callers(tmp_path, contr
     assert run["simulator_cycles_exact"]
     import problem
     assert run["simulator_cycles"] == _machine_cycles(problem, json.loads(json.dumps(list(instrs))), False)
+
+
+def test_memory_contract_is_recorded_in_run_options():
+    """--memory-contract (solver/memory_contract.py): default frame-preserving, explicit flag,
+    else the emission plan's field."""
+    import argparse
+
+    from kernel_build_args import add_kernel_build_args, resolve_memory_contract
+    from solver.memory_contract import MemoryContract
+
+    default = json.loads(args_to_build_kwargs(None, use_greedy=True, use_git_sha=False)["run_options_json"])
+    assert default["memory_contract"] == MemoryContract.parse(None).to_json()
+    parser = argparse.ArgumentParser()
+    add_kernel_build_args(parser)
+    args = parser.parse_args(["--use-greedy", "--memory-contract", "graded"])
+    graded = json.loads(args_to_build_kwargs(args, use_git_sha=False)["run_options_json"])["memory_contract"]
+    assert MemoryContract.parse(graded) == MemoryContract.preset("graded")
+    assert "memory_contract" not in args_to_build_kwargs(args, use_git_sha=False)  # not a binding kwarg yet
+    plan = {"memory_contract": "frame-preserving,tree=may-overwrite"}
+    assert resolve_memory_contract(None, plan).tree == "may-overwrite"
+    assert resolve_memory_contract("graded", plan) == MemoryContract.preset("graded")
