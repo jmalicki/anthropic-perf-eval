@@ -7,7 +7,7 @@ Moving the setup later preserves its declared release and its precedence to ever
 ## Evidence
 
 - A two-encoding instance has an ask of three scratch words under eager setup. With two words the existing greedy constructor returns no schedule. The alternate placement moves setup from cycle 0 to 2 and gives a checked upper bound of 4. The independent oracle finds both encodings tied at 4. With no issue slot available for setup, the constructor returns unknown.
-- The existing four-group compiler-derived `iso4` window has upper bound 43. Its recorded optimal encodings include one that uses a shared broadcast at cycle 0. Reserving all six VALU slots at that cycle invalidates the input witness. Moving its broadcast from cycle 0 to cycle 10 preserves a validated target upper bound of 43, and the ordinary offline proof consumer accepts it. Both the early and late placements use 160 words under the original scratch allocation model. The measured benefit concerns the capacity reservation.
+- The existing four-group compiler-derived `iso4` window has upper bound 43. Its recorded optimal encodings include one that uses a shared broadcast at cycle 0. Reserving all six VALU slots at that cycle invalidates the input witness. Moving its broadcast from cycle 0 to cycle 10 preserves a validated target upper bound of 43, and the ordinary offline proof consumer checks the matching lower bound of 43 and the two exclusions at site 1990. Both the early and late placements use 160 words under the original scratch allocation model. The measured benefit concerns the capacity reservation.
 
 ```sh
 uv run -m pytest tests/count_bounds_cases.py -q -s \

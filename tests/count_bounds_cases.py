@@ -709,6 +709,7 @@ def test_setup_witness_reuses_a_checked_compiler_window():
     assert validate(target, result["schedule"], result["U"])["ok"]
     proof = offline.derive(target, result["schedule"])
     checked = offline.assess(target, result["schedule"], proof)
-    assert checked["upper"] == 43
+    assert checked["upper"] == checked["lower_bound"] == 43
+    assert checked["restrictions"] == {"fix_not": {"1990": ["a", "c"]}}
     print(f"\nMEASURED native-window reservation: VALU {reservation}@{original_cycle}, "
           f"setups {result['moved_setups']}, valid U={result['U']}")
