@@ -1,6 +1,6 @@
 """Conservative memory-address analysis for straight-line frozen machine code."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from operator import add, and_, eq, lt, mul, or_, rshift, sub, xor
@@ -104,24 +104,41 @@ def select(condition: Value, if_true: Value, if_false: Value) -> Value:
     return union((if_true, if_false))
 
 
-def analyze(tape: list[dict], entry: Sequence[int | None]) -> list[BundleAccess]:
-    """Overapproximate all addresses from the specified image and zeroed scratch.
+def analyze(
+    tape: list[dict],
+    entry: Sequence[int | None],
+    access_log: list[tuple[int, str, frozenset[int], int]] | None = None,
+    *,
+    scratch_entry: dict[int, int | None] | None = None,
+    observe_scratch: Callable[[int, Sequence[Value]], None] | None = None,
+    prior_lane_loads: frozenset[tuple[int, int]] = frozenset(),
+) -> list[BundleAccess]:
+    """Overapproximate addresses from the supplied memory and scratch entry.
 
     A None entry word ranges over all 32-bit values. Reject an unbounded or
     out-of-image address instead of clipping its domain. Reads use pre-bundle
     state. A definite store overwrites its value set, while a conditional
     address joins old and new values. Store slots are processed in machine order.
+    The optional log retains each memory slot rather than joining a bundle.
+    Prior-lane loads observe the logical predecessor in lane zero. The
+    predecessor of logical word zero has unconstrained data.
     """
     decode(tape)
     if any(value is not None and not 0 <= value <= MASK for value in entry):
         raise ValueError("entry value outside the machine word range")
     memory = [None if value is None else singleton(value) for value in entry]
     scratch = [ZERO] * frozen_problem.SCRATCH_SIZE
+    for word, value in (scratch_entry or {}).items():
+        if not 0 <= word < len(scratch) or (value is not None and not 0 <= value <= MASK):
+            raise ValueError('invalid abstract scratch entry')
+        scratch[word] = None if value is None else singleton(value)
     events = []
     for tick, bundle in enumerate(tape):
+        if observe_scratch is not None:
+            observe_scratch(tick, scratch)
         scratch_writes, stores, must_write, loads = {}, {}, set(), []
         for engine, slots in bundle.items():
-            for op, *args in slots:
+            for index, (op, *args) in enumerate(slots):
                 writes, reads = slot_effects(engine, [op, *args])
                 if any(base < 0 or base + width > len(scratch) for base, width in writes + reads):
                     raise ValueError(f"out-of-range scratch operand at bundle {tick}")
@@ -152,10 +169,17 @@ def analyze(tape: list[dict], entry: Sequence[int | None]) -> list[BundleAccess]
                     width = frozen_problem.VLEN if op in {"vload", "vstore"} else 1
                     if addresses is None or max(addresses) + width > len(memory):
                         raise ValueError(f"unbounded or out-of-range {op} addresses at bundle {tick}")
+                    if access_log is not None:
+                        access_log.append((tick, engine, addresses, width))
                     if engine == "load":
                         loads.append((addresses, width))
+                        shift = int((tick, index) in prior_lane_loads)
+                        if shift and op != 'vload':
+                            raise ValueError('prior-lane lowering requires a vector load')
                         for lane in range(width):
-                            scratch_writes[writes[0][0] + lane] = union(memory[b + lane] for b in addresses)
+                            scratch_writes[writes[0][0] + lane] = union(
+                                memory[b + lane - shift] if b + lane >= shift else None for b in addresses
+                            )
                     else:
                         for base in addresses:
                             for lane in range(width):
