@@ -83,7 +83,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     both = not (args.python or args.rust)
     pending = read_pending()
-    errors = []
+    errors = [
+        f"{path}: .format-pending lists only .py and .rs files; remove this entry"
+        for path in sorted(pending)
+        if not path.endswith((".py", ".rs"))
+    ]
     if both or args.python:
         errors += compare(unformatted_python(), pending, ".py")
     if both or args.rust:

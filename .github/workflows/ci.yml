@@ -51,8 +51,10 @@ jobs:
         # Concise, not GitHub annotations: the baseline's warnings would annotate every PR.
         run: uv run ty check --output-format concise
 
-      # rustfmt only (no OR-Tools, no compile), for the formatting ratchet below.
-      - uses: dtolnay/rust-toolchain@stable
+      # rustfmt only (no OR-Tools, no compile), for the formatting ratchet below. Pinned: a newer
+      # rustfmt can format differently, which would fail the ratchet on files nobody changed.
+      # Bump on purpose, together with any reformat the new version asks for.
+      - uses: dtolnay/rust-toolchain@1.98.0
         with:
           components: rustfmt
 
