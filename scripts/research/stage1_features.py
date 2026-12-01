@@ -70,6 +70,19 @@ SITES = [(r, g) for r in (4, 15) for g in range(32)]
 RECORDS = [(d, g) for d in (3, 5) for g in range(32)]
 BANKS = list(range(32))
 PAIRS = [tuple(p) for p in itertools.combinations(["HR", "PI", "FOLD", "CP", "VC"], 2)]
+# Offers: one measured build each, priced as an all-or-nothing literal. "requires" and
+# "sites" are what the build has built in; its coefficient is the build's rows minus the
+# table's prediction with "built_with" and "sites" on. "requires" and "sites" are forced
+# with the offer; the other literals stay free and combine with it additively (an
+# assumption until a probe of the offer without each is built).
+OFFERS = {
+    "CHAIN": {
+        "built_with": ["FOLD", "HR", "VC", "CP", "CF"],
+        "requires": ["CF"],
+        "sites": SITES,
+        "note": "W5 CHAINC: chain + overlap at R4/R6/R8/R15 on all groups (R6/R8 are in the coefficient)",
+    },
+}
 TARGETS = [
     {
         "offer": "chain (864 chained layout, W5), 32 groups, overlap at R4/R6/R8/R15",
@@ -103,6 +116,12 @@ def graph_rows(ssa: dict, depth: int = 16) -> dict[str, int]:
     rows: collections.Counter = collections.Counter()
     for o in ops:
         if o["opcode"] in CHOICE:
+            if o["opcode"] == "select_choice" and o["engine"] == "flow":
+                # Not a capacity row: counts for the joint bound (joint_bound).
+                h, q = min(head[o["id"]], depth), min(tail[o["id"]], depth)
+                for t in range(h + 1):
+                    for u in range(q + 1):
+                        rows[f"sel:{t}:{u}"] += 1
             continue
         e = o["engine"]
         weight = {"alu": 1, "valu": 8}.get(e, 0)
@@ -177,45 +196,41 @@ def row_bound(rows: dict[str, int]) -> tuple[int, str]:
     best = (0, "")
     for key, n in rows.items():
         e, t, u = key.split(":")
-        best = max(best, (int(t) + int(u) + math.ceil(n / CAP[e]), key))
+        if e in CAP:
+            best = max(best, (int(t) + int(u) + math.ceil(n / CAP[e]), key))
     return best
 
 
-def joint_select_bound(ssa: dict, rows: dict[str, int], depth: int = 16) -> tuple[int, int]:
-    """Valid bound with every FLOW SelectChoice free to take one FLOW slot or its VALU form
-    (at least 8 pooled lanes: one multiply_add). If x selects take the VALU form, at least
-    x - (S - s(t, u)) of them lie in row (t, u), where s(t, u) counts selects with head >= t
-    and tail >= u (likewise S - x on FLOW). Returns (min over x of the max row, that x)."""
-    ops = sorted(ssa["ssa_ops"], key=lambda o: o["id"])
-    head: dict[int, int] = {}
-    for o in ops:
-        head[o["id"]] = max((head[p] + 1 for p in o.get("dep_ids", []) if p in head), default=0)
-    children = collections.defaultdict(list)
-    for o in ops:
-        for p in o.get("dep_ids", []):
-            children[p].append(o["id"])
-    tail: dict[int, int] = {}
-    for o in reversed(ops):
-        tail[o["id"]] = max((tail[c] + 1 for c in children[o["id"]]), default=0)
-    sel: collections.Counter = collections.Counter()
-    total = 0
-    for o in ops:
-        if o["opcode"] == "select_choice" and o["engine"] == "flow":
-            total += 1
-            for t in range(min(head[o["id"]], depth) + 1):
-                for u in range(min(tail[o["id"]], depth) + 1):
-                    sel[(t, u)] += 1
+def joint_bound(rows: dict[str, int]) -> tuple[int, int]:
+    """Valid floor with every FLOW SelectChoice free to take one FLOW slot or its VALU form
+    (at least 8 pooled lanes: one multiply_add). With S selects and s(t, u) of them in row
+    (t, u) ("sel:t:u"), if x take the VALU form then at least max(0, x - (S - s)) of those
+    lie in the pooled row and at least max(0, s - x) in the FLOW row. Every other row as in
+    row_bound. Returns (min over x of the max row, that x). The "cert" row is left out: it
+    is measured on one tape with that tape's select encodings."""
+    total = rows.get("sel:0:0", 0)
+    rest = max(
+        (
+            int(t) + int(u) + math.ceil(n / CAP[e])
+            for k, n in rows.items()
+            for e, t, u in [k.split(":")]
+            if e in CAP and e not in ("arith", "flow", "cert")
+        ),
+        default=0,
+    )
     best = (math.inf, 0)
     for x in range(total + 1):
-        bound = 0
+        bound = rest
         for key, n in rows.items():
             e, t, u = key.split(":")
+            if e not in ("arith", "flow"):
+                continue
             t, u = int(t), int(u)
-            outside = total - sel[(t, u)]
+            s = rows.get(f"sel:{t}:{u}", 0)
             if e == "arith":
-                bound = max(bound, t + u + math.ceil((n + 8 * max(0, x - outside)) / 60))
-            elif e == "flow":
-                bound = max(bound, t + u + n + max(0, total - x - outside))
+                bound = max(bound, t + u + math.ceil((n + 8 * max(0, x - (total - s))) / 60))
+            else:
+                bound = max(bound, t + u + n + max(0, s - x))
         best = min(best, (bound, x))
     return best
 
@@ -262,6 +277,20 @@ def table_from_probes(probes: dict[str, dict[str, int]]) -> dict:
     return {"base": base, "coef": coef, "interactions": inter}
 
 
+def add_offer(table: dict, name: str, ssa_path: str, kernel_path: str | None = None, depth: int = 16) -> None:
+    spec = OFFERS[name]
+    rows = graph_rows(load_json(ssa_path), depth)
+    if kernel_path:
+        rows.update(certificate_row(kernel_path))
+    ref = predict(table, set(spec["built_with"]), list(spec["sites"]))
+    table["coef"][name] = {
+        k: rows.get(k, 0) - ref.get(k, 0) for k in set(rows) | set(ref) if rows.get(k, 0) != ref.get(k, 0)
+    }
+    # "requires" stays forced with the offer (structural); the rest of "built_with" is free
+    # and combines additively (no probe of the offer without it).
+    table.setdefault("offers", {})[name] = {"requires": spec["requires"], "sites": [list(x) for x in spec["sites"]]}
+
+
 def predict(table: dict, literals: set, sites: list) -> dict[str, int]:
     rows = collections.Counter(table["base"])
     for g in literals:
@@ -281,7 +310,7 @@ def predict(table: dict, literals: set, sites: list) -> dict[str, int]:
 # ---------------------------------------------------------------------------- model
 
 
-def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 10.0) -> list[dict]:
+def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 10.0, joint: bool = True) -> list[dict]:
     """Minimise the valid row bound over all literals; return the `top` best distinct
     assignments (no-good cuts exclude ones already returned: dominated by construction)."""
     from ortools.sat.python import cp_model
@@ -295,8 +324,16 @@ def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 1
     cuts = []
     for _ in range(top):
         m = cp_model.CpModel()
-        x = {g: m.NewBoolVar(g) for g in GLOBALS}
+        offers = table.get("offers", {})
+        x = {g: m.NewBoolVar(g) for g in GLOBALS + sorted(offers)}
         o = {s: m.NewBoolVar(literal_name(s)) for s in SITES}
+        # An offer is one calibrated build, all or nothing: it forces what that build had
+        # built in (its coefficient is the build's rows minus the prediction with those on).
+        for name, spec in offers.items():
+            for g in spec["requires"]:
+                m.AddImplication(x[name], x[g])
+            for r, gg in spec["sites"]:
+                m.AddImplication(x[name], o[(r, gg)])
         for s in SITES:
             m.AddImplication(o[s], x["CF"])  # overlap needs child-first packets
         # Records (v1 structure). A record user cannot also take the family strided select
@@ -326,18 +363,38 @@ def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 1
         for g, val in (fix or {}).items():
             m.Add(x[g] == int(val))
         T = m.NewIntVar(0, 100_000, "T")
-        for key in rows_keys:
-            e, t, u = key.split(":")
+
+        def row_expr(key):
             expr = table["base"].get(key, 0)
-            expr += sum(table["coef"].get(g, {}).get(key, 0) * x[g] for g in GLOBALS)
+            expr += sum(table["coef"].get(g, {}).get(key, 0) * x[g] for g in x)
             expr += sum(table["coef"].get(f"site:{r}", {}).get(key, 0) * o[(r, gg)] for r, gg in SITES)
             expr += sum(d.get(key, 0) * andv[n] for n, d in table["interactions"].items())
             expr += sum(table["coef"].get(f"record:d{d}", {}).get(key, 0) * v for (d, _), v in rec.items())
             expr += sum(table["coef"].get("bank_off", {}).get(key, 0) * (1 - b) for b in bank.values())
+            return expr
+
+        # Joint rows (joint_bound): xs selects take the VALU form (>= 8 lanes each).
+        sel_total = row_expr("sel:0:0")
+        xs = m.NewIntVar(0, 100_000, "valu_form_selects")
+        m.Add(xs <= sel_total)
+        for key in rows_keys:
+            e, t, u = key.split(":")
+            if e not in CAP:
+                continue
+            expr = row_expr(key)
+            if joint and e in ("arith", "flow"):
+                sel = row_expr(f"sel:{t}:{u}")
+                extra = m.NewIntVar(0, 100_000, f"joint:{key}")
+                if e == "arith":
+                    m.Add(extra >= xs - sel_total + sel)
+                    expr = expr + 8 * extra
+                else:
+                    m.Add(extra >= sel - xs)
+                    expr = expr + extra
             m.Add(CAP[e] * (T - int(t) - int(u)) >= expr)
         for cut in cuts:
             m.AddBoolOr(
-                [x[g].Not() if cut["g"][g] else x[g] for g in GLOBALS]
+                [x[g].Not() if cut["g"][g] else x[g] for g in x]
                 + [o[s].Not() if s in cut["s"] else o[s] for s in SITES]
             )
         m.Minimize(T)
@@ -350,13 +407,18 @@ def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 1
         g = {k: bool(solver.Value(v)) for k, v in x.items()}
         s = {k for k, v in o.items() if solver.Value(v)}
         lits = {k for k, v in g.items() if v}
-        bound, row = row_bound(predict(table, lits, sorted(s)))
+        pred = predict(table, lits, sorted(s))
+        bound, row = row_bound(pred)
+        jb, jx = joint_bound(pred)
         restricted = [n for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
         results.append(
             {
                 "globals": sorted(lits),
                 "sites": sorted(s),
-                "bound": bound,
+                "objective": solver.Value(T),
+                "joint_bound": jb,
+                "valu_form_selects": jx,
+                "rows_bound": bound,
                 "binding_row": row,
                 "records": sorted(k for k, v in rec.items() if solver.Value(v)),
                 "optimal_for_restricted_model": status == cp_model.OPTIMAL,
@@ -487,6 +549,10 @@ def main() -> int:
     s = sub.add_parser("solve")
     s.add_argument("table")
     s.add_argument("--top", type=int, default=8)
+    s.add_argument("--no-joint", action="store_true", help="leave SelectChoice out of every row")
+    s.add_argument(
+        "--offer", action="append", default=[], help="NAME,SSA[,KERNEL]: a calibrated build as one literal (OFFERS)"
+    )
     c = sub.add_parser("check")
     c.add_argument("table")
     c.add_argument("ssa")
@@ -534,9 +600,14 @@ def main() -> int:
     elif args.cmd == "joint":
         for p in args.ssa:
             ssa = load_json(p)
-            print(p, joint_select_bound(ssa, graph_rows(ssa, args.depth), args.depth))
+            rows = graph_rows(ssa, args.depth)
+            print(p, {"joint": joint_bound(rows), "rows": row_bound(rows)})
     elif args.cmd == "solve":
-        for res in solve(json.loads(Path(args.table).read_text()), args.top):
+        table = json.loads(Path(args.table).read_text())
+        for spec in args.offer:
+            name, ssa_path, *kernel = spec.split(",")
+            add_offer(table, name, ssa_path, kernel[0] if kernel else None)
+        for res in solve(table, args.top, joint=not args.no_joint):
             print(json.dumps(res))
         for target in TARGETS:
             print(json.dumps({"target": target}))
