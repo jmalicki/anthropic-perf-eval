@@ -8,6 +8,9 @@
 #   ./scripts/test.sh kernel     # greedy 2-round and 16-round builds with replay + validation
 #   ./scripts/test.sh upstream   # 16-round greedy kernel on the unmodified upstream simulator and tests
 #   ./scripts/test.sh ci-only    # pytest -m ci_only: 16-round pin builds (CI; not part of 'all')
+#   ./scripts/test.sh lint       # ruff check + ty check (seconds; no build, no test slot)
+#   ./scripts/test.sh lint --format  # also ruff format --check and cargo fmt --check
+#   ./scripts/test.sh clippy     # cargo clippy, warnings only (needs the OR-Tools build)
 #
 # Test tiers. The plain suites above run everything (local default). CI splits them:
 #   ./scripts/test.sh rust-shallow    # PR CI: rust without the deep-tests feature (slow solves #[ignore]d)
@@ -100,12 +103,27 @@ run_upstream() {
   ./scripts/check_upstream.sh "$@"
 }
 
+# Static checks; configuration in pyproject.toml ([tool.ruff], [tool.ty]) and
+# scheduler_rs/rustfmt.toml. Format checks are opt-in until the one-off reformat lands.
+run_lint() {
+  uv run ruff check .
+  uv run ty check
+  if [ "$1" = "--format" ]; then
+    uv run ruff format --check .
+    cargo fmt --manifest-path scheduler_rs/Cargo.toml -- --check
+  fi
+}
+run_clippy() {
+  cargo clippy --manifest-path scheduler_rs/Cargo.toml --features cpsat --all-targets "$@"
+}
+
 # Re-enter this script under a test slot: "./scripts/test.sh SUITE ..." runs
-# "test_slot.py SUITE -- ./scripts/test.sh --in-slot SUITE ...".
+# "test_slot.py SUITE -- ./scripts/test.sh --in-slot SUITE ...". lint takes seconds and no
+# build, so it runs without a slot.
 if [ "$suite" = "--in-slot" ]; then
   suite="$1"
   shift
-elif [ "$suite" != "all" ]; then
+elif [ "$suite" != "all" ] && [ "$suite" != "lint" ]; then
   exec python3 scripts/test_slot.py "$suite" -- "$(pwd)/scripts/test.sh" --in-slot "$suite" "$@"
 fi
 
@@ -119,6 +137,8 @@ case "$suite" in
   kernel) run_kernel "$@" ;;
   upstream) run_upstream "$@" ;;
   ci-only) run_ci_only "$@" ;;
+  lint) run_lint "$@" ;;
+  clippy) run_clippy "$@" ;;
   all) for s in rust python proofs kernel upstream; do "$(pwd)/scripts/test.sh" "$s"; done ;;
-  *) echo "unknown suite '$suite' (rust | rust-shallow | python | python-shallow | python-deep | proofs | kernel | upstream | ci-only | all)" >&2; exit 2 ;;
+  *) echo "unknown suite '$suite' (rust | rust-shallow | python | python-shallow | python-deep | proofs | kernel | upstream | ci-only | lint | clippy | all)" >&2; exit 2 ;;
 esac

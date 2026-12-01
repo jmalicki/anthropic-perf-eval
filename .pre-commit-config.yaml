@@ -1,0 +1,38 @@
+# pre-commit hooks. Install once: `uvx pre-commit install`; run everything:
+# `uvx pre-commit run --all-files`. The same checks run in CI's lint job
+# and locally with `./scripts/test.sh lint` (configuration: pyproject.toml [tool.ruff] and
+# [tool.ty], scheduler_rs/rustfmt.toml).
+#
+# The two format hooks are in the `manual` stage until the one-off reformat lands; run them with
+# `pre-commit run --hook-stage manual ruff-format` / `cargo-fmt`. clippy needs the OR-Tools build
+# and stays manual: `pre-commit run --hook-stage manual clippy` or `./scripts/test.sh clippy`.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6  # keep equal to the ruff pin in pyproject.toml's dev group
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+        args: [--check]
+        stages: [manual]
+  - repo: local
+    hooks:
+      - id: ty
+        name: ty check
+        entry: uv run --group dev ty check
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: cargo-fmt
+        name: cargo fmt --check
+        entry: cargo fmt --manifest-path scheduler_rs/Cargo.toml -- --check
+        language: system
+        types: [rust]
+        pass_filenames: false
+        stages: [manual]
+      - id: clippy
+        name: cargo clippy (warnings only)
+        entry: ./scripts/test.sh clippy
+        language: system
+        types: [rust]
+        pass_filenames: false
+        stages: [manual]
