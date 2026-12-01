@@ -51,7 +51,7 @@ def verify(fixture):
             for bundle in image[831:840]
         ]
         + [image[index] for index in [840, 904, 968, 1032]]
-        + [baseline[831], baseline[832]]
+        + [baseline[831], baseline[832], baseline[833]]
     )
     # Recover dispatch-only work and retain the constructor's fixed placement.
     placement = {}
@@ -95,19 +95,21 @@ def verify(fixture):
             for address in operations[index][3]:
                 last_reads.setdefault(address, []).append(index)
     # Preserve each original bundle's read-before-write semantics.
-    for stage in stages[-2:]:
+    for stage in stages[-3:]:
         for index in stage:
             for other in stage:
                 if index != other and operations[index][3] & operations[other][4]:
                     edge(index, other, 0)
-    # Conservatively order the first original store before later memory work.
-    for index in stages[-2]:
-        for other in stages[-1]:
-            if operations[index][0] == "store" and operations[other][0] in (
-                "load",
-                "store",
-            ):
-                edge(index, other, 1)
+    # Conservatively order each original store before all later memory work.
+    for source_offset, stage in enumerate(stages[-3:]):
+        for later_stage in stages[-3:][source_offset + 1 :]:
+            for index in stage:
+                for other in later_stage:
+                    if operations[index][0] == "store" and operations[other][0] in (
+                        "load",
+                        "store",
+                    ):
+                        edge(index, other, 1)
     flows = [
         next(index for index in stages[cycle] if operations[index][0] == "flow")
         for cycle in (8, 9, 10, 11, 12)
@@ -122,7 +124,7 @@ def verify(fixture):
         for opcode in stages[9 + other]:
             model.Add(start_times[opcode] >= start_times[flows[other]] + 1)
             model.Add(start_times[opcode] <= start_times[flows[other + 1]])
-    for stage in stages[-2:]:
+    for stage in stages[-3:]:
         for index in stage:
             model.Add(start_times[index] <= start_times[flows[0]])
     for engine, capacity in [

@@ -249,7 +249,9 @@ def splice(fixture):
     # One original VLOAD moves later than the same-bundle VSTORE. The
     # group's proved record range is indices+[224,252], while the store
     # targets values+[64,71] = indices+[320,327] in both standard layouts.
-    assert {11972, 11974, 11976, 11978} <= set(next_candidate["old_load_ops"])
+    assert {11972, 11974, 11976, 11978, 11980, 11982} <= set(
+        next_candidate["old_load_ops"]
+    )
     assert next_candidate["record_offsets"] == [245 - 3 * index for index in range(8)]
     for store_id, store_cycle, offset in (
         (13419, cut_cycle, 64),
@@ -275,57 +277,37 @@ def splice(fixture):
         *(
             set(operation["writes"])
             for operation in schedule["ops"]
-            if operation["cycle"] in (cut_cycle, cut_cycle + 1)
+            if operation["cycle"] in (cut_cycle, cut_cycle + 1, cut_cycle + 2)
         )
     )
     for operation in schedule["ops"]:
         if (
-            operation["cycle"] in (cut_cycle, cut_cycle + 1)
+            operation["cycle"] in (cut_cycle, cut_cycle + 1, cut_cycle + 2)
             and operation["engine"] == "flow"
             and operation["opcode"] == "vselect"
         ):
             destination = int(operation["slot"][1])
             moved_writes.update(range(destination, destination + 8))
     assert not moved_writes.intersection(range(table_address, table_address + 24))
-    first_deferred = {
-        (">>", 137, 145, 129),
-        ("multiply_add", 153, 137, 17, 1),
-        ("vload", 817, 265),
-        ("vload", 1297, 266),
-        ("vselect", 161, 153, 361, 369),
+    placements_path = (
+        Path(__file__).resolve().parents[2]
+        / "docs/research/native-dispatch/fusion-placements.json"
+    )
+    placement_rows = json.loads(placements_path.read_text())
+    target_ticks = {
+        (engine, tuple(slot)): tick for engine, slot, tick in placement_rows
     }
-    second_at_one = {
-        ("^", 9, 9, 25),
-        ("^", 25, 49, 169),
-        ("multiply_add", 49, 57, 65, 201),
-        (">>", 399, 607, 135),
-        (">>", 400, 608, 136),
-        ("vstore", 1507, 185),
-    }
-    second_at_two = {
-        ("multiply_add", 57, 57, 121, 81),
-        ("^", 153, 145, 137),
-        ("^", 137, 153, 33),
-        *((">>", 145 + i, 153 + i, 41 + i) for i in range(8)),
-    }
-    placed = [0, 0]
+    assert len(target_ticks) == len(placement_rows) == 64
     fusion_placements = []
-    for source_offset in range(2):
+    for source_offset in range(3):
         for engine, slots in kernel["instrs"][cut_cycle + source_offset].items():
             for entry in slots:
                 slot = tuple(entry)
-                if source_offset == 0:
-                    target_tick = 1 if slot in first_deferred else 0
-                elif slot in second_at_one:
-                    target_tick = 1
-                elif slot in second_at_two:
-                    target_tick = 2
-                else:
-                    target_tick = 7
+                target_tick = target_ticks.pop((engine, slot))
+                assert 0 <= target_tick < 8
                 fragment[target_tick].setdefault(engine, []).append(slot)
-                placed[source_offset] += 1
                 fusion_placements.append((source_offset, target_tick, engine, slot))
-    assert placed == [22, 22]
+    assert not target_ticks
     assert all(
         len(slots) <= {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1}[engine]
         for bundle in fragment
@@ -386,9 +368,9 @@ def splice(fixture):
                 ("vload", table_address + 16, pointer_registers[2]),
                 ("const", zero_address, 0),
             ]
-        if cycle not in (cut_cycle, cut_cycle + 1):
+        if cycle not in (cut_cycle, cut_cycle + 1, cut_cycle + 2):
             image.append({engine: slots for engine, slots in bundle.items() if slots})
-    assert len(image) == 1158 and len(kernel["instrs"]) == 895
+    assert len(image) == 1157 and len(kernel["instrs"]) == 895
     return image, {
         "cut": cut_cycle,
         "capture": capture_cycle,
@@ -396,7 +378,7 @@ def splice(fixture):
         "fields": output_addresses,
         "fusion_placements": fusion_placements,
         "base_pc": base,
-        "extra_dynamic_cycles": 11,
+        "extra_dynamic_cycles": 10,
     }
 
 
