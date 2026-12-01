@@ -53,6 +53,10 @@ FIXED_VALU = {"multiply_add", "vbroadcast"}
 CHOICE = {"select_choice", "const_choice"}
 GLOBALS = ["HR", "PI", "FOLD", "CP", "VC", "CF"]
 SITES = [(r, g) for r in (4, 15) for g in range(32)]
+# v1 structure (W3, #254/W5): per-group record literals per tree visit depth, and the
+# grandchild-bank literal per group they compete with for leased Values words.
+RECORDS = [(d, g) for d in (3, 5) for g in range(32)]
+BANKS = list(range(32))
 PAIRS = [tuple(p) for p in itertools.combinations(["HR", "PI", "FOLD", "CP", "VC"], 2)]
 
 
@@ -80,6 +84,49 @@ def graph_rows(ssa: dict, depth: int = 16) -> dict[str, int]:
         weight = {"alu": 1, "valu": 8}.get(e, 0)
         fixed = e if e != "valu" else ("valu" if o["opcode"] in FIXED_VALU else None)
         h, q = min(head[o["id"]], depth), min(tail[o["id"]], depth)
+        for t in range(h + 1):
+            for u in range(q + 1):
+                if fixed:
+                    rows[f"{fixed}:{t}:{u}"] += 1
+                if weight:
+                    rows[f"arith:{t}:{u}"] += weight
+    return dict(rows)
+
+
+def tape_rows(kernel_path: str, depth: int = 16) -> dict[str, int]:
+    """The same rows from a scheduled tape (any kernel, public ones included): scratch RAW
+    edges between slots in issue order (a cycle reads before it writes), engines as issued
+    (a public tape has no choice ops; a vselect counts as FLOW as it was issued)."""
+    from scripts.research.endpoint_fill import load_ops
+
+    ops = load_ops(kernel_path)
+    by = collections.defaultdict(list)
+    for o in ops:
+        by[o.cycle].append(o)
+    writer, parents = {}, {}
+    for c in sorted(by):
+        for o in by[c]:
+            parents[o.index] = {writer[a] for a in o.reads if a in writer}
+        for o in by[c]:
+            for a in o.writes:
+                writer[a] = o.index
+    order = sorted(ops, key=lambda o: (o.cycle, o.index))
+    head = {}
+    for o in order:
+        head[o.index] = max((head[p] + 1 for p in parents[o.index]), default=0)
+    children = collections.defaultdict(list)
+    for i, ps in parents.items():
+        for p in ps:
+            children[p].append(i)
+    tail = {}
+    for o in reversed(order):
+        tail[o.index] = max((tail[c] + 1 for c in children[o.index]), default=0)
+    rows: collections.Counter = collections.Counter()
+    for o in ops:
+        e = o.engine
+        fixed = e if e != "valu" else ("valu" if o.slot[0] in FIXED_VALU else None)
+        weight = {"alu": 1, "valu": 8}.get(e, 0)
+        h, q = min(head[o.index], depth), min(tail[o.index], depth)
         for t in range(h + 1):
             for u in range(q + 1):
                 if fixed:
@@ -187,6 +234,24 @@ def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 1
         o = {s: m.NewBoolVar(literal_name(s)) for s in SITES}
         for s in SITES:
             m.AddImplication(o[s], x["CF"])  # overlap needs child-first packets
+        # Records (v1 structure). A record user cannot also take the family strided select
+        # (overlap) for that group: the forms cannot coexist (an exclusion, not a cut).
+        rec = {k: m.NewBoolVar(f"record:d{k[0]}:{k[1]}") for k in RECORDS}
+        bank = {g: m.NewBoolVar(f"bank:{g}") for g in BANKS}
+        for (d, g), v in rec.items():
+            for r in (4, 15):
+                m.AddBoolOr([v.Not(), o[(r, g)].Not()])
+            # Lease coupling: records and grandchild banks share the Values span. Until
+            # records are placed clear of the bank windows (W3), any record excludes every
+            # bank (pairwise; refined when placement is modelled).
+            for b in bank.values():
+                m.AddBoolOr([v.Not(), b.Not()])
+            # No calibrated coefficient yet: fixed off and reported (heuristic restriction).
+            if f"record:d{d}" not in table["coef"]:
+                m.Add(v == 0)
+        for g, b in bank.items():
+            if "bank_off" not in table["coef"]:
+                m.Add(b == 1)  # the plan's banks stay until removing one is calibrated
         andv = {}
         for name in table["interactions"]:
             a, b = name.split("+")
@@ -202,6 +267,8 @@ def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 1
             expr += sum(table["coef"].get(g, {}).get(key, 0) * x[g] for g in GLOBALS)
             expr += sum(table["coef"].get(f"site:{r}", {}).get(key, 0) * o[(r, gg)] for r, gg in SITES)
             expr += sum(d.get(key, 0) * andv[n] for n, d in table["interactions"].items())
+            expr += sum(table["coef"].get(f"record:d{d}", {}).get(key, 0) * v for (d, _), v in rec.items())
+            expr += sum(table["coef"].get("bank_off", {}).get(key, 0) * (1 - b) for b in bank.values())
             m.Add(CAP[e] * (T - int(t) - int(u)) >= expr)
         for cut in cuts:
             m.AddBoolOr([x[g].Not() if cut["g"][g] else x[g] for g in GLOBALS]
@@ -217,8 +284,11 @@ def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 1
         s = {k for k, v in o.items() if solver.Value(v)}
         lits = {k for k, v in g.items() if v}
         bound, row = row_bound(predict(table, lits, sorted(s)))
+        restricted = [n for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
         results.append({"globals": sorted(lits), "sites": sorted(s), "bound": bound, "binding_row": row,
-                         "optimal": status == cp_model.OPTIMAL})
+                        "records": sorted(k for k, v in rec.items() if solver.Value(v)),
+                        "optimal_for_restricted_model": status == cp_model.OPTIMAL,
+                        "uncalibrated_fixed": restricted})
         cuts.append({"g": g, "s": s})
     return results
 
@@ -303,6 +373,8 @@ def calibrate(out: Path, plan_path: Path, encoding: str = "aa" + "b" * 30, depth
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    tr = sub.add_parser("tape-rows", help="valid rows of scheduled tapes (e.g. public kernels)")
+    tr.add_argument("kernel", nargs="+")
     r = sub.add_parser("rows")
     r.add_argument("ssa", nargs="+")
     r.add_argument("--depth", type=int, default=16)
@@ -324,6 +396,16 @@ def main() -> int:
     args = ap.parse_args()
     if args.cmd == "calibrate":
         print(json.dumps(calibrate(args.out, args.plan), indent=1))
+        return 0
+    if args.cmd == "tape-rows":
+        for p in args.kernel:
+            rows = tape_rows(p)
+            per = {}
+            for key, n in rows.items():
+                e, t, u = key.split(":")
+                b = int(t) + int(u) + math.ceil(n / CAP[e])
+                per[e] = max(per.get(e, (0, "")), (b, key))
+            print(p, row_bound(rows), {e: v[0] for e, v in sorted(per.items())})
         return 0
     if args.cmd == "rows":
         for p in args.ssa:
