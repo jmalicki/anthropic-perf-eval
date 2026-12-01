@@ -95,13 +95,14 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     from solver.count_bounds.replay import simulate_samples
     from solver.emission_plan import expand_plan
 
-    emission = expand_plan(plan, rounds, 32, 10)
+    # A plan without an `access` table (small-shape runs) builds from its options alone.
+    emission = expand_plan(plan, rounds, 32, 10) if "access" in plan else None
     options = dict(options, rounds=rounds)
     t0 = time.time()
     try:
         if encoding is not None:
             base_path = out / f"{tag}.baseline.ssa.json"
-            build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **options)
+            build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **options)  # noqa: E501
             baseline = json.loads(base_path.read_text())
             sites = sorted(match_sites(baseline), key=lambda s: s["region"]["group"])
             if sites:
