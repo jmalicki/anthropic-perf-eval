@@ -69,8 +69,8 @@ python -m scripts.research.whole_tape_ownership "$PUBLIC/861.kernel.json" \
     --arms "$OUT/arms" --woven-recipes docs/studies/native-woven-recipes \
     --budget "$OUT/d5-d9-860.json" \
     --setup-coverage "$OUT/861-matches-7.json" "$OUT/861-matches-8.json" \
-    --joint --export-membership --export-ports | gzip -1 > "$OUT/whole-tape-stage1-nine.json.gz"
+    --joint --export-membership --export-ports | gzip -n -1 > "$OUT/whole-tape-stage1-nine.json.gz"
 python -m pytest -q tests/test_whole_tape_ownership.py tests/test_d5_d9_boundary.py
 ```
 
-The optional receipt gives canonical prehash port witnesses `(round, item)`, the original and donor issue identities, and the preexisting deep and late sets. Issue identities are executed tick, engine and within-engine slot. The PC maps recover instruction addresses without storing the program. Membership groups are disjoint by construction. A hexadecimal mask includes an issue in trial `i` exactly when bit `i` is set. The trial's original and donor digests can be recomputed from the corresponding sorted issue list. Port matches are sampled. The receipt records slot ownership and transfer obligations for Stage 1 and leaves all-input compatibility and machine placement to subsequent checks.
+The nine-seed receipt above has decompressed JSON SHA-256 `aade264b62a3ef7d8a757e0d8bfa3bb62a5cd645dc349fc3605f38a384601e23`. The receipt gives canonical prehash port witnesses `(round, item)`, the original and donor issue identities, and the preexisting deep and late sets. Issue identities are executed tick, engine and within-engine slot. The PC maps recover instruction addresses without storing the program. Membership groups are disjoint by construction. A hexadecimal mask includes an issue in trial `i` exactly when bit `i` is set. The trial's original and donor digests can be recomputed from the corresponding sorted issue list. Port matches are sampled. The receipt records slot ownership and transfer obligations for Stage 1 and leaves all-input compatibility and machine placement to subsequent checks.

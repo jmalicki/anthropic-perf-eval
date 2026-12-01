@@ -1,4 +1,6 @@
-from scripts.research.cut_frame_effects import live_memory_words, width_cover
+import pytest
+
+from scripts.research.cut_frame_effects import SECTIONS, live_memory_words, selected_trial, width_cover
 
 
 def test_width_cover_spans_holes_without_charging_them_as_words():
@@ -28,3 +30,11 @@ def test_live_memory_counts_old_value_on_coissued_overwrite():
     assert live_memory_words(capture, sites) == {
         "peak": 3, "prebundle_tick": 2, "versions": {"initial-values": 2, "protected": 1},
     }
+
+
+def test_ownership_trial_requires_unique_section_membership():
+    trial = {"sections": sorted(SECTIONS)}
+    assert selected_trial({"trials": [trial]}) == (0, trial)
+    for trials in ([], [trial, trial]):
+        with pytest.raises(ValueError, match="expected one matching ownership trial"):
+            selected_trial({"trials": trials})
