@@ -168,7 +168,7 @@ def test_whole_program_free_const_choice_is_certified_only_with_alu_forms(kernel
     from solver.count_bounds import pipeline
     with pytest.raises(from_ssa.CutRefused, match="ALU-derived"):
         pipeline.stage1(kernel_2r16)
-    cert = pipeline.stage1(kernel_2r16, forms=("load", "add_imm", "alu"))
+    cert = pipeline.stage1(kernel_2r16, time_limit=0.1, det_time=0.1, forms=("load", "add_imm", "alu"))
     assert cert["U"] is not None and "contradiction" not in cert
 
 
