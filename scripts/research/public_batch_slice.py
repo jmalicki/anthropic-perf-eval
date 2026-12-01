@@ -284,6 +284,7 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
         # bounds every re-allocation of the same ops (the scratch limit is not enforced).
         "value_critical_path": max(asap(value_dependency_graph(graph))) + 1,
         "rescheduled_bundles": rescheduled,
+        "thinned_bundles": thinned,
     }
 
 
@@ -301,6 +302,7 @@ def main(argv=None) -> int:
             parser.error("--groups must be between 1 and batch_size/8")
         row = measure(tape, g, memory=args.memory)
         bundles = row.pop("rescheduled_bundles")
+        row.pop("thinned_bundles")
         rows.append(row)
         print(json.dumps(row), flush=True)
         if args.out:

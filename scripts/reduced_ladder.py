@@ -65,7 +65,8 @@ MACHINE_CAPS = {"full": FULL_CAPS, "half": HALF_CAPS}
 # rung; a research synthesizer (hand-modelled forms + a Python CP-SAT solve) or a hand emitter
 # shows that a program exists, not that the compiler emits it.
 NATIVE_KINDS = ("compiler", "research-synth", "hand-emitter", "none")
-REFERENCE_KINDS = ("public-tape", "public-motif", "semantic-spec", "serial-control", "none")
+# public-slice: a sampled slice of a public tape, rescheduled by a research tool (not the public program)
+REFERENCE_KINDS = ("public-tape", "public-slice", "public-motif", "semantic-spec", "serial-control", "none")
 DEFAULT_OUT = ROOT / "artifacts" / "reduced-ladder"
 PUBLIC = ROOT / "artifacts" / "public-kernels"
 
@@ -227,6 +228,9 @@ def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
     if rung.native_kind != "compiler":
         text = f"HAND-WRITTEN {text}"
         qualifiers.append(f"native is {rung.native_kind}, not the compiler")
+    if rung.reference_kind == "public-slice":
+        text = f"SLICE-ONLY {text}"
+        qualifiers.append("reference is a sampled, rescheduled slice of a public tape, not the public program")
     if rung.reference_kind == "serial-control":
         text = f"CONTROL-ONLY {text}"
         qualifiers.append("reference is a deliberately serial control, not a public kernel")
@@ -756,12 +760,16 @@ NATIVE_895_SHA = "fcf048e95be1388dd480b20cf782ee005daf2994a584b3fb8c7c51243e74fc
 
 
 def native_895_tape() -> dict:
+    how = (
+        "build the graded 895 with `uv run python -m scripts.research.graded_root_prefixes "
+        "--rounds 16 --out <dir>` (a 16-round build) and copy <dir>/r16-incumbent.kernel.json there"
+    )
     if not NATIVE_895.exists():
-        raise MissingInput(
-            f"{NATIVE_895} absent: build the graded 895 with `uv run python -m scripts.research.graded_root_prefixes "
-            "--rounds 16 --out <dir>` (a 16-round build) and copy <dir>/r16-incumbent.kernel.json there"
-        )
-    return json.loads(NATIVE_895.read_text())
+        raise MissingInput(f"{NATIVE_895} absent: {how}")
+    tape = json.loads(NATIVE_895.read_text())
+    if tape_sha(tape) != NATIVE_895_SHA:
+        raise MissingInput(f"{NATIVE_895} is not the pinned 895 (sha256 {tape_sha(tape)[:12]}): {how}")
+    return tape
 
 
 def tape_sha(tape: dict) -> str:
@@ -770,16 +778,40 @@ def tape_sha(tape: dict) -> str:
     return hashlib.sha256(json.dumps(tape["instrs"], separators=(",", ":")).encode()).hexdigest()
 
 
-def cached_slice(tape: dict, groups: int, out: Path) -> dict:
-    """public_batch_slice.measure, cached by tape digest and group count."""
-    from scripts.research.public_batch_slice import measure
+SLICE_SOURCES = ("scripts/research/public_batch_slice.py", "scripts/kernel_lift.py", "scripts/reschedule_kernel.py")
+SLICE_CHECK_SEEDS = tuple(range(10_000, 10_128))
+SLICE_MEMORY = "alias"
 
-    path = out / "slices" / f"{tape_sha(tape)[:16]}.g{groups}.json"
+
+def slice_cache_key(tape: dict, groups: int) -> str:
+    """Tape digest, group count, slicer/lifter/rescheduler sources, check seeds and memory mode:
+    a cached slice is reused only if every input that produced it is unchanged."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    for part in (tape_sha(tape), str(groups), SLICE_MEMORY, json.dumps(SLICE_CHECK_SEEDS)):
+        digest.update(part.encode() + b"\0")
+    for source in SLICE_SOURCES:
+        digest.update((ROOT / source).read_bytes() + b"\0")
+    return digest.hexdigest()[:24]
+
+
+def cached_slice(tape: dict, groups: int, out: Path) -> dict:
+    """public_batch_slice.measure, cached by slice_cache_key. A cache hit is never trusted: both
+    stored programs are executed again with public_batch_slice.check on the check seeds."""
+    from scripts.research.public_batch_slice import check, measure
+
+    path = out / "slices" / f"{slice_cache_key(tape, groups)}.g{groups}.json"
     if path.exists():
         row = json.loads(path.read_text())
-        if "rescheduled_bundles" in row:  # older caches dropped the bundles the harness checks
-            return row
-    row = measure(tape, groups)
+        for kind in ("thinned", "rescheduled"):
+            bundles = [{e: [tuple(slot) for slot in slots] for e, slots in b.items()} for b in row[f"{kind}_bundles"]]
+            row[f"{kind}_bundles"] = bundles
+            cycles = check(tape, bundles, groups, SLICE_CHECK_SEEDS)
+            if cycles != row[kind]["cycles"]:
+                raise RuntimeError(f"cached {kind} slice ran {cycles} cycles, cache says {row[kind]['cycles']}: {path}")
+        return row
+    row = measure(tape, groups, check_seeds=SLICE_CHECK_SEEDS, memory=SLICE_MEMORY)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(row) + "\n")
     return row
@@ -791,13 +823,16 @@ def _slice_program(row: dict, what: str, batch: int, ctx: Context) -> Program:
         f"{row['check_seeds'][2]} inputs; slice closure sampled ({row['traced_inputs']} traced inputs, "
         "stable for 16)"
     )
+    # The shorter of the two executed programs: the slice in its original bundle order (thinned) or
+    # the greedy reschedule, so a verdict never rests on the rescheduler doing worse than the tape.
+    kind = "thinned" if row["thinned"]["cycles"] <= row["rescheduled"]["cycles"] else "rescheduled"
     return Program.from_bundles(
-        row["rescheduled_bundles"],
+        row[f"{kind}_bundles"],
         ctx,
         checked,
-        cycles=row["rescheduled"]["cycles"],
-        note=f"{what} slice ({row['kept_slots']} slots), greedy-rescheduled with Z3 memory edges; "
-        f"original-order thinned program {row['thinned']['cycles']} cycles",
+        cycles=row[kind]["cycles"],
+        note=f"{what} slice ({row['kept_slots']} slots), {kind} program (thinned original order "
+        f"{row['thinned']['cycles']} cycles, greedy-rescheduled with Z3 memory edges {row['rescheduled']['cycles']})",
     )
 
 
@@ -820,14 +855,7 @@ def _batch_slice(public: int, batch: int, native_kind: str):
         if native_kind == "895":
             tape = native_895_tape()
             nat_row = cached_slice(tape, groups, ctx.out)
-            native = _slice_program(
-                nat_row,
-                f"native 895 tape (sha256 {tape_sha(tape)[:12]}"
-                + ("" if tape_sha(tape) == NATIVE_895_SHA else ", NOT the pinned 895")
-                + ")",
-                batch,
-                ctx,
-            )
+            native = _slice_program(nat_row, f"native 895 tape (sha256 {tape_sha(tape)[:12]})", batch, ctx)
             bounds += _slice_bounds(nat_row, "native")
         else:
             row = call_isolated(
@@ -891,7 +919,7 @@ for _native in ("895", "generic"):
                         f"scripts/research/public_batch_slice.py: word-level slice of the {_public} tape for "
                         f"groups 0..{_batch // 8 - 1}, greedy-rescheduled over kernel_lift's graph"
                     ),
-                    reference_kind="public-tape",
+                    reference_kind="public-slice",
                     # The 895 side is the compiler's b256 tape sliced and rescheduled by a research tool, not
                     # what the compiler emits at this batch (stricter reading of #232 review item 2).
                     native_kind="compiler" if _native == "generic" else "research-synth",
@@ -1121,8 +1149,11 @@ FAMILY_NOTES = {
         "in a row add nothing. Vector ops shared with other groups stay whole; their other lanes compute "
         "garbage that nothing reads. The kept slots are rescheduled by `reschedule_kernel.greedy` over "
         "`kernel_lift.lift`'s graph of the kept program (exact scratch edges at the kept addresses, memory edges "
-        "where Z3 finds addresses can be equal, Assumption A) and checked on 128 fresh inputs. First runs take "
-        "up to ~8 min per 864/865 b128 slice (Z3); slices are cached under artifacts/reduced-ladder/slices/. The slice closure is sampled, not proved. `895-vs-*` rungs slice the graded 895 "
+        "where Z3 finds addresses can be equal, Assumption A) and checked on 128 fresh inputs. Each side is the "
+        "shorter of the thinned program (kept slots in their original bundles) and the reschedule. First runs take "
+        "up to ~8 min per 864/865 b128 slice (Z3); slices are cached under artifacts/reduced-ladder/slices/, keyed "
+        "by tape, groups, check seeds, memory mode and the slicer/lifter/rescheduler sources, and both cached programs "
+        "are executed and checked again on every hit. The slice closure is sampled, not proved. `895-vs-*` rungs slice the graded 895 "
         "tape with the same slicer and rescheduler (like for like: both are b256 emissions on fixed frozen "
         "addresses); `generic-vs-*` rungs compile natively at the reduced batch with generic flags (not the "
         "895 configuration). **Regime caveat:** at b8-b128 the slices sit near the longest path of their own "
@@ -1175,10 +1206,11 @@ Issue counts are ALU/VALU/LOAD/STORE/FLOW slots issued. Each row was measured at
 `HAND-WRITTEN ...`: the native side is a research synthesizer (`research-synth`: hand-modelled forms and a Python
 CP-SAT solve) or a hand emitter (`hand-emitter`), not the compiler; it shows that such a program exists.
 `CONTROL-ONLY ...`: the reference is a deliberately serial re-implementation (`serial-control`), so the result is
-not a native-vs-public measurement. `NOT PROVED (...)`: a side's timing comes from a CP-SAT solve that did not
+not a native-vs-public measurement. `SLICE-ONLY ...`: the reference is a sampled slice of a public tape, run in the
+shorter of its original order and a research reschedule (`public-slice`), not the public program itself. `NOT PROVED (...)`: a side's timing comes from a CP-SAT solve that did not
 return OPTIMAL within its limit (load-dependent), so no comparison is made. `REFUSED`: the native builder refused
 the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. Reference kinds: `public-tape` (ops
-taken from a public kernel), `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
+taken from a public kernel), `public-slice`, `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
 (reference semantics only), `serial-control`, `none`.
 """
 
