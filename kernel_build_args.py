@@ -258,7 +258,7 @@ EMISSION_DEFAULTS = {
     "address_forms": None,
     "reassociate_gather_xor": False,
     "cached_pair_high": "sum",
-    "declare_header_shape": False,
+    "header_lane_constants": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
     # Rewrite rules applied to the finished SSA program before scheduling (list of names, in
@@ -387,12 +387,12 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="bits-flow cached-level leaf pairs: sum (default) builds high = base + delta and "
                             "always emits the delta; broadcast builds high = vbroadcast(node) and emits the "
                             "delta only for bits leaves (9 lanes, 2 ops fewer per pair; R5)")
-    group.add_argument("--declare-header-shape", action="store_true",
-                       default=EMISSION_DEFAULTS["declare_header_shape"],
-                       help="Declare the precondition that header words 0..3 hold this build's shape (rounds, "
-                            "n_nodes, batch, height). With --transform header-read, constants may then be derived "
-                            "on the ALU from those header lanes (chosen per constant by CP-SAT or "
-                            "--greedy-const-policy alu-first). The kernel is specialised to its shape.")
+    group.add_argument("--header-lane-constants", action="store_true",
+                       default=EMISSION_DEFAULTS["header_lane_constants"],
+                       help="With --transform header-read: header words 0..3 (rounds, n_nodes, batch, height) become "
+                            "constant producers, so constants may be derived on the ALU from those lanes (chosen per "
+                            "constant by CP-SAT or --greedy-const-policy alu-first). Specialises the kernel to its "
+                            "shape: requires --memory-contract ...,pre=header-matches-shape (else the build fails).")
     group.add_argument("--early-branch-bit-groups", type=int, nargs="+",
                        help="With --transform early-branch-bit, choose one group prefix per branch round")
     group.add_argument("--index-early-terms", choices=["none", "final", "first-gather"],

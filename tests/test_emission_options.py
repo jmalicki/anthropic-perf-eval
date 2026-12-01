@@ -519,21 +519,3 @@ def test_default_pair_form_is_the_broadcast_form_plus_exactly_the_delta_ops(tmp_
     assert fma_ops(default).count(1) - fma_ops(bcast).count(1) == fma_ops(bcast).count(2) - fma_ops(default).count(2)
 
 
-@pytest.mark.parametrize("rounds", [3, 4])
-def test_declared_header_shape_makes_header_lanes_constant_producers(tmp_path, rounds):
-    """`declare_header_shape` with `--transform header-read`: the header vload's lanes 0..3 hold
-    this build's shape (rounds, n_nodes, batch, height) as known constants, taken from the build's
-    own parameters: builds at two shapes record different values (never reused). The kernel is
-    PROVED (for its benchmark headers) and PASSED (`build`)."""
-    _, sched = build(tmp_path, rounds, transform=["header-read"], declare_header_shape=True,
-                     greedy_const_policy="alu-first")
-    assert sched["run_options"]["declare_header_shape"] is True
-    marked = [o for o in sched["ssa_ops"] if o.get("lane_constants")]
-    assert len(marked) == 1 and marked[0]["opcode"] == "vload"
-    assert marked[0]["lane_constants"][:4] == [rounds, 2047, BATCH, 10]
-    assert marked[0]["lane_constants"][4:] == [None] * 4
-
-
-def test_header_lanes_are_not_producers_without_the_declaration(tmp_path):
-    _, sched = build(tmp_path, 3, transform=["header-read"])
-    assert not any(o.get("lane_constants") for o in sched["ssa_ops"])

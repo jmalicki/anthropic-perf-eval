@@ -571,7 +571,9 @@ def check(kernel: dict | list, sched: dict) -> Report:
     opts = sched.get("run_options") or {}
     # A build that declares the header-shape precondition may derive constants from header
     # words 0..3, so it is checked with the benchmark headers it is specialised to.
-    declared = opts.get("declare_header_shape") or any(op.get("lane_constants") for op in sched.get("ssa_ops", ()))
+    contract = opts.get("memory_contract") if isinstance(opts.get("memory_contract"), dict) else {}
+    declared = (opts.get("header_lane_constants") or "header-matches-shape" in (contract.get("preconditions") or {})
+                or any(op.get("lane_constants") for op in sched.get("ssa_ops", ())))
     if declared or _reads_written_memory(sched, instrs) or _has_scalar_store(sched, instrs):
         from verification.memory_alias import AliasTerms
 

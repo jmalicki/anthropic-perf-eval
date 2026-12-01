@@ -3,7 +3,8 @@
 //! With `header-read`, words 0..7 of the header are one `vload` from the zero word. Words 0..3
 //! are rounds, n_nodes, batch size and forest height: the same words on both supported header
 //! layouts, and, when the build declares the precondition "the header holds this build's
-//! shape" (`ProblemSpec::header_shape_declared`), equal to the shape parameters the build is
+//! shape" (memory contract precondition `header-matches-shape`, checked by the kernel builder's
+//! guard `require_header_shape` when `ProblemSpec::header_lane_constants` asks for this), equal to the shape parameters the build is
 //! given. Then those lanes are known constants: this pass records them on the vload
 //! (`SsaOp::lane_constants`) and recomputes the ConstChoice alternatives, so ALU-derived
 //! alternatives may read them (`types::constant_producers`), and CP-SAT or the `alu-first`
