@@ -923,6 +923,8 @@ The log shows `[hint]` when a hint-derived solution is found:
 
 #### Our Greedy Scheduler as Hint Source
 
+> **Historical note:** the non-SSA ("legacy Op") scheduler in `scheduler_rs/src/scheduler.rs` (`greedy_schedule`, `PriorityMode`) was removed in #256 (2026-12-01). The sketch below names its API; today the hints come from the SSA greedy in `kernel_builder/ssa_greedy/`.
+
 Our existing greedy scheduler is ideal for generating hints:
 
 ```rust
