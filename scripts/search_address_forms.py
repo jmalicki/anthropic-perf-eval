@@ -259,12 +259,15 @@ def placement_domains(ops, ready, deadlines, deadline):
     return {i: (lo[i], hi[i]) for i in by_id}
 
 
-def solve_projection(projection, objective, limit):
+def solve_projection(projection, objective, limit, *, hint=None, keep_witness=False):
     from ortools.sat.python import cp_model
 
     sites, outside = projection["sites"], projection["outside"]
     source = {a: ("a", {i: projection["source_times"][i] for i in cover}) for a, (cover, _, _) in sites.items()}
     check_projection(projection, source)
+    hinted_placements, hinted_setup = hint or (source, {})
+    if hint is not None:
+        check_projection(projection, hinted_placements, hinted_setup)
     if not sites:
         return {"status": "NO_OPEN_SITES", "choices": {}}
     model = cp_model.CpModel()
@@ -274,7 +277,7 @@ def solve_projection(projection, objective, limit):
     for i, (engine, lo, hi) in projection.get("setup", {}).items():
         tick = model.new_int_var(lo, hi, f"shared/{i}")
         intervals.setdefault(engine, []).append((model.new_fixed_size_interval_var(tick, 1, ""), 1))
-        model.add_hint(tick, hi)
+        model.add_hint(tick, hinted_setup.get(i, hi))
         setup_ticks[i] = tick
         earliest_ready[i] = lo + 1
     valu, times_sum, choices, starts, pressure_costs = [], [], {}, {}, []
@@ -283,6 +286,7 @@ def solve_projection(projection, objective, limit):
         choices[address] = choice
         model.add_exactly_one(choice.values())
         deadlines = projection.get("deadlines", {}).get(address, {})
+        hinted_form, hinted_times = hinted_placements[address]
         common = {}
         for op in alternatives["a"][0]:
             i, engine = op["id"], op["engine"]
@@ -290,7 +294,7 @@ def solve_projection(projection, objective, limit):
                 continue
             tick = model.new_int_var(0, deadlines[i], "")
             common[i] = tick
-            model.add_hint(tick, projection["source_times"][i])
+            model.add_hint(tick, hinted_times[i])
             intervals.setdefault(engine, []).append((model.new_fixed_size_interval_var(tick, 1, ""), 1))
             if objective.startswith("feedback"):
                 target = projection["boundary_targets"][address, i]
@@ -321,9 +325,9 @@ def solve_projection(projection, objective, limit):
                     model.add(tick >= ready).only_enforce_if(choice[form])
                 if engine == "valu" and op["id"] not in deadlines:
                     valu.append(choice[form])
-                if form == "a" and op["id"] not in common:
-                    model.add_hint(tick, projection["source_times"][op["id"]])
-            model.add_hint(choice[form], int(form == "a"))
+                if form == hinted_form and op["id"] not in common:
+                    model.add_hint(tick, hinted_times[op["id"]])
+            model.add_hint(choice[form], int(form == hinted_form))
             finish = model.new_int_var(0, deadline, "")
             model.add(finish == timing[end]).only_enforce_if(choice[form])
             model.add(finish == 0).only_enforce_if(choice[form].Not())
@@ -361,11 +365,27 @@ def solve_projection(projection, objective, limit):
         addr: (form, {i: solver.value(var) for i, var in starts[addr, form].items()})
         for addr, form in picks.items()
     }
-    check_projection(projection, placements, {i: solver.value(v) for i, v in setup_ticks.items()})
-    return {
+    used_setup = {i: solver.value(v) for i, v in setup_ticks.items()}
+    check_projection(projection, placements, used_setup)
+    result = {
         "status": solver.status_name(status), "choices": picks,
         "objective": solver.objective_value, "objective_lower": solver.best_objective_bound,
     }
+    if keep_witness:
+        result["witness"] = (placements, used_setup)
+    return result
+
+
+def lift_setup_witness(projection, witness):
+    """Pin each newly opened direct consumer at its witnessed source tick."""
+    placements, setup = witness
+    lifted = {
+        a: (form, timing | {i: projection["source_times"][i] for i in projection["deadlines"].get(a, {})})
+        for a, (form, timing) in placements.items()
+    }
+    setup = {i: setup.get(i, hi) for i, (_, _, hi) in projection["setup"].items()}
+    check_projection(projection, lifted, setup)
+    return lifted, setup
 
 
 def main():
@@ -449,10 +469,24 @@ def main():
             if args.feedback_schedule:
                 feedback = json.loads(args.feedback_schedule.read_text())
             release_consumers = args.open_boundary == "successors"
-            instance = open_consumers(source, feedback, release_consumers=release_consumers)
-            studies = [(instance, args.feedback_objective if release_consumers else "valu")]
+            setup_projection = open_consumers(source, release_consumers=False)
+            studies = [(setup_projection, "valu")]
+            if release_consumers:
+                studies.append((open_consumers(source, feedback), args.feedback_objective))
+        setup_witness = None
         for instance, objective in studies:
-            selected = pool.apply(solve_projection, (instance, objective, args.deterministic_time))
+            kwargs = {}
+            if args.open_boundary == "successors":
+                if objective == "valu":
+                    kwargs["keep_witness"] = True
+                elif setup_witness is not None:
+                    try:
+                        kwargs["hint"] = lift_setup_witness(instance, setup_witness)
+                    except ValueError:
+                        # The wider cut still has its original legal source hint.
+                        pass
+            selected = pool.apply(solve_projection, (instance, objective, args.deterministic_time), kwargs)
+            setup_witness = selected.pop("witness", None)
             if "consumer_count" in instance:
                 selected["open_consumers"] = instance["consumer_count"]
                 selected["shared_setup"] = len(instance["setup"])

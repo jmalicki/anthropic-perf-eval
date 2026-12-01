@@ -4,7 +4,7 @@ import multiprocessing
 
 import pytest
 
-from scripts.search_address_forms import check_projection, solve_projection
+from scripts.search_address_forms import check_projection, lift_setup_witness, solve_projection
 
 
 def solve(projection, objective):
@@ -72,3 +72,17 @@ def test_released_consumer_has_its_own_boundary_deadline():
     check_projection(projection, {2: ("b", {"prefix": 1, "address": 2, 4: 4})})
     with pytest.raises(ValueError, match="unavailable"):
         check_projection(projection, {2: ("b", {"prefix": 1, "address": 2, 4: 5})})
+
+
+def test_setup_witness_lifts_with_original_consumer_placement():
+    projection = instance()
+    cover, alternatives, deadline = projection["sites"][2]
+    projection["sites"][2] = cover | {4}, alternatives, deadline
+    projection["source_times"][4] = 3
+    projection["deadlines"] = {2: {4: 4}}
+    projection["setup"] = {}
+    for form, end in alternatives.values():
+        form.append({"id": 4, "engine": "load", "preds": [end]})
+    placements, setup = lift_setup_witness(projection, ({2: ("b", {"prefix": 1, "address": 2})}, {}))
+    assert placements == {2: ("b", {"prefix": 1, "address": 2, 4: 3})}
+    assert setup == {}
