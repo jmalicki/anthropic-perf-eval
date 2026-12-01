@@ -67,6 +67,8 @@ These are exact counts and checked startup rows for the scoped region menu. Deep
 
 ## Reproduce
 
+The complete archived comparison below also needs local study receipts for optional providers. Their filenames identify inputs, not files shipped in a clean checkout. The generic model tests and the cold replay run without these receipts.
+
 Use the paired fixed arms and woven image from the [native cut reproduction](d5-d9-slot-budget.md). Run the public audit with `--ownership` to export exact deep/late issue identities. Generate the typed hashes and endpoint receipt from the [D5–D10 audit](d5-d9-boundary.md). The whole-tape command from the complementary study produces the compressed factored membership receipt. Native literal and timed binding receipts come from the shared-packet study. All source kernels remain read-only data.
 
 ```sh
