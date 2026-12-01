@@ -48,6 +48,34 @@ class Problem:
     background: Work = Work()
 
 
+@dataclass(frozen=True)
+class SetupCharge:
+    id: str
+    work: Work
+    # None means this setup executes on the scenario whenever emitted.
+    # Otherwise only these providers invoke it on the scenario.
+    users: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
+class Scenario:
+    id: str
+    providers: tuple[tuple[str, Work], ...]
+    setups: tuple[SetupCharge, ...] = ()
+    background: Work = Work()
+    requires: tuple[str, ...] = ()
+    excludes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PathEnvelope:
+    """Adapter-certified reachable paths (possibly an incomplete subset)."""
+
+    scenarios: tuple[Scenario, ...]
+    complete: bool
+    unresolved: tuple[str, ...] = ()
+
+
 def _ports(values):
     result = set(values)
     if len(result) != len(values) or any(
@@ -92,6 +120,11 @@ def validate_cover(problem, cover):
         pending = [p for p in pending if p.id not in ready_ids]
 
 
+def _check_work(work):
+    if any(type(n) is not int or n < 0 for n in (work.alu, work.valu, work.load, work.store, work.flow)):
+        raise ValueError("resource counts must be nonnegative integers")
+
+
 def _validate(problem):
     inputs = _ports(problem.inputs)
     demanded = _ports(problem.demanded)
@@ -107,13 +140,57 @@ def _validate(problem):
             raise ValueError("invalid shared setup reference")
         outputs.update(produced)
     for work in (problem.background, *(p.work for p in problem.providers), *(s.work for s in problem.setups)):
-        if any(type(n) is not int or n < 0 for n in (work.alu, work.valu, work.load, work.store, work.flow)):
-            raise ValueError("resource counts must be nonnegative integers")
+        _check_work(work)
     validate_cover(problem, problem.baseline)
     return inputs, demanded, outputs
 
 
-def solve(problem, *, tie_limit=8, deterministic_time=1.0):
+def _path_rows(model, problem, paths, selected, setup_on):
+    """Translate caller-certified correlated work into conditional issue rows."""
+    if paths.complete == bool(paths.unresolved) or (paths.complete and not paths.scenarios):
+        raise ValueError("path envelope must state whether coverage is complete and why it is unresolved")
+    _by_id(paths.scenarios)
+    setup_users = {
+        setup.id: {p.id for p in problem.providers if setup.id in p.setup}
+        for setup in problem.setups
+    }
+    rows = []
+    for scenario in paths.scenarios:
+        work = dict(scenario.providers)
+        require, exclude = set(scenario.requires), set(scenario.excludes)
+        if (require | exclude | work.keys()) - selected.keys() or require & exclude:
+            raise ValueError("invalid provider reference or inconsistent path guard")
+        if len(work) != len(scenario.providers):
+            raise ValueError("duplicate provider charge on one path")
+        charges = []
+        for name, cost in work.items():
+            _check_work(cost)
+            charges.append((selected[name], cost.resources()))
+        for name, setup in _by_id(scenario.setups).items():
+            _check_work(setup.work)
+            if name not in setup_users or (
+                setup.users is not None
+                and (not setup.users or set(setup.users) - setup_users[name])
+            ):
+                raise ValueError("invalid path setup or user")
+            if setup.users is None:
+                active = setup_on[name]
+            else:
+                active = model.NewBoolVar(f"{scenario.id}/setup/{name}")
+                model.AddMaxEquality(active, [selected[p] for p in setup.users])
+            charges.append((active, setup.work.resources()))
+        conditions = [selected[p] for p in sorted(require)] + [selected[p].Not() for p in sorted(exclude)]
+        present = None
+        if conditions:
+            present = model.NewBoolVar(f"path/{scenario.id}")
+            model.AddBoolAnd(conditions).OnlyEnforceIf(present)
+            model.AddBoolOr([item.Not() for item in conditions]).OnlyEnforceIf(present.Not())
+        _check_work(scenario.background)
+        rows.append((scenario.background.resources(), charges, present))
+    return rows
+
+
+def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
     """Minimize a pooled issue-count lower bound, preserving equivalence ties.
 
     A finite tie limit or solve timeout can leave a frontier unresolved. The
@@ -167,27 +244,41 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0):
 
     capacity = (8 * SLOT_LIMITS["valu"] + SLOT_LIMITS["alu"],
                 SLOT_LIMITS["load"], SLOT_LIMITS["store"], SLOT_LIMITS["flow"])
-    background = problem.background.resources()
-    work = [(selected[p.id], p.work.resources()) for p in problem.providers]
-    work.extend((setup_on[s.id], s.work.resources()) for s in problem.setups)
-    limit = max(
+    if paths is None:
+        work = [(selected[p.id], p.work.resources()) for p in problem.providers]
+        work.extend((setup_on[s.id], s.work.resources()) for s in problem.setups)
+        rows = [(problem.background.resources(), work, None)]
+    else:
+        rows = _path_rows(model, problem, paths, selected, setup_on)
+    limit = max((
         (base + sum(row[i] for _, row in work) + slots - 1) // slots
+        for background, work, _ in rows
         for i, (base, slots) in enumerate(zip(background, capacity))
-    )
+    ), default=0)
     bound = model.NewIntVar(0, limit, "cycles")
-    for i, (base, slots) in enumerate(zip(background, capacity)):
-        model.Add(base + sum(row[i] * on for on, row in work) <= slots * bound)
+    for background, work, present in rows:
+        for i, (base, slots) in enumerate(zip(background, capacity)):
+            constraint = model.Add(base + sum(row[i] * on for on, row in work) <= slots * bound)
+            if present is not None:
+                constraint.OnlyEnforceIf(present)
     model.Minimize(bound)
+
+    result = {
+        "status": "UNKNOWN", "objective": None, "objective_lower": None,
+        "covers": [], "ties_complete": False, "tie_status": "UNRESOLVED", "baseline": problem.baseline,
+        "higher_count_covers_unresolved": True,
+    }
+    if paths is not None:
+        result.update(path_coverage_complete=paths.complete, unresolved_paths=paths.unresolved,
+                      modeled_paths=tuple(s.id for s in paths.scenarios))
+        if not rows:
+            return result
 
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.max_deterministic_time = deterministic_time
     status = solver.Solve(model)
-    result = {
-        "status": solver.StatusName(status), "objective": None, "objective_lower": None,
-        "covers": [], "ties_complete": False, "tie_status": "UNRESOLVED", "baseline": problem.baseline,
-        "higher_count_covers_unresolved": True,
-    }
+    result["status"] = solver.StatusName(status)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return result
 

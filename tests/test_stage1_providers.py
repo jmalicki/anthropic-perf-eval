@@ -58,3 +58,62 @@ def test_tie_truncation_or_timeout_never_discards_baseline():
     timeout = run(problem, deterministic_time=0)
     assert timeout["status"] == "UNKNOWN"
     assert timeout["covers"] == [] and timeout["baseline"] == ("native",)
+
+
+def test_correlated_scenarios_change_choice_relative_to_static_arm_work():
+    from solver.count_bounds.providers import PathEnvelope, Scenario
+
+    first, last = Port("first", "word"), Port("last", "effect")
+    problem = Problem((), (last,), (
+        Provider("linear", (), (last,), Work(flow=6)),
+        Provider("branch.0", (), (first,), Work(flow=4)),
+        Provider("branch.1", (first,), (last,), Work(flow=4)),
+    ), ("linear",))
+    cases = PathEnvelope(tuple(
+        Scenario(f"{name}:{1 - name}", (
+            ("linear", Work(flow=6)), ("branch.0", Work(flow=a)), ("branch.1", Work(flow=b)),
+        )) for name, a, b in ((0, 1, 4), (1, 4, 1))
+    ), complete=True)
+    static = run(problem)
+    assert static["covers"] == [("linear",)] and static["objective"] == 6
+    dynamic = run(problem, paths=cases)
+    assert dynamic["covers"] == [("branch.0", "branch.1")]
+    assert dynamic["objective"] == dynamic["objective_lower"] == 5
+    assert dynamic["path_coverage_complete"]
+    assert dynamic["higher_count_covers_unresolved"]
+
+
+def test_guarded_paths_charge_only_executed_distinct_setup_users():
+    from solver.count_bounds.providers import PathEnvelope, Scenario, SetupCharge
+
+    x, y = Port("x", "word"), Port("y", "effect")
+    problem = Problem((), (y,), (
+        Provider("linear", (), (y,), Work(flow=6)),
+        Provider("fork", (), (x,), Work(flow=4), ("shared",)),
+        Provider("join", (x,), (y,), Work(flow=4), ("shared",)),
+    ), ("linear",), (Setup("shared", Work(flow=2)),))
+    paths = PathEnvelope((
+        Scenario("linear", (("linear", Work(flow=6)),), requires=("linear",)),
+        Scenario("left", (("fork", Work(flow=1)),), (
+            SetupCharge("shared", Work(flow=2), ("fork", "join")),
+        ), requires=("fork",)),
+        Scenario("right", (("join", Work(flow=2)),), requires=("join",), excludes=("linear",)),
+    ), complete=True)
+    result = run(problem, paths=paths)
+    assert result["covers"] == [("fork", "join")]
+    assert result["objective"] == 3
+
+
+def test_incomplete_paths_keep_baseline_and_report_dropped_loop():
+    from solver.count_bounds.providers import PathEnvelope, Scenario
+
+    out = Port("out", "word")
+    problem = Problem((), (out,), (Provider("native", (), (out,), Work(flow=9)),), ("native",))
+    result = run(problem, paths=PathEnvelope(
+        (Scenario("known-input", (("native", Work(flow=2)),)),),
+        complete=False, unresolved=("no finite bound on the input-dependent loop",),
+    ))
+    assert result["objective_lower"] == 2 and not result["path_coverage_complete"]
+    assert result["unresolved_paths"] == ("no finite bound on the input-dependent loop",)
+    result = run(problem, paths=PathEnvelope((), complete=False, unresolved=("unknown target",)))
+    assert result["status"] == "UNKNOWN" and result["baseline"] == ("native",)
