@@ -43,10 +43,10 @@ FRONTIER = Path.home() / ".cache" / "anthropic-perf-eval" / "frontier"
 CONTROL_SHA = "fcf048e95be1"  # instruction-list digest prefix of the graded 895
 INCUMBENT = 894
 
-# W8's site lists go here once w8-lane-audit sends them (packet_strided_selects triples).
-R15_8: list = []
-R15_16: list = []
-R4_8: list = []
+# W8 (#245), least FLOW-contended first; parity 2 = overlap consumer on child-first packets.
+R15_8 = [[15, 31, 2], [15, 30, 2], [15, 26, 2], [15, 29, 2], [15, 24, 2], [15, 25, 2], [15, 27, 2], [15, 28, 2]]
+R15_16 = R15_8 + [[15, 23, 2], [4, 30, 2], [4, 31, 2], [15, 16, 2], [15, 17, 2], [15, 20, 2], [15, 22, 2], [4, 20, 2]]
+R4_8 = [[4, 30, 2], [4, 31, 2], [4, 20, 2], [4, 24, 2], [4, 29, 2], [4, 21, 2], [4, 26, 2], [4, 0, 2]]
 
 FEATURES = {
     "HR": {"append": ["header-read"]},
@@ -57,7 +57,8 @@ FEATURES = {
     "R15-8": {"extend": {"packet_strided_selects": R15_8}, "set": {"packet_layout": "child-first"}, "dose": "R15"},
     "R15-16": {"extend": {"packet_strided_selects": R15_16}, "set": {"packet_layout": "child-first"}, "dose": "R15"},
     "R4-8": {"extend": {"packet_strided_selects": R4_8}, "set": {"packet_layout": "child-first"}, "all_on_only": True},
-    "ROUTE": {"set": {"child_arm_banks": 4}},
+    # W8's memory route (child_arm_banks rows [round, group, 4] + pack-xor) lost badly alone
+    # (932-988 against 895; route6-32 overflows scratch): left out of the combined builds.
 }
 APPEND_ORDER = ["vector-constants", "hash-tail-fold", "header-read", "pointer-increments"]
 PAIRS = [["HR", "PI"], ["CP", "HR"], ["R15-8"], ["R15-16"]]
@@ -204,7 +205,7 @@ SMALL_FLAGS = dict(use_greedy=True, greedy_barriers="none", greedy_priority="wav
 
 def run_small(features: dict, out: Path, log) -> list[dict]:
     """Control vs all-on (the features that apply without the 895 plan) at 4, 6, 8 rounds."""
-    small_features = [n for n in features if not features[n].get("extend") and n != "ROUTE"]
+    small_features = [n for n in features if not features[n].get("extend")]
     plan = {"build_options": dict(SMALL_FLAGS)}
     results = []
     for rounds in (4, 6, 8):
