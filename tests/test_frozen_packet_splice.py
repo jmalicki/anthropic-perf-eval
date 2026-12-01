@@ -96,3 +96,10 @@ def test_public_880_even_packet_frozen_calendar():
     assert vector["rejected_views"][0]["word"] == 913
     assert vector["physical_proof"]["outside_reads"] > 100000
     assert vector["replay"]["cases"] == 2 and vector["replay"]["cycles"] == 880
+
+
+def test_fixed_issue_times_preserve_idle_cycles():
+    ops = [{"engine": "alu"}] * 3
+    result = solve(ops, [], BASE, 5, fixed_times=[0, 2, 2])
+    assert result["times"] == [0, 2, 2]
+    assert result["upper_bound"] == 3
