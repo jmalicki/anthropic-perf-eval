@@ -48,11 +48,16 @@ instruction's output.
 The exact unpinning rule admits 62 of the 64 D3/D4 groups. D3 group 2
 has a frozen FLOW reader at cycle 60 of prehash word 800. D4 group 20
 has frozen FLOW readers at cycles 410 and 409 of words 950 and 951.
+All three reads are lane 7 of retained VSELECTs, and all three lane-7
+results have no readers. This proof still preserves all physical
+operands of those instructions.
 A contiguous FMA operand would inherit the original base from any
 lane that stays pinned. These groups need the observed reads to join
 the compiled region or a separate copy to each retained read. The
 census also identifies the only scattered prehash vector, at D14
-group 29, which needs an adapter or a wider producer ABI. A separate
+group 29, which needs an adapter or a wider producer ABI. Its one
+outside prehash read is also lane 7 of a retained VSELECT with a dead
+corresponding result. A separate
 trace label counts prehash XORs recognized as raw/true or adjusted/lazy.
 It does not treat every unidentified prehash producer as a simple XOR.
 
