@@ -39,7 +39,7 @@ use crate::kernel_builder::transform::{
 };
 use crate::kernel_builder::transform::{memory_forward::apply_memory_forward, MemoryLayout};
 use crate::kernel_builder::transform::fused_load_window::apply_fused_load_window;
-use crate::kernel_builder::transform::pack_xor::apply_pack_xor;
+use crate::kernel_builder::transform::pack_xor::{apply_pack_xor, apply_pack_xor_banks};
 use crate::kernel_builder::transform::packet_grandchild_bank;
 use crate::kernel_builder::transform::pure_cse::apply_pure_cse;
 use crate::kernel_builder::SsaProgram;
@@ -316,7 +316,9 @@ impl Pass for TransformPass {
             } else if t == TransformKind::PackXor {
                 let b = batch_size.ok_or("pack-xor needs the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(b), |n| MemoryLayout::problem_with_tree(n, b));
-                apply_pack_xor(program, layout, ctx.config.compiler.pack_xor_prefix.as_deref())?
+                apply_pack_xor_banks(
+                    program, layout, ctx.config.compiler.pack_xor_prefix.as_deref(),
+                    &ctx.config.compiler.child_arm_banks)?
             } else if t == TransformKind::AffinePacketAddress {
                 let batch = batch_size.ok_or("affine packet address requires the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
