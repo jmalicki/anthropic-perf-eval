@@ -145,6 +145,88 @@ To use all 96 sites in the overlap form, FLOW has to come down. We issue 158 mor
 
 None of this is end to end. The rungs are measured. The budget is arithmetic on measured counts. No kernel has been built.
 
+## Loaded rungs: where lanes bind
+
+The one-group rungs above measure latency. The lever is capacity, so these rungs run the consumer for many groups at once, inside the work that surrounds it in the kernel.
+
+**The chain, per group.** Two load-free hashes (rounds 1 and 2) and the R3 record address feed the consumer. The next hash consumes its output. The two-site version adds the R5 address, the R5 root XOR, the R5 hash, the R6 consumer and the R6 hash.
+
+**The forms.** Each one is written as a program at this shape ([`child_select_loaded.py`](../../scripts/research/child_select_loaded.py)):
+
+| Program | Consumer | Address |
+|---|---|---|
+| native-today | pack-XOR | our addresses: 3 vselects + FMA at R3; 2 FMAs + 1 vselect at R5 |
+| rewrite-overlap / 880-form | overlap at every site | ours (the 880's R3 address is the same) |
+| 864-form | overlap | bilinear addresses (R28, R29: 2 vselects + FMA at R3; 1 vselect + 1 FMA at R5) |
+| native-route6, rewrite-route6, 864-route6 | the 880's bit-addressed memory route at R6; pack-XOR, overlap, overlap respectively at R4 | as the first part of the name |
+
+**The measure.** The rung measures the steady state with blocks of 8 groups. The initiation interval (II) is the number of cycles one more block adds, in executed bundles: 32 groups against 24.
+- [M] Every shiftable vector op may run as 8 scalar ALU lanes, as the machine allows. With no deadline on a block, II is feasible exactly when each engine's per-block demand fits II cycles. So **each II below equals its program's capacity floor, and is therefore optimal for that program.**
+- [M] The packing is constructed, unrolled to 24 and 32 groups, executed on the frozen simulator (whose slot limits hold across overlapping blocks) and checked lane by lane against a Python oracle.
+- Scratch is enlarged, so placement does not bind.
+
+**FLOW background ("bg").** The fragment alone has less FLOW per cycle than the kernel. The "bg" rows add vselects per group until native's FLOW share is the graded 895's (846/895): 2 per group for one site, 3 for two sites. These stand for the cached-level selects and the other address selects.
+
+| Cycles per 8 groups | native-today | rewrite-overlap (= 880 form) | 864-form | native-route6 | rewrite-route6 | 864-route6 |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 site (R4), no background | 50 | **48** | **48** | | | |
+| 1 site (R4), kernel FLOW share | **50** | 56 (FLOW-bound) | **48** | | | |
+| 2 sites (R4, R6), no background | 78 | **76** | **76** | 77 | **76** | **76** |
+| 2 sites (R4, R6), kernel FLOW share | 78 | 88 (FLOW-bound) | 80 | 77 | 80 | **76** |
+
+Ladder rungs `nwa-loaded/*` give these as verdicts. Native-today against the 880/864 forms:
+- **Where lanes bind (no background): native-today LOSES by 2 per 8 groups**, at one site and at two. Native-with-rewrite MATCHES. This is the expected gate outcome.
+- **At the kernel's FLOW share, the plain overlap form loses.** It is FLOW-bound, so native-today BEATS the 880 form by 6 and the two-site 864 form by 2.
+- **What still beats native at the kernel's FLOW share** (per 32 groups):
+  - **864-route6** wins by 8 cycles: bilinear addresses free FLOW for overlap at R4, and R6 routes through memory.
+  - **native-route6** wins by 4 cycles. It changes only R6, to the bit-addressed memory route, which adds no FLOW: it trades 8 lanes per group for +1 LOAD and +16 STORE.
+
+So the per-site menu matters more than any single form: overlap where FLOW is funded, route where LOAD and STORE have room, dual-arm otherwise.
+
+## Memory-route rung, and the tape-slice harness
+
+[M] The bit-addressed route has an executed, checked rung in the loaded harness (`native-route6`, `rewrite-route6`, `864-route6`).
+- Per lane it issues an unconditional store of child 1 to the lane's bank slot, then a store of child 0 to `vselect(bit, dump, slot)` ordered after it, then one vector reload and one XOR.
+- **Dump word: graded-only vs frame-safe.** The 880 dumps into memory word 0, the header. That is legal on the graded contract and illegal under the strong frame. A frame-safe variant puts the dump word inside the disposable index array. Both variants cost the same: the dump is one address constant (the rung uses a word outside every protected region). Whether native kernels may use graded-only techniques is open with the user.
+
+The tape-slice harness (`child_select_fragment.py`) still cannot replay the 880's own route slices or slices whose input words are reused. Two reasons:
+1. **Stores.** [`reduced_exact.extract`](../../scripts/research/reduced_exact.py) models scratch operations and read-only loads only. A route slice stores to addresses that depend on the bit, so replaying it alone needs memory ordering edges. Either keep the original store/load order (sound and conservative) or use the Z3 alias edges of `verification/memory_alias.py`. The live-in memory image must also include the bank's earlier contents.
+2. **Reused input words.** Slice operations carry absolute scratch addresses. When other code writes a live-in word between two slice reads (880 R15 groups 0, 2, 3 and 8), the slice cannot run alone without renaming that word, or without injecting each outside write as a `const` load of the value the full run wrote (a context op excluded from the counts).
+
+Neither is implemented. The generated rung covers the form itself.
+
+## The compiler already emits the overlap form
+
+[Native-with-rewrite](#native-with-rewrite-what-the-compiler-lacks) above was written before this check. **The three pieces exist on main** (commit `84ed8ecb`, "Compile demanded child lanes from overlapping packet loads", and `efb42e79`, its port to the four-pointer base):
+
+| Piece | Where | Proof obligation |
+|---|---|---|
+| Overlap-aware load placement | `address_assign.rs::assign_packet_windows` reserves a 14+parity-word window in the allocation's word-time holes; `PacketSelect::arm_bases` checks each packet sits at `left + parity + 2i` | every packet at its offset; nothing else lives in the window over its span |
+| Zero-lag read-before-overwrite edge | `packet_select::scratch_edges` emits WAW (lag 1) between successive packet loads and WAR (lag 0) from each field read to the load that overwrites it. `compute_deps.rs` feeds them to scheduling, the same `MemEdgeKind` as `memory_deps.rs` (WAR latency 0 because the machine reads before it writes) | it rejects a field read after its overwrite, a read of a whole overlapping packet, and any reader of an undemanded (odd) select output |
+| Select on shifted views | `Opcode::DemandedPacketSelect`, lowered in `address_assign.rs::lower_ssa_op` to one `vselect` on `arm_bases`; emitted by `ssa_emit.rs::emit_packet_child_xor` | only the demanded lanes are observed (the dead-output check above) |
+
+- **The option.** `--packet-strided-site ROUND GROUP 2` (plan field `packet_strided_selects`), with `packet_layout: child-first`. Parity 0 or 1 uses the demanded select for one stream and scalar flow selects for the other, so use 2.
+- **Measured so far.** `compiler-frontier-closeout.md` measured the form at D8 in the four-pointer family: 512 copy lanes removed for 32 FLOW, with strict grading and replay passing.
+- **The smallest step that should yield the loaded-rung MATCH is not new code.** It is a build of the graded plan with child-first records and R4 sites chosen by the budget. That needs a build slot.
+- **What is missing:**
+  - the bilinear address form (NW-C; Z3 in #244), which is what pays for the overlap FLOW;
+  - the bit-addressed memory route. The existing `child_arm_banks` (pack-XOR banks, `fa84a8b2`) stores packed arms to a bank and reloads them, but still selects with a vselect;
+  - Stage 1 choice among dual, overlap and route per (round, group).
+- **Piece one (coded, no build).** [`choose_child_select_sites.py`](../../scripts/research/choose_child_select_sites.py) fills the sites R4 → R6 → R15 by the joint budget and prints the build options for the overlap sites, plus the route sites that cannot compile yet.
+  - At 880 with no funding: 34 overlap sites and 42 route sites, giving 52,662 lanes.
+  - At 880 with the R3 and R14 bilinear funding: all 96 overlap sites, giving 52,502 lanes and FLOW 878.
+
+## Per-site policy: where the 880 keeps both arms
+
+Hypothesis: Stage 1 should keep dual-arm where the chain is critical and FLOW is short, and that is why the 880 keeps it in 13 R6 groups.
+
+**The data rejects it** [M] (`child_select_consumer` slices, seed 123):
+- The 880's dual-arm R6 groups (0–4, 8–15) are its *early* groups. Their R6 hash inputs are ready at cycles 81–348, and they finish with a median 78 cycles to spare (minimum 42).
+- Its memory-route groups (5–7, 16–31) are the late ones, with median slack 10 and minimum 1.
+- FLOW is busy in all 7 cycles around every R6 site in both sets. Over the whole run LOAD, FLOW and pooled lanes are 99–100% busy in every 80-cycle window up to cycle 720.
+
+So the 880's split is not local criticality. It is a global resource balance, where the number of route sites is limited by the spare LOAD and STORE capacity. In this sample the route sites are also the late groups, which are on the critical path. **The policy to record:** choose site forms by the joint budget. Use latency (dual-arm saves one operation after the hash) as a tiebreak for groups on the tail, not as the primary rule.
+
 ## Reproduce
 
 ```sh
@@ -156,5 +238,8 @@ uv run python -m scripts.research.child_select_fragment --native graded.kernel.j
   --public artifacts/public-kernels/880.kernel.json artifacts/public-kernels/864.kernel.json --round 4 --late 8
 # the rungs (graded kernel at artifacts/address-contracts/graded.kernel.json, sha256 44c955ec...)
 uv run python -m scripts.reduced_ladder --prefix nwa/
+uv run python -m scripts.research.child_select_loaded --steady 8 --groups 24 32 --sites 1 2 [--flow-background 2|3]
+uv run python -m scripts.reduced_ladder --prefix nwa-loaded/
+uv run python -m scripts.research.choose_child_select_sites --target 880 [--flow-funding 64] [--no-route]
 uv run pytest -q tests/test_child_select_fragment.py -m "deep or not deep"
 ```
