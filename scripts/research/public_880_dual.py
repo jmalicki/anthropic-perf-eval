@@ -9,6 +9,7 @@ from pathlib import Path
 import random
 
 import problem
+from scripts.public_kernel_archive import write_new_or_equal
 from scripts.research import address_bias_lowering as lowerer
 from scripts.research import public_880_frame as frame
 from scripts.research.frozen_frame_envelope import analyze, scratch_liveness, words as span
@@ -312,7 +313,7 @@ def replay(tape, header, expected_path, seeds, native=False):
             expected = list(model.reference_kernel2(image.copy(), {}))[-1]
             if perturb:
                 rng = random.Random(seed + 1_000_003)
-                # Four algorithm-defined zeros are required by the donor.
+                # Keep the four early-read index words at the benchmark's entry values.
                 for word in (span(indices, values - indices) - {indices + word - frame.INDICES for word in frame.INITIAL_INDEX_READS}) | span(end, len(image)-end):
                     image[word] = rng.getrandbits(32) | 1
             initial = tuple(image)
@@ -335,11 +336,12 @@ def replay(tape, header, expected_path, seeds, native=False):
 def emit(out, name, instrs):
     path = out / (name + '.kernel.json')
     height, batch, rounds = SHAPE
-    path.write_text(json.dumps({
+    data = (json.dumps({
         'forest_height': height, 'batch_size': batch, 'rounds': rounds,
         'values_only': True, 'instrs': instrs,
-    }, separators=(',', ':')) + '\n')
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    }, separators=(',', ':')) + '\n').encode()
+    write_new_or_equal(path, data)
+    return hashlib.sha256(data).hexdigest()
 
 
 def main():
@@ -379,13 +381,14 @@ def main():
         ))
     report = {'lowering': lowering}
     for name, tape, routes, native_headers in candidates:
-        record = {'program_sha256': emit(out, name, tape), 'bundles': len(tape), 'layouts': {}}
+        record = {'bundles': len(tape), 'layouts': {}}
         for header, path in routes.items():
             runs = replay(tape, header, path, cases, native=header in native_headers)
             record['layouts'][header] = {'samples': len(runs), 'cycles': sorted({r[-1] for r in runs})}
+        record['program_sha256'] = emit(out, name, tape)
         report[name] = record
         print(name, record, flush=True)
-    (out / 'results.json').write_text(json.dumps(report, indent=2) + '\n')
+    write_new_or_equal(out / 'results.json', (json.dumps(report, indent=2) + '\n').encode())
     print(json.dumps(report, indent=2))
 
 

@@ -66,9 +66,9 @@ operation. The frozen frame's own save/restore check also runs during
 generation. Final replay compares all 256 values to the independent
 reference and compares the entire header, tree and local extra RAM to
 the entry image. The donor may borrow the first 256 logical words while
-it runs and use the index array as disposable storage. Four index words
-at offsets 36 through 39 must start at zero. The other 252 are perturbed in paired tests, and the
-perturbed local tests fill the entire extra RAM tail with nonzero words.
+it runs and use the index array as disposable storage. The reference comparison holds the four early-read index words at offsets
+36 through 39 at zero. Paired tests perturb the other 252 index words and
+fill the entire local extra RAM tail with nonzero words.
 
 ## Reproduction
 
