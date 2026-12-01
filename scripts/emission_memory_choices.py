@@ -33,9 +33,10 @@ SHARED_ROUTE_RULE = "shared-route"
 SHARED_ROUTE = "shared_route"
 PACKET_ADDRESS_REUSE = "packet_address_reuse_prefix"
 PACKET_ADDRESS_FLOW_BIAS = "packet_address_flow_bias"
+PACKET_ADDRESS_FULL_BIAS = "packet_address_full_bias_sites"
 PLAN_KEYS = (*PACKET_MODES, "transform", EARLY_GROUPS, ROUTE_SITE, ROUTE_SUBSET, CSE_CLASSES, CSE_SIGNATURE,
              PACK_XOR_PREFIX, AFFINE_LIMIT, TWO_BIT_PREFIX, SHARED_ROUTE, PACKET_BANK_LIMIT, "deep_pointer_mode", "deep_pointer_prefix",
-             PACKET_ADDRESS_REUSE, PACKET_ADDRESS_FLOW_BIAS, "address_forms")
+             PACKET_ADDRESS_REUSE, PACKET_ADDRESS_FLOW_BIAS, PACKET_ADDRESS_FULL_BIAS, "address_forms", "encoded_gather_depth", "encoded_gather_in_place")
 
 
 def scratch_routes_applied(requested, stats):
@@ -78,9 +79,12 @@ def without_graph_choices(options):
     if SHARED_ROUTE_RULE in (result.get("transform") or []):
         result["transform"] = [rule for rule in result["transform"] if rule != SHARED_ROUTE_RULE] or None
         result[SHARED_ROUTE] = None
-    for name in (ROUTE_SITE, ROUTE_SUBSET, PACKET_ADDRESS_REUSE):
+    for name in (ROUTE_SITE, ROUTE_SUBSET, PACKET_ADDRESS_REUSE, PACKET_ADDRESS_FULL_BIAS):
         if result.get(name) is not None:
             result[name] = None
+    if result.get("encoded_gather_depth") is not None:
+        result["encoded_gather_depth"] = None
+        result["encoded_gather_in_place"] = False
     if result.get("address_forms"):
         result["address_forms"] = None
     if result.get(PACKET_ADDRESS_FLOW_BIAS):

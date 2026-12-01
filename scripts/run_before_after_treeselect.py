@@ -50,9 +50,9 @@ def run(
             "build_time": time.time() - start,
             "budget_exceeded": None,
         }
-    from generate_ssa_kernel import cycle_counts
+    from generate_ssa_kernel import scored_cycle_counts
 
-    accounted = cycle_counts(instrs, stats["cycles"])
+    accounted = scored_cycle_counts(instrs, stats, rounds=rounds, values_only=False)
     return {
         # Cycle format 2 (scripts/cycle_metric.py): "cycles" is the simulator count.
         "cycles": accounted["cycles"],
