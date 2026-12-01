@@ -116,7 +116,10 @@ None of them is short of scratch: the highest addresses written are 1,436, 1,300
 The cycle-0 header pointer does not need a reserved word (the 864 shows it). A zero
 **memory pointer used late**, as in the 880 (memory address 0 as spill space until cycle
 860), would extend option A's zero lifetime to that last use. We do not use memory 0 that
-way: it would clobber the header, which our graded frame preserves.
+way. Overwriting the header is legal on the graded contract (the frozen upstream harness
+checks only final values; the 880 passes it), but not under the strong frame contract
+(header and tree preserved), which our native kernels currently also pass. Whether native
+kernels may use graded-only techniques is an open policy question with the user.
 
 ## 6. Trigger to revisit
 
