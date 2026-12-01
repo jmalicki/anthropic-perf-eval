@@ -63,7 +63,9 @@ Piece (ii) compiled. One fix was needed: `packet_group_reads` had filtered the f
 | Dose: groups 24–31 | 932 (+1,967) | 928 (+2,047) |
 | 892 with the dose groups' R15/R4 overlap selects dropped, no records | — | 893 (28–31), 894 (24–31) |
 
-**Verdict: LOSE by 25–35 cycles.** That is far outside the ±1 greedy noise, so the full neighbourhood was not run. On 892 the records alone cost 26 and 34 cycles over the rows-only arm, about 390 arithmetic lanes per group moved.
+**Site-count audit (these dose arms are INVALID as a fair comparison).** In every arm `address-forms` stayed at 30, carried by site order. The legitimate count drops are pack-xor 96 → 84/72, affine 32 → 28/24 and reuse 64 → 56/48, which are the dose groups' own sites. But **`packet-grandchild-bank` fell from 32 to 0** in every dose arm, where 28 or 24 were expected. The records sit in leased Values words `[256, 400)`, and the R7 bank's transform-time lease check then refuses every bank window it would have used. So each dose also lost the R7 banks of the groups that stayed in the family. The rows-only arms keep all 32 banks and are valid. Before any cost vector from these arms is used, the doses must be re-run with the records placed clear of the bank windows (or in Indices words the family does not hold).
+
+**Verdict as measured: LOSE by 25–35 cycles, confounded by the lost banks.** That is far outside the ±1 greedy noise, so the full neighbourhood was not run. On 892 the records alone cost 26 and 34 cycles over the rows-only arm, about 390 arithmetic lanes per group moved.
 
 The cause is the switch of families, not the D5 address. A group on records saves 8 lanes at D5 and gives up every family optimization at once:
 - the packed D5–D7 packet;
