@@ -61,3 +61,28 @@ needs 384 words, and its full-width loads can extend five words beyond its
 last record. The current index-only storage therefore cannot apply that
 pair to batch 256. A broader storage lease or a different record format would
 be required for this shape.
+
+## Contiguous input lease
+
+Both supported input layouts place the values immediately after the indices.
+A values-only build can give a record permission to write both regions. An
+overlapping input VLOAD must issue before the setup store, and final value
+stores must follow overlapping record reads. The scheduler derives those
+dependencies from the translated physical ranges. This lease requires
+exclusive native memory effects.
+
+At batch 256, the anchored depth-5 source occupies offsets 0–127 and the
+depth-7 target occupies offsets 128–511. A forward source VLOAD can read into
+the adjacent target. Each target VLOAD starts five words before its record,
+so its fields occupy lanes 5–7 and the last read ends at offset 512. The
+same signed address formula incorporates this constant shift whether the
+lookup uses an anchor or mirrored index.
+
+On the 16-round, height-10 benchmark shape with one matched set of generic
+access rows and scheduler settings, the native, packed/mirrored,
+anchored/mirrored and anchored/anchor arms took 1037, 1055, 1056 and 1058
+cycles, respectively. All four matched reference output on both input layouts.
+The best existing 895-cycle build uses additional packet staging, index
+addressing and graph rewrites. Directly replacing its round 5–8 templates
+would add setup and arithmetic, and its existing table leases occupy the same
+memory. The new lease expands the supported compiler shapes.
