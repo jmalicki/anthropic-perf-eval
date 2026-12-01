@@ -75,7 +75,8 @@
     "affine-packet-address",
     "two-bit-path",
     "pack-xor",
-    "packet-grandchild-bank"
+    "packet-grandchild-bank",
+    "header-read"
   ],
   "early_branch_bit_groups": null,
   "route_lane_site": null,
@@ -284,7 +285,7 @@
     "address_encoding": "aabbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "replay": "python -m scripts.research.greedy_neighbourhood --plan docs/studies/stage1-graded-address-894-plan.json --control-only --only plan/justify10",
     "derived_from": "stage1-portable-address-902-plan.json (895 incumbent) + cached_pair_high=broadcast (#257) + header-read appended last (#252)",
-    "alternative": "902 plan + header-read + pointer-increments appended last, greedy_stagger_cycles 8 or 10: 894 (sha256 d37ac76b... / 6df7039d..., to be regenerated)",
-    "memory_contract": "frame-preserving (memory_contract_report, both layouts)"
+    "memory_contract": "frame-preserving by scripts/memory_contract_report (PR #262, not on main): unverified in-repo; the pin does not check it",
+    "contract": "graded (execution_contract graded: no pause bundles; valid on the upstream tests)"
   }
 }
