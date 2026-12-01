@@ -426,6 +426,11 @@ pub struct ProblemSpec {
     /// loaded node, `val ^ (node ^ K) = (val ^ K) ^ node` (`R16-gather-xor-reassociation`),
     /// so one XOR instead of two follows the load. Same op count. Default false.
     pub reassociate_gather_xor: bool,
+    /// Cached-level leaf pairs (`bits-flow`): build `high` as a broadcast of its node value and
+    /// emit the pair delta only for `bits` leaves (`--cached-pair-high broadcast`; 9 lanes and
+    /// 2 ops fewer per pair when no `bits` group uses the level). Default false (`sum`): `high =
+    /// base + delta`, the form the pinned kernels were built with.
+    pub cached_pair_high_broadcast: bool,
     pub deep_pointer_mode: DeepPointerMode,
     /// Number of eligible groups to start carrying at each round. None selects all.
     pub deep_pointer_prefix: Option<Vec<usize>>,
@@ -485,6 +490,7 @@ impl Default for ProblemSpec {
             packet_address_flow_bias: false,
             packet_address_full_bias_sites: Vec::new(),
             reassociate_gather_xor: false,
+            cached_pair_high_broadcast: false,
             deep_pointer_mode: DeepPointerMode::Off,
             deep_pointer_prefix: None,
             deep_pointer_scalar_payload: Vec::new(),

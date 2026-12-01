@@ -153,7 +153,7 @@ fresh random plans and compares every count:
 | 16 rounds, 4 groups (the test) | 124 | 12 of 12, every run of `tests/test_emission_structure.py` |
 | 16 rounds, 4 groups | 144 | 40 of 40 |
 
-The cost table at 32 groups (`python -m scripts.emission_structure table`; empty = 0). The `pairs` rows follow the emitter since a pair's `high` vector became a broadcast of its node value and the delta exists only for `bits` (previously `pairs:d` also held the delta and its subtraction, and `pairs_high:d` was one shiftable add per pair); those three rows are derived from that change, not recalibrated:
+The cost table at 32 groups (`python -m scripts.emission_structure table`; empty = 0), default emission (`--cached-pair-high sum`), as calibrated:
 
 | Feature | vec_fixed | vec_shiftable | alu | load | select1 | select2 | const | const_alu |
 |---|---|---|---|---|---|---|---|---|
@@ -163,13 +163,15 @@ The cost table at 32 groups (`python -m scripts.emission_structure table`; empty
 | groups:3:bits / bits-flow / mobius | 4 / 0 / 7 | 0 | | -8 | 0 / 4 / 0 | 3 / 3 / 0 | | |
 | groups:4:bits / bits-flow / mobius | 8 / 0 / 15 | 2 | | -8 | 0 / 8 / 0 | 7 / 7 / 0 | | |
 | table:1 / 2 / 3 / 4 | 1 | | 4 / 11 / 27 / 53 | 2 / 4 / 8 / 16 | | | | |
-| pairs:1 / 2 / 3 / 4 | 0 / 1 / 3 / 7 | | | | | | | |
-| pairs_delta:1 / 2 / 3 / 4 | 1 / 2 / 4 / 8 | | 1 / 2 / 4 / 8 | | | | | |
-| pairs_high:1 / 2 / 3 / 4 | 1 / 2 / 4 / 8 | | | | | | | |
+| pairs:1 / 2 / 3 / 4 | 1 / 3 / 7 / 15 | | 1 / 2 / 4 / 8 | | | | | |
+| pairs_delta:1 / 2 / 3 / 4 | | | | | | | | |
+| pairs_high:1 / 2 / 3 / 4 | | 1 / 2 / 4 / 8 | | | | | | |
 | mobius:1 / 2 / 3 / 4 | 1 / 3 / 7 / 15 | | 1 / 4 / 12 / 32 | | | | | |
 | gather_round:r (each of 8) | 1 | | 1 | | | | | |
 | gather_depth:3 / 4 | | | | | | | 0 / 1 | 1 / 0 |
 | and:table:2+3, 2+4, 3+4, 2+3+4 | | | -3, -3, -5, +3 | | | | | |
+
+`pairs_delta:d` (some group uses `bits` at depth `d`) is 0 here: by default every pair has its delta. **With `--cached-pair-high broadcast` the pair rows change, and these values are DERIVED from the emitter change, NOT calibrated** (follow-up: run `calibrate` / `check` with the option): `pairs:d` becomes 0 / 1 / 3 / 7 vec_fixed and no alu; `pairs_delta:d` becomes 1 / 2 / 4 / 8 vec_fixed and 1 / 2 / 4 / 8 alu; `pairs_high:d` becomes 1 / 2 / 4 / 8 vec_fixed (a broadcast) and no vec_shiftable.
 
 Stores (64) and fixed flow ops (0) are constant. Reading it: a group that selects level 4 with
 `bits-flow` instead of gathering saves 8 loads and costs 8 + 7 selects and 2 vector ops (bit

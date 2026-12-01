@@ -14,15 +14,16 @@ use crate::types::VReg;
 pub struct CachedSelectPair {
     /// Vector of the node value for bit = 0.
     pub base: VReg,
-    /// Vector of (value for bit = 1) - (value for bit = 0). Emitted only when some group
-    /// uses `CachedSelect::Bits` at this level (its leaf selects are multiply_adds that
-    /// need it). `BitsFlow` leaf selects are plain SelectChoices whose FMA form computes
+    /// Vector of (value for bit = 1) - (value for bit = 0). Always emitted by default; with
+    /// `cached_pair_high_broadcast` only when some group uses `CachedSelect::Bits` at this
+    /// level (its leaf selects are multiply_adds that need it). `BitsFlow` leaf selects are plain SelectChoices whose FMA form computes
     /// the difference itself, once per pair when CP-SAT shares it (a CSE group, present
     /// only if some select of the pair takes the FMA form).
     pub delta: Option<VReg>,
-    /// Vector of the node value for bit = 1, a broadcast of the scalar node value (it was
-    /// `base + delta`, equal by R5: `t0 + (t1 - t0) = t1`). Only for `CachedSelect::BitsFlow`,
-    /// whose leaf selects may become `vselect`s.
+    /// Vector of the node value for bit = 1: `base + delta` by default, or with
+    /// `cached_pair_high_broadcast` a broadcast of the scalar node value (equal by R5:
+    /// `t0 + (t1 - t0) = t1`). Only for `CachedSelect::BitsFlow`, whose leaf selects may become
+    /// `vselect`s.
     pub high: Option<VReg>,
 }
 

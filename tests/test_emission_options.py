@@ -463,11 +463,15 @@ def test_stats_report_transform_sites(tmp_path):
 
 
 def test_bits_flow_pairs_broadcast_high_and_emit_no_delta(tmp_path):
-    """A bits-flow level's leaf pair is two broadcasts (base, high): no delta broadcast, no
+    """`cached_pair_high="broadcast"`: a bits-flow level's leaf pair is two broadcasts (base, high): no delta broadcast, no
     scalar subtraction and no `base + delta` add, and its leaf selects are plain SelectChoices
     (their FMA form shares `high - base` per pair as a CP-SAT CSE group). 3 rounds select at
     depths 1 and 2 (3 pairs): 3 x 9 = 27 lanes fewer than the delta form."""
-    _, sched = build(tmp_path, 3, cached_select="bits-flow", tree_reduce_max_depth=2)
+    _, sched = build(tmp_path, 3, cached_select="bits-flow", tree_reduce_max_depth=2, cached_pair_high="broadcast")
+    _, default = build(tmp_path, 3, cached_select="bits-flow", tree_reduce_max_depth=2)
+    # The default (sum) form is unchanged: one `base + delta` add and one delta subtraction per pair.
+    default_setup = [o for o in default["ssa_ops"] if (o.get("region") or {}).get("kind") == "cached_level_setup"]
+    assert sum(o["opcode"] == "+" and o["dest"].endswith("_v") for o in default_setup) == 3
     setup = [o for o in sched["ssa_ops"] if (o.get("region") or {}).get("kind") == "cached_level_setup"]
     assert sum(o["opcode"] == "vbroadcast" for o in setup) == 1 + 2 * 3  # root + (base, high) x 3
     assert not any(o["opcode"] in ("+", "-") and o["engine"] in ("alu", "valu") and o["dest"].endswith("_v")
