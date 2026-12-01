@@ -48,7 +48,7 @@ def activation_patterns(truth, size):
     return tuple(sorted(primes))
 
 
-def factor(record, raw_native, setup=None):
+def factor(record, raw_native, setup=None, r4=None):
     """Check physical union conservation and factor issue activation tables."""
     rows = record["trials"]
     size = 1 << len(SECTIONS)
@@ -135,6 +135,33 @@ def factor(record, raw_native, setup=None):
             issue_truth["native"][site] = issue_truth["native"].get(site, 0) | truth
         restorable.update(additional)
 
+    if r4:
+        selection = {"prefix012", "prefix34", "wrap11_13", "late14_15"}
+        if set(r4["selection"]) != selection:
+            raise ValueError("R4 retirement is certified for the four-cell extent")
+        mask, = [mask for mask, row in by_mask.items() if set(row["sections"]) == selection]
+        charged_donor = public_deep | {site for site, flags in donor_new.items() if (flags >> mask) & 1}
+        removed_native = native_deep | {site for site, flags in issue_truth["native"].items() if (flags >> mask) & 1}
+        readers = set(map(tuple, r4["native_old_readers_all_retired"]))
+        retired = {tuple(row["issue"]) for row in r4["retired_issues"]}
+        ports = r4["operand_ports"]
+        if (retired & removed_native or work(retired) != r4["native_only_credit"]
+                or len(readers) != 32 or readers - removed_native
+                or len(ports) != 256 or {row["item"] for row in ports} != set(range(256))):
+            raise ValueError("R4 producer or consumer physical ownership is incomplete")
+        for port in ports:
+            if (tuple(port["native_full_lazy_state"][:3]) in removed_native
+                    or tuple(port["native_retired_binary_bit"][:3]) not in retired
+                    or tuple(port["donor_paid_signed_offset"][:3]) not in charged_donor
+                    or not port["paid_donor_consumers"]
+                    or any(tuple(site[:3]) not in charged_donor for site in port["paid_donor_consumers"])
+                    or port["minimum_observed_donor_offset_to_reader_gap"] < 1):
+                raise ValueError("R4 has an unbound full-state offer or signed-offset consumer")
+        for site in retired:
+            issue_truth["native"][site] = issue_truth["native"].get(site, 0) | (1 << mask)
+        restorable.update(retired)
+        by_mask[mask] = by_mask[mask] | {"r4_credit": r4["native_only_credit"]}
+
     grouped = defaultdict(set)
     for family, active in issue_truth.items():
         by_truth = defaultdict(set)
@@ -164,7 +191,8 @@ def map_woven_sites(records, code, pc_by_tick):
     return sites
 
 
-def complementary_model(artifact, deep_report, scope, metadata, *, woven_image=None, anchor=False, setup=None):
+def complementary_model(artifact, deep_report, scope, metadata, *, woven_image=None, anchor=False, setup=None,
+                        r4_retirements=None):
     """Keep the 861 deep cut fixed while choosing genuinely independent exterior cells.
 
     The worker's union receipts are truth-table evidence for individual
@@ -184,6 +212,11 @@ def complementary_model(artifact, deep_report, scope, metadata, *, woven_image=N
     if setup and (setup["schema"] != "whole-tape-exterior-startup/v1" or
                   set(setup["trials"]) != {str(seed) for seed in artifact["seeds"]}):
         raise ValueError("unknown or incomplete setup liveness receipt")
+    r4_by_seed = {row["seed"]: row for row in r4_retirements["rows"] if row["header"] == metadata["header"]} \
+        if r4_retirements else {}
+    if r4_retirements and (r4_retirements["schema"] != "r4-egress-provider/v1"
+                           or r4_by_seed.keys() != set(artifact["seeds"])):
+        raise ValueError("R4 receipt has different paths or policy")
     if anchor and woven_image is None:
         raise ValueError("the anchored scope needs the actual woven image")
     if set(seeds) != public.keys():
@@ -229,7 +262,7 @@ def complementary_model(artifact, deep_report, scope, metadata, *, woven_image=N
             map(tuple, metadata["raw_origin_and_public_carry"][seed]["deep_raw_native_sites"])
         ):
             raise ValueError("startup audit and deep donor disagree on exact shared raw sources")
-        part, native_union, by_mask = factor(row, known_original, setup_path)
+        part, native_union, by_mask = factor(row, known_original, setup_path, r4_by_seed.get(seed))
         if setup:
             for baseline, price in zip(row["trials"], setup_path["trials"], strict=True):
                 mask = sum(1 << SECTIONS.index(section) for section in baseline["sections"])
@@ -321,9 +354,10 @@ def complementary_model(artifact, deep_report, scope, metadata, *, woven_image=N
 
 def summarize_complementary(artifact, deep_report, scope, metadata, horizon, *, woven_image=None,
                             anchor=False, setup=None, frame=None, broad_frame=None,
-                            narrow_endpoint=None, broad_endpoint=None, bindings=None):
+                            narrow_endpoint=None, broad_endpoint=None, bindings=None, r4_retirements=None):
     problem, by_seed, immutable_xors = complementary_model(artifact, deep_report, scope, metadata,
-                                                            woven_image=woven_image, anchor=anchor, setup=setup)
+                                                            woven_image=woven_image, anchor=anchor, setup=setup,
+                                                            r4_retirements=r4_retirements)
     by_name = {choice.id: choice for choice in problem.choices}
     report = {}
     for kind in ("fixed_binding", "pooled_arithmetic_relaxation"):
@@ -338,7 +372,7 @@ def summarize_complementary(artifact, deep_report, scope, metadata, horizon, *, 
                 expected = change(scope["woven_guarded_retained"], drop(row["released_original"]),
                                   row["required_donor"],
                                   {"load": -len(row.get("same_original_tree_vectors", ()))},
-                                  drop(row.get("startup_credit", {})),
+                                  drop(row.get("startup_credit", {})), drop(row.get("r4_credit", {})),
                                   *({engine: getattr(path.charges[name], engine) for engine in
                                      ("alu", "valu", "load", "store", "flow")}
                                     for name in ("deep", "restoration:D8", "restoration:D9")))
@@ -363,13 +397,17 @@ def summarize_complementary(artifact, deep_report, scope, metadata, horizon, *, 
                     "trial_index": next(i for i, row in enumerate(artifact["trials"][seed][str(metadata["header"])]["trials"])
                                         if set(row["sections"]) == set(chosen)),
                     **{k: rows[mask][k] for k in ("incoming_ports", "observed_store_effect_words", "startup_credit",
-                                                 "released_sha256", "donor_additional_sha256") if k in rows[mask]},
+                                                 "r4_credit", "released_sha256", "donor_additional_sha256") if k in rows[mask]},
                 }
                 for seed, rows in by_seed.items() if mask
             },
         }
     if frame:
-        report["timed_marginal_frame_repair"] = check_marginal_frame(problem, frame, metadata["header"], horizon, endpoint=narrow_endpoint)
+        r4 = next((row["native_only_credit"] for row in r4_retirements["rows"]
+                   if row["header"] == metadata["header"]), None) if r4_retirements else None
+        report["timed_marginal_frame_repair"] = check_marginal_frame(
+            problem, frame, metadata["header"], horizon, endpoint=narrow_endpoint, r4=r4
+        )
     if broad_frame:
         report["timed_full_exterior_frame_repair"] = check_marginal_frame(
             problem, broad_frame, metadata["header"], horizon, broad=True, immutable_xors=immutable_xors,
@@ -383,7 +421,7 @@ def summarize_complementary(artifact, deep_report, scope, metadata, horizon, *, 
 
 
 def check_marginal_frame(problem, frame, header, horizon, *, broad=False, immutable_xors=None,
-                         endpoint=None, bindings=None):
+                         endpoint=None, bindings=None, r4=None):
     """Price two emitted rebase encodings under their verified exterior scope."""
     modes = {"immediate-base": (Work(alu=5, flow=1), 1), "literal": (Work(load=6), 3)}
     if frame["public_sha256"] != PINS[861] or frame["cases"].keys() != {path.id for path in problem.paths}:
@@ -426,7 +464,8 @@ def check_marginal_frame(problem, frame, header, horizon, *, broad=False, immuta
         for path, actual in control["issue_totals"].items():
             row = ready[path]
             first = row["start_eligible_arithmetic"]
-            if (row["modeled_arithmetic"] != actual["alu"] + VLEN * actual["valu"]
+            credit = r4["arith"] if r4 else 0
+            if (row["modeled_arithmetic"] - credit != actual["alu"] + VLEN * actual["valu"]
                     or ("load_slack_before_late_repair" in row and
                         row["load_slack_before_late_repair"] != 2 * horizon - actual["load"] + 6)
                     or row["prefix"][0] != {"bundles": 1, "modeled_max_upper_bound": first}
@@ -451,6 +490,9 @@ def check_marginal_frame(problem, frame, header, horizon, *, broad=False, immuta
                                                                          require=required),
         }
         if limits is not None:
+            outcome["fixed_with_certified_startup"] = solve_boundary(
+                problem, horizon, require=required, startup_arithmetic_limits=limits
+            )
             outcome["pooled_with_certified_startup"] = solve_boundary(
                 problem, horizon, pooled=True, require=required, startup_arithmetic_limits=limits
             )

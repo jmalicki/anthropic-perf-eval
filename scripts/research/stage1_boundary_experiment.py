@@ -521,6 +521,7 @@ def main():
     parser.add_argument("--endpoint-narrow", type=Path)
     parser.add_argument("--endpoint-all", type=Path)
     parser.add_argument("--witnessed-scalar-bindings", type=Path)
+    parser.add_argument("--r4-egress", type=Path)
     parser.add_argument("--kiet-typed", type=Path)
     parser.add_argument("--woven", action="store_true")
     args = parser.parse_args()
@@ -541,7 +542,7 @@ def main():
               "pooled_arithmetic_relaxation": analyze(problem, budget["horizon"], pooled=True)}
     if args.retained_setup and not (args.complementary and args.woven_image and metadata["scratch_two_anchor_authority"]):
         raise ValueError("retained setup needs the woven complementary and exact native anchor evidence")
-    if (args.marginal_frame or args.full_exterior_frame) and not args.retained_setup:
+    if (args.marginal_frame or args.full_exterior_frame or args.r4_egress) and not args.retained_setup:
         raise ValueError("the marginal frame scope is priced with the retained-setup receipt")
     if (args.endpoint_narrow and not args.marginal_frame) or (args.endpoint_all and not args.full_exterior_frame):
         raise ValueError("the endpoint receipt requires the matching frame scope")
@@ -571,6 +572,17 @@ def main():
                     woven_image=woven_image, anchor=True, setup=setup, frame=frame, broad_frame=broad_frame,
                     narrow_endpoint=narrow_endpoint, broad_endpoint=broad_endpoint, bindings=scalar_bindings,
                 )
+                if args.r4_egress:
+                    r4 = evidence(args.r4_egress)
+                    if (r4["ownership_sha256"] != hashlib.sha256(args.complementary.read_bytes()).hexdigest()
+                            or r4["startup_sha256"] != hashlib.sha256(args.retained_setup.read_bytes()).hexdigest()):
+                        raise ValueError("R4 release was proved against another ownership or liveness receipt")
+                    report["anchored_r4_egress"] = summarize_complementary(
+                        complementary, ownership, deep, metadata, budget["horizon"], woven_image=woven_image,
+                        anchor=True, setup=setup, frame=frame, broad_frame=broad_frame,
+                        narrow_endpoint=narrow_endpoint, broad_endpoint=broad_endpoint, bindings=scalar_bindings,
+                        r4_retirements=r4,
+                    )
     print(json.dumps(report, indent=2))
 
 

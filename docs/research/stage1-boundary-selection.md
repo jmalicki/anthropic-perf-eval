@@ -52,6 +52,19 @@ The eight-word literal choice also has an explicit issue-binding cover with the 
 The deep public setup remains a separate frame obligation. Retaining its protected writes in place implies a conditional 62–64 STORE-issue restore floor on these paths, before obtaining and preserving pristine source words. The direct Index and Values routing diagnostic peaks at 827–844 physical live words in the existing order, against 512 words before reserving inputs or outputs. The observed semantic count that discards overfetch still reaches 538 live versions, 26 beyond that area. Neither figure is charged as a marginal cost in the count cover. The count screen also omits scratch placement, readiness and endpoint timing. In particular, spare arithmetic issue slots somewhere in the 860-cycle horizon do not establish room before the final consumers.
 
 
+## Retiring the native R4 predicate on the narrower cut
+
+The four-cell region choice retains native D10 and final Values. It can supply the public D5 address chain with the full lazy R4 value and retire the native low-bit predicate. The model grants the removal only for that exact extent. It binds all 256 signed-offset consumers to paid public issues, checks that the 32 old native readers are removed, and keeps every full lazy producer live. The 40 ALU and 27 VALU issues released by this choice are disjoint from both the previous replacement and retained setup deletion. The R4 operator evidence is in `784d915a`.
+
+| Narrow R4 scope with actual repair, original engine binding and certified startup at 860 | Woven seven words | Woven eight words |
+|---|---:|---:|
+| Immediate redirect, arithmetic lanes available after startup | 210 | 220 |
+| Immediate redirect, ALU / VALU / LOAD / STORE / FLOW spare | 198 / 7 / 5 / 927 / 17 | 216 / 6 / 6 / 928 / 18 |
+| Six-literal redirect | misses one LOAD | fits with zero LOAD slots and 225 arithmetic lanes spare after startup |
+
+These are exact counts and checked startup rows for the scoped region menu. Deep packet frame compatibility remains outside the scope. The [cold executable control](cold-typed-region.md) demonstrates the adjacent typed interfaces and a different frame-safe packet construction. Its serial calendar does not realize these resource totals.
+
+
 ## Reproduce
 
 Use the paired fixed arms and woven image from the [native cut reproduction](d5-d9-slot-budget.md). Run the public audit with `--ownership` to export exact deep/late issue identities. Generate the typed hashes and endpoint receipt from the [D5–D10 audit](d5-d9-boundary.md). The whole-tape command from the complementary study produces the compressed factored membership receipt. Native literal and timed binding receipts come from the shared-packet study. All source kernels remain read-only data.
@@ -70,6 +83,7 @@ python -m scripts.research.stage1_boundary_experiment "$OUT/arms/7" --woven \
   --marginal-frame "$OUT/cut-frame-effects-final.json" \
   --full-exterior-frame "$OUT/cut-frame-effects-six.json" \
   --endpoint-narrow "$OUT/mixed-wrap-nine.json" --endpoint-all "$OUT/mixed-all-nine.json" \
-  --witnessed-scalar-bindings "$OUT/all-six-engine-options.json"
+  --witnessed-scalar-bindings "$OUT/all-six-engine-options.json" \
+  --r4-egress "$OUT/r4-egress-stage1.json.gz"
 python -m pytest -q tests/test_boundary_choice.py tests/test_d5_d9_boundary.py tests/test_two_region_budget.py
 ```
