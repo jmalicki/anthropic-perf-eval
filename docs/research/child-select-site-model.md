@@ -15,7 +15,13 @@ User ruling: options exist for ablation, and the choice belongs to CP-SAT. The N
 | overlap | −8 | +1 | 0 | 0 | +1 op | two-level child-first packets (R4, R15 on the 895 plan); needs the plan-wide child-first literal (+1 cycle on its own at 16 rounds) |
 | route | −8 | 0 | +1 | +16 | +1 to 2 ops | any pack-XOR site (R4, R6, R15) |
 
-## Constraints, over the control calendar's bundles
+## Greedy-achievable estimate, not model rows
+
+The coordinator's rule for Stage 1: the model may contain only exact calibrated costs and rows that are valid for every schedule of the chosen op graph. (W) and (S) below are measured on one control calendar. They predict what the greedy achieves, not what every schedule can do. So they do **not** belong in the model as constraints. Use them as a separate estimate that ranks or warns, and never excludes.
+
+W2's Stage 1 model uses valid head/tail FLOW rows instead (`feat:overlap:<r>:<g>`, `feat:child_first`), and its own one-site probes for the deltas.
+
+## Estimate rows, over the control calendar's bundles
 
 - **(W) FLOW per window:** in every window of W = 32 bundles, the overlap sites whose child select issues in the window must not exceed the FLOW slots the control leaves idle there.
 - **(S) STORE per window:** in every window of W bundles, 16 × route sites must not exceed the idle STORE slots there.
