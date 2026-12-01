@@ -313,13 +313,17 @@ def solve(tape, jobs, horizon, seconds):
     print("solver",status,"horizon",horizon)
     if not placement:
         return None
-    end = max(len(tape),1+max(t for t,_ in placement.values()))
+    # Compact idle suffix ticks. The frozen simulator counts issued bundles.
+    suffix_ticks = sorted({t for t, _ in placement.values() if t >= len(tape)})
+    packed = {tick: len(tape) + i for i, tick in enumerate(suffix_ticks)}
+    end = len(tape) + len(suffix_ticks)
     additions = [{} for _ in range(end)]
     wrapped = [{e:list(slots) for e,slots in b.items()} for b in tape] + [
         {} for _ in range(end-len(tape))
     ]
     for job,name in names.items():
-        job.scheduled, op = placement[name]
+        tick, op = placement[name]
+        job.scheduled = packed.get(tick, tick)
         add(additions[job.scheduled],op.engine,*op.slot)
         add(wrapped[job.scheduled],op.engine,*op.slot)
     return additions,wrapped
@@ -348,10 +352,11 @@ def main():
             additions,wrapped = found
     verify(tape,prefix,additions,wrapped,jobs,c,events,dirty)
     patched = prefix+wrapped
+    cases = replay(patched,dirty,[123,9241,*range(args.seeds)])
     if args.emit:
+        args.emit.parent.mkdir(parents=True, exist_ok=True)
         args.emit.write_text(json.dumps({"forest_height":HEADER[3],"batch_size":HEADER[2],
                                         "rounds":HEADER[0],"values_only":True,"instrs":patched},separators=(",",":")))
-    cases = replay(patched,dirty,[123,9241,*range(args.seeds)])
     print(json.dumps({"cycles":len(patched),"prefix":len(prefix),"suffix":len(wrapped)-len(tape),
                       "cases":cases,"prefix_issued":issued(prefix),"coissued":issued(additions[:len(tape)]),
                       "suffix_issued":issued(additions[len(tape):]),

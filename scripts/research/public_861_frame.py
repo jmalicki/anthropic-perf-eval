@@ -607,10 +607,11 @@ def main():
     witness,expanded,helper=prove(code,layers,prefix,added,d,arrays,backup,source,jobs)
     cycles=len(expanded)
     print("cycles",cycles,"prefix",len(prefix),"suffix",len(added)-len(layers),flush=True)
+    cases=replay(witness,d,[123,9241,*range(args.seeds)],cycles=cycles,layers=expanded)
     if args.emit:
+        args.emit.parent.mkdir(parents=True, exist_ok=True)
         args.emit.write_text(json.dumps({"forest_height":HEADER[3],"batch_size":HEADER[2],"rounds":HEADER[0],
                             "values_only":True,"instrs":witness},separators=(",",":")))
-    cases=replay(witness,d,[123,9241,*range(args.seeds)],cycles=cycles,layers=expanded)
     print(json.dumps({"cycles":cycles,"cases":cases,"prefix":len(prefix),"helper_pc":helper,
                       "suffix":len(added)-len(layers),"coissued":issued(added[:len(layers)]),
                       "prefix_ops":issued(prefix),"suffix_ops":issued(added[len(layers):])},sort_keys=True))

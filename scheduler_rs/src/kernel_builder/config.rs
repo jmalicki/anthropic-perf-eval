@@ -413,6 +413,10 @@ pub struct ProblemSpec {
     pub raw_root_groups: usize,
     /// Prefix of packet groups for each complete depth-3/4 visit.
     pub shallow_packet_groups: Vec<usize>,
+    /// Depth-3 packet users on the last visit that select three staged fields from scratch.
+    pub shallow_scratch_groups: Vec<usize>,
+    /// Number of the twelve leaf muxes per user lowered to shared-delta FMAs.
+    pub shallow_scratch_fma_leaves: usize,
     /// Prefix of groups reusing an earlier packet load address at each round.
     pub packet_address_reuse_prefix: Option<Vec<usize>>,
     /// Choose the wider flow-select bias at a three-bit tree-pointer entry.
@@ -475,6 +479,8 @@ impl Default for ProblemSpec {
             packet_strided_selects: Vec::new(),
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
+            shallow_scratch_groups: Vec::new(),
+            shallow_scratch_fma_leaves: 0,
             packet_address_reuse_prefix: None,
             packet_address_flow_bias: false,
             packet_address_full_bias_sites: Vec::new(),
@@ -994,6 +1000,24 @@ impl ProblemSpec {
         if self.packet_third_level_groups.is_some_and(|count| self.packet_levels != 3 || count > self.n_groups()) {
             return Err(format!("packet_third_level_groups requires packet_levels=3 and a count from 0 to {}", self.n_groups()));
         }
+        if !self.shallow_scratch_groups.is_empty() {
+            let last_visit = self.rounds.saturating_sub(1) / self.tree_height();
+            let last_packet = last_visit * self.tree_height() + 3;
+            let staged_groups = self.shallow_packet_count(last_packet, 3);
+            if self.shallow_scratch_groups.iter().any(|&group|
+                self.packet_strided_parity(last_packet + 1, group).is_some()
+            ) {
+                return Err("a terminal scratch-selected packet has no vector loads for a strided child readout".into());
+            }
+            if last_visit == 0 || self.forest_height < 4 || last_packet + 2 != self.rounds
+                || self.select_bit_source != SelectBitSource::Path
+                || self.shallow_scratch_fma_leaves > 12
+                || self.shallow_scratch_groups.iter().any(|&group| group >= staged_groups)
+            {
+                return Err("shallow scratch selection needs a terminal legacy D3/D4 packet visit, path bits, and valid group and leaf choices".into());
+            }
+        }
+
         if !self.shallow_packet_groups.is_empty() {
             let visits = if self.rounds >= 5 && self.forest_height >= 4 {
                 1 + (self.rounds - 5) / self.tree_height()

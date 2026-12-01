@@ -407,3 +407,15 @@ def test_strided_select_requires_child_first_offsets():
             shallow_packet_groups=[4], packet_layout="packed", packet_strided_select=[4, 0, 0],
             verbose=False,
         )
+
+
+def test_terminal_scratch_and_strided_children_require_different_groups():
+    import scheduler_rs
+
+    with pytest.raises(ValueError, match="no vector loads for a strided child readout"):
+        scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=6, n_nodes=127, batch_size=32, rounds=12,
+            select_bit_source="path", shallow_packet_groups=[4, 4],
+            packet_layout="child-first", _shallow_scratch_groups=[0],
+            packet_strided_select=[11, 0, 2],
+        )

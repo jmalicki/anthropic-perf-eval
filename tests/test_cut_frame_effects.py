@@ -48,3 +48,13 @@ def test_scratch_holes_keep_the_prebundle_source_of_an_overwrite():
     assert scratch_holes(code, pcs, 0, 16) == {
         "live_words": 3, "holes": 13, "aligned_eight_word_holes": 1,
     }
+
+
+def test_retention_receipt_rejects_a_different_public_tape():
+    from scripts.research.cut_frame_effects import validate_ownership
+
+    receipt = {"schema": "sampled-whole-tape-exterior/v1", "public_sha256": "original",
+               "seeds": [7], "trials": {"7": {}}}
+    validate_ownership(receipt, "original")
+    with pytest.raises(ValueError, match="different tape"):
+        validate_ownership(receipt, "replacement")
