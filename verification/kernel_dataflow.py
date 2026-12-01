@@ -14,7 +14,8 @@ program never does.
 
 Scalar stores and programs that reload written memory use separate functional memories
 for the SSA and bundle executions. With full-tree benchmark shape metadata, both layouts are checked
-under their header and zero-index assumptions. A scalar store address may be a tree of selects over fixed words. The portable replay supports writes through the output values on each layout.
+under their header and zero-index assumptions. A store base may be a tree of selects over
+fixed addresses. The portable replay supports writes through the output values on each layout.
 Simultaneous writes with overlapping possible targets fail replay.
 
 What it does not prove: that the SSA program equals the reference kernel (run --validate
@@ -124,6 +125,15 @@ class Terms:
     def select(self, cond: int, if_true: int, if_false: int) -> int:
         return self._intern(("sel", cond, if_true, if_false))
 
+    def store_lane_address(self, base: int, lane: int) -> int:
+        if lane == 0:
+            return base
+        term = self.defs[base]
+        if term[0] == "sel":
+            _, condition, yes, no = term
+            return self.select(condition, self.store_lane_address(yes, lane), self.store_lane_address(no, lane))
+        return self.binop("+", base, self.const(lane))
+
     def fma(self, a: int, b: int, c: int) -> int:
         """a * b + c, with the SelectChoice FMA lowering recognised.
 
@@ -167,6 +177,7 @@ class SsaValues:
     names: dict[int, str] = field(default_factory=dict)  # term id -> "v123[lane] (where)"
     stores: dict[int, tuple[int, str]] = field(default_factory=dict)  # addr term -> (value term, where)
     undefined_vregs: list[int] = field(default_factory=list)
+    demanded_selects: dict[int, tuple[int, list[int]]] = field(default_factory=dict)
 
 
 def _where(op: dict) -> str:
@@ -249,6 +260,18 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
         if opcode == "multiply_add":
             a, b, c = (lanes_of(s, width) for s in srcs)
             return [terms.fma(a[k], b[k], c[k]) for k in range(width)]
+        if opcode == "demanded_packet_select":
+            cond = operand(srcs[0])
+            parity = srcs[-1]["Imm"]
+            packets = [operand(src) for src in srcs[1:-1]]
+            if parity not in (0, 1) or len(packets) != VLEN // 2:
+                raise ValueError(f"invalid demanded packet select at op {op['id']}")
+            # SSA has no value on the other parity. The compiler checks that
+            # those lanes have no users, and the physical replay checks stores.
+            results = [terms.select(cond[k], *packets[k // 2][:2]) if k % 2 == parity
+                       else terms.const(0) for k in range(VLEN)]
+            out.demanded_selects[op["id"]] = (parity, results)
+            return results
         if opcode in ("select_choice", "vselect", "select"):
             c, t, f = (lanes_of(s, width) for s in srcs)
             return [terms.select(c[k], t[k], f[k]) for k in range(width)]
@@ -265,10 +288,10 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
             base = operand(op["srcs"][0])[0]
             vals = operand(op["srcs"][1])
             for k in range(VLEN):
-                target = terms.binop("+", base, terms.const(k))
+                target = terms.store_lane_address(base, k)
                 out.stores[target] = (vals[k], _where(op))
                 if memory is not None:
-                    memory.store(target, vals[k], scalar=False)
+                    memory.store(target, vals[k])
         elif op["opcode"] == "store":
             target, val = (operand(src)[0] for src in op["srcs"])
             out.stores[target] = (val, _where(op))
@@ -421,7 +444,7 @@ def _near_miss(terms: Terms, ssa: SsaValues, tid: int) -> str:
 
 
 class _WrittenMemory:
-    """Functional word memory for fixed writes and scalar selections among fixed words."""
+    """Functional word memory for fixed writes and selections among fixed words."""
 
     def __init__(self, terms, header):
         from verification.memory_alias import ValueSets
@@ -435,14 +458,14 @@ class _WrittenMemory:
         if header:
             self.words.update(dict.fromkeys(range(header[5], header[6]), terms.const(0)))
 
-    def destinations(self, address, scalar=True):
+    def destinations(self, address):
         def fixed_words(term):
             dest = self.terms.const_value(term)
             if dest is not None:
                 return {dest}
             node = self.terms.defs[term]
-            if not scalar or node[0] != "sel":
-                raise ValueError("symbolic stores require a scalar select between fixed words")
+            if node[0] != "sel":
+                raise ValueError("symbolic stores require a select between fixed addresses")
             if self.end is None:
                 raise ValueError("conditional stores require a known layout and fixed address arms")
             return fixed_words(node[2]) | fixed_words(node[3])
@@ -452,8 +475,8 @@ class _WrittenMemory:
             raise ValueError(f"store outside the supported memory range [0, {self.end}): {words}")
         return words
 
-    def store(self, address, value, scalar=True):
-        words = self.destinations(address, scalar)
+    def store(self, address, value):
+        words = self.destinations(address)
         self.written.update(words)
         if len(words) == 1:
             self.words[words[0]] = value
@@ -585,6 +608,16 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
     kernel_stores: dict[int, tuple[int, int, list]] = {}
     findings: list[Finding] = []
     n_ops = 0
+    demands = {}
+    if ssa.demanded_selects:
+        for physical in sched.get("ops", ()):
+            expected = ssa.demanded_selects.get(physical["id"])
+            if expected is not None and physical["opcode"] == "vselect":
+                opcode, *args = physical["slot"]
+                key = (physical["cycle"], (opcode, *map(int, args)))
+                demands[key] = expected
+        if len(demands) != len(ssa.demanded_selects):
+            findings.append(Finding("missing-select", 0, "missing demanded packet select binding"))
 
     for cycle, bundle in enumerate(instrs):
         memory_writes = []
@@ -598,25 +631,35 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
                 if engine == "store":
                     _, addr, src = slot
                     base = state.read(addr)
+                    slot_words = set()
                     for k in range(VLEN if slot[0] == "vstore" else 1):
-                        target = terms.binop("+", base, terms.const(k)) if slot[0] == "vstore" else base
+                        target = terms.store_lane_address(base, k)
                         val = state.read(src + k)
                         kernel_stores[target] = (val, cycle, slot)
                         if kernel_memory is not None:
-                            scalar = slot[0] == "store"
-                            words = kernel_memory.destinations(target, scalar)
-                            if written_in_bundle.intersection(words):
-                                findings.append(Finding("memory-write-conflict", cycle,
-                                                        "two store slots may write the same word"))
-                            written_in_bundle.update(words)
-                            memory_writes.append((target, val, scalar))
+                            slot_words.update(kernel_memory.destinations(target))
+                            memory_writes.append((target, val))
+                    # A single VSTORE chooses its base once. Its lanes only
+                    # overlap across mutually exclusive address arms.
+                    if written_in_bundle.intersection(slot_words):
+                        findings.append(Finding("memory-write-conflict", cycle,
+                                                "two store slots may write the same word"))
+                    written_in_bundle.update(slot_words)
                     continue
                 effect = _execute(terms, state.read, engine, slot, kernel_memory.load if kernel_memory else None)
                 if effect is None:
                     continue
                 dests, results, operands = effect
+                demand = demands.pop((cycle, tuple(slot)), None) if engine == "flow" and demands else None
                 for lane, (dest, tid) in enumerate(zip(dests, results)):
                     writes.append((dest, tid, engine, slot))
+                    if demand is not None:
+                        parity, expected = demand
+                        if lane % 2 != parity:
+                            continue
+                        if tid != expected[lane]:
+                            findings.append(Finding("wrong-select", cycle,
+                                                    f"{slot} lane {lane} differs from its packet SSA result"))
                     if tid in ssa.names or terms.const_value(tid) is not None:
                         for addr in operands[lane]:
                             foreign.pop(state.read(addr), None)
@@ -624,10 +667,12 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
                         where = f" lane {lane}" if len(dests) > 1 else ""
                         foreign[tid] = (cycle, engine, slot, where, [state.describe(a) for a in operands[lane]])
         if kernel_memory is not None:
-            for target, val, scalar in memory_writes:
-                kernel_memory.store(target, val, scalar)
+            for target, val in memory_writes:
+                kernel_memory.store(target, val)
         findings += state.commit(cycle, writes)
 
+    for cycle, slot in demands:
+        findings.append(Finding("missing-select", cycle, f"demanded select {slot} did not issue"))
     for tid, (cycle, engine, slot, where, held) in foreign.items():
         findings.append(Finding(
             "foreign-value", cycle,

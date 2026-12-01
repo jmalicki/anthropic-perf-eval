@@ -756,6 +756,9 @@ class ConcreteTerms:
     def const(self, value: int):
         return (value % MOD, frozenset())
 
+    def store_lane_address(self, base, lane):
+        return self.binop("+", base, self.const(lane))
+
     def const_value(self, t):
         return t[0]
 
@@ -899,9 +902,9 @@ class _TemporalMemory(_WrittenMemory):
         lo, hi = self.terms.iv[address]
         return (word for word in self.words if lo <= word <= hi)
 
-    def store(self, address, value, scalar=True):
+    def store(self, address, value):
         try:
-            super().store(address, value, scalar)
+            super().store(address, value)
         except ValueError as exc:
             self.terms._trap(address, f"cannot check store at {self.terms.show(address)}: {exc}")
 
@@ -911,7 +914,7 @@ class _ConcreteTemporalMemory:
         self.terms = ConcreteTerms(list(image))
         self.load = self.terms.mem
 
-    def store(self, address, value, scalar=True):
+    def store(self, address, value):
         if not 0 <= address[0] < len(self.terms.image):
             raise EquivalenceError(f"store to address {address[0]} outside memory on the counterexample input")
         self.terms.image[address[0]] = value[0]
