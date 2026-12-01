@@ -119,10 +119,60 @@ It takes 8.5 s on one core and makes 0 Z3 queries; every fork is decided by the 
 - The test is skipped when the tape is absent. Supply it with `PUBLIC_861_TAPE=...` or
   `artifacts/public-kernels/`.
 
+## The 861's first stage against the reference routing
+
+`scripts/research/cfg_861_stage.py` proves values for one 861 dispatch stage: the root jump at
+pc 772 and its 64 two-bundle cases. It takes about 3 s.
+
+What the stage does:
+- It routes one depth-3 record per lane for two items (lanes a and b).
+- It XORs each lane's node into the lane's hash word: the round-14 prehash XOR, into scratch
+  words 1135 and 273.
+- It stores both children for round 15 to memory words 1, 2055, 2066 and 2082.
+- Only six slots vary across the 64 cases: two XOR sources and four store sources. The other
+  slots of the 128 case bundles are identical in every case, as checked.
+
+The specification does not use the case table or the target encoding:
+- `idx = 7 + 4·b11 + 2·b12 + b13`, where `b_r = val_r & 1 = (h_r & 1) ^ 1`.
+- `x = h13 ^ B ^ tree[idx]`.
+- The right child, `B ^ tree[2·idx + 2]`, and the left child, `B ^ tree[2·idx + 1]`, are
+  stored at the case's addresses.
+- `B = 0xB55A4F09` is the last `HASH_STAGES` constant, which the 861 defers.
+- `tree[i]` is initial memory at word 7 + i.
+- The bits are the six leaves of the target term. They are assigned to lanes and rounds by
+  subterm containment: h11 ⊂ h12 ⊂ h13, and the chain that ends in the XOR's input word
+  belongs to that lane.
+- The common slots are executed on the same entry state.
+
+Result: **PROVED**. All 1,045 written scratch and memory words equal the specification for
+all inputs reaching pc 772. Six words differ syntactically, and Z3 proves each of them, with
+6 queries. Every path through the stage takes 3 cycles.
+
+A mutation is caught. When one case XORs another record's node, the check is refuted on
+s[1135]. Both runs are in `tests/test_cfg_dataflow.py`, gated on the tape.
+
+The stage itself needs no Assumption D:
+- Its four store addresses are constants.
+- Its gather addresses have finite value sets, and the memory model is exact for those.
+
+The stage's inputs do need it. They are the hash words replayed by the 772-bundle prefix.
+That prefix's gather loads at addresses the value-set domain cannot bound (from pc 117 on)
+are assumed not to read words that the prefix wrote: 3,860,224 address pairs. The hash words
+are also not proved equal to `reference_kernel2`'s round values. That is a straight-line value
+proof of the prefix, and it is separate work.
+
+How the proof scales. Equality is checked by congruence first, then by Z3 with abstraction:
+- Unbounded subterms that occur on both sides (the hash words) are abstracted to variables.
+- So are unbounded words that are seen only through a finite projection (`h` in `h & 1`).
+- A shared term is cut only if it is large. The table word `B ^ mem(c)` also occurs inside
+  earlier hashes, and cutting it loses the fact that the spec's computed-index read relies
+  on.
+
 ## Not proved yet
 
-- **The 861 against a semantic specification.** The run above proves control: domains,
-  coverage and length. It does not prove values. The reference reducer
+- **The whole 861 against a semantic specification.** The whole-tape run proves control:
+  domains, coverage and length. Values are proved for the first stage only (previous
+  section). The reference reducer
   (`public-861-reference-reducer.md`) is concrete per seed and is not a symbolic
   specification. Comparing the 861's final values with the reference kernel needs a symbolic
   reference with tree gathers. That is the job of `verification/ssa_equivalence.py`, which
@@ -131,10 +181,13 @@ It takes 8.5 s on one core and makes 0 Z3 queries; every fork is decided by the 
   rejoin is the summary to compare.
 - **Premises.** A PROVED rests on the caller's premises, such as distinct output addresses.
   Every premise is listed under "assumes".
-- **Memory aliasing (Assumption D).** Two address terms that differ syntactically are assumed
-  to name different words. Z3 discharges the assumption from premises when at most 64
-  addresses are involved; otherwise the report lists it, as it does for 861. Stores to
-  symbolic addresses inside cases, and loads after them, rely on it.
+- **Memory aliasing (Assumption D).** The memory model is exact for every address with a
+  finite value set. A load becomes a select over the stored constant words it may equal, and
+  a store guards each word it may hit. Only pairs that involve an address with an unbounded
+  value set are assumed distinct. The report counts them and gives an example. Z3 discharges
+  them from premises when there are at most 256 such pairs (the switch's three distinct
+  output addresses, for example). The whole 861 tape has 3,860,224 such pairs, all from
+  prefix loads.
 - **Arithmetic is defined.** There is no division by zero, as in `finite_jump_domains`.
 - **Correlated leaves in the split.** A target can be split into an assignment that no input
   takes. Such a path is explored anyway, which is sound. A target outside the table is

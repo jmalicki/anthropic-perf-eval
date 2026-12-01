@@ -53,7 +53,7 @@ def test_switch_dispatch_equals_select_on_every_key(merge):
     assert [(f.pc, f.targets) for f in report.forks] == [(4, dispatch.case_pcs)]
     assert report.cycle_values == (8,) == tuple(set(dispatch.path_cycles))
     # The premise that the three output addresses differ discharges Assumption D.
-    assert ASSUMPTION_D not in report.assumptions
+    assert not any(a.startswith(ASSUMPTION_D) for a in report.assumptions)
     if not merge:
         assert sorted(report.path_cycles) == [(((4, pc),), 8) for pc in dispatch.case_pcs]
 
@@ -61,7 +61,7 @@ def test_switch_dispatch_equals_select_on_every_key(merge):
 def test_switch_without_distinct_addresses_states_assumption_d():
     report = _check_switch(_code(materialize("dispatch")), premises=())
     assert report.ok
-    assert ASSUMPTION_D in report.assumptions
+    assert any(a.startswith(ASSUMPTION_D) for a in report.assumptions)
 
 
 def test_switch_relocated_dispatch_is_proved():
@@ -358,6 +358,8 @@ def test_value_sets_fold_like_the_machine():
     assert _value_set(("&", 0, 0), [None, frozenset((1,))]) == frozenset((0, 1))
     assert _value_set(("%", 0, 0), [None, frozenset((4,))]) == frozenset(range(4))
     assert _value_set(("+", 0, 0), [None, frozenset((1,))]) is None
+    assert _value_set(("|", 0, 0), [frozenset((0xFFFFFFFE,)), None]) == frozenset((0xFFFFFFFE, 0xFFFFFFFF))
+    assert _value_set((">>", 0, 0), [None, frozenset((30,))]) == frozenset(range(4))
 
 
 def test_first_store_address_is_covered_by_assumption_d():
@@ -412,3 +414,29 @@ def test_scratch_operands_out_of_range_are_rejected_and_pause_is_a_no_op():
     code = [{"flow": [("pause",)]}, {"alu": [("+", 5, 1, 0)]}]
     report = verify(code, Spec({5: s1}, {}), live_ins=[1], terms=terms)
     assert report.ok and report.cycle_values == (2,)
+
+
+@pytest.mark.skipif(not os.path.exists(PUBLIC_861), reason="public 861 tape not present (docs/research/public-kernels)")
+def test_public_861_first_stage_equals_reference_routing_and_mutation_is_caught():
+    import json
+
+    from scripts.research.cfg_861_stage import ROOT_JUMP, frozen_header, prove_stage
+
+    with open(PUBLIC_861) as f:
+        kernel = json.load(f)
+    code, header = kernel["instrs"], frozen_header(kernel)
+    result = prove_stage(code, header)
+    assert result["status"] == "PROVED", result["failures"]
+    assert (result["cases"], result["next_stage_targets"], result["stage_cycles"]) == (64, 64, [3])
+    assert result["assumption_d_pairs_in_stage"] == 0
+    # One case XORs lane a with another record's node word: refuted.
+    mutated = [dict(b) for b in code]
+    first_case = 19342  # the first case of the root family (result["case_pcs"][0])
+    assert result["case_pcs"][0] == first_case
+    alu = [list(s) for s in mutated[first_case]["alu"]]
+    node_words = (922, 1268, 1271, 1283, 1301, 1320, 1331, 1334)
+    alu[10][3] = next(w for w in node_words if w != alu[10][3])
+    mutated[first_case] = {**mutated[first_case], "alu": alu}
+    assert mutated[ROOT_JUMP] == code[ROOT_JUMP]
+    bad = prove_stage(mutated, header)
+    assert bad["status"] == "REFUTED" and any(f.startswith("s[1135]") for f in bad["failures"])
