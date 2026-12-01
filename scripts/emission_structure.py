@@ -307,6 +307,8 @@ class Context:
     index_form: str = "mirrored"
     select_bit_source: str = "index"
     values_only: bool = True
+    # bits-flow leaf pairs: "sum" (high = base + delta, default) or "broadcast" (#257).
+    cached_pair_high: str = "sum"
 
     @classmethod
     def from_record(cls, data: Mapping) -> "Context":
@@ -321,7 +323,10 @@ class Context:
         return asdict(self)
 
     def key(self) -> str:
-        return hashlib.sha256(json.dumps(asdict(self), sort_keys=True).encode()).hexdigest()[:12]
+        fields = asdict(self)
+        if fields["cached_pair_high"] == "sum":  # contexts saved before the option keep their key
+            del fields["cached_pair_high"]
+        return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()[:12]
 
     def depth(self, rnd: int) -> int:
         return round_depth(rnd, self.forest_height)
@@ -684,6 +689,8 @@ def derive_table(ctx: Context) -> tuple[CostTable, dict]:
     import scheduler_rs
     from kernel_build_args import n_nodes_for_height
 
+    if ctx.cached_pair_high != "sum":
+        raise RuntimeError("derive builds the default pair form only; calibrate --cached-pair-high broadcast instead")
     doc = json.loads(scheduler_rs.derive_tree_access_cost_table(
         ctx.forest_height, n_nodes_for_height(ctx.forest_height), ctx.batch_size, ctx.rounds,
         merge_hash_stages=ctx.merge_hash_stages, index_form=ctx.index_form,
@@ -1523,7 +1530,8 @@ def add_output_arguments(parser, *, default=True):
 def _context_from_args(args) -> Context:
     return Context(rounds=args.rounds, batch_size=args.batch_size, forest_height=args.forest_height,
                    merge_hash_stages=not args.no_merge_hash_stages, index_form=args.index_form,
-                   select_bit_source=args.select_bit_source, values_only=args.values_only)
+                   select_bit_source=args.select_bit_source, values_only=args.values_only,
+                   cached_pair_high=args.cached_pair_high)
 
 
 def parse_max_util(text: str) -> dict[str, float]:
@@ -1565,6 +1573,8 @@ def main(argv=None):
     ap.add_argument("--no-merge-hash-stages", action="store_true", help="context: 11-op hash")
     ap.add_argument("--index-form", choices=["zero-based", "mirrored"], default="mirrored")
     ap.add_argument("--select-bit-source", choices=["index", "path"], default="index")
+    ap.add_argument("--cached-pair-high", choices=["sum", "broadcast"], default="sum",
+                    help="bits-flow leaf pairs as built by --cached-pair-high (generator option)")
     add_output_arguments(ap, default=None)
     ap.epilog = ("Planning and measurement default to --values-only. The native derive diagnostic "
                  "supports --full-output only. Use calibrate for values-only tail costs.")
