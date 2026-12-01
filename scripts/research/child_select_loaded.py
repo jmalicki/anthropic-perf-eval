@@ -614,10 +614,11 @@ def demand(p):
 
 def bank_recurrence(pk, block, forms):
     """Lower bound per block when every routed group shares one bank and sink, as the compiler's
-    route lowering does: a group's 16 stores (at most 2 per cycle) and its reload must finish
-    before the next routed group may store, so the routed groups of a block serialise."""
+    route lowering does. A group's 16 stores take at least 8 cycles (2 per cycle). Its reload must
+    follow them (RAW, lag 1), but the next group's first stores may share the reload's bundle
+    (memory WAR, lag 0: the simulator reads before it writes), so each routed group adds 8."""
     routed = sum(1 for g in range(block) if forms.get(6, lambda _: None)(g) == "route")
-    return routed * (16 // 2 + 1)
+    return routed * (16 // 2)
 
 
 def steady(name, block, sites, groups_list, seconds, seed=0, flow_background=0, store_background=0,
