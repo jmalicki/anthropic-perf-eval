@@ -26,3 +26,28 @@ Only after both does the 16-round control-versus-variant comparison over the gre
 uv run python -m scripts.research.record_anchor_trials --out OUT
 uv run python -m scripts.research.deep_cone_rung OUT/half.kernel.json --cycles 970 --window 5-7 --groups 1   # from #259
 ```
+
+## Piece (ii): records beside the packet family (coded on `feat/deep-bilinear-d5`, not yet compiled)
+
+**What the old ban protected.** `check_packet_records` refused packet records whenever the packet family (`packet_groups`, shallow packets, third-level groups) was on. It protected three things:
+1. **Index storage.** Both families place tables in Indices from offset 0, written at entry and live for the whole kernel. In the 895 the family holds 248 of the 256 Indices words (the packed D5–D7 table and the D3/D4 shallow packets; `span_occupancy.py --tenants`, #259).
+2. **One table per round.** `packet_visit(rnd)` returned a single table for all groups, so a group could not read a record at a depth the family also served.
+3. **Carries.** Packet address reuse and deep pointers are defined on the family's address spaces.
+
+**Replacement, as leases.**
+- `packet_visit_for(rnd, g)`: a record table when one covers the round and `g` is a record user, otherwise the family table (`record_visit` / `family_visit`). The emitter picks the table and its address terms per group. Carries and shallow scratch leaves stay with the family.
+- `check_records_beside_family`:
+  - every record lists its users explicitly;
+  - no user also reads a family table at a depth the record covers;
+  - no user carries a family address;
+  - the record's stored or read word range is disjoint from every family table's range. All are entry-to-end tenants, so their time windows always overlap and only words can separate them.
+- Without the family the old checks apply unchanged.
+
+**Dose test once compiled.** On the 895 plan, take groups 28–31 off the family: `packet_groups` 28, shallow counts 28. Give those groups D3/D5 records with half-anchors, in leased Values words clear of the R7 bank. Then run the rung, PROVED/PASSED, and the greedy neighbourhood against the unchanged plan. The R7 grandchild bank and anchor banks live in Values and are not yet in the lease check; validation would catch a collision, and adding them is the next refinement.
+
+## Piece (i): half-anchors to raw-tree D7 nodes (design)
+
+- **Record field.** A D5 record's anchor gets a raw-tree target: `anchor = {field, target_depth: 7, half_anchors: true, tree: true}`. Setup writes, for each D6 child `c`, the tree address of its right child `2c + 2`. That is `forest_p + 2c + 2`, minus the window lane when the D7 read is a VLOAD window.
+- **D7 address.** For record users, D7 needs no record table: `half = select(b5, lr, rr)`, `p7 = FMA(b6, −1, half)`.
+- **Hand-off.** `p7` must become the group's deep pointer in the deep-pointer layout the plan uses (`WindowFlow` in the 895). From D8 on, the existing pointer recurrence (`advance_deep_pointer`) takes over, so the mirrored-index rebuild (4 FMAs, a SUB and an AND per group) disappears. The hand-off is the delicate part: the bias and window lane of `p7` must equal the pointer the family path would have carried into R8. The address-form and dual-header checks are the gate.
+- **Contract.** Frame-preserving: the tree is only read.
