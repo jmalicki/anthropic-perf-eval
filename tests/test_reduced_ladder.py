@@ -70,6 +70,9 @@ def test_only_compiler_built_natives_are_marked_compiler():
             assert name.startswith(("cold/", "public-bank/")) or "/generic-vs-" in name, name
         if rung.family == "external":
             assert rung.native_kind == "none", name
+        # nwa/*/today-*: compiler ops sliced from the 895 tape and re-timed by a Python CP-SAT solve
+        if name.startswith("nwa/") and "/today-vs-" in name:
+            assert rung.native_kind == "research-synth", name
         if name.startswith("nwa-loaded/") or (name.startswith("nwa/") and "/rewrite-vs-" in name):
             assert rung.native_kind == "hand-emitter", name
 
