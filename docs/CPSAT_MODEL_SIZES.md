@@ -25,7 +25,7 @@
 
 SSA ops scheduled: **13,347** (13,428 after the transforms, 81 removed by DCE; 19,563 lowered ops in the greedy schedule because 888 shifted vector ops become 8 scalar ops). 6,220 VALU ops (3,908 shiftable), 352 SelectChoice ops, 63 ConstChoice ops, 36,583 memory edges kept (2,722 memory ops). Critical path 216 cycles; horizon 13,347 (raised to the op count by `horizon_at_least_num_ops`).
 
-From CP-SAT's model summary (Rust side, OR-Tools built from Homebrew `or-tools 9.15_17`, reported as v9.15.9999):
+Taken from CP-SAT's log summaries, not from the `stats` table: the "Before" column is the `Initial optimization model` summary in the Rust-side build log (`stage2`; OR-Tools from Homebrew `or-tools 9.15_17`, reported as v9.15.9999), and the "After" column the `Presolved optimization model` summary of the full presolve that `stats --presolve` runs with pip OR-Tools 9.15.6755 (the in-run presolve stops on the 0.01 budget). `stats` stores the latter per model under `presolved.by_type` in its `--json` output. The log command is under Reproduce.
 
 | Constraint type | Before presolve | After presolve |
 |---|---:|---:|
@@ -91,8 +91,13 @@ uv run python -m scripts.cpsat_model_sizes stage2 --plan $P --out $O/s2-whole \
 uv run python -m scripts.cpsat_model_sizes stage2 --plan $P --out $O/s2-whole-default
 uv run python -m scripts.cpsat_model_sizes stage2 --plan $P --out $O/s2-window --window 50 --window-start 430 \
     --set 'cpsat_greedy_bounds="policy-only"' --set cpsat_split_shift_hint=true
+# Constraint-type breakdown (the kLinear2/kLinear3 table): CP-SAT's own summaries in the stage2 log
+uv run python -m scripts.cpsat_model_sizes stage2 --plan $P --out $O/s2-whole \
+    --set 'cpsat_greedy_bounds="policy-only"' --set cpsat_split_shift_hint=true 2>&1 \
+  | grep -E "^(Initial|Presolved) optimization model|^#Variables|^ *- .* Booleans|^#k"
+# The "After" column: presolved.by_type in the --json output of stats --presolve below.
 # Table (presolve about 35 s per whole-program model)
-uv run python -m scripts.cpsat_model_sizes stats --presolve --markdown $O/s1-count $O/s1-r7 \
+uv run python -m scripts.cpsat_model_sizes stats --presolve --markdown --json $O/sizes.json $O/s1-count $O/s1-r7 \
     $O/s2-whole $O/s2-whole-default $O/s2-window
 ```
 
