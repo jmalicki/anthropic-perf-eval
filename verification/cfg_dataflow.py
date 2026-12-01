@@ -101,6 +101,7 @@ CONTROL = ("jump", "cond_jump", "cond_jump_rel", "jump_indirect")
 HALT = -1  # pc of a state whose path executed halt (never a real pc: negative pcs are rejected)
 MAX_TARGETS = 4096
 ASSUMPTION_D = "distinct address terms denote distinct words (Assumption D, not proved)"
+ALIAS_SAMPLE = 256
 ASSUMPTION_ARITH = "arithmetic is defined (no division by zero)"
 
 
@@ -120,15 +121,15 @@ class Encoder:
     """Translate terms to 32-bit Z3 bit-vectors.
 
     With ``cut=True``, every compound non-root subterm whose value set is unbounded (see
-    ``value_set``: hash words, loaded words, live-ins combined arithmetically) becomes a
-    fresh variable, one per term id, while finite-valued structure (select trees over
+    ``value_set``: hash words, live-ins combined arithmetically) becomes a fresh variable,
+    one per term id; with ``cut`` a set of term ids, exactly those do (Prover.equal), while finite-valued structure (select trees over
     constants, ``x & 1`` bits, compares) stays exact. Proving with the cut encoding is
     sound (fewer facts); enumerating with it gives a superset. Atoms: ``("in", a)`` is the
     live-in scratch word ``a`` (``s<a>``, never cut, so premises apply); ``("mem", t)``
-    reads one array ``mem`` at the encoded address.
+    reads one array ``mem`` at the encoded address and is never cut itself.
     """
 
-    def __init__(self, terms: Terms, cut: bool = False) -> None:
+    def __init__(self, terms: Terms, cut: bool | frozenset = False) -> None:
         self.terms = terms
         self.cut = cut
         self.cache: dict[int, z3.BitVecRef] = {}
@@ -155,7 +156,13 @@ class Encoder:
 
     def _is_cut(self, t: int) -> bool:
         op = self.terms.defs[t][0]
-        return self.cut and op not in ("const", "in") and self.value_set(t) is None
+        # Memory reads stay array reads (their addresses may be cut): cutting a read would
+        # forget that equal addresses read equal words.
+        if not self.cut or op in ("const", "in", "mem"):
+            return False
+        if isinstance(self.cut, (set, frozenset)):
+            return t in self.cut
+        return self.value_set(t) is None
 
     def __call__(self, t: int, top: bool = True) -> z3.BitVecRef:
         if top and self._is_cut(t):
@@ -229,6 +236,16 @@ def _kids(term: tuple) -> tuple[int, ...]:
     return () if term[0] in ("const", "in") else term[1:]
 
 
+def _subterms(terms: Terms, t: int) -> set[int]:
+    out, stack = set(), [t]
+    while stack:
+        cur = stack.pop()
+        if cur not in out:
+            out.add(cur)
+            stack.extend(_kids(terms.defs[cur]))
+    return out
+
+
 _BOOL = frozenset((0, 1))
 
 
@@ -250,6 +267,19 @@ def _value_set(term: tuple, kids: list) -> frozenset | None:
             return frozenset(range(min(bounds) + 1))
     if op == "%" and kids[0] is None and kids[1] is not None and 0 < max(kids[1]) <= VALUE_CAP:
         return frozenset(range(max(kids[1])))
+    # x | c keeps the bits of c and varies only the others; x >> s < 2**(32 - s).
+    if op == "|" and any(k is None for k in kids) and any(k is not None for k in kids):
+        known = next(k for k in kids if k is not None)
+        free = [32 - bin(c).count("1") for c in known]
+        if sum(2 ** f for f in free) <= VALUE_CAP:
+            out = set()
+            for c in known:
+                bits = [1 << i for i in range(32) if not c >> i & 1]
+                for mask in range(2 ** len(bits)):
+                    out.add(c | sum(b for i, b in enumerate(bits) if mask >> i & 1))
+            return frozenset(out)
+    if op == ">>" and kids[0] is None and kids[1] is not None and min(kids[1]) >= 20:
+        return frozenset(range(2 ** (32 - min(kids[1]))))
     if any(k is None for k in kids):
         return None
     size = 1
@@ -287,6 +317,7 @@ class Prover:
         self.full = Encoder(terms, False)
         self.timeout_ms = timeout_ms
         self.queries = 0
+        self._sizes: dict[int, int] = {}
 
     def _solver(self, enc: Encoder, cond: Iterable[int]) -> z3.Solver:
         s = z3.SolverFor("QF_ABV")
@@ -305,10 +336,13 @@ class Prover:
                 return False
         return True
 
-    def valid(self, cond: Iterable[int], claim: Callable[[Encoder], z3.BoolRef]):
-        """Prove cond => claim. Returns (True, None), (False, model) or (None, reason)."""
+    def valid(self, cond: Iterable[int], claim: Callable[[Encoder], z3.BoolRef], full: bool = True):
+        """Prove cond => claim. Returns (True, None), (False, model) or (None, reason).
+
+        With ``full=False`` only the cut encoding is tried (a failure is then (None, ...)).
+        """
         cond = tuple(cond)
-        for enc in (self.cut, self.full):
+        for enc in (self.cut, self.full) if full else (self.cut,):
             self.queries += 1
             s = self._solver(enc, cond)
             s.add(z3.Not(claim(enc)))
@@ -317,7 +351,57 @@ class Prover:
                 return True, None
             if enc is self.full:
                 return (False, s.model()) if r == z3.sat else (None, s.reason_unknown())
-        raise AssertionError("unreachable")
+        return None, "not proved with hash words opaque"
+
+    def equal(self, cond: Iterable[int], a: int, b: int, full: bool = True):
+        """Prove cond => a == b, first with shared unbounded subterms opaque.
+
+        Subterms that occur in both a and b (hash words, typically) are abstracted to one
+        variable each. That is sound, and keeps the structure in which a and b differ
+        (selects, table reads, key arithmetic). A small shared term can be needed
+        exactly (a table word ``B ^ mem(c)`` that also occurs inside a hash), so the
+        abstraction is refined: shared terms larger than 64, then larger than 8 nodes are
+        cut, before the full encoding. Unbounded words seen only through a finite projection
+        (the hash word in ``h & 1``) are cut in both rounds. Returns like ``valid``.
+        """
+        cond = tuple(cond)
+        vs = self.cut.value_set
+        sa, sb = _subterms(self.terms, a), _subterms(self.terms, b)
+        shared = [t for t in sa & sb if vs(t) is None]
+        # Unbounded words seen only through a finite projection (h in h & 1) are cut too.
+        projected = {k for t in sa | sb | set().union(*(_subterms(self.terms, c) for c in cond))
+                     if self.terms.defs[t][0] not in ("const", "in", "mem") and vs(t) is not None
+                     for k in _kids(self.terms.defs[t]) if vs(k) is None and self.terms.defs[k][0] != "mem"}
+        for threshold in (64, 8):
+            cut = frozenset(t for t in shared if self._tree_size(t) > threshold) | projected
+            self.queries += 1
+            enc = Encoder(self.terms, cut)
+            s = z3.SolverFor("QF_ABV")
+            s.set(timeout=self.timeout_ms)
+            s.add(*self.premises)
+            s.add(*(enc.truth(c) for c in cond))
+            s.add(enc(a) != enc(b))
+            if s.check() == z3.unsat:
+                return True, None
+        if not full:
+            return None, "not proved with shared subterms opaque"
+        return self.valid(cond, lambda e: e(a) == e(b))
+
+    def _tree_size(self, t: int, cap: int = 65) -> int:
+        """Size of t as a tree, capped (memoised)."""
+        stack = [t]
+        while stack:
+            cur = stack[-1]
+            if cur in self._sizes:
+                stack.pop()
+                continue
+            kids = [k for k in _kids(self.terms.defs[cur]) if k not in self._sizes]
+            if kids:
+                stack.extend(kids)
+                continue
+            stack.pop()
+            self._sizes[cur] = min(cap, 1 + sum(self._sizes[k] for k in _kids(self.terms.defs[cur])))
+        return self._sizes[t]
 
     def witnessed_values(self, cond: Iterable[int], t: int, limit: int = MAX_TARGETS) -> tuple[list[int], bool]:
         """Values of t under cond, each confirmed by a full-encoding model; and whether all were.
@@ -375,6 +459,14 @@ class Prover:
         every assignment, so they are exhaustive; assignments that cannot occur (correlated
         leaves) only add paths that no input takes.
         """
+        leaves = self.leaves(t)
+        if leaves is None:
+            return None
+        domains = [sorted(self.cut.value_set(leaf) or ()) for leaf in leaves]  # leaves are finite
+        return self._split(t, leaves, domains, limit)
+
+    def leaves(self, t: int) -> list[int] | None:
+        """The finite-valued leaves t is a function of (see split), or None if t is unbounded."""
         terms, enc = self.terms, self.cut
         leaves: list[int] = []
         seen: set[int] = set()
@@ -394,7 +486,10 @@ class Prover:
                 leaves.append(cur)
             else:
                 stack.extend(kids)
-        domains = [sorted(enc.value_set(leaf) or ()) for leaf in leaves]  # leaves are finite
+        return leaves
+
+    def _split(self, t, leaves, domains, limit):
+        terms = self.terms
         n = 1
         for d in domains:
             n *= len(d)
@@ -515,6 +610,7 @@ class CfgReport:
     assumptions: list[str]
     unproven_bool_conds: list[str]
     cycles_exact: bool = True  # every cycle value has a witness input (else: an upper bound)
+    assumed_distinct: int = 0  # address pairs that rely on Assumption D (0: memory model exact)
 
     @property
     def ok(self) -> bool:
@@ -556,8 +652,10 @@ class CfgMachine:
         self.forks: dict[int, Fork] = {}
         self.bundles = 0
         self.merged = 0
-        self.used_keys: set[int] = set()  # address terms accessed while memory holds writes
-        self.symbolic_key = False
+        self.alias_pairs: dict[tuple[int, int], int] = {}  # sample: (addr, addr) assumed distinct -> pc
+        self.alias_count = 0  # pairs that need Assumption D (first ALIAS_SAMPLE are kept)
+        self.symbolic_keys: set[int] = set()  # unbounded addresses used as memory keys
+        self.pc = 0
 
     def sibling(self, *, tables: Mapping[int, Iterable[int]] | None = None, merge: bool = True,
                 follow=None) -> "CfgMachine":
@@ -583,40 +681,93 @@ class CfgMachine:
     # -- memory --------------------------------------------------------------------
 
     def load(self, memory: dict[int, int], addr: int) -> int:
-        node = self.terms.defs[addr]
+        """Read addr from memory (exact unless an unbounded address is involved).
+
+        A constant address reads its own word. An address with a finite value set reads a
+        select chain over the stored constant words it may equal. Only addresses with an
+        unbounded value set fall back on Assumption D, recorded pair by pair.
+        """
+        terms = self.terms
+        node = terms.defs[addr]
         if node[0] == "sel":
             _, c, yes, no = node
-            return self.terms.select(c, self.load(memory, yes), self.load(memory, no))
-        if memory:
-            self._note_alias(addr, memory)
-        if addr in memory:
-            return memory[addr]
-        return self.initial_memory(addr)
+            return terms.select(c, self.load(memory, yes), self.load(memory, no))
+        result = memory[addr] if addr in memory else self.initial_memory(addr)
+        if not memory:
+            return result
+        if terms.const_value(addr) is None:
+            vs = self.prover.cut.value_set(addr)
+            if vs is not None:
+                for word in sorted(self._const_words(memory, vs)):
+                    key = terms.const(word)
+                    result = terms.select(terms.binop("==", addr, key), memory[key], result)
+        self._note_alias(addr, memory)
+        return result
 
     def store(self, memory: dict[int, int], addr: int, value: int, guard: int | None = None) -> list[int]:
-        """Write value at addr (a select splits into guarded writes). Returns the words touched."""
-        node = self.terms.defs[addr]
+        """Write value at addr (a select splits into guarded writes). Returns the words touched.
+
+        An address with a finite value set writes each word it may equal under
+        ``addr == word``, so later reads of those words are exact.
+        """
+        terms = self.terms
+        node = terms.defs[addr]
         if node[0] == "sel":
             _, c, yes, no = node
-            taken, other = self.truth(c), self.terms.binop("==", c, self.zero)
+            taken, other = self.truth(c), terms.binop("==", c, self.zero)
             return (self.store(memory, yes, value, self.conj(guard, taken))
                     + self.store(memory, no, value, self.conj(guard, other)))
-        # Always record a stored address, even into empty memory: a later access to a
-        # different address term may alias it (Assumption D must then cover the pair).
-        self._note_alias(addr, memory)
-        old = memory[addr] if addr in memory else self.initial_memory(addr)
-        memory[addr] = value if guard is None else self.terms.select(guard, value, old)
+        if terms.const_value(addr) is None:
+            vs = self.prover.cut.value_set(addr)
+            if vs is not None and len(vs) <= MAX_TARGETS:
+                touched = []
+                for word in sorted(vs):
+                    key = terms.const(word)
+                    hit = terms.binop("==", addr, key)
+                    self._write(memory, key, value, self.conj(guard, hit))
+                    touched.append(key)
+                return touched
+        self._write(memory, addr, value, guard)
         return [addr]
 
-    def _note_alias(self, addr: int, memory: dict[int, int]) -> None:
-        # Conservative and O(1): every address used while memory holds writes. Assumption D
-        # is needed only if one of them is symbolic (alias_keys() below).
-        self.used_keys.add(addr)
-        if self.terms.const_value(addr) is None:
-            self.symbolic_key = True
+    def _write(self, memory, key, value, guard):
+        # Always record a written key, even into empty memory: a later access to a different
+        # address term may alias it (Assumption D must then cover the pair). Review of #247.
+        self._note_alias(key, memory)
+        old = memory[key] if key in memory else self.initial_memory(key)
+        memory[key] = value if guard is None else self.terms.select(guard, value, old)
 
-    def alias_keys(self) -> set[int]:
-        return set(self.used_keys) if self.symbolic_key else set()
+    def _const_words(self, memory: dict[int, int], vs: frozenset) -> list[int]:
+        const = self.terms.const_value
+        if len(vs) < len(memory):
+            return [w for w in vs if self.terms.const(w) in memory]
+        return [c for k in memory if (c := const(k)) is not None and c in vs]
+
+    def _note_alias(self, addr: int, memory: dict[int, int]) -> None:
+        """Record the address pairs whose distinctness the model assumes (Assumption D).
+
+        A pair is needed when one side has an unbounded value set and the other is a
+        different key in memory that it might equal.
+        """
+        terms = self.terms
+        vs = self.prover.cut.value_set
+        a_vs = None if terms.const_value(addr) is None and vs(addr) is None else True
+        for key in self.symbolic_keys if a_vs else memory:
+            if key == addr or key not in memory:
+                continue
+            if terms.const_value(key) is not None and a_vs:
+                continue
+            if a_vs is None or vs(key) is None:
+                pair = (min(addr, key), max(addr, key))
+                if pair not in self.alias_pairs:
+                    self.alias_count += 1
+                    if len(self.alias_pairs) < ALIAS_SAMPLE:
+                        self.alias_pairs[pair] = self.pc
+        if a_vs is None and terms.const_value(addr) is None:
+            self.symbolic_keys.add(addr)
+
+    def alias_report(self) -> tuple[int, list[tuple[int, int, int]]]:
+        return self.alias_count, sorted((a, b, pc) for (a, b), pc in self.alias_pairs.items())
 
     # -- conditions ----------------------------------------------------------------
 
@@ -633,9 +784,11 @@ class CfgMachine:
 
     # -- execution -----------------------------------------------------------------
 
-    def run(self, code: list[dict]) -> list[Final]:
+    def run(self, code: list[dict], start: State | None = None, exits: Iterable[int] = ()) -> list[Final]:
+        """Execute from pc 0 (or `start`) until every path stops or reaches a pc in `exits`."""
         self.code = code
-        start = State(0, {}, {}, (), self.zero)
+        exits = set(exits)
+        start = start or State(0, {}, {}, (), self.zero)
         heap: list[tuple] = [(self._key(start), 0, start)]
         seq = 1
         finals: list[State] = []
@@ -651,7 +804,7 @@ class CfgMachine:
                 if not 0 <= state.pc:
                     self.findings.append(Finding("bad-pc", f"jump to negative pc {state.pc}", pc=state.pc))
                     continue
-                if state.pc >= len(code):
+                if state.pc >= len(code) or state.pc in exits:
                     finals.append(state)
                     continue
                 for nxt in self.step(code, state):
@@ -660,7 +813,8 @@ class CfgMachine:
                     else:
                         heapq.heappush(heap, (self._key(nxt), seq, nxt))
                         seq += 1
-        return [Final(s.scratch, s.memory, s.cond, s.cycles, s.trail) for s in self._close(finals)]
+        self.last_states = self._close(finals)
+        return [Final(s.scratch, s.memory, s.cond, s.cycles, s.trail) for s in self.last_states]
 
     def _key(self, state: State) -> tuple:
         # "pc": exact for forward-only code (every state that can reach a PC is processed
@@ -679,6 +833,7 @@ class CfgMachine:
         if self.bundles > self.max_bundles:
             raise Unsupported(f"bundle budget {self.max_bundles} exhausted (a loop?)")
         pc = state.pc
+        self.pc = pc
         bundle = code[pc]
         terms = self.terms
         flow = None
@@ -931,7 +1086,7 @@ class Equality:
         """(True, None) proved, (False, model) refuted, (None, reason) unknown."""
         if self._congruent(a, b):
             return True, None
-        return self.prover.valid(self.cond, lambda enc: enc(a) == enc(b))
+        return self.prover.equal(self.cond, a, b)
 
     def _congruent(self, a: int, b: int) -> bool:
         if a == b:
@@ -945,7 +1100,7 @@ class Equality:
         if ta[0] == tb[0] and len(ta) == len(tb) and ta[0] not in ("const", "in"):
             ok = all(self._congruent(x, y) for x, y in zip(ta[1:], tb[1:]))
         if not ok and ta[0] != "mem" and tb[0] != "mem" and (ta[0] in ("sel",) or tb[0] in ("sel",)):
-            proved, _ = self.prover.valid(self.cond, lambda enc: enc(a) == enc(b))
+            proved, _ = self.prover.equal(self.cond, a, b, full=False)
             ok = bool(proved)
         self.memo[key] = ok
         return ok
@@ -1012,9 +1167,17 @@ def verify(code: list[dict], spec: Spec | Callable[[CfgMachine], Spec] | None, *
     except Unsupported as exc:
         return CfgReport("UNKNOWN", [Finding("unsupported", str(exc))], [], (), [], machine.bundles,
                          machine.merged, prover.queries, assumptions, [])
-    keys = machine.alias_keys() | (spec_machine.alias_keys() if spec_machine else set())
-    if keys and not _distinct(prover, terms, keys):
-        assumptions.append(ASSUMPTION_D)
+    count, pairs = machine.alias_report()
+    if spec_machine is not None:
+        n, more = spec_machine.alias_report()
+        count, pairs = count + n, pairs + more
+    residual = _undischarged(prover, pairs) if count <= ALIAS_SAMPLE else pairs
+    if residual:
+        a, b, pc = residual[0]
+        n = len(residual) if count <= ALIAS_SAMPLE else count
+        assumptions.append(f"{ASSUMPTION_D}: {n} address pair(s) with an unbounded address, e.g. "
+                           f"{_show(terms, a)} vs {_show(terms, b)} at pc {pc}")
+    report_alias = n if residual else 0
     unproven = []
     for c in sorted(terms.unproven_bool_conds):
         ok, _ = prover.valid((), lambda enc, c=c: z3.ULE(enc(c), 1))
@@ -1024,23 +1187,15 @@ def verify(code: list[dict], spec: Spec | Callable[[CfgMachine], Spec] | None, *
         assumptions.append(f"{len(unproven)} select condition(s) lowered to multiply_add are 0/1 (not proved)")
     return CfgReport(status, findings, sorted(machine.forks.values(), key=lambda f: f.pc), tuple(sorted(all_cycles)),
                      path_cycles, machine.bundles, machine.merged, prover.queries, assumptions, unproven,
-                     cycles_exact)
+                     cycles_exact, report_alias)
 
 
-def _distinct(prover: Prover, terms: Terms, keys: set[int], limit: int = 64) -> bool:
-    """Discharge Assumption D: the address terms are pairwise different words under the premises."""
-    words = sorted(keys)
-    if len(words) > limit:
-        return False
-    for i, a in enumerate(words):
-        for b in words[i + 1:]:
-            ca, cb = terms.const_value(a), terms.const_value(b)
-            if ca is not None and cb is not None:
-                continue
-            ok, _ = prover.valid((), lambda enc, a=a, b=b: enc(a) != enc(b))
-            if not ok:
-                return False
-    return True
+def _undischarged(prover: Prover, pairs, limit: int = 64) -> list[tuple[int, int, int]]:
+    """Pairs whose distinctness Z3 cannot prove under the premises (all of them past `limit`)."""
+    if len(pairs) > limit:
+        return list(pairs)
+    return [(a, b, pc) for a, b, pc in pairs
+            if not prover.valid((), lambda enc, a=a, b=b: enc(a) != enc(b))[0]]
 
 
 def _compare(machine, prover, terms, code, final: Final, spec: Spec, tables) -> list[Finding]:
