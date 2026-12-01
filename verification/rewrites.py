@@ -1288,6 +1288,35 @@ def check_bilinear_table_needs_spacing(ctx=None) -> tuple[str, str, float, dict]
 
 
 # =============================================================================
+# R38: bilinear record address (packet_setup.rs BilinearPlacement, chain part C). Setup places
+# the level-d record of node n at off + w (g - F) + s[left(c)] (left(n) - 2), with c = (n-1)/2
+# its parent, g = (c-1)/2 its grandparent, F the first index of level d-2 and left(x) = x odd.
+# The emitter computes FMA(select(b, s1, s0), lazy | !1, p) from the grandparent's record
+# address p = off + w (g - F), the branch bits b, b' (1 on the left) and b' = lazy & 1.
+# =============================================================================
+
+
+def check_bilinear_record_address(ctx=None) -> tuple[str, str, float, dict]:
+    """R38: the emitted address equals the setup placement for every grandparent, both bits
+    and every lazy word (bit-vector part: lazy | !1 = (lazy & 1) - 2, R31's form)."""
+    g, F, off, w, s0, s1 = (Int(n, ctx=ctx) for n in ("g", "F", "off", "w", "s0", "s1"))
+    b, b2 = Int("b", ctx=ctx), Int("b2", ctx=ctx)
+    c = 2 * g + 2 - b
+    n = 2 * c + 2 - b2
+    parent, grand = (n - 1) / 2, ((n - 1) / 2 - 1) / 2
+    left = lambda x: If(x % 2 == 1, 1, 0)
+    placed = off + w * (grand - F) + If(left(parent) == 1, s1, s0) * (left(n) - 2)
+    emitted = off + w * (g - F) + If(b == 1, s1, s0) * (b2 - 2)
+    pre = And(g >= 0, Or(b == 0, b == 1), Or(b2 == 0, b2 == 1))
+    lazy = BitVec("lazy", WIDTH, ctx=ctx)
+    signed = lazy | BitVecVal(~1 & 0xFFFFFFFF, WIDTH, ctx=ctx)
+    return _refute("R38-bilinear-record-address",
+                   And(pre, placed != emitted),
+                   signed != (lazy & 1) - 2,
+                   ctx=ctx)
+
+
+# =============================================================================
 # R39: chained grandchild address (packet_setup.rs PacketRecord::continue_pointer, part B of
 # docs/research/chain-layout-plan.md). Heap-ordered 4-word records at heap offset h put level-d
 # node m (first index F = 2^d - 1) at p = fp + h + 4 (m - F). With path bits b (at m) and b'
@@ -1386,6 +1415,7 @@ REWRITE_CHECKS = [
     ("R29-bilinear-two-bit-step-needs-distinct-strides", "With s1 = 2*s0 two records collide (SAT)", check_bilinear_two_bit_step_needs_distinct_strides),
     ("R34-bilinear-table-non-overlap", "The 864 shared D3/D5 record table: 40 records pairwise disjoint", check_bilinear_table_non_overlap),
     ("R34-bilinear-table-needs-spacing", "With D5 strides (4, 8) records collide (SAT)", check_bilinear_table_needs_spacing),
+    ("R38-bilinear-record-address", "Bilinear record: FMA(select(b, s1, s0), lazy | !1, p) equals the setup placement", check_bilinear_record_address),
     ("R39-chain-grandchild-address", "Heap-ordered 4-word records: p - 2b - b' + (6 - h + 4F - lane) = forest_p + grandchild - lane", check_chain_grandchild_address),
     ("R39-chain-table-below-d9", "Tree-resident D7 records at heap 0 write below 511 except the written-back pad 511", check_chain_table_below_d9),
     ("R39-chain-grandchild-address-needs-stride-four", "At a 3-word stride the offset depends on the node (SAT)", check_chain_grandchild_address_needs_stride_four),

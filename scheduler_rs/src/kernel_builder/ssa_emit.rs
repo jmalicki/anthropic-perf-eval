@@ -2276,6 +2276,20 @@ impl SsaTickTockKernelBuilder {
                                 }
                                 _ => unreachable!("validated source record must supply its configured pointers"),
                             }
+                        } else if let Some(placement) = table.bilinear {
+                            // Chain part C: p = FMA(select(b, s1, s0), lazy | !1, p_grandparent)
+                            // (R31: lazy | !1 = b' - 2; R38: equals BilinearPlacement::start).
+                            let (visited, grandparent) = self.ctx.packet_address[g]
+                                .expect("a bilinear record's users visit the record two levels up");
+                            debug_assert_eq!(visited + 2, round);
+                            let first = self.ctx.path_bits[g][tree_depth - 2];
+                            let right = self.v_constant(placement.strides[0]);
+                            let left = self.v_constant(placement.strides[1]);
+                            let step = self.emit.emit_vselect(first, left, right);
+                            let not_one = self.v_constant(!1i64);
+                            let lazy = self.ctx.all_val[g].unwrap();
+                            let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
+                            self.emit.emit_fma(step, signed, grandparent)
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix && self.config.spec.in_family(g))
                         {
