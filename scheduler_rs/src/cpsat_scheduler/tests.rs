@@ -196,6 +196,50 @@ mod ssa_tests {
             .any(|e| matches!(e, crate::types::ConstChoiceEncoding::AluDerive(_))));
     }
 
+    /// The `capacity_load` row and the capacity floor must not count a ConstChoice that takes an
+    /// ALU derivation as a load. Constants 1..7: 1 and 2 load or add_imm, 3..7 may be ALU
+    /// derivations of earlier constants, so 7 constants fit in few cycles although the two Load
+    /// slots alone would need 4. The optimum with the row equals the optimum without it
+    /// (BUGS.md, T15-load-row-nway / T14-capacity-floor-nway).
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_capacity_load_row_counts_alu_derived_constants() {
+        let mut emit = SsaEmitContext::new();
+        emit.reserve_zero_vreg();
+        for v in 1..=7 {
+            emit.emit_const_choice(v);
+        }
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        let zero = emit.zero_vreg;
+        let mut ops = emit.take_ops();
+        compute_ssa_dependencies(&mut ops, &vreg_def, zero, None);
+        let n_way = ops.iter().filter(|op| op.const_alternatives.as_ref().is_some_and(|a| a.len() > 2)).count();
+        assert!(n_way >= 3, "the case needs ConstChoices with ALU-derived alternatives, got {}", n_way);
+        let solve = |disable: bool| {
+            let mut config = SsaCpsatConfig {
+                time_limit_secs: 10.0,
+                verbose: false,
+                enable_valu_shift: false,
+                scratch_budget: 1536,
+                ..Default::default()
+            };
+            if disable {
+                config.disable_optional_constraint_groups.insert(OptionalConstraintGroup::CapacityLoad);
+            }
+            let r = schedule_ssa_cpsat(&ops, config, SsaCpsatHints { zero_reserved: true, ..Default::default() }, None)
+                .expect("validated")
+                .expect("feasible");
+            assert_eq!(r.status, CpsatStatus::Optimal);
+            r
+        };
+        let with_row = solve(false);
+        let without_row = solve(true);
+        assert_eq!(with_row.makespan, without_row.makespan);
+        assert!(with_row.lb_cycles.unwrap_or(0) <= with_row.makespan);
+        // Two Load slots alone would need 4 cycles: the optimum uses the ALU derivations.
+        assert!(with_row.makespan < 4, "makespan {}", with_row.makespan);
+    }
+
     /// Sanity check: ForceAddImm must be feasible. If this fails, AddImm constraints are wrong.
     #[cfg(feature = "cpsat")]
     #[test]

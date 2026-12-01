@@ -3543,6 +3543,11 @@ pub fn schedule_ssa_cpsat(
     let store_count = ops.iter().filter(|op| op.engine == Engine::Store).count() as i64;
     let shiftable_count = shiftable_set.len() as i64;
     let const_choice_count = const_choice_ops.len() as i64;
+    // ConstChoices with ALU-derived alternatives (one literal per encoding): each may take an
+    // ALU slot instead of Load or Flow. The floor below assigns every ConstChoice to Load or
+    // Flow, so it counts these as neither (load = load_count - y - n_nway): a lower bound for
+    // every choice (verification/theorems.py, T14-capacity-floor-nway).
+    let n_nway_const = const_choice_encoding_vars.len() as i64;
     let select_choice_count = select_choice_ops.len() as i64;
     let flow_base = ops.iter().filter(|op| op.engine == Engine::Flow).count() as i64;
 
@@ -3555,7 +3560,7 @@ pub fn schedule_ssa_cpsat(
     let cap_result = compute_capacity_lower_bound_global(
         valu_count,
         alu_count,
-        load_count,
+        (load_count - n_nway_const).max(0),
         store_count,
         flow_base,
         shiftable_count,
@@ -3806,12 +3811,19 @@ pub fn schedule_ssa_cpsat(
             let c = model.add_ge(lhs, LinearExpr::from(rhs));
             model.set_constraint_name(c, "capacity_flow");
         }
-        // Load: 2*makespan >= load_count - sum(const_add_imm)
+        // Load: load_cap*makespan >= loads issued = load_count - sum(binary add_imm) - (N-way
+        // ConstChoices that do not load). Every ConstChoice is in load_count; an N-way one that
+        // takes AddImm or an ALU derivation issues no load (T15-load-row-nway; counting only the
+        // binary literals cut valid schedules, T15-load-row-binary-only).
         if !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityLoad)
             && load_count > 0
             && const_choice_count > 0
         {
-            let lhs = LinearExpr::from(makespan) * 2 + y;
+            let not_loading_nway = const_choice_ops
+                .iter()
+                .filter_map(|idx| const_choice_encoding_vars.get(idx))
+                .fold(LinearExpr::default(), |acc, vars| acc + 1 - LinearExpr::from(vars[0]));
+            let lhs = LinearExpr::from(makespan) * load_cap + y + not_loading_nway;
             let rhs = model.new_int_var([(load_count, load_count)]);
             let c = model.add_ge(lhs, LinearExpr::from(rhs));
             model.set_constraint_name(c, "capacity_load");
@@ -4991,15 +5003,16 @@ pub fn schedule_ssa_cpsat(
                     }
                 }
                 if load_count > 0 && const_choice_count > 0 {
+                    // ConstChoices that issue no load (AddImm or an ALU derivation)
                     let y = const_choice_encoding
                         .values()
-                        .filter(|e| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
+                        .filter(|e| !matches!(e, crate::types::ConstChoiceEncoding::Load))
                         .count() as i64;
-                    let lhs_load = 2 * (actual_makespan as i64) + y;
+                    let lhs_load = load_cap * (actual_makespan as i64) + y;
                     let binding_load = lhs_load == load_count;
                     if binding_load {
                         eprintln!(
-                            "    Direct Load (2*makespan + const_add_imm >= load_count): binding (LHS={})",
+                            "    Direct Load (load_cap*makespan + non-load ConstChoices >= load_count): binding (LHS={})",
                             lhs_load
                         );
                     }
