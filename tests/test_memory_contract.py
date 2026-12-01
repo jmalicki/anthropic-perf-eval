@@ -277,3 +277,26 @@ def test_public_kernel_is_reported_with_the_regions_it_modifies(name):
     assert result["satisfies"] == ["graded"]
     effects = result["samples"][0]["effects"]
     assert effects["header"]["changed"] > 0 and effects["tree"]["changed"] > 0
+
+
+# ---------------------------------------------------------------- Stage 1 legality (binding) ----
+
+def test_binding_rejects_a_store_into_a_preserved_region():
+    """Packet records live in consumed index memory (values-only): legal under the default
+    frame-preserving contract, rejected before scheduling once the contract preserves the indices,
+    with an error naming the region and the contract."""
+    from kernel_build_args import args_to_build_kwargs
+    from scheduler_rs import build_tick_tock_kernel_ssa
+    from solver.count_bounds.record_layouts import propose
+    from tests.test_packet_records import _options
+
+    options = _options(3, 136)
+    _, recipes = propose(options, depth_filter=3)[3]
+    recipe = recipes[sorted(recipes)[0]]
+    _, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**(options | recipe)) | {"verbose": False}))
+    assert not stats["budget_exceeded"]
+    strict = options | recipe | {"memory_contract": "frame-preserving,indices=preserved"}
+    with pytest.raises(Exception, match=r"indices region, which memory contract 'frame-preserving,indices=preserved'"):
+        build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**strict) | {"verbose": False}))
+    graded = options | recipe | {"memory_contract": "graded"}
+    build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**graded) | {"verbose": False}))
