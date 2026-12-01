@@ -389,6 +389,28 @@ def materialise(choices, d):
     return {"address_forms": out}
 
 
+def rematch_packet_addresses(graph, seed_forms, original):
+    """Carry graph-local choices through uniquely matched semantic packet sites.
+
+    Capture semantic identities with seed_forms on the original pre-address
+    graph. Pass None for seed_forms and those same identities on the new one.
+    """
+    sites = {}
+    for site in match_sites(graph):
+        key = (site["region"]["round"], site["region"]["group"])
+        if key in sites:
+            raise ValueError(f"ambiguous packet address identity {key}")
+        sites[key] = site
+    if seed_forms is not None:
+        original = {key: seed_forms[site["dest"]] for key, site in sites.items() if site["dest"] in seed_forms}
+        if len(original) != len(seed_forms):
+            raise ValueError("seed address map does not fit its pre-address graph")
+    if not original.keys() <= sites.keys():
+        raise ValueError("seed packet addresses unavailable")
+    encoding = {str(sites[key]["address"]): form for key, form in original.items()}
+    return original, encoding, materialise(encoding, graph)
+
+
 def implements(scheduler, encoding, baseline):
     """Check that a materialised scheduler JSON lowered each address site as selected.
 

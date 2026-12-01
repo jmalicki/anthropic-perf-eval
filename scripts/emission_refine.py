@@ -56,6 +56,10 @@ def main(argv=None):
                         help="joint CP-SAT packet bank and carried-pointer proposals after other phases")
     parser.add_argument("--two-bit-budget", type=int, default=0,
                         help="calibrated CP-SAT two-bit path proposals on the best measured packet plan")
+    parser.add_argument("--encoded-gather-budget", type=int, default=1,
+                        help="maximum nonseed gather covers to verify per retained parent")
+    parser.add_argument("--encoded-gather-choice", type=int, metavar="DEPTH",
+                        help="compare raw, consumed-values and restored-tree gathering at one level")
     parser.add_argument("--packet-address-budget", type=int, default=0,
                         help="measured packet-address carries on the best and alternate packet plans")
     parser.add_argument("--provider-budget", type=int, default=0,
@@ -86,6 +90,8 @@ def main(argv=None):
         parser.error("--two-bit-budget must be nonnegative")
     if args.packet_address_budget < 0 or (args.packet_address_budget and not args.values_only):
         parser.error("--packet-address-budget requires a nonnegative budget and values-only output")
+    if args.encoded_gather_budget < 0:
+        parser.error("--encoded-gather-budget must be nonnegative")
     if args.provider_budget < 0:
         parser.error("--provider-budget must be nonnegative")
     if args.budget < 0:
@@ -119,7 +125,7 @@ def main(argv=None):
     trace = []
 
     def evaluate(rows, source, trial, result=None, *, capture=None, validator=None):
-        offsets = counts = None
+        offsets = counts = measurement = None
         refused = None
         try:
             instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=str(capture or os.devnull), verbose=False,
@@ -135,7 +141,8 @@ def main(argv=None):
             cycles = None if counts is None else counts["cycles"]
             if cycles is not None:
                 if validator is not None:
-                    measured_cycles = validator(instrs)
+                    measurement = validator(instrs)
+                    measured_cycles = measurement["cycles"]
                     if counts["verified_shape"] and measured_cycles != cycles:
                         raise ValueError("linear provider rebuild disagrees with simulator cycle metric")
                     cycles = measured_cycles
@@ -159,6 +166,8 @@ def main(argv=None):
                       "static_nonempty_bundles": None if counts is None else counts.get("static_nonempty_bundles"),
                       "issue_offsets": offsets, "solves": result["solves"] if result else [],
                       "model_objective": result["objective"] if result else None})
+        if measurement is not None:
+            trace[-1]["replay_measurement"] = measurement
         if refused is not None:
             trace[-1]["refused"] = refused
         qualifier = " (sampled maximum, not proven worst)" if counts and counts.get("score_kind") == "sampled_max_not_proven_worst" else ""
@@ -317,6 +326,7 @@ def main(argv=None):
             raise RuntimeError("packet address search did not reproduce the seed")
         best = address["best_cycles"]
         trace.append({"source": "packet_address", "plan": doc.copy(), **address})
+    encoded_parents = [(options, best)]
     if args.provider_budget:
         if args.provider_family == "packet-records":
             from scripts import emission_record_choices as adapter
@@ -374,10 +384,27 @@ def main(argv=None):
                         cycles, _ = evaluate(rows, "provider cover", trial, capture=capture,
                                              validator=check_candidate)
                         trace[-1]["cover"] = cover
+                        if cycles is not None and args.encoded_gather_choice is not None:
+                            encoded_parents.append((trial, cycles))
                         if cycles is not None and cycles < best:
                             options, best = trial, cycles
                 else:
                     trace.append(discovery | {"status": "NO_MATCH"} | scope)
+    if args.encoded_gather_choice is not None:
+        from scripts.emission_encoded_gather_choices import search
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        # A slower address cover can win once a gather producer changes the graph.
+        # Keep each verified parent in this bounded search. Scratch failures and
+        # measured local scores are not reusable exclusions on other covers.
+        for parent, parent_cycles in encoded_parents:
+            with tempfile.TemporaryDirectory() as tmp:
+                trial, result = search(rows, pinned.SHAPED | parent, args.encoded_gather_choice,
+                                       tmp, ctx.forest_height, args.encoded_gather_budget)
+            if result["seed_cycles"] != parent_cycles:
+                raise RuntimeError("encoded gather comparison did not reproduce its parent")
+            trace.append({"source": "encoded_gather", "parent_address_forms": parent.get("address_forms"), **result})
+            if result["best_cycles"] < best:
+                options, best = trial, result["best_cycles"]
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options

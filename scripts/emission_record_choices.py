@@ -6,7 +6,7 @@ from pathlib import Path
 
 from scripts.emission_memory_choices import without_graph_choices
 from solver.count_bounds.record_layouts import propose, recipe_for, verify_shape
-from solver.count_bounds.replay import ReplayFailure, simulate
+from solver.count_bounds.replay import ReplayFailure, simulate_samples
 from solver.emission_plan import round_depth
 from verification.kernel_dataflow import check
 
@@ -106,7 +106,7 @@ def verify(schedule, source, choices, instrs, ctx, options):
     report = check(instrs, materialized)
     if not report.ok:
         raise ReplayFailure(report.findings[0].message)
-    return simulate({
+    return simulate_samples({
         "instrs": instrs, "forest_height": ctx.forest_height, "batch_size": 8 * ctx.n_groups,
         "rounds": ctx.rounds, "values_only": options.get("values_only", True),
     })

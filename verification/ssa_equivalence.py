@@ -841,6 +841,33 @@ class _TemporalMemory(_WrittenMemory):
             cond, yes, no = term[1:]
             if all(self.terms.const_value(arm) is not None for arm in (yes, no)):
                 return self.terms.select(cond, super().load(yes), super().load(no))
+        # Recognize a complete in-memory contiguous copy of immutable input
+        # words XORed with one shared mask. Every possible destination must
+        # hold the promised word at this point in execution.
+        lo, hi = self.terms.iv[address]
+        if lo < hi and hi - lo < len(self.words):
+            copy = None
+            for word in range(lo, hi + 1):
+                value = self.words.get(word)
+                if value is None:
+                    break
+                mask, atoms = self.terms._xor_parts(value)
+                if len(atoms) != 1:
+                    break
+                item = self.terms.defs[next(iter(atoms))]
+                if item[0] != "mem":
+                    break
+                source = self.terms.const_value(item[1])
+                if source is None:
+                    break
+                current = (source - word, mask)
+                if copy is not None and copy != current:
+                    break
+                copy = current
+            else:
+                delta, mask = copy
+                original = self.terms.linear(delta, [(address, 1)])
+                return self.terms.xor([self.terms.mem(original), self.terms.const(mask)])
         return super().load(address)
 
     def candidate_words(self, address):

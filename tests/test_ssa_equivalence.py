@@ -933,3 +933,25 @@ def test_unreadable_input_json_is_an_input_error(tmp_path):
     bad.write_text("{not json")
     for path in (missing, bad):
         assert se.main([str(path), str(path), "--shape", *map(str, TINY)]) == 3
+
+
+def test_contiguous_adjusted_copy_requires_every_word_and_the_same_mask():
+    t, layout = _terms()
+    memory = se._TemporalMemory(t)
+    src, dest, mask = layout.forest_p, layout.values_p, 37
+    def adjusted(address, key):
+        return t.binop("^", t.mem(address), t.const(key))
+    index = t.binop("&", t.mem(t.const(src)), t.const(3))
+    lookup = t.add(t.const(dest), index)
+    expected = adjusted(t.add(t.const(src), index), mask)
+    for i in range(4):
+        memory.store(t.const(dest+i), adjusted(t.const(src+i), mask))
+    assert memory.load(lookup) == expected
+    # A covering overwrite, one different source offset or one absent entry
+    # must not be silently treated as an immutable translation.
+    memory.store(t.const(dest+1), adjusted(t.const(src+1), mask+1))
+    assert memory.load(lookup) != expected
+    memory.store(t.const(dest+1), adjusted(t.const(src+2), mask))
+    assert memory.load(lookup) != expected
+    del memory.words[dest+1]
+    assert memory.load(lookup) != expected

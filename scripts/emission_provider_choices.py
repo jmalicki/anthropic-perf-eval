@@ -49,10 +49,10 @@ def candidate(cover, recipes, source, options):
 
 
 def verify(schedule, source, choices, instrs, ctx, options):
-    from solver.count_bounds.replay import simulate
+    from solver.count_bounds.replay import simulate_samples
 
     implements(schedule, choices, source)
-    return simulate({
+    return simulate_samples({
         "instrs": instrs, "forest_height": ctx.forest_height, "batch_size": 8 * ctx.n_groups,
         "rounds": ctx.rounds, "values_only": options.get("values_only", True),
     })
