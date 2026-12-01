@@ -1,0 +1,59 @@
+# Native subtree record choices
+
+The compiler can stage a two-level subtree as packed parent and child words. A
+four-word source record carries an optional anchor pointing to a descendant
+record two depths below. The layout has explicit parent, left and right field
+offsets. Each depth's record lookup independently chooses the mirrored index
+or the incoming anchor when available. Packed records retain the mirrored
+coordinate. Four-word records can run either coordinate.
+
+If `p` is the ordinary breadth-first position within a visit's first depth,
+the stored anchor points to the target record for `4p + 3`. The two lazy hash
+bits from that visit are one on a left edge. If those bits are `x, y` and the
+target stride is `s`, the address equals `anchor - s * (2x + y)`. The target
+uses its parent word immediately and selects one of its two child words at the
+following depth. The anchor and packet pointers use the input header's indices
+base on both supported layouts.
+
+Every table occupies a disjoint part of consumed input-index memory. Final
+values use a different region. The native validator checks legal field
+permutations, exact offset ownership, whole-vector lookup tails, values-only
+semantics, and compatible emission modes. Setup stores and subsequent reads
+carry index-memory footprints and RAW dependencies. The Stage 1 provider
+adapter discovers sites from SSA edges between tree-access and hash inputs,
+and confirms actual staged stores reach the lookup ops for all groups. Typed
+readiness ports couple storage identity to its consumers. A separate address
+port allows an anchor consumer only with a layout that produces it.
+
+Candidate counts come from native unplaced SSA after dead-code elimination and
+dependency construction. They include setup and all remaining program work,
+including consumers. Exact Stage 1 count ties remain available for scheduling.
+This count ranking leaves higher-count covers unresolved. Each recipe can use
+the regular compiler scheduler and allocator.
+
+## Matched graded builds
+
+All arms use the same emission and greedy scheduler settings, aside from the
+table and lookup choices. Both examples use the same traversal workload with
+different record depths and problem sizes.
+
+| Height / batch / rounds | Record depths | Native | Packed / mirrored | Anchored / mirrored | Anchored / anchor |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 6 / 136 / 7 | 3 and 5 | 524 / 1098 | 431 / 890 | 433 / 891 | 431 / 890 |
+| 7 / 264 / 8 | 4 and 6 | 1104 / 1282 | 1146 / 1498 | 1141 / 1499 | 1100 / 1489 |
+
+Cells give issued cycles and allocated peak scratch words. Stage 1 keeps all
+three record options at count 261 for the first shape. On the second shape it
+keeps packed/mirrored and anchored/anchor at count 610. The second shape's
+anchor consumer improves on the matched native schedule by four cycles.
+
+Run `./scripts/build_scheduler_rs.sh --release` and
+`uv run pytest -q tests/test_packet_records.py`. The test solves Stage 1,
+materializes all controls with the native scheduler, and checks the compared
+memory on both input layouts. A deterministic batch visits every leaf.
+
+At depth 5, the four-word table needs 128 words, the depth-7 target table
+needs 384 words, and its full-width loads can extend five words beyond its
+last record. The current index-only storage therefore cannot apply that
+pair to batch 256. A broader storage lease or a different record format would
+be required for this shape.

@@ -29,8 +29,28 @@ def _replay(instructions, options):
     for isa in (problem, frozen_problem):
         rng = random.Random(128340)
         tree = isa.Tree(height, [rng.getrandbits(32) for _ in range((1 << (height + 1)) - 1)])
-        for _ in range(3):
-            data = isa.Input([0] * batch, [rng.getrandbits(32) for _ in range(batch)], rounds)
+        # Build one valid batch that reaches every leaf, including both
+        # footprint extremes and all four affine descendant digits.
+        leaf_inputs = {}
+        for _ in range(32_768):
+            if len(leaf_inputs) == 1 << height:
+                break
+            initial = rng.getrandbits(32)
+            value = initial
+            index = 0
+            for _ in range(height):
+                value = isa.myhash(value ^ tree.values[index])
+                index = 2 * index + 1 + (value & 1)
+            leaf_inputs[index] = initial
+        assert len(leaf_inputs) == 1 << height
+        witnesses = list(leaf_inputs.values())
+        inputs = [
+            [rng.getrandbits(32) for _ in range(batch)],
+            [rng.getrandbits(32) for _ in range(batch)],
+            (witnesses * ((batch + len(witnesses) - 1) // len(witnesses)))[:batch],
+        ]
+        for values_in in inputs:
+            data = isa.Input([0] * batch, values_in, rounds)
             memory = isa.build_mem_image(tree, data)
             expected = list(isa.reference_kernel2(memory.copy(), {}))[-1]
             machine = isa.Machine(memory, instructions, isa.DebugInfo({}))
