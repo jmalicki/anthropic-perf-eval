@@ -9,20 +9,6 @@ use arrayvec::ArrayVec;
 
 use crate::types::{Engine, Op, SlotVal, MAX_SLOT_SIZE};
 
-/// A symbolic operand that may or may not have a physical register assigned
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[allow(dead_code)]
-pub enum SymbolicOperand {
-    /// Literal constant value (not yet materialized)
-    Const(i64),
-    /// Virtual register (will be allocated later)
-    Virtual(usize),
-    /// Physical register (already allocated or externally defined)
-    Physical(i64),
-    /// Reference to constant pool entry
-    ConstPoolRef(i64), // value as key
-}
-
 /// Tracks usage of each constant value
 #[derive(Clone, Debug, Default)]
 pub struct ConstantUsage {

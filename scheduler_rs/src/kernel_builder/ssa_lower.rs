@@ -30,15 +30,6 @@ pub fn can_ssa_valu_shift_to_alu(op: &SsaOp) -> bool {
     op.opcode.can_shift_to_alu()
 }
 
-/// Lower SSA ops to concrete ops (no VALU shifting).
-#[allow(dead_code)]
-pub fn lower_ssa_ops(ssa_ops: &[SsaOp], vreg_to_addr: &HashMap<VReg, i64>) -> Result<Vec<Op>, String> {
-    ssa_ops
-        .iter()
-        .map(|op| lower_ssa_op(op, vreg_to_addr))
-        .collect()
-}
-
 /// Context for SSA lowering with VALU shift, ConstChoice, SelectChoice, and optional CSE.
 ///
 /// Groups all inputs to `lower_ssa_ops_with_shift` in one struct to reduce parameter count.

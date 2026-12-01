@@ -334,11 +334,6 @@ impl Opcode {
                 | Opcode::Ge
         )
     }
-
-    /// Check if this is an arithmetic/bitwise/comparison op (binary operation)
-    pub fn is_binary_op(&self) -> bool {
-        (*self as u8) <= (Opcode::Ge as u8)
-    }
 }
 
 // ============================================================================
@@ -389,13 +384,6 @@ pub const SLOT_LIMITS: [(&str, usize); 6] = [
     ("flow", Engine::Flow.slot_limit()),
     ("debug", Engine::Debug.slot_limit()),
 ];
-
-/// Get the slot limit for an engine (legacy string-based version)
-pub fn get_slot_limit(engine: &str) -> usize {
-    Engine::from_str(engine)
-        .map(|e| e.slot_limit())
-        .unwrap_or(1)
-}
 
 /// VALU ops that can be converted to scalar ALU ops (binary operations)
 /// NOTE: 'multiply_add' is intentionally EXCLUDED because it's a fused op
@@ -633,11 +621,6 @@ impl PseudoConst {
         pc
     }
 
-    /// Check if this pseudo-const has been resolved
-    pub fn is_resolved(&self) -> bool {
-        self.resolved_encoding.is_some()
-    }
-
     /// Get the best encoding that can be scheduled now
     pub fn best_available_encoding(
         &self,
@@ -682,26 +665,6 @@ impl ConstEncodingFlags {
             enable_load: true,
             enable_alu: true,
             max_alu_depth: None,
-        }
-    }
-
-    /// Only load encoding enabled (baseline)
-    pub fn load_only() -> Self {
-        Self {
-            enable_add_imm: false,
-            enable_load: true,
-            enable_alu: false,
-            max_alu_depth: None,
-        }
-    }
-
-    /// All encodings enabled with a depth limit for ALU derivation
-    pub fn with_depth_limit(max_depth: usize) -> Self {
-        Self {
-            enable_add_imm: true,
-            enable_load: true,
-            enable_alu: true,
-            max_alu_depth: Some(max_depth),
         }
     }
 
@@ -876,21 +839,6 @@ pub fn can_convert_valu_to_alu(op: &Op) -> bool {
     } else {
         false
     }
-}
-
-/// Expand a VALU op into 8 scalar ALU ops
-pub fn expand_valu_to_alu(op: &Op, next_op_id: usize) -> Vec<Op> {
-    use std::collections::HashMap;
-    expand_valu_to_alu_smart(op, next_op_id, &HashMap::new(), &HashMap::new()).0
-}
-
-/// Broadcast source info for smart expansion
-#[derive(Clone, Debug, Default)]
-pub struct BroadcastInfo {
-    /// Maps broadcast dest base address -> original scalar source address
-    pub sources: std::collections::HashMap<i64, i64>,
-    /// Maps broadcast dest base address -> op ID of the broadcast
-    pub op_ids: std::collections::HashMap<i64, usize>,
 }
 
 /// Expand a VALU op into 8 scalar ALU ops with broadcast forwarding.
@@ -1383,13 +1331,6 @@ impl VarSource {
             phase,
         }
     }
-
-    /// Set iteration and group indices
-    pub fn with_iter_group(mut self, iter: usize, group: usize) -> Self {
-        self.iter = Some(iter);
-        self.group = Some(group);
-        self
-    }
 }
 
 /// SSA Operation - uses virtual registers instead of concrete addresses.
@@ -1838,11 +1779,6 @@ impl SsaOp {
         self.dest
     }
 
-    /// Check if this op is part of a SelectChoice expansion (sub or fma)
-    pub fn is_select_choice_expansion(&self) -> bool {
-        self.select_choice_parent.is_some()
-    }
-
     /// Get the parent SelectChoice op ID if this is part of an expansion
     pub fn select_choice_parent_id(&self) -> Option<usize> {
         self.select_choice_parent
@@ -1856,11 +1792,6 @@ impl SsaOp {
     /// Check if this is an fma op from SelectChoice expansion
     pub fn is_select_choice_fma(&self) -> bool {
         self.select_choice_parent.is_some() && self.opcode == Opcode::MultiplyAdd
-    }
-
-    /// Check if this op is scheduled
-    pub fn is_scheduled(&self) -> bool {
-        self.cycle >= 0
     }
 
     /// Check if this is a vector operation (dest is a vector VReg)
