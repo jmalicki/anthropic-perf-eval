@@ -292,7 +292,8 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
+                   "vector-constants"]
 
 
 def _address_forms_arg(text):
