@@ -436,7 +436,19 @@ def _group_packet(profile: str):
         seeds = min(ctx.cases, 128)
         check(ops, spec, solved, caps, seeds)
         program = bundles(ops, solved["times"])
+        from scripts.research.group_packet_native import build as native_build
+
+        native = native_build(profile, cases=ctx.cases)
         return Outcome(
+            native=Program.from_bundles(
+                native["bundles"],
+                ctx,
+                f"replay vs the literal scalar spec and the FragmentMemory frame (reads inside the "
+                f"declared words, no writes), {native['cases']} sampled entry states incl. aliasing",
+                solver_status=native["status"],
+                note=f"spec-inferred packets (scripts/research/group_packet_native.py), {native['packets']} "
+                f"packets; literal lowering {native['literal_cycles']} cycles",
+            ),
             reference=Program.from_bundles(
                 program,
                 ctx,
@@ -444,7 +456,10 @@ def _group_packet(profile: str):
                 solver_status=solved["status"],
                 note="880 group-0 ops (8 packet loads, 8 root XORs, 2 vselects), retimed",
             ),
-            bounds=[Bound(solved["lower_bound"], "reference fixed DAG", f"CP-SAT {solved['status']}")],
+            bounds=[
+                Bound(solved["lower_bound"], "reference fixed DAG", f"CP-SAT {solved['status']}"),
+                Bound(native["lower"], "native lowering family (inferred choices)", f"CP-SAT {native['status']}"),
+            ],
         )
 
     return run
@@ -458,12 +473,11 @@ for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1"))
             interface="8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only",
             machine=_caps,
             contract="memory immutable; observables at the donor's scratch words",
-            native_how="MISSING: no native synthesis of the full 8-lane group (W4)",
+            native_how="scripts/research/group_packet_native.py: the 8-lane scalar spec lowered by spec_packet_choice",
             reference_how="scripts/research/reduced_exact.py on reduced_880_group.json",
             reference_kind="public-tape",
-            native_kind="none",
+            native_kind="research-synth",
             run=_group_packet(_profile),
-            needs="native: extend blind_reduced_kernel.warm_packet to 8 lanes (W4)",
             doc="docs/research/reduced-exact-packet.md",
         )
     )
@@ -1065,11 +1079,9 @@ annotate(
     fix_state="hand-written match",
     fix="emit the packet lowering from the compiler (spec-packet inference is the route)",
 )
-annotate(
-    "spec-packet/",
-    fix_state="hand-written match",  # spec_packet_choice is a research synthesizer (#232)
-    fix="packet reads inferred from the scalar spec",
-)
+SPEC_FIX = "move spec packet inference (spec_packet_choice) into the compiler's emission choices"
+annotate("spec-packet/", fix_state="hand-written match", fix=SPEC_FIX)  # spec_packet_choice: research-synth (#232)
+annotate("880-group-packet/", fix_state="hand-written match", fix=SPEC_FIX)
 for _prefix in (
     "warm-packet/",
     "spec-packet/",
@@ -1081,7 +1093,6 @@ for _prefix in (
     "slice/",
 ):
     annotate(_prefix, owner="W1")
-annotate("880-group-packet/", fix="8-lane packet lowering (extend warm-packet to the full group)")
 annotate("kiet865-", owner="W5", fix="4-word record D5/D6 lowering")
 annotate("861-", owner="W5", fix="native lowering on the exported 861 boundary")
 annotate("startup/first-bundles", owner="W2")
