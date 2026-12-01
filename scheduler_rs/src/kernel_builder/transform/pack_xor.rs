@@ -5,13 +5,14 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::super::{pipeline::passes::transform::TransformOutcome, SsaProgram};
 use super::graph::SsaGraph;
-use super::memory_bank_select::{select_site, Site};
+use super::memory_bank_select::{fixed_address, fixed_windows, select_site, Site, Window};
 use super::route_produced_lanes::unpack;
 use super::surgery::{Finished, Stamp, Surgery};
+use super::temporary_memory::TemporaryMemory;
 use super::values::{MemoryLayout, ValueFacts};
 
 struct PackXor {
@@ -89,6 +90,58 @@ impl PackXor {
             })
     }
 
+    fn bank_arms(self, edit: &mut Surgery, bank: BankArms) {
+        let at = self.select.index;
+        let stamp = Stamp::of(&edit.ops()[at]);
+        let start = bank.window.location.word_range().0;
+        // Both arms reuse one physical window. Memory SSA orders the first
+        // reload before the second arm overwrites it.
+        let addresses: Vec<_> = bank
+            .pointers
+            .iter()
+            .enumerate()
+            .map(|(i, pointer)| {
+                pointer.unwrap_or_else(|| {
+                    fixed_address(edit, at, bank.window.base, start + i as i64, &stamp)
+                })
+            })
+            .collect();
+        let mut select = edit.ops()[at].clone();
+        for (arm, words) in self.arms.into_iter().enumerate() {
+            if bank.mask & (1 << arm) == 0 {
+                continue;
+            }
+            for (lane, (src, addr)) in words.into_iter().zip(&addresses).enumerate() {
+                let mut store = SsaOp::new(
+                    0,
+                    Engine::Store,
+                    Opcode::Store,
+                    None,
+                    vec![Operand::VReg(*addr), Operand::VReg(src)],
+                );
+                store.mem_loc = Some(MemLocation::word(
+                    bank.window.location.region,
+                    start + lane as i64,
+                ));
+                edit.insert_before(at, store, &stamp);
+            }
+            let result = edit.fresh(true);
+            let mut load = SsaOp::new(
+                0,
+                Engine::Load,
+                Opcode::Vload,
+                Some(result),
+                vec![Operand::VReg(addresses[0])],
+            );
+            load.mem_loc = Some(bank.window.location);
+            edit.insert_before(at, load, &stamp);
+            select.srcs[arm + 1] = Operand::VReg(result);
+        }
+        edit.insert_before(at, select, &stamp);
+        edit.remove(at);
+        // The original post-select XOR remains its unique consumer.
+    }
+
     fn lower(self, edit: &mut Surgery) {
         let stamp = Stamp::of(&edit.ops()[self.xor]);
         let scalar_stamp = Stamp {
@@ -126,12 +179,27 @@ impl PackXor {
     }
 }
 
+struct BankArms {
+    window: Window,
+    pointers: [Option<VReg>; VLEN],
+    mask: u8,
+}
+
 /// Apply the first N compiler-discovered candidates per consumer round, in SSA order.
 /// No prefix selects all matched sites. Untagged sites participate only in all-sites mode.
 pub(crate) fn apply_pack_xor(
     program: SsaProgram,
     layout: MemoryLayout,
     prefix: Option<&[usize]>,
+) -> Result<(SsaProgram, TransformOutcome), String> {
+    apply_pack_xor_banks(program, layout, prefix, &[])
+}
+
+pub(crate) fn apply_pack_xor_banks(
+    program: SsaProgram,
+    layout: MemoryLayout,
+    prefix: Option<&[usize]>,
+    banks: &[(usize, usize, u8)],
 ) -> Result<(SsaProgram, TransformOutcome), String> {
     let unchanged = |program, reason: String| {
         let summary = format!("pack XOR: {reason}");
@@ -166,6 +234,18 @@ pub(crate) fn apply_pack_xor(
             "requires straight-line SSA with virtual arithmetic operands".into(),
         ));
     }
+    let memory = if banks.is_empty() {
+        None
+    } else {
+        Some(
+            TemporaryMemory::analyze_bounded(
+                &program,
+                layout.n_nodes.ok_or("banked arms need a known tree")? as usize,
+                layout.batch_size as usize,
+            )
+            .map_err(|e| e.0)?,
+        )
+    };
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     if !zero.is_scalar() || graph.def_index(zero).is_some() || graph.element_of(zero).is_some() {
         return Ok(unchanged(
@@ -176,6 +256,7 @@ pub(crate) fn apply_pack_xor(
     let facts = ValueFacts::compute(&graph, Some(zero), &layout, &[]);
     let mut counts = BTreeMap::<Option<usize>, (usize, usize)>::new();
     let mut selected = Vec::new();
+    let mut matched = HashSet::new();
     for (xor, live) in graph.live().into_iter().enumerate() {
         if !live {
             continue;
@@ -189,10 +270,59 @@ pub(crate) fn apply_pack_xor(
             .and_then(|source| source.round);
         let count = counts.entry(round).or_default();
         count.0 += 1;
-        if prefix.is_none_or(|p| round.and_then(|r| p.get(r)).is_some_and(|&n| count.0 <= n)) {
-            selected.push(site);
+        let coordinate = graph.ops[xor]
+            .region
+            .as_ref()
+            .and_then(|tag| Some((tag.round? as usize, tag.group? as usize)));
+        let mask = coordinate.and_then(|point| {
+            banks
+                .iter()
+                .find(|&&(r, g, _)| point == (r, g))
+                .map(|row| row.2)
+        });
+        if let Some(mask) = mask {
+            let at = site.select.index;
+            let mut addresses = std::collections::HashMap::new();
+            for v in graph.ops[..at]
+                .iter()
+                .filter_map(|op| op.dest)
+                .filter(|v| v.is_scalar())
+            {
+                if let Some(a) = facts.address(&graph, v) {
+                    addresses.insert((a.word, a.offset), v);
+                }
+            }
+            let bank = fixed_windows(&graph, &facts, memory.as_ref().unwrap(), &layout, at)
+                .map(|window| {
+                    let word = if window.location.region == MemRegion::Indices {
+                        layout.indices_word
+                    } else {
+                        layout.values_word
+                    };
+                    let start = window.location.word_range().0;
+                    let pointers =
+                        std::array::from_fn(|i| addresses.get(&(word, start + i as i64)).copied());
+                    BankArms {
+                        window,
+                        pointers,
+                        mask,
+                    }
+                })
+                .max_by_key(|b| b.pointers.iter().flatten().count())
+                .ok_or("no overwrite-covered window for selected child arms")?;
+            if !matched.insert(coordinate.unwrap()) {
+                return Err("ambiguous packet child site".into());
+            }
+            selected.push((site, Some(bank)));
+            count.1 += 1;
+        } else if prefix.is_none_or(|p| round.and_then(|r| p.get(r)).is_some_and(|&n| count.0 <= n))
+        {
+            selected.push((site, None));
             count.1 += 1;
         }
+    }
+    if matched.len() != banks.len() {
+        return Err("selected child-arm site did not match exclusive lane packs".into());
     }
     let sites = selected.len();
     let catalog = format!("discovered/applied counts by round: {counts:?}");
@@ -209,8 +339,12 @@ pub(crate) fn apply_pack_xor(
 
     let original_vreg_count = program.vreg_count;
     let mut edit = Surgery::new(program)?;
-    for site in selected {
-        site.lower(&mut edit);
+    for (site, bank) in selected {
+        if let Some(bank) = bank {
+            site.bank_arms(&mut edit, bank);
+        } else {
+            site.lower(&mut edit);
+        }
     }
     match edit.finish_or_refuse()? {
         Finished::Done(program, report) => {
@@ -219,8 +353,9 @@ pub(crate) fn apply_pack_xor(
                 .iter()
                 .filter(|(_, code, _)| *code == Opcode::Add)
                 .count();
+            let banked = matched.len();
             let summary = format!(
-                "pack XOR: rewrote {sites} XOR/select pairs and removed {copies} copies; {catalog}"
+                "pack XOR: rewrote {sites} XOR/select pairs ({banked} banked) and removed {copies} copies; {catalog}"
             );
             Ok((
                 program,
@@ -231,6 +366,7 @@ pub(crate) fn apply_pack_xor(
                 },
             ))
         }
+        Finished::Refused(_, reason) if !banks.is_empty() => Err(reason),
         Finished::Refused(mut program, reason) => {
             program.vreg_count = original_vreg_count;
             Ok(unchanged(program, reason))
@@ -244,6 +380,46 @@ mod tests {
     use crate::kernel_builder::config::{IndexForm, ProblemSpec};
     use crate::kernel_builder::transform::tests::{clone_program, raw_program};
     use crate::kernel_builder::transform::tests_interp::{memory, run};
+
+    #[test]
+    fn banked_child_arms_preserve_the_frame_and_pay_each_arm() {
+        let spec = ProblemSpec {
+            forest_height: 4,
+            n_nodes: 31,
+            rounds: 5,
+            batch_size: 32,
+            shallow_packet_groups: vec![4],
+            index_form: IndexForm::Mirrored,
+            ..Default::default()
+        };
+        let original = raw_program(&spec);
+        let layout = MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
+        let stores = |p: &SsaProgram| p.ops.iter().filter(|o| o.opcode == Opcode::Store).count();
+        for mask in [1u8, 2, 3] {
+            let (trial, report) = apply_pack_xor_banks(
+                clone_program(&original),
+                layout.clone(),
+                None,
+                &[(4, 3, mask)],
+            )
+            .unwrap();
+            assert!(report.summary.contains("(1 banked)"), "{}", report.summary);
+            assert_eq!(
+                stores(&trial),
+                stores(&original) + VLEN * mask.count_ones() as usize
+            );
+            for seed in [1, 7, 12345] {
+                let (mut expected, _, _) = memory(&spec, seed);
+                let mut got = expected.clone();
+                run(&original, &mut expected);
+                run(&trial, &mut got);
+                assert_eq!(got, expected);
+            }
+        }
+        assert!(
+            apply_pack_xor_banks(clone_program(&original), layout, None, &[(0, 0, 3)]).is_err()
+        );
+    }
 
     #[test]
     fn fuses_only_selected_exclusive_packs_and_preserves_the_image() {
