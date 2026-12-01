@@ -1,6 +1,6 @@
 # Verifiable resource bounds for finite scheduling DAGs
 
-Supply a machine profile, a mandatory dependency graph and an optional schedule. The tool returns an exact-checkable lower bound on issue cycles and validates the supplied schedule as an upper bound **for that graph**. It also reports the excess work for a queried horizon in the chosen resource's units. A separate verifier runs with the Python standard library.
+Supply a machine profile, a mandatory dependency graph and an optional schedule. The tool returns an exact-checkable lower bound on issue cycles and validates the supplied schedule as an upper bound **for that graph**. It also reports the excess work for a queried horizon in the chosen resource's units. A separate verifier runs with the Python 3.10+ standard library; generating certificates uses the project's OR-Tools dependency.
 
 ## Try the reduction kernel
 
