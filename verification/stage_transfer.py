@@ -81,10 +81,18 @@ def encoded_node_law():
           (state ^ z3.Select(encoded,idx)) != ((state ^ mask) ^ z3.Select(tree,idx)))
     check("encoding twice restores the full observable tree",z3.unsat,
           encode(encoded,idx) != z3.Select(tree,idx))
-    check("single-band credit cannot exceed charged uniform preparation",z3.unsat,
-          # q uses of a level of W words: one eligible correction per use at
-          # most; this producer emits an individual mask-XOR on each word.
-          width > 0, idx >= 0, idx <= width, idx - width > 0)
+    uses, words, gross_credit, preparation_cost = z3.Ints("U W grossCredit preparationCost")
+    charged = z3.And(uses >= 0, words >= 0,
+                     gross_credit >= 0, gross_credit <= uses, preparation_cost >= words)
+    net = gross_credit - preparation_cost
+    check("net lane credit is at most U-W for every reuse count", z3.unsat,
+          charged, net > uses - words)
+    for label, count, upper in (("underused", 2, -2), ("equal-use", 4, 0), ("reused", 8, 4)):
+        example = z3.And(charged, uses == count, words == 4)
+        check(f"{label} upper bound", z3.unsat, example, net > upper)
+        check(f"{label} arithmetic upper bound is tight under the premises", z3.sat,
+              example, net == upper)
+
 
 
 if __name__ == "__main__":
