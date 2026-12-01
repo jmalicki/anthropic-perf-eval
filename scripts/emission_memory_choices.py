@@ -78,7 +78,7 @@ def without_graph_choices(options):
     if SHARED_ROUTE_RULE in (result.get("transform") or []):
         result["transform"] = [rule for rule in result["transform"] if rule != SHARED_ROUTE_RULE] or None
         result[SHARED_ROUTE] = None
-    for name in (ROUTE_SITE, ROUTE_SUBSET, PACKET_ADDRESS_REUSE):
+    for name in (ROUTE_SITE, ROUTE_SUBSET, PACKET_ADDRESS_REUSE, "packet_records"):
         if result.get(name) is not None:
             result[name] = None
     if result.get("address_forms"):
