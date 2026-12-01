@@ -18,7 +18,14 @@ def _select_choice(fix_not, rows):
     return fix_not, rows
 
 
-MATERIALISERS = {"select_choice": _select_choice}
+def _const_choice(fix_not, rows):
+    for enc in [e for encs in fix_not.values() for e in encs] + [row["enc"] for row in rows]:
+        if enc not in ("load", "add_imm"):
+            raise ValueError(f"ConstChoice has no materialisable encoding {enc!r}")
+    return fix_not, rows
+
+
+MATERIALISERS = {"select_choice": _select_choice, "const_choice": _const_choice}
 
 
 def to_scheduler(cert):
@@ -64,7 +71,7 @@ def force_vector(kinds, encoding):
     fix_not = {}
     for site, enc in encoding.items():
         kind = kinds[site]
-        if kind not in MATERIALISERS:
-            raise ValueError(f"no materialiser for site kind {kind!r}")
+        if kind not in alts:
+            raise ValueError(f"no complete-vector forcing for site kind {kind!r}")
         fix_not[site] = [e for e in alts[kind] if e != enc]
     return {"fix_not": fix_not, "scope": "manual forcing of a complete encoding vector (oracle, not certified)"}

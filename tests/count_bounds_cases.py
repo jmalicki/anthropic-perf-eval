@@ -359,8 +359,9 @@ def test_only_full_program_certificates_reach_the_scheduler():
             "program": {"kinds": {"7": "select_choice", "9": "const_choice"}},
             "restrictions": {"fix_not": {"7": ["fma"]}}}
     assert to_scheduler(prog)["fix_not"] == {"7": ["fma"]}
-    with pytest.raises(ValueError, match="no materialiser"):
-        to_scheduler(dict(prog, restrictions={"fix_not": {"9": ["load"]}}))
+    assert to_scheduler(dict(prog, restrictions={"fix_not": {"9": ["load"]}}))["fix_not"] == {"9": ["load"]}
+    with pytest.raises(ValueError, match="no materialisable encoding"):
+        to_scheduler(dict(prog, restrictions={"fix_not": {"9": ["alu:add:1:2"]}}))
     assert force_vector({"7": "select_choice"}, {"7": "vselect"})["fix_not"] == {"7": ["fma"]}
 
 

@@ -24,8 +24,9 @@ SHAPED = dict(greedy_barriers="none", greedy_priority="wavefront", greedy_split_
               pressure_inflation_threshold=0.95)
 MIRRORED = dict(merge_hash_stages=True, index_form="mirrored")
 
-# Fields of an SSA op left out of the fingerprint: the tag itself, and what the scheduler decides.
-NOT_EMISSION = {"region", "cycle"}
+# Fields outside the original emission fingerprint: region tags, scheduled
+# cycles, and exported constant proof metadata.
+NOT_EMISSION = {"region", "cycle", "const_encodings"}
 
 # name -> (build options, sha256 prefix of the ssa_ops without NOT_EMISSION)
 MATRIX = {
