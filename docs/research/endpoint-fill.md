@@ -193,3 +193,13 @@ The closeout's retirement (§4: 256 lanes of R4 parity plus the mask broadcast, 
 * **the fold:** the same op count.
 
 These touch neither the R4 parity nor the released startup issues, so they add to the budget and do not overlap the retirement. One exception: if the shallow replacement removes the native header pointer readers, the header-read saving belongs to whatever remains.
+
+## 9. Follow-ups from NW-B, W3 and s0-reservation
+
+* **NW-B's header-derived literals** (8, 9, 16, 19, 33, 4097, 16896 from header words 0..3 at ALU depth ≤ 2; valid only under the fixed-shape contract), candidate `header-constants` on the 895 graph:
+  * On top of header + copies: head idle 117 → 104 for 12 added ALU lanes, net −1.
+  * On top of header + copies + ones-vector constants: 106 → 99 for 8 added lanes, net +1.
+
+  The derivations mostly fill head idle with their own work, so they do not move the conditional floor of this graph. In the executed startup/4 rung the ones-vector constants already reach MATCH. NW-B found that the hash constants 2127912214, 3345072700, 2899272192 and C5 have no early derivation from header words 0..3, so they stay `const` or `add_imm`.
+* **W3's drain finding.** On the incumbent's fixed addresses, the tail-window CP-SAT is optimal at 895. A fold spliced in at the same scratch addresses does not reach the lane-relaxed 116; in W3's production build with the fold, the tail becomes store-bound at 896. The executed drain/8 MATCH in §7 renames the fragment to single assignment, so it assumes reallocation. Both results say the same thing: the fold's saving needs fresh scratch (or split ALU lanes) inside the tail window, and stores issued earlier than the greedy now places them. It does not come at fixed addresses.
+* **Zero word.** s0-reservation keeps the reservation: word 0 is never written (the allocator starts at 1, and `zero_vreg` is live over the whole program). The header vload through `zero_vreg` can therefore issue at any cycle. The 865 does the same (`vload 18, s0` at cycle 0).

@@ -571,6 +571,39 @@ def vector_constants(dag: LaneDag, limit: int = 1024, lane_alias: bool = False) 
                      + (f", {aliased} scalar literals read from lane 0" if lane_alias else ""))
 
 
+# NW-B (docs/research/broadcast-constant-setup, section 3a, PR #251): literals from the header
+# words 0..3 (16, 2047, 256, 10 on the benchmark shape) at ALU depth <= 2; 16 is lane 0 itself.
+# Valid only under the fixed-shape contract the unrolled kernel already assumes.
+HEADER_DERIVED = {16: 0, 8: 2, 16896: 2, 4097: 2, 19: 2, 33: 2, 9: 2}
+
+
+def header_constants(dag: LaneDag, values=HEADER_DERIVED) -> None:
+    """Literals derived on the scalar ALU from header-vector lanes (requires header-vload
+    first): depth 0 reads the lane, depth d costs d ALU atoms in a chain from the header
+    vload. Replaces the `const` / `add_imm` of those values."""
+    vec = next((n for n in range(len(dag.engine) - 1, -1, -1)
+                if dag.owner[n] < 0 and dag.engine[n] == "load" and not dag.parents[n]), None)
+    if vec is None:
+        dag.notes.append("header-constants: needs header-vload first")
+        return
+    node_for, moved = {}, 0
+    for o in dag.ops:
+        if not (o.slot[0] == "const" or o.slot[0] == "add_imm" and dag.writer_of_read.get((o.index, o.slot[2])) is None):
+            continue
+        v = o.slot[2] if o.slot[0] == "const" else o.slot[3]
+        if v not in values:
+            continue
+        if v not in node_for:
+            prev = vec
+            for _ in range(values[v]):
+                prev = dag.add("alu", {prev})
+            node_for[v] = prev
+        dag.bypass(dag.op_nodes[o.index][0], {node_for[v]})
+        moved += 1
+    dag.notes.append(f"header-constants: {moved} literals of {sorted(node_for)} from header lanes "
+                     f"({sum(values[v] for v in node_for)} ALU atoms)")
+
+
 def alu_constants(dag: LaneDag, limit: int = 1024, keep=lambda v: True) -> None:
     """Derive every small literal (|v| <= limit) on the scalar ALU from a first-ready seed
     1 = (s0 == s0) instead of a `const` load or a flow `add_imm` from zero. Large literals
@@ -663,6 +696,7 @@ CANDIDATES = {
     "alu-offsets": lambda d: alu_constants(d, keep=lambda v: v > 8 and v % 8 == 0),
     "flow-constants": flow_constants,
     "offset-chains": offset_chains,
+    "header-constants": header_constants,
     "vector-constants": vector_constants,
     "vector-constants-alias": lambda d: vector_constants(d, lane_alias=True),
     "vector-constants-64k": lambda d: vector_constants(d, limit=1 << 16),
@@ -682,6 +716,8 @@ COMBOS = {
     "hcv+large-to-flow": ["header-vload", "address-copies", "vector-constants", "large-to-flow"],
     "hcv+alu-constants+large-to-flow": ["header-vload", "address-copies", "vector-constants", "alu-constants",
                                         "large-to-flow"],
+    "header+copies+hdrconst": ["header-vload", "address-copies", "header-constants"],
+    "hcv+hdrconst": ["header-vload", "address-copies", "vector-constants", "header-constants"],
     "hcva": ["header-vload", "address-copies", "vector-constants-alias"],
     "hcva+c5-reassoc": ["header-vload", "address-copies", "vector-constants-alias", "c5-reassoc"],
     "hcv64k": ["header-vload", "address-copies", "vector-constants-64k"],
