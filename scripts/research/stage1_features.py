@@ -81,6 +81,7 @@ OFFERS = {
         "requires": ["CF"],
         "sites": SITES,
         "note": "W5 CHAINC: chain + overlap at R4/R6/R8/R15 on all groups (R6/R8 are in the coefficient)",
+        "contract": "graded",  # D7 records overwrite the tree: not frame-preserving
         "proved": True,  # PROVED (both layouts) and strict upstream 961 (W5, 2026-12-01)
     },
 }
@@ -290,7 +291,11 @@ def add_offer(table: dict, name: str, ssa_path: str, kernel_path: str | None = N
     }
     # "requires" stays forced with the offer (structural); the rest of "built_with" is free
     # and combines additively (no probe of the offer without it).
-    table.setdefault("offers", {})[name] = {"requires": spec["requires"], "sites": [list(x) for x in spec["sites"]]}
+    table.setdefault("offers", {})[name] = {
+        "requires": spec["requires"],
+        "sites": [list(x) for x in spec["sites"]],
+        "contract": spec.get("contract", "frame-preserving"),
+    }
 
 
 def predict(table: dict, literals: set, sites: list) -> dict[str, int]:
@@ -312,7 +317,14 @@ def predict(table: dict, literals: set, sites: list) -> dict[str, int]:
 # ---------------------------------------------------------------------------- model
 
 
-def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 10.0, joint: bool = True) -> list[dict]:
+def solve(
+    table: dict,
+    top: int = 8,
+    fix: dict | None = None,
+    timeout: float = 10.0,
+    joint: bool = True,
+    contract: str = "graded",
+) -> list[dict]:
     """Minimise the valid row bound over all literals; return the `top` best distinct
     assignments (no-good cuts exclude ones already returned: dominated by construction)."""
     from ortools.sat.python import cp_model
@@ -332,6 +344,9 @@ def solve(table: dict, top: int = 8, fix: dict | None = None, timeout: float = 1
         # An offer is one calibrated build, all or nothing: it forces what that build had
         # built in (its coefficient is the build's rows minus the prediction with those on).
         for name, spec in offers.items():
+            # A graded-only offer is unavailable on the frame-preserving contract.
+            if contract == "frame-preserving" and spec.get("contract") == "graded":
+                m.Add(x[name] == 0)
             for g in spec["requires"]:
                 m.AddImplication(x[name], x[g])
             for r, gg in spec["sites"]:
@@ -552,6 +567,7 @@ def main() -> int:
     s.add_argument("table")
     s.add_argument("--top", type=int, default=8)
     s.add_argument("--no-joint", action="store_true", help="leave SelectChoice out of every row")
+    s.add_argument("--contract", choices=["graded", "frame-preserving"], default="graded")
     s.add_argument(
         "--offer", action="append", default=[], help="NAME,SSA[,KERNEL]: a calibrated build as one literal (OFFERS)"
     )
@@ -609,7 +625,7 @@ def main() -> int:
         for spec in args.offer:
             name, ssa_path, *kernel = spec.split(",")
             add_offer(table, name, ssa_path, kernel[0] if kernel else None)
-        for res in solve(table, args.top, joint=not args.no_joint):
+        for res in solve(table, args.top, joint=not args.no_joint, contract=args.contract):
             print(json.dumps(res))
         for target in TARGETS:
             print(json.dumps({"target": target}))
