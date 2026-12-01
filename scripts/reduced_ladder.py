@@ -438,7 +438,7 @@ def _group_packet(profile: str):
         program = bundles(ops, solved["times"])
         from scripts.research.group_packet_native import build as native_build
 
-        native = native_build(profile, cases=ctx.cases)
+        native = native_build(profile, cases=ctx.cases, layout="donor")
         return Outcome(
             native=Program.from_bundles(
                 native["bundles"],
@@ -446,7 +446,7 @@ def _group_packet(profile: str):
                 f"replay vs the literal scalar spec and the FragmentMemory frame (reads inside the "
                 f"declared words, no writes), {native['cases']} sampled entry states incl. aliasing",
                 solver_status=native["status"],
-                note=f"spec-inferred packets (scripts/research/group_packet_native.py), {native['packets']} "
+                note=f"spec-inferred packets on the donor's port words (scripts/research/group_packet_native.py), {native['packets']} "
                 f"packets; literal lowering {native['literal_cycles']} cycles",
             ),
             reference=Program.from_bundles(
@@ -472,7 +472,12 @@ for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1"))
             family="warm-fragment",
             interface="8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only",
             machine=_caps,
-            contract="memory immutable; observables at the donor's scratch words",
+            contract=(
+                "memory immutable; both sides use the donor's scratch words for every port (pointers 570-577, "
+                "states 750-757, Booleans 16-23, X 894-901, C 914/916/918/920 and 929/931/933/935). The native is "
+                "replayed against the scalar spec on 5 pointer patterns (disjoint, equal, overlapping, random, "
+                "memory edges); the reference against the donor on 2 (reduced_exact.check)"
+            ),
             native_how="scripts/research/group_packet_native.py: the 8-lane scalar spec lowered by spec_packet_choice",
             reference_how="scripts/research/reduced_exact.py on reduced_880_group.json",
             reference_kind="public-tape",

@@ -31,10 +31,36 @@ MEMORY_WORDS = 96
 ENGINES = ("alu", "valu", "load", "store", "flow")
 
 
-def group_word(lanes: int = 8):
+def donor_ports(lanes: int = 8) -> dict[str, int]:
+    """The 880 donor's scratch words for the group packet (reduced_880_group.json and the
+    880-full-packet oracle in reduced_exact.check): pointers 570.., states 750.., Booleans 16..,
+    X at 894.., C at 914/916/918/920 (even lanes) and 929/931/933/935 (odd lanes)."""
+    if lanes != 8:
+        raise ValueError("the donor layout has 8 lanes")
+    ports = {}
+    for lane in range(lanes):
+        ports.update(
+            {
+                f"p{lane}": 570 + lane,
+                f"s{lane}": 750 + lane,
+                f"b{lane}": 16 + lane,
+                f"x{lane}": 894 + lane,
+                f"c{lane}": (914 if lane % 2 == 0 else 929) + 2 * (lane // 2),
+            }
+        )
+    return ports
+
+
+def group_word(lanes: int = 8, layout: str = "compact"):
+    """layout "compact": ports at words 1.. (inputs, then outputs); "donor": the 880 donor's words."""
     inputs = tuple(f"{port}{lane}" for port in "psb" for lane in range(lanes))
     outputs = tuple(f"{port}{lane}" for port in "xc" for lane in range(lanes))
-    ports = {word: address for address, word in enumerate(inputs + outputs, start=1)}
+    if layout == "donor":
+        ports = donor_ports(lanes)
+        size = max(ports.values()) + 1 + 12 * lanes + 64
+    else:
+        ports = {word: address for address, word in enumerate(inputs + outputs, start=1)}
+        size = len(ports) + 1 + 12 * lanes + 64
     statements = []
     for lane in range(lanes):
         statements.extend(
@@ -47,7 +73,7 @@ def group_word(lanes: int = 8):
             )
         )
     # Ports, then room for the lowering's temporaries (vectors need 8 aligned-free words each).
-    return Fragment(inputs, outputs, tuple(statements)), ports, len(ports) + 1 + 12 * lanes + 64
+    return Fragment(inputs, outputs, tuple(statements)), ports, size
 
 
 def group_memory(ports, lanes: int = 8) -> FragmentMemory:
@@ -112,11 +138,13 @@ def issue_counts(program) -> dict:
     return {engine: counts[engine] for engine in ENGINES}
 
 
-def build(profile: str, *, lanes: int = 8, cases: int = 256, allow_packet: bool = True) -> dict:
+def build(
+    profile: str, *, lanes: int = 8, cases: int = 256, allow_packet: bool = True, layout: str = "compact"
+) -> dict:
     from scripts.research.spec_packet_choice import compile_choices
 
     caps = FULL if profile == "full" else HALF
-    fragment, ports, size = group_word(lanes)
+    fragment, ports, size = group_word(lanes, layout)
     contract = group_memory(ports, lanes)
     result, program = compile_choices(
         fragment,
@@ -137,6 +165,7 @@ def build(profile: str, *, lanes: int = 8, cases: int = 256, allow_packet: bool 
     return {
         "profile": profile,
         "lanes": lanes,
+        "layout": layout,
         "cycles": len(program),
         "issues": issue_counts(program),
         "lower": result.get("lower"),
