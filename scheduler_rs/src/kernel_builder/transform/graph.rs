@@ -51,6 +51,8 @@ pub struct SsaGraph<'a> {
     users_cache: OnceCell<Vec<Vec<usize>>>,
     /// VRegs some op names in `keep_live`, computed on first use of `is_kept_live`.
     kept_live_cache: OnceCell<HashSet<VReg>>,
+    /// `live()`, computed on first use of `is_live`.
+    live_cache: OnceCell<Vec<bool>>,
     /// VRegs defined by more than one op.
     redefined: BTreeSet<VReg>,
 }
@@ -98,7 +100,7 @@ impl<'a> SsaGraph<'a> {
                 }
             }
         }
-        SsaGraph { ops, def, lanes, element_of, users_cache: OnceCell::new(), kept_live_cache: OnceCell::new(), redefined }
+        SsaGraph { ops, def, lanes, element_of, users_cache: OnceCell::new(), kept_live_cache: OnceCell::new(), live_cache: OnceCell::new(), redefined }
     }
 
     /// VRegs with more than one definer (not single assignment), in increasing order.
@@ -247,6 +249,12 @@ impl<'a> SsaGraph<'a> {
             }
         }
         users
+    }
+
+    /// Whether dead code elimination keeps op `idx` (`live()`, from a cache built on first
+    /// call).
+    pub fn is_live(&self, idx: usize) -> bool {
+        self.live_cache.get_or_init(|| self.live())[idx]
     }
 
     /// Readers of op `idx` (its `users()` entry), from a cache built on first call.
