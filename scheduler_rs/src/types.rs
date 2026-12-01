@@ -340,6 +340,33 @@ impl Opcode {
 // AluDeriveInfo
 // ============================================================================
 
+/// Producers of each known constant value, in op order: an op with a scalar result and
+/// `produces_constant` (lane 0), or lane `k` of an op whose `lane_constants[k]` is known.
+/// ConstChoice ALU-derived alternatives name their operands by value; this is where those
+/// values come from. Ordered (BTreeMap, producers in op order), so models built from it are
+/// the same on every run.
+///
+/// `scalar_only`: count only ops with a scalar result among the `produces_constant` ones (the
+/// greedy's rule); otherwise any op that produces the value (the CP-SAT model's rule).
+pub fn constant_producers(ops: &[SsaOp], scalar_only: bool) -> std::collections::BTreeMap<i64, Vec<(usize, u8)>> {
+    let mut out: std::collections::BTreeMap<i64, Vec<(usize, u8)>> = std::collections::BTreeMap::new();
+    for (idx, op) in ops.iter().enumerate() {
+        if let Some(v) = op.produces_constant {
+            if !scalar_only || op.dest.is_some_and(|d| d.is_scalar()) {
+                out.entry(v).or_default().push((idx, 0));
+            }
+        }
+        if let Some(lanes) = &op.lane_constants {
+            for (k, value) in lanes.iter().enumerate() {
+                if let Some(v) = value {
+                    out.entry(*v).or_default().push((idx, k as u8));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Info for a ConstChoice op that chose ALU-derived encoding: `dest = left opcode right`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AluDeriveInfo {
@@ -349,6 +376,12 @@ pub struct AluDeriveInfo {
     pub right_op_id: usize,
     /// The ALU opcode to use (e.g. Add, Mul).
     pub opcode: Opcode,
+    /// Lane of the left producer's result that holds the operand: 0 for a scalar constant,
+    /// `k` for word `k` of a vector whose lanes are known constants (`SsaOp::lane_constants`,
+    /// the header vload under a declared header-shape precondition).
+    pub left_lane: u8,
+    /// Lane of the right producer's result (as `left_lane`).
+    pub right_lane: u8,
 }
 
 /// Encoding chosen for a ConstChoice op: exactly one per op (by construction when using a single map).
@@ -1370,6 +1403,12 @@ pub struct SsaOp {
     /// If this op produces a known constant value
     pub produces_constant: Option<i64>,
 
+    /// For a vector load whose words are known constants under a declared precondition (the
+    /// header vload when the build declares that header words 0..3 hold its shape): the
+    /// value of each lane, `None` for lanes not known. ConstChoice ALU-derived alternatives
+    /// may read these lanes as operands (`constant_producers`). `None` on every other op.
+    pub lane_constants: Option<Vec<Option<i64>>>,
+
     /// Source location for debugging (file:line where this op was emitted)
     pub source: Option<&'static std::panic::Location<'static>>,
 
@@ -1735,6 +1774,7 @@ impl SsaOp {
             dep_ids: std::collections::BTreeSet::new(),
             cycle: -1,
             produces_constant: None,
+            lane_constants: None,
             source: None,
             var_type: None,
             source_info: None,

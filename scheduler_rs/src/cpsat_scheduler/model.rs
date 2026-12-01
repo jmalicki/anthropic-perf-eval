@@ -1396,16 +1396,11 @@ pub fn schedule_ssa_cpsat(
 
     // 6b. ConstChoice optional intervals (decision variables were created in section 4)
 
-    // Map constant value -> op index (first producer). Used for ALU-derived precedence.
-    let value_to_producer_idx: HashMap<i64, usize> = {
-        let mut m = HashMap::new();
-        for (idx, op) in ops.iter().enumerate() {
-            if let Some(v) = op.produces_constant {
-                m.entry(v).or_insert(idx);
-            }
-        }
-        m
-    };
+    // Map constant value -> (op index, lane) of its first producer (`constant_producers`:
+    // scalar constants, and known lanes such as the header vload's under a declared header
+    // shape). Used for ALU-derived precedence and to name the operands of the chosen form.
+    let value_to_producer_idx: std::collections::BTreeMap<i64, (usize, u8)> =
+        crate::types::constant_producers(ops, false).into_iter().map(|(v, ps)| (v, ps[0])).collect();
 
     // Note: We don't need to find zero VReg op for AddImm precedence constraints.
     // Scratch memory is ALWAYS initialized to 0 at startup, so address 0 always contains 0.
@@ -1423,6 +1418,8 @@ pub fn schedule_ssa_cpsat(
     let mut const_choice_alu_encoding_info: HashMap<usize, Vec<Option<(usize, usize, Opcode)>>> =
         HashMap::new();
     let mut const_choice_alu_intervals: HashMap<usize, Vec<IntervalVar>> = HashMap::new();
+    // Per ConstChoice, the operand lanes of each ALU alternative (aligned with the info above).
+    let mut const_choice_alu_lanes: HashMap<usize, Vec<(u8, u8)>> = HashMap::new();
 
     for &idx in &const_choice_ops {
         let has_alu_options = ops[idx]
@@ -1494,6 +1491,8 @@ pub fn schedule_ssa_cpsat(
                     const_flow_intervals.insert(idx, add_imm_interval);
 
                     let mut alu_info: Vec<Option<(usize, usize, Opcode)>> = Vec::new();
+                    // Operand lanes of each entry of `alu_info` (0 for scalar producers).
+                    let mut alu_lanes: Vec<(u8, u8)> = Vec::new();
                     for (k, enc) in alts[2..].iter().enumerate() {
                         let use_alu_k = use_vars[2 + k];
                         let alu_interval = model.new_optional_fixed_size_interval_var(
@@ -1512,10 +1511,12 @@ pub fn schedule_ssa_cpsat(
                             // model a missing producer is a bug upstream. A section solve
                             // sees only its own ops: an operand produced in an earlier
                             // section has no producer here, and the alternative is off.
-                            let producers = (
+                            let producers_lanes = (
                                 value_to_producer_idx.get(&deps[0]).copied(),
                                 value_to_producer_idx.get(&deps[1]).copied(),
                             );
+                            let producers = (producers_lanes.0.map(|p| p.0), producers_lanes.1.map(|p| p.0));
+                            let lanes = (producers_lanes.0.map_or(0, |p| p.1), producers_lanes.1.map_or(0, |p| p.1));
                             // An operand that is the hardware zero (reserved zero VReg, no
                             // producing op) is kept by DCE but cannot be expressed here: the
                             // chosen derivation names its operands by producer op id. Off.
@@ -1530,6 +1531,7 @@ pub fn schedule_ssa_cpsat(
                                     let c = model.add_eq(LinearExpr::from(use_alu_k), 0);
                                     model.set_constraint_name(c, &format!("const_choice_off_{}_k_{}", idx, k));
                                     alu_info.push(None);
+                                    alu_lanes.push((0, 0));
                                     continue;
                                 }
                                 _ => {
@@ -1542,6 +1544,7 @@ pub fn schedule_ssa_cpsat(
                             };
                             if let Some(opcode) = enc.alu_opcode() {
                                 alu_info.push(Some((left_idx, right_idx, opcode)));
+                                alu_lanes.push(lanes);
                                 let c_left = model.add_ge(times[idx].issue(), times[left_idx].visible());
                                 model.only_enforce_if(c_left, [use_alu_k]);
                                 model.set_constraint_name(c_left, &format!("const_choice_prec_{}_k_{}_left", idx, k));
@@ -1578,6 +1581,7 @@ pub fn schedule_ssa_cpsat(
                     }
                     const_choice_encoding_vars.insert(idx, use_vars);
                     const_choice_alu_encoding_info.insert(idx, alu_info);
+                    const_choice_alu_lanes.insert(idx, alu_lanes);
                 }
             }
         }
@@ -4780,11 +4784,17 @@ pub fn schedule_ssa_cpsat(
                                         if let Some(info) = const_choice_alu_encoding_info.get(&idx) {
                                             let i = k - 2;
                                             if let Some(&Some((li, ri, opcode))) = info.get(i) {
+                                                let (left_lane, right_lane) = const_choice_alu_lanes
+                                                    .get(&idx)
+                                                    .and_then(|l| l.get(i).copied())
+                                                    .unwrap_or((0, 0));
                                                 crate::types::ConstChoiceEncoding::AluDerive(
                                                     crate::types::AluDeriveInfo {
                                                         left_op_id: ops[li].id,
                                                         right_op_id: ops[ri].id,
                                                         opcode,
+                                                        left_lane,
+                                                        right_lane,
                                                     },
                                                 )
                                             } else {

@@ -2115,14 +2115,11 @@ fn schedule_ssa_greedy_core(
     // ConstPolicy: per ConstChoice, its ALU alternatives as (left value, right value, opcode),
     // and per constant value the ops that produce it.
     let mut const_derivations: HashMap<usize, Vec<(i64, i64, Opcode)>> = HashMap::new();
-    let mut value_producers: HashMap<i64, Vec<usize>> = HashMap::new();
+    // Producers as (op index, lane): scalar constants, and known lanes (header vload).
+    let mut value_producers: std::collections::BTreeMap<i64, Vec<(usize, u8)>> = std::collections::BTreeMap::new();
     if shape.const_policy != ConstPolicy::Default {
+        value_producers = crate::types::constant_producers(ops, true);
         for (idx, op) in ops.iter().enumerate() {
-            if let (Some(v), Some(d)) = (op.produces_constant, op.dest) {
-                if d.is_scalar() {
-                    value_producers.entry(v).or_default().push(idx);
-                }
-            }
             if op.opcode != Opcode::ConstChoice {
                 continue;
             }
@@ -3072,7 +3069,7 @@ fn schedule_ssa_greedy_core(
                             // is still live (so the read needs no lifetime extension).
                             let live_producer = |value: i64| {
                                 value_producers.get(&value).and_then(|ps| {
-                                    ps.iter().copied().find(|&p| {
+                                    ps.iter().copied().find(|&(p, _)| {
                                         ops[p].cycle >= 0
                                             && (ops[p].cycle as usize) < cycle
                                             && ops[p].dest.is_some_and(|d| live_vregs.contains(&d))
@@ -3080,10 +3077,14 @@ fn schedule_ssa_greedy_core(
                                 })
                             };
                             let derive = |a: i64, b: i64, opcode: Opcode| {
+                                let (l, left_lane) = live_producer(a)?;
+                                let (r, right_lane) = live_producer(b)?;
                                 Some(crate::types::AluDeriveInfo {
-                                    left_op_id: ops[live_producer(a)?].id,
-                                    right_op_id: ops[live_producer(b)?].id,
+                                    left_op_id: ops[l].id,
+                                    right_op_id: ops[r].id,
                                     opcode,
+                                    left_lane,
+                                    right_lane,
                                 })
                             };
                             // The emitter's alternatives first, then any two live constants
