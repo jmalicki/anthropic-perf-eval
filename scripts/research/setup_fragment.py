@@ -546,6 +546,66 @@ def lowering_vector_constants(roots, ssa=None, header_read=False):
     return Lowering(name, ops, live, note="#258 ones-vector constants" + (" + #252 header read" if header_read else ""))
 
 
+def lowering_form_b(roots, ssa=None, seed=123, general_sub=False, ones_seed=False):
+    """Form B stages (header lanes as ConstChoice value producers), on top of #258 + header-read:
+    each remaining scalar constant takes the first single-op ALU alternative the compiler's
+    generator offers over values available earlier in op order (`compute_const_encodings`:
+    a + b with both operands at most 512, base << shift with base at most 256, a * b with a in
+    2..16 and b at most 256, 0 - x), the header lanes 0..3 being available from the header
+    vload. ``general_sub`` (stage c) adds a - b of two available values; ``ones_seed`` (stage b)
+    adds the scalar 1 = z == z with no dependency. Constants with no alternative keep their
+    load/add_imm."""
+    base = lowering_vector_constants(roots, ssa, header_read=True)
+    header = memory_image(seed)[:8]
+    avail = {0: "zero"}
+    for k in range(4):
+        avail.setdefault(header[k], f"hdr+{k}")
+    ops, rename, derived = [], {}, {}
+    if ones_seed:
+        ops.append(Op("seed_one", "alu", "==", "seed1", 1, ("zero", "zero")))
+        avail.setdefault(1, "seed1")
+
+    def find(v):
+        for a in sorted(avail):
+            b = v - a
+            if 0 <= a <= 512 and 0 <= b <= 512 and b in avail and a <= b:
+                return "+", avail[a], avail[b]
+        for sh in range(1, 10):
+            if v % (1 << sh) == 0 and 0 < (v >> sh) <= 256 and (v >> sh) in avail and sh in avail:
+                return "<<", avail[v >> sh], avail[sh]
+        for a in range(2, 17):
+            if v % a == 0 and a in avail and v // a in avail and a <= v // a <= 256:
+                return "*", avail[a], avail[v // a]
+        if general_sub:
+            for a in sorted(avail):
+                if a > v and (a - v) in avail:
+                    return "-", avail[a], avail[a - v]
+        return None
+
+    for o in base.ops:
+        o = Op(o.name, o.engine, o.opcode, o.dst, o.width, tuple(rename.get(x, x) for x in o.srcs), o.imm,
+               o.mem_write, o.mem_read, o.filler, o.after)
+        if o.opcode in ("const", "add_imm"):
+            v = o.imm % 2 ** 32
+            if v in avail and avail[v] != o.dst and not avail[v].startswith("hdr") and avail[v] != "zero":
+                rename[o.dst] = avail[v]
+                continue
+            d = find(v) if v < 2 ** 31 else None
+            if d is not None:
+                ops.append(Op(o.name, "alu", d[0], o.dst, 1, (d[1], d[2])))
+                derived[v] = d
+                avail.setdefault(v, o.dst)
+                continue
+            avail.setdefault(v, o.dst)
+        ops.append(o)
+    stage = "a" + ("+c" if general_sub else "") + ("+b" if ones_seed else "")
+    live = dict(base.live_outs)
+    ops = _dce(ops, set(live) | {"hdr"})
+    low = Lowering(f"form-B({stage})", ops, live, note=f"#258 + #252 + Form B stage {stage}: derived {sorted(derived)}")
+    low.derived = derived
+    return low
+
+
 def value_of(name, header):
     if name.startswith("hdr+"):
         return header[int(name[4:])]
@@ -896,7 +956,9 @@ def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False,
         roots = all_broadcasts(ssa_path)
         lows = [lowering_native(roots, ssa), lowering_header_derived(roots, ssa),
                 lowering_vector_constants(roots, ssa), lowering_vector_constants(roots, ssa, header_read=True),
-                lowering_header_derived(roots, ssa, base=lowering_vector_constants(roots, ssa, header_read=True))]
+                lowering_header_derived(roots, ssa, base=lowering_vector_constants(roots, ssa, header_read=True)),
+                lowering_form_b(roots, ssa), lowering_form_b(roots, ssa, general_sub=True),
+                lowering_form_b(roots, ssa, general_sub=True, ones_seed=True)]
     elif name == "cached-pairs":
         lows = [lowering_pairs_native(ssa), lowering_pairs_high_bcast(ssa)]
         roots = [h for _b, _d, h in PAIRS]

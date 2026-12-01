@@ -244,6 +244,19 @@ This is a gain at reduced size that does not yet carry through end to end. The g
 - "Ready alone" is a CP-SAT schedule (1 worker, 10 s). None of the five is proved optimal: the bounds are 12, 10, 9, 7 and 7.
 - The vector-constants change is lane-neutral: each derived vector replaces one broadcast.
 - All three changes together give **MATCH alone (9 = 9)**, and are 1 cycle better than the 864 reference in both bound modes.
+- **Form B by stage** (the planned compiler change, modelled in `lowering_form_b`). It starts from #258 (with 256, 4097 and 16896) plus header-read. Each remaining scalar constant takes the first single-op alternative the generator would offer over values available earlier in op order:
+
+  | Stage | Derived | Load roots left (small) | LOAD / FLOW | Ready alone | Lane+load-bound |
+  |---|---|---|---:|---:|---:|
+  | (a) header lanes as producers | 12, 18, 251, 255 | 6, 9, 245, 249, 253 | 15 / 3 | **9 (optimal)** | 188 |
+  | (a)+(c) general `a − b` | + 6 (16 − 10), 249 | 9, 245, 253 | 13 / 3 | 9 | 187 |
+  | (a)+(c)+(b) `1 = z == z` | + 9 (10 − 1) | 245, 253 | 12 / 3 | 9 | 186 |
+  | 864 reference | | | 11 / 3 | 9 | 187 |
+
+  - Ready alone: stage (a) already MATCHes, and 9 is CP-SAT optimal for that op list.
+  - Lane+load-bound: (a) LOSEs by 1, (a)+(c) MATCHes, and (a)+(c)+(b) BEATs by 1.
+  - This differs from my earlier estimate: header lanes combine with constants the kernel already loads. For example 255 = 10 + 245, with 245 a loaded constant.
+  - 245 and 253 stay load roots under the first-match rule. 245 would be 255 − 10 if 255 came first. 253 needs 2 or 3 as an available scalar (255 − 2, or 256 − 3).
 - The third change is the scalar ConstChoice alternative "derive from header lanes": the `AluDerive` alternatives rooted at the header vload's lanes 0..3 (section 3a). It is not written yet. It is the next change after #258.
 
 **`setup/addr-arms/lane-bound`** (native LOSE by 2 against the 880's staging through memory). The 17 arm vectors cost 8 lanes each as broadcasts. Deriving −3 and −7 from the ones vector does not change that, because it is lane-neutral. The only lane-free alternatives use LOAD:
