@@ -67,7 +67,7 @@ Problem `tree-hash`, layouts `frozen7` (upstream image, 7-word header) and `loca
 | Output regions | a region the instance declares as an output is always `must-equal` (a contract that weakens it is an error); only a conditional output (`indices`, an output under `--full-output` only) may take another rule |
 | `check_upstream.sh` | verdict unchanged; adds an informational "Memory frame" line |
 | `scripts/memory_contract_report.py --kernel K [--contract S] [--layouts L] [--enforce]` | same check on any tape, donors included |
-| Emission (Stage 1): before scheduling, a store whose `MemLocation` can touch a region whose rule is `preserved` is rejected with an error naming the op, region, contract and problem, unless the rule allows a borrow and the store is one (constant location, every aliasing store at exactly that location, and the stores replayed through loads and XORs leave the entry value: save/restore, or the XOR involution of `encoded_gather_in_place`) | **enforced**, static (all inputs) |
+| Emission (Stage 1): before scheduling, a store whose `MemLocation` can touch a region whose rule is `preserved` is rejected with an error naming the op, region, contract and problem, unless the rule allows a borrow and the store is one (constant location, every aliasing store at exactly that location, and the stores replayed through loads and XORs leave the entry value: save/restore, or the XOR involution of `encoded_gather_in_place`) | **enforced**, static (all inputs), assuming the emitters' `MemLocation` annotations and `MemLocation::may_alias` are correct; the `emit_only` binding path (unscheduled SSA) installs no check |
 
 All-path restore for kernels with jumps is a job for CFG dataflow replay (#247), not this sampled check.
 
