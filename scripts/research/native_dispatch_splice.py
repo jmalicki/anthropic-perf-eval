@@ -16,13 +16,11 @@ def splice(fixture):
     fixture_path = Path(fixture)
     schedule = json.loads((fixture_path / "graded.ssa.json").read_text())
     kernel = json.loads((fixture_path / "graded.kernel.json").read_text())
-    candidate = next(
-        candidate_row
-        for candidate_row in analyze(
-            fixture_path / "graded.ssa.json", fixture_path / "graded.kernel.json"
-        )["candidates"]
-        if candidate_row["group"] == 23
+    audit = analyze(
+        fixture_path / "graded.ssa.json", fixture_path / "graded.kernel.json"
     )
+    candidate = next(row for row in audit["candidates"] if row["group"] == 23)
+    next_candidate = next(row for row in audit["candidates"] if row["group"] == 24)
     ssa = {operation["id"]: operation for operation in schedule["ssa_ops"]}
     definitions = {
         int(operation["dest"][1:].split("_")[0]): operation
@@ -248,6 +246,42 @@ def splice(fixture):
                 remapped.append(translate_slot(slot, engine))
             translated[engine] = remapped
         fragment.append(translated)
+    # One original VLOAD moves later than the same-bundle VSTORE. The
+    # group's proved record range is indices+[224,252], while the store
+    # targets values+[64,71] = indices+[320,327] in both standard layouts.
+    assert 11972 in next_candidate["old_load_ops"]
+    assert next_candidate["record_offsets"] == [245 - 3 * index for index in range(8)]
+    later_store = ssa[13419]
+    assert later_store["cycle"] == cut_cycle and later_store["opcode"] == "vstore"
+    store_address = later_store["srcs"][0]["VReg"]["id"]
+    store_add = definitions[store_address]
+    pointer_id, offset_id = [entry["VReg"]["id"] for entry in store_add["srcs"]]
+    assert store_add["opcode"] == "+" and definitions[offset_id]["srcs"] == [
+        {"Imm": 64}
+    ]
+    pointer = definitions[pointer_id]
+    assert pointer["opcode"] == "load"
+    assert definitions[pointer["srcs"][0]["VReg"]["id"]]["srcs"] == [{"Imm": 6}]
+    assert 245 + 7 < 256 + 64
+    # Fuse the original cut bundle into common pre-dispatch work. Both
+    # delayed operations read values before their original same-bundle writers.
+    moved = {
+        engine: [tuple(slot) for slot in slots]
+        for engine, slots in kernel["instrs"][cut_cycle].items()
+    }
+    delayed_valu = ("multiply_add", 9, 9, 65, 201)
+    delayed_load = ("vload", 817, 265)
+    moved["valu"].remove(delayed_valu)
+    moved["load"].remove(delayed_load)
+    for engine, slots in moved.items():
+        fragment[0].setdefault(engine, []).extend(slots)
+    fragment[4].setdefault("valu", []).append(delayed_valu)
+    fragment[4].setdefault("load", []).append(delayed_load)
+    assert all(
+        len(slots) <= {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1}[engine]
+        for bundle in fragment
+        for engine, slots in bundle.items()
+    )
     remove = {
         index
         for index in candidate["old_select_ops"]
@@ -303,15 +337,16 @@ def splice(fixture):
                 ("vload", table_address + 16, pointer_registers[2]),
                 ("const", zero_address, 0),
             ]
-        image.append({engine: slots for engine, slots in bundle.items() if slots})
-    assert len(image) == 1160 and len(kernel["instrs"]) == 895
+        if cycle != cut_cycle:
+            image.append({engine: slots for engine, slots in bundle.items() if slots})
+    assert len(image) == 1159 and len(kernel["instrs"]) == 895
     return image, {
         "cut": cut_cycle,
         "capture": capture_cycle,
         "saved": saved,
         "fields": output_addresses,
         "base_pc": base,
-        "extra_dynamic_cycles": 13,
+        "extra_dynamic_cycles": 12,
     }
 
 
