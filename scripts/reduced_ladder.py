@@ -4,6 +4,7 @@
     uv run python -m scripts.reduced_ladder [--rung NAME ...] [--family F] [--include-heavy]
     uv run python -m scripts.reduced_ladder --markdown          # table from the saved results
     uv run python -m scripts.reduced_ladder --write-doc docs/research/reduced-ladder.md
+    uv run python -m scripts.reduced_ladder --check-doc docs/research/reduced-ladder.md
 
 A rung fixes one interface (a semantic function with its ports, or a reduced
 whole-kernel shape), one machine (issue widths) and one contract. It names how
@@ -12,9 +13,21 @@ both against the rung's reference semantics and reports cycles and issue
 counts. Its verdict compares only executed, compacted programs on that same
 interface:
 
-    MATCH, BEAT by N, LOSE by N   native vs reference cycles
+    MATCH, BEAT by N, LOSE by N   compiler-built native vs reference cycles
+    HAND-WRITTEN <cmp>            the native side is not the compiler's output
+                                  (research synthesizer or hand emitter)
+    CONTROL-ONLY <cmp>            the reference is a deliberately serial control,
+                                  not a public kernel
+    NOT PROVED (...)              a side's timing comes from a CP-SAT solve that
+                                  did not return OPTIMAL (load-dependent)
+    REFUSED                       the native builder refused the shape (note shown)
     NO-REFERENCE                  no reference program on this interface (yet)
     NO-NATIVE                     no native program on this interface (yet)
+
+Only an unqualified MATCH or BEAT means the compiler matches the reference.
+Every executed program is built from its bundles (Program.from_bundles), which
+checks each bundle against the rung's machine widths and derives cycles and
+issue counts; the harness refuses an executed program not checked that way.
 
 A cycle count is the length of one executed program on the sampled inputs, not
 a bound. Bounds are reported separately, each with the graph or lowering family
@@ -34,7 +47,6 @@ import argparse
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -48,6 +60,12 @@ if str(ROOT) not in sys.path:
 ENGINES = ("alu", "valu", "load", "store", "flow")
 FULL_CAPS = {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1}
 HALF_CAPS = {"alu": 6, "valu": 3, "load": 1, "store": 1, "flow": 1}
+MACHINE_CAPS = {"full": FULL_CAPS, "half": HALF_CAPS}
+# Who built the native side. Only "compiler" (generate_ssa_kernel / kernel_build_args) can close a
+# rung; a research synthesizer (hand-modelled forms + a Python CP-SAT solve) or a hand emitter
+# shows that a program exists, not that the compiler emits it.
+NATIVE_KINDS = ("compiler", "research-synth", "hand-emitter", "none")
+REFERENCE_KINDS = ("public-tape", "public-motif", "semantic-spec", "serial-control", "none")
 DEFAULT_OUT = ROOT / "artifacts" / "reduced-ladder"
 PUBLIC = ROOT / "artifacts" / "public-kernels"
 
@@ -58,13 +76,44 @@ PUBLIC = ROOT / "artifacts" / "public-kernels"
 
 @dataclass
 class Program:
-    """One executed side of a rung."""
+    """One executed side of a rung.
+
+    Build an executed program with ``Program.from_bundles``: it checks the bundles against the
+    rung's machine and derives cycles and issue counts. The harness refuses an executed program
+    whose ``caps`` are not the rung's machine (see ``check_outcome``)."""
 
     cycles: int | None
     issues: dict[str, int]
     checked: str  # what was executed and compared, on which inputs
     cycles_kind: str = "executed"  # "executed" (a compact program) or "uncompacted-span"
     note: str = ""
+    # Status of the CP-SAT solve that fixed this program's timing ("" = no solver: a
+    # deterministic construction). Anything but OPTIMAL makes the verdict NOT PROVED.
+    solver_status: str = ""
+    caps: dict[str, int] | None = None  # issue widths every bundle was checked against
+
+    @classmethod
+    def from_bundles(cls, bundles, ctx: "Context", checked: str, *, cycles: int | None = None,
+                     solver_status: str = "", note: str = "") -> "Program":
+        """An executed program from its bundles, checked against the rung's machine.
+
+        ``cycles`` defaults to the bundle count; pass the simulator's count for a program whose
+        bundles are not all issue cycles (it may not exceed the bundle count)."""
+        for t, bundle in enumerate(bundles):
+            for engine, slots in bundle.items():
+                if engine in ENGINES and len(slots) > ctx.caps[engine]:
+                    raise CapacityError(f"bundle {t}: {len(slots)} {engine} slots > {ctx.caps[engine]} "
+                                        f"({ctx.machine})")
+        if cycles is None:
+            cycles = len(bundles)
+        elif cycles > len(bundles):
+            raise ValueError(f"{cycles} executed cycles from {len(bundles)} bundles")
+        return cls(cycles, issue_counts(bundles), checked, note=note, solver_status=solver_status,
+                   caps=dict(ctx.caps))
+
+
+class CapacityError(ValueError):
+    """A bundle issues more slots than the rung's machine allows."""
 
 
 @dataclass
@@ -94,16 +143,26 @@ class Rung:
     native_how: str
     reference_how: str
     reference_kind: str  # public-tape | public-motif | semantic-spec | serial-control | none
+    native_kind: str  # compiler | research-synth | hand-emitter | none (NATIVE_KINDS)
     run: Callable[["Context"], Outcome] | None = None
     cost: str = "light"  # light (seconds) | medium (native builds / CP-SAT < 1 min) | heavy
     needs: str = ""  # for placeholders: what would fill the missing side
     doc: str = ""
+
+    @property
+    def caps(self) -> dict[str, int]:
+        return MACHINE_CAPS[self.machine.split()[0]]
 
 
 @dataclass
 class Context:
     out: Path
     cases: int = 256
+    machine: str = "full 12/6/2/2/1"  # the rung's machine; Program.from_bundles checks against it
+
+    @property
+    def caps(self) -> dict[str, int]:
+        return MACHINE_CAPS[self.machine.split()[0]]
 
 
 RUNGS: dict[str, Rung] = {}
@@ -112,6 +171,11 @@ RUNGS: dict[str, Rung] = {}
 def register(rung: Rung) -> Rung:
     if rung.name in RUNGS:
         raise ValueError(f"duplicate rung {rung.name}")
+    if rung.native_kind not in NATIVE_KINDS or rung.reference_kind not in REFERENCE_KINDS:
+        raise ValueError(f"{rung.name}: unknown native_kind {rung.native_kind!r} or reference_kind "
+                         f"{rung.reference_kind!r}")
+    if rung.machine.split()[0] not in MACHINE_CAPS:
+        raise ValueError(f"{rung.name}: unknown machine {rung.machine!r}")
     RUNGS[rung.name] = rung
     return rung
 
@@ -124,17 +188,50 @@ def issue_counts(bundles) -> dict[str, int]:
     return {engine: counts[engine] for engine in ENGINES}
 
 
-def verdict(outcome: Outcome | None, rung: Rung) -> str:
-    native = outcome.native if outcome else None
-    reference = outcome.reference if outcome else None
-    if native is None or native.cycles is None or native.cycles_kind != "executed":
+def _executed(program: dict | None) -> bool:
+    return bool(program) and program.get("cycles") is not None and program.get("cycles_kind") == "executed"
+
+
+def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
+    """The rung's verdict from both programs and both kinds.
+
+    Only a compiler-built native against a non-control reference, both with proved timing, gets a
+    bare MATCH / BEAT / LOSE. Otherwise the first word says why it is not that (HAND-WRITTEN,
+    CONTROL-ONLY, NOT PROVED), so a gate that reads only the first word cannot take it as a pass."""
+    if isinstance(outcome, Outcome):
+        outcome = asdict(outcome)
+    native = outcome.get("native") if outcome else None
+    reference = outcome.get("reference") if outcome else None
+    if not _executed(native):
         return "NO-NATIVE"
-    if reference is None or reference.cycles is None or reference.cycles_kind != "executed":
+    if not _executed(reference):
         return "NO-REFERENCE"
-    delta = native.cycles - reference.cycles
-    if delta == 0:
-        return "MATCH"
-    return f"BEAT by {-delta}" if delta < 0 else f"LOSE by {delta}"
+    unproved = [f"{side} CP-SAT {program['solver_status']}" for side, program in
+                (("native", native), ("reference", reference))
+                if program.get("solver_status", "") not in ("", "OPTIMAL")]
+    if unproved:
+        return f"NOT PROVED ({'; '.join(unproved)})"
+    delta = native["cycles"] - reference["cycles"]
+    text = "MATCH" if delta == 0 else (f"BEAT by {-delta}" if delta < 0 else f"LOSE by {delta}")
+    qualifiers = []
+    if rung.native_kind != "compiler":
+        text = f"HAND-WRITTEN {text}"
+        qualifiers.append(f"native is {rung.native_kind}, not the compiler")
+    if rung.reference_kind == "serial-control":
+        text = f"CONTROL-ONLY {text}"
+        qualifiers.append("reference is a deliberately serial control, not a public kernel")
+    return text + (f" ({'; '.join(qualifiers)})" if qualifiers else "")
+
+
+def check_outcome(outcome: Outcome, rung: Rung) -> None:
+    """Refuse an executed program not checked against the rung's machine (Program.from_bundles)."""
+    for side, program in (("native", outcome.native), ("reference", outcome.reference)):
+        if program is not None and program.cycles is not None and program.cycles_kind == "executed" \
+                and program.caps != rung.caps:
+            raise CapacityError(f"{side} program was not checked against {rung.machine} "
+                                f"(caps {program.caps}); build it with Program.from_bundles")
+    if outcome.native is not None and rung.native_kind == "none":
+        raise ValueError("a rung with a native program must say who built it (native_kind)")
 
 
 def placeholder_outcome(rung: Rung) -> str:
@@ -156,6 +253,10 @@ class MissingInput(RuntimeError):
     """A rung input (e.g. a public tape) is not in this checkout."""
 
 
+class Refused(RuntimeError):
+    """The native builder refused this shape (reported as REFUSED with the builder's note)."""
+
+
 # ============================================================================
 # Warm fragments (docs/research/blind-reduced-kernel.md, warm-reference-comparison.md)
 # ============================================================================
@@ -166,13 +267,13 @@ WARM_INTERFACE = ("4 pointers P, 4 states S, 4 Boolean B (scratch) -> X=S^mem[P+
 
 def _warm_packet(profile: str):
     def run(ctx: Context) -> Outcome:
+        donor_path = public_tape(880)
         from scripts.research import blind_reduced_kernel as blind
         from scripts.research.compare_warm_reference import check_case, programs
         from scripts.research.literal_fragment import FULL, HALF, sample
 
         caps = FULL if profile == "full" else HALF
-        donor_path = public_tape(880)
-        fragment, ports, code = programs(donor_path, caps, profile)
+        fragment, ports, code = programs(donor_path, caps, profile)  # raises unless both solves are OPTIMAL
         for seed in range(ctx.cases):
             entry, memory = sample("warm-word", fragment.inputs, seed)
             check_case(fragment, ports, code, entry, memory, seed)
@@ -180,10 +281,10 @@ def _warm_packet(profile: str):
                    f"footprint, {ctx.cases} sampled entry states x 2 memory images")
         result, _ = blind.schedule(blind.warm_packet(), caps, 10, workers=1)
         return Outcome(
-            native=Program(len(code["optimized"]), issue_counts(code["optimized"]), checked,
-                           note="blind_reduced_kernel optimized lowering, compact 39-word layout"),
-            reference=Program(len(code["donor"]), issue_counts(code["donor"]), checked,
-                              note="880 group-0 even-lane donor ops, CP-SAT retimed (optimal for its DAG)"),
+            native=Program.from_bundles(code["optimized"], ctx, checked, solver_status="OPTIMAL",
+                                        note="blind_reduced_kernel optimized lowering, compact 39-word layout"),
+            reference=Program.from_bundles(code["donor"], ctx, checked, solver_status="OPTIMAL",
+                                           note="880 group-0 even-lane donor ops, CP-SAT retimed (optimal for its DAG)"),
             bounds=[Bound(result["lower"], "native lowering family (blind_reduced_kernel forms)",
                           f"CP-SAT {result['status']}")],
         )
@@ -196,12 +297,13 @@ for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1"))
         contract="FragmentMemory: memory immutable, scratch outputs at fixed ports",
         native_how="scripts/research/blind_reduced_kernel.py (hand-modelled forms, CP-SAT)",
         reference_how="880 donor fragment (reduced_880_even.json) retimed by CP-SAT, compacted to 39 words",
-        reference_kind="public-tape", run=_warm_packet(_profile), cost="light",
+        reference_kind="public-tape", native_kind="research-synth", run=_warm_packet(_profile), cost="light",
         doc="docs/research/warm-reference-comparison.md"))
 
 
 def _spec_packet(profile: str):
     def run(ctx: Context) -> Outcome:
+        donor_path = public_tape(880)
         from scripts.research.compare_warm_reference import check_case, donor_program
         from scripts.research.literal_fragment import FULL, HALF, replay_case, sample, warm_memory, warm_word
         from scripts.research.spec_packet_choice import compile_choices
@@ -213,16 +315,17 @@ def _spec_packet(profile: str):
                                           allow_packet=True)
         if program is None:
             raise RuntimeError(f"spec packet inference failed: {result}")
-        donor = donor_program(public_tape(880), caps)
+        donor = donor_program(donor_path, caps)  # raises unless its retiming is OPTIMAL
         for seed in range(ctx.cases):
             entry, memory = sample("warm-word", fragment.inputs, seed)
             replay_case(fragment, program, ports, size, entry, memory, benchmark="warm-word", seed=seed)
             check_case(fragment, ports, {"donor": donor}, entry, memory, seed)
         checked = f"replay vs literal scalar reference and oracle, {ctx.cases} sampled entry states"
         return Outcome(
-            native=Program(len(program), issue_counts(program), checked,
-                           note="packet reads inferred from the scalar Fragment + FragmentMemory spec"),
-            reference=Program(len(donor), issue_counts(donor), checked, note="880 donor fragment, retimed"),
+            native=Program.from_bundles(program, ctx, checked, solver_status=result["status"],
+                                        note="packet reads inferred from the scalar Fragment + FragmentMemory spec"),
+            reference=Program.from_bundles(donor, ctx, checked, solver_status="OPTIMAL",
+                                           note="880 donor fragment, retimed"),
             bounds=[Bound(result["lower"], "native lowering family (inferred choices)",
                           f"CP-SAT {result['status']}")],
         )
@@ -235,27 +338,28 @@ for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1"))
         contract="FragmentMemory: memory immutable, scratch outputs at fixed ports",
         native_how="scripts/research/spec_packet_choice.py (choices inferred from a scalar spec)",
         reference_how="880 donor fragment retimed (as warm-packet)", reference_kind="public-tape",
-        run=_spec_packet(_profile), doc="docs/research/spec-packet-choice.md"))
+        native_kind="research-synth", run=_spec_packet(_profile), doc="docs/research/spec-packet-choice.md"))
 
 
 def _group_packet(profile: str):
     def run(ctx: Context) -> Outcome:
+        tape = public_tape(880)
         from scripts.research.reduced_exact import BASE, HALF, bundles, check, extract, solve
         from scripts.public_kernel_archive import verify_program
 
         caps = BASE if profile == "full" else HALF
-        data = json.loads(public_tape(880).read_text())
+        data = json.loads(tape.read_text())
         spec = json.loads((ROOT / "scripts/research/reduced_880_group.json").read_text())
         verify_program(data, {"program_sha256": spec["program_sha256"]})
         ops, edges = extract(data["instrs"], spec)
-        solved = solve(ops, edges, caps, 30)
+        solved = solve(ops, edges, caps, 10)
         seeds = min(ctx.cases, 128)
         check(ops, spec, solved, caps, seeds)
         program = bundles(ops, solved["times"])
         return Outcome(
-            reference=Program(solved["upper_bound"], issue_counts(program),
-                              f"donor-vs-retimed scratch and memory equality + 880-full-packet oracle, {seeds} seeds",
-                              note="880 group-0 ops (8 packet loads, 8 root XORs, 2 vselects), retimed"),
+            reference=Program.from_bundles(
+                program, ctx, f"donor-vs-retimed scratch and memory equality + 880-full-packet oracle, {seeds} seeds",
+                solver_status=solved["status"], note="880 group-0 ops (8 packet loads, 8 root XORs, 2 vselects), retimed"),
             bounds=[Bound(solved["lower_bound"], "reference fixed DAG", f"CP-SAT {solved['status']}")],
         )
     return run
@@ -268,19 +372,18 @@ for _profile, _caps in (("full", "full 12/6/2/2/1"), ("half", "half 6/3/1/1/1"))
         machine=_caps, contract="memory immutable; observables at the donor's scratch words",
         native_how="MISSING: no native synthesis of the full 8-lane group (W4)",
         reference_how="scripts/research/reduced_exact.py on reduced_880_group.json", reference_kind="public-tape",
-        run=_group_packet(_profile), needs="native: extend blind_reduced_kernel.warm_packet to 8 lanes (W4)",
+        native_kind="none", run=_group_packet(_profile), needs="native: extend blind_reduced_kernel.warm_packet to 8 lanes (W4)",
         doc="docs/research/reduced-exact-packet.md"))
 
 
 def _bank_handoff(ctx: Context) -> Outcome:
     from scripts.research import blind_reduced_kernel as blind
-    from scripts.research.literal_fragment import FULL
-
-    result = blind.run("bank-handoff", "full", 30, ctx.cases, workers=1)
-    if "cycles" not in result:
+    result = blind.run("bank-handoff", "full", 10, ctx.cases, workers=1, emit_program=True)
+    if "program" not in result:
         raise RuntimeError(f"bank-handoff did not place: {result}")
-    return Outcome(native=Program(result["cycles"], result["issues"],
-                                  f"routed XOR and cover store vs semantic oracle, {ctx.cases} cases"),
+    return Outcome(native=Program.from_bundles(result["program"]["bundles"], ctx,
+                                               f"routed XOR and cover store vs semantic oracle, {ctx.cases} cases",
+                                               solver_status=result["status"]),
                    bounds=[Bound(result["lower"], "native lowering family", f"CP-SAT {result['status']}")])
 
 
@@ -290,7 +393,7 @@ register(Rung(
     machine="full 12/6/2/2/1", contract="FragmentMemory with one writable cover window",
     native_how="scripts/research/blind_reduced_kernel.py --benchmark bank-handoff",
     reference_how="none: the 861 cut has different live-ins and frame (no donor timing)",
-    reference_kind="none", run=_bank_handoff,
+    reference_kind="none", native_kind="research-synth", run=_bank_handoff,
     needs="reference: a public D5->D6 fragment re-cut to this interface", doc="docs/research/blind-reduced-kernel.md"))
 
 
@@ -317,7 +420,7 @@ register(Rung(
     interface="865 group 0 D5/D6 child window: packet VLOADs + VSELECTs -> hash-input mixes (no stores)",
     machine="full 12/6/2/2/1", contract="read-only; mixes vs frozen reference traversal",
     native_how="MISSING (W5)", reference_how="scripts/research/kiet865_child_window.py on the 865 tape",
-    reference_kind="public-tape", run=_kiet865_group0, cost="light",
+    reference_kind="public-tape", native_kind="none", run=_kiet865_group0, cost="light",
     needs="native: a 4-word-record D5/D6 lowering for the same live-ins; reference: a compacted (retimed) window",
     doc="docs/research/kiet865-deep-cut.md"))
 
@@ -345,7 +448,7 @@ for _preset in ("d5-d6-group0", "d5-d6-group1-tail"):
         interface=f"861 physical cut {_preset}: exported scratch/memory live-ins -> hash-input mix",
         machine="full 12/6/2/2/1", contract="donor-derived boundary (physical ABI of the 861)",
         native_how="MISSING (W5)", reference_how="scripts/research/public_reference_reducer.py reduce/replay",
-        reference_kind="public-tape", run=_p861_slice(_preset),
+        reference_kind="public-tape", native_kind="none", run=_p861_slice(_preset),
         needs="native: lowering on the same exported boundary; reference: a compacted retiming",
         doc="docs/research/public-861-reference-reducer.md"))
 
@@ -365,11 +468,12 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
         out.mkdir(parents=True, exist_ok=True)
         row = build(out, height, batch, rounds, mode)
         if row["status"] != "ok":
-            return Outcome(note=f"native refused: {row.get('last_error')}")
-        return Outcome(native=Program(
-            row["cycles"], {e: row["slots"][e] for e in ENGINES},
+            raise Refused(f"native builder refused: {row.get('last_error')}")
+        tape = json.loads((out / row["kernel"]).read_text())
+        return Outcome(native=Program.from_bundles(
+            tape["instrs"], ctx,
             "PROVED (dataflow replay) + PASSED (values only); both layouts, seeds 123/9241, frame outside index",
-            note=f"greedy; allocated scratch {row['allocated_scratch_words']}"))
+            cycles=row["cycles"], note=f"greedy; allocated scratch {row['allocated_scratch_words']}"))
     return run
 
 
@@ -381,7 +485,7 @@ for (_h, _b, _r) in COLD_SHAPES:
             machine="full 12/6/2/2/1", contract="graded values-only (both header layouts, frame outside index)",
             native_how=f"generate_ssa_kernel.py --use-greedy, reduced_full_kernels mode {_mode}",
             reference_how="none: public builders assert h10/b256/r16 (880, 865) or are fixed tapes (861, 864)",
-            reference_kind="none", run=_cold_native(_h, _b, _r, _mode), cost="medium",
+            reference_kind="none", native_kind="compiler", run=_cold_native(_h, _b, _r, _mode), cost="medium",
             needs="reference: a public-style (880/864 motif) cold emitter at this shape",
             doc="docs/research/reduced-full-kernels.md"))
 
@@ -391,10 +495,10 @@ def _packet_machine(height: int, batch: int, profile: str, overlap: bool):
         from scripts.research.reduced_packet_machine import HALF, STANDARD, run as build
 
         caps = STANDARD if profile == "standard" else HALF
-        row, _ = build(height, batch, overlap, caps, (1, 7, 123, 9241))
-        return Outcome(native=Program(
-            row["cycles"], {e: row["slots"].get(e, 0) for e in ENGINES},
-            "whole memory vs reference_kernel2, local and frozen layouts, seeds 1/7/123/9241",
+        row, code = build(height, batch, overlap, caps, (1, 7, 123, 9241))
+        return Outcome(native=Program.from_bundles(
+            code, ctx, "whole memory vs reference_kernel2, local and frozen layouts, seeds 1/7/123/9241",
+            cycles=row["cycles"],
             note=f"form {row['form']}; readout-only bounds in the doc cover the readout region, not the kernel"))
     return run
 
@@ -409,7 +513,8 @@ for (_h, _b) in ((4, 8), (6, 16)):
                 machine="full 12/6/2/2/1" if _profile == "standard" else "half 6/3/1/1/1",
                 contract="whole final memory equals reference_kernel2",
                 native_how="scripts/research/reduced_packet_machine.py (hand emitter)",
-                reference_how="none", reference_kind="none", run=_packet_machine(_h, _b, _profile, _overlap),
+                reference_how="none", reference_kind="none", native_kind="hand-emitter",
+                run=_packet_machine(_h, _b, _profile, _overlap),
                 needs="reference: public-style emitter at this shape",
                 doc="docs/studies/reduced-packet-machines.md"))
 
@@ -431,7 +536,7 @@ def call_isolated(target: str, *args):
 
 def _public_bank(height: int, batch: int, banked: bool):
     def run(ctx: Context) -> Outcome:
-        from scripts.research.reduced_public_bank import build, count_work
+        from scripts.research.reduced_public_bank import build
         from solver.count_bounds.replay import simulate_samples
 
         seeds = (123, 9241, 2392, 1)
@@ -441,10 +546,10 @@ def _public_bank(height: int, batch: int, banked: bool):
         matched, _, _ = build(height, batch, banked=banked)
         matched_sim = simulate_samples(matched, seeds=seeds)
         return Outcome(
-            native=Program(native_sim["cycles"], {e: count_work(native)[e] for e in ENGINES}, checked,
-                           note="native greedy, per-yield-wrapped contract"),
-            reference=Program(matched_sim["cycles"], {e: count_work(matched)[e] for e in ENGINES}, checked,
-                              note="861 child-slice semantics re-implemented, deliberately serial"))
+            native=Program.from_bundles(native["instrs"], ctx, checked, cycles=native_sim["cycles"],
+                                        note="native greedy, per-yield-wrapped contract"),
+            reference=Program.from_bundles(matched["instrs"], ctx, checked, cycles=matched_sim["cycles"],
+                                           note="861 child-slice semantics re-implemented, deliberately serial"))
     return run
 
 
@@ -453,11 +558,13 @@ for (_h, _b) in ((6, 8), (7, 16)):
         register(Rung(
             name=f"public-bank/h{_h}-b{_b}/{'bank' if _banked else 'scratch'}", family="cold-kernel",
             interface=f"cold kernel h{_h}/b{_b}/r{_h + 1}: values, indices and frame",
-            machine="full 12/6/2/2/1", contract="full output (values + indices), frame preserved",
+            machine="full 12/6/2/2/1",
+            contract=("full output (values + indices), frame preserved; final memory only: both sides run with "
+                      "pauses disabled (simulate_samples, enable_pause=False), so per-yield states are not observed"),
             native_how="kernel_build_args.build_kernel_with_args greedy (per-yield-wrapped)",
             reference_how=("reduced_public_bank.build: 861 child-slice semantics re-implemented, deliberately "
                            "serial (not the 861 tape)"),
-            reference_kind="serial-control", run=_public_bank(_h, _b, _banked), cost="medium",
+            reference_kind="serial-control", native_kind="compiler", run=_public_bank(_h, _b, _banked), cost="medium",
             doc="docs/research/reduced-public-bank.md"))
 
 
@@ -494,7 +601,7 @@ for _name, _family, _iface, _why, _needs in PLACEHOLDERS:
     register(Rung(
         name=_name, family=_family, interface=_iface, machine="full 12/6/2/2/1",
         contract="FragmentMemory (to be fixed by whoever fills the rung)",
-        native_how="MISSING", reference_how="MISSING", reference_kind="none", run=None,
+        native_how="MISSING", reference_how="MISSING", reference_kind="none", native_kind="none", run=None,
         needs=f"{_needs}. Motivation: {_why}"))
 
 
@@ -503,24 +610,35 @@ for _name, _family, _iface, _why, _needs in PLACEHOLDERS:
 # ============================================================================
 
 def run_child(name: str, ctx: Context) -> dict:
+    if sys.flags.optimize:
+        # The wrapped checks (reduced_exact.check, the reducers' replays) use `assert`.
+        raise SystemExit("refusing to run a rung under PYTHONOPTIMIZE / -O: its checks use assert")
     rung = RUNGS[name]
+    if rung.run is None:
+        raise SystemExit(f"{name} is a placeholder: nothing to run")
+    ctx = Context(out=ctx.out, cases=ctx.cases, machine=rung.machine)
     started = time.monotonic()
     try:
         outcome = rung.run(ctx)
+        check_outcome(outcome, rung)
         status = "ok"
         error = ""
     except MissingInput as exc:
         outcome, status, error = Outcome(), "missing-input", str(exc)
+    except Refused as exc:
+        outcome, status, error = Outcome(), "refused", str(exc)
     except Exception as exc:  # noqa: BLE001 - recorded, never presented as a result
         outcome, status, error = Outcome(), "error", f"{type(exc).__name__}: {exc}"
     return {"rung": name, "status": status, "error": error, "seconds": round(time.monotonic() - started, 1),
             "verdict": verdict(outcome, rung) if status == "ok" else status.upper(),
-            "outcome": asdict(outcome), "cases": ctx.cases}
+            "outcome": asdict(outcome), "cases": ctx.cases,
+            "native_kind": rung.native_kind, "reference_kind": rung.reference_kind}
 
 
 def run_isolated(name: str, ctx: Context) -> dict:
     result_path = ctx.out / "rungs" / (name.replace("/", "__") + ".json")
     result_path.parent.mkdir(parents=True, exist_ok=True)
+    result_path.unlink(missing_ok=True)  # never read a previous run's result as this one's
     cmd = [sys.executable, "-m", "scripts.reduced_ladder", "--child", name, "--out", str(ctx.out),
            "--cases", str(ctx.cases), "--child-result", str(result_path)]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
@@ -557,27 +675,39 @@ def _fmt_cycles(program: dict | None) -> str:
     return str(program["cycles"])
 
 
+def entry_verdict(name: str, entry: dict) -> str:
+    """The verdict of a saved entry, recomputed from the current registry (kinds may have been
+    corrected since the run); errors, refusals and missing inputs keep their status and note."""
+    if entry["status"] != "ok":
+        return entry["verdict"] + (f": {entry['error'][:120]}" if entry.get("error") else "")
+    return verdict(entry["outcome"], RUNGS[name])
+
+
+def _fmt_measured(entry: dict | None) -> str:
+    if entry is None:
+        return "—"
+    return f"`{entry.get('revision', '?')}` ({entry.get('cases', '?')} cases)"
+
+
 def markdown_table(results: dict, names=None) -> str:
-    rows = ["| Rung | Machine | Native cycles | Reference cycles | Verdict | Bounds | "
-            "Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind |",
-            "|---|---|---:|---:|---|---|---|---|---|"]
+    rows = ["| Rung | Machine | Native kind | Native cycles | Reference cycles | Verdict | Bounds | "
+            "Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind | Measured at |",
+            "|---|---|---|---:|---:|---|---|---|---|---|---|"]
     for name in names or RUNGS:
         rung = RUNGS[name]
         entry = results["rungs"].get(name)
         if rung.run is None:
-            verdict_text, native, reference, bounds = placeholder_outcome(rung) + " (placeholder)", None, None, []
+            verdict_text, native, reference, bounds, entry = "PLACEHOLDER", None, None, [], None
         elif entry is None:
             verdict_text, native, reference, bounds = "not run", None, None, []
         else:
             outcome = entry["outcome"]
             native, reference, bounds = outcome["native"], outcome["reference"], outcome["bounds"]
-            verdict_text = entry["verdict"]
-            if entry["status"] != "ok":
-                verdict_text += f": {entry['error'][:80]}"
-        bound_text = "; ".join(f"≥{b['cycles']} ({b['applies_to']})" for b in bounds) or "—"
-        rows.append(f"| `{name}` | {rung.machine.split()[0]} | {_fmt_cycles(native)} | {_fmt_cycles(reference)} | "
-                    f"{verdict_text} | {bound_text} | {_fmt_issues(native)} | {_fmt_issues(reference)} | "
-                    f"{rung.reference_kind} |")
+            verdict_text = entry_verdict(name, entry)
+        bound_text = "; ".join(f"≥{b['cycles']} ({b['applies_to']}; {b['how']})" for b in bounds) or "—"
+        rows.append(f"| `{name}` | {rung.machine.split()[0]} | {rung.native_kind} | {_fmt_cycles(native)} | "
+                    f"{_fmt_cycles(reference)} | {verdict_text} | {bound_text} | {_fmt_issues(native)} | "
+                    f"{_fmt_issues(reference)} | {rung.reference_kind} | {_fmt_measured(entry)} |")
     return "\n".join(rows)
 
 
@@ -587,7 +717,8 @@ def rung_catalogue() -> str:
         lines.append(f"### {family}\n")
         for rung in (r for r in RUNGS.values() if r.family == family):
             lines.append(f"- **`{rung.name}`** ({rung.cost}). Interface: {rung.interface}. Contract: "
-                         f"{rung.contract}. Native: {rung.native_how}. Reference: {rung.reference_how}."
+                         f"{rung.contract}. Native ({rung.native_kind}): {rung.native_how}. "
+                         f"Reference ({rung.reference_kind}): {rung.reference_how}."
                          + (f" Needs: {rung.needs}." if rung.needs else "")
                          + (f" Doc: `{rung.doc}`." if rung.doc else ""))
         lines.append("")
@@ -598,35 +729,70 @@ DOC_HEAD = """# Reduced reference ladder
 
 Generated by `uv run python -m scripts.reduced_ladder --write-doc docs/research/reduced-ladder.md` from
 `artifacts/reduced-ladder/results.json`; edit the harness (`scripts/reduced_ladder.py`), not this table.
+`--check-doc` checks this file against the registry (CI: `tests/test_reduced_ladder.py`).
 Skill: `.cursor/skills/use-reduced-ladder/SKILL.md`.
 
 Each row is one rung: a fixed interface, machine and contract on which a native program and a reference program
-are both executed and checked. **Cycles are executed lengths on the sampled inputs, never bounds.** A bound is
-listed only with what it covers (a bound on the reference's fixed graph is not a bound on the interface).
+are both executed and checked. **Cycles are executed lengths on the sampled inputs, never bounds.** Every executed
+program is checked bundle by bundle against the rung's machine widths. A bound is listed only with what it covers
+and the solver status that produced it (a bound on the reference's fixed graph is not a bound on the interface).
 "(N span)" marks a reference that is a retained slice of a public tape replayed in its original bundles, not
 a compacted program: it cannot be compared, so such rows stay NO-NATIVE / NO-REFERENCE whatever the span.
-Issue counts are ALU/VALU/LOAD/STORE/FLOW slots issued. Reference kinds: `public-tape` (ops taken from a public
-kernel), `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec` (reference semantics
-only), `serial-control` (a deliberately serial re-implementation: a verdict against it is not a native-vs-public
-measurement), `none`.
+Issue counts are ALU/VALU/LOAD/STORE/FLOW slots issued. Each row was measured at its own revision ("Measured at").
+
+**Verdicts.** A rung is closed only when the compiler matches the reference, so only a bare `MATCH` or
+`BEAT by N` (compiler-built native, public or semantic reference, proved timing on both sides) is a pass.
+`HAND-WRITTEN ...`: the native side is a research synthesizer (`research-synth`: hand-modelled forms and a Python
+CP-SAT solve) or a hand emitter (`hand-emitter`), not the compiler; it shows that such a program exists.
+`CONTROL-ONLY ...`: the reference is a deliberately serial re-implementation (`serial-control`), so the result is
+not a native-vs-public measurement. `NOT PROVED (...)`: a side's timing comes from a CP-SAT solve that did not
+return OPTIMAL within its limit (load-dependent), so no comparison is made. `REFUSED`: the native builder refused
+the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. Reference kinds: `public-tape` (ops
+taken from a public kernel), `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
+(reference semantics only), `serial-control`, `none`.
 """
 
 
+def doc_text(results: dict) -> str:
+    revisions = sorted({entry.get("revision", "?") for entry in results["rungs"].values()})
+    measured = (f"Revisions in this table: {', '.join(f'`{r}`' for r in revisions)}." if revisions
+                else "No rung has been run.")
+    return (DOC_HEAD + f"\n{measured}\n\n## Results\n\n" + markdown_table(results)
+            + "\n\n## Rungs\n\n" + rung_catalogue()).rstrip() + "\n"
+
+
 def write_doc(path: Path, results: dict) -> None:
-    meta = results.get("meta", {})
-    text = (DOC_HEAD + f"\nMeasured at `{meta.get('revision', '?')}` with {meta.get('cases', '?')} sampled cases "
-            "per fragment rung (where the rung samples).\n\n## Results\n\n" + markdown_table(results)
-            + "\n\n## Rungs\n\n" + rung_catalogue())
-    path.write_text(text.rstrip() + "\n")
+    path.write_text(doc_text(results))
+
+
+def check_doc(text: str) -> list[str]:
+    """Differences between a results doc and the registry: the catalogue section must equal
+    rung_catalogue() and the results table must list exactly the registered rungs, in order."""
+    problems = []
+    if "\n## Rungs\n\n" not in text or "\n## Results\n\n" not in text:
+        return ["missing '## Results' or '## Rungs' section"]
+    catalogue = text.split("\n## Rungs\n\n", 1)[1].rstrip()
+    if catalogue != rung_catalogue().rstrip():
+        problems.append("the '## Rungs' catalogue differs from rung_catalogue(); regenerate with --write-doc")
+    table = text.split("\n## Results\n\n", 1)[1].split("\n## ", 1)[0]
+    listed = [line.split("`")[1] for line in table.splitlines() if line.startswith("| `")]
+    if listed != list(RUNGS):
+        missing, extra = set(RUNGS) - set(listed), set(listed) - set(RUNGS)
+        problems.append(f"results table rungs differ from the registry (missing {sorted(missing)}, "
+                        f"unregistered {sorted(extra)}, or out of order)")
+    return problems
 
 
 def select(args) -> list[str]:
-    names = list(RUNGS)
     if args.rung:
         unknown = [n for n in args.rung if n not in RUNGS]
         if unknown:
             raise SystemExit(f"unknown rung(s): {unknown}; see --list")
+        placeholders = [n for n in args.rung if RUNGS[n].run is None]
+        if placeholders:
+            raise SystemExit(f"placeholder rung(s) have nothing to run: {placeholders}")
         return args.rung
+    names = list(RUNGS)
     if args.family:
         names = [n for n in names if RUNGS[n].family in args.family]
     if args.prefix:
@@ -646,11 +812,14 @@ def main(argv=None) -> int:
     parser.add_argument("--list", action="store_true", help="list rungs and exit")
     parser.add_argument("--markdown", action="store_true", help="print the table from saved results; run nothing")
     parser.add_argument("--write-doc", type=Path, help="write the results doc from saved results; run nothing")
+    parser.add_argument("--check-doc", type=Path, help="check a results doc against the registry; run nothing")
     parser.add_argument("--child", help=argparse.SUPPRESS)
     parser.add_argument("--child-result", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.cases < 1:
         parser.error("--cases must be positive")
+    if args.rung and (args.family or args.prefix):
+        parser.error("--rung names rungs exactly; it cannot be combined with --family or --prefix")
     out = args.out.resolve()
 
     if args.child:
@@ -660,8 +829,13 @@ def main(argv=None) -> int:
     if args.list:
         for name, rung in RUNGS.items():
             state = "placeholder" if rung.run is None else rung.cost
-            print(f"{name:48} {rung.family:16} {state:11} ref={rung.reference_kind}")
+            print(f"{name:48} {rung.family:16} {state:11} native={rung.native_kind:14} ref={rung.reference_kind}")
         return 0
+    if args.check_doc:
+        problems = check_doc(args.check_doc.read_text())
+        for problem in problems:
+            print(f"{args.check_doc}: {problem}")
+        return 1 if problems else 0
     results = load_results(out)
     if args.markdown or args.write_doc:
         if args.write_doc:
@@ -673,10 +847,15 @@ def main(argv=None) -> int:
     names = select(args)
     out.mkdir(parents=True, exist_ok=True)
     ctx = Context(out=out, cases=args.cases)
+    revision = git_revision()
     for name in names:
         entry = run_isolated(name, ctx)
+        # Each entry carries its own revision, cases and time: results.json is merged per rung,
+        # so rows of one table can come from different runs.
+        entry.update(revision=revision, cases=args.cases,
+                     timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         results["rungs"][name] = entry
-        results["meta"] = {"revision": git_revision(), "cases": args.cases}
+        results.pop("meta", None)  # a table-wide revision would mislabel rows from earlier runs
         (out / "results.json").write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
         native, reference = entry["outcome"]["native"], entry["outcome"]["reference"]
         print(f"{name:48} {entry['verdict']:14} native={_fmt_cycles(native):>8} "

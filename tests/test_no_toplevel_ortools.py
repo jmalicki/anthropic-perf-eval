@@ -37,9 +37,7 @@ ALLOWED_TEST_FILES: dict[str, str] = {}
 # collecting these. Each owner is told; a file leaves this list in the PR that fixes it (the
 # test fails if a listed file no longer violates, so the list only shrinks).
 KNOWN_VIOLATIONS = {
-    "tests/test_blind_reduced_kernel.py",
     "tests/test_boundary_choice.py",
-    "tests/test_compare_warm_reference.py",
     "tests/test_core_guided_retiming.py",
     "tests/test_core_local_binding.py",
     "tests/test_count_bounds_handoff.py",
@@ -55,11 +53,7 @@ KNOWN_VIOLATIONS = {
     "tests/test_hash_tail_calendar.py",
     "tests/test_native_dispatch_path_bound.py",
     "tests/test_parent_field_liveness.py",
-    "tests/test_reduced_exact.py",
-    "tests/test_scratch_version_layout.py",
-    "tests/test_spec_packet_choice.py",
     "tests/test_two_region_budget.py",
-    "tests/test_warm_bank_handoff.py",
     "tests/test_witnessed_region.py",
 }
 
