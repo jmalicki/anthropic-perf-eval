@@ -47,11 +47,13 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# The 902 plan file: the 895 graded incumbent is this plan with the witness's address forms
+# (`--address-encoding`, default aa + 30 b) under the graded contract.
 PLAN = ROOT / "docs/studies/stage1-portable-address-902-plan.json"
 GROUP_STEPS = [32, 24, 20, 16, 12, 8]
 
 
-def neighbourhood(options: dict) -> list[tuple[str, dict]]:
+def neighbourhood(options: dict, justified_only: bool = False) -> list[tuple[str, dict]]:
     """(label, overrides) of the fixed neighbourhood around the plan's own settings."""
     stagger = options.get("greedy_stagger_cycles", 12)
     gif = options.get("greedy_groups_in_flight", 16)
@@ -71,7 +73,8 @@ def neighbourhood(options: dict) -> list[tuple[str, dict]]:
     out = []
     for label, over in points:
         out.append((f"{label}/justify{justify}", {**over, "greedy_justify": justify}))
-        out.append((f"{label}/nojustify", {**over, "greedy_justify": 0}))
+        if not justified_only:
+            out.append((f"{label}/nojustify", {**over, "greedy_justify": 0}))
     return out
 
 
@@ -159,6 +162,8 @@ def main() -> int:
     ap.add_argument("--address-encoding", default="aa" + "b" * 30,
                     help="address forms per site (plans with address sites); '' = none")
     ap.add_argument("--only", nargs="*", help="restrict to these neighbourhood labels")
+    ap.add_argument("--justified-only", action="store_true",
+                    help="only the justify-10 points (unjustified ones are 30-50 cycles worse on the 895 plan)")
     ap.add_argument("--out", type=Path,
                     help="kernel directory (default artifacts/neighbourhood/<json stem>; runs sharing a "
                          "directory overwrite each other's kernels)")
@@ -166,11 +171,13 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.out is None:
-        args.out = ROOT / "artifacts" / "neighbourhood" / (args.json.stem if args.json else "run")
+        args.out = ROOT / "artifacts" / "neighbourhood" / (args.json.stem if args.json
+                                                          else time.strftime("run-%Y%m%d-%H%M%S"))
     args.out.mkdir(parents=True, exist_ok=True)
     plan = json.loads(args.plan.read_text())
     control = dict(plan["build_options"])
-    if "execution_contract" not in control and args.address_encoding:
+    if args.address_encoding:
+        # The 895 witness's materialisation (address forms by site order) is a graded build.
         control["execution_contract"] = "graded"
     variant = dict(control)
     if args.variant_transform or args.variant_append:
@@ -179,7 +186,7 @@ def main() -> int:
     for item in args.variant_set:
         k, v = item.split("=", 1)
         variant[k] = json.loads(v)
-    points = neighbourhood(control)
+    points = neighbourhood(control, args.justified_only)
     if args.only:
         points = [p for p in points if p[0] in args.only]
     encoding = args.address_encoding or None
