@@ -42,7 +42,7 @@ def footprint(engine, slot):
     raise ValueError(engine)
 
 
-def verify(fixture):
+def verify(fixture, search_four=False):
     image, metadata = splice(fixture)
     baseline = json.loads((Path(fixture) / "graded.kernel.json").read_text())["instrs"]
     batches = (
@@ -52,6 +52,7 @@ def verify(fixture):
         ]
         + [image[index] for index in [840, 904, 968, 1032]]
         + [baseline[831], baseline[832], baseline[833]]
+        + ([baseline[834]] if search_four else [])
     )
     # Recover dispatch-only work and retain the constructor's fixed placement.
     placement = {}
@@ -94,15 +95,16 @@ def verify(fixture):
         for index in stage:
             for address in operations[index][3]:
                 last_reads.setdefault(address, []).append(index)
+    original_stages = stages[-4:] if search_four else stages[-3:]
     # Preserve each original bundle's read-before-write semantics.
-    for stage in stages[-3:]:
+    for stage in original_stages:
         for index in stage:
             for other in stage:
                 if index != other and operations[index][3] & operations[other][4]:
                     edge(index, other, 0)
     # Conservatively order each original store before all later memory work.
-    for source_offset, stage in enumerate(stages[-3:]):
-        for later_stage in stages[-3:][source_offset + 1 :]:
+    for source_offset, stage in enumerate(original_stages):
+        for later_stage in original_stages[source_offset + 1 :]:
             for index in stage:
                 for other in later_stage:
                     if operations[index][0] == "store" and operations[other][0] in (
@@ -124,7 +126,7 @@ def verify(fixture):
         for opcode in stages[9 + other]:
             model.Add(start_times[opcode] >= start_times[flows[other]] + 1)
             model.Add(start_times[opcode] <= start_times[flows[other + 1]])
-    for stage in stages[-3:]:
+    for stage in original_stages:
         for index in stage:
             model.Add(start_times[index] <= start_times[flows[0]])
     for engine, capacity in [
@@ -143,7 +145,7 @@ def verify(fixture):
     for index, opcode in enumerate(operations):
         if opcode[2] < 13:
             model.Add(start_times[index] == opcode[2])
-        else:
+        elif not search_four:
             model.Add(
                 start_times[index]
                 == placement[(opcode[2] - 13, opcode[0], tuple(opcode[1]))]
