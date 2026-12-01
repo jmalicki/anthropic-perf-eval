@@ -627,3 +627,31 @@ def test_offline_rejects_scratch_domains_that_are_not_integer_rectangles(change)
         original["background"] = {"scratch_blocks": [{"start": 0, "end": 0.5, "addr": 0, "words": 1}]}
     with pytest.raises(ValueError, match="integer scratch"):
         offline.verify(original, witness, proof)
+
+
+def test_physical_count_handoff_keeps_source_and_consumer_optimum():
+    import gzip
+
+    from solver import witnessed_region
+    from solver.count_bounds import physical_region
+
+    fixture = ROOT / "docs/research/adaptive-retiming/instances/graded895_883_885.json.gz"
+    with gzip.open(fixture, "rt") as f:
+        region = json.load(f)
+    inst, source, start = physical_region.project(region)
+    assert start == 883 and validate(inst, source)["ok"]
+    scalar = "ssa/13398.scalar."
+    lane_ticks = sorted(op["cycle"] for key, op in source["ops"].items() if key.startswith(scalar))
+    assert lane_ticks == [0] * 6 + [1] * 2
+    full, _ = physical_region.solve(region, use_bounds=False)
+    cut, plan = physical_region.solve(region)
+    assert full["status"] == cut["status"] == "OPTIMAL"
+    assert full["lower"] == cut["lower"] == cut["consumer"] == full["consumer"] == 884
+    assert cut["sizes"]["variables"] < full["sizes"]["variables"]
+    assert cut["sizes"]["constraints"] < full["sizes"]["constraints"]
+    facts = cut["checked"]["restrictions"]
+    assert set(facts["fix_not"]) == {f"native/884/{j}" for j in (0, 1, 4, 5)}
+    assert all(forms == ["scalar"] for forms in facts["fix_not"].values())
+    assert {(r["enc"], len(r["sites"]), r["hi"]) for r in facts["count_rows"]} == {("scalar", 8, 1), ("packed", 8, 7)}
+    assert plan["ssa/13398"]["form"] == "packed" and plan["native/883/1"]["form"] == "scalar"
+    witnessed_region.validate(region, plan)

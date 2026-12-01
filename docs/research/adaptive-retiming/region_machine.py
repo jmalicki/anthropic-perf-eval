@@ -24,16 +24,23 @@ def split_slot(slot, lane):
     return [slot[0], *(int(x) + lane for x in slot[1:])]
 
 
-def load(kernel_path, scheduler_path):
+def load(kernel_path, scheduler_path, *, boundary_pauses=False):
     kernel = json.loads(kernel_path.read_bytes())
+    if boundary_pauses:
+        pause = {"flow": [["pause"]]}
+        code = kernel["instrs"]
+        if len(code) < 3 or code[0] != pause or code[-1] != pause:
+            raise ValueError("expected exactly a pause-only bundle at each boundary")
+        kernel = kernel | {"instrs": code[1:-1]}
     schedule = json.loads(scheduler_path.read_bytes())
     machine = [key(t, e, slot) for t, bundle in enumerate(kernel["instrs"])
                for e, slots in bundle.items() for slot in slots]
     source = {key(o["cycle"], o["engine"], [o["opcode"], *map(int, o["slot"][1:])]): o
               for o in schedule["ops"]}
-    assert len(source) == len(machine) == len(schedule["ops"]) and set(machine) == set(source)
-    assert all(e in CAP and (e != "flow" or s[0] in ("vselect", "add_imm", "select"))
-               for _, e, s in machine)
+    if len(source) != len(machine) or len(source) != len(schedule["ops"]) or set(machine) != set(source):
+        raise ValueError("physical slots do not match the scheduler calendar one-to-one")
+    if any(e not in CAP or (e == "flow" and s[0] not in ("vselect", "add_imm", "select")) for _, e, s in machine):
+        raise ValueError("physical region requires a straight-line issue calendar")
     # Lowered scheduler metadata sometimes reports only vector base words (e.g.
     # vselect). Decode every machine slot; retain scheduler rows for provenance only.
     terms = Terms()
@@ -42,7 +49,8 @@ def load(kernel_path, scheduler_path):
         _, e, slot = k
         if e == "store":
             name, addr, value = slot
-            assert name in ("vstore", "store")
+            if name not in ("vstore", "store"):
+                raise ValueError(f"unsupported store {name}")
             reads = {addr, *(value + i for i in range(8 if name == "vstore" else 1))}
             writes = []
         else:
@@ -54,11 +62,13 @@ def load(kernel_path, scheduler_path):
     splits = {}
     for sid, cycles in schedule["shifted_alu_cycles"].items():
         o = ssa[int(sid)]
-        assert o["opcode"] in ARITH and len(cycles) == 8
+        if o["engine"] != "valu" or o["opcode"] not in ARITH or len(cycles) != 8:
+            raise ValueError(f"unrecognized split vector {sid}")
         vector = [o["opcode"], vregs[int(o["dest"][1:].split("_")[0])],
                   *(vregs[x["VReg"]["id"]] for x in o["srcs"])]
         keys = [key(t, "alu", split_slot(vector, lane)) for lane, t in enumerate(cycles)]
-        assert all(k in source and k not in splits for k in keys)
+        if any(k not in source or k in splits for k in keys):
+            raise ValueError(f"split vector {sid} has unmatched or ambiguous physical lanes")
         for k in keys:
             splits[k] = (int(sid), vector, min(cycles))
     return kernel, machine, source, splits
@@ -108,7 +118,8 @@ def transfer(block, syntax):
                 effect = _execute(syntax, read, engine, slot, lambda addr:syntax.node("read",memory,addr))
                 dests, results, _ = effect
                 for d, v in zip(dests,results):
-                    assert d not in writes
+                    if d in writes:
+                        raise ValueError(f"conflicting bundle writes to scratch word {d}")
                     writes[d] = v
         for addr, values in stores:
             memory = syntax.node("store",memory,addr,values)
