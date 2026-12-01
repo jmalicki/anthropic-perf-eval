@@ -517,3 +517,29 @@ def test_default_pair_form_is_the_broadcast_form_plus_exactly_the_delta_ops(tmp_
     # Leaf selects: shared-delta (one-op FMA form) by default, plain (two-op) with broadcast.
     fma_ops = lambda s: sorted(o["select_fma_vector_ops"] for o in s["ssa_ops"] if o["opcode"] == "select_choice")
     assert fma_ops(default).count(1) - fma_ops(bcast).count(1) == fma_ops(bcast).count(2) - fma_ops(default).count(2)
+
+
+@pytest.mark.parametrize("rounds", [3, 6])
+def test_vector_constants_transform_replaces_small_constant_broadcasts(tmp_path, rounds):
+    """`--transform vector-constants`: the broadcasts of 1, 2, 3, 9, 16, 19, 33, -3, -7 become
+    VALU ops rooted at one `z == z` (no LOAD or FLOW root); PROVED and PASSED (`build`)."""
+    small = {1, 2, 3, 9, 16, 19, 33, 2**32 - 3, 2**32 - 7}
+    _, base = build(tmp_path, rounds, merge_hash_stages=True)
+    _, sched = build(tmp_path, rounds, merge_hash_stages=True, transform=["vector-constants"])
+
+    def broadcast_values(s):
+        value = {o["dest"]: o["srcs"][0]["Imm"] % 2**32 for o in s["ssa_ops"]
+                 if o["opcode"] == "const_choice"}
+        out = []
+        for o in s["ssa_ops"]:
+            if o["opcode"] == "vbroadcast" and "VReg" in o["srcs"][0]:
+                v = value.get(f"v{o['srcs'][0]['VReg']['id']}_s")
+                if v is not None:
+                    out.append(v)
+        return out
+
+    assert small & set(broadcast_values(base))
+    assert not small & set(broadcast_values(sched))
+    ones = [o for o in sched["ssa_ops"] if o["opcode"] == "==" and o["engine"] in ("valu", "alu")
+            and not o["dep_ids"]]
+    assert len(ones) == 1

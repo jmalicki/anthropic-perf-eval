@@ -229,3 +229,13 @@ def test_single_lane_corruption_names_that_lane(greedy):
     assert first.cycle == cycle
     assert "lane 5" in first.message
     assert f"s[{src + 5}]" in first.message and "0x3039" in first.message
+
+
+def test_equality_of_a_term_with_itself_is_one():
+    """`x == x` folds to 1 for any term (the ones vector of rule vector-constants reads scratch
+    words that hold arbitrary values and compares each with itself)."""
+    t = Terms()
+    x = t._intern(("in", "anything"))
+    y = t._intern(("in", "other"))
+    assert t.binop("==", x, x) == t.const(1)
+    assert t.binop("==", x, y) != t.const(1)
