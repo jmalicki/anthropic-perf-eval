@@ -1,6 +1,7 @@
 """Recover a straight-line physical region's frozen scratch and issue interface."""
 
 from collections import Counter, defaultdict
+from copy import copy
 from dataclasses import dataclass
 from itertools import accumulate
 
@@ -39,32 +40,20 @@ class FrozenRegion:
     """
 
     def __init__(self, tape, refs, *, start, stop, terminal_words=()):
-        refs = tuple(refs)
-        self.refs = tuple(sorted(set(refs)))
         self.terminal_words = tuple(terminal_words)
-        if len(self.refs) != len(refs):
-            raise ValueError("duplicate selected slot")
-        if not 0 <= start < stop <= len(tape) or not self.refs:
-            raise ValueError("a region needs a nonempty selection within tape bounds")
-        if any(not start <= ref[0] < stop for ref in self.refs):
-            raise ValueError("selected slot outside the anchors")
-        self.selected = set(self.refs)
+        self.issue = tuple({engine: len(slots) for engine, slots in bundle.items()} for bundle in tape)
         self.writers = defaultdict(list)
         self.readers = defaultdict(list)
         self.versions = defaultdict(list)
         self.effects = {}
-        reservations = []
         last_writer = {}
         for pc, bundle in enumerate(tape):
             pending = {}
-            outside = Counter()
             for engine, slots in bundle.items():
                 for index, slot in enumerate(slots):
                     ref = (pc, engine, index)
                     written, read = _effects(engine, slot)
                     self.effects[ref] = written, read
-                    if ref not in self.selected:
-                        outside[engine] += 1
                     for word in read:
                         self.readers[word].append(ref)
                         self.versions[word, last_writer.get(word)].append(ref)
@@ -75,45 +64,64 @@ class FrozenRegion:
             for word, ref in pending.items():
                 self.writers[word].append(ref)
             last_writer.update(pending)
-            if start <= pc < stop:
-                reservations.append(dict(outside))
         for word in self.terminal_words:
             reader = (len(tape), "exit", 0)
             self.readers[word].append(reader)
             self.versions[word, last_writer.get(word)].append(reader)
-        if not self.selected <= self.effects.keys():
-            raise ValueError("unknown selected slot")
-        self.window = IssueWindow(start, tuple(reservations))
         # Loads at a store's own issue cycle still see the old memory image.
         self.store_epochs = tuple(accumulate(
             (bool(bundle.get("store")) for bundle in tape), initial=0,
         ))
 
+        self._select(refs, start, stop)
+
+    def _select(self, refs, start, stop):
+        refs = tuple(refs)
+        self.refs = tuple(sorted(set(refs)))
+        if len(self.refs) != len(refs):
+            raise ValueError("duplicate selected slot")
+        if not 0 <= start < stop <= len(self.issue):
+            raise ValueError("invalid region anchors")
+        if any(not start <= ref[0] < stop for ref in self.refs):
+            raise ValueError("selected slot outside the anchors")
+        self.selected = set(self.refs)
+        if not self.selected <= self.effects.keys():
+            raise ValueError("unknown selected slot")
+        removed = Counter((pc, engine) for pc, engine, _ in self.refs)
+        self.window = IssueWindow(start, tuple(
+            {engine: count - removed[pc, engine] for engine, count in self.issue[pc].items()
+             if count > removed[pc, engine]}
+            for pc in range(start, stop)
+        ))
+
+    def with_selection(self, refs, *, start, stop):
+        """Filter the same physical tape index with independent anchors."""
+        region = copy(self)
+        region._select(refs, start, stop)
+        return region
+
     def source(self, word, read_pc):
-        return next((ref for ref in reversed(self.writers[word]) if ref[0] < read_pc), None)
+        return next((ref for ref in reversed(self.writers.get(word, ())) if ref[0] < read_pc), None)
 
     def live_ins(self):
-        for (word, producer), readers in sorted(
-            self.versions.items(), key=lambda item: (item[0][0], item[0][1] or ()),
-        ):
-            if producer in self.selected:
-                continue
-            uses = tuple(ref for ref in readers if ref in self.selected)
-            if uses:
-                release = 0 if producer is None else producer[0] + 1
-                limit = min(
-                    (ref[0] for ref in self.writers[word]
-                     if ref not in self.selected and ref[0] >= release),
-                    default=len(self.store_epochs) - 1,
-                )
-                yield ScratchPort(word, producer, uses, release, limit)
+        versions = defaultdict(list)
+        for ref in self.refs:
+            for word in self.effects[ref][1]:
+                producer = self.source(word, ref[0])
+                if producer not in self.selected:
+                    versions[word, producer].append(ref)
+        for (word, producer), uses in sorted(versions.items(), key=lambda item: (item[0][0], item[0][1] or ())):
+            release = 0 if producer is None else producer[0] + 1
+            limit = min(
+                (ref[0] for ref in self.writers[word]
+                 if ref not in self.selected and ref[0] >= release),
+                default=len(self.store_epochs) - 1,
+            )
+            yield ScratchPort(word, producer, tuple(uses), release, limit)
 
     def live_outs(self):
-        for (word, producer), readers in sorted(
-            self.versions.items(), key=lambda item: (item[0][0], item[0][1] or ()),
-        ):
-            if producer not in self.selected:
-                continue
+        for word, producer in sorted((word, ref) for ref in self.refs for word in self.effects[ref][0]):
+            readers = self.versions.get((word, producer), ())
             uses = tuple(sorted(ref for ref in readers if ref not in self.selected))
             if uses:
                 writes = [ref[0] for ref in self.writers[word] if ref not in self.selected]

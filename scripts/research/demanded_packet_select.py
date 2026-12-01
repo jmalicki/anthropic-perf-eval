@@ -53,6 +53,31 @@ def _within(model, clock, port):
     model.add(clock <= port.last_issue)
 
 
+def _pin_hazards(model, lanes, roots, select, view):
+    """Preserve the original version order when physical ABI ports alias."""
+    writes = defaultdict(list)
+    inputs = [(lane.pointer, lane.load_issue) for lane in lanes]
+    inputs += [(lane.state, clock) for lane, clock in zip(lanes, roots, strict=True)]
+    inputs += [(lane.predicate, select) for lane in lanes]
+    for lane, clock in zip(lanes, roots, strict=True):
+        writes[lane.root.word].append((lane.root.producer, clock, max(ref[0] for ref in lane.root.readers)))
+    select_ref, = {lane.child.producer for lane in lanes}
+    last_reads = {lane.child.word: max(ref[0] for ref in lane.child.readers) for lane in lanes}
+    for word in range(view.dest, view.dest + VLEN):
+        writes[word].append((select_ref, select, last_reads.get(word, 0)))
+    for port, read in inputs:
+        for origin, write, _ in writes[port.word]:
+            if port.producer is not None and origin[0] < port.producer[0]:
+                model.add(write < port.producer[0])
+            else:
+                model.add(write >= read)
+    for updates in writes.values():
+        ordered = sorted(updates, key=lambda entry: entry[0])
+        for (_, early, last_read), (_, late, _) in zip(ordered, ordered[1:]):
+            model.add(late >= early + 1)
+            model.add(late >= last_read)
+
+
 def _solve_view(region, lanes, view, bases, caps, seconds, fields):
     left, right, root = fields
     window = region.window
@@ -114,6 +139,7 @@ def _solve_view(region, lanes, view, bases, caps, seconds, fields):
                 if other_offset <= offset + root < other_offset + VLEN:
                     model.add(roots[i] <= other.load_issue)
 
+    _pin_hazards(model, lanes, roots, select, view)
     window.add_capacity(model, intervals, caps)
     model.minimize(end * SCRATCH_SIZE + scratch)
     solver = cp_model.CpSolver()
@@ -141,7 +167,20 @@ def _solve_view(region, lanes, view, bases, caps, seconds, fields):
     }, code
 
 
-def lower_packet_vector(region, lanes, caps, seconds, *, fields=(0, 1, 2)):
+def packet_view_bases(free, view, *, fields=(0, 1, 2)):
+    """Return source-view addresses with a legal full-width packet footprint."""
+    left, right, _ = fields
+    unavailable = set(range(view.dest, view.dest + VLEN))
+    unavailable.update(range(view.predicate, view.predicate + VLEN))
+    available = set(free) - unavailable
+    return [
+        base for base in range(SCRATCH_SIZE - VLEN + 1)
+        if 0 <= base + right - left <= SCRATCH_SIZE - VLEN
+        and all(base + offset - left + i in available for offset in view.offsets for i in range(VLEN))
+    ]
+
+
+def lower_packet_vector(region, lanes, caps, seconds, *, fields=(0, 1, 2), free=None):
     """Try fixed-time packet reads plus a masked-by-demand native vector select.
 
     Each packet read is permitted at its supplied original issue and pointer
@@ -149,32 +188,20 @@ def lower_packet_vector(region, lanes, caps, seconds, *, fields=(0, 1, 2)):
     Packet temporaries use scratch free from outside liveness for the whole
     window. Pinned dest writes are checked at their individual issue cycles.
     """
-    left, right, _ = fields
     if len(set(fields)) != 3 or any(not 0 <= word < VLEN for word in fields):
         raise ValueError("three distinct fields must fit within one packet")
-    if len({port.word for lane in lanes for port in (lane.pointer, lane.state, lane.predicate,
-                                                    lane.root, lane.child)}) != len(lanes) * 5:
-        return {"status": "ALIASED_PORTS_UNSUPPORTED"}, None
+    if len({lane.child.producer for lane in lanes}) != 1:
+        return {"status": "INCOMPATIBLE_CHILD_ORIGINS"}, None
     views = tuple(select_views([lane.predicate.word for lane in lanes],
                                [lane.child.word for lane in lanes]))
     if not views:
         return {"status": "INCOMPATIBLE_PORT_VIEWS"}, None
-    free = set(region.outside_scratch(SCRATCH_SIZE))
+    if free is None:
+        free = region.outside_scratch(SCRATCH_SIZE)
     failures = []
     solutions = []
     for view in views:
-        # Temp writes can only use free words, and may not overlap the full
-        # pinned VSELECT destination or its full predicate read.
-        unavailable = set(range(view.dest, view.dest + VLEN))
-        unavailable.update(range(view.predicate, view.predicate + VLEN))
-        available = free - unavailable
-        bases = []
-        for base in range(SCRATCH_SIZE - VLEN + 1):
-            if not 0 <= base + right - left <= SCRATCH_SIZE - VLEN or base > SCRATCH_SIZE - VLEN:
-                continue
-            footprint = {base + offset - left + i for offset in view.offsets for i in range(VLEN)}
-            if footprint <= available:
-                bases.append(base)
+        bases = packet_view_bases(free, view, fields=fields)
         if not bases:
             failures.append({"status": "NO_CONTIGUOUS_SCRATCH_VIEW", "view": view})
             continue
@@ -225,7 +252,11 @@ def _verify_donor_lane(tape, region, lane, fields):
 
 
 def verify_splice(tape, region, lanes, report, code, caps, *, fields=(0, 1, 2)):
-    """Check value lineage of the physical substitution against the full tape."""
+    return verify_splices(tape, region, [(lanes, report, code)], caps, fields=fields)
+
+
+def verify_splices(tape, region, replacements, caps, *, fields=(0, 1, 2)):
+    """Check a simultaneous substitution and every outside read of the full tape."""
     left, right, root = fields
     new_tape = [{} for _ in tape]
     keep = {}
@@ -236,57 +267,79 @@ def verify_splice(tape, region, lanes, report, code, caps, *, fields=(0, 1, 2)):
         slots = new_tape[pc].setdefault(engine, [])
         keep[old] = (pc, engine, len(slots))
         slots.append(tape[pc][engine][index])
-    new_refs = []
-    for pc, engine, slot in code:
-        slots = new_tape[pc].setdefault(engine, [])
-        new_refs.append((pc, engine, len(slots)))
-        slots.append(slot)
-        if len(slots) > caps[engine]:
-            raise ValueError(f"splice oversubscribes {engine} at {pc}")
+
+    emitted = []
+    expected = {}
+    donor_slots = set()
+    for lanes, report, code in replacements:
+        if len(code) != 2 * len(lanes) + 1:
+            raise ValueError("replacement must contain one load and XOR per lane and one VSELECT")
+        refs = []
+        for pc, engine, slot in code:
+            slots = new_tape[pc].setdefault(engine, [])
+            refs.append((pc, engine, len(slots)))
+            slots.append(slot)
+            if len(slots) > caps[engine]:
+                raise ValueError(f"splice oversubscribes {engine} at {pc}")
+        n = len(lanes)
+        for i, lane in enumerate(lanes):
+            _verify_donor_lane(tape, region, lane, fields)
+            donor_slots.update((lane.load, lane.root.producer, lane.child.producer))
+            for port, ref in ((lane.root, refs[n + i]), (lane.child, refs[-1])):
+                key = (port.word, port.producer)
+                if key in expected:
+                    raise ValueError(f"multiple replacements for scratch version {key}")
+                expected[key] = ref
+        emitted.append((lanes, report, code, refs))
+    if donor_slots != region.selected:
+        raise ValueError("substitution must account for all selected donor operations")
+    new_refs = tuple(ref for _, _, _, refs in emitted for ref in refs)
     new = FrozenRegion(new_tape, new_refs, start=region.window.start, stop=region.window.stop,
                        terminal_words=region.terminal_words)
-
     if any(not 0 <= word < SCRATCH_SIZE for ref in new_refs
            for words in new.effects[ref] for word in words):
         raise ValueError("physical operand outside machine scratch")
 
-    n = len(lanes)
-    expected = {}
-    select = new_refs[-1]
-    view = report["view"]
-    rhs, lhs = report["select_sources"]
-    if code[-1][1:] != ("flow", ("vselect", view.dest, view.predicate, rhs, lhs)):
-        raise ValueError("invalid physical VSELECT")
-    for i, (lane, base, offset) in enumerate(zip(lanes, report["packet_bases"], report["view"].offsets, strict=True)):
-        _verify_donor_lane(tape, region, lane, fields)
-        vload, xor = new_refs[i], new_refs[n + i]
-        if not (
-            code[i] == (lane.load_issue, "load", ("vload", base, lane.pointer.word))
-            and code[n + i][1:] == ("alu", ("^", lane.root.word, lane.state.word, base + root))
-            and view.dest + offset == lane.child.word and view.predicate + offset == lane.predicate.word
-            and rhs + offset == base + right and lhs + offset == base + left
-            and new.source(lane.pointer.word, vload[0]) == keep.get(lane.pointer.producer)
-            and new.source(lane.state.word, xor[0]) == keep.get(lane.state.producer)
-            and new.source(base + root, xor[0]) == vload
-            and new.source(lane.predicate.word, select[0]) == keep.get(lane.predicate.producer)
-            and new.source(report["select_sources"][0] + offset, select[0]) == vload
-            and new.source(report["select_sources"][1] + offset, select[0]) == vload
-        ):
-            raise ValueError(f"physical packet version mismatch for lane {i}")
-        expected[lane.root.word, lane.root.producer] = xor
-        expected[lane.child.word, lane.child.producer] = select
+    def target(word, origin):
+        if origin in region.selected:
+            key = (word, origin)
+            if key not in expected:
+                raise ValueError(f"no replacement for observed donor version {key}")
+            return expected[key]
+        return keep[origin] if origin is not None else None
 
-    # Induct over the full tape. Every outside input is the same outside
-    # version, or one of the proved root/child values. All stores are unchanged;
-    # packet loads use the same pointer at the exact same pre-store instant.
-    checked = Counter()
+    cross_inputs = 0
+    for lanes, report, code, refs in emitted:
+        n = len(lanes)
+        select = refs[-1]
+        view = report["view"]
+        rhs, lhs = report["select_sources"]
+        if code[-1][1:] != ("flow", ("vselect", view.dest, view.predicate, rhs, lhs)):
+            raise ValueError("invalid physical VSELECT")
+        for i, (lane, base, offset) in enumerate(zip(lanes, report["packet_bases"], view.offsets, strict=True)):
+            vload, xor = refs[i], refs[n + i]
+            required = ((lane.pointer, vload[0]), (lane.state, xor[0]), (lane.predicate, select[0]))
+            if not (
+                code[i] == (lane.load_issue, "load", ("vload", base, lane.pointer.word))
+                and code[n + i][1:] == ("alu", ("^", lane.root.word, lane.state.word, base + root))
+                and view.dest + offset == lane.child.word and view.predicate + offset == lane.predicate.word
+                and rhs + offset == base + right and lhs + offset == base + left
+                and all(new.source(port.word, pc) == target(port.word, port.producer) for port, pc in required)
+                and new.source(base + root, xor[0]) == vload
+                and new.source(rhs + offset, select[0]) == vload
+                and new.source(lhs + offset, select[0]) == vload
+            ):
+                raise ValueError(f"physical packet version mismatch at {lane.load}")
+            cross_inputs += sum(port.producer in region.selected for port, _ in required)
+
+    # Induct over the full tape: outside operands keep their version, all stores
+    # are unchanged, and the new loads use the same pointer and pre-store instant.
+    outside_reads = 0
     for (word, origin), readers in region.versions.items():
         for reader in readers:
             if reader in region.selected:
                 continue
-            actual = new.source(word, reader[0])
-            target = expected.get((word, origin)) if origin in region.selected else keep.get(origin)
-            if actual != target or (origin in region.selected and target is None):
+            if new.source(word, reader[0]) != target(word, origin):
                 raise ValueError(f"outside read of word {word} at {reader} changed scratch version")
-            checked["outside_reads"] += 1
-    return new_tape, dict(checked)
+            outside_reads += 1
+    return new_tape, {"outside_reads": outside_reads, "cross_candidate_inputs": cross_inputs}
