@@ -111,8 +111,10 @@ It takes 8.5 s on one core and makes 0 Z3 queries; every fork is decided by the 
 - 961 jump sites: the root at pc 772 and 15 × 64 case bundles that jump into the next stage.
 - 16 stages, at cycles 772, 774, …, 802.
 - 64 targets at every site and 1,024 distinct targets, none in padding.
-- **Every path takes exactly 861 cycles.** The value is exact: it is witnessed by an input, not
-  only bounded.
+- **Every path takes exactly 861 cycles**, and every path executes the same issues: 10,307
+  ALU, 5,149 VALU, 1,684 LOAD, 1,434 STORE and 849 FLOW. That is the calendar of
+  `public-reference-calendars.md`, which was sampled, now holding on every path. Both are
+  exact: each is witnessed by an input, not only bounded.
 - 2,877 bundle executions, which equals the number of occupied code positions.
 - The targets and the length agree with `solver/finite_jump_domains.py`, which was computed
   independently (861 / 861, the same 1,024 targets).
