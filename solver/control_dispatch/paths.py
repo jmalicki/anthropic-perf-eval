@@ -43,3 +43,17 @@ def correlated_example():
     stage(1,4);stage(4,1)
     cases=(Case((0,),(2,5)),Case((1,),(5,2)))
     return tuple(code),cases
+
+
+def correlated_envelope(api):
+    """Export the example's correlated dynamic work to the path-aware core.
+
+    Both keys are reachable because the region's selector is a caller-provided
+    bit. The caller must prove that input contract at its boundary. These work
+    vectors are counted from the emitted paths, not inferred from cycles.
+    """
+    scenarios=[]
+    for key,counts in ((0,(1,4)),(1,(4,1))):
+        work=tuple((f'branch.{i}',api.Work(alu=n,flow=2)) for i,n in enumerate(counts))
+        scenarios.append(api.Scenario(id=f'key.{key}',providers=work))
+    return api.PathEnvelope(scenarios=tuple(scenarios),complete=True,unresolved=())

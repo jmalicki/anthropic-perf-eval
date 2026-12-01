@@ -26,7 +26,7 @@ class Alternative:
 
 def materialize(kind: str, base_pc: int = 0) -> Alternative:
     """Materialize one relocated alternative; bodies have equal live-out effects."""
-    if kind not in ('select','dispatch') or not 0 <= base_pc < 2**32-32:
+    if kind not in ('select','dispatch') or type(base_pc) is not int or not 0 <= base_pc < 2**32-32:
         raise ValueError('unknown alternative or invalid relocation')
     # s3 is a caller-supplied constant 1; each mask reads the old scratch state.
     code=[{'alu':[('&',12,1,3),('&',13,2,3)]}]

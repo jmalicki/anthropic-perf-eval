@@ -34,6 +34,8 @@ def test_symbolic_path_equivalence_for_all_words():
 def test_invalid_relocation():
     with pytest.raises(ValueError): materialize('dispatch',2**32-1)
     with pytest.raises(ValueError): materialize('other')
+    with pytest.raises(ValueError): materialize('dispatch',0.5)
+    with pytest.raises(ValueError): materialize('dispatch',True)
 
 
 @pytest.mark.parametrize('background,expected',[(0,'switch.dispatch'),(538,'switch.select')])
@@ -142,3 +144,24 @@ def test_correlated_cfg_worst_path_is_not_sum_of_independent_maxima(module):
         m.enable_debug=False;m.enable_pause=False;m.run()
         assert m.cycle==bound['path_cycles'][(key,)] and m.cores[0].scratch[100]==5
     with pytest.raises(ValueError):summarize(((0,),(1,)),(Case((0,),(2,5)),))
+
+
+def test_correlated_path_envelope_exports_actual_work():
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+    from solver.control_dispatch.paths import correlated_envelope
+    from solver.count_bounds.providers import Work
+    @dataclass(frozen=True)
+    class Scenario:
+        id: str
+        providers: tuple
+    @dataclass(frozen=True)
+    class PathEnvelope:
+        scenarios: tuple
+        complete: bool
+        unresolved: tuple
+    env=correlated_envelope(SimpleNamespace(Work=Work,Scenario=Scenario,PathEnvelope=PathEnvelope))
+    assert env.complete and not env.unresolved
+    assert [(s.id,[(p,w.alu,w.flow) for p,w in s.providers]) for s in env.scenarios]==[
+        ('key.0',[('branch.0',1,2),('branch.1',4,2)]),
+        ('key.1',[('branch.0',4,2),('branch.1',1,2)])]
