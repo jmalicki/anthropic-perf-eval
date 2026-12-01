@@ -808,6 +808,7 @@ def marginal(name, sites, flow_background, block=8, groups=32, store_background=
         "per_block": r["per_block"],
         "executed": {u["groups"]: u["cycles"] for u in r["unrolled"]},
         "code": big["code"],
+        "code_small": small["code"],
         "checked": f"unrolled {groups - block} and {groups} groups executed on the frozen simulator (its "
         f"per-bundle slot limits hold for overlapping blocks), every lane equal to the Python "
         f"oracle; cycles = bundles added per block",
