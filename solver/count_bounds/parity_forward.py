@@ -46,6 +46,8 @@ def operands(op):
 def discover(graph):
     """Derive executable virtual edges under the caller's index-plus-one ABI."""
     ops = graph["ssa_ops"]
+    if not isinstance(graph.get("vector_group_lanes"), dict):
+        raise ValueError("unplaced source must export its vector aliases")
     defs = {o["dest"]: o for o in ops if o.get("dest")}
     if "auxiliary_uses" not in graph and source_digest(graph) != ARCHIVED_GRAPH:
         raise ValueError("unplaced source must export its auxiliary SSA uses")

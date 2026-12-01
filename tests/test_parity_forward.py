@@ -14,7 +14,7 @@ def shape():
         return dict(id=number, engine=engine, opcode=opcode, srcs=operands,
                     dest=f"v{number}_{width}", **kwargs)
 
-    return {"auxiliary_uses": [], "ssa_ops": [
+    return {"auxiliary_uses": [], "vector_group_lanes": {}, "ssa_ops": [
         op(1, "load", "const", [4], scalar=True), op(2, "load", "load", ["1s"], scalar=True),
         op(3, "load", "const", [9], scalar=True), op(4, "alu", "-", ["3s", "2s"], scalar=True),
         op(5, "valu", "vbroadcast", ["4s"]),
@@ -92,3 +92,10 @@ def test_arbitrary_odd_restore_mask_flips_parity():
     solver = z3.SolverFor("QF_BV")
     solver.add(mask & 1 == 1, ((state ^ mask) & 1) != 1 - (state & 1))
     assert solver.check() == z3.unsat
+
+
+def test_vector_alias_map_must_be_explicit():
+    source = shape()
+    del source["vector_group_lanes"]
+    with pytest.raises(ValueError, match="vector aliases"):
+        make_plan(source)
