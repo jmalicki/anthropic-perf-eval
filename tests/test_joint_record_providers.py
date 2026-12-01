@@ -124,7 +124,7 @@ def test_native_record_covers_through_materialization(tmp_path, depth, batch, or
             path = tmp_path / f"{name.replace('/', '-')}.json"
             instrs, stats = build_kernel_with_args(**trial, output_json=str(path), verbose=False)
             assert not stats["budget_exceeded"]
-            scores[cover] = verify(path, None, records, instrs, ctx, trial)
+            scores[cover] = verify(path, None, records, instrs, ctx, trial)["cycles"]
             schedules[name] = path, records
     assert len(scores) == 4
     assert min(scores.values()) == oracle_cycles

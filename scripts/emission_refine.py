@@ -125,7 +125,7 @@ def main(argv=None):
     trace = []
 
     def evaluate(rows, source, trial, result=None, *, capture=None, validator=None):
-        offsets = counts = None
+        offsets = counts = measurement = None
         refused = None
         try:
             instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=str(capture or os.devnull), verbose=False,
@@ -141,7 +141,8 @@ def main(argv=None):
             cycles = None if counts is None else counts["cycles"]
             if cycles is not None:
                 if validator is not None:
-                    measured_cycles = validator(instrs)
+                    measurement = validator(instrs)
+                    measured_cycles = measurement["cycles"]
                     if counts["verified_shape"] and measured_cycles != cycles:
                         raise ValueError("linear provider rebuild disagrees with simulator cycle metric")
                     cycles = measured_cycles
@@ -165,6 +166,8 @@ def main(argv=None):
                       "static_nonempty_bundles": None if counts is None else counts.get("static_nonempty_bundles"),
                       "issue_offsets": offsets, "solves": result["solves"] if result else [],
                       "model_objective": result["objective"] if result else None})
+        if measurement is not None:
+            trace[-1]["replay_measurement"] = measurement
         if refused is not None:
             trace[-1]["refused"] = refused
         qualifier = " (sampled maximum, not proven worst)" if counts and counts.get("score_kind") == "sampled_max_not_proven_worst" else ""
