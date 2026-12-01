@@ -35,7 +35,7 @@ def donated_counts(nodes):
 
 def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=None, boundary=False,
           ledger_only=False, layout=7, operand_words=False, group_costs=False, observe=None,
-          all_select_arms=False, d10_bindings=None):
+          all_select_arms=False, d10_bindings=None, reload_trace=None):
     """Replay one path and optionally expose the physical reaching-version graph."""
     state = random.getstate()
     try:
@@ -55,6 +55,7 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
     parents, dependent, geometry_only, load_address = {}, {}, {}, {}
     load_slots = {}
     observations = {}
+    observed_slots, words, operands, values = {}, {}, {}, {}
     heads, tails, early, d10_nodes = defaultdict(set), defaultdict(set), set(), defaultdict(set)
     tail_kind, word_sites, node_mix = {}, {}, defaultdict(list)
     d9_raw_nodes = defaultdict(set)
@@ -91,6 +92,8 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                     opcode = slot[0]
                     writes, reads = slot_effects(engine, slot)
                     position = (tick, engine, index)
+                    if reload_trace is not None:
+                        observed_slots[position] = (core.pc - 1, tuple(slot))
                     if engine == "load":
                         load_slots[position] = (core.pc - 1, slot)
                     if capture is not None:
@@ -111,11 +114,16 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                         for lane in range(frozen.VLEN if opcode == "vstore" else 1):
                             token = (*position, lane)
                             source_word = source + lane
-                            operands = (writer, scratch_version.get(source_word))
-                            record(token, operands)
+                            store_sources = (writer, scratch_version.get(source_word))
+                            record(token, store_sources)
                             if observe:
                                 value = core.scratch[source_word]
-                                observations[token] = (pc, opcode, (core.scratch[address], value), operands, value)
+                                observations[token] = (pc, opcode, (core.scratch[address], value), store_sources, value)
+                            if reload_trace is not None:
+                                words[token] = core.scratch[address] + lane
+                                registers = (address, source + lane)
+                                operands[token] = tuple((word, scratch_version.get(word), core.scratch[word])
+                                                        for word in registers)
                             memory_pending[core.scratch[address] + lane] = token
                             if capture is not None:
                                 stores[token] = (
@@ -131,6 +139,9 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                             uses = [scratch_version.get(a) for a in regs]
                             if operand_words:
                                 operand_versions[token] = tuple(uses)
+                            if reload_trace is not None:
+                                words[token] = dest + lane
+                                operands[token] = tuple(zip(regs, uses, args, strict=True))
                             initial_input = unknown = False
                             if engine == "load" and opcode != "const":
                                 address = args[0] + (lane if opcode == "vload" else 0)
@@ -195,6 +206,8 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
             if observe:
                 for dest, token in scratch_pending.items():
                     observations[token] += (core.scratch[dest],)
+            if reload_trace is not None:
+                values.update((token, core.scratch[word]) for word, token in scratch_pending.items())
             scratch_version.update(scratch_pending)
             memory_version.update(memory_pending)
             dynamic_store |= pending_dynamic_store
@@ -275,6 +288,14 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
                 heads={cell: next(iter(hits)) for cell, hits in heads.items()}, addresses=address_by_item,
                 address_reads=address_reads, stops=stops, side=side, geometry=geometry_only,
                 loads=load_address, memory=memory, warm=paid, warm_address=with_address)
+    if reload_trace is not None:
+        reload_trace.update(
+            parents=parents, stops=stops | side, setup_stops=stops,
+            heads={cell: next(iter(defs)) for cell, defs in heads.items()},
+            d10_starts=address_by_item, reference=reference, slots=observed_slots, words=words,
+            operands=operands, values=values, geometry_only=geometry_only,
+            load_address=load_address, memory=memory,
+        )
     protected = (*range(memory[5]), *range(value_start + 256, len(memory)))
     changed = sum(machine.mem[i] != memory[i] for i in protected)
     result = {"seed": seed, "cycles": machine.cycle, "mix_words": len(roots),

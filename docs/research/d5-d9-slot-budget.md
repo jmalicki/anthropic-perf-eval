@@ -76,6 +76,8 @@ The match establishes identical input words on the frozen layout. The native rea
 
 A more optimistic load screen grants all six written-version reloads free and lets the other setup VLOADs start anywhere. Given the audited original inputs, greedily starting a width-eight window at the first uncovered demanded node yields the minimum cover: a window covering that node can end no farther right. On every sampled path, after the matched words are supplied free, the warmed donor still needs **55 more original-tree reads on the seven-word fixed arm and 58 on portable or the eight-word arm**. Keeping 832 warm LOAD issues gives 887 or 890 total, **18 over either budget**. This count fixes the donor warm issue count and observed original-word demands. It leaves open a setup that changes the demanded representation, a warm lowering with fewer reads, or changes to exterior work. It includes zero extra frame restores and zero native port-conversion loads.
 
+The [bank reload frontier](d5-d9-reload-frontier.md) measures child and address substitutions in the same cut.
+
 ## Reproduction
 
 Build the native extension at `2cad1886` to reproduce the archived graded pair and fixed arms, or use the existing local captures. Run the analysis from a checkout containing this report. The commands write derived receipts under `$OUT` and use the pinned public archive under `$PUBLIC`. The native pairs can be identified by their kernel file SHA-256. Each receipt also records its SSA file digest.
