@@ -2,7 +2,7 @@ import pytest
 
 from kernel_build_args import args_to_build_kwargs
 from scheduler_rs import build_tick_tock_kernel_ssa
-from scripts.research.pointer_packet_routes import recipes
+from scripts.research.pointer_packet_routes import base_options, recipes
 from tests.test_packet_records import _options, _replay
 
 
@@ -41,3 +41,9 @@ def test_rejects_four_pointer_fields_that_overlap_a_node_field():
 def test_full_four_pointer_pair_needs_a_larger_lease_at_depth_five():
     assert set(dict(recipes(5, 256))) == {"packed", "single"}
     assert set(dict(recipes(5, 320))) == {"packed", "single", "direct", "one-bank", "bank"}
+
+
+@pytest.mark.parametrize(("depth", "batch", "rounds"), [(6, 640, 16), (5, 320, 10)])
+def test_rejects_a_single_raw_visit_after_the_second_packet(depth, batch, rounds):
+    with pytest.raises(ValueError, match="two raw visits"):
+        base_options(depth, batch, rounds)
