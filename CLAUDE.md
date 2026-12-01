@@ -147,10 +147,10 @@ uv run tests/submission_tests.py
 
 ### Lint, format, type check
 
-`./scripts/test.sh lint` runs `ruff check` and `ty check` (seconds, no build, no test slot); `./scripts/test.sh lint --format` adds `ruff format --check` and `cargo fmt --check`; `./scripts/test.sh clippy` runs clippy (warnings only, needs the OR-Tools build). The same checks are pre-commit hooks: `uvx pre-commit install`, then `uvx pre-commit run --all-files`. ruff and ty are pinned in the `dev` dependency group.
+`./scripts/test.sh lint` runs `ruff check`, `ty check` and the formatting ratchet (seconds, no build, no test slot); `./scripts/test.sh clippy` runs clippy (warnings only, needs the OR-Tools build). The same checks are pre-commit hooks: `uvx pre-commit install`, then `uvx pre-commit run --all-files`. ruff and ty are pinned in the `dev` dependency group.
 - **ruff** (`[tool.ruff]` in pyproject.toml): rules `E4, E7, E9, F`, line length 120. The `extend-ignore` list and the per-file ignores are a baseline: a PR that fixes a rule family or a file removes its entry, so the lists only shrink. `upstream/` is excluded, and the upstream-mirror files keep their re-export imports.
 - **ty** (`[tool.ty]`): checks `solver/`, `verification/`, `kernel_build_args.py` and `generate_ssa_kernel.py`; a directory joins `include` once it passes. `scheduler_rs` (a PyO3 extension without stubs) and `ortools` (our models use the CamelCase CP-SAT aliases, which its typing does not cover) are typed as `Any`. Files with type errors today are listed in an override that reports them as warnings; a file leaves the list when it is fixed.
-- **Formatting** (`[tool.ruff.format]`, `scheduler_rs/rustfmt.toml`): configured, not yet enforced. One reformat commit will apply it, and its SHA goes in `.git-blame-ignore-revs`; until then the format hooks are in pre-commit's `manual` stage.
+- **Formatting** (`[tool.ruff.format]`, `scheduler_rs/rustfmt.toml`): a ratchet. Every file must be formatted except those listed in `.format-pending`, which only shrinks: a file leaves it in the PR that formats it, and a listed file that is already formatted fails the check (`scripts/check_format.py`, run by `./scripts/test.sh lint`, pre-commit and the CI lint job). The tree is reformatted in subsets so open branches do not conflict; formatter-only commits are merged with a merge commit and listed in `.git-blame-ignore-revs`.
 
 ### CI
 
