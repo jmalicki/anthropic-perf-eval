@@ -53,6 +53,7 @@ def main():
                         help="Group sites offered to Stage 1 (default: group 0)")
     parser.add_argument("--all", action="store_true", help="Offer all 32 group sites")
     parser.add_argument("--groups-in-flight", type=int, default=32)
+    parser.add_argument("--stagger", type=int, help="Override the native wavefront stagger for all covers")
     parser.add_argument("--compile-cover", action="store_true",
                         help="Compile the lowest-work returned Stage 1 cover")
     args = parser.parse_args()
@@ -67,6 +68,8 @@ def main():
         "deep_pointer_prefix": [32 if round_num == 9 else 0 for round_num in range(16)],
         "packet_address_reuse_prefix": [32 if round_num == 9 else 0 for round_num in range(16)],
     }
+    if args.stagger is not None:
+        build["greedy_stagger_cycles"] = args.stagger
     physical = dict(four_pointers=True, tree_first=True)
     original = records(40, 1040, **physical)
     forward = records(40, 1040, **physical, forward_d7=True)

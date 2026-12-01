@@ -740,6 +740,43 @@ fn list_schedule(graph: &Graph, reversed: bool, key: &[i64]) -> Result<Times, St
     Ok(times)
 }
 
+/// Use spare ALU slots in overwrite bundles without disturbing the settled
+/// LOAD calendar. Return a candidate only if at least one packet WAR coissues.
+fn coissue_packet_parent_reads(graph: &Graph, times: &mut Times) -> bool {
+    if !graph.pred.iter().flatten().any(|&(_, lag)| lag == 0) {
+        return false;
+    }
+    let mut alu_used = vec![0; times.makespan() as usize];
+    for node in 0..graph.len() {
+        let first_lanes = times.first_lanes[node] as usize;
+        if graph.slot[node] == Slot::Alu {
+            alu_used[times.start[node] as usize] += 1;
+        } else if first_lanes > 0 {
+            alu_used[times.start[node] as usize] += first_lanes;
+            alu_used[times.done[node] as usize] += VLEN - first_lanes;
+        }
+    }
+    let mut changed = false;
+    for load in 0..graph.len() {
+        let issue = times.start[load];
+        for &(reader, lag) in &graph.pred[load] {
+            let old = times.start[reader];
+            if lag != 0 || graph.slot[load] != Slot::Load || graph.slot[reader] != Slot::Alu
+                || issue <= old || alu_used[issue as usize] == ALU_SLOTS
+                || graph.succ[reader].iter().any(|&(consumer, delay)| issue + delay > times.start[consumer])
+            {
+                continue;
+            }
+            alu_used[old as usize] -= 1;
+            alu_used[issue as usize] += 1;
+            times.start[reader] = issue;
+            times.done[reader] = issue;
+            changed = true;
+        }
+    }
+    changed
+}
+
 // ============================================================================
 // Candidate checks
 // ============================================================================
@@ -1045,9 +1082,16 @@ pub(crate) fn justify_schedule(
         }
         basis = shorter;
     }
-    let Some((best, best_peak)) = best else {
+    let Some((mut best, mut best_peak)) = best else {
         return Ok(outcome);
     };
+    let mut coissued = best.clone();
+    if coissue_packet_parent_reads(&graph, &mut coissued) {
+        if let Ok(peak) = check(&coissued, &mut work, &mut outcome) {
+            best = coissued;
+            best_peak = peak;
+        }
+    }
     if outcome.scratch_rejections == 0 && outcome.verify_rejections == 0 && outcome.domain_rejections == 0 {
         outcome.note = None;
     }
