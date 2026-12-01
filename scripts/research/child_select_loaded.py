@@ -16,7 +16,7 @@ Consumer forms: ``pack`` (ours: both arms XORed on the scalar ALU, one vselect),
 (880 R6: per lane an unconditional store of child 1 to a bank slot and a store of child 0 to a
 bit-selected slot-or-dump address, one reload, one vector XOR). Address forms: ``tree`` (ours
 and the 880's: 3 vselects + an FMA at R3; 2 FMAs + 1 vselect at R5), ``bilinear`` (864: 2
-vselects + an FMA with the signed offset ``h | ~1`` at R3; 1 vselect + 1 FMA at R5; R28/R29).
+vselects + an FMA with the signed offset ``h | ~1`` at R3; 1 vselect + 1 FMA at R5; R31/R29).
 
 Every shiftable vector op may run as one VALU slot or as 8 scalar ALU slots in one cycle; FMAs
 and vselects may not. CP-SAT (one worker, a time cap) chooses issue cycles and shifts under the
