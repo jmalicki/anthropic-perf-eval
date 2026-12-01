@@ -142,6 +142,24 @@ def test_layout_discovery_keeps_legal_packed_candidate():
     assert any(provider.id == "packed/mirrored" for provider in model.providers)
 
 
+def test_tree_packet_lease_rejects_unsafe_boundaries():
+    from scripts.research.tree_packet_lease import options, records
+
+    base = options()
+    for parent, offset, msg in (
+        (86, 1040, "invalid split tree packet geometry"),
+        (88, 1023, "no safe restore before the original tree visit"),
+    ):
+        build = base | {"packet_records": records(parent, offset, four_pointers=True)}
+        with pytest.raises(ValueError, match=msg):
+            build_tick_tock_kernel_ssa(**args_to_build_kwargs(**build))
+
+    build = base | {"packet_records": records(88, 1040, four_pointers=True),
+                    "rounds": 20, "emission_plan": None}
+    with pytest.raises(ValueError, match="no safe restore before the original tree visit"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**build))
+
+
 def test_discovery_preserves_explicit_graph_specific_address_forms():
     # Record materialization creates a new SSA graph. Fixed IDs from an
     # incumbent can never be assumed to name that graph's address sites.

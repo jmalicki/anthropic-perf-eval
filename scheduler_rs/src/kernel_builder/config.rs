@@ -637,14 +637,16 @@ impl ProblemSpec {
             return None;
         }
         if self.packet_visit(round)
-            .is_some_and(|(table, count, _)| table.depth != depth || prefix > count)
+            .is_some_and(|(table, count, _)| table.depth != depth || prefix > count
+                || table.tree_lease.is_some_and(|lease| !lease.tree_first))
         {
             return None;
         }
         (round - depth..round).rev().find_map(|prior| {
             let (old, eligible, levels) = self.packet_visit(prior)?;
             (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.stride() % 2 == 1 && prefix <= eligible)
+                && old.stride() % 2 == 1 && prefix <= eligible
+                && old.tree_lease.is_none_or(|lease| lease.tree_first))
                 .then_some((prior, old))
         })
     }
@@ -1978,6 +1980,11 @@ impl KernelConfig {
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
+        }
+        if self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+            && self.spec.packet_records.iter().any(|r| r.tree_lease.is_some_and(|lease| !lease.tree_first))
+        {
+            return Err("packet-grandchild-bank requires a single affine packet address".into());
         }
 
         if self.spec.deep_pointer_mode != DeepPointerMode::Off
