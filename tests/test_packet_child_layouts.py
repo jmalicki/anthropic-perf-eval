@@ -72,3 +72,14 @@ def test_public_projection_rejects_a_second_reader_of_an_arm():
     extra["srcs"] = []
     extra["dep_ids"] = [2000]
     assert not discover(graph)
+
+
+def test_measurement_preserves_scalar_cycles_and_sample_evidence(monkeypatch):
+    from scripts.research import check_packet_child_arms as study
+
+    samples = [{"layout": "frozen", "seed": 1, "cycles": 12}]
+    monkeypatch.setattr(study, "simulator_check", lambda _: {
+        "cycles": 12, "score_kind": "sampled_frozen_max_not_proven_worst", "samples": samples})
+    assert study.measurement_report([], 10, {"ops": [{"engine": "alu"}]}) == {
+        "cycles": 12, "peak": 10, "score_kind": "sampled_frozen_max_not_proven_worst",
+        "samples": samples, "slots": {"alu": 1}}

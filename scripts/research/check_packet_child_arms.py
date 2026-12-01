@@ -17,6 +17,12 @@ from solver.count_bounds.providers import solve
 from solver.emission_plan import expand_plan
 
 
+def measurement_report(instructions, peak, schedule):
+    measured = simulator_check(instructions)
+    counts = dict(Counter(op["engine"] for op in schedule["ops"]))
+    return measured | {"peak": peak, "slots": counts}
+
+
 def build(out, stem, options, emission):
     first = out / "pre-address.ssa.json"
     build_kernel_with_args(emission_plan=emission, output_json=str(first), verbose=False, **options)
@@ -28,11 +34,9 @@ def build(out, stem, options, emission):
     ssa, kernel = out / f"{stem}.ssa.json", out / f"{stem}.kernel.json"
     instructions, stats = build_kernel_with_args(
         emission_plan=emission, output_json=str(ssa), verbose=False, **options)
-    cycles = simulator_check(instructions)
     save_kernel_to_json(instructions, str(kernel), 10, 256, 16, 0)
     schedule = json.loads(ssa.read_text())
-    counts = dict(Counter(op["engine"] for op in schedule["ops"]))
-    return schedule, {"cycles": cycles, "peak": stats["peak_live"], "slots": counts}
+    return schedule, measurement_report(instructions, stats["peak_live"], schedule)
 
 
 def main():
