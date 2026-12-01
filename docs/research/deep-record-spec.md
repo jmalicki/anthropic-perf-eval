@@ -1,0 +1,92 @@
+# Deep region D5–D9: public record layouts, per-group vectors, first rungs
+
+The 864 and 865 serve depths 3–8 from **4-word records**: `[child_r ^ C5, child_l ^ C5, self ^ C5, pointer]`. Each lane reads its record with its own VLOAD (8 words, so two records), and the pointer word names the next record two levels down. Our 895 serves D5–D7 from a **3-level packed record** (D5 node, both D6 children, four D7 grandchildren) and gathers D8, D9 and D10 from the raw tree. On the warm D5–D9 cone, one tracer on all four tapes gives the 895 **+512 arithmetic lanes against 864 at the same LOAD count (800)**. Those 512 are exactly two ops per group: a second address FMA at D5, and the extra SUB that the raw D8 address needs. Both D10-inclusive warm cones load 800 words. The recorded D5–D9 LOAD deficit is against the 860 woven budget, not against 864.
+
+Labels: [M] measured on executed tapes, seeds 123 and 9241 unless stated; [I] my inference from the measured words.
+
+## 1. Record layouts [M words, I roles]
+
+`scripts/research/record_layout_trace.py` labels every loaded and stored word against the sampled input: raw tree node `T{d}.{k}`, encoded `E{d}.{k} = node ^ C5`, tree address `A{d}.{k}`, other address `@n`. The memory image is header 7, tree `[7, 2054)`, Indices `[2054, 2310)`, Values `[2310, 2566)`, with no extra room.
+
+| Tape | D3/D4 | D5/D6 | D7/D8 | D9 | D10 |
+|---|---|---|---|---|---|
+| 864 | record `[E4.2k+1, E4.2k, E3.k, ptr]` in Values `[2338, 2558)`; per-lane VLOAD | record `[E6.2k+1, E6.2k, E5.k, ptr→D7 record]` in Values; per-lane VLOAD | record `[E8.2k+1, E8.2k, E7.k, ·]` written **into the tree area**; per-lane VLOAD | raw tree VLOAD per lane (250 of 256 lanes) | raw scalar LOAD (256) |
+| 865 | same 4-word form, Values | same | same, tree area | raw VLOAD | raw scalar LOAD |
+| 861 | same 4-word form, Values | same, plus an 8-word E6 bank | same, tree area | raw VLOAD | raw scalar LOAD |
+| 895 | (shallow packets) | packed 7-word `[E5, E6, E6, E7, E7, E7, E7]` in Values; per-lane VLOAD (246 + 10) | D7: an 8-word E7 bank (32 VLOADs); D8: **raw tree VLOAD** (248) | raw VLOAD (253) | raw VLOAD (254) |
+
+The 864's records are built in setup by VSTOREs at cycles 32–75 for D3/D5, and by D7-record stores into the tree. During the traversal it stores 8 scalar pointer words per group at D7, a bank that one VLOAD transposes into a lane vector. The 864 and 865 leave tree words dirty (`frame_dirty.tree` in `public_d5_d9_cone`), so their D7 records are a **graded-only** technique.
+
+## 2. Per-group resource vectors, warm cone [M]
+
+`scripts/research/public_d5_d9_cone.py` builds each group's warm cone. Depth d is the issues its round-d hash heads need that earlier depths and the stops (R4 egress, setup, records already in memory) do not pay. All four tapes were run through the same tool, seed 123, mean over 32 groups. Arithmetic lanes are ALU + 8 × VALU.
+
+| Per group | 895 | 864 | 865 | 861 |
+|---|---|---|---|---|
+| D5 | 8 VLOAD, **2 FMA**, 8 ALU XOR, 1 VSELECT — 24 lanes | 8 VLOAD, 1 FMA, 8 XOR, 1 VSELECT — 16 | same as 864 | same as 864 |
+| D6 | AND, 8 XOR, 1 VSELECT — 16 | AND, 8 XOR, 2 VSELECT — 16 | `%`, 8 XOR, 2 VSELECT — 16 | 6 ALU AND, 4+4 stores, 1 VLOAD — 13.7 |
+| D7 | 1 VLOAD (bank), 8 STORE, AND, vector XOR, 2 VSELECT — 14.5 | 9 VLOAD, 8 STORE, AND, FMA, 8 XOR, 2 VSELECT — 24 | as 864 — 24 | 9 VLOAD, 8 stores, 8 XOR — 12.1 |
+| D8 | 8 VLOAD, AND, **FMA + SUB**, 8 XOR, 3 VSELECT — 33.5 | AND, 8 XOR, 2 VSELECT — 16 | as 864 — 16 | 16 |
+| D9 | 8 VLOAD, AND, FMA, 8 XOR, 1 VSELECT — 24 | 8 VLOAD, 8 ALU AND, 8 ALU SUB, 8 XOR, 3 VSELECT — 24 | 24 | 24 |
+| **D5–D9 + D10 starts, whole** | ALU 1,504, VALU 324, LOAD 800, STORE 256, FLOW 317, **4,096 lanes** | 1,880 / 213 / 800 / 256 / 319, **3,584** | 1,544 / 255 / 801 / 261 / 319, **3,584** | 1,514 / 202 / 832 / 512 / 279, **3,130** |
+| Charged (setup candidates included) | 4,489 lanes, LOAD 837, STORE 284 | 4,012, LOAD 868, STORE 381 | 4,042, 862, 354 | 3,638, 898, 635 |
+
+Against 864 the 895 spends 8 more lanes per group at D5 (two FMAs instead of one) and 8 more at D7+D8 (FMA + SUB instead of one FMA). That is +16 lanes per group, +512 in total. Lane-0 operands, from `scripts/research/deep_cone_ops.py --values`:
+
+- **864 D5**: `p5 = FMA(sel(b3, 16, 4), lazy4 | ~1, base)`. The stride is chosen by the D3 bit, and the signed offset `-(1+b4)` comes from the lazy D4 word. This is the bilinear two-bit step that #244 proves (R29).
+- **895 D5**: `FMA(2296, 0xaaaaaab4, sel(·))`, then `FMA(bit, −7, ·)`. A modular-inverse rescale into the packed layout, then a one-bit step.
+- **864 D7**: `p7 = FMA(b6, 4, ptr7)`, with `ptr7` read from word 3 of the lane's D5 record. D8 needs no address arithmetic: it selects from the same D7 record.
+- **895 D8**: `FMA(·, 0xb6db6db8, ·)` and `SUB` give the raw tree address of the D8 node, because the packed record carries no D8 children and no pointer.
+
+The raw D8 gather is also why the 895 restores C5 at the end of round 7: 256 lanes, which the 864 pays as 256 D8 encodes instead ([hash-tail-fold](hash-tail-fold.md)).
+
+## 3. First rungs (one group = latency) [M executed; bounds per fixed op graph]
+
+`scripts/research/deep_cone_rung.py` lifts the warm cone of groups `[0, G)` out of a tape. Live-ins are the scratch and memory values each lifted op read in the full run. It schedules the fragment with CP-SAT (1 worker, ≤ 10 s) over exact per-word scratch edges and memory edges between ops whose words overlap on a sampled seed. It executes the result on the frozen simulator and requires every op to write exactly what it wrote in the full run, on both seeds. "Foreign" issues are a neighbouring group's writers that the fragment must include because their values cannot be live-ins, for example overlapped VLOAD windows.
+
+| Window, G = 1 | 895 | 864 | 865 | 861 |
+|---|---:|---:|---:|---:|
+| D5→D7 cycles (OPTIMAL = bound) | 17 | 16 | **15** | 20 (2 foreign) |
+| D7→D9 cycles | **20** (8 foreign ALU) | 23 (11 foreign) | 24 (4 foreign) | 55 (137 foreign; not comparable) |
+
+Verdicts:
+- **D5→D7: native LOSES by 1 to 864 and by 2 to 865.** The 895's D5 address takes two dependent FMAs where the public kernels take one, which is one level on the latency chain.
+- **D7→D9: native BEATS 864 by 3 and 865 by 4** at one group. Its D7 bank feeds a vector XOR directly.
+
+For G = 4, every tape's fixed scratch allocation serializes groups that share VLOAD windows, and the foreign issues grow to 24–243. Those numbers (895 46 / 67, 864 63 / 71, 865 56 / 57) are not a fair capacity comparison yet. A capacity rung needs a lowering with free allocation, which is next.
+
+## 4. Memory for the records [M sizes, I pricing]
+
+Disposable space is 256 Indices words, plus 256 Values words until the final stores. Records are 4 words per node:
+- D3: 8 nodes, 32 words.
+- D5: 32 nodes, 128 words.
+- D7: 128 nodes, **512 words**.
+
+- **Graded-only (864, 865, 861):** D3 and D5 records go in Values, D7 records overwrite the tree. Setup stores and loads are in the "charged" row of section 2.
+- **Frame-safe:** the D7 records do not fit in the 512 disposable words alongside D3 and D5. Restoring the tree in place costs 62–64 width-8 stores, plus a source for the original words ([cut-frame-effects](cut-frame-effects.md)).
+- A frame-safe alternative that keeps today's raw D8 gather pays the +256 address lanes at D8. Under the graded contract the 864 form removes them. **Whether native kernels may use graded-only memory is the open question with the user.**
+
+## 5. LOAD reconciliation [M]
+
+Warm cone loads per group are 25 in the 895, 864 and 865: 8 + 0 + 9 + 0 + 8 for 864, and 8 + 0 + 1 + 8 + 8 for 895. The 861 loads 26. Charged loads: 895 837, 864 868, 865 862, 861 898. So the 895 does not load more than the public kernels in this region. The closeout's 26 literal / 17–19 optimistic LOAD deficit is measured against the 860 woven budget of a composed donor cut, not against 864.
+
+## 6. Compiler spec, separable pieces (site choice left to Stage 1)
+
+1. **D5 bilinear address (proof R29, #244).** Replace the two-FMA D5 address with `FMA(sel(b3, s1, s0), lazy4 | ~1, base)` on a 4-word-stride D5 table. Saves 8 lanes and 1 chain level per group. Expected to close the D5→D7 rung.
+2. **D5 record pointer to D7.** Add a pointer word to the D5 record and compute `p7 = FMA(b6, 4, ptr7)`. This needs the D5 table to become the 4-word form `[c_r, c_l, self, ptr]` instead of the packed 7-word one. That is a layout choice, priced by the D7 rung.
+3. **D7 records carrying D8 children.** Needs memory for 512 words: graded-only in the tree area, or a frame repair. It removes the raw D8 address (+8 lanes per group) and the round-7 C5 restore (+8 lanes per group, offset by 8 encodes per group in setup).
+4. The D9 and D10 raw paths stay as they are; the lane counts already match.
+
+Each piece is a Stage 1 choice per group. Piece 1 is independent of 2 and 3.
+
+## Reproduce
+
+```sh
+uv run python -m scripts.research.record_layout_trace artifacts/public-kernels/864.kernel.json --depths 5-10
+uv run python -m scripts.research.public_d5_d9_cone artifacts/public-kernels/864.kernel.json --score 864 --group-costs --seeds 123
+uv run python -m scripts.research.deep_cone_ops artifacts/public-kernels/864.kernel.json --cycles 864 --slots --values
+uv run python -m scripts.research.deep_cone_rung artifacts/public-kernels/864.kernel.json --cycles 864 --window 5-7 --groups 1
+uv run python -m scripts.research.deep_cone_rung NATIVE_895.kernel.json --cycles 895 --window 5-7 --groups 1
+```
+
+Public tapes: [public-kernels README](public-kernels/README.md). The native tape is the graded 895, kernel SHA-256 `44c955eca6bc…` (`scripts/verify_address_execution_contracts.py`).

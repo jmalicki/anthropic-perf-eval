@@ -343,6 +343,10 @@ def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=N
             ],
         }
         if capture is not None:
+            capture["deep_warm_prefix"] = [
+                [{token[:3] for token in group_scope(group, range(5, rnd + 1), False, stops | side)}
+                 for rnd in range(5, 10)]
+                for group in range(256 // frozen.VLEN)]
             capture.update(deep_warm_groups=warm_groups, deep_charged_groups=charged_groups,
                            deep_stops=stops, deep_address_by_item=address_by_item)
         result["frame_dirty"] = {
