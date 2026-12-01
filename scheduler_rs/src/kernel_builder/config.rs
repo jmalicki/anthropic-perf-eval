@@ -945,7 +945,8 @@ impl ProblemSpec {
                         return true;
                     }
                     self.carry_visit(round).is_none() && (
-                        !ordinary_pointer || (0..count).any(|group| {
+                        // Groups outside the family never carry (`in_family` in the emitter).
+                        !ordinary_pointer || (0..count).filter(|&group| self.in_family(group)).any(|group| {
                             !active[round][group] || active[round - 1][group]
                         })
                     )
@@ -2241,7 +2242,7 @@ impl KernelConfig {
                 TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::PointerIncrements
-                    | TransformKind::HashTailFold));
+                    | TransformKind::HashTailFold | TransformKind::VectorConstants));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }
