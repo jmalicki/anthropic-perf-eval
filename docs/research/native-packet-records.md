@@ -15,8 +15,8 @@ uses its parent word immediately and selects one of its two child words at the
 following depth. The anchor and packet pointers use the input header's indices
 base on both supported layouts.
 
-Every table occupies a disjoint part of consumed input-index memory. Final
-values use a different region. The native validator checks legal field
+The index-only plans allocate each table in a disjoint part of consumed
+input-index memory. Final values use a different region. The native validator checks legal field
 permutations, exact offset ownership, whole-vector lookup tails, values-only
 semantics, and compatible emission modes. Setup stores and subsequent reads
 carry index-memory footprints and RAW dependencies. The Stage 1 provider
@@ -81,7 +81,9 @@ lookup uses an anchor or mirrored index.
 On the 16-round, height-10 benchmark shape with one matched set of generic
 access rows and scheduler settings, the native, packed/mirrored,
 anchored/mirrored and anchored/anchor arms took 1037, 1055, 1056 and 1058
-cycles, respectively. All four matched reference output on both input layouts.
+cycles, respectively. The settings and access rows are reproduced by
+`test_record_lease_covers_batch_256_and_restores_output`. All four matched
+reference output on both input layouts.
 The best existing 895-cycle build uses additional packet staging, index
 addressing and graph rewrites. Directly replacing its round 5–8 templates
 would add setup and arithmetic, and its existing table leases occupy the same

@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 import random
 
 import pytest
@@ -100,13 +102,19 @@ def test_native_lookup_rejects_missing_anchor():
 
 
 def test_record_lease_covers_batch_256_and_restores_output():
-    options = _options(5, 256) | {
+    plan_path = Path(__file__).resolve().parents[1] / "docs/studies/stage1-shared-setup-address-897-plan.json"
+    plan = json.loads(plan_path.read_text())
+    scheduler = {name: value for name, value in plan["build_options"].items()
+                 if name.startswith(("greedy", "pressure"))}
+    options = _options(5, 256) | scheduler | {
         "forest_height": 10,
         "rounds": 16,
-        "greedy_barriers": "none",
         "greedy_groups_in_flight": 16,
-        "greedy_alu_priority": "native-first",
-        "greedy_split_shift": True,
+        "merge_hash_stages": True,
+        "reassociate_gather_xor": True,
+        "index_early_terms": "final",
+        "select_bit_source": "path",
+        "emission_plan": {"access": plan["access"]},
     }
     _, recipes = propose(options, depth_filter=5)[5]
     recipe = recipes["anchored/anchor"]

@@ -174,7 +174,7 @@ def propose(options, *, depth_filter=None):
         plain = analyze(())
         baseline_visits = _visited_accesses(plain)
         candidates = {}
-        allow_value_lease = not options.get("transform")
+        allow_value_lease = not args_to_build_kwargs(**options).get("transform")
         for depth in discover(plain, allow_value_lease=allow_value_lease):
             if depth_filter is not None and depth != depth_filter:
                 continue
