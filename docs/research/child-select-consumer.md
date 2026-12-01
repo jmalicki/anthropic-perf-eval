@@ -258,7 +258,7 @@ Each variant rematerialises the address forms and records cycles on both layouts
 - per lane it stores the false-arm word to the bank word, then the true-arm word to the selected address, with memory location `Pair{bank+i, sink+i}`, so the lanes never alias;
 - it reloads the bank as the selected vector and keeps the original vector XOR.
 
-The dump words are in the disposable index or value arrays (frame-safe). The header variant (graded-only) would need a cross-region location, which `MemOffset::Pair` cannot express, so it is not implemented. A unit test (`routed_child_arms_select_by_store_address_and_preserve_the_image`) is written but not run. The chooser now prints route rows as `child_arm_banks` options.
+The dump words are in the disposable index or value arrays (frame-safe). The header variant (graded-only) would need a cross-region location, which `MemOffset::Pair` cannot express, so it is not implemented. Under contract-spec's input-overwrite contract (`solver.memory_contract.MemoryContract`; Rust `kernel_builder::memory_contract`), the route as written stays legal under `frame-preserving`: it writes only leased `indices` and `values` windows, and frame-preserving allows overwriting indices under values-only. When the Rust contract lands, the route's window choice should keep a window only if `spec.memory_contract.may_write(region)`. A header-sink variant, if ever added, must be gated by `may_write(ContractRegion::Header)`, not by an ad hoc flag. Every NW-A result is frame-preserving. A unit test (`routed_child_arms_select_by_store_address_and_preserve_the_image`) is written but not run. The chooser now prints route rows as `child_arm_banks` options.
 
 ## Reproduce
 
