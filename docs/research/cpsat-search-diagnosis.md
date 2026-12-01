@@ -206,7 +206,7 @@ Exports (model build only, hints complete and feasible): `cpsat-bench/r16-vc9-{s
 | graph | greedy | list schedule (shift ALU-first / VALU-first) | selects on multiply_add | flow ops |
 |---|---:|---:|---:|---:|
 | all64 | 953 | **951** / 964 | 40 / 16 of 288 | 874 / 896 |
-| CHAINC | 961 | 949 / **948** | 149 / 124 of 256 | 807 / 828 |
+| CHAINC (**not PROVED**: dataflow mismatch at the D5 load; not a result) | 961 | 949 / 948 | 149 / 124 of 256 | 807 / 828 |
 | r4b64 (control) | 80 | 84 / 86 | 18 / 19 of 32 | 25 / 24 |
 
   With longest-path priority instead of the greedy's order it gives 1,192 to 1,237 on all64: the
