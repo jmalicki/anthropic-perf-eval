@@ -29,7 +29,7 @@ def main():
     p.add_argument("generator_args", nargs=argparse.REMAINDER)
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    spec = {"window_sizes": [], "sweep": False, "rolling": False, "deterministic_time": a.deterministic_time,
+    spec = {"window_sizes": [1], "sweep": False, "rolling": False, "deterministic_time": a.deterministic_time,
             "output": str(a.out / "probe.json"), "reference_schedule": str(a.control.resolve()),
             "generator_args": a.generator_args}
     (a.out / "spec.json").write_text(json.dumps(spec, indent=1))
