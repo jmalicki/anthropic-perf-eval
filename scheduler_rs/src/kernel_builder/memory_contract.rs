@@ -280,7 +280,7 @@ mod tests {
         let r = |loc| regions_of(&loc, N, B);
         use ContractRegion::*;
         assert_eq!(r(MemLocation::word(MemRegion::Header, 3)), vec![Header]);
-        assert_eq!(r(MemLocation::block(MemRegion::Tree, 2040, 8)), vec![Tree]);
+        assert_eq!(r(MemLocation::block(MemRegion::Tree, 2039, 8)), vec![Tree]);
         assert_eq!(r(MemLocation::block(MemRegion::Tree, 2044, 8)), vec![Tree, Indices]);
         assert_eq!(r(MemLocation::block(MemRegion::InputStorage { batch_size: B }, 252, 8)), vec![Indices, Values]);
         assert_eq!(r(MemLocation::word(MemRegion::ExtraRoom, 0)), vec![ExtraRoom]);
