@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import sys
 import urllib.request
 import zlib
@@ -144,7 +145,11 @@ def main(argv=None):
         raw = obtain_source(entry, source, args.offline or bool(args.source))
         if entry['decoder'] == 'sandbox-capture':
             print('Extracting pinned builder in sandbox-exec; refusing unsandboxed execution.', file=sys.stderr)
-            bundles = capture(source, sandbox_exec=True)
+            # Never reopen the caller's mutable path after hashing it.
+            with tempfile.TemporaryDirectory(prefix='public-kernel-source-') as tmp:
+                pinned = Path(tmp) / 'builder.py'
+                pinned.write_bytes(raw)
+                bundles = capture(pinned, sandbox_exec=True)
             verify_program({'instrs': bundles}, entry)
         else:
             bundles = decode_source(raw, entry)
@@ -157,13 +162,18 @@ def main(argv=None):
         write_program(target, bundles, entry)
     else:
         target = args.kernel or default
-        verify_program(json.loads(target.read_bytes()), entry)
+        bundles = verify_program(json.loads(target.read_bytes()), entry)
     print(f'{args.name}: verified program {entry["program_sha256"]} at {target}', flush=True)
     if args.action == 'replay':
         env = os.environ.copy()
         env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
-        subprocess.run(['sh', str(ROOT / 'scripts/check_upstream.sh'), '--strict', '--kernel', str(target.resolve())],
-                       cwd=ROOT, env=env, check=True)
+        # Replay the verified immutable snapshot, not a path that can change after verification.
+        with tempfile.TemporaryDirectory(prefix='public-kernel-replay-') as tmp:
+            snapshot = Path(tmp) / 'kernel.json'
+            snapshot.write_text(json.dumps({'forest_height': 10, 'batch_size': 256, 'rounds': 16,
+                                            'instrs': bundles}, separators=(',', ':')))
+            subprocess.run(['sh', str(ROOT / 'scripts/check_upstream.sh'), '--strict', '--kernel', str(snapshot)],
+                           cwd=ROOT, env=env, check=True)
     return 0
 
 

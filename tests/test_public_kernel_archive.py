@@ -87,3 +87,37 @@ def test_existing_equivalent_program_is_not_overwritten(tmp_path):
     path.write_text('{"instrs": []}')
     with pytest.raises(ValueError, match='program SHA-256'):
         archive.write_program(path, bundles, entry)
+
+
+def test_sandbox_receives_verified_private_source_snapshot(tmp_path, monkeypatch):
+    raw, entry, bundles = source_and_entry(True)
+    entry['decoder'] = 'sandbox-capture'
+    manifest = tmp_path / 'manifest.json'
+    manifest.write_text(json.dumps({'kernels': {'880': entry}}))
+    monkeypatch.setattr(archive, 'MANIFEST', manifest)
+    monkeypatch.setattr(archive, 'CACHE', tmp_path / 'cache')
+    source = tmp_path / 'builder.py'
+    source.write_bytes(raw)
+    def capture(path, *, sandbox_exec):
+        assert sandbox_exec and path != source and path.read_bytes() == raw
+        source.write_bytes(b'changed after hash')
+        return bundles
+    monkeypatch.setattr(archive, 'capture', capture)
+    assert archive.main(['fetch', '880', '--source', str(source)]) == 0
+    assert source.read_bytes() == b'changed after hash'
+
+
+def test_replay_passes_a_verified_private_snapshot(tmp_path, monkeypatch):
+    _, entry, bundles = source_and_entry(False)
+    manifest = tmp_path / 'manifest.json'
+    manifest.write_text(json.dumps({'kernels': {'864': entry}}))
+    monkeypatch.setattr(archive, 'MANIFEST', manifest)
+    target = tmp_path / 'kernel.json'
+    target.write_text(json.dumps({'instrs': bundles}))
+    def run(command, **kwargs):
+        snapshot = Path(command[-1])
+        assert snapshot != target and json.loads(snapshot.read_bytes())['instrs'] == bundles
+        target.write_text('{"instrs": []}')
+        assert json.loads(snapshot.read_bytes())['instrs'] == bundles
+    monkeypatch.setattr(archive.subprocess, 'run', run)
+    assert archive.main(['replay', '864', '--kernel', str(target)]) == 0
