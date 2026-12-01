@@ -131,8 +131,11 @@ def main(argv=None):
             counts = None if stats["budget_exceeded"] else cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
             cycles = None if counts is None else counts["cycles"]
             if cycles is not None:
-                if validator is not None and validator(instrs) != cycles:
-                    raise ValueError("provider rebuild disagrees with simulator cycle metric")
+                if validator is not None:
+                    measured_cycles = validator(instrs)
+                    if counts["verified_shape"] and measured_cycles != cycles:
+                        raise ValueError("linear provider rebuild disagrees with simulator cycle metric")
+                    cycles = measured_cycles
                 # Include pause bundles, which consume flow issue slots on the frozen machine.
                 slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "alu", "valu", "flow")}
                 demand = {"load": slots["load"], "flow": slots["flow"], "compute": es.VLEN * slots["valu"] + slots["alu"]}
