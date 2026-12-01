@@ -174,6 +174,8 @@ def rebase(code, indices, mode="literal"):
         for engine, slots in bundle.items():
             if engine != "debug":
                 for slot in slots:
+                    if engine == "flow" and slot[0] in ("jump_indirect", "cond_jump", "cond_jump_rel"):
+                        touched.add(slot[1])
                     for ports in slot_effects(engine, slot):
                         for start, width in ports:
                             touched.update(range(start, start + width))
