@@ -7,7 +7,7 @@ from typing import Literal
 from problem import SLOT_LIMITS, VLEN, Instruction
 
 Word = str
-Opcode = Literal["packet", "xor", "and", "select", "constant", "offset", "add", "store"]
+Opcode = Literal["load", "packet", "xor", "and", "select", "constant", "offset", "add", "store"]
 MASK = (1 << 32) - 1
 
 
@@ -35,6 +35,10 @@ def evaluate(
     for operation in fragment.statements:
         operands = [values[name] for name in operation.inputs]
         match operation.opcode, operands:
+            case "load", [address]:
+                if not 0 <= address < len(result):
+                    raise ValueError("load outside memory")
+                words = [result[address]]
             case "packet", [address]:
                 packet = result[address : address + VLEN]
                 if address < 0 or len(packet) != VLEN:
@@ -128,6 +132,8 @@ def compile_literal(
             writes = set()
 
         match op.opcode, len(op.outputs), sources:
+            case "load", 1, (address,):
+                engine, slot = "load", ("load", start, address)
             case "packet", _, (address,):
                 engine, slot = "load", ("vload", start, address)
             case "xor", 1, (left, right):

@@ -4,6 +4,8 @@ from scripts.research.literal_fragment import (
     FIXTURES,
     FULL,
     HALF,
+    ReplayMachine,
+    memory_contract,
     replay_case,
     sample,
 )
@@ -19,7 +21,7 @@ def test_literal_program_matches_semantics(capacities, name):
     for seed in range(48):
         entry, memory = sample(name, fragment.inputs, seed)
         words, image = evaluate(fragment, entry, memory)
-        if name == "warm-packet":
+        if name in ("warm-word", "warm-packet"):
             for lane in range(4):
                 p, b, s = (entry[f"{port}{lane}"] for port in "pbs")
                 assert words[f"x{lane}"] == s ^ memory[p + 2]
@@ -56,3 +58,36 @@ def test_ordered_store_precedes_aliased_load():
     program = compile_literal(spec, ports, 10, FULL)
     replay_case(spec, program, ports, 10, {"address": 0, "update": 5}, [0] * 8)
     assert len(program) == 2
+
+
+
+@pytest.mark.parametrize("name", ["warm-word", "warm-packet"])
+def test_warm_outputs_ignore_nonsemantic_memory(name):
+    fragment, ports, scratch_size = FIXTURES[name]()
+    program = compile_literal(fragment, ports, scratch_size, FULL)
+    for seed in range(48):
+        entry, memory = sample(name, fragment.inputs, seed)
+        machine = ReplayMachine(memory, program, scratch_size)
+        scratch = machine.cores[0].scratch
+        for word in fragment.inputs:
+            scratch[ports[word]] = entry[word]
+        frame, _ = memory_contract(name, ports, scratch, memory)
+        expected_addresses = {
+            entry[f"p{lane}"] + offset
+            for lane in range(4)
+            for offset in (2, entry[f"b{lane}"])
+        }
+        assert frame.read_addresses == expected_addresses
+        perturbed = [
+            word if address in expected_addresses else word ^ 0xFFFFFFFF
+            for address, word in enumerate(memory)
+        ]
+        expected, _ = evaluate(fragment, entry, memory)
+        changed, _ = evaluate(fragment, entry, perturbed)
+        assert expected == changed
+        replay_case(fragment, program, ports, scratch_size, entry, perturbed, benchmark=name)
+        machine.run()
+        if name == "warm-word":
+            actual_loads = [address for loads, _ in machine.accesses for address in loads]
+            assert len(actual_loads) == 8
+            assert set(actual_loads) == expected_addresses

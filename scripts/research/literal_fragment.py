@@ -13,9 +13,34 @@ FULL = {engine: SLOT_LIMITS[engine] for engine in ("alu", "valu", "load", "store
 HALF = {"alu": 6, "valu": 3, "load": 1, "store": 1, "flow": 1}
 
 
-def warm_packet():
+def warm_interface():
     inputs = tuple(f"{port}{lane}" for port in "psb" for lane in range(4))
     outputs = tuple(f"{port}{lane}" for port in "xc" for lane in range(4))
+    bases = dict(p=31, s=8, b=15, x=32, c=23)
+    ports = {f"{port}{lane}": base + 2 * lane for port, base in bases.items() for lane in range(4)}
+    return inputs, outputs, ports
+
+
+def warm_word():
+    inputs, outputs, ports = warm_interface()
+    statements = []
+    for lane in range(4):
+        pointer = f"p{lane}"
+        parent_address = f"parent_address{lane}"
+        child_address = f"child_address{lane}"
+        parent = f"parent{lane}"
+        statements.extend((
+            Statement("offset", (parent_address,), (pointer,), immediate=2),
+            Statement("add", (child_address,), (pointer, f"b{lane}")),
+            Statement("load", (parent,), (parent_address,)),
+            Statement("load", (f"c{lane}",), (child_address,)),
+            Statement("xor", (f"x{lane}",), (f"s{lane}", parent)),
+        ))
+    return Fragment(inputs, outputs, tuple(statements)), ports, 39
+
+
+def warm_packet():
+    inputs, outputs, ports = warm_interface()
     statements = []
     for lane in range(4):
         left, right, parent = (f"{field}{lane}" for field in ("left", "right", "parent"))
@@ -24,8 +49,6 @@ def warm_packet():
             Statement("xor", (f"x{lane}",), (f"s{lane}", parent)),
             Statement("select", (f"c{lane}",), (f"b{lane}", right, left)),
         ))
-    bases = dict(p=31, s=8, b=15, x=32, c=23)
-    ports = {f"{port}{lane}": base + 2 * lane for port, base in bases.items() for lane in range(4)}
     return Fragment(inputs, outputs, tuple(statements)), ports, 39
 
 
@@ -52,7 +75,7 @@ def sample(name, inputs, seed):
     rng = Random(seed)
     entry = {word: rng.getrandbits(32) for word in inputs}
     memory = [rng.getrandbits(32) for _ in range(80)]
-    if name == "warm-packet":
+    if name in ("warm-word", "warm-packet"):
         for lane, pointer in enumerate(
             ((0, 16, 32, 64), (7, 7, 7, 7), (3, 4, 7, 10))[(seed // 16) % 3]
         ):
@@ -66,14 +89,30 @@ def sample(name, inputs, seed):
 
 def memory_contract(name, ports, scratch, memory):
     """Resolve the shared benchmark memory ABI against the actual entry state."""
-    if name == "warm-packet":
-        pointers = [f"p{lane}" for lane in range(4)]
+    if name in ("warm-word", "warm-packet"):
+        reads = {}
+        readable = []
+        entry_bases = {}
+        assignment = {}
+        for lane in range(4):
+            pointer = f"p{lane}"
+            predicate = f"b{lane}"
+            reads[f"parent{lane}"] = WordRegion(Base(pointer, 2), 1)
+            reads[f"child{lane}"] = WordRegion(
+                Case(predicate, (Base(pointer), Base(pointer, 1))), 1
+            )
+            readable.append(WordRegion(Case(predicate, (Base(pointer, 1), Base(pointer))), 1))
+            readable.append(WordRegion(Base(pointer, 3), VLEN - 3))
+            entry_bases[pointer] = EntryWord("scratch", ports[pointer])
+            assignment[predicate] = scratch[ports[predicate]]
         contract = FragmentMemory(
-            reads={pointer: WordRegion(Base(pointer), VLEN) for pointer in pointers},
-            entry_bases={pointer: EntryWord("scratch", ports[pointer]) for pointer in pointers},
+            reads=reads,
+            readable=tuple(readable),
+            entry_bases=entry_bases,
+            axes=dict.fromkeys(assignment, 2),
         )
         layout = Layout(name, len(memory), {}, ())
-        return contract.resolve(layout, memory, scratch), {}
+        return contract.resolve(layout, memory, scratch, assignment=assignment), {}
 
     if name == "bank-handoff":
         base = Case("odd", (Base("base", -1), Base("base")))
@@ -154,7 +193,11 @@ def run(name, cases):
     return results
 
 
-FIXTURES = {"warm-packet": warm_packet, "bank-handoff": bank_handoff}
+FIXTURES = {
+    "warm-word": warm_word,
+    "warm-packet": warm_packet,
+    "bank-handoff": bank_handoff,
+}
 
 
 def main():
