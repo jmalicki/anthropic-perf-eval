@@ -173,12 +173,13 @@ def test_markdown_and_doc_from_saved_results(tmp_path):
     # the saved "BEAT by 1" is re-rendered from the registry: a research synthesizer never reads as a pass
     assert "| HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) |" in table
     assert "`abc` (4 cases)" in table and "`def` (4 cases)" in table
-    assert "PLACEHOLDER" in table and "not run" in table
+    assert "PLACEHOLDER" in table and "not run at this revision (needs a scheduler_rs build)" in table
     doc = tmp_path / "ladder.md"
     ladder.write_doc(doc, results)
     text = doc.read_text()
     assert text.startswith("# Reduced reference ladder") and "## Rungs" in text
     assert "Revisions in this table: `abc`, `def`." in text
+    assert f"**2 of {sum(r.run is not None for r in RUNGS.values())} runnable rungs were run" in text
     assert ladder.check_doc(text) == []
     assert ladder.check_doc(text.replace("research-synth): scripts/research/blind", "x): blind", 1))
 

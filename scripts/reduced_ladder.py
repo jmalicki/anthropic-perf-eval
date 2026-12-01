@@ -689,6 +689,11 @@ def _fmt_measured(entry: dict | None) -> str:
     return f"`{entry.get('revision', '?')}` ({entry.get('cases', '?')} cases)"
 
 
+def not_run_text(rung: Rung) -> str:
+    needs = " (needs a scheduler_rs build)" if rung.native_kind == "compiler" else ""
+    return f"not run at this revision{needs}"
+
+
 def markdown_table(results: dict, names=None) -> str:
     rows = ["| Rung | Machine | Native kind | Native cycles | Reference cycles | Verdict | Bounds | "
             "Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind | Measured at |",
@@ -699,7 +704,8 @@ def markdown_table(results: dict, names=None) -> str:
         if rung.run is None:
             verdict_text, native, reference, bounds, entry = "PLACEHOLDER", None, None, [], None
         elif entry is None:
-            verdict_text, native, reference, bounds = "not run", None, None, []
+            # no verdict and no number: nothing from an earlier revision is shown under this one
+            verdict_text, native, reference, bounds = not_run_text(rung), None, None, []
         else:
             outcome = entry["outcome"]
             native, reference, bounds = outcome["native"], outcome["reference"], outcome["bounds"]
@@ -755,8 +761,13 @@ taken from a public kernel), `public-motif` (a public mechanism re-emitted at th
 
 def doc_text(results: dict) -> str:
     revisions = sorted({entry.get("revision", "?") for entry in results["rungs"].values()})
-    measured = (f"Revisions in this table: {', '.join(f'`{r}`' for r in revisions)}." if revisions
-                else "No rung has been run.")
+    runnable = [n for n, r in RUNGS.items() if r.run is not None]
+    run = [n for n in runnable if n in results["rungs"]]
+    placeholders = len(RUNGS) - len(runnable)
+    measured = (f"**{len(run)} of {len(runnable)} runnable rungs were run for this table; {len(runnable) - len(run)} "
+                f"were not run and carry no verdict or number** ({placeholders} further rungs are placeholders). "
+                + (f"Revisions in this table: {', '.join(f'`{r}`' for r in revisions)}." if revisions
+                   else "No rung has been run."))
     return (DOC_HEAD + f"\n{measured}\n\n## Results\n\n" + markdown_table(results)
             + "\n\n## Rungs\n\n" + rung_catalogue()).rstrip() + "\n"
 
