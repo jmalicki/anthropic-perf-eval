@@ -160,6 +160,12 @@ pub struct PacketRecord {
     /// contract that may write the tree (graded); the 864 layout keeps its depth-7 records
     /// there (docs/research/chain-layout-plan.md, part A).
     pub tree_resident: Option<usize>,
+    /// Users of this table continue two levels down with a pointer computed from the record's
+    /// address instead of the index: `forest_p + node` from `p - 2 b_d - b_{d+1} + K`. Needs a
+    /// 4-word stride (heap-ordered records make the offset independent of the node) and a raw
+    /// gather two rounds after the visit (docs/research/chain-layout-plan.md, part B).
+    #[serde(default)]
+    pub continue_pointer: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -203,6 +209,19 @@ impl PacketTable {
 
     pub(super) fn record_words(self) -> usize {
         if self.shared.is_some() { 15 } else { (1 << self.levels) - 1 }
+    }
+
+    /// Heap words from this one on belong to levels the table does not hold.
+    pub(super) fn level_limit(self) -> usize {
+        (1 << (self.depth + self.levels)) - 1
+    }
+
+    /// A padding word of a tree-resident table that lies on a level the table does not hold
+    /// (a deeper node another round still reads): setup writes the tree's own word back.
+    pub(super) fn writes_through(self, word: usize) -> bool {
+        let natural = self.record_words() + self.anchor.map_or(0, PacketAnchor::width);
+        self.region == MemRegion::Tree && self.tree_lease.is_none() && self.shared.is_none()
+            && word % self.stride() >= natural && self.offset + word >= self.level_limit()
     }
 
     pub fn stride(self) -> usize {
@@ -428,7 +447,12 @@ impl SsaTickTockKernelBuilder {
                 let parent = word / table.stride();
                 let field = word % table.stride();
                 let pointer = table.anchor.and_then(|anchor| anchor.target_child(field));
-                if let Some((target, child)) = target.zip(pointer) {
+                if table.writes_through(word) {
+                    let heap = (table.offset + word) as i64;
+                    let address = self.emit.emit_add_imm(forest, heap);
+                    self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Tree, heap, heap + 1));
+                    self.emit.emit_load_into(address, lane);
+                } else if let Some((target, child)) = target.zip(pointer) {
                     let (region, offset) = target.storage_at(target.stride() * (4 * parent + child));
                     let offset = offset as i64 - target.read_prefix() as i64;
                     let constant = self.emit.emit_const_choice(offset);

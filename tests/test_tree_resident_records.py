@@ -73,3 +73,32 @@ def test_refuses_a_later_setup_reading_the_overwritten_band():
     options = _graded_options() | {"packet_records": [deep, shallow]}
     with pytest.raises(ValueError, match="list the tree-resident record after it"):
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+
+
+def _chain_options(deep_pointer):
+    """Chain part B on a small shape: depth-5 records in the tree at a 4-word stride; the
+    depth-7 gather (round 7) takes its address from the depth-5 record address."""
+    groups = BATCH // 8
+    options = _graded_options() | {"forest_height": 8, "rounds": 10}
+    options["packet_records"] = _records(stride=4, continue_pointer=True)
+    if deep_pointer:
+        options |= {
+            "deep_pointer_mode": "window-flow",
+            "deep_pointer_prefix": [groups if r == 7 else 0 for r in range(10)],
+        }
+    return options
+
+
+@pytest.mark.parametrize("deep_pointer", [False, True])
+def test_chained_address_two_levels_below_replays(deep_pointer):
+    options = _chain_options(deep_pointer)
+    instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
+    assert not stats["budget_exceeded"]
+    _replay_values(instructions, options)
+
+
+def test_continue_pointer_needs_a_four_word_stride():
+    options = _chain_options(False)
+    options["packet_records"] = _records(continue_pointer=True)
+    with pytest.raises(ValueError, match="continue_pointer needs"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))

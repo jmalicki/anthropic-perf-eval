@@ -809,6 +809,19 @@ impl ProblemSpec {
 
     /// Gather operands that come directly from a tree lookup instead of a packet.
     /// The same predicate drives representation validation and discovery.
+    /// The record table whose address group `group` continues from in `round` (part B of the
+    /// chain): a `continue_pointer` record two levels up, visited two rounds earlier by this
+    /// group, with `round` a raw gather.
+    pub(crate) fn record_pointer_source(&self, round: usize, group: usize) -> Option<PacketTable> {
+        let depth = self.round_depth(round).checked_sub(2)?;
+        let record = self.packet_records.iter().find(|r| r.depth == depth && r.continue_pointer)?;
+        let table = record.table(self.batch_size);
+        (round >= 2 && self.round_depth(round - 2) == depth
+            && self.packet_group_reads(table, depth, group)
+            && self.raw_gather_site(round, group))
+            .then_some(table)
+    }
+
     pub(crate) fn raw_gather_site(&self, round: usize, group: usize) -> bool {
         let depth = self.round_depth(round);
         self.access_encoding(round, depth, group) == AccessEncoding::Gather
@@ -842,7 +855,8 @@ impl ProblemSpec {
             let cap = self.deep_pointer_prefix.as_ref().map_or(self.n_groups(), |p| p[start]);
             for group in 0..self.n_groups() {
                 // A group outside the packet family has no family address to carry from.
-                let legal = self.in_family(group) && (start..end).all(|round| self.raw_gather_site(round, group));
+                let legal = (self.in_family(group) || self.record_pointer_source(start, group).is_some())
+                    && (start..end).all(|round| self.raw_gather_site(round, group));
                 if !legal {
                     continue;
                 }
@@ -1268,10 +1282,16 @@ impl ProblemSpec {
                 lookbehind or shared layout", record.depth));
         }
         let lo = table.offset;
-        let hi = table.read_end();
-        if hi > self.n_nodes {
-            return Err(format!("tree-resident packet record at depth {} ends at heap word {hi}, past the tree", record.depth));
+        if table.read_end() > self.n_nodes {
+            return Err(format!("tree-resident packet record at depth {} reads past the tree", record.depth));
         }
+        // Words past the table's own levels may only be padding, written back unchanged.
+        let written = lo + table.stored_words();
+        if (table.level_limit().max(lo)..written).any(|heap| !table.writes_through(heap - lo)) {
+            return Err(format!("tree-resident packet record at depth {} writes record words past its levels",
+                record.depth));
+        }
+        let hi = written.min(table.level_limit());
         let level = |depth: usize| ((1usize << depth) - 1, (1usize << (depth + 1)) - 1);
         let overlaps = |(a, b): (usize, usize)| a < hi && lo < b;
         for rnd in 0..self.rounds {
@@ -1280,11 +1300,7 @@ impl ProblemSpec {
                 continue;
             }
             for g in 0..self.n_groups() {
-                let served = self.packet_visit_for(rnd, g).is_some_and(|(t, count, levels)| {
-                    g < count && depth < t.depth + self.packet_levels_for_group(levels, g)
-                        && self.packet_group_reads(t, depth, g)
-                });
-                if !served && self.access_encoding(rnd, depth, g) == AccessEncoding::Gather {
+                if self.raw_gather_site(rnd, g) {
                     return Err(format!(
                         "tree-resident packet record at depth {} covers heap [{lo}, {hi}), which round {rnd} \
                          group {g} still gathers from", record.depth));
@@ -1366,6 +1382,14 @@ impl ProblemSpec {
             let table = record.table(self.batch_size);
             if record.tree_resident.is_some() {
                 self.check_tree_resident_record(i, record, table)?;
+            }
+            if record.continue_pointer
+                && (table.stride() != 4 || table.read_prefix() != 0 || record.shared.is_some()
+                    || record.tree_resident.is_none()
+                    || record.depth + 2 > self.forest_height)
+            {
+                return Err(format!("continue_pointer needs an unshared tree-resident 4-word record with no \
+                    lookbehind and a level two below, at depth {}", record.depth));
             }
             if let Some(lease) = record.tree_lease {
                 use crate::types::VLEN;
