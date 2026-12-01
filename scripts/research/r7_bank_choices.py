@@ -1,0 +1,194 @@
+"""Measure native per-site Stage 1 R7 bank choices against the full 895-cycle plan."""
+
+import argparse
+from dataclasses import asdict
+import hashlib
+import json
+import math
+import multiprocessing
+from pathlib import Path
+import subprocess
+
+from generate_ssa_kernel import cycle_counts, save_kernel_to_json
+from kernel_build_args import build_kernel_with_args
+from scripts.address_forms_producer import implements, rematch_packet_addresses
+from scripts.emission_encoded_gather_choices import unplaced_graph
+from scripts.kernel_lift import check_schedule, lift
+from solver.count_bounds.grandchild_banks import (
+    Capture, bank_cones, phase_limits, project, scratch_cone, selected_banks, work,
+)
+from solver.count_bounds.providers import solve
+from solver.count_bounds.replay import ReplayFailure, replay
+from solver.emission_plan import expand_plan, plan_document
+from verification.ssa_equivalence import check_temporal_equivalence
+
+ROOT = Path(__file__).resolve().parents[2]
+SEED = ROOT / "docs/studies/stage1-graded-address-895-plan.json"
+BANK = "packet-grandchild-bank"
+LIMIT = "packet_grandchild_bank_limit"
+SITES = "packet_grandchild_bank_sites"
+HEIGHT, ROUNDS, GROUPS, BATCH = 10, 16, 32, 256
+
+
+def write(path, value):
+    path.write_text(json.dumps(value, indent=2) + "\n")
+
+
+def build(rows, options, out, name, semantic, seed_forms=None):
+    args = options | dict(forest_height=HEIGHT, batch_size=BATCH, emission_plan=rows,
+                          verbose=False, liveness_detail="full")
+    discovery = unplaced_graph(args | {"address_forms": None}, out / f"{name}.unplaced.json")
+    semantic, encoding, mapped = rematch_packet_addresses(discovery, seed_forms, semantic)
+    options = options | mapped
+    ssa = out / f"{name}.ssa.json"
+    kernel = out / f"{name}.kernel.json"
+    instrs, stats = build_kernel_with_args(output_json=str(ssa), **(args | mapped))
+    graph = json.loads(ssa.read_text())
+    if stats["budget_exceeded"] or stats["relaxed_scratch"] or stats["execution_contract"] != "graded":
+        raise ValueError(f"{name}: compiler did not produce a legal graded schedule")
+    checked = implements(graph, encoding, discovery)["checked"]
+    capture = Capture(graph, instrs)
+    save_kernel_to_json(instrs, str(kernel), HEIGHT, BATCH, ROUNDS, 123, values_only=True)
+    write(out / f"{name}.plan.json", plan_document(rows, HEIGHT, build_options=options))
+    measured = replay(kernel, ssa)
+    timing = cycle_counts(instrs, stats["cycles"], pause_bundles=0)
+    if not timing["verified_shape"] or timing["cycles"] != measured["cycles"]:
+        raise ValueError(f"{name}: frozen timing disagrees with exact graded cycle accounting")
+    result = measured | timing | dict(
+        peak_live=stats["peak_live"], max_addr=stats["max_addr"],
+        slots=asdict(work(graph["ops"])), address_forms_checked=len(checked),
+        bank_groups=sorted(g for _, g in capture.roots("vload")),
+        bank_limit=options.get(LIMIT), bank_sites=options.get(SITES),
+        instruction_sha256=hashlib.sha256(
+            json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+    )
+    if result["cycles"] != result["scheduled_cycles"]:
+        raise ValueError(f"{name}: graded schedule length and frozen replay disagree")
+    if len(result["bank_groups"]) != dict(stats["transform_sites"]).get(BANK, 0):
+        raise ValueError(f"{name}: physical bank ownership and compiler site count disagree")
+    return capture, options, semantic, result
+
+
+def verify(capture, scratch, name, out, strict):
+    lifted = lift(capture.instrs)
+    errors = check_schedule(lifted, [op.cycle for op in lifted.ops])
+    if errors:
+        raise ValueError(f"{name}: exact physical edge check failed: {errors[:5]}")
+    equivalence = check_temporal_equivalence(scratch.graph, capture.graph, values_only=True)
+    if not all(row.ok for row in equivalence):
+        raise ValueError(f"{name}: temporal frame check failed: {[row.verdict for row in equivalence]}")
+    result = {"exact_edges": len(lifted.edges), "exact_memory_edges": lifted.mem_edges,
+              "temporal_frame": [row.verdict for row in equivalence]}
+    if strict:
+        log = subprocess.run(
+            ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", str(out / f"{name}.kernel.json")],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        (out / f"{name}.strict.log").write_text(log.stdout + log.stderr)
+        if log.returncode:
+            raise ValueError(f"{name}: strict frozen harness exited {log.returncode}")
+        result["strict_frozen"] = "passed"
+    return result
+
+
+def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=False):
+    """Check both representations, then rebuild at most budget non-prefix covers."""
+    from scheduler_rs import ScratchBudgetExceeded
+
+    if budget < 1 or not math.isfinite(deterministic_time) or deterministic_time <= 0:
+        raise ValueError("R7 search requires a positive proposal budget and a finite positive solve limit")
+    if (len(rows) != ROUNDS or any(len(row) != GROUPS for row in rows)
+            or options.get("execution_contract") != "graded" or not options.get("values_only")
+            or BANK not in (options.get("transform") or ())):
+        raise ValueError("R7 search requires a full graded h10/b256 bank seed")
+    if not options.get("address_forms"):
+        raise ValueError("R7 search requires the seed's packet address recipes")
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    seed_forms = {int(k): v for k, v in options["address_forms"].items()}
+    bank, winner, semantic, seed = build(rows, options, out, "incumbent", {}, seed_forms)
+    scratch, scratch_options, _, control = build(rows, options | {LIMIT: None, SITES: []}, out, "scratch", semantic)
+    model, forms = project(bank, scratch)
+    baseline_banks = selected_banks(model, forms, model.baseline)
+    if len(baseline_banks) != GROUPS:
+        raise ValueError("R7 search requires a fully banked incumbent across all 32 groups")
+    limits, phases, cuts = phase_limits(bank, scratch, forms)
+    # Python and native OR-Tools may use different shared libraries.
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        selection = pool.apply(solve, (model,), dict(tie_limit=budget, deterministic_time=deterministic_time,
+                                                   selection_bounds=limits))
+    best = min(seed["cycles"], control["cycles"])
+    if control["cycles"] < seed["cycles"]:
+        winner = scratch_options
+    report = {"checkout_revision": bank.graph["git_sha"], "proposal_budget": budget,
+              "deterministic_seconds_per_solve": deterministic_time,
+              "seed_cycles": seed["cycles"], "best_cycles": best,
+              "provider_background": asdict(model.background),
+              "provider_work": {p.id: asdict(p.work) for p in model.providers},
+              "shared_setup_ops": len(model.setups), "phase_windows": phases,
+              "phase_issue_rows": sum(row.id.startswith("phase-") for row in limits),
+              "live_word_rows": sum(row.id.startswith("live:") for row in limits),
+              "solve": {k: v for k, v in selection.items() if k not in ("covers", "baseline")},
+              "incumbent": seed, "scratch": control, "proposals": []}
+    seed.update(verify(bank, scratch, "incumbent", out, strict))
+    control.update(verify(scratch, scratch, "scratch", out, strict))
+    print(f"incumbent {seed['cycles']} cycles, all-scratch {control['cycles']} cycles", flush=True)
+    write(out / "results.json", report)
+
+    scratch_sites = {key: cone for key, name, cone in forms.values() if name == "scratch"}
+    for i, cover in enumerate(selection["covers"], 1):
+        label = f"proposal-{i}"
+        sites = selected_banks(model, forms, cover)
+        if len(sites) == GROUPS or [g for _, g in sites] == list(range(len(sites))):
+            raise ValueError("CP-SAT returned a prefix instead of a heterogeneous R7 cover")
+        active = set(cover)
+        peak = max(base + sum(w for p, w in weights if p in active) for base, weights in cuts)
+        proposal = {"name": label, "projected_peak_live": peak, "requested_bank_sites": sites,
+                    "scratch_groups": sorted(g for r, g in scratch_sites.keys() - set(sites))}
+        try:
+            candidate, trial, _, result = build(rows, options | {LIMIT: None, SITES: sites}, out, label, semantic)
+            if set(bank_cones(candidate, scratch, scratch_sites)) != set(sites):
+                raise ValueError("rebuild did not apply the requested bank ownership")
+            expected_scratch = scratch_sites.keys() - set(sites)
+            retained = candidate.roots("select_choice")
+            if retained.keys() != expected_scratch:
+                raise ValueError("rebuild changed the unselected native scratch sites")
+            for key, root in retained.items():
+                original = scratch_sites[key]
+                resident = scratch_cone(candidate, root)
+                if (candidate.ssa[root]["dest"] != scratch.ssa[original.root]["dest"]
+                        or candidate.ports(resident.inputs) != scratch.ports(original.inputs)):
+                    raise ValueError(f"{key}: retained scratch provider has different boundary values")
+            proposal.update(result | verify(candidate, scratch, label, out, strict))
+            if result["cycles"] < best:
+                best, winner = result["cycles"], trial
+        except (ScratchBudgetExceeded, ReplayFailure, ValueError) as exc:
+            proposal["refused"] = str(exc)
+        report["proposals"].append(proposal)
+        report["best_cycles"] = best
+        write(out / "results.json", report)
+        print(f"{label}, scratch groups {proposal['scratch_groups']}: "
+              f"{proposal.get('cycles', proposal.get('refused'))}", flush=True)
+
+    if not any("cycles" in row for row in report["proposals"]):
+        raise ValueError(f"no heterogeneous cover passed rebuild and verification. See {out / 'results.json'}")
+    write(out / "winner.plan.json", plan_document(rows, HEIGHT, build_options=winner))
+    return winner, report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plan", type=Path, default=SEED)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--budget", type=int, default=4)
+    parser.add_argument("--deterministic-time", type=float, default=0.08)
+    parser.add_argument("--strict", action="store_true", help="run the vendored frozen harness on each measured kernel")
+    args = parser.parse_args()
+    plan = json.loads(args.plan.read_text())
+    rows = expand_plan(plan, ROUNDS, GROUPS, HEIGHT)
+    search(rows, plan["build_options"], args.out, budget=args.budget,
+           deterministic_time=args.deterministic_time, strict=args.strict)
+
+
+if __name__ == "__main__":
+    main()

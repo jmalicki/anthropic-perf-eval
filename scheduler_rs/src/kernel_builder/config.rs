@@ -1487,8 +1487,11 @@ pub struct CompilerConfig {
     pub route_lane_site: Option<usize>,
     /// Ordered catalog ordinals for an atomic scratch route, or an empty list to discover.
     pub route_lane_sites: Option<Vec<usize>>,
-    /// Optional counts of compiler-discovered pack XOR sites by consumer round.
+    /// Maximum number of eligible grandchild bank sites in discovery order.
     pub packet_grandchild_bank_limit: Option<usize>,
+    /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
+    pub packet_grandchild_bank_sites: Option<Vec<(usize, usize)>>,
+    /// Optional counts of compiler-discovered pack XOR sites by consumer round.
     pub pack_xor_prefix: Option<Vec<usize>>,
     /// Selected round, group and bitmask of child arms assembled through a leased window.
     pub child_arm_banks: Vec<(usize, usize, u8)>,
@@ -1722,6 +1725,7 @@ impl Default for CompilerConfig {
             transform_access_plan: None,
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
+            packet_grandchild_bank_sites: None,
             route_lane_sites: None,
             pack_xor_prefix: None,
             child_arm_banks: Vec::new(),
@@ -1983,6 +1987,19 @@ impl KernelConfig {
             && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
         {
             return Err("packet_grandchild_bank_limit requires packet-grandchild-bank".into());
+        }
+        if let Some(sites) = &self.compiler.packet_grandchild_bank_sites {
+            if self.compiler.packet_grandchild_bank_limit.is_some()
+                || !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+            {
+                return Err("packet_grandchild_bank_sites requires packet-grandchild-bank without a bank limit".into());
+            }
+            let mut seen = std::collections::HashSet::new();
+            if sites.iter().any(|&(r, g)| {
+                r >= self.spec.rounds || g >= self.spec.n_groups() || !seen.insert((r, g))
+            }) {
+                return Err("packet_grandchild_bank_sites requires distinct in-range round/group pairs".into());
+            }
         }
         let mut bank_groups = std::collections::HashSet::new();
         for &(round, group, mask) in &self.compiler.child_arm_banks {

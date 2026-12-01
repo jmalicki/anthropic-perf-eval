@@ -38,6 +38,9 @@ When the build enables the early-branch-bit transform, the optional top-level
 `two_bit_path_prefix` caps the eligible two-bit index updates in each producing round.
 `packet_grandchild_bank_limit` caps the finished-SSA packet selection trees placed
 in temporary memory when the packet-grandchild-bank transform is enabled.
+`packet_grandchild_bank_sites` selects distinct `[round, group]` sites instead.
+Every explicit site must pass the structural and lease checks. An empty list
+uses native scratch at every site.
 The build driver intersects those transform prefixes with the finished SSA matches.
 `packet_address_reuse_prefix` sets the number of groups that carry a physical
 packet address at each eligible target round. `packet_address_flow_bias` chooses

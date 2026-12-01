@@ -49,6 +49,16 @@ class Problem:
 
 
 @dataclass(frozen=True)
+class SelectionBound:
+    """A linear limit on adapter-supplied units (for example, words at a phase cut)."""
+
+    id: str
+    weights: tuple[tuple[str, int], ...]
+    minimum: int = 0
+    maximum: int | None = None
+
+
+@dataclass(frozen=True)
 class SetupCharge:
     id: str
     work: Work
@@ -191,12 +201,15 @@ def _path_rows(model, problem, paths, selected, setup_on):
     return rows
 
 
-def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
+def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None, selection_bounds=()):
     """Minimize a pooled issue-count lower bound, preserving equivalence ties.
 
     A finite tie limit or solve timeout can leave a frontier unresolved. The
     verified semantic baseline is always returned separately. A cover is not
     a schedule or a proof of the registered materializer's semantics.
+    Optional selection bounds restrict this solve's proposal domain. The
+    adapter is responsible for the units and for any interpretation of the
+    returned count bound beyond that domain.
     """
     from ortools.sat.python import cp_model
     from problem import SLOT_LIMITS
@@ -242,6 +255,20 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
             model.AddMaxEquality(active, users)
         else:
             model.Add(active == 0)
+
+    for limit in _by_id(selection_bounds).values():
+        weights = dict(limit.weights)
+        if (len(weights) != len(limit.weights) or weights.keys() - selected.keys()
+                or any(type(n) is not int or n < 0 for n in weights.values())
+                or type(limit.minimum) is not int or limit.minimum < 0
+                or limit.maximum is not None
+                and (type(limit.maximum) is not int or limit.maximum < limit.minimum)):
+            raise ValueError(f"invalid selection bound {limit.id!r}")
+        demand = sum(n * selected[name] for name, n in weights.items())
+        if limit.minimum:
+            model.Add(demand >= limit.minimum)
+        if limit.maximum is not None:
+            model.Add(demand <= limit.maximum)
 
     capacity = (8 * SLOT_LIMITS["valu"] + SLOT_LIMITS["alu"],
                 SLOT_LIMITS["load"], SLOT_LIMITS["store"], SLOT_LIMITS["flow"])
@@ -305,6 +332,11 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None):
     def record():
         cover = tuple(i for i, active in selected.items() if solver.Value(active))
         validate_cover(problem, cover)
+        active_ids = set(cover)
+        for limit in selection_bounds:
+            demand = sum(n for name, n in limit.weights if name in active_ids)
+            if demand < limit.minimum or limit.maximum is not None and demand > limit.maximum:
+                raise AssertionError(f"returned cover violates {limit.id!r}")
         result["covers"].append(cover)
         if paths is not None:
             result["cover_paths"].append(tuple(

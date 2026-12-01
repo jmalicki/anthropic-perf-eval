@@ -135,3 +135,22 @@ def test_complete_guarded_paths_reject_an_uncovered_legal_cover():
     assert result["covers"] == [("no-path",)]
     assert not result["path_coverage_complete"]
     assert result["cover_paths"] == [()]
+
+
+def test_selection_bound_restricts_proposals_and_preserves_baseline():
+    from solver.count_bounds.providers import SelectionBound
+
+    x, y = Port("x", "word"), Port("y", "word")
+    problem = Problem((), (x, y), (
+        Provider("x-fast", (), (x,), Work(flow=1)),
+        Provider("x-small", (), (x,), Work(flow=3)),
+        Provider("y-fast", (), (y,), Work(flow=1)),
+        Provider("y-small", (), (y,), Work(flow=4)),
+    ), ("x-fast", "y-fast"))
+    phase = SelectionBound("peak words", (("x-fast", 8), ("y-fast", 8)), maximum=8)
+    result = run(problem, selection_bounds=(phase,))
+    assert result["baseline"] == problem.baseline
+    assert result["objective"] == 4
+    assert result["covers"] == [("x-small", "y-fast")]
+    impossible = SelectionBound("mixed requirement", (("x-fast", 1), ("y-fast", 1)), minimum=2)
+    assert run(problem, selection_bounds=(phase, impossible))["status"] == "INFEASIBLE"

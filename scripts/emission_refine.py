@@ -65,7 +65,7 @@ def main(argv=None):
                         help="measured packet-address carries on the best and alternate packet plans")
     parser.add_argument("--provider-budget", type=int, default=0,
                         help="number of compatible Stage 1 provider covers to materialize and score")
-    parser.add_argument("--provider-family", choices=("address", "packet-records", "record-groups"), default="address",
+    parser.add_argument("--provider-family", choices=("address", "packet-records", "record-groups", "r7-banks"), default="address",
                         help="native provider discovery to apply with --provider-budget")
     parser.add_argument("--terminal-payload", action="store_true",
                         help="try one solver-selected terminal scalar payload plan and preserve the measured incumbent")
@@ -332,7 +332,18 @@ def main(argv=None):
         best = address["best_cycles"]
         trace.append({"source": "packet_address", "plan": doc.copy(), **address})
     encoded_parents = [(options, best)]
-    if args.provider_budget:
+    if args.provider_budget and args.provider_family == "r7-banks":
+        from scripts.research.r7_bank_choices import search
+
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        with tempfile.TemporaryDirectory() as tmp:
+            options, bank_sites = search(rows, pinned.SHAPED | options, tmp, budget=args.provider_budget)
+        if bank_sites["seed_cycles"] != best:
+            raise RuntimeError("R7 provider search did not reproduce the seed")
+        best = bank_sites["best_cycles"]
+        trace.append({"source": "providers", "family": "r7-banks", **bank_sites})
+        encoded_parents.append((options, best))
+    elif args.provider_budget:
         if args.provider_family == "packet-records":
             from scripts import emission_record_choices as adapter
         elif args.provider_family == "record-groups":
