@@ -435,3 +435,20 @@ def test_pinned_scope_and_complete_window_epoch_required():
     inst["sites"][0]["alts"]["mF"]["ops"][-2]["preds"].remove("O0")
     with pytest.raises(ValueError, match="precede the reload"):
         check_format(inst)
+
+
+@pytest.mark.parametrize("namespace", ["inputs", "setup", "cross_site"])
+def test_pinned_memory_rejects_shadowed_store_dependencies(namespace):
+    inst = _pinned_memory_instance()
+    if namespace == "cross_site":
+        alt = inst["sites"][0]["alts"]["mF"]
+        alt["lease"]["from"][0] = "site:2"
+        for op in alt["ops"]:
+            if op["id"] == "D0":
+                op["id"] = "site:2"
+            op["preds"] = ["site:2" if pred == "D0" else pred for pred in op["preds"]]
+    else:
+        inst.setdefault(namespace, {})["D0"] = ({"ready": 0, "words": 1} if namespace == "inputs"
+                                              else {"engine": "alu", "words": 1})
+    with pytest.raises(ValueError, match="store IDs must not shadow"):
+        check_format(inst)

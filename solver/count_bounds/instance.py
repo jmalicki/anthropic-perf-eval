@@ -90,6 +90,7 @@ def check_format(inst):
         if d["engine"] not in ENGINES:
             raise ValueError(f"setup {name}: engine {d['engine']}")
     windows = inst.get("pinned_windows", {})
+    external_values = inst.get("inputs", {}).keys() | inst.get("setup", {}).keys()
     if windows and "PINNED" not in (inst.get("scope") or ""):
         raise ValueError("pinned windows require a PINNED scope")
     for window, spec in windows.items():
@@ -127,6 +128,13 @@ def check_format(inst):
                         or len(set(first)) != len(first) or any(x not in ops or ops[x]["engine"] != "store" for x in first) \
                         or last not in ops or ops[last]["engine"] != "load":
                     raise ValueError(f"{where}: expected a declared window, first stores and final reload")
+                stores = {name for name, op in ops.items() if op["engine"] == "store"}
+                loads = {name for name, op in ops.items() if op["engine"] == "load"}
+                if len(ops) != len(alt["ops"]):
+                    raise ValueError(f"{where}: local op IDs must be unique")
+                # Each model resolves inputs, setup and cross-site references before local ops.
+                if stores & external_values or any(site_pred(name) is not None for name in stores):
+                    raise ValueError(f"{where}: local store IDs must not shadow other dependencies")
                 # The window covers every memory access of this alternative, including
                 # overrides directed to the sink. Unit edges bound every store by a first
                 # write and the final reload.
@@ -137,8 +145,6 @@ def check_format(inst):
                     if not more:
                         break
                     covered.update(more)
-                stores = {name for name, op in ops.items() if op["engine"] == "store"}
-                loads = {name for name, op in ops.items() if op["engine"] == "load"}
                 if stores != covered or loads != {last} or not stores <= set(ops[last].get("preds", [])):
                     raise ValueError(f"{where}: stores must follow first writes and precede the reload")
             if alt["out"] not in ops:
