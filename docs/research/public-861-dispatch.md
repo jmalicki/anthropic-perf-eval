@@ -12,6 +12,8 @@ The first target comes from scratch word 800, lane 1 of the VALU `multiply_add` 
 
 For any execution that reaches this chain and whose 16 computed targets each land in their respective 64-case families, the chain has the stated 33-cycle length. This observation does **not** prove that all 64 cases are reachable, that every possible input generates valid targets, that the 861 is optimal, or that grafting the sequence onto another schedule is correct. A constructive integration must prove target generation and relocation, preserve all live scratch and memory values across the changed control flow, account for code/data address spaces and per-path resource constraints, and replay the actual path on the frozen machine.
 
+For a Stage 1 alternative that commits to this particular control skeleton, a conditional row is `T >= H + 33 + Q`, where `H` and `Q` are sound per-path lower bounds on counted bundles executed strictly before the entry jump and after the final rejoin jump, respectively. The row is valid only when that alternative preserves all 16 mandatory two-bundle stages and valid targets. It cannot be applied unchanged to a different control graph or to independently minimized prefixes and suffixes that do not hold on the same path. The three observed executions have `H = 772` and `Q = 56`, giving 861; these observed values are not general lower bounds on another schedule.
+
 A readable earlier predecessor with a two-stream 64-way, lane-chained case construction appears in [Sakauma's 913 builder](https://github.com/Sakauma/my_original_performance_takehome/blob/c5c8d3e3f360/perf_takehome.py#L861-L923). It is a separate implementation; its details are not evidence that the 861 builder uses the same source algorithm.
 
 ## Reproduce
