@@ -741,6 +741,20 @@ fn export_partial_result_on_error_safe(
 }
 
 impl SsaTickTockKernelBuilder {
+    /// Header words 0..3 for header-lane constants: `None` unless the build requests them
+    /// (`ProblemSpec::header_lane_constants`); then the memory contract must declare
+    /// `header-matches-shape` for this build's own shape, else the build fails (the guard).
+    fn header_lane_shape(&self) -> Result<Option<[i64; 4]>, KernelBuilderError> {
+        use crate::kernel_builder::memory_contract::benchmark::{require_header_shape, HeaderShape};
+        let s = &self.config.spec;
+        if !s.header_lane_constants {
+            return Ok(None);
+        }
+        let build = HeaderShape { rounds: s.rounds, n_nodes: s.n_nodes, batch_size: s.batch_size, forest_height: s.forest_height };
+        require_header_shape(&s.memory_contract, build, "header-lane constants").map_err(KernelBuilderError::Other)?;
+        Ok(Some([s.rounds as i64, s.n_nodes as i64, s.batch_size as i64, s.forest_height as i64]))
+    }
+
     /// Create a new SSA kernel builder with the given configuration.
     pub fn new(config: KernelConfig) -> Self {
         let mut config = config;
@@ -939,10 +953,7 @@ impl SsaTickTockKernelBuilder {
                 enable_valu_shift,
                 transform_batch_size: Some(self.config.spec.batch_size),
                 transform_n_nodes: Some(self.config.spec.n_nodes),
-                header_shape: self.config.spec.header_shape_declared.then(|| {
-                    let s = &self.config.spec;
-                    [s.rounds as i64, s.n_nodes as i64, s.batch_size as i64, s.forest_height as i64]
-                }),
+                header_shape: self.header_lane_shape()?,
                 ..self.config.compiler.clone()
             },
             scratch_budget: scratch_budget_override
@@ -1085,10 +1096,7 @@ impl SsaTickTockKernelBuilder {
                 enable_valu_shift,
                 transform_batch_size: Some(self.config.spec.batch_size),
                 transform_n_nodes: Some(self.config.spec.n_nodes),
-                header_shape: self.config.spec.header_shape_declared.then(|| {
-                    let s = &self.config.spec;
-                    [s.rounds as i64, s.n_nodes as i64, s.batch_size as i64, s.forest_height as i64]
-                }),
+                header_shape: self.header_lane_shape()?,
                 ..self.config.compiler.clone()
             },
             scratch_budget: self.config.compiler.scratch_size,
