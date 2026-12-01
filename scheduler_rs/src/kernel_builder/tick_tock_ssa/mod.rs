@@ -1915,6 +1915,18 @@ impl SsaTickTockKernelBuilder {
                 op.cycle = cpsat_result.cycle_assignments[idx];
             }
         }
+        // Vector-constant choice: rewrite the sites that took their alternative and drop the
+        // absent roots before anything reads the program (checks, address assignment, lowering).
+        if let Err(e) = crate::cpsat_scheduler::vector_const_choice::apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &cpsat_result.vector_const_resolution,
+            ctx.zero_vreg,
+        ) {
+            let error = KernelBuilderError::Other(e);
+            export_partial_result_on_error_safe(&ctx, &error);
+            return Err(error);
+        }
 
         // Post-solve check: every vstore must be scheduled after its value's producer (cycle[vstore] >= cycle[producer] + 1).
         // If this fires, the solver returned an invalid solution or the precedence constraint was missing.
@@ -2013,7 +2025,12 @@ impl SsaTickTockKernelBuilder {
         }
 
         // Capture CP-SAT extra results (bulk-move, constraints, etc.)
-        let ssa_cycle_assignments = cpsat_result.cycle_assignments.clone();
+        // Indexed like `ctx.ops` (the resolved program when the choice removed roots)
+        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.vector_const_resolution.absent_roots.is_empty() {
+            cpsat_result.cycle_assignments.clone()
+        } else {
+            ctx.ops.iter().map(|op| op.cycle).collect()
+        };
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx.ops
             .iter()
             .map(|o| (o.id, o.dep_ids.iter().copied().collect()))

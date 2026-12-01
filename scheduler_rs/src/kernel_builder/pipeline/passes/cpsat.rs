@@ -124,21 +124,12 @@ impl Pass for CpSatSchedulePass {
 
         // Vector-constant choice: rewrite the sites that took their alternative and drop the
         // absent roots, so everything after the solve sees an ordinary program.
-        if !cpsat_result.vector_const_resolution.is_empty() {
-            let res = &cpsat_result.vector_const_resolution;
-            eprintln!(
-                "Vector constants (CP-SAT): {} broadcasts on their alternative, {} scalar roots absent",
-                res.alternative_taken.len(),
-                res.absent_roots.len()
-            );
-            let ops = std::mem::take(&mut ctx.ops);
-            for op in ops.iter().filter(|op| res.absent_roots.contains(&op.id)) {
-                if let Some(d) = op.dest {
-                    ctx.vreg_def.remove(&d);
-                }
-            }
-            ctx.ops = crate::cpsat_scheduler::vector_const_choice::resolve(ops, res, ctx.zero_vreg)?;
-        }
+        crate::cpsat_scheduler::vector_const_choice::apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &cpsat_result.vector_const_resolution,
+            ctx.zero_vreg,
+        )?;
 
         let cycles = cpsat_result.makespan;
 

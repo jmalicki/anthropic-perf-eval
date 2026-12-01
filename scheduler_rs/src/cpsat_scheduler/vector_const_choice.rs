@@ -390,6 +390,33 @@ pub fn resolve(ops: Vec<SsaOp>, resolution: &Resolution, zero: Option<VReg>) -> 
     Ok(out)
 }
 
+/// Apply a solve's resolution to a builder's program in place: [`resolve`] the ops (cycles
+/// already assigned) and drop the absent roots' results from `vreg_def`. A no-op for an
+/// empty resolution. Every caller of a whole-kernel solve runs this before address assignment.
+pub fn apply_resolution(
+    ops: &mut Vec<SsaOp>,
+    vreg_def: &mut HashMap<VReg, usize>,
+    resolution: &Resolution,
+    zero: Option<VReg>,
+) -> Result<(), String> {
+    if resolution.is_empty() {
+        return Ok(());
+    }
+    eprintln!(
+        "Vector constants (CP-SAT): {} broadcasts on their alternative, {} scalar roots absent",
+        resolution.alternative_taken.len(),
+        resolution.absent_roots.len()
+    );
+    for op in ops.iter().filter(|op| resolution.absent_roots.contains(&op.id)) {
+        if let Some(d) = op.dest {
+            vreg_def.remove(&d);
+        }
+    }
+    let taken = std::mem::take(ops);
+    *ops = resolve(taken, resolution, zero)?;
+    Ok(())
+}
+
 /// [`resolve`] without removing the absent roots, so op indices stay those of the model (the
 /// post-solve checks give absent roots no cycle). Without `zero`, a `Ones` op has no operands
 /// (it reads nothing a model op writes either way).
