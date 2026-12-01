@@ -1,0 +1,20 @@
+{
+  "comment": "Dose: groups 28-31 leave the packet family (prefix counts 32 -> 28) and read half-anchor D3/D5 packet records in leased Values words (InputStorage offsets 256.. are Values). Use with scripts/research/greedy_neighbourhood.py --variant-set KEY=JSON for each entry of 'set'. Counts keyed to the 895 plan (docs/studies/stage1-graded-address-895-plan.json).",
+  "set": {
+    "packet_groups": 28,
+    "shallow_packet_groups": [28, 28],
+    "packet_third_level_groups": 28,
+    "packet_address_reuse_prefix": [0, 0, 0, 0, 0, 28, 0, 0, 28, 0, 0, 0, 0, 0, 0, 0],
+    "deep_pointer_prefix": [0, 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 0, 0, 0, 0],
+    "pack_xor_prefix": [0, 0, 0, 0, 28, 0, 28, 0, 0, 0, 0, 0, 0, 0, 0, 28],
+    "affine_packet_limit": 28,
+    "packet_grandchild_bank_limit": 28,
+    "packet_records": [
+      {"depth": 3, "offset": 256, "fields": [0, 1, 2],
+       "anchor": {"field": 3, "target_depth": 5, "half_anchors": true},
+       "users": [28, 29, 30, 31], "lease_values": true},
+      {"depth": 5, "offset": 304, "fields": [2, 0, 1], "lookup": "anchor",
+       "users": [28, 29, 30, 31], "lease_values": true}
+    ]
+  }
+}
