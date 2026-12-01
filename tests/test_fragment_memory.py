@@ -78,3 +78,27 @@ def test_public_861_successor_owner_boundary():
             frame.check(entry, direct, {"following-owner": payload},
                         store_addresses=frame.writes["following-owner"])
             assert frame.writes["following-owner"].start == layout.bases["bank"] - (1 - (mask & 1))
+
+
+def test_packet_padding_permits_vector_overread_without_oracle_dependency():
+    spec = FragmentMemory(
+        reads={"packet": WordRegion(Base("packet"), 3)},
+        readable=(WordRegion(Base("packet", 3), 5),),
+        writes={"mixed": WordRegion(11, 1)},
+        entry_bases={"packet": EntryWord("scratch", 0)},
+    )
+    entry = list(range(12))
+    changed = [*entry[:5], 101, 102, 103, 104, 105, *entry[10:]]
+    layout = Layout("packet", len(entry), {}, ((11, 12),))
+    for image in (entry, changed):
+        frame = spec.resolve(layout, image, [2])
+        assert frame.read_addresses == {2, 3, 4}
+        assert frame.read(image) == {"packet": (2, 3, 4)}
+        assert frame.readable == {5, 6, 7, 8, 9}
+        frame.check_accesses([(range(2, 10), ()), ((), (11,))])
+        left, right, root = frame.read(image)["packet"]
+        payloads = {"mixed": (left + right + root,)}
+        assert payloads == {"mixed": (9,)}
+        frame.check(image, [*image[:11], 9], payloads)
+        with pytest.raises(ValueError, match="undeclared entry word 10"):
+            frame.check_accesses([(range(3, 11), ())])

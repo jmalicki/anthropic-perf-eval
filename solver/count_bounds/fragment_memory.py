@@ -37,6 +37,7 @@ class FragmentMemory:
     disposable: tuple[WordRegion, ...] = ()
     entry_bases: Mapping[str, EntryWord] = field(default_factory=dict)
     axes: Mapping[str, int] = field(default_factory=dict)
+    readable: tuple[WordRegion, ...] = ()
 
     def resolve(
         self,
@@ -80,6 +81,7 @@ class FragmentMemory:
 
         reads = {name: span(region) for name, region in self.reads.items()}
         writes = {name: span(region) for name, region in self.writes.items()}
+        readable = frozenset(address for region in self.readable for address in span(region))
         outputs = {address for cells in writes.values() for address in cells}
         borrowed = {address for region in self.borrowed for address in span(region)}
         disposable = {address for lo, hi in layout.discard for address in range(lo, hi)}
@@ -92,7 +94,7 @@ class FragmentMemory:
             if not any(lo <= address < hi for lo, hi in layout.owned):
                 raise ValueError(f"fragment write permission exceeds ownership at word {address}")
         return ResolvedMemory(layout.size, reads, writes, frozenset(pointer_reads),
-                              frozenset(writable), frozenset(disposable))
+                              frozenset(writable), frozenset(disposable), readable)
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,7 @@ class ResolvedMemory:
     pointer_reads: frozenset[int]
     writable: frozenset[int]
     disposable: frozenset[int]
+    readable: frozenset[int]
 
     @property
     def read_addresses(self) -> frozenset[int]:
@@ -141,11 +144,12 @@ class ResolvedMemory:
     ) -> None:
         """Check per-bundle (loaded words, stored words) in execution order.
 
-        Entry loads require declarations. A later read of a word written by
-        this fragment is internal, even if the address is absent from reads.
+        Entry loads require semantic read or overread declarations. A later
+        read of a word written by this fragment is internal, even if the
+        address is absent from reads.
         Coissued loads see memory before any stores in their bundle.
         """
-        available = set(self.read_addresses)
+        available = set(self.read_addresses | self.readable)
         for loads, stores in bundles:
             for address in loads:
                 if address not in available:
