@@ -56,4 +56,6 @@ def test_site_chooser_respects_the_budget():
     assert used["flow"] <= 880 and used["load"] <= 1760 and used["store"] <= 1760
     assert sum(f == "overlap" for f in forms.values()) == 34
     forms, used, floor = choose(880, allow_route=False, flow_funding=64)
-    assert all(f == "overlap" for f in forms.values()) and floor == 876
+    # R6 packets have three levels: no demanded select there, so only R4 and R15 convert
+    assert {k for k, f in forms.items() if f == "overlap"} == {(r, g) for r in (4, 15) for g in range(32)}
+    assert floor == 880

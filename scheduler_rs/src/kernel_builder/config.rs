@@ -2141,9 +2141,9 @@ impl KernelConfig {
         for &(round, group, mask) in &self.compiler.child_arm_banks {
             if !self.compiler.transforms.contains(&TransformKind::PackXor)
                 || round >= self.spec.rounds || group >= self.spec.n_groups()
-                || !(1..=3).contains(&mask) || !bank_groups.insert((round, group))
+                || !matches!(mask, 1..=3 | 4) || !bank_groups.insert((round, group))
             {
-                return Err("child_arm_banks requires pack-xor and distinct in-range round/group rows with an arm mask in 1..=3".into());
+                return Err("child_arm_banks requires pack-xor and distinct in-range round/group rows with an arm mask in 1..=3, or 4 for the bit-addressed route".into());
             }
         }
         if self.compiler.pack_xor_prefix.is_some() && !self.compiler.transforms.contains(&TransformKind::PackXor) {
