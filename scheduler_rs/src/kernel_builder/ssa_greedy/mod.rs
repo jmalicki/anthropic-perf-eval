@@ -397,9 +397,12 @@ pub enum GreedyBoundsUsage<'a> {
     },
 }
 
+/// Per-op ASAP and ALAP cycles by op id, as a pair `(asap, alap)`.
+pub(crate) type AsapAlapMaps<'a> = (&'a HashMap<usize, i32>, &'a HashMap<usize, i32>);
+
 impl<'a> GreedyBoundsUsage<'a> {
     /// Bounds for policy decisions (sort_ready, inflation). Available in PolicyOnly + Full.
-    fn policy_bounds(&self) -> Option<(&HashMap<usize, i32>, &HashMap<usize, i32>)> {
+    fn policy_bounds(&self) -> Option<AsapAlapMaps<'_>> {
         match self {
             GreedyBoundsUsage::None => Option::None,
             GreedyBoundsUsage::PolicyOnly { asap, alap } => Some((asap, alap)),
@@ -408,7 +411,7 @@ impl<'a> GreedyBoundsUsage<'a> {
     }
 
     /// Bounds for core loop mechanics (priority, deferral, clamping). Only in Full.
-    fn core_bounds(&self) -> Option<(&HashMap<usize, i32>, &HashMap<usize, i32>)> {
+    fn core_bounds(&self) -> Option<AsapAlapMaps<'_>> {
         match self {
             GreedyBoundsUsage::Full { asap, alap } => Some((asap, alap)),
             _ => Option::None,

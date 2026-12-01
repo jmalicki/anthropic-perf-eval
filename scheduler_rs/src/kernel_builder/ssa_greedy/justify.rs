@@ -42,7 +42,7 @@ use crate::types::{
 };
 
 use super::super::ssa_lower::can_ssa_valu_shift_to_alu;
-use super::{interval_liveness_curve, scratch_pool_peaks};
+use super::{interval_liveness_curve, scratch_pool_peaks, AsapAlapMaps};
 
 /// Scalar ALU slots per cycle.
 const ALU_SLOTS: usize = 12;
@@ -885,7 +885,7 @@ pub(crate) fn justify_schedule(
     const_choice: &HashMap<usize, ConstChoiceEncoding>,
     select_choice: &HashMap<usize, SelectChoiceEncoding>,
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
-    domains: Option<(&HashMap<usize, i32>, &HashMap<usize, i32>)>,
+    domains: Option<AsapAlapMaps<'_>>,
     config: &JustifyConfig,
 ) -> Result<JustifyOutcome, String> {
     let mut outcome = JustifyOutcome::default();
