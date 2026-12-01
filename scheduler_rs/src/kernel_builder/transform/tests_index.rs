@@ -97,7 +97,8 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             | TransformKind::RouteLanesBankOne
             | TransformKind::RouteLanesBankSites
             | TransformKind::SharedRoute
-            | TransformKind::HeaderRead => panic!("memory rewrite has no equivalent emission flag"),
+            | TransformKind::HeaderRead
+            | TransformKind::PointerIncrements => panic!("memory rewrite has no equivalent emission flag"),
             TransformKind::TwoBitPath | TransformKind::AffinePacketAddress | TransformKind::FusedLoadWindow | TransformKind::EarlyBranchBit => {}
             TransformKind::PureCse | TransformKind::PackXor | TransformKind::PacketGrandchildBank => {}
         }

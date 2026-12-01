@@ -864,6 +864,12 @@ def check_header_read(ctx=None) -> tuple[str, str, float, dict]:
     return _refute("R30-header-read", lanes_differ, p + zero != p, ctx=ctx)
 
 
+def check_pointer_increment(ctx=None) -> tuple[str, str, float, dict]:
+    """R31 (transform pointer-increments): (B + (K - p)) + p = B + K mod 2^32."""
+    b, k, p = _bv("b"), _bv("k"), _bv("p")
+    return _refute("R31-pointer-increment", (b + (k - p)) + p != b + k, ctx=ctx)
+
+
 def check_header_read_needs_zero_word(ctx=None) -> tuple[str, str, float, dict]:
     """R30-needs-zero-word: if scratch word 0 no longer holds 0 when the vload issues, its lanes
     are other words (SAT): the rewrite relies on the zero word being reserved (never written)
@@ -1100,6 +1106,7 @@ REWRITE_CHECKS = [
     ("R24-select-forms", "select(c,t,t) = t; boolean multiply_add and product are selects", check_select_forms),
     ("R25-interval-transfer", "Interval rules used for 0/1 conditions, load addresses and cut facts", check_interval_transfer),
     ("R30-header-read", "Header vload lanes through the zero word equal the scalar header loads; p + 0 = p", check_header_read),
+    ("R31-pointer-increment", "Rebased address (B + (K - p)) + p equals B + K", check_pointer_increment),
     ("R30-header-read-needs-zero-word", "Through a nonzero address word the lanes are other words (SAT)", check_header_read_needs_zero_word),
 ]
 
