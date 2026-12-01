@@ -44,7 +44,10 @@ def restrict(a) -> None:
     narrowed = emptied = 0
     for idx, (lo, hi) in win.items():
         ov = ops[idx]
-        for v in [ov.c] + ov.lanes + ([ov.completion] if ov.completion is not None else []):
+        kinds = a.vars.split(",")
+        vs = ([ov.c] if "c" in kinds else []) + (ov.lanes if "lanes" in kinds else []) + \
+            ([ov.completion] if "completion" in kinds and ov.completion is not None else [])
+        for v in vs:
             if v is None:
                 continue
             d = list(m.variables[v].domain)
@@ -102,6 +105,7 @@ def main() -> None:
     r.add_argument("sched")
     r.add_argument("coarse")
     r.add_argument("--margin", type=int, default=16)
+    r.add_argument("--vars", default="c,lanes", help="variable kinds to window: c,lanes,completion")
     r.add_argument("--out", required=True)
     e = sub.add_parser("edges")
     e.add_argument("fine")

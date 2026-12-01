@@ -167,6 +167,17 @@ r4b64 71, so 76 leaves at most 5.)
   keep them in a bound run. This is the first concrete change: separate primal and bound
   portfolios.
 
+### Pitfalls met in this study (tooling)
+
+- `shifted_alu_cycles` in the scheduler JSON lists the lane cycles of **split** shifts only (499
+  of 900 shifted ops in the VC9 891 schedule); whole shifts are absent. Do not read it as the
+  set of shifted ops. `cpsat_fix_check.py --target-model M.pb` takes a target's primary values
+  from another export's hint instead (exact, same variable names). A first fixed-891 check that
+  used the JSON returned INFEASIBLE for that reason; it is not a result.
+- OR-Tools 9.15 Python: `IntVar.proto.domain` is a pybind container; `domain[-1]` returns 0 instead
+  of the last element. Index with `len(d) - 1`. pip OR-Tools 9.15 has no binary parse on the
+  wrapped `CpModelProto`; go through text format (`cpsat_proto_ops.to_solver_model`).
+
 ## 3. Proposal: a staged whole-program solve (before coding)
 
 Target: at 16 rounds, CP-SAT returns a schedule shorter than its greedy start, from a collapsed

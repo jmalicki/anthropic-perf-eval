@@ -56,6 +56,8 @@ def main() -> int:
     ap.add_argument("hint_json")
     ap.add_argument("target_json")
     ap.add_argument("--solve", action="store_true")
+    ap.add_argument("--target-model", help="take the target's primary values from this model's hint "
+                    "(exact; shifted_alu_cycles in a scheduler JSON omits whole shifts)")
     ap.add_argument("--widen", action="store_true", help="widen domains to admit the target (cap lifted)")
     ap.add_argument("--drop-prefix", default="", help="comma list of constraint-name prefixes to drop")
     ap.add_argument("--dtime", type=float, default=60.0)
@@ -84,7 +86,18 @@ def main() -> int:
 
     # 2. target assignment of primary vars
     assign: dict[int, int] = {}
-    for idx, ov in ops.items():
+    if a.target_model:
+        # exact: the target model's hint (same op graph, same variable names)
+        tm = load_model(a.target_model)
+        thint = dict(zip(tm.solution_hint.vars, tm.solution_hint.values))
+        tnames = {v.name: i for i, v in enumerate(tm.variables) if v.name}
+        for idx, ov in ops.items():
+            for v in ov.primary():
+                tv = tnames.get(model.variables[v].name)
+                if tv is not None and tv in thint:
+                    assign[v] = thint[tv]
+        print(f"target from {a.target_model}'s hint: {len(assign)} primary values")
+    for idx, ov in ([] if a.target_model else ops.items()):
         if idx >= len(hssa):
             continue
         op = tid.get(hssa[idx]["id"])
