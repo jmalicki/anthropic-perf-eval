@@ -249,6 +249,9 @@ EMISSION_DEFAULTS = {
     "early_branch_bit_groups": None,
     "affine_packet_limit": None,
     "two_bit_path_prefix": None,
+    # Address form per three-bit packet address site, keyed by the address op's destination
+    # VReg id (scheduler_rs transform/address_forms.rs): "a" (emitted), "b" or "c". None/{} = off.
+    "address_forms": None,
     "reassociate_gather_xor": False,
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
@@ -281,6 +284,16 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route"]
 
 
+def _address_forms_arg(text):
+    if os.path.exists(text):
+        with open(text) as f:
+            data = json.load(f)
+    else:
+        data = json.loads(text)
+    if not isinstance(data, dict):
+        raise argparse.ArgumentTypeError("--address-forms expects a JSON object")
+    return data
+
 def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
     """Add the emission options to parser. Returns the argument group."""
     group = parser.add_argument_group(
@@ -302,6 +315,18 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "not loaded; the wrap round shares one zero vector. Output unchanged (proof: "
                             "R12-index-update-from-root). No effect with --index-form mirrored, which has none "
                             "of this work")
+    group.add_argument("--execution-contract", dest="execution_contract", default="per-yield-wrapped",
+                       choices=["per-yield-wrapped", "per-yield", "graded"],
+                       help="Which pause observability the kernel must provide (an input). per-yield-wrapped "
+                            "(default): the schedule between a leading and a trailing standalone `pause` bundle "
+                            "(2 cycles). graded: no pause (the upstream tests run enable_pause=False and compare only "
+                            "the final memory); 2 cycles shorter, but a per-yield harness (perf_takehome, "
+                            "enable_pause=True) cannot step it. per-yield: one SSA FLOW pause, ordered before "
+                            "compared stores, is placed by the scheduler and serves both reference yields. "
+                            "The binding also supports per-yield-postpass, a legacy fallback that places one "
+                            "pause after scheduling or adds a leading standalone bundle")
+    group.add_argument("--no-pause", dest="execution_contract", action="store_const", const="graded",
+                       help="Alias of --execution-contract graded")
     output = group.add_mutually_exclusive_group()
     output.add_argument("--values-only", dest="values_only", action="store_true", default=argparse.SUPPRESS,
                         help="produce output values and eliminate dead final index stores (benchmark default)")
@@ -414,6 +439,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "Use any memory-bank-select or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")
+    group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
+                       help="Address form per three-bit packet address site: JSON object (or a path to one) "
+                            "mapping the address op's destination VReg id to a, b or c (count-bounds producer; "
+                            "transform/address_forms.rs). Absent = the emitted program, byte-identical")
     group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
                        help="Maximum eligible --transform two-bit-path sites per producing round.")
     group.add_argument("--affine-packet-limit", type=_non_negative_int, metavar="COUNT",
@@ -588,6 +617,20 @@ def emission_options(get) -> dict:
                 or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in path_prefix)):
             raise ValueError("two_bit_path_prefix requires two-bit-path and one valid group limit per round")
         options["two_bit_path_prefix"] = list(path_prefix)
+    forms = get("address_forms", None)
+    if forms is None and isinstance(plan, dict):
+        forms = plan.get("address_forms", plan.get("build_options", {}).get("address_forms"))
+    if forms is not None and not isinstance(forms, dict):
+        raise ValueError("address_forms must map destination VReg ids to 'a', 'b' or 'c'")
+    address_forms = {}
+    for key, form in (forms or {}).items():
+        if type(key) is not int and not (isinstance(key, str) and key.isascii() and key.isdecimal()):
+            raise ValueError(f"invalid address_forms destination VReg id {key!r}")
+        dest = int(key)
+        if not 0 <= dest <= 0xFFFFFFFF or dest in address_forms or form not in ("a", "b", "c"):
+            raise ValueError(f"invalid or duplicate address_forms choice {key!r}: {form!r}")
+        address_forms[dest] = form
+    options["address_forms"] = address_forms or None
     if isinstance(plan, dict) and options["shared_route"] is None:
         options["shared_route"] = plan.get("shared_route")
     if isinstance(plan, dict) and "pure-cse" in (options["transform"] or []):
@@ -1171,6 +1214,10 @@ def args_to_build_kwargs(
         "scratch_constraint": scratch_constraint,
         "relaxed_scratch": relaxed,
         "scratch_model": get("scratch_model", "words"),
+        "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
+        "pause_ops": 0 if (get("execution_contract") == "graded" or get("emit_pauses", True) is False)
+                     else (2 if get("execution_contract") in (None, "per-yield-wrapped") else 1),
+        "pause_bundles": 2 if get("execution_contract") in (None, "per-yield-wrapped") and get("emit_pauses", True) is not False else 0,
     }
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
@@ -1244,6 +1291,7 @@ def args_to_build_kwargs(
         "scratch_size": scratch_size,
         "scratch_constraint": scratch_constraint,
         "scratch_model": get("scratch_model", "words"),
+        "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
     }
 
 

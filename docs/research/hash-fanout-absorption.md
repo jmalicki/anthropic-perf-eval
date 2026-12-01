@@ -1,0 +1,69 @@
+# Can both hash branches absorb the shared XOR?
+
+The answer for the public 880 kernel's merged hash stages 2 and 3 is no, even if both FMAs may change both coefficients. An eight-bit certificate rules out the rewrite with an additional XOR mask and additive bias after the branches reconverge. A separate 32-bit check rules out four three-operation encodings of the preceding stages 0 and 1. These are exclusions for particular instruction families. They give no lower bound on other representations or kernel schedules.
+
+## Target in machine code
+
+Let `p = 4097*v + C0`, `x = p XOR (p >> 19)`, and `b = x XOR C1`. The merged stages return
+
+```text
+F(x) = (33*b + C2 + C3) XOR (16896*b + (C2 << 9)).
+```
+
+All word arithmetic wraps at 32 bits. The constants come from `problem.HASH_STAGES`. Stage 4 consumes this result as `9*F(x)+C4`. Testing a shared input and the recombined output allows errors in either FMA branch individually if the XOR cancels them.
+
+A fresh capture of the documented, SHA-256-verified public builder has 880 bundles. Its issue-plan annotations match the captured slots by cycle, engine and opcode under `scripts.attribute_kernel_gap.reference_rows`. They identify 512 FMAs on each branch, and 392 VALU XORs plus 960 scalar ALU XORs for the stage-1 constant. The latter amount to 512 arithmetic equivalents before any rewrite. The shift and constant XOR both read `p`, so they can already run in parallel. Removing that XOR alone would free issue slots without shortening the logical dependency depth through this fork and join. The tested alternatives deliver zero of these equivalents. [Reference provenance and capture instructions](../REFERENCE_880_KERNEL.md)
+
+The script matches the common input to both FMAs and checks their XOR consumer, coefficients and shared shift-XOR-mask ancestry in the symbolic machine trace. It found **4,096 distinct lane expressions in each capture**, equivalent to 512 eight-lane sites. The count uses distinct lane expressions after term interning. It is independent of the builder's round and group labels. [897 machine witness](897-witness/README.md)
+
+## Finite certificates
+
+Let `a,b,c,d,k,f` be arbitrary word constants, independent between slots. Test the candidate
+
+```text
+G(x) = ((a*x + b) XOR (c*x + d) XOR k) + f.
+```
+
+The shape with `k=f=0` is exactly two real machine FMAs and a word XOR. Allowing `k` and `f` enlarges the search. In particular, an additive bias can be compensated by changing the following affine addend. Reduction modulo a power of two commutes with all candidate operations and with the target downstream of `x`.
+
+| Family | Low width | Inputs checked | Result |
+|---|---:|---:|---|
+| Free slopes, addends and output XOR mask, zero additive bias | 4 | All 16 | UNSAT |
+| Free slopes, addends, output XOR mask and additive bias | 8 | All 256 | UNSAT |
+
+The first 429 possible values of the first-round node XOR `v` already realize every low byte of `x`. All are legal even with the test generator's 30-bit bounds, by setting the root to zero. This also rules out a first-round exception based solely on those bounds. The proof concerns the generic expression and does not assume a distribution of nodes or values.
+
+The stronger grammar `h*[(a*x+b) XOR (c*x+d)] + f` with arbitrary odd `h` would also allow rescaling in the next FMA. An exploratory bounded synthesis found fits on the low ten bits and returned UNKNOWN at eleven bits within a 15-second query budget. That family stays open. Independent restrictions on either branch cannot justify eliminating this option.
+
+## Four omitted affine FMA shapes
+
+The T1/T2 enumerator at `54995c8d:scripts/research/hash_fusion/shapes.py` skips every multiply-add with more than one constant operand. The form `m*x+b` usually requires both a multiply and an add if split, and the machine encodes it in one VALU slot with prepared constants. The earlier results therefore apply to the enumerated shapes and time limits. The earlier cross-stage report searches other boundaries; it does not check the reconverging pair above.
+
+For T1, write `P(v) = (4097*v+C0) XOR ((4097*v+C0) >> 19) XOR C1`. With arbitrary 32-bit `m,b`, define `A(v)=m*v+b`. Each row below uses one affine FMA, one logical right shift and one XOR.
+
+| Three-instruction output | Shift classes ruled out |
+|---|---:|
+| `A(v) XOR (A(v) >> s)` | 33/33 |
+| `A(v XOR (v >> s))` | 33/33 |
+| `v XOR (A(v) >> s)` | 33/33 |
+| `A(v) XOR (v >> s)` | 33/33 |
+
+For each row and shift class, Z3 checks all free coefficients against the same 19 legal 30-bit inputs. Every system is UNSAT. A contradiction on that subset excludes an all-input implementation. The frozen ISA returns zero for shifts of 32 or greater, covered by the final class. The result leaves other three-operation topologies, nonconstant shifts, alternative output representations and other opcodes open.
+
+## An open six-operation suffix
+
+A high-upside synthesis target begins at the already masked word and ends at the lazy full hash. The current suffix takes two affine FMAs, their XOR, one more affine FMA, a right shift and a final XOR. Seek an equivalent five-slot circuit, or four slots as a stretch. Search actual machine operations including a prepared-constant affine FMA and division, remainder or ceiling division by a nonzero constant. At sites where the branch is live, account for extracting it, the critical path to it and all full-word consumers. An output represented differently needs a costed conversion or a proved use by the consumer.
+
+One fewer arithmetic equivalent per group-round could remove 512 equivalents, or about 68 cycles of fully occupied arithmetic capacity. Two could remove 1,024 equivalents. The 880 program's 1,724 load issues alone require 862 cycles, so keeping its loads would limit the elapsed gain to 18 cycles. An 800-cycle target needs at least 124 fewer loads *as well as* sufficient arithmetic capacity. A lookup needing one scalar load per lane for each group-round would add 4,096 loads. A credible candidate must avoid that charge, respect the separate VALU capacity and pass all-word equivalence before scheduling. No shorter suffix has been demonstrated here.
+
+## Stage 1 scope and reproduction
+
+A compiler can apply these exclusions to an SSA match on the actual operator graph and constants, independently of round and group. Reuse requires both branch-input relations, their reconvergence and the specified output convention. A different mask, slope, domain restricted by other proven facts, or another consumer requires a new certificate. The scripts add no emission policy.
+
+```sh
+uv run python -m scripts.study_hash_fanout \
+  --kernel docs/research/897-witness/kernel.json.gz \
+  --kernel "$PUBLIC_CAPTURE"
+```
+
+Omit the public argument if the 880 capture is unavailable. Running without either kernel checks the finite certificates alone. One matching change in some other graph would still need exact input/output equivalence, resource charges for constants and a scheduled witness. [Machine definition](../../upstream/tests/frozen_problem.py)

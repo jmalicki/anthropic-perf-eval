@@ -43,6 +43,8 @@ def main(argv=None):
     ap.add_argument("--const-forms", default="load,add_imm",
                     help="with --window: ConstChoice encodings offered, comma separated; add `alu` for the "
                          "emitter's ALU derivations (const_forms.py)")
+    ap.add_argument("--address-forms", action="store_true",
+                    help="discover address-form alternatives alongside the window’s other choices")
     ap.add_argument("--write-instance", help="with --window: save the cut instance here")
     ap.add_argument("--upper", choices=["greedy", "exact", "greedy-then-exact", "source"], default=None,
                     help="how U is obtained (always a validated feasible schedule)")
@@ -50,11 +52,15 @@ def main(argv=None):
     ap.add_argument("--det-time", type=float, default=5.0, help="per CP-SAT solve, deterministic time")
     ap.add_argument("--out", help="write the result JSON here")
     a = ap.parse_args(argv)
+    if a.address_forms and not a.window:
+        ap.error("--address-forms requires --window and a baseline scheduler JSON")
     if a.window:
         t0, t1 = (int(x) for x in a.window.split(":"))
         try:
-            inst, source, rep = from_ssa.cut_file(a.instance, t0, t1, a.write_instance,
-                                                    forms=tuple(a.const_forms.split(",")))
+            inst, source, rep = from_ssa.cut_file(
+                a.instance, t0, t1, a.write_instance,
+                forms=tuple(a.const_forms.split(",")), address_forms=a.address_forms,
+            )
         except from_ssa.CutRefused as exc:
             print(f"cut refused, nothing derived or imposed: {exc}")
             if a.out:
@@ -87,6 +93,14 @@ def main(argv=None):
         r = stage2.solve(fi, fb, fold_singletons=True, check_inst=inst, time_limit=a.time_limit, det_time=a.det_time)
         result = dict(certificate=cert, fold=rep, solve={k: r.get(k) for k in ("status", "value", "sizes", "validation")},
                       schedule=r.get("schedule"))
+        if a.address_forms and r.get("validation", {}).get("ok"):
+            from scripts.address_forms_producer import materialise
+
+            encoding = r["schedule"]["encoding"]
+            addresses = {s["id"]: encoding[s["id"]] for s in inst["sites"]
+                         if s["cohort_key"] == "three_bit_address"}
+            with open(a.instance) as f:
+                result["address_build_options"] = materialise(addresses, json.load(f))
         print(f"{inst.get('name')} reduced Stage 2: {r['status']} value {r.get('value')} "
               f"valid {r.get('validation', {}).get('ok')} sizes {[r['sizes'][k] for k in SIZE_KEYS]}")
     else:

@@ -1,0 +1,9 @@
+{
+  "schema": "mandatory-unit-dag/1",
+  "scope": "Four-input reduction, two DMA and two floating-point issue slots, one output port",
+  "capacities": {"dma": 2, "fp": 2, "output": 1},
+  "nodes": {"a": {"dma": 1}, "b": {"dma": 1}, "c": {"dma": 1}, "d": {"dma": 1},
+            "ab": {"fp": 1}, "cd": {"fp": 1}, "sum": {"fp": 1}, "write": {"output": 1}},
+  "edges": [["a","ab",1], ["b","ab",1], ["c","cd",1], ["d","cd",1],
+            ["ab","sum",1], ["cd","sum",1], ["sum","write",1]]
+}

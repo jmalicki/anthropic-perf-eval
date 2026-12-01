@@ -1100,7 +1100,7 @@ impl SsaTickTockKernelBuilder {
         ctx.tree_access = self.take_tree_access_transform_input();
 
         // Phase 1: [Transforms] + Dependencies + DCE + Bounds + Greedy (via pipeline passes)
-        if !ctx.config.compiler.transforms.is_empty() {
+        if ctx.config.compiler.has_transforms() {
             run_pass_with_error_export!(&mut ctx, &TransformPass);
             // Transforms renumber op ids: forced shifts must name vector ops of the
             // transformed program (as its scheduler JSON lists them).

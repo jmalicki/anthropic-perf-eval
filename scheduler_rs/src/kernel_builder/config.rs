@@ -363,6 +363,10 @@ pub struct ProblemSpec {
     /// multiply_add, add, shift, XOR (4). Proved by `R8-hash-stage-merge` in
     /// `verification/rewrites.py`. Default false.
     pub merge_hash_stages: bool,
+    /// Emit the per-yield `pause` as a FLOW op of the SSA program (execution contract
+    /// `per-yield`): it precedes, through memory edges, every store that may write the compared
+    /// values or indices, and the schedulers place it like any other op. Default false.
+    pub emit_pause_op: bool,
     /// Representation of the tree index between rounds. Default `IndexForm::ZeroBased`.
     pub index_form: IndexForm,
     /// Do not emit index work whose result is known (`IndexForm::ZeroBased` only; the
@@ -438,6 +442,7 @@ impl Default for ProblemSpec {
             enable_const_alu: true,
             max_alu_depth: None,
             merge_hash_stages: false,
+            emit_pause_op: false,
             index_form: IndexForm::ZeroBased,
             prune_dead_index: false,
             values_only: true,
@@ -1219,6 +1224,9 @@ pub struct CompilerConfig {
     pub affine_packet_limit: Option<usize>,
     /// Maximum eligible two-bit path sites by producer round.
     pub two_bit_path_prefix: Option<Vec<usize>>,
+    /// Address form per three-bit packet address site (transform/address_forms.rs), keyed by the
+    /// address op's destination VReg id: 'a' (emitted cover), 'b' or 'c'. Empty = untouched.
+    pub address_forms: std::collections::BTreeMap<u32, char>,
     /// Batch size of the problem, for the transforms' memory layout facts (where the indices
     /// array ends). Set by the kernel builder from `ProblemSpec::batch_size`; `None` makes
     /// `prune-index` and `values-only` refuse to run.
@@ -1461,6 +1469,7 @@ impl Default for CompilerConfig {
             early_branch_bit_groups: None,
             affine_packet_limit: None,
             two_bit_path_prefix: None,
+            address_forms: std::collections::BTreeMap::new(),
             transform_batch_size: None,
             transform_n_nodes: None,
             transform_access_plan: None,
@@ -1476,6 +1485,10 @@ impl Default for CompilerConfig {
 }
 
 impl CompilerConfig {
+    pub(crate) fn has_transforms(&self) -> bool {
+        !self.transforms.is_empty() || !self.address_forms.is_empty()
+    }
+
     /// True when the scratch limit is relaxed beyond the machine's: a kernel built this way is
     /// an analysis reference, not a kernel for the real machine.
     pub fn is_relaxed_scratch(&self) -> bool {

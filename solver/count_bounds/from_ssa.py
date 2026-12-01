@@ -39,7 +39,6 @@ from scripts.static_bounds import SHIFTABLE_OPCODES
 
 from . import const_forms
 from .instance import SITE_PRED, VEC
-from .upper import first_fit
 from .validate import required, validate
 
 ENGINES = ("alu", "valu", "load", "store", "flow")
@@ -82,7 +81,7 @@ def _refuse_external_alu_reads(d, ssa, win, t1):
 
 def _words(op):
     dest = op.get("dest") or ""
-    return VEC if dest.endswith("_v") else 1
+    return (VEC if dest.endswith("_v") else 1) if dest else 0
 
 
 FORCED_SELECT = {"fma": "fma", "vselect": "vselect"}
@@ -98,6 +97,8 @@ def _alternatives(op, shift_on, opts, target, forms=("load", "add_imm")):
     here, and leaving an alternative out would make Stage 1 stop being a relaxation."""
     preds = [SITE_PRED + "?"]  # placeholder, replaced by the caller
     opc, eng = op["opcode"], op["engine"]
+    if opc == "select_choice" and opts.get("select_choice") == "vselect":
+        return {"vselect": {"ops": [{"id": "op", "engine": "flow", "preds": preds}], "out": "op"}}
     alts = _choice_alternatives(op, preds)
     if alts is not None:
         mode = opts.get("select_choice" if opc == "select_choice" else "const_choice", "optimize")
@@ -188,7 +189,7 @@ def _source_encoding(op, lowered, ctx=None):
     return op["engine"], None
 
 
-def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
+def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, address_forms=False):
     """``(instance, source schedule, report)`` for the window ``[t0, t1)`` of scheduler JSON ``d``.
 
     ``target="window"``: a model of the window (SCOPED, pinned boundary). ``target="scheduler"``: the
@@ -200,6 +201,10 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
     (``const_encodings``, see ``const_forms``), unless a producer of an operand was issued
     after the window (that derivation cannot be realised under the pinned boundary and is left
     out). ALU source placements must match a listed derivation."""
+    from .upper import first_fit
+
+    if address_forms and target != "window":
+        raise CutRefused("address forms must be scheduled in the choice instance before materialisation")
     if target not in ("window", "scheduler"):
         raise ValueError(f"unknown target {target!r}")
     if t1 <= t0:
@@ -218,14 +223,25 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
         if any(o["engine"] == "shifted_valu" for o in d["ssa_ops"]):
             raise CutRefused("shifted vector ops present")
     ssa = {o["id"]: o for o in d["ssa_ops"] if o["engine"] != "barrier"}
-    if any(o.get("mem_deps") for o in ssa.values()):
-        raise CutRefused("memory edges are not modelled")
     win = sorted(i for i, o in ssa.items() if t0 <= o["cycle"] < t1)
     if not win:
         raise CutRefused("no SSA op in the window")
     wset = set(win)
     if target == "window":
         _refuse_external_alu_reads(d, ssa, win, t1)
+    if address_forms:
+        # Store-to-operation latency-one edges carry ordering but no scratch value.
+        # Edges wholly outside the pinned window cannot be affected by its schedule.
+        for i, op in list(ssa.items()):
+            edges = [e for e in (op.get("mem_deps") or ()) if i in wset or e["source"] in wset]
+            if not edges:
+                continue
+            if any(e.get("latency") != 1 or e["source"] not in ssa or ssa[e["source"]].get("dest")
+                   for e in edges):
+                raise CutRefused(f"op {i}: memory edge is not a latency-one store predecessor")
+            ssa[i] = {**op, "dep_ids": sorted(set(op["dep_ids"]) | {e["source"] for e in edges})}
+    elif any(o.get("mem_deps") for o in ssa.values()):
+        raise CutRefused("memory edges are not modelled")
     consumers = collections.defaultdict(list)
     for o in ssa.values():
         for p in o["dep_ids"]:
@@ -329,7 +345,15 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
     v = validate(inst, sched, span)
     if not v["ok"]:
         raise CutRefused(f"source placement is not feasible in the cut: {v['errors'][:5]}")
-    choice_sites = [s["id"] for s in sites if len(s["alts"]) > 1]
+    if address_forms:
+        from scripts.address_forms_producer import fold
+
+        sched["makespan"] = span
+        inst, sched, folded = fold(inst, sched, d)
+        if not folded["folded"]:
+            raise CutRefused(f"no address-form site fits the window: {folded['refused'][:3]}")
+        inst["provenance"]["address_forms"] = folded
+    choice_sites = [s["id"] for s in inst["sites"] if len(s["alts"]) > 1]
     # the digest of the bytes cut_file writes (json.dump, indent=1), so a saved cut matches
     inst["_sha256"] = hashlib.sha256(json.dumps({k: v for k, v in inst.items() if k != "_sha256"},
                                                 indent=1).encode()).hexdigest()
@@ -337,10 +361,10 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm")):
                                                      source_makespan=span)
 
 
-def cut_file(path, t0, t1, out=None, forms=("load", "add_imm")):
+def cut_file(path, t0, t1, out=None, forms=("load", "add_imm"), *, address_forms=False):
     with open(path) as f:
         d = json.load(f)
-    inst, sched, rep = cut(d, t0, t1, forms=forms)
+    inst, sched, rep = cut(d, t0, t1, forms=forms, address_forms=address_forms)
     if out:
         with open(out, "w") as f:
             json.dump({k: v for k, v in inst.items() if k != "_sha256"}, f, indent=1)

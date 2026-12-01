@@ -25,7 +25,7 @@
 
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
-use crate::types::{MemEdgeKind, MemLocation, Opcode, PrecedenceOffset, SsaOp};
+use crate::types::{MemEdgeKind, MemLocation, MemRegion, Opcode, PrecedenceOffset, SsaOp};
 
 /// Counts from one [`compute_memory_dependencies`] run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -177,6 +177,38 @@ pub fn compute_memory_dependencies(ops: &mut [SsaOp]) -> Result<MemDepStats, Str
             }
             candidates.entry(tgt).or_default().push((src, kind));
         }
+    }
+
+    // A `pause` parks the core after its bundle commits, and the per-yield harness then compares
+    // the output values and indices. So every store that may write either region must issue at
+    // least one cycle after the pause (WAW latency: a store in the pause's own bundle would
+    // already be observed). Loads are unconstrained. Every pause in the program is a source for
+    // every later such store.
+    let compared = [
+        MemLocation::block(MemRegion::Values, 0, 1 << 30),
+        MemLocation::block(MemRegion::Indices, 0, 1 << 30),
+    ];
+    for (p, pause) in ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Pause) {
+        debug_assert!(pause.mem_loc.is_none());
+        // Edges are built for stores after the pause in program order only, so an aliasing
+        // store emitted before it would go unconstrained: refuse such a program.
+        if let Some(&(early, _, _)) = mem_ops.iter().find(|(t, loc, w)| {
+            *t < p && *w && compared.iter().any(|c| c.may_alias(loc))
+        }) {
+            return Err(format!(
+                "store op id={} that may write the compared values or indices is emitted before the pause op id={}; \
+                 the pause must precede every such store in program order",
+                ops[early].id, pause.id
+            ));
+        }
+        for &(tgt, tgt_loc, tgt_writes) in mem_ops.iter().filter(|(t, _, _)| *t > p) {
+            if tgt_writes && compared.iter().any(|c| c.may_alias(&tgt_loc)) {
+                candidates.entry(tgt).or_default().push((p, MemEdgeKind::Waw));
+            }
+        }
+    }
+    for edges in candidates.values_mut() {
+        edges.sort_unstable();
     }
 
     let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
@@ -482,6 +514,61 @@ mod tests {
             (MemEdgeKind::Raw.latency(), MemEdgeKind::War.latency(), MemEdgeKind::Waw.latency()),
             (1, 0, 1)
         );
+    }
+
+    /// A `pause` precedes, with latency 1, every later store that may write the compared values
+    /// or indices, and has no edge to loads or to stores of other regions (the per-yield
+    /// contract: a store in the pause's own bundle commits before the observation).
+    #[test]
+    fn test_pause_precedes_only_stores_of_the_compared_regions() {
+        let mut emit = SsaEmitContext::new();
+        emit.emit_pause();
+        let pause = emit.ops.len() - 1;
+        let addr = emit.emit_const_choice(40);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        let loaded = emit.emit_vload(addr);
+        let load = emit.ops.len() - 1;
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        emit.emit_vstore(addr, loaded);
+        let values_store = emit.ops.len() - 1;
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Indices, 3));
+        let word = emit.emit_const_choice(1);
+        emit.emit_store(addr, word);
+        let indices_store = emit.ops.len() - 1;
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::ExtraRoom, 0));
+        emit.emit_store(addr, word);
+        let extra_store = emit.ops.len() - 1;
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        compute_memory_dependencies(&mut emit.ops).unwrap();
+        let ops = &emit.ops;
+        let from_pause = (ops[pause].id, MemEdgeKind::Waw);
+        assert!(ops[load].mem_deps.is_empty(), "loads are not ordered by the pause");
+        assert!(ops[values_store].mem_deps.contains(&from_pause));
+        assert!(ops[indices_store].mem_deps.contains(&from_pause));
+        assert!(ops[extra_store].mem_deps.is_empty(), "extra room is not compared");
+        assert!(ops[pause].mem_deps.is_empty() && ops[pause].mem_loc.is_none());
+    }
+
+    /// A store to an uncompared region may precede the pause; one that may write the values
+    /// (or indices) may not: its edge would be missing, so the program is refused.
+    #[test]
+    fn test_pause_after_a_compared_store_is_refused_and_uncompared_is_allowed() {
+        let build = |region| {
+            let mut emit = SsaEmitContext::new();
+            let addr = emit.emit_const_choice(40);
+            let word = emit.emit_const_choice(1);
+            emit.set_next_mem_loc(MemLocation::word(region, 0));
+            emit.emit_store(addr, word);
+            emit.emit_pause();
+            let vreg_def = std::mem::take(&mut emit.vreg_def);
+            compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+            compute_memory_dependencies(&mut emit.ops).map(|_| ())
+        };
+        assert!(build(MemRegion::ExtraRoom).is_ok());
+        assert!(build(MemRegion::Tree).is_ok());
+        assert!(build(MemRegion::Values).unwrap_err().contains("before the pause"));
+        assert!(build(MemRegion::Indices).unwrap_err().contains("before the pause"));
     }
 
     /// The redundancy filter drops a WAR edge whose load feeds the store through data flow

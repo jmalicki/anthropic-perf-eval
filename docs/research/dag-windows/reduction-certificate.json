@@ -1,0 +1,90 @@
+{
+    "schema": "dag-window-certificate/1",
+    "graph_sha256": "af8ef8f80d0b38e52bfb3616552fabea9ce898a62de8f4d62f5beaa6633d8599",
+    "resource": "fp",
+    "horizon": 4,
+    "head": 2,
+    "tail": 2,
+    "scale": 1000000,
+    "prices": {
+        "head": [
+            [
+                "edge",
+                "a",
+                "ab",
+                1,
+                500000
+            ],
+            [
+                "edge",
+                "b",
+                "ab",
+                1,
+                500000
+            ],
+            [
+                "edge",
+                "c",
+                "cd",
+                1,
+                500000
+            ],
+            [
+                "edge",
+                "d",
+                "cd",
+                1,
+                500000
+            ],
+            [
+                "capacity",
+                "dma",
+                0,
+                500000
+            ]
+        ],
+        "tail": [
+            [
+                "monotone",
+                "write",
+                1,
+                1000000
+            ],
+            [
+                "edge",
+                "write",
+                "sum",
+                1,
+                1000000
+            ]
+        ]
+    },
+    "witness": {
+        "a": 0,
+        "b": 0,
+        "c": 1,
+        "d": 1,
+        "ab": 1,
+        "cd": 2,
+        "sum": 3,
+        "write": 4
+    },
+    "result": {
+        "status": "INFEASIBLE",
+        "scope": "Four-input reduction, two DMA and two floating-point issue slots, one output port",
+        "resource": "fp",
+        "horizon": 4,
+        "windows_disjoint": true,
+        "work": 3,
+        "capacity": 2,
+        "window_upper": {
+            "head": 1,
+            "tail": 1
+        },
+        "count_floor": 2,
+        "lower_bound": 5,
+        "excess_work_at_horizon": 1,
+        "floor_for_disjoint_horizons": 5,
+        "witness_makespan": 5
+    }
+}

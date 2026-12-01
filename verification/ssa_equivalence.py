@@ -44,7 +44,7 @@ INPUT ERRORS (exit 3, never a verdict): a program that is not single assignment 
 ops defining one VReg, other than two constants of the same immediate); a read of an
 undefined VReg (other than the reserved zero VReg v0, which reads scratch[0] = 0; a VReg
 defined only by a dead op, cycle < 0, is undefined: dead ops are not part of the program);
-an op without a destination that is not a store (halt, jump, ...); a store to a
+an op without a destination that is neither a store nor a `pause` (halt, jump, ...); a store to a
 non-constant address; two stores of one word; no word to compare.
 
 So PROVED states: on every valid input neither program traps, and both leave the same value
@@ -681,6 +681,8 @@ def well_formed(sched: dict, name: str) -> dict:
     for op in live:
         dest = op.get("dest")
         if not dest:
+            if op["opcode"] == "pause":
+                continue  # a flow slot that parks the core: no effect on the final memory
             if op["opcode"] not in ("store", "vstore"):
                 raise EquivalenceError(f"{name}: op {op['id']} ({op['opcode']!r}) has no destination and is not a "
                                        "store; the checker models straight-line SSA only")
