@@ -28,6 +28,10 @@ group, as scripts/verify_address_execution_contracts.py does). It then records:
 - issue counts and peak scratch;
 - the first bundle at which the calendar diverges from the control's (``first_divergence``).
 
+Every variant should be frame-preserving: the route writes only leased index/value words. When
+scripts/memory_contract_report.py (#262) is present, each kernel is checked with
+``--contract frame-preserving --enforce`` (``frame_preserving`` in the results).
+
 W3's lesson applies: a local change perturbs the greedy from its first touched cycle, so treat
 +-1 cycle as noise and read the curve, not one point.
 
@@ -92,16 +96,28 @@ def build(out: Path, label: str, plan: dict, options: dict):
     proof = subprocess.run([sys.executable, "-m", "verification.kernel_dataflow", "--kernel", str(kernel_path),
                             "--scheduler", str(ssa_path)], cwd=ROOT, capture_output=True, text=True)
     counts = Counter(engine for bundle in instrs for engine, slots in bundle.items() for _ in slots)
+    contract = memory_contract(kernel_path)
     return {
         "label": label, "cycles": measured["cycles"], "samples": measured["samples"],
         "peak_scratch": stats["peak_live"], "issues": dict(counts),
         "lanes": counts["alu"] + 8 * counts["valu"],
         "strict": strict.returncode == 0, "proved": "PROVED" in proof.stdout,
+        "frame_preserving": contract,
         "kernel": str(kernel_path), "ssa": str(ssa_path),
         "sha256": hashlib.sha256(kernel_path.read_bytes()).hexdigest(),
         "demanded_selects": sum(op["opcode"] == "demanded_packet_select"
                                 for op in json.loads(ssa_path.read_text())["ssa_ops"]),
     }
+
+
+def memory_contract(kernel_path: Path):
+    """Whether the kernel keeps the frame-preserving contract (header and tree intact), on both
+    layouts, via scripts/memory_contract_report.py (PR #262). None if that tool is absent."""
+    if not (ROOT / "scripts" / "memory_contract_report.py").exists():
+        return None
+    run = subprocess.run([sys.executable, "-m", "scripts.memory_contract_report", "--kernel", str(kernel_path),
+                          "--contract", "frame-preserving", "--enforce"], cwd=ROOT, capture_output=True, text=True)
+    return run.returncode == 0
 
 
 def first_divergence(a: Path, b: Path):
