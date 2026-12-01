@@ -49,6 +49,9 @@ impl SsaTickTockKernelBuilder {
         if self.config.spec.shallow_packet_groups.iter().any(|&n| n > 0) {
             self.emit_packet_setup(self.config.spec.shallow_packet_table());
         }
+        for record in self.config.spec.packet_records.clone() {
+            self.emit_packet_setup(record.table());
+        }
 
         // Main loop
         let tree_height = self.config.spec.tree_height();
@@ -1699,16 +1702,23 @@ impl SsaTickTockKernelBuilder {
         let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
         let (mixed, values) = self.emit.fresh_vector_group();
         let descendants: Vec<_> = (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect();
+        let anchor = table.anchor.map(|a| (a.field, self.emit.fresh_vector_group()));
         let zero = self.zero_vreg.unwrap();
         for (lane, address) in addresses.into_iter().enumerate() {
             self.emit.set_next_mem_loc(table.read_location());
             let packet = self.emit.emit_vload(address);
             let words = self.emit.decompose_vector(packet);
             // The parent transpose also performs the node XOR.
-            self.emit.emit_alu_into(Opcode::Xor, words[0], incoming[lane], values[lane]);
-            for (word, (_, lanes)) in words[1..].iter().zip(&descendants) {
-                self.emit.emit_alu_into(Opcode::Add, *word, zero, lanes[lane]);
+            self.emit.emit_alu_into(Opcode::Xor, words[table.field(0)], incoming[lane], values[lane]);
+            for (role, (_, lanes)) in descendants.iter().enumerate() {
+                self.emit.emit_alu_into(Opcode::Add, words[table.field(role + 1)], zero, lanes[lane]);
             }
+            if let Some((field, (_, lanes))) = &anchor {
+                self.emit.emit_alu_into(Opcode::Add, words[*field], zero, lanes[lane]);
+            }
+        }
+        if let Some((_, (vector, _))) = anchor {
+            self.ctx.packet_anchor[g] = Some(vector);
         }
         self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
         self.ctx.packet_mixed[g] = true;
@@ -1890,7 +1900,16 @@ impl SsaTickTockKernelBuilder {
                     if let Some((stride, base)) = packet_terms {
                         let round = self.emit.current_round.unwrap();
                         self.ctx.last_gather_round[g] = Some(round);
-                        let addr = if let Some((prior, depth, _, terms)) =
+                        let anchored = self.config.spec.packet_record_lookup(tree_depth) == super::config::RecordLookup::Anchor;
+                        let addr = if anchored {
+                            let anchor = self.ctx.packet_anchor[g].take().unwrap();
+                            let path = &self.ctx.path_bits[g];
+                            let (left, right) = (path[tree_depth - 2], path[tree_depth - 1]);
+                            let two = self.ctx.v_2.unwrap();
+                            let digit = self.emit.emit_fma(left, two, right);
+                            let negative_stride = self.v_constant(-(table.stride() as i64));
+                            self.emit.emit_fma(digit, negative_stride, anchor)
+                        } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix)
                         {
                             let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms);
