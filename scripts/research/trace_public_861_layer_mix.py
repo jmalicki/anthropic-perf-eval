@@ -47,7 +47,7 @@ def varying_xors(code):
     return choices
 
 
-def audit(code, varying, seed):
+def audit(code, varying, seed, packet_sites=None):
     random.seed(seed)
     tree = f.Tree.generate(10)
     inp = f.Input.generate(tree, 256, 16)
@@ -80,7 +80,9 @@ def audit(code, varying, seed):
                                 assert x != y and (r, lane) not in observed
                                 operand = 2 if x == node else 3
                                 register = slot[operand] + i
-                                src_pc, op, offset, addr = writers[register]
+                                src_pc, op, offset, addr, source_slot = writers[
+                                    register
+                                ]
                                 if (
                                     (pc, j) in varying
                                     and engine == "alu"
@@ -96,6 +98,12 @@ def audit(code, varying, seed):
                                         lane,
                                     )
                                     scheme = "packet field 2"
+                                    if packet_sites is not None and r == 14:
+                                        packet_sites[lane] = (
+                                            src_pc,
+                                            "load",
+                                            source_slot,
+                                        )
                                 observed[r, lane] = (scheme, pc, j, src_pc, addr)
                     writes, _ = slot_effects(engine, slot)
                     for addr, width in writes:
@@ -105,7 +113,7 @@ def audit(code, varying, seed):
                                 if slot[0] == "vload"
                                 else None
                             )
-                            pending[addr + i] = (pc, slot[0], i, memory)
+                            pending[addr + i] = (pc, slot[0], i, memory, j)
             writers.update(pending)
             return super().step(bundle, core)
 

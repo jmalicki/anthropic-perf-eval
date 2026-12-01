@@ -1159,7 +1159,7 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 #[pyfunction]
 #[pyo3(signature = (forest_height, n_nodes, batch_size, rounds, enable_valu_shift=true, verbose=true, use_cpsat=false, cpsat_time_limit=600.0, per_section_optimize_secs=None, output_json=None, tree_reduce_max_depth=3, const_choice="optimize", select_choice="optimize", valu_shift="optimize", *,
     merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_records=None, emit_only=false, packet_third_level_groups=None, packet_layout="packed", raw_root_groups=0, shallow_packet_groups=None, transform=None, transform_plan=None, early_branch_bit_groups=None, affine_packet_limit=None, two_bit_path_prefix=None, route_lane_site=None, pack_xor_prefix=None, packet_grandchild_bank_limit=None, shared_route=None, deep_pointer_mode="off", deep_pointer_prefix=None, packet_address_reuse_prefix=None, packet_address_flow_bias=false, packet_address_full_bias_sites=None, _deep_pointer_research_header=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, index_early_terms="none", select_xor_pushdown="none",
-    cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None, route_lane_sites=None, address_forms=None, emit_pauses=true, execution_contract=None))]
+    cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None, route_lane_sites=None, address_forms=None, emit_pauses=true, execution_contract=None, encoded_gather_depth=None, encoded_gather_in_place=false))]
 pub fn build_tick_tock_kernel_ssa<'py>(
     py: Python<'py>,
     forest_height: usize,
@@ -1268,6 +1268,8 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     address_forms: Option<std::collections::BTreeMap<u32, String>>,
     emit_pauses: bool,
     execution_contract: Option<&str>,
+    encoded_gather_depth: Option<usize>,
+    encoded_gather_in_place: bool,
 ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyDict>)> {
     let address_forms_map: std::collections::BTreeMap<u32, char> = address_forms
         .unwrap_or_default()
@@ -1496,6 +1498,8 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 deep_pointer_mode, _deep_pointer_research_header)
                 .map_err(pyo3::exceptions::PyValueError::new_err)?,
             deep_pointer_prefix,
+            encoded_gather_depth,
+            encoded_gather_in_place,
             packet_address_reuse_prefix,
             packet_address_flow_bias,
             packet_address_full_bias_sites: packet_address_full_bias_sites.unwrap_or_default(),
@@ -1688,9 +1692,26 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         ctx.tree_access = builder.take_tree_access_transform_input();
         ctx.run_unplaced_pipeline(compiler.enable_ssa_dce)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        let graph = crate::schedule_output::unplaced_ssa_json(
+        let mut graph = crate::schedule_output::unplaced_ssa_json(
             &ctx.ops, forest_height, batch_size, rounds,
         );
+        let aliases: std::collections::BTreeMap<_, Vec<_>> = ctx.vector_group_lanes.iter()
+            .map(|(vector, lanes)| (vector.id, lanes.iter().map(|lane| lane.id).collect()))
+            .collect();
+        graph["vector_group_lanes"] = serde_json::json!(aliases);
+        let spec = &builder.config.spec;
+        let mut consumers = Vec::new();
+        for round in 0..spec.rounds {
+            let depth = spec.round_depth(round);
+            if depth > 0 {
+                for group in 0..spec.n_groups() {
+                    if spec.raw_gather_site(round, group) {
+                        consumers.push((depth, round, group));
+                    }
+                }
+            }
+        }
+        graph["raw_gather_consumers"] = serde_json::json!(consumers);
         std::fs::write(output, graph.to_string())
             .map_err(|err| pyo3::exceptions::PyIOError::new_err(err.to_string()))?;
         return Ok((PyList::empty(py), PyDict::new(py)));
