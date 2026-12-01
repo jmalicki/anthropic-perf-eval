@@ -99,6 +99,8 @@ proposal has higher cycles and peak scratch than the earlier 31-bank group 9
 witness. All three rebuilt kernels passed the strict frozen harness, exact
 edge checks, and full graded frame equivalence against native scratch on
 both layouts. The control tapes matched their archived instruction digests.
+The reproduction command rebuilds and verifies both controls using the
+current SSA and machine tapes.
 [Portfolio measurements and measured frontier](stage1-r7-bank-portfolio-results.json)
 
 ```sh

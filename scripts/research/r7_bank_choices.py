@@ -93,17 +93,6 @@ def strict_replay(name, out):
     return {"strict_frozen": "passed"}
 
 
-def verify_control(capture, scratch, name, out, strict, measured, archived):
-    prior = archived.get(name, {})
-    if (prior.get("instruction_sha256") == measured["instruction_sha256"]
-            and prior.get("strict_frozen") == "passed"
-            and prior.get("temporal_frame") == ["proved", "proved"]):
-        keys = ("exact_edges", "exact_memory_edges", "temporal_frame", "strict_frozen")
-        strict_result = strict_replay(name, out) if strict else {}
-        return {k: prior[k] for k in keys} | strict_result | {"reused_control_evidence": True}
-    return verify(capture, scratch, name, out, strict)
-
-
 def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=False, portfolio_from=None):
     """Check both representations, then rebuild at most budget non-prefix covers."""
     from scheduler_rs import ScratchBudgetExceeded
@@ -128,7 +117,6 @@ def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=Fals
     if len(baseline_banks) != GROUPS:
         raise ValueError("R7 search requires a fully banked incumbent across all 32 groups")
     projection = phase_limits(bank, scratch, forms)
-    archived = {}
     portfolio = None
     # Python and native OR-Tools may use different shared libraries.
     with multiprocessing.get_context("spawn").Pool(1) as pool:
@@ -162,11 +150,10 @@ def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=Fals
               "incumbent": seed, "scratch": control, "proposals": []}
     if portfolio is not None:
         report["portfolio"] = portfolio | {"anchor_source": Path(portfolio_from).name}
-    controls_match = all(archived.get(name, {}).get("instruction_sha256") == measured["instruction_sha256"]
-                         for name, measured in (("incumbent", seed), ("scratch", control)))
-    control_evidence = archived if controls_match else {}
-    seed.update(verify_control(bank, scratch, "incumbent", out, strict, seed, control_evidence))
-    control.update(verify_control(scratch, scratch, "scratch", out, strict, control, control_evidence))
+    # The archive provides diversity anchors. Current control proofs use the
+    # rebuilt SSA and machine tapes.
+    seed.update(verify(bank, scratch, "incumbent", out, strict))
+    control.update(verify(scratch, scratch, "scratch", out, strict))
     if portfolio is not None:
         seed.update(projection.metrics(model.baseline))
         scratch_ids = tuple(p for p, (_, name, _) in forms.items() if name == "scratch")
