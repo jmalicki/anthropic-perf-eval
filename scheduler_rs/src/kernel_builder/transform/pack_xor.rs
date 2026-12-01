@@ -13,9 +13,6 @@ use super::memory_bank_select::{fixed_address, fixed_windows, select_site, Site,
 
 /// `child_arm_banks` mask selecting the bit-addressed memory route instead of banked arms.
 pub(crate) const ROUTE_MASK: u8 = 4;
-
-/// Routed sites rotate over this many (bank, sink) window pairs (the 880 rotates 4 banks at R7).
-const ROUTE_BANKS: usize = 4;
 use super::route_produced_lanes::unpack;
 use super::surgery::{Finished, Stamp, Surgery};
 use super::temporary_memory::TemporaryMemory;
@@ -404,7 +401,7 @@ pub(crate) fn apply_pack_xor_banks(
     let facts = ValueFacts::compute(&graph, Some(zero), &layout, &[]);
     let mut counts = BTreeMap::<Option<usize>, (usize, usize)>::new();
     let mut selected = Vec::new();
-    let mut route_order: Vec<(MemRegion, i64, i64)> = Vec::new();
+    let mut route_keys = HashSet::new();
     let mut route_sites = 0usize;
     let mut matched = HashSet::new();
     for (xor, live) in graph.live().into_iter().enumerate() {
@@ -435,38 +432,15 @@ pub(crate) fn apply_pack_xor_banks(
             let windows: Vec<_> =
                 fixed_windows(&graph, &facts, memory.as_ref().unwrap(), &layout, at).collect();
             let pairs = route_pairs(&windows);
-            // Rotate over up to ROUTE_BANKS (bank, sink) pairs so consecutive routed groups do
-            // not serialise on one bank. A new pair must not overlap any pair already in use;
-            // once ROUTE_BANKS pairs exist, site k reuses pair k mod ROUTE_BANKS if it is still
-            // leased here, else any leased pair in use. Each pair costs two 8-word address
-            // vectors of scratch for the rest of the routed span.
-            let overlaps = |p: &RouteArms, k: &(MemRegion, i64, i64)| {
-                p.region == k.0
-                    && [p.bank, p.sink]
-                        .iter()
-                        .any(|&a| [k.1, k.2].iter().any(|&b| (a - b).abs() < VLEN as i64))
-            };
-            let in_use = |p: &RouteArms| route_order.contains(&(p.region, p.bank, p.sink));
-            let choice = if route_order.len() < ROUTE_BANKS {
-                pairs
-                    .iter()
-                    .position(|p| !route_order.iter().any(|k| overlaps(p, k)))
-                    .or_else(|| pairs.iter().position(|p| in_use(p)))
-            } else {
-                let want = route_order[route_sites % ROUTE_BANKS];
-                pairs
-                    .iter()
-                    .position(|p| (p.region, p.bank, p.sink) == want)
-                    .or_else(|| pairs.iter().position(|p| in_use(p)))
-            };
-            let route = choice
+            // Reuse a pair an earlier route site took, so the address vectors are shared.
+            let route = pairs
+                .iter()
+                .position(|p| route_keys.contains(&(p.region, p.bank, p.sink)))
+                .or(if pairs.is_empty() { None } else { Some(0) })
                 .map(|i| pairs.into_iter().nth(i).unwrap())
                 .ok_or("no two disjoint leased windows for a routed child select")?;
+            route_keys.insert((route.region, route.bank, route.sink));
             route_sites += 1;
-            let key = (route.region, route.bank, route.sink);
-            if !route_order.contains(&key) {
-                route_order.push(key);
-            }
             if !matched.insert(coordinate.unwrap()) {
                 return Err("ambiguous packet child site".into());
             }
