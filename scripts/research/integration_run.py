@@ -48,8 +48,24 @@ INCUMBENT = 893  # W8: HR + PI + child-first + least-contended-8 (frontier/893-n
 R15_8 = [[15, 31, 2], [15, 30, 2], [15, 26, 2], [15, 29, 2], [15, 24, 2], [15, 25, 2], [15, 27, 2], [15, 28, 2]]
 R15_16 = R15_8 + [[15, 23, 2], [4, 30, 2], [4, 31, 2], [15, 16, 2], [15, 17, 2], [15, 20, 2], [15, 22, 2], [4, 20, 2]]
 # W8's windowed FLOW chooser (window 32) on the 895, printed order.
-W16 = [[15, 31, 2], [15, 30, 2], [15, 26, 2], [15, 29, 2], [15, 24, 2], [15, 25, 2], [15, 27, 2], [15, 28, 2],
-       [4, 30, 2], [4, 31, 2], [15, 16, 2], [15, 17, 2], [15, 22, 2], [4, 29, 2], [4, 21, 2], [15, 21, 2]]
+W16 = [
+    [15, 31, 2],
+    [15, 30, 2],
+    [15, 26, 2],
+    [15, 29, 2],
+    [15, 24, 2],
+    [15, 25, 2],
+    [15, 27, 2],
+    [15, 28, 2],
+    [4, 30, 2],
+    [4, 31, 2],
+    [15, 16, 2],
+    [15, 17, 2],
+    [15, 22, 2],
+    [4, 29, 2],
+    [4, 21, 2],
+    [15, 21, 2],
+]
 R4_8 = [[4, 30, 2], [4, 31, 2], [4, 20, 2], [4, 24, 2], [4, 29, 2], [4, 21, 2], [4, 26, 2], [4, 0, 2]]
 
 FEATURES = {
@@ -87,13 +103,11 @@ def options_for(base: dict, names: list[str], features: dict) -> dict:
 
 def usable(features: dict) -> dict:
     """Drop site-list features whose lists are still empty."""
-    return {n: f for n, f in features.items()
-            if all(v for v in f.get("extend", {}).values())}
+    return {n: f for n, f in features.items() if all(v for v in f.get("extend", {}).values())}
 
 
 def instr_sha(instrs) -> str:
-    """Instruction-list sha256 of a SAVED kernel's `instrs` (the in-memory list from the build
-    can hash differently for the same program; always hash what was saved)."""
+    """Instruction-list sha256 of a SAVED kernel's `instrs` (what a pin test reads back)."""
     return hashlib.sha256(json.dumps(instrs, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
 
 
@@ -109,24 +123,45 @@ def finish_best(arm: str, rows: dict, out: Path, control_rows: dict | None) -> d
     best_label = min(good, key=lambda k: (good[k]["cycles"], good[k]["lanes"]))
     best = good[best_label]
     instrs = best["instrs"]
-    summary = {"arm": arm, "min": best["cycles"], "list": sorted(r["cycles"] for r in good.values()),
-               "failed": sorted(k for k in rows if k not in good), "best_setting": best_label,
-               "lanes": best["lanes"], "idle_lanes": best["idle_lanes"], "peak_scratch": best["peak_scratch"],
-               **counts(instrs), "kernel": best["kernel"], "scheduler_json": best["scheduler_json"],
-               "instr_sha": instr_sha(json.loads(Path(best["kernel"]).read_text())["instrs"])}
+    summary = {
+        "arm": arm,
+        "min": best["cycles"],
+        "list": sorted(r["cycles"] for r in good.values()),
+        "failed": sorted(k for k in rows if k not in good),
+        "best_setting": best_label,
+        "lanes": best["lanes"],
+        "idle_lanes": best["idle_lanes"],
+        "peak_scratch": best["peak_scratch"],
+        **counts(instrs),
+        "kernel": best["kernel"],
+        "scheduler_json": best["scheduler_json"],
+        "instr_sha": instr_sha(json.loads(Path(best["kernel"]).read_text())["instrs"]),
+    }
     if control_rows and best_label in control_rows and "instrs" in control_rows[best_label]:
         summary["first_divergence"] = first_divergence(control_rows[best_label]["instrs"], instrs)
-    strict = subprocess.run(["sh", "scripts/check_upstream.sh", "--strict", "--kernel", best["kernel"]],
-                            cwd=ROOT, capture_output=True, text=True)
+    strict = subprocess.run(
+        ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", best["kernel"]],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
     summary["strict_upstream"] = strict.returncode == 0
     if (ROOT / "scripts" / "memory_contract_report.py").exists():
-        mc = subprocess.run([sys.executable, "-m", "scripts.memory_contract_report", "--kernel", best["kernel"]],
-                            cwd=ROOT, capture_output=True, text=True)
+        mc = subprocess.run(
+            [sys.executable, "-m", "scripts.memory_contract_report", "--kernel", best["kernel"]],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
         summary["memory_contract"] = mc.stdout.strip().splitlines()[-1] if mc.stdout.strip() else mc.stderr[-200:]
     else:
         summary["memory_contract"] = "unknown (scripts/memory_contract_report.py not on this branch)"
-    fl = subprocess.run([sys.executable, "-m", "scripts.research.endpoint_fill", best["kernel"], "--candidates", "none"],
-                        cwd=ROOT, capture_output=True, text=True)
+    fl = subprocess.run(
+        [sys.executable, "-m", "scripts.research.endpoint_fill", best["kernel"], "--candidates", "none"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
     floor_line = [l for l in fl.stdout.splitlines() if l.startswith("base")]
     summary["window_floor"] = int(floor_line[0].split()[6]) if floor_line else None
     if best["cycles"] < INCUMBENT and summary["strict_upstream"]:
@@ -205,8 +240,12 @@ def run_16(base_plan: dict, features: dict, out: Path, encoding: str, log, arms_
     best = min(results, key=lambda s: s["score"])
     current = tuple(best["arm"].split("+")) if best["arm"] != "control" else ()
     while True:
-        cands = [n for n in names if n not in current
-                 and not (features[n].get("dose") == "R15" and any(features[c].get("dose") == "R15" for c in current))]
+        cands = [
+            n
+            for n in names
+            if n not in current
+            and not (features[n].get("dose") == "R15" and any(features[c].get("dose") == "R15" for c in current))
+        ]
         trials = [arm(tuple(current) + (n,)) for n in cands]
         if not trials:
             break
@@ -217,10 +256,22 @@ def run_16(base_plan: dict, features: dict, out: Path, encoding: str, log, arms_
     return results
 
 
-SMALL_FLAGS = dict(use_greedy=True, greedy_barriers="none", greedy_priority="wavefront", greedy_split_shift=True,
-                   pressure_inflation_threshold=0.95, greedy_load_priority="final-last", greedy_groups_in_flight=32,
-                   greedy_stagger_cycles=9, merge_hash_stages=True, index_form="mirrored", greedy_justify=10,
-                   values_only=True, cached_select="bits-flow", select_bit_source="path")
+SMALL_FLAGS = dict(
+    use_greedy=True,
+    greedy_barriers="none",
+    greedy_priority="wavefront",
+    greedy_split_shift=True,
+    pressure_inflation_threshold=0.95,
+    greedy_load_priority="final-last",
+    greedy_groups_in_flight=32,
+    greedy_stagger_cycles=9,
+    merge_hash_stages=True,
+    index_form="mirrored",
+    greedy_justify=10,
+    values_only=True,
+    cached_select="bits-flow",
+    select_bit_source="path",
+)
 
 
 def run_small(features: dict, out: Path, log) -> list[dict]:
@@ -237,13 +288,20 @@ def run_small(features: dict, out: Path, log) -> list[dict]:
             opts = options_for(plan["build_options"], names, features)
             rows = run_arm(f"r{rounds}-{name}", {"build_options": opts}, opts, rounds, d, None, points)
             good = [r["cycles"] for r in rows.values() if r.get("proved") and r.get("passed")]
-            arms[name] = {"min": min(good) if good else None, "list": sorted(good),
-                          "failed": sorted(k for k, r in rows.items() if not (r.get("proved") and r.get("passed")))}
+            arms[name] = {
+                "min": min(good) if good else None,
+                "list": sorted(good),
+                "failed": sorted(k for k, r in rows.items() if not (r.get("proved") and r.get("passed"))),
+            }
             for r in rows.values():
                 r.pop("instrs", None)
             (d / "rows.json").write_text(json.dumps(rows, indent=1))
-        s = {"rounds": rounds, "features": small_features, **arms,
-             "all_on_worse": (arms["all-on"]["min"] or 10**9) > (arms["control"]["min"] or 10**9)}
+        s = {
+            "rounds": rounds,
+            "features": small_features,
+            **arms,
+            "all_on_worse": (arms["all-on"]["min"] or 10**9) > (arms["control"]["min"] or 10**9),
+        }
         log(s)
         results.append(s)
     return results
@@ -256,8 +314,11 @@ def main() -> int:
     ap.add_argument("--plan", type=Path, default=PLAN)
     ap.add_argument("--out", type=Path, default=ROOT / "artifacts" / "integration")
     ap.add_argument("--dry-run", action="store_true", help="print the arms that would be built")
-    ap.add_argument("--keep-all", action="store_true",
-                    help="keep every setting's kernel and scheduler JSON (default: each arm's best only)")
+    ap.add_argument(
+        "--keep-all",
+        action="store_true",
+        help="keep every setting's kernel and scheduler JSON (default: each arm's best only)",
+    )
     ap.add_argument("--arms", nargs="*", help="build only these arms ('+'-joined feature names; '' = control)")
     args = ap.parse_args()
     global KEEP_ALL
@@ -271,10 +332,33 @@ def main() -> int:
         entry = {"git_sha": sha, "argv": sys.argv, **entry}
         with log_path.open("a") as f:
             f.write(json.dumps(entry) + "\n")
-        print(json.dumps({k: entry.get(k) for k in ("arm", "rounds", "min", "list", "lanes", "idle_lanes",
-                                                     "load", "store", "flow", "peak_scratch", "first_divergence",
-                                                     "strict_upstream", "window_floor", "control", "all-on",
-                                                     "warning") if k in entry}), flush=True)
+        print(
+            json.dumps(
+                {
+                    k: entry.get(k)
+                    for k in (
+                        "arm",
+                        "rounds",
+                        "min",
+                        "list",
+                        "lanes",
+                        "idle_lanes",
+                        "load",
+                        "store",
+                        "flow",
+                        "peak_scratch",
+                        "first_divergence",
+                        "strict_upstream",
+                        "window_floor",
+                        "control",
+                        "all-on",
+                        "warning",
+                    )
+                    if k in entry
+                }
+            ),
+            flush=True,
+        )
 
     print("features:", list(features), flush=True)
     if args.dry_run:
