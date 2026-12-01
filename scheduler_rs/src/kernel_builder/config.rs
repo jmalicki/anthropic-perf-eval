@@ -1238,6 +1238,64 @@ impl ProblemSpec {
         Ok(())
     }
 
+    /// A record table resident in tree memory (`PacketRecord::tree_resident`) overwrites tree
+    /// words for good. Legal only when the contract may write the tree, and only over words
+    /// nothing reads after the table's setup: every visit to a level the table covers is
+    /// served without a raw tree read, every earlier setup that reads those words is emitted
+    /// before this one, and no encoded gather stages that level.
+    fn check_tree_resident_record(&self, index: usize, record: &PacketRecord, table: PacketTable) -> Result<(), String> {
+        use crate::kernel_builder::memory_contract::benchmark::TREE;
+        if !self.memory_contract.may_write(TREE) {
+            return Err(format!(
+                "tree-resident packet record at depth {} overwrites the tree; the memory contract does not allow it \
+                 (use the graded contract)", record.depth));
+        }
+        if record.offset != 0 || record.lease_values || record.tree_lease.is_some() || record.lookbehind
+            || record.shared.is_some()
+        {
+            return Err(format!("tree-resident packet record at depth {} must have offset 0 and no lease, \
+                lookbehind or shared layout", record.depth));
+        }
+        let lo = table.offset;
+        let hi = table.read_end();
+        if hi > self.n_nodes {
+            return Err(format!("tree-resident packet record at depth {} ends at heap word {hi}, past the tree", record.depth));
+        }
+        let level = |depth: usize| ((1usize << depth) - 1, (1usize << (depth + 1)) - 1);
+        let overlaps = |(a, b): (usize, usize)| a < hi && lo < b;
+        for rnd in 0..self.rounds {
+            let depth = self.round_depth(rnd);
+            if !overlaps(level(depth)) {
+                continue;
+            }
+            for g in 0..self.n_groups() {
+                let served = self.packet_visit_for(rnd, g).is_some_and(|(t, count, levels)| {
+                    g < count && depth < t.depth + self.packet_levels_for_group(levels, g)
+                        && self.packet_group_reads(t, depth, g)
+                });
+                if !served && self.access_encoding(rnd, depth, g) == AccessEncoding::Gather {
+                    return Err(format!(
+                        "tree-resident packet record at depth {} covers heap [{lo}, {hi}), which round {rnd} \
+                         group {g} still gathers from", record.depth));
+                }
+            }
+        }
+        if self.encoded_gather_depth.is_some_and(|depth| overlaps(level(depth))) {
+            return Err(format!("tree-resident packet record at depth {} covers the encoded gather level", record.depth));
+        }
+        for later in &self.packet_records[index + 1..] {
+            let source = later.table(self.batch_size);
+            let parents = 1usize << source.depth;
+            let band = (parents - 1, parents - 1 + source.record_words() * parents);
+            if overlaps(band) {
+                return Err(format!(
+                    "packet record at depth {} reads tree words that the tree-resident record at depth {} \
+                     overwrites; list the tree-resident record after it", later.depth, record.depth));
+            }
+        }
+        Ok(())
+    }
+
     fn check_packet_records(&self) -> Result<(), String> {
         if self.packet_records.is_empty() {
             return Ok(());
@@ -1295,6 +1353,9 @@ impl ProblemSpec {
                 }
             }
             let table = record.table(self.batch_size);
+            if record.tree_resident.is_some() {
+                self.check_tree_resident_record(i, record, table)?;
+            }
             if let Some(lease) = record.tree_lease {
                 use crate::types::VLEN;
                 if !record.lease_values || (!record.lookbehind && !lease.tree_first)
@@ -1320,8 +1381,9 @@ impl ProblemSpec {
                         record.depth));
                 }
             }
-            if (table.offset < table.read_prefix() && !record.tree_lease.is_some_and(|lease| lease.tree_first))
-                || table.read_end() > capacity
+            if record.tree_resident.is_none()
+                && ((table.offset < table.read_prefix() && !record.tree_lease.is_some_and(|lease| lease.tree_first))
+                    || table.read_end() > capacity)
             {
                 return Err(format!("full vector read for packet record at depth {} escapes its {}-word input lease",
                     table.depth, capacity));
