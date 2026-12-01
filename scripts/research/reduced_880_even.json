@@ -1,0 +1,93 @@
+{
+  "program_sha256": "40df13783044d0d9f41c58cf749978663383cef8e956a02171d736581c64cfb4",
+  "pointer_words": [
+    570,
+    572,
+    574,
+    576
+  ],
+  "boolean_words": [
+    16,
+    18,
+    20,
+    22
+  ],
+  "observables": [
+    894,
+    896,
+    898,
+    900,
+    914,
+    916,
+    918,
+    920
+  ],
+  "oracle": "880-even-packet",
+  "start_pc": 37,
+  "endpoints": [
+    {
+      "slot": [
+        38,
+        "alu",
+        10
+      ],
+      "lanes": [
+        0
+      ]
+    },
+    {
+      "slot": [
+        39,
+        "alu",
+        7
+      ],
+      "lanes": [
+        0
+      ]
+    },
+    {
+      "slot": [
+        40,
+        "alu",
+        5
+      ],
+      "lanes": [
+        0
+      ]
+    },
+    {
+      "slot": [
+        41,
+        "alu",
+        3
+      ],
+      "lanes": [
+        0
+      ]
+    },
+    {
+      "slot": [
+        51,
+        "flow",
+        0
+      ],
+      "lanes": [
+        0,
+        2,
+        4,
+        6
+      ]
+    }
+  ],
+  "live_in_words": [
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+  ],
+  "memory_immutable": true
+}
