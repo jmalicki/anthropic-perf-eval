@@ -855,7 +855,21 @@ def check_cse_pure_op(ctx=None) -> tuple[str, str, float, dict]:
 def check_header_read(ctx=None) -> tuple[str, str, float, dict]:
     """R30 (transform header-read): lane k of `vload` through the zero register is the word a
     scalar `load` of the constant header address k reads, for k = 0..7, with no store in
-    between (one memory version); and `p + 0 = p` mod 2^32 (zero-offset address)."""
+    between (one memory version); and `p + 0 = p` mod 2^32 (zero-offset address).
+
+    This is close to a tautology (mem[0 + k] = mem[k]): it records the arithmetic only. The
+    real preconditions are discharged elsewhere, not here:
+    * the zero word holds 0 when the vload issues: the allocator reserves scratch word 0
+      (address assignment starts at 1 and keeps `zero_vreg` live over the whole program),
+      and the vload's only address operand is `zero_vreg`;
+    * no store reaches words 0..7 before the vload: `header_read.rs` only takes header loads
+      that precede the first memory write in program order, and the vload carries the
+      header MemLocation so memory edges order it against later stores;
+    * all 8 words are in bounds on both layouts and fields 4, 5, 6 agree: memory images of
+      problem.py (8-word header) and the frozen 7-word header;
+    * end to end, per build: `verification.kernel_dataflow` proves the lowered kernel equal
+      to its SSA program on both layouts, and `verification.ssa_equivalence` (2 and 4 rounds)
+      the transformed program equal to the untransformed one."""
     word = BitVecSort(WIDTH)
     mem = Array("mem", word, word)
     zero = BitVecVal(0, WIDTH)  # scratch[zero_vreg] while the zero word is reserved
@@ -872,8 +886,8 @@ def check_pointer_increment(ctx=None) -> tuple[str, str, float, dict]:
 
 def check_header_read_needs_zero_word(ctx=None) -> tuple[str, str, float, dict]:
     """R30-needs-zero-word: if scratch word 0 no longer holds 0 when the vload issues, its lanes
-    are other words (SAT): the rewrite relies on the zero word being reserved (never written)
-    or on the vload issuing before any write to it."""
+    are other words (SAT). Trivially satisfiable; it documents the dependence on the zero-word
+    reservation (see R30), which the allocator, not this check, guarantees."""
     word = BitVecSort(WIDTH)
     mem = Array("mem", word, word)
     z = _bv("z")
