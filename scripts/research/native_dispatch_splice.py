@@ -225,13 +225,29 @@ def splice(fixture):
             return (op, scratch_map[operands[0]])
         return tuple(slot)
 
-    fragment = [
-        {
-            engine: [translate_slot(slot, engine) for slot in slots]
-            for engine, slots in bundle.items()
-        }
-        for bundle in materialize_from_bits(base - 1, True)[1:]
-    ]
+    # Each source is an SSA-proved bit, so the formed key is already 0..7.
+    # Replace masked aliases with the corresponding key lanes and coissue
+    # their target constants with the preceding FMA.
+    logical_fragment = list(materialize_from_bits(base - 2, True)[1:])
+    normalization = logical_fragment.pop(3)
+    assert len(normalization["alu"]) == 8 and "load" not in logical_fragment[2]
+    logical_fragment[2] = dict(logical_fragment[2], load=normalization["load"])
+    aliases = dict(zip(range(96, 104), (1, 3, 5, 7, 2, 4, 6, 8)))
+    fragment = []
+    for bundle in logical_fragment:
+        translated = {}
+        for engine, slots in bundle.items():
+            remapped = []
+            for slot in slots:
+                if engine == "alu":
+                    slot = (
+                        slot[0],
+                        slot[1],
+                        *(aliases.get(value, value) for value in slot[2:]),
+                    )
+                remapped.append(translate_slot(slot, engine))
+            translated[engine] = remapped
+        fragment.append(translated)
     remove = {
         index
         for index in candidate["old_select_ops"]
@@ -288,14 +304,14 @@ def splice(fixture):
                 ("const", zero_address, 0),
             ]
         image.append({engine: slots for engine, slots in bundle.items() if slots})
-    assert len(image) == 1161 and len(kernel["instrs"]) == 895
+    assert len(image) == 1160 and len(kernel["instrs"]) == 895
     return image, {
         "cut": cut_cycle,
         "capture": capture_cycle,
         "saved": saved,
         "fields": output_addresses,
         "base_pc": base,
-        "extra_dynamic_cycles": 14,
+        "extra_dynamic_cycles": 13,
     }
 
 

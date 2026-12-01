@@ -13,5 +13,16 @@ def test_fixed_image_splice_dual_layout():
 
     image, metadata = splice(fixture)
     assert metadata["cut"] == 831 and metadata["capture"] == 787
-    assert metadata["extra_dynamic_cycles"] == 14
-    assert simulator_check(image)["cycles"] == 909
+    assert metadata["extra_dynamic_cycles"] == 13
+    assert simulator_check(image)["cycles"] == 908
+
+
+def test_boolean_key_needs_no_mask():
+    import z3
+
+    high, middle, low = z3.BitVecs("key_high key_middle key_low", 32)
+    key = 4 * high + 2 * middle + low
+    solver = z3.SolverFor("QF_BV")
+    solver.add(*(z3.Or(bit == 0, bit == 1) for bit in (high, middle, low)))
+    solver.add((key & 7) != key)
+    assert solver.check() == z3.unsat
