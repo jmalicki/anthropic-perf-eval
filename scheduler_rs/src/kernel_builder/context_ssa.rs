@@ -128,6 +128,8 @@ pub struct SsaScratchContext {
     pub packet_anchor_rows: Vec<Vec<VReg>>,
     /// Shared address vectors by restored values-bank start.
     pub packet_anchor_bank_setup: std::collections::BTreeMap<usize, (VReg, VReg, VReg)>,
+    /// Per single-anchor bank k: its eight word addresses (`PacketRecord::anchor_bank_count`).
+    pub single_anchor_banks: std::collections::BTreeMap<usize, Vec<VReg>>,
     /// The producer has already mixed its node into the round input.
     pub packet_mixed: Vec<bool>,
     pub all_val: Vec<Option<VReg>>,   // [n_groups] - val vectors
@@ -259,6 +261,7 @@ impl SsaScratchContext {
             packet_anchors: vec![Vec::new(); n_groups],
             packet_anchor_rows: vec![Vec::new(); n_groups],
             packet_anchor_bank_setup: Default::default(),
+            single_anchor_banks: Default::default(),
             packet_mixed: vec![false; n_groups],
             all_val: vec![None; n_groups],
             path_bits: vec![Vec::new(); n_groups],

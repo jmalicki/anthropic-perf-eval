@@ -1811,13 +1811,19 @@ impl SsaTickTockKernelBuilder {
             self.config.spec.packet_strided_parity(round + 1, g).is_some()
         });
         let bank_anchors = self.config.spec.packet_anchor_bank(table.depth, g).is_some();
+        let single_bank = table.anchor.filter(|_| !bank_anchors).and_then(|anchor| {
+            let count = self.config.spec.packet_records.iter()
+                .find(|r| r.depth == table.depth)?.anchor_bank_count?;
+            Some((anchor.field, g % count))
+        });
+        let bank_words = single_bank.map(|(_, bank)| self.single_anchor_bank(bank));
         let mut packets = Vec::new();
         let descendants: Vec<_> = if strided {
             Vec::new()
         } else {
             (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect()
         };
-        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors)
+        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors && single_bank.is_none())
             .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
@@ -1833,6 +1839,11 @@ impl SsaTickTockKernelBuilder {
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
             }
+            if let (Some((field, bank)), Some(addresses)) = (single_bank, bank_words.as_ref()) {
+                // Right after the load, before the next overlapping one (packet_select).
+                self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, (VLEN * bank + lane) as i64));
+                self.emit.emit_store(addresses[lane], words[table.read_prefix() + field]);
+            }
             if strided {
                 packets.push((packet, words));
             }
@@ -1844,9 +1855,35 @@ impl SsaTickTockKernelBuilder {
             self.ctx.packet_select_inputs[g] = packets;
         }
         self.ctx.packet_anchors[g] = pointers.into_iter().map(|(_, (vector, _))| vector).collect();
+        if let (Some((_, bank)), Some(addresses)) = (single_bank, bank_words) {
+            // Read the bank back at once, so a later group may reuse it (exact memory edges
+            // order the next group's stores after this load).
+            self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, (VLEN * bank) as i64, VLEN as u32));
+            self.ctx.packet_anchors[g] = vec![self.emit.emit_vload(addresses[0])];
+        }
         self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
         self.ctx.packet_mixed[g] = true;
         self.ctx.all_val[g] = Some(mixed);
+    }
+
+    /// The eight word addresses of single-anchor bank `bank` (value block `bank`), shared by
+    /// every group that uses it.
+    fn single_anchor_bank(&mut self, bank: usize) -> Vec<VReg> {
+        if let Some(words) = self.ctx.single_anchor_banks.get(&bank) {
+            return words.clone();
+        }
+        let values = self.ctx.val_p.unwrap();
+        let words: Vec<_> = (0..VLEN).map(|lane| {
+            let offset = (VLEN * bank + lane) as i64;
+            if offset == 0 {
+                values
+            } else {
+                let constant = self.emit.emit_const_choice(offset);
+                self.emit.emit_alu(Opcode::Add, values, constant)
+            }
+        }).collect();
+        self.ctx.single_anchor_banks.insert(bank, words.clone());
+        words
     }
 
     fn emit_packet_child_xor(&mut self, group: usize, bit: VReg, selected: usize) {
