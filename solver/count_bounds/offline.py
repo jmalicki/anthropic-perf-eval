@@ -12,7 +12,7 @@ import json
 from solver import row_proof
 
 from . import stage1
-from .instance import check_format
+from .instance import check_format, site_pred
 from .validate import validate
 
 
@@ -28,7 +28,7 @@ def _digest(instance):
     return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _check_time_domain(instance):
+def _check_projection_domain(instance):
     horizon = instance["horizon"]
     if type(horizon) is not int or horizon < 1:
         raise ValueError("offline proof requires a positive integer horizon")
@@ -37,25 +37,42 @@ def _check_time_domain(instance):
     bounds.extend(setup.get("release", 0) for setup in instance.get("setup", {}).values())
     bounds.extend(units for usage in instance.get("background", {}).get("usage", {}).values()
                   for units in usage.values())
+    inputs = instance.get("inputs", {})
+    setups = instance.get("setup", {})
+    if inputs.keys() & setups.keys():
+        raise ValueError("offline proof requires disjoint setup and input IDs")
+    external = inputs.keys() | setups.keys()
+    if any(site_pred(name) is not None for name in external):
+        raise ValueError("offline proof reserves the cross-site dependency namespace")
+    issue_ids = {f"setup_{name}" for name in setups}
+
+    def check_issue_id(name):
+        if name in issue_ids or name in external:
+            raise ValueError("offline proof requires unambiguous issue and value IDs")
+        issue_ids.add(name)
+
     site_ids = set()
     for site in instance["sites"]:
         sid = str(site["id"])
-        if sid in site_ids or not site["alts"]:
+        if not sid or sid in site_ids or not site["alts"]:
             raise ValueError("offline proof requires unique site IDs and nonempty alternative groups")
         site_ids.add(sid)
         for reader in site.get("readers", ()):
+            check_issue_id(f"{sid}.r.{reader['id']}")
             bounds.append(reader.get("release", 0))
             if "deadline" in reader:
                 bounds.append(reader["deadline"])
-        for alternative in site["alts"].values():
-            bounds.extend(op.get("release", 0) for op in alternative["ops"])
+        for alt, alternative in site["alts"].items():
+            for op in alternative["ops"]:
+                check_issue_id(f"{sid}.{alt}.{op['id']}")
+                bounds.append(op.get("release", 0))
     if any(type(n) is not int or n < 0 for n in bounds):
         raise ValueError("offline proof requires nonnegative integer releases, deadlines and resource budgets")
 
 
 def _upper(instance, schedule):
     check_format(instance)
-    _check_time_domain(instance)
+    _check_projection_domain(instance)
     if not isinstance(schedule, dict) or any(
         not isinstance(schedule.get(key), dict) for key in ("ops", "encoding", "addrs")
     ):

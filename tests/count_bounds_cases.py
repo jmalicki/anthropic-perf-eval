@@ -514,3 +514,21 @@ def test_offline_resource_exclusion_prices_mandatory_work():
         (("always", "flow"), ("dispatch", "simple")): 1,
         (("always", "flow"), ("dispatch", "costly")): 2,
     }
+
+
+def test_offline_and_exact_stage_resolve_external_before_local_id():
+    from solver.count_bounds import offline, oracle as fixed_oracle
+
+    original = inst("adv_tie_at_U")
+    original["inputs"].update({k: {"ready": 0, "words": 1} for k in ("o", "o2")})
+    original["resources"]["flow"] = 3
+    # These reads now refer to the external value, as in the original Stage 2
+    # resolver. The local ops called o still issue, but do not precede the reads.
+    exact = fixed_oracle.exhaustive(original)
+    result = stage2.solve(original)
+    assert result["value"] == exact["optimum"] == 2 and result["validation"]["ok"]
+    proof = offline.derive(original, result["schedule"])
+    verified = offline.assess(original, result["schedule"], proof)
+    assert verified["lower_bound"] == 2
+    assert verified["restrictions"] == {}
+    assert len(exact["optimal"]) == 4

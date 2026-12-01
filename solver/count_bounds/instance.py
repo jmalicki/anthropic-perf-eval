@@ -230,14 +230,14 @@ def timing(inst):
                     o = ops[oid]
                     v = o.get("release", 0)
                     for p in o.get("preds", []):
-                        if site_pred(p):
+                        if site_pred(p) is not None:
                             v = max(v, out_head[site_pred(p)] + 1)
-                        elif p in ops:
-                            v = max(v, h(p) + 1)
                         elif p in setup:
                             v = max(v, setup[p].get("release", 0) + 1)
                         elif p in inputs:
                             v = max(v, inputs[p].get("ready", 0))
+                        elif p in ops:
+                            v = max(v, h(p) + 1)
                         else:
                             raise KeyError(f"{sid}: unknown pred {p}")
                     head[oid] = v
@@ -255,7 +255,7 @@ def timing(inst):
             succ = collections.defaultdict(list)
             for o in alt["ops"]:
                 for p in o.get("preds", []):
-                    if p in ops:
+                    if site_pred(p) is None and p not in setup and p not in inputs and p in ops:
                         succ[p].append(o["id"])
             tail: dict = {}
 
