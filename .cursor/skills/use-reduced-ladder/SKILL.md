@@ -1,0 +1,40 @@
+---
+name: use-reduced-ladder
+description: Run, cite or extend the reduced reference ladder - the shared scoreboard of reduced native-vs-reference rungs (warm fragments, public tape fragments, cold reduced kernels), each executed and checked on one interface, machine and contract, with a verdict MATCH / BEAT by N / LOSE by N / NO-REFERENCE / NO-NATIVE and per-engine issue counts. Use when comparing a native lowering with a public kernel at reduced size, when adding a reduced benchmark, or when a stream needs a native-vs-reference target smaller than the 16-round kernel.
+---
+
+# Reduced reference ladder
+
+**Module:** `scripts/reduced_ladder.py`. **Results doc:** `docs/research/reduced-ladder.md` (generated). **Results JSON:** `artifacts/reduced-ladder/results.json` (ignored; merged per rung).
+
+## How to run
+
+```bash
+uv run python -m scripts.reduced_ladder --list                       # every rung, family, cost, reference kind
+uv run python -m scripts.reduced_ladder                              # all light + medium rungs
+uv run python -m scripts.reduced_ladder --rung warm-packet/full      # one rung (repeatable)
+uv run python -m scripts.reduced_ladder --prefix cold/h8 --family warm-fragment
+uv run python -m scripts.reduced_ladder --include-heavy ...          # heavy rungs: get the coordinator's OK first
+uv run python -m scripts.reduced_ladder --markdown                   # table from saved results, runs nothing
+uv run python -m scripts.reduced_ladder --write-doc docs/research/reduced-ladder.md
+```
+
+Rungs that use public tapes need `artifacts/public-kernels/<n>.kernel.json` (see `docs/research/public-kernels/README.md`; `scripts.public_kernel_archive fetch|import`). Without it the rung reports `MISSING-INPUT`, never a number. Native cold rungs need the release extension (`./scripts/build_scheduler_rs.sh --release`).
+
+## Reading a row
+
+- **Cycles** are executed program lengths on the sampled inputs. They are never bounds.
+- **Bounds** carry what they cover: `native lowering family` (CP-SAT over the forms that lowering could choose), `reference fixed DAG` (the donor's ops with their encodings), or `interface` (any program). Only the last bounds the rung.
+- `(N span)` is a retained slice of a public tape replayed in its original bundles: not compacted, so never compared.
+- **Ref kind** `serial-control` is a deliberately serial re-implementation: a BEAT against it is not a native-vs-public result.
+
+## Adding a rung
+
+1. Write `run(ctx: Context) -> Outcome` that builds or loads both sides, executes them and checks them against the rung's semantics (reuse `FragmentMemory`, `simulate_samples`, `literal_fragment.replay_case`, the reducers' `replay`). Raise on any check failure; raise `MissingInput` for an absent input.
+2. Fill `Program(cycles, issue_counts(bundles), checked=<what was compared, on which inputs>)` for each side you have; put proved lower bounds in `Outcome.bounds` with `applies_to`.
+3. `register(Rung(name=..., family=..., interface=..., machine=..., contract=..., native_how=..., reference_how=..., reference_kind=..., run=run, cost=..., doc=...))`. Names are stable identifiers other docs cite: never rename one, add a new rung instead.
+4. Filling a placeholder (`run=None`): keep its name, replace it with a runnable rung.
+5. Each rung runs in its own subprocess. If one rung needs both the native extension and Python OR-Tools, call one side through `call_isolated("module:function", *args)`.
+6. Run it, regenerate the doc, add a test only if the rung adds harness logic (`tests/test_reduced_ladder.py`).
+
+A rung compares like with like: the same interface (ports, live-ins, outputs), the same machine widths and the same contract (values-only vs full output, frame). If the two sides differ in any of these, say so in the rung's `interface`/`contract` or make two rungs.
