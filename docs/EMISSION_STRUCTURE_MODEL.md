@@ -137,7 +137,7 @@ written by hand from reading the emitter. The coefficients are not:
 |---|---|
 | `base` | 1 |
 | `groups:d:e` | groups using bit-driven encoding `e` at depth `d`, over both visits (gathering groups are in `base`: per depth the counts sum to a constant) |
-| `table:d`, `pairs:d`, `pairs_high:d`, `mobius:d` | 1 if the level-`d` setup of section 2 is needed |
+| `table:d`, `pairs:d`, `pairs_delta:d`, `pairs_high:d`, `mobius:d` | 1 if the level-`d` setup of section 2 is needed (`pairs_delta:d`: some group uses `bits`, whose multiply_add leaves need the pair deltas) |
 | `gather_depth:d`, `gather_round:r` | 1 if some group gathers at depth `d` / in round `r` |
 | `and:table:2+table:3`, ... (4 products) | the scalar constants 3 to 15 are derived from each other and feed the node addresses of levels 2, 3 and 4, so whether one survives dead code elimination is an OR over those levels; the products give the full multilinear form |
 
@@ -153,7 +153,7 @@ fresh random plans and compares every count:
 | 16 rounds, 4 groups (the test) | 124 | 12 of 12, every run of `tests/test_emission_structure.py` |
 | 16 rounds, 4 groups | 144 | 40 of 40 |
 
-The cost table at 32 groups (`python -m scripts.emission_structure table`; empty = 0):
+The cost table at 32 groups (`python -m scripts.emission_structure table`; empty = 0), default emission (`--cached-pair-high sum`), as calibrated:
 
 | Feature | vec_fixed | vec_shiftable | alu | load | select1 | select2 | const | const_alu |
 |---|---|---|---|---|---|---|---|---|
@@ -164,11 +164,14 @@ The cost table at 32 groups (`python -m scripts.emission_structure table`; empty
 | groups:4:bits / bits-flow / mobius | 8 / 0 / 15 | 2 | | -8 | 0 / 8 / 0 | 7 / 7 / 0 | | |
 | table:1 / 2 / 3 / 4 | 1 | | 4 / 11 / 27 / 53 | 2 / 4 / 8 / 16 | | | | |
 | pairs:1 / 2 / 3 / 4 | 1 / 3 / 7 / 15 | | 1 / 2 / 4 / 8 | | | | | |
+| pairs_delta:1 / 2 / 3 / 4 | | | | | | | | |
 | pairs_high:1 / 2 / 3 / 4 | | 1 / 2 / 4 / 8 | | | | | | |
 | mobius:1 / 2 / 3 / 4 | 1 / 3 / 7 / 15 | | 1 / 4 / 12 / 32 | | | | | |
 | gather_round:r (each of 8) | 1 | | 1 | | | | | |
 | gather_depth:3 / 4 | | | | | | | 0 / 1 | 1 / 0 |
 | and:table:2+3, 2+4, 3+4, 2+3+4 | | | -3, -3, -5, +3 | | | | | |
+
+`pairs_delta:d` (some group uses `bits` at depth `d`) is 0 here: by default every pair has its delta. **With `--cached-pair-high broadcast` the pair rows change, and these values are DERIVED from the emitter change, NOT calibrated** (follow-up: run `calibrate` / `check` with the option): `pairs:d` becomes 0 / 1 / 3 / 7 vec_fixed and no alu; `pairs_delta:d` becomes 1 / 2 / 4 / 8 vec_fixed and 1 / 2 / 4 / 8 alu; `pairs_high:d` becomes 1 / 2 / 4 / 8 vec_fixed (a broadcast) and no vec_shiftable. The bits-flow leaf selects also move from `select1` (one-op FMA form with the shared delta) to `select2` (their FMA form subtracts `high - base` first), so `groups:d:bits-flow` shifts `2^(d-1)` from select1 to select2.
 
 Stores (64) and fixed flow ops (0) are constant. Reading it: a group that selects level 4 with
 `bits-flow` instead of gathering saves 8 loads and costs 8 + 7 selects and 2 vector ops (bit
@@ -183,7 +186,7 @@ with every bit-driven alternative of every choice site built next to its gather 
 emitter's own per-group code, on operands a structural matcher binds (rule `tree-access`;
 region tags only propose where to look). Then every op gets the condition under which dead
 code elimination keeps it, an OR of (round, group, encoding) choices, which reduces to the
-features above: shared tables to `table:d` / `pairs:d` / `pairs_high:d` / `mobius:d`, gathers'
+features above: shared tables to `table:d` / `pairs:d` / `pairs_delta:d` / `pairs_high:d` / `mobius:d`, gathers'
 base vectors and level-end constants to `gather_round:r` / `gather_depth:d`, and ORs across
 levels, by inclusion-exclusion, to the `and:table:*` products (the scalar constants 3 to 15
 that address the cached nodes). Per-site differences to gathering give `groups:d:e` and are
