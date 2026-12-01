@@ -43,7 +43,7 @@ def footprint(engine, slot):
 
 
 def verify(fixture):
-    image, _ = splice(fixture)
+    image, metadata = splice(fixture)
     baseline = json.loads((Path(fixture) / "graded.kernel.json").read_text())["instrs"]
     batches = (
         [
@@ -51,17 +51,13 @@ def verify(fixture):
             for bundle in image[831:840]
         ]
         + [image[index] for index in [840, 904, 968, 1032]]
-        + [baseline[831]]
+        + [baseline[831], baseline[832]]
     )
-    # Recover the dispatch-only prefix; the original bundle is modeled separately.
-    original = {
-        engine: [tuple(slot) for slot in slots]
-        for engine, slots in baseline[831].items()
-    }
-    delayed = {("multiply_add", 9, 9, 65, 201), ("vload", 817, 265)}
-    for engine, slots in original.items():
-        for slot in slots:
-            batches[4 if slot in delayed else 0][engine].remove(slot)
+    # Recover dispatch-only work and retain the constructor's fixed placement.
+    placement = {}
+    for source_offset, target_tick, engine, slot in metadata["fusion_placements"]:
+        batches[target_tick][engine].remove(slot)
+        placement[(source_offset, engine, tuple(slot))] = target_tick
 
     operations = []
     stages = []
@@ -98,11 +94,20 @@ def verify(fixture):
         for index in stage:
             for address in operations[index][3]:
                 last_reads.setdefault(address, []).append(index)
-    # same original-bundle pre-state reads must occur no later than writes
-    for index in stages[-1]:
+    # Preserve each original bundle's read-before-write semantics.
+    for stage in stages[-2:]:
+        for index in stage:
+            for other in stage:
+                if index != other and operations[index][3] & operations[other][4]:
+                    edge(index, other, 0)
+    # Conservatively order the first original store before later memory work.
+    for index in stages[-2]:
         for other in stages[-1]:
-            if index != other and operations[index][3] & operations[other][4]:
-                edge(index, other, 0)
+            if operations[index][0] == "store" and operations[other][0] in (
+                "load",
+                "store",
+            ):
+                edge(index, other, 1)
     flows = [
         next(index for index in stages[cycle] if operations[index][0] == "flow")
         for cycle in (8, 9, 10, 11, 12)
@@ -117,8 +122,9 @@ def verify(fixture):
         for opcode in stages[9 + other]:
             model.Add(start_times[opcode] >= start_times[flows[other]] + 1)
             model.Add(start_times[opcode] <= start_times[flows[other + 1]])
-    for index in stages[-1]:
-        model.Add(start_times[index] <= start_times[flows[0]])
+    for stage in stages[-2:]:
+        for index in stage:
+            model.Add(start_times[index] <= start_times[flows[0]])
     for engine, capacity in [
         ("alu", 12),
         ("valu", 6),
@@ -136,7 +142,10 @@ def verify(fixture):
         if opcode[2] < 13:
             model.Add(start_times[index] == opcode[2])
         else:
-            model.Add(start_times[index] == (4 if tuple(opcode[1]) in delayed else 0))
+            model.Add(
+                start_times[index]
+                == placement[(opcode[2] - 13, opcode[0], tuple(opcode[1]))]
+            )
     finish = model.NewIntVar(0, 13, "end")
     model.AddMaxEquality(finish, start_times)
     model.Minimize(finish)

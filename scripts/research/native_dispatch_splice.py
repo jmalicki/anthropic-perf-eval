@@ -249,20 +249,24 @@ def splice(fixture):
     # One original VLOAD moves later than the same-bundle VSTORE. The
     # group's proved record range is indices+[224,252], while the store
     # targets values+[64,71] = indices+[320,327] in both standard layouts.
-    assert 11972 in next_candidate["old_load_ops"]
+    assert {11972, 11974, 11976, 11978} <= set(next_candidate["old_load_ops"])
     assert next_candidate["record_offsets"] == [245 - 3 * index for index in range(8)]
-    later_store = ssa[13419]
-    assert later_store["cycle"] == cut_cycle and later_store["opcode"] == "vstore"
-    store_address = later_store["srcs"][0]["VReg"]["id"]
-    store_add = definitions[store_address]
-    pointer_id, offset_id = [entry["VReg"]["id"] for entry in store_add["srcs"]]
-    assert store_add["opcode"] == "+" and definitions[offset_id]["srcs"] == [
-        {"Imm": 64}
-    ]
-    pointer = definitions[pointer_id]
-    assert pointer["opcode"] == "load"
-    assert definitions[pointer["srcs"][0]["VReg"]["id"]]["srcs"] == [{"Imm": 6}]
-    assert 245 + 7 < 256 + 64
+    for store_id, store_cycle, offset in (
+        (13419, cut_cycle, 64),
+        (13418, cut_cycle + 1, 56),
+    ):
+        later_store = ssa[store_id]
+        assert later_store["cycle"] == store_cycle and later_store["opcode"] == "vstore"
+        store_address = later_store["srcs"][0]["VReg"]["id"]
+        store_add = definitions[store_address]
+        pointer_id, offset_id = [entry["VReg"]["id"] for entry in store_add["srcs"]]
+        assert store_add["opcode"] == "+" and definitions[offset_id]["srcs"] == [
+            {"Imm": offset}
+        ]
+        pointer = definitions[pointer_id]
+        assert pointer["opcode"] == "load"
+        assert definitions[pointer["srcs"][0]["VReg"]["id"]]["srcs"] == [{"Imm": 6}]
+        assert 245 + 7 < 256 + offset
     # Fuse the original cut bundle into common pre-dispatch work. Both
     # delayed operations read values before their original same-bundle writers.
     # Case targets can read any of the 24 resident table words. Preserve
@@ -271,30 +275,57 @@ def splice(fixture):
         *(
             set(operation["writes"])
             for operation in schedule["ops"]
-            if operation["cycle"] == cut_cycle
+            if operation["cycle"] in (cut_cycle, cut_cycle + 1)
         )
     )
     for operation in schedule["ops"]:
         if (
-            operation["cycle"] == cut_cycle
+            operation["cycle"] in (cut_cycle, cut_cycle + 1)
             and operation["engine"] == "flow"
             and operation["opcode"] == "vselect"
         ):
             destination = int(operation["slot"][1])
             moved_writes.update(range(destination, destination + 8))
     assert not moved_writes.intersection(range(table_address, table_address + 24))
-    moved = {
-        engine: [tuple(slot) for slot in slots]
-        for engine, slots in kernel["instrs"][cut_cycle].items()
+    first_deferred = {
+        (">>", 137, 145, 129),
+        ("multiply_add", 153, 137, 17, 1),
+        ("vload", 817, 265),
+        ("vload", 1297, 266),
+        ("vselect", 161, 153, 361, 369),
     }
-    delayed_valu = ("multiply_add", 9, 9, 65, 201)
-    delayed_load = ("vload", 817, 265)
-    moved["valu"].remove(delayed_valu)
-    moved["load"].remove(delayed_load)
-    for engine, slots in moved.items():
-        fragment[0].setdefault(engine, []).extend(slots)
-    fragment[4].setdefault("valu", []).append(delayed_valu)
-    fragment[4].setdefault("load", []).append(delayed_load)
+    second_at_one = {
+        ("^", 9, 9, 25),
+        ("^", 25, 49, 169),
+        ("multiply_add", 49, 57, 65, 201),
+        (">>", 399, 607, 135),
+        (">>", 400, 608, 136),
+        ("vstore", 1507, 185),
+    }
+    second_at_two = {
+        ("multiply_add", 57, 57, 121, 81),
+        ("^", 153, 145, 137),
+        ("^", 137, 153, 33),
+        *((">>", 145 + i, 153 + i, 41 + i) for i in range(8)),
+    }
+    placed = [0, 0]
+    fusion_placements = []
+    for source_offset in range(2):
+        for engine, slots in kernel["instrs"][cut_cycle + source_offset].items():
+            for entry in slots:
+                slot = tuple(entry)
+                if source_offset == 0:
+                    target_tick = 1 if slot in first_deferred else 0
+                elif slot in second_at_one:
+                    target_tick = 1
+                elif slot in second_at_two:
+                    target_tick = 2
+                else:
+                    target_tick = 7
+                fragment[target_tick].setdefault(engine, []).append(slot)
+                placed[source_offset] += 1
+                fusion_placements.append((source_offset, target_tick, engine, slot))
+    assert placed == [22, 22]
     assert all(
         len(slots) <= {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1}[engine]
         for bundle in fragment
@@ -355,16 +386,17 @@ def splice(fixture):
                 ("vload", table_address + 16, pointer_registers[2]),
                 ("const", zero_address, 0),
             ]
-        if cycle != cut_cycle:
+        if cycle not in (cut_cycle, cut_cycle + 1):
             image.append({engine: slots for engine, slots in bundle.items() if slots})
-    assert len(image) == 1159 and len(kernel["instrs"]) == 895
+    assert len(image) == 1158 and len(kernel["instrs"]) == 895
     return image, {
         "cut": cut_cycle,
         "capture": capture_cycle,
         "saved": saved,
         "fields": output_addresses,
+        "fusion_placements": fusion_placements,
         "base_pc": base,
-        "extra_dynamic_cycles": 12,
+        "extra_dynamic_cycles": 11,
     }
 
 
