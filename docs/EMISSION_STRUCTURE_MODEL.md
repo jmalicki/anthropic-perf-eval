@@ -171,7 +171,7 @@ The cost table at 32 groups (`python -m scripts.emission_structure table`; empty
 | gather_depth:3 / 4 | | | | | | | 0 / 1 | 1 / 0 |
 | and:table:2+3, 2+4, 3+4, 2+3+4 | | | -3, -3, -5, +3 | | | | | |
 
-`pairs_delta:d` (some group uses `bits` at depth `d`) is 0 here: by default every pair has its delta. **With `--cached-pair-high broadcast` the pair rows change, and these values are DERIVED from the emitter change, NOT calibrated** (follow-up: run `calibrate` / `check` with the option): `pairs:d` becomes 0 / 1 / 3 / 7 vec_fixed and no alu; `pairs_delta:d` becomes 1 / 2 / 4 / 8 vec_fixed and 1 / 2 / 4 / 8 alu; `pairs_high:d` becomes 1 / 2 / 4 / 8 vec_fixed (a broadcast) and no vec_shiftable.
+`pairs_delta:d` (some group uses `bits` at depth `d`) is 0 here: by default every pair has its delta. **With `--cached-pair-high broadcast` the pair rows change, and these values are DERIVED from the emitter change, NOT calibrated** (follow-up: run `calibrate` / `check` with the option): `pairs:d` becomes 0 / 1 / 3 / 7 vec_fixed and no alu; `pairs_delta:d` becomes 1 / 2 / 4 / 8 vec_fixed and 1 / 2 / 4 / 8 alu; `pairs_high:d` becomes 1 / 2 / 4 / 8 vec_fixed (a broadcast) and no vec_shiftable. The bits-flow leaf selects also move from `select1` (one-op FMA form with the shared delta) to `select2` (their FMA form subtracts `high - base` first), so `groups:d:bits-flow` shifts `2^(d-1)` from select1 to select2.
 
 Stores (64) and fixed flow ops (0) are constant. Reading it: a group that selects level 4 with
 `bits-flow` instead of gathering saves 8 loads and costs 8 + 7 selects and 2 vector ops (bit
