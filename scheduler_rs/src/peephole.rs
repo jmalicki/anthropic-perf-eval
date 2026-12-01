@@ -605,37 +605,6 @@ mod tests {
         }
     }
 
-    fn make_valu_op(id: usize, opcode: &str, dest: i64, src1: i64, src2: i64) -> Op {
-        let mut reads = HashSet::new();
-        let mut writes = HashSet::new();
-        for i in 0..VLEN as i64 {
-            reads.insert(src1 + i);
-            reads.insert(src2 + i);
-            writes.insert(dest + i);
-        }
-        Op {
-            id,
-            engine: Engine::Valu,
-            slot: [
-                SlotVal::Str(opcode.to_string()),
-                SlotVal::Int(dest),
-                SlotVal::Int(src1),
-                SlotVal::Int(src2),
-            ]
-            .into_iter()
-            .collect(),
-            cycle: -1,
-            dep_ids: HashSet::new(),
-            reads,
-            writes,
-            last_use_reads: HashSet::new(),
-            produces_constant: None,
-            trace_id: None,
-            from_const_choice: None,
-            from_select_choice: None,
-        }
-    }
-
     #[test]
     #[ignore] // Disabled: peephole optimizations off by default (commit 531451c)
     fn test_xor_self_clears_reads() {
