@@ -295,12 +295,13 @@ impl Pass for ScheduleWithFixedChoicesPass {
                 &*strategy,
                 vgl,
                 enable_capacity_deferral,
-                false, // not fixed to load; we use the encoding map
-                false,
-                false,
-                Some(&fixed_const),
-                Some(&fixed_shifted),
-                Some(&fixed_select),
+                // The three flags stay false: the encoding maps fix every choice.
+                ssa_greedy::GreedyFixedChoices {
+                    fixed_const_choice_encoding: Some(&fixed_const),
+                    fixed_shifted_ops: Some(&fixed_shifted),
+                    fixed_select_choice_encoding: Some(&fixed_select),
+                    ..Default::default()
+                },
                 &mut diagnostics,
                 &shape,
                 &mut shifted_lane_cycles,

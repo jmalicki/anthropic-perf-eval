@@ -1531,6 +1531,26 @@ fn build_inflation_candidate(
     }
 }
 
+/// Encodings the greedy must use instead of deciding them. When a hint pass is enabled it
+/// "owns" its decision, and the greedy uses the fixed default (`*_fixed_to_*`). Forced CP-SAT
+/// modes and `ScheduleWithFixedChoices` pass the encodings themselves (`fixed_*`).
+/// `Default` is "nothing fixed": every flag false and every map `None`.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct GreedyFixedChoices<'a> {
+    /// Every ConstChoice uses Load.
+    pub const_choice_fixed_to_load: bool,
+    /// Every SelectChoice uses vselect (no FMA).
+    pub select_choice_fixed_to_vselect: bool,
+    /// No VALU op is shifted to the scalar ALU.
+    pub valu_shift_fixed_to_none: bool,
+    /// When Some, use these encodings for ConstChoice (engine from map); do not write to const_add_imm_ops.
+    pub fixed_const_choice_encoding: Option<&'a HashMap<usize, ConstChoiceEncoding>>,
+    /// When Some, use this set for shift decisions (op in set => place as shifted); do not add to shifted_ops.
+    pub fixed_shifted_ops: Option<&'a HashSet<usize>>,
+    /// When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
+    pub fixed_select_choice_encoding: Option<&'a HashMap<usize, SelectChoiceEncoding>>,
+}
+
 /// Result of a greedy run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct GreedyOutcome {
@@ -1572,12 +1592,7 @@ pub(super) fn schedule_ssa_greedy_with_shift_budget(
         &GreedyPolicy,
         None,
         false,
-        false,
-        false,
-        false,
-        None,
-        None,
-        None,
+        GreedyFixedChoices::default(),
     )
 }
 
@@ -1599,15 +1614,8 @@ pub(super) fn schedule_ssa_greedy_with_shift_budget_and_selectchoice(
     strategy: &dyn PressurePolicy,
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    // When Some, use these encodings for ConstChoice (engine from map); do not write to const_add_imm_ops.
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    // When Some, use this set for shift decisions (op in set => place as shifted); do not add to shifted_ops.
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    // When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
 ) -> Result<GreedyOutcome, String> {
     schedule_ssa_greedy_with_diagnostics(
         ops,
@@ -1622,12 +1630,7 @@ pub(super) fn schedule_ssa_greedy_with_shift_budget_and_selectchoice(
         strategy,
         vector_group_lanes,
         enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         &mut GreedyDiagnostics::new(false),
     )
 }
@@ -1660,15 +1663,8 @@ pub(super) fn schedule_ssa_greedy_with_diagnostics(
     strategy: &dyn PressurePolicy,
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    // When Some, use these encodings for ConstChoice (engine from map); do not write to const_add_imm_ops.
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    // When Some, use this set for shift decisions (op in set => place as shifted); do not add to shifted_ops.
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    // When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
     // Verbosity in, budget-overflow record out. Detailed dumps go to stderr only when `verbose`.
     diagnostics: &mut GreedyDiagnostics,
 ) -> Result<GreedyOutcome, String> {
@@ -1685,12 +1681,7 @@ pub(super) fn schedule_ssa_greedy_with_diagnostics(
         strategy,
         vector_group_lanes,
         enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         diagnostics,
         &GreedyShape::default(),
         &mut HashMap::new(),
@@ -1744,12 +1735,8 @@ pub(crate) fn schedule_ssa_greedy_shaped(
     strategy: &dyn PressurePolicy,
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
     diagnostics: &mut GreedyDiagnostics,
     shape: &GreedyShape,
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
@@ -1768,12 +1755,7 @@ pub(crate) fn schedule_ssa_greedy_shaped(
             strategy,
             vector_group_lanes,
             enable_capacity_deferral,
-            const_choice_fixed_to_load,
-            select_choice_fixed_to_vselect,
-            valu_shift_fixed_to_none,
-            fixed_const_choice_encoding,
-            fixed_shifted_ops,
-            fixed_select_choice_encoding,
+            fixed_choices,
             diagnostics,
             shape,
             shifted_lane_cycles,
@@ -1811,12 +1793,7 @@ pub(crate) fn schedule_ssa_greedy_shaped(
         strategy,
         vector_group_lanes,
         enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         diagnostics,
         &words_shape,
         shifted_lane_cycles,
@@ -1825,7 +1802,7 @@ pub(crate) fn schedule_ssa_greedy_shaped(
     // and the selects forced to that form, which the caller only adds after the call returns.
     // The local copy leaves the caller's set to the caller.
     let mut fma_now: HashSet<usize> = select_choice_fma_ops.as_deref().cloned().unwrap_or_default();
-    if let Some(fixed) = fixed_select_choice_encoding {
+    if let Some(fixed) = fixed_choices.fixed_select_choice_encoding {
         fma_now.extend(
             fixed.iter().filter(|(_, enc)| matches!(enc, SelectChoiceEncoding::Fma)).map(|(id, _)| *id),
         );
@@ -1880,12 +1857,7 @@ pub(crate) fn schedule_ssa_greedy_shaped(
         strategy,
         vector_group_lanes,
         enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         diagnostics,
         &pools_shape,
         shifted_lane_cycles,
@@ -1935,12 +1907,8 @@ fn schedule_ssa_greedy_shaped_once(
     strategy: &dyn PressurePolicy,
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
     diagnostics: &mut GreedyDiagnostics,
     shape: &GreedyShape,
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
@@ -1965,12 +1933,7 @@ fn schedule_ssa_greedy_shaped_once(
         strategy,
         vector_group_lanes,
         enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         &mut trace,
         diagnostics,
         shape,
@@ -2002,15 +1965,8 @@ pub(super) fn schedule_ssa_greedy_with_liveness_agreement(
     strategy: &dyn PressurePolicy,
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    // When Some, use these encodings for ConstChoice (engine from map); do not write to const_add_imm_ops.
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    // When Some, use this set for shift decisions (op in set => place as shifted); do not add to shifted_ops.
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    // When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
     // Verbosity in, budget-overflow record out. Detailed dumps go to stderr only when `verbose`.
     diagnostics: &mut GreedyDiagnostics,
 ) -> Result<(GreedyOutcome, LivenessAgreement), String> {
@@ -2027,12 +1983,7 @@ pub(super) fn schedule_ssa_greedy_with_liveness_agreement(
         strategy,
         vector_group_lanes,
         enable_capacity_deferral,
-        const_choice_fixed_to_load,
-        select_choice_fixed_to_vselect,
-        valu_shift_fixed_to_none,
-        fixed_const_choice_encoding,
-        fixed_shifted_ops,
-        fixed_select_choice_encoding,
+        fixed_choices,
         diagnostics,
         &GreedyShape::default(),
         &mut HashMap::new(),
@@ -2128,15 +2079,8 @@ fn schedule_ssa_greedy_core(
     strategy: &dyn PressurePolicy,
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     enable_capacity_deferral: bool,
-    const_choice_fixed_to_load: bool,
-    select_choice_fixed_to_vselect: bool,
-    valu_shift_fixed_to_none: bool,
-    // When Some, use these encodings for ConstChoice (engine from map); do not write to const_add_imm_ops.
-    fixed_const_choice_encoding: Option<&HashMap<usize, ConstChoiceEncoding>>,
-    // When Some, use this set for shift decisions (op in set => place as shifted); do not add to shifted_ops.
-    fixed_shifted_ops: Option<&HashSet<usize>>,
-    // When Some (e.g. ScheduleWithFixedChoices), use these encodings for SelectChoice (Fma => VALU, Vselect => Flow).
-    fixed_select_choice_encoding: Option<&HashMap<usize, SelectChoiceEncoding>>,
+    // Encodings fixed by a hint pass or a forced CP-SAT mode (see [`GreedyFixedChoices`]).
+    fixed_choices: GreedyFixedChoices<'_>,
     // Out: what the live-word counter did, for the comparison with interval liveness.
     trace: &mut CounterTrace,
     // Verbosity in, budget-overflow record out. Detailed dumps go to stderr only when `verbose`.
@@ -2146,6 +2090,14 @@ fn schedule_ssa_greedy_core(
     // Out: per-lane cycles of split shifts.
     shifted_lane_cycles: &mut HashMap<usize, Vec<i32>>,
 ) -> Result<GreedyOutcome, String> {
+    let GreedyFixedChoices {
+        const_choice_fixed_to_load,
+        select_choice_fixed_to_vselect,
+        valu_shift_fixed_to_none,
+        fixed_const_choice_encoding,
+        fixed_shifted_ops,
+        fixed_select_choice_encoding,
+    } = fixed_choices;
     if ops.is_empty() {
         return Ok(GreedyOutcome { cycles: 0, budget_exceeded: false, peak_live: 0 });
     }
