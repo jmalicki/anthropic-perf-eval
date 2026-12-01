@@ -1,0 +1,292 @@
+"""Lay out and schedule a native VSELECT for a packet fragment's demanded lanes."""
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+
+from ortools.sat.python import cp_model
+
+from scripts.research.frozen_region import FrozenRegion, ScratchPort
+from upstream.tests.frozen_problem import SCRATCH_SIZE, VLEN
+
+
+@dataclass(frozen=True)
+class PacketLane:
+    pointer: ScratchPort
+    state: ScratchPort
+    predicate: ScratchPort
+    root: ScratchPort
+    child: ScratchPort
+    load: tuple[int, str, int]
+
+    @property
+    def load_issue(self):
+        return self.load[0]
+
+
+@dataclass(frozen=True)
+class SelectView:
+    dest: int
+    predicate: int
+    offsets: tuple[int, ...]
+
+
+def select_views(predicate_words, dest_words, *, width=VLEN, scratch_size=SCRATCH_SIZE):
+    """Find full-width views in which each demanded input and output share a lane."""
+    if (not dest_words or len(predicate_words) != len(dest_words)
+            or len(set(dest_words)) != len(dest_words)):
+        return
+    delta = predicate_words[0] - dest_words[0]
+    if any(predicate - dest != delta
+           for predicate, dest in zip(predicate_words, dest_words, strict=True)):
+        return
+    for base in range(max(0, max(dest_words) - width + 1), min(dest_words) + 1):
+        if min(base, base + delta) >= 0 and max(base, base + delta) + width <= scratch_size:
+            yield SelectView(base, base + delta, tuple(word - base for word in dest_words))
+
+
+def _reserve_issue(model, intervals, engine, clock, name):
+    intervals[engine].append(model.new_fixed_size_interval_var(clock, 1, name))
+
+
+def _within(model, clock, port):
+    model.add(clock >= port.first_issue)
+    model.add(clock <= port.last_issue)
+
+
+def _solve_view(region, lanes, view, bases, caps, seconds, fields):
+    left, right, root = fields
+    window = region.window
+    model = cp_model.CpModel()
+    scratch = model.new_int_var_from_domain(cp_model.Domain.from_values(bases), "packet_view")
+    earliest = max(window.start, *(max(lane.load_issue + 1, lane.predicate.first_issue,
+                                       lane.child.first_issue) for lane in lanes))
+    latest = min(window.stop - 1, *(min(lane.predicate.last_issue, lane.child.last_issue)
+                                    for lane in lanes))
+    allowed = list(range(earliest, latest + 1))
+    if not allowed:
+        return {"status": "NO_COMMON_SELECT_CYCLE"}, None
+
+    # Include all destination lanes, even when no value is demanded from them.
+    # At a dead lane, a write may consume only an unobserved scratch version.
+    live_through = {lane.child.word: max(ref[0] for ref in lane.child.readers) for lane in lanes}
+    for word in range(view.dest, view.dest + VLEN):
+        last_read = live_through.get(word, 0)
+        blocked = tuple(region.outside_lifetimes(word))
+        allowed = [tick for tick in allowed if all(
+            max(tick + 1, last_read) < first or tick + 1 > last
+            for first, last in blocked
+        )]
+        if not allowed:
+            return {"status": "OUTSIDE_SCRATCH_CONFLICT", "word": word}, None
+
+    select = model.new_int_var_from_domain(cp_model.Domain.from_values(allowed), "select")
+    end = model.new_int_var(window.start + 1, window.stop, "end")
+    model.add(end >= select + 1)
+    intervals = defaultdict(list)
+    _reserve_issue(model, intervals, "flow", select, "select")
+
+    roots = []
+    for i, lane in enumerate(lanes):
+        issue = lane.load_issue
+        if not (window.start <= issue < window.stop and lane.pointer.first_issue <= issue <= lane.pointer.last_issue):
+            return {"status": "PACKET_READ_OUTSIDE_WINDOW", "word": lane.pointer.word}, None
+        _reserve_issue(model, intervals, "load", issue, f"packet:{i}")
+        result = model.new_int_var(window.start, window.stop - 1, f"root:{i}")
+        _reserve_issue(model, intervals, "alu", result, f"root:{i}")
+        model.add(end >= result + 1)
+        model.add(result >= issue + 1)
+        _within(model, result, lane.root)
+        _within(model, result, lane.state)
+        roots.append(result)
+
+    # Translation of the whole view leaves packet-to-packet overlap unchanged.
+    # Check all full-width writes, and protect the three demanded fields until
+    # their last reads. A later load may overwrite them in their reader's bundle.
+    for i, (lane, offset) in enumerate(zip(lanes, view.offsets, strict=True)):
+        for other, other_offset in zip(lanes, view.offsets, strict=True):
+            if lane is other or abs(other_offset - offset) >= VLEN:
+                continue
+            if lane.load_issue == other.load_issue:
+                return {"status": "SAME_BUNDLE_PACKET_WRITE_COLLISION"}, None
+            if lane.load_issue < other.load_issue:
+                if any(other_offset <= offset + field < other_offset + VLEN for field in (left, right)):
+                    model.add(select <= other.load_issue)
+                if other_offset <= offset + root < other_offset + VLEN:
+                    model.add(roots[i] <= other.load_issue)
+
+    window.add_capacity(model, intervals, caps)
+    model.minimize(end * SCRATCH_SIZE + scratch)
+    solver = cp_model.CpSolver()
+    solver.parameters.max_time_in_seconds = seconds
+    solver.parameters.num_workers = 1
+    status = solver.solve(model)
+    report = {"status": solver.status_name(status), "write_safe_select_issues": allowed}
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return report, None
+
+    arm = solver.value(scratch)
+    packet_bases = [arm + offset - left for offset in view.offsets]
+    root_issues = [solver.value(clock) for clock in roots]
+    select_issue = solver.value(select)
+    code = [(lane.load_issue, "load", ("vload", base, lane.pointer.word))
+            for lane, base in zip(lanes, packet_bases, strict=True)]
+    code += [(pc, "alu", ("^", lane.root.word, lane.state.word, base + root))
+             for lane, base, pc in zip(lanes, packet_bases, root_issues, strict=True)]
+    code.append((select_issue, "flow", ("vselect", view.dest, view.predicate, arm + right - left, arm)))
+    return {
+        **report, "packet_bases": packet_bases, "root_issues": root_issues,
+        "select_issue": select_issue, "select_sources": [arm + right - left, arm],
+        "last_issue": solver.value(end) - 1, "span": solver.value(end) - window.start,
+        "packet_scratch_words": len({word for base in packet_bases for word in range(base, base + VLEN)}),
+    }, code
+
+
+def lower_packet_vector(region, lanes, caps, seconds, *, fields=(0, 1, 2)):
+    """Try fixed-time packet reads plus a masked-by-demand native vector select.
+
+    Each packet read is permitted at its supplied original issue and pointer
+    version. Select views have arbitrary demanded offsets, including gaps.
+    Packet temporaries use scratch free from outside liveness for the whole
+    window. Pinned dest writes are checked at their individual issue cycles.
+    """
+    left, right, _ = fields
+    if len(set(fields)) != 3 or any(not 0 <= word < VLEN for word in fields):
+        raise ValueError("three distinct fields must fit within one packet")
+    if len({port.word for lane in lanes for port in (lane.pointer, lane.state, lane.predicate,
+                                                    lane.root, lane.child)}) != len(lanes) * 5:
+        return {"status": "ALIASED_PORTS_UNSUPPORTED"}, None
+    views = tuple(select_views([lane.predicate.word for lane in lanes],
+                               [lane.child.word for lane in lanes]))
+    if not views:
+        return {"status": "INCOMPATIBLE_PORT_VIEWS"}, None
+    free = set(region.outside_scratch(SCRATCH_SIZE))
+    failures = []
+    solutions = []
+    for view in views:
+        # Temp writes can only use free words, and may not overlap the full
+        # pinned VSELECT destination or its full predicate read.
+        unavailable = set(range(view.dest, view.dest + VLEN))
+        unavailable.update(range(view.predicate, view.predicate + VLEN))
+        available = free - unavailable
+        bases = []
+        for base in range(SCRATCH_SIZE - VLEN + 1):
+            if not 0 <= base + right - left <= SCRATCH_SIZE - VLEN or base > SCRATCH_SIZE - VLEN:
+                continue
+            footprint = {base + offset - left + i for offset in view.offsets for i in range(VLEN)}
+            if footprint <= available:
+                bases.append(base)
+        if not bases:
+            failures.append({"status": "NO_CONTIGUOUS_SCRATCH_VIEW", "view": view})
+            continue
+        report, code = _solve_view(region, lanes, view, bases, caps, seconds, fields)
+        report["view"] = view
+        if code is None:
+            failures.append(report)
+        else:
+            solutions.append((report, code))
+    if not solutions:
+        return {"status": "NO_WITNESS", "views": failures}, None
+    report, code = min(solutions, key=lambda pair: (pair[0]["span"], pair[0]["select_sources"][1]))
+    timed_out = (any(result["status"] == "UNKNOWN" for result in failures)
+                 or any(result["status"] != "OPTIMAL" for result, _ in solutions))
+    return {**report, "status": "FEASIBLE" if timed_out else "OPTIMAL", "rejected_views": failures}, code
+
+
+def _verify_donor_lane(tape, region, lane, fields):
+    left, right, root = fields
+    load, xor, select = lane.load, lane.root.producer, lane.child.producer
+    if not {load, xor, select} <= region.selected:
+        raise ValueError("donor formulas must come from selected operations")
+
+    def operation(ref):
+        pc, engine, index = ref
+        return engine, tape[pc][engine][index]
+
+    load_engine, (load_op, base, pointer) = operation(load)
+    xor_engine, (xor_op, root_dest, a, b) = operation(xor)
+    sel_engine, (select_op, child_base, bit_base, right_base, left_base) = operation(select)
+    offset = lane.child.word - child_base
+    if not (
+        (load_engine, load_op, pointer) == ("load", "vload", lane.pointer.word)
+        and region.source(pointer, load[0]) == lane.pointer.producer
+        and (xor_engine, xor_op, root_dest) == ("alu", "^", lane.root.word)
+        and {a, b} == {base + root, lane.state.word}
+        and region.source(base + root, xor[0]) == load
+        and region.source(lane.state.word, xor[0]) == lane.state.producer
+        and (sel_engine, select_op) == ("flow", "vselect")
+        and 0 <= offset < VLEN
+        and bit_base + offset == lane.predicate.word
+        and region.source(lane.predicate.word, select[0]) == lane.predicate.producer
+        and right_base + offset == base + right and left_base + offset == base + left
+        and region.source(base + right, select[0]) == load
+        and region.source(base + left, select[0]) == load
+    ):
+        raise ValueError(f"donor packet formula or read permission differs at {load}")
+
+
+def verify_splice(tape, region, lanes, report, code, caps, *, fields=(0, 1, 2)):
+    """Check value lineage of the physical substitution against the full tape."""
+    left, right, root = fields
+    new_tape = [{} for _ in tape]
+    keep = {}
+    for old in sorted(region.effects):
+        if old in region.selected:
+            continue
+        pc, engine, index = old
+        slots = new_tape[pc].setdefault(engine, [])
+        keep[old] = (pc, engine, len(slots))
+        slots.append(tape[pc][engine][index])
+    new_refs = []
+    for pc, engine, slot in code:
+        slots = new_tape[pc].setdefault(engine, [])
+        new_refs.append((pc, engine, len(slots)))
+        slots.append(slot)
+        if len(slots) > caps[engine]:
+            raise ValueError(f"splice oversubscribes {engine} at {pc}")
+    new = FrozenRegion(new_tape, new_refs, start=region.window.start, stop=region.window.stop,
+                       terminal_words=region.terminal_words)
+
+    if any(not 0 <= word < SCRATCH_SIZE for ref in new_refs
+           for words in new.effects[ref] for word in words):
+        raise ValueError("physical operand outside machine scratch")
+
+    n = len(lanes)
+    expected = {}
+    select = new_refs[-1]
+    view = report["view"]
+    rhs, lhs = report["select_sources"]
+    if code[-1][1:] != ("flow", ("vselect", view.dest, view.predicate, rhs, lhs)):
+        raise ValueError("invalid physical VSELECT")
+    for i, (lane, base, offset) in enumerate(zip(lanes, report["packet_bases"], report["view"].offsets, strict=True)):
+        _verify_donor_lane(tape, region, lane, fields)
+        vload, xor = new_refs[i], new_refs[n + i]
+        if not (
+            code[i] == (lane.load_issue, "load", ("vload", base, lane.pointer.word))
+            and code[n + i][1:] == ("alu", ("^", lane.root.word, lane.state.word, base + root))
+            and view.dest + offset == lane.child.word and view.predicate + offset == lane.predicate.word
+            and rhs + offset == base + right and lhs + offset == base + left
+            and new.source(lane.pointer.word, vload[0]) == keep.get(lane.pointer.producer)
+            and new.source(lane.state.word, xor[0]) == keep.get(lane.state.producer)
+            and new.source(base + root, xor[0]) == vload
+            and new.source(lane.predicate.word, select[0]) == keep.get(lane.predicate.producer)
+            and new.source(report["select_sources"][0] + offset, select[0]) == vload
+            and new.source(report["select_sources"][1] + offset, select[0]) == vload
+        ):
+            raise ValueError(f"physical packet version mismatch for lane {i}")
+        expected[lane.root.word, lane.root.producer] = xor
+        expected[lane.child.word, lane.child.producer] = select
+
+    # Induct over the full tape. Every outside input is the same outside
+    # version, or one of the proved root/child values. All stores are unchanged;
+    # packet loads use the same pointer at the exact same pre-store instant.
+    checked = Counter()
+    for (word, origin), readers in region.versions.items():
+        for reader in readers:
+            if reader in region.selected:
+                continue
+            actual = new.source(word, reader[0])
+            target = expected.get((word, origin)) if origin in region.selected else keep.get(origin)
+            if actual != target or (origin in region.selected and target is None):
+                raise ValueError(f"outside read of word {word} at {reader} changed scratch version")
+            checked["outside_reads"] += 1
+    return new_tape, dict(checked)

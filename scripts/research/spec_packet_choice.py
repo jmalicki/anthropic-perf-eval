@@ -134,42 +134,8 @@ def _native(form, op, values):
             raise ValueError(f"unsupported scalar statement {op}")
 
 
-def compile_choices(
-    fragment: Fragment,
-    ports: dict[Word, int],
-    memory: FragmentMemory,
-    scratch_size: int,
-    capacities: dict[str, int],
-    *,
-    boolean_inputs: frozenset[Word] = frozenset(),
-    allow_packet: bool = True,
-    seconds: float = 10,
-):
-    """Choose native forms for a scalar fragment with fixed scratch ports.
-
-    The caller guarantees that each named Boolean scratch input actually
-    contains 0 or 1. Memory case axes are independent of scratch operands.
-    Timing is optimized before scratch allocation. Results are exact for the
-    inferred candidates when the bound closes and that witness fits.
-    """
-    if (set(ports) != set(fragment.inputs + fragment.outputs)
-            or len(set(ports.values())) != len(ports)
-            or type(scratch_size) is not int or not 0 < scratch_size <= SCRATCH_SIZE
-            or any(type(addr) is not int or not 0 <= addr < scratch_size for addr in ports.values())):
-        raise ValueError("every port needs a distinct physical word in scratch")
-    limits = {engine: limit for engine, limit in SLOT_LIMITS.items() if engine != "debug"}
-    if capacities.keys() != limits.keys() or any(
-        type(capacity) is not int or not 1 <= capacity <= limits[engine]
-        for engine, capacity in capacities.items()
-    ):
-        raise ValueError("invalid engine capacities")
-    if not boolean_inputs <= set(fragment.inputs):
-        raise ValueError("Boolean inputs must be declared scratch inputs")
-
-    if any(op.opcode == "store" for op in fragment.statements):
-        program = compile_literal(fragment, ports, scratch_size, capacities)
-        return {"status": "LITERAL_STORE_FALLBACK", "cycles": len(program)}, program
-
+def lower_choices(fragment, ports, memory, *, boolean_inputs, allow_packet=True):
+    """Build the native choice graph independently of scheduling and scratch placement."""
     definitions = {}
     defined = set(fragment.inputs)
     arity = {"constant": 0, "offset": 1, "load": 1, "add": 2, "xor": 2, "and": 2, "select": 3}
@@ -228,11 +194,53 @@ def compile_choices(
             form.emit("alu", "|", root, root, out=out.lane(1))
             muxes["packet_" + method] = form
         kernel.choice(out, direct=direct, **muxes)
+    kernel.outputs = tuple(values[word] for word in fragment.outputs)
+    return kernel, values, groups
+
+
+def compile_choices(
+    fragment: Fragment,
+    ports: dict[Word, int],
+    memory: FragmentMemory,
+    scratch_size: int,
+    capacities: dict[str, int],
+    *,
+    boolean_inputs: frozenset[Word] = frozenset(),
+    allow_packet: bool = True,
+    seconds: float = 10,
+):
+    """Choose native forms for a scalar fragment with fixed scratch ports.
+
+    The caller guarantees that each named Boolean scratch input actually
+    contains 0 or 1. Memory case axes are independent of scratch operands.
+    Timing is optimized before scratch allocation. Results are exact for the
+    inferred candidates when the bound closes and that witness fits.
+    """
+    if (set(ports) != set(fragment.inputs + fragment.outputs)
+            or len(set(ports.values())) != len(ports)
+            or type(scratch_size) is not int or not 0 < scratch_size <= SCRATCH_SIZE
+            or any(type(addr) is not int or not 0 <= addr < scratch_size for addr in ports.values())):
+        raise ValueError("every port needs a distinct physical word in scratch")
+    limits = {engine: limit for engine, limit in SLOT_LIMITS.items() if engine != "debug"}
+    if capacities.keys() != limits.keys() or any(
+        type(capacity) is not int or not 1 <= capacity <= limits[engine]
+        for engine, capacity in capacities.items()
+    ):
+        raise ValueError("invalid engine capacities")
+    if not boolean_inputs <= set(fragment.inputs):
+        raise ValueError("Boolean inputs must be declared scratch inputs")
+
+    if any(op.opcode == "store" for op in fragment.statements):
+        program = compile_literal(fragment, ports, scratch_size, capacities)
+        return {"status": "LITERAL_STORE_FALLBACK", "cycles": len(program)}, program
+
+    kernel, values, groups = lower_choices(
+        fragment, ports, memory, boolean_inputs=boolean_inputs, allow_packet=allow_packet,
+    )
     if not kernel.choices:
         return {"status": "OPTIMAL", "lower": 0, "cycles": 0, "packets": 0, "forms": {}}, []
-    kernel.outputs = tuple(values[word] for word in fragment.outputs)
     result, plan = schedule(kernel, capacities, seconds, workers=1)
-    result["packets"] = len(packets)
+    result["packets"] = len(groups)
     if plan is None:
         return result, None
     live_words = {word for output in kernel.outputs for word in output.words()}
