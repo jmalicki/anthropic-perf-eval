@@ -322,7 +322,7 @@ def splice(fixture):
             for entry in slots:
                 slot = tuple(entry)
                 target_tick = target_ticks.pop((engine, slot))
-                assert 0 <= target_tick < 8
+                assert 0 <= target_tick <= 5
                 fragment[target_tick].setdefault(engine, []).append(slot)
                 fusion_placements.append((source_offset, target_tick, engine, slot))
     assert not target_ticks
