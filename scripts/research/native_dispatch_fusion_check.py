@@ -42,7 +42,11 @@ def footprint(engine, slot):
     raise ValueError(engine)
 
 
-def verify(fixture, search_four=False, replicated_relaxation=False):
+def verify(
+    fixture, search_four=False, replicated_relaxation=False, free_fragment=False
+):
+    if free_fragment and not replicated_relaxation:
+        raise ValueError("free-fragment search requires replicated relaxation")
     if replicated_relaxation and not search_four:
         raise ValueError("replicated relaxation requires four-bundle search")
     image, metadata = splice(fixture)
@@ -122,7 +126,8 @@ def verify(fixture, search_four=False, replicated_relaxation=False):
     ]
     model = cp_model.CpModel()
     start_times = [
-        model.NewIntVar(0, 10, f"t{index}") for index in range(len(operations))
+        model.NewIntVar(0, 9 if free_fragment else 10, f"t{index}")
+        for index in range(len(operations))
     ]
     for (address, target), latency in dependencies.items():
         model.Add(start_times[target] >= start_times[address] + latency)
@@ -148,7 +153,7 @@ def verify(fixture, search_four=False, replicated_relaxation=False):
         ]
         model.AddCumulative(intervals, [1] * len(intervals), capacity)
     for index, opcode in enumerate(operations):
-        if opcode[2] < 10:
+        if opcode[2] < 10 and not free_fragment:
             model.Add(start_times[index] == opcode[2])
         elif not search_four:
             model.Add(
