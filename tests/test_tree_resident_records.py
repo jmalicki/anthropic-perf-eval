@@ -123,3 +123,11 @@ def test_r4_overlap_on_anchored_shallow_records():
     instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
     assert not stats["budget_exceeded"]
     _replay_values(instructions, options)
+
+
+def test_digit_flow_form_replays():
+    options = _chain_options(False)
+    options["packet_records"][1] = options["packet_records"][1] | {"digit_flow": True}
+    instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
+    assert not stats["budget_exceeded"]
+    _replay_values(instructions, options)
