@@ -258,6 +258,17 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
     start = greedy(graph, "height")
     rescheduled = emit(graph, start)
     rescheduled_cycles = check(tape, rescheduled, groups, check_seeds)
+    reallocated = None
+    if memory == "alias":
+        from scripts.research.slice_realloc import AllocationError, reallocate
+
+        try:
+            fresh = reallocate(thinned, MemLayout.from_metadata(tape))
+            reallocated = {"cycles": check(tape, fresh["bundles"], groups, check_seeds),
+                           "issues": counts(fresh["bundles"]), "words_used": fresh["words_used"],
+                           "kept_orderings": fresh["kept_orderings"]}
+        except AllocationError as exc:
+            reallocated = {"error": str(exc)}
     return {
         "groups": groups, "kept_slots": len(kept), "traced_inputs": traced, "memory_order": memory,
         "check_seeds": [check_seeds[0], check_seeds[-1], len(check_seeds)],
@@ -270,6 +281,7 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
         # write-after-read/write ordering that the inherited scratch addresses impose, so it
         # bounds every re-allocation of the same ops (the scratch limit is not enforced).
         "value_critical_path": max(asap(value_dependency_graph(graph))) + 1,
+        "reallocated": reallocated,
         "rescheduled_bundles": rescheduled,
     }
 

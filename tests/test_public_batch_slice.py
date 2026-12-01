@@ -33,3 +33,15 @@ def test_measure_reschedules_and_checks():
     row = measure(_tape(), 1, check_seeds=tuple(range(600, 608)))
     assert row["rescheduled"]["cycles"] <= row["thinned"]["cycles"]
     assert row["rescheduled"]["issues"] == row["thinned"]["issues"]
+
+
+def test_reallocated_reschedule_is_checked_and_not_slower():
+    from scripts.research.slice_realloc import reallocate
+    from verification.memory_alias import MemLayout
+
+    tape = _tape()
+    kept, _ = slice_tape(tape, 1, stable=4)
+    thinned = thinned_program(tape, kept)
+    fresh = reallocate(thinned, MemLayout.from_metadata(tape))
+    cycles = check(tape, fresh["bundles"], 1, range(700, 708))
+    assert cycles == len(fresh["bundles"]) <= len(thinned)

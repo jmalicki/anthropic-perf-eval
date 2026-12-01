@@ -523,12 +523,19 @@ def cached_slice(tape: dict, groups: int, out: Path) -> dict:
 
 
 def _slice_program(row: dict, what: str, batch: int) -> Program:
+    """The slice's best checked program: greedy over value edges with fresh scratch addresses
+    when that allocates and runs, else greedy at the inherited addresses (both in the note)."""
     checked = (f"values of items 0..{batch - 1} vs frozen reference on the full b256 image, "
                f"{row['check_seeds'][2]} inputs; slice closure sampled ({row['traced_inputs']} traced inputs, "
                "stable for 16)")
-    return Program(row["rescheduled"]["cycles"], row["rescheduled"]["issues"], checked,
-                   note=f"{what} slice ({row['kept_slots']} slots), greedy-rescheduled with Z3 memory edges; "
-                        f"original-order thinned program {row['thinned']['cycles']} cycles")
+    inherited = row["rescheduled"]
+    fresh = row.get("reallocated") or {}
+    best = fresh if "cycles" in fresh and fresh["cycles"] <= inherited["cycles"] else inherited
+    note = (f"{what} slice ({row['kept_slots']} slots), greedy-rescheduled: {inherited['cycles']} at inherited "
+            "scratch addresses, " + (f"{fresh['cycles']} with fresh addresses ({fresh['words_used']} words)"
+                                     if "cycles" in fresh else f"re-allocation failed ({fresh.get('error', 'not run')})")
+            + f"; original-order thinned program {row['thinned']['cycles']} cycles")
+    return Program(best["cycles"], best["issues"], checked, note=note)
 
 
 def _slice_bounds(row: dict, side: str) -> list[Bound]:
