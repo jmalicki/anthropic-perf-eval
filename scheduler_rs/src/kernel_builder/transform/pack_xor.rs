@@ -154,7 +154,7 @@ impl PackXor {
     /// word so the conditional stores never alias each other. Sites that share a (bank, sink)
     /// pair share its two address vectors, built once before the first such site.
     /// Contract: writes only leased indices/values windows (legal under frame-preserving with
-    /// values-only). TODO(contract-spec): filter windows by `spec.memory_contract.may_write`.
+    /// values-only). TODO(#263): keep a window only if `spec.memory_contract.may_write(memory_contract::benchmark::INDICES / VALUES)`.
     fn route_arms(self, edit: &mut Surgery, route: &RouteArms, shared: &mut RouteVectors) {
         let at = self.select.index;
         let stamp = Stamp::of(&edit.ops()[at]);
