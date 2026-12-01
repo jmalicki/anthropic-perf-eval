@@ -39,6 +39,15 @@ from collections import defaultdict
 sys.path.insert(0, os.path.dirname(__file__))
 from cpsat_proto_ops import index_ops, load_model, tagged_groups  # noqa: E402
 
+def dom_lo(v) -> int:
+    return int(v.proto.domain[0])
+
+
+def dom_hi(v) -> int:
+    d = v.proto.domain
+    return int(d[len(d) - 1])  # pybind containers in OR-Tools 9.15 do not take negative indexes
+
+
 CAP = {"load": 2, "store": 2, "flow": 1, "valu": 6, "alu": 12}
 BUDGET = 1535
 
@@ -295,7 +304,24 @@ def build_coarse(inst: Instance, bucket: int, horizon: int, ref_cycles: list[int
         for e, cap in CAP.items():
             if use[k][e] and "cap" not in drop:
                 m.add(sum(use[k][e]) <= cap * length[k])
-    # Implied by every schedule (an edge p -> i: E_b >= t_i + tail(i) >= t_p + 1 + tail(i)
+    # Op times with exact unit-latency precedence (dep_ids) inside their block's [S, E]: every
+    # schedule satisfies these (latency >= 1, D); they make block windows consistent with chains.
+    if "optimes" not in drop:
+        T = {}
+        for i in range(len(inst.ssa)):
+            b = inst.bidx[inst.block_of[i]]
+            lo = max(dom_lo(S[b]), inst.asap.get(i, 0))
+            hi = min(dom_hi(E[b]), inst.alap.get(i, horizon - 1))
+            T[i] = m.new_int_var(lo, max(lo, hi), f"t{i}")
+            m.add(T[i] >= S[b])
+            m.add(T[i] <= E[b])
+            if fix_ref:
+                m.add(T[i] == ref_cycles[i])
+            else:
+                m.add_hint(T[i], ref_cycles[i])
+            for q in inst.preds[i]:
+                m.add(T[i] >= T[q] + 1)
+        # Implied by every schedule (an edge p -> i: E_b >= t_i + tail(i) >= t_p + 1 + tail(i)
     # >= S_a + head(p) + 1 + tail(i)); also E_b - S_b + 1 >= cp_b above.
     for (pa, pb), lag in inst.bedges.items():
         if "prec" not in drop:
@@ -316,28 +342,29 @@ def build_coarse(inst: Instance, bucket: int, horizon: int, ref_cycles: list[int
             agg[bd, brs] += inst.vsize[v]
         const_k = defaultdict(int)
         for (bd, brs), words in agg.items():
-            s_lo, s_hi = S[bd].proto.domain[0], S[bd].proto.domain[-1]
+            s_lo, s_hi = dom_lo(S[bd]), dom_hi(S[bd])
             for k in range(K):
                 lo_k, hi_k = B * k, B * k + B - 1
                 # started: S_bd <= hi_k
                 if s_lo > hi_k:
                     continue
-                started = 1 if s_hi <= hi_k else a_[bd, k]
+                sure_started = s_hi <= hi_k
+                started = None if sure_started else a_[bd, k]
                 # some reader block not ended before lo_k: E_br >= lo_k
-                sure_reader = any(E[br].proto.domain[0] >= lo_k for br in brs)
+                sure_reader = any(dom_lo(E[br]) >= lo_k for br in brs)
                 readers = [z_[br, k] for br in brs
-                           if E[br].proto.domain[0] < lo_k <= E[br].proto.domain[-1]]
+                           if dom_lo(E[br]) < lo_k <= dom_hi(E[br])]
                 if not sure_reader and not readers:
                     continue
-                if started == 1 and sure_reader:
+                if sure_started and sure_reader:
                     const_k[k] += words
                     continue
                 live = m.new_bool_var(f"live{bd}_{k}_{len(load_k[k])}")
                 if sure_reader:
-                    m.add_implication(started, live)
+                    m.add_implication(started, live)  # not sure_started here
                 else:
                     for r in readers:
-                        if started == 1:
+                        if sure_started:
                             m.add_implication(r, live)
                         else:
                             m.add_bool_or([~started, ~r, live])
