@@ -32,7 +32,8 @@ def donated_counts(nodes):
     return result
 
 
-def trace(instrs, score, seed, *, setup_loads=False):
+def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=None):
+    """Replay one path and optionally expose the physical reaching-version graph."""
     state = random.getstate()
     try:
         random.seed(seed)
@@ -48,6 +49,8 @@ def trace(instrs, score, seed, *, setup_loads=False):
     load_slots = {}
     heads, tails, early, d10_nodes = defaultdict(set), defaultdict(set), set(), defaultdict(set)
     scratch_version, memory_version = {}, {}
+    issued_slots, pcs, targets, mix_operands, stores, branch_bits = {}, {}, {}, {}, {}, {}
+    select_arms, extra_versions = {}, {}
     tick = 0
     branched = dynamic_store = False
     value_start = memory[6]
@@ -65,6 +68,12 @@ def trace(instrs, score, seed, *, setup_loads=False):
             nonlocal tick, branched, dynamic_store
             scratch_pending, memory_pending = {}, {}
             pending_dynamic_store = False
+            if capture is not None:
+                pcs[tick] = pc = core.pc - 1
+                if extra_reads is not None and pc in extra_reads:
+                    extra_versions[tick] = {
+                        addr: (scratch_version.get(addr), core.scratch[addr]) for addr in extra_reads[pc]
+                    }
             for engine, slots in bundle.items():
                 for index, slot in enumerate(slots):
                     opcode = slot[0]
@@ -72,6 +81,10 @@ def trace(instrs, score, seed, *, setup_loads=False):
                     position = (tick, engine, index)
                     if engine == "load":
                         load_slots[position] = (core.pc - 1, slot)
+                    if capture is not None:
+                        issued_slots[position] = tuple(slot)
+                        if engine == "flow" and opcode == "jump_indirect":
+                            targets[position] = scratch_version.get(slot[1]), core.scratch[slot[1]]
                     if engine == "store":
                         _, address, source = slot
                         writer = scratch_version.get(address)
@@ -80,6 +93,11 @@ def trace(instrs, score, seed, *, setup_loads=False):
                             token = (*position, lane)
                             record(token, (scratch_version.get(address), scratch_version.get(source + lane)))
                             memory_pending[core.scratch[address] + lane] = token
+                            if capture is not None:
+                                stores[token] = (
+                                    core.scratch[address] + lane, scratch_version.get(source + lane),
+                                    core.scratch[source + lane],
+                                )
                         continue
                     for dest, width in writes:
                         for lane in range(width):
@@ -99,6 +117,8 @@ def trace(instrs, score, seed, *, setup_loads=False):
                                                        stable_address and untouched and not branched)
                                 uses.append(stored)
                             if opcode in ("select", "vselect"):
+                                if capture is not None:
+                                    select_arms[token] = tuple(uses)
                                 uses = [uses[0], uses[1 if args[0] else 2]]
                             record(token, uses, initial_input, unknown)
                             scratch_pending[dest + lane] = token
@@ -114,12 +134,19 @@ def trace(instrs, score, seed, *, setup_loads=False):
                                     tails[cell].add(token)
                                 if name in EARLY and rnd < 5:
                                     early.add(token)
-                                if name in NODE and rnd == 10:
+                                if capture is not None and name in EARLY:
+                                    branch_bits[token] = name, rnd, item
+                                if name in NODE and (rnd == 10 or (capture is not None and rnd in (14, 15))):
                                     node = reference[rnd, item, "node_val"]
                                     if name == "node lazy and encoded":
                                         node ^= frozen.HASH_STAGES[-1][1]
                                     index_of_node, = [i for i, arg in enumerate(args) if arg == node]
-                                    d10_nodes[item].add(uses[index_of_node])
+                                    if capture is not None and rnd in (14, 15):
+                                        mix_operands[token] = (
+                                            cell, uses[index_of_node], uses[1 - index_of_node], node,
+                                        )
+                                    if rnd == 10:
+                                        d10_nodes[item].add(uses[index_of_node])
             super().step(bundle, core)
             scratch_version.update(scratch_pending)
             memory_version.update(memory_pending)
@@ -166,6 +193,12 @@ def trace(instrs, score, seed, *, setup_loads=False):
     paid = closure(parents, roots, stops | side)
     with_address = closure(parents, roots | address_roots, stops | side)
     with_setup = closure(parents, roots | address_roots, stops)
+    if capture is not None:
+        capture.update(parents=parents, slots=issued_slots, pcs=pcs, targets=targets, heads=heads, tails=tails,
+                       mix_operands=mix_operands, stores=stores, memory_versions=memory_version,
+                       reference=reference, memory=memory, load_address=load_address,
+                       branch_bits=branch_bits, deep_charged=with_setup, select_arms=select_arms,
+                       extra_versions=extra_versions)
     protected = (*range(memory[5]), *range(value_start + 256, len(memory)))
     changed = sum(machine.mem[i] != memory[i] for i in protected)
     result = {"seed": seed, "cycles": machine.cycle, "mix_words": len(roots),
