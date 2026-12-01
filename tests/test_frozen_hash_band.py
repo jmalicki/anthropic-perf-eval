@@ -44,8 +44,8 @@ def public_tape():
 
 def test_frozen_hash_compile_and_negative_mutations(public_tape):
     group = (3, 0)
-    groups = discover(public_tape, {group})
-    index, owners, inputs, constants = bind(public_tape, groups)
+    groups, modes = discover(public_tape, {group})
+    index, owners, inputs, constants = bind(public_tape, groups, modes)
     specs = {group: spec("lazy", 1)}
     report, plan = _geometry(index, owners, inputs, constants, groups, specs, 1, 8)
     assert report["status"] == "OPTIMAL"
@@ -71,3 +71,44 @@ def test_true_output_and_predicate_taps(public_tape):
     assert report["emitted"] == {"valu": 12}
     assert {item["tag"][1] for item in report["outside_taps"]} == {"repair", "bit"}
     assert report["replay"]["cycles"] == 880
+
+
+def test_coupled_packet_output_is_an_internal_hash_version(public_tape):
+    group = (3, 0)
+    report, witness = study(public_tape, {group}, 8, 2, split_scalar=True,
+                            unaligned=True, coupled={group})
+    assert witness is not None
+    assert report["emitted"] == {"alu": 8, "valu": 11}
+    ports = report["solver_owned_prehash"]
+    assert len(ports) == 8
+    assert len({port["new_word"] - port["lane"] for port in ports}) == 1
+    assert all(port["new_word"] != port["old_word"] for port in ports)
+    assert all(port["tag"][1] != "prehash" for port in report["outside_taps"])
+    assert report["proof"]["proved_generated_words"] == 96
+
+
+def test_generated_lazy_state_links_adjacent_packet_hashes(public_tape):
+    selected = {(3, 0), (4, 0)}
+    report, witness = study(public_tape, selected, 8, 2, split_scalar=True,
+                            unaligned=True, coupled=selected)
+    assert witness is not None
+    assert len(report["solver_owned_prehash"]) == 16
+    link, = report["generated_cross_band_inputs"]
+    assert link["producer"] == (3, 0)
+    assert link["consumer"] == (4, 0)
+    assert link["role"] == "state"
+    assert all(not lane["has_exterior_reader"] for lane in link["lanes"])
+    assert len({lane["new_word"] - offset for offset, lane in enumerate(link["lanes"])}) == 1
+
+
+def test_all_depth_census_distinguishes_live_tail_modes(public_tape):
+    from scripts.research.frozen_hash_band import census
+
+    report = census(public_tape)
+    assert report["bands"] == 512
+    assert report["tail_profiles"]["fused-child"] == 2
+    assert report["tail_profiles"]["true-before-no-bit"] == 4
+    by_group = {row["band"]: row for row in report["rows"]}
+    assert by_group[10, 0]["live_taps"] == {"hash": 8}
+    assert by_group[3, 2]["unpin_eligible_prehash_lanes"] == 7
+    assert by_group[4, 20]["unpin_eligible_prehash_lanes"] == 6
