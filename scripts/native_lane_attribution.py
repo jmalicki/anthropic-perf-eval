@@ -71,7 +71,7 @@ def census(kernel_path, schedule_path):
         else:
             node = ssa.get(record['id'])
             origin = 'scheduler_id'
-            if node is not None and (node['cycle'] != key[0] or not physical_matches(node, 0)):
+            if node is not None and (node['cycle'] != key[0] or node['engine'] != engine or not physical_matches(node, 0)):
                 node = None
         if node is None and engine == 'alu':
             matches = lookup.get((key[0], slot[1], slot[0]), [])
