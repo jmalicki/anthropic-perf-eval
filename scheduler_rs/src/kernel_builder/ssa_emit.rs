@@ -50,7 +50,7 @@ impl SsaTickTockKernelBuilder {
             self.emit_packet_setup(self.config.spec.shallow_packet_table());
         }
         for record in self.config.spec.packet_records.clone() {
-            self.emit_packet_setup(record.table());
+            self.emit_packet_setup(record.table(self.config.spec.batch_size));
         }
 
         // Main loop
@@ -1577,7 +1577,7 @@ impl SsaTickTockKernelBuilder {
         let width = table.stride() as i64;
         let stride = self.v_constant(if mirrored { -width } else { width });
         let shift = width * ((1i64 << table.depth) - 1);
-        let bias = table.offset as i64 + if mirrored { shift } else { -shift };
+        let bias = (table.offset - table.read_prefix()) as i64 + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
         let idx_p = self.ctx.idx_p.unwrap();
         let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, idx_p, offset);
@@ -1709,12 +1709,12 @@ impl SsaTickTockKernelBuilder {
             let packet = self.emit.emit_vload(address);
             let words = self.emit.decompose_vector(packet);
             // The parent transpose also performs the node XOR.
-            self.emit.emit_alu_into(Opcode::Xor, words[table.field(0)], incoming[lane], values[lane]);
+            self.emit.emit_alu_into(Opcode::Xor, words[table.read_prefix() + table.field(0)], incoming[lane], values[lane]);
             for (role, (_, lanes)) in descendants.iter().enumerate() {
-                self.emit.emit_alu_into(Opcode::Add, words[table.field(role + 1)], zero, lanes[lane]);
+                self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + table.field(role + 1)], zero, lanes[lane]);
             }
             if let Some((field, (_, lanes))) = &anchor {
-                self.emit.emit_alu_into(Opcode::Add, words[*field], zero, lanes[lane]);
+                self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
             }
         }
         if let Some((_, (vector, _))) = anchor {
