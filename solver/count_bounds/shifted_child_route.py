@@ -10,7 +10,7 @@ remains outside this local alternative.
 from .memory_effects import Base, Case, Epoch, Load, Loaded, Route, Store
 
 
-def shifted_children(sites, width, *, preserve=True, bank="bank"):
+def shifted_children(sites, width, *, preserve=True, bank="bank", word_names=None):
     """Construct ordered independent child muxes sharing one memory frame.
 
     Each site contributes its own width-lane result observation. A single
@@ -63,6 +63,8 @@ def shifted_children(sites, width, *, preserve=True, bank="bank"):
                 f"{site}.packet{i}[{lane}]"
                 for lane in range(width if i % 2 == 0 else 2)
             )
+            if word_names is not None:
+                fields = tuple(word_names[w] for w in fields)
             inputs.extend(fields)
             address = Base(bank, i)
             selected.append(Case(key, fields[:2]))
@@ -87,7 +89,12 @@ def shifted_children(sites, width, *, preserve=True, bank="bank"):
         )
         bodies.append(body)
         outputs[obs] = tuple(selected)
-    return Route(axes, tuple(inputs), Epoch(acquire, tuple(bodies), release), outputs)
+    return Route(
+        axes,
+        tuple(dict.fromkeys(inputs)),
+        Epoch(acquire, tuple(bodies), release),
+        outputs,
+    )
 
 
 def register_shifted_children(
@@ -103,6 +110,7 @@ def register_shifted_children(
     bank="bank",
     setup=(),
     case_limit=4096,
+    compositional=False,
 ):
     """Return a checked epoch and native VSELECT address producers.
 
@@ -115,7 +123,8 @@ def register_shifted_children(
     from .memory_provider import Operand, checked_provider
     from .providers import Port, Provider, Work
 
-    route = shifted_children(sites, width, preserve=preserve, bank=bank)
+    canonical = {}
+    word_names = {}
     inputs = {}
     addresses = {}
     outputs = {}
@@ -138,8 +147,12 @@ def register_shifted_children(
         )
         outputs[name + ".result"] = result
         for lane, packet in enumerate(packets):
+            ref = packet if isinstance(packet, Operand) else Operand(packet)
             for word in range(width if lane % 2 == 0 else 2):
-                inputs[f"{name}.packet{lane}[{word}]"] = Operand(packet, word)
+                item = Operand(ref.port, ref.lane + word)
+                label = f"{name}.packet{lane}[{word}]"
+                word_names[label] = canonical.setdefault(item, label)
+                inputs[word_names[label]] = item
             base = Base(bank, lane)
             if lane % 2:
                 arms = (Base(bank, width), base)
@@ -147,6 +160,9 @@ def register_shifted_children(
             else:
                 arms = (base, Base(bank, lane - 1))
             addresses[Case(f"{name}.test{lane}", arms)] = Operand(ptr, lane)
+    route = shifted_children(
+        sites, width, preserve=preserve, bank=bank, word_names=word_names
+    )
     registration = checked_provider(
         id,
         route,
@@ -157,6 +173,7 @@ def register_shifted_children(
         machine=machine,
         setup=setup,
         case_limit=case_limit,
+        compositional=compositional,
     )
     return registration, tuple(
         ptr_producers
