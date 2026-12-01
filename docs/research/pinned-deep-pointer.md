@@ -120,6 +120,11 @@ python -m scripts.research.pinned_deep_pointer \
   --plan /tmp/parity.plan.json --out /tmp/pinned-deep.json
 ```
 
+A native `emit_only` graph can be used as the planning source before
+allocation. In that case pass it as `--plan-source` to the realization
+command; the consumer revalidates every selected virtual binding against
+the placed source before trying to allocate it.
+
 The fixed-calendar consumer realizes group 9 and records group 0's refusal
 while keeping its native implementation. Omitting both `--parity-site`
 flags proposes all 64 forwarding sites at the count optimum on this source.

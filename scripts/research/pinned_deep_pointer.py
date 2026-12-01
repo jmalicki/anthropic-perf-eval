@@ -425,6 +425,7 @@ def main():
     parser.add_argument("ssa", type=Path)
     parser.add_argument("--site", action="append", default=[], help="round:group, default all structurally matched sites")
     parser.add_argument("--plan", type=Path, help="source-bound typed plan from count_bounds plan-parity")
+    parser.add_argument("--plan-source", type=Path, help="fresh unplaced SSA used for the typed plan")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     raw_kernel, raw_graph = (p.read_bytes() for p in (args.kernel, args.ssa))
@@ -436,13 +437,20 @@ def main():
         parser.error("this research witness requires the pinned graded 895 kernel and SSA pair")
     kernel, graph = map(json.loads, (raw_kernel, raw_graph))
     if args.plan is not None:
-        from solver.count_bounds.parity_forward import selection
+        from solver.count_bounds.parity_forward import discover, selection
 
         if args.site:
             parser.error("--site and --plan are mutually exclusive")
-        requested = selection(json.loads(args.plan.read_text()), graph)
+        plan_graph = graph if args.plan_source is None else json.loads(args.plan_source.read_text())
+        requested = selection(json.loads(args.plan.read_text()), plan_graph)
+        if args.plan_source is not None:
+            pinned = {site.identity: site for site in discover(graph)}
+            if any(site != pinned.get(tag) for tag, site in requested.items()):
+                raise ValueError("unplaced plan and pinned realization disagree on virtual bindings")
         sites = set(requested)
     else:
+        if args.plan_source is not None:
+            parser.error("--plan-source requires --plan")
         requested = None
         sites = {tuple(map(int, site.split(":"))) for site in args.site} or None
     prove_recurrence()
