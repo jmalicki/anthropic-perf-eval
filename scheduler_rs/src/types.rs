@@ -214,6 +214,10 @@ pub enum Opcode {
     Barrier = 32,      // Round boundary barrier
     ConstChoice = 33,  // Constant with encoding choice (Load vs AddImm)
     SelectChoice = 34, // Selection with encoding choice (vselect vs FMA: sub + fma)
+
+    // Flow slot that parks the core for a per-yield harness (`pause`). No operands, no result.
+    // Ordered only through memory edges (see `compute_memory_dependencies`).
+    Pause = 35,
 }
 
 impl Opcode {
@@ -255,6 +259,7 @@ impl Opcode {
             "barrier" => Some(Opcode::Barrier),
             "const_choice" => Some(Opcode::ConstChoice),
             "select_choice" => Some(Opcode::SelectChoice),
+            "pause" => Some(Opcode::Pause),
             _ => None,
         }
     }
@@ -297,6 +302,7 @@ impl Opcode {
             Opcode::Barrier => "barrier",
             Opcode::ConstChoice => "const_choice",
             Opcode::SelectChoice => "select_choice",
+            Opcode::Pause => "pause",
         }
     }
 

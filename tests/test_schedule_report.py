@@ -42,7 +42,8 @@ def test_schedule_records_actual_build_shape(tmp_path, recorded):
         forest_height=3, n_nodes=15, batch_size=8, rounds=2, use_cpsat=False, verbose=False,
         output_json=str(path), run_options_json=json.dumps(recorded) if recorded is not None else None,
     )
-    expected = {**(recorded or {}), "forest_height": 3, "batch_size": 8, "rounds": 2}
+    expected = {**(recorded or {}), "forest_height": 3, "batch_size": 8, "rounds": 2,
+                "execution_contract": "per-yield-wrapped", "pause_bundles": 2, "pause_ops": 2}
     assert json.loads(path.read_text())["run_options"] == expected
 
 

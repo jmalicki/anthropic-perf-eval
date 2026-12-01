@@ -632,3 +632,211 @@ def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(mo
     assert invalid["route_lane_report"]["refused"] == "site 8 is unavailable"
     assert invalid["route_lane_report"]["selected_sites"] == []
     assert invalid["total_ops"] == baseline["total_ops"]
+
+
+def test_no_pause_kernel_is_two_cycles_shorter_and_validates():
+    """emit_pauses=False drops the leading and trailing pause bundles: the same schedule, 2 fewer
+    simulator cycles on both simulators, validated and dataflow-proved; the default and the
+    enable_pause=True debug path are unchanged."""
+    import importlib.util
+
+    from generate_ssa_kernel import cycle_counts, validate_kernel
+    from verification import kernel_dataflow
+
+    def build(emit_pauses):
+        instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
+            emit_pauses=emit_pauses, output_json=f"/tmp/no_pause_test_{emit_pauses}.json")
+        return json.loads(json.dumps(list(instrs))), stats
+
+    paused, paused_stats = build(True)
+    bare, bare_stats = build(False)
+    assert paused_stats["emit_pauses"] is True and bare_stats["emit_pauses"] is False
+    assert paused_stats["cycles"] == bare_stats["cycles"]
+    assert bare == paused[1:-1]
+    assert not any("pause" in [s[0] for s in b.get("flow", [])] for b in bare)
+
+    paused_counts = cycle_counts(paused, paused_stats["cycles"], pause_bundles=paused_stats["pause_bundles"])
+    bare_counts = cycle_counts(bare, bare_stats["cycles"], pause_bundles=bare_stats["pause_bundles"])
+    assert paused_counts["pause_bundles"] == 2 and bare_counts["pause_bundles"] == 0
+    assert bare_counts["verified_shape"] and bare_counts["cycles"] == bare_stats["cycles"] - bare_counts["empty_bundles"]
+    assert paused_counts["cycles"] - bare_counts["cycles"] == 2
+
+    spec = importlib.util.spec_from_file_location(
+        "frozen_problem", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                       "upstream", "tests", "frozen_problem.py"))
+    frozen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(frozen)
+    import problem
+
+    for module in (problem, frozen):
+        assert _machine_cycles(module, bare, False) == bare_counts["cycles"], module
+        assert _machine_cycles(module, paused, False) == paused_counts["cycles"], module
+        # The enable_pause=True debug harness still steps a paused kernel through the yields.
+        assert _machine_cycles(module, paused, True) == paused_counts["cycles"], module
+    assert validate_kernel(bare, 10, 16, 2, 123, values_only=True)
+
+    for instrs, path in ((paused, "/tmp/no_pause_test_True.json"), (bare, "/tmp/no_pause_test_False.json")):
+        with open(path) as f:
+            sched = json.load(f)
+        assert kernel_dataflow.check(instrs, sched).ok, path
+
+
+def test_no_pause_kernel_breaks_the_per_yield_debug_harness():
+    """The pauses are a contract with reference_kernel2's two yields: with enable_pause=True and one
+    run() per yield (perf_takehome / test_optimized style), the default kernel matches the
+    reference memory at the first yield and a --no-pause kernel does not (it has run to the end).
+    --no-pause is therefore opt-in and documented as breaking that harness."""
+    import problem
+
+    def first_yield_matches(instrs):
+        random.seed(123)
+        forest = problem.Tree.generate(10)
+        mem = problem.build_mem_image(forest, problem.Input.generate(forest, 16, 2))
+        machine = problem.Machine(mem, instrs, problem.DebugInfo(scratch_map={}), n_cores=problem.N_CORES)
+        machine.enable_pause = True
+        machine.enable_debug = False
+        ref = next(iter(problem.reference_kernel2(mem)))  # memory at the first yield
+        machine.run()
+        return machine.mem[:len(ref)] == ref[:len(ref)]
+
+    for emit_pauses, expect in ((True, True), (False, False)):
+        instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
+            emit_pauses=emit_pauses)
+        assert first_yield_matches(json.loads(json.dumps(list(instrs)))) is expect, emit_pauses
+
+
+def test_per_yield_contract_places_pauses_and_passes_the_per_yield_harness():
+    """execution_contract="per-yield": one pause, in a bundle before the first store (standalone only
+    without a free flow slot); the per-yield harness
+    (one run() per reference_kernel2 yield, memory compared at each) passes on both simulators,
+    graded runs pass, the kernel is dataflow-proved, and accounting is scheduled + standalone pauses."""
+    import importlib.util
+
+    from generate_ssa_kernel import cycle_counts, validate_kernel
+    from verification import kernel_dataflow
+
+    spec = importlib.util.spec_from_file_location(
+        "frozen_problem", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                       "upstream", "tests", "frozen_problem.py"))
+    frozen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(frozen)
+    import problem
+
+    def per_yield_ok(module, instrs):
+        random.seed(123)
+        forest = module.Tree.generate(10)
+        mem = module.build_mem_image(forest, module.Input.generate(forest, 16, 2))
+        machine = module.Machine(mem, instrs, module.DebugInfo(scratch_map={}), n_cores=module.N_CORES)
+        machine.enable_pause = True
+        machine.enable_debug = False
+        for i, ref in enumerate(module.reference_kernel2(mem)):
+            machine.run()
+            vp = ref[6]  # values only: the default build does not store the final indices
+            if machine.mem[vp:vp + 16] != ref[vp:vp + 16]:
+                return False
+        return True
+
+    builds = {}
+    for contract in ("per-yield-wrapped", "per-yield", "per-yield-postpass", "graded"):
+        path = f"/tmp/contract_test_{contract}.json"
+        instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
+            execution_contract=contract, output_json=path)
+        builds[contract] = (json.loads(json.dumps(list(instrs))), stats, path)
+        assert stats["execution_contract"] == contract
+    for contract, (instrs, stats, path) in builds.items():
+        counts = cycle_counts(instrs, stats["cycles"], pause_bundles=stats["pause_bundles"], pause_ops=stats["pause_ops"])
+        assert counts["verified_shape"], contract
+        assert counts["cycles"] == stats["cycles"] + stats["pause_bundles"] - counts["empty_bundles"]
+        with open(path) as f:
+            assert kernel_dataflow.check(instrs, json.load(f)).ok, contract
+        assert validate_kernel(instrs, 10, 16, 2, 123, values_only=True), contract
+        for module in (problem, frozen):
+            assert per_yield_ok(module, instrs) is (contract != "graded"), (contract, module.__name__)
+    pause_slots = lambda ins: [(i, s) for i, b in enumerate(ins) for s in b.get("flow", []) if s[0] == "pause"]
+    assert pause_slots(builds["graded"][0]) == []
+    instrs, stats, _ = builds["per-yield"]
+    stores = [i for i, b in enumerate(instrs) if b.get("store")]
+    (p0, _), = pause_slots(instrs)  # one pause serves both yields: run #2 runs to the program end
+    assert p0 < stores[0], "pause 0 must precede the first store: a co-issued store would be observed"
+    assert stats["pause_bundles"] == 0 and stats["pause_ops"] == 1  # the pause is an op of the schedule
+    assert builds["per-yield"][1]["cycles"] <= builds["per-yield-postpass"][1]["cycles"]
+
+    # Negative controls: the harness is sensitive to the placement. A pause moved into the bundle
+    # of the first store (its store commits before the observation) or after it fails.
+    for target in (stores[0], stores[0] + 1):
+        moved = [{e: [s for s in sl if s[0] != "pause"] for e, sl in b.items()} for b in instrs]
+        moved[target].setdefault("flow", []).append(["pause"])
+        for module in (problem, frozen):
+            assert per_yield_ok(module, moved) is False, (target, module.__name__)
+
+
+def test_per_yield_pause_op_edges_and_report_agree_with_the_simulator(tmp_path):
+    """The pause is an SSA op: every store has a memory edge from it and issues at least one cycle
+    after it, no load has one, and schedule_report's simulator count equals machine.cycle under
+    each contract (the in-scheduler pause adds no bundle). Scope: the pause precedes EVERY store
+    (a safe superset of the stores that may write the compared values and indices)."""
+    from scripts import schedule_report as sr
+
+    for contract, pauses in (("per-yield-wrapped", 0), ("graded", 0), ("per-yield", 1)):
+        path = tmp_path / f"{contract}.json"
+        instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
+            execution_contract=contract, output_json=str(path),
+            run_options_json=json.dumps({"execution_contract": contract, "rounds": 2, "batch_size": 16}))
+        sched = json.loads(path.read_text())
+        ops = sched["ssa_ops"]
+        pause_ops = [o for o in ops if o["opcode"] == "pause"]
+        assert len(pause_ops) == pauses
+        report = sr.analyze(sched)
+        simulator = _machine_cycles(__import__("problem"), json.loads(json.dumps(list(instrs))), False)
+        assert report["run"]["simulator_cycles"] == simulator, contract
+        if pauses:
+            pid = pause_ops[0]["id"]
+            for o in ops:
+                from_pause = [d for d in o.get("mem_deps", []) if d["source"] == pid]
+                if o["opcode"] in ("store", "vstore"):
+                    assert from_pause and o["cycle"] >= pause_ops[0]["cycle"] + 1, o["id"]
+                else:
+                    assert not from_pause, o["opcode"]
+
+
+def test_default_kernel_digest_and_pause_accounting_in_an_empty_bundle():
+    """The default 2-round / batch-16 kernel is byte-identical to the build before the pause op
+    existed (digest pinned; the 902 plan was compared with cmp as well), and a per-yield pause that
+    lands alone in a bundle is a scheduled cycle, not an extra pause bundle."""
+    import hashlib
+
+    from generate_ssa_kernel import cycle_counts
+
+    instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+        forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False)
+    kernel = json.loads(json.dumps(list(instrs)))
+    digest = hashlib.sha256(json.dumps(kernel, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    assert digest == "c7cb952c5a405e029034c060293c36409e749b09f840dd7de4dec5a50c7beefe"
+    assert stats["cycles"] == 42
+
+    bare = kernel[1:-1]
+    alone = [{"flow": [["pause"]]}] + [b for b in bare[1:]]  # pause alone in bundle 0 (a scheduled cycle)
+    counts = cycle_counts(alone, len(alone), pause_bundles=0, pause_ops=1)
+    assert counts["verified_shape"] and counts["cycles"] == len(alone) - counts["empty_bundles"]
+
+
+@pytest.mark.parametrize("contract", ["per-yield-wrapped", "graded", "per-yield", "per-yield-postpass"])
+def test_report_matches_the_simulator_for_direct_binding_callers(tmp_path, contract):
+    """A direct caller of the binding passes no run_options_json: the JSON still records the build's
+    execution contract and pause bundles, so schedule_report's simulator count is machine.cycle."""
+    from scripts import schedule_report as sr
+
+    path = tmp_path / "s.json"
+    instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(
+        forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False,
+        execution_contract=contract, output_json=str(path))
+    opts = json.loads(path.read_text())["run_options"]
+    assert opts["execution_contract"] == contract and "pause_bundles" in opts and "pause_ops" in opts
+    run = sr.analyze(json.loads(path.read_text()))["run"]
+    assert run["simulator_cycles_exact"]
+    import problem
+    assert run["simulator_cycles"] == _machine_cycles(problem, json.loads(json.dumps(list(instrs))), False)
