@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import collections
 
-from .instance import VEC, site_id
+from .instance import VEC, check_projection_domain, site_id
 from .stage1 import analyse
 from .validate import required, validate
 
@@ -135,8 +135,98 @@ def first_fit(inst, sched):
         if lo < hi:
             placed.append((lo, hi, a, words))
     return addrs
-def upper_bound(inst, method="greedy", time_limit=10.0, det_time=None) -> dict:
-    """``{"U", "source", "schedule"}``, or ``{"U": None, ...}`` when no validated schedule exists."""
+
+
+def reuse_setup_schedule(source, target, schedule):
+    """Construct a witness on the same graph under different capacity budgets.
+
+    Pin the encoding and non-setup issues. Optional shared setups can move
+    later before their first fixed reader. Address packing is rebuilt against
+    the target. Failure leaves the target upper bound unknown.
+    """
+    ignored = {"name", "_sha256", "_source_schedule", "resources", "scratch_words", "background"}
+
+    def shape(instance):
+        return {k: v for k, v in instance.items() if k not in ignored}
+
+    if shape(source) != shape(target) or source["resources"].keys() != target["resources"].keys():
+        raise ValueError("setup witness reuse needs the same scheduling graph and engines")
+    check_projection_domain(source)
+    check_projection_domain(target)
+    if (any(type(op.get("cycle")) is not int for op in schedule["ops"].values())
+            or any(type(addr) is not int for addr in schedule["addrs"].values())
+            or not validate(source, schedule)["ok"]):
+        raise ValueError("setup witness reuse needs a validated source schedule")
+
+    encoding = dict(schedule["encoding"])
+    ops = {name: dict(op) for name, op in schedule["ops"].items()}
+    need = required(target, encoding)
+    users = collections.defaultdict(list)
+    for name, spec in need.items():
+        for kind, predecessor in spec["preds"]:
+            if kind == "setup":
+                users[predecessor].append(ops[name]["cycle"])
+
+    loads = collections.Counter()
+    for engine, per_cycle in target.get("background", {}).get("usage", {}).items():
+        for cycle, units in per_cycle.items():
+            loads[engine, int(cycle)] += units
+    capacities = target["resources"]
+    movable = []
+    for name, spec in need.items():
+        op = ops[name]
+        setup = spec.get("setup")
+        if setup in users and not target["setup"][setup].get("external_readers"):
+            movable.append((op["cycle"], min(users[setup]) - 1, name, spec["engine"]))
+        elif op.get("shifted"):
+            loads["alu", op["cycle"]] += VEC
+        elif spec["engine"] in capacities:
+            loads[spec["engine"], op["cycle"]] += 1
+
+    def pack(placed, moved):
+        proposed = {"encoding": encoding, "ops": placed}
+        addrs = first_fit(target, proposed)
+        if addrs is not None:
+            proposed["addrs"] = addrs
+            checked = validate(target, proposed)
+            if checked["ok"]:
+                return {"U": checked["makespan"], "schedule": proposed, "moved_setups": moved}
+        return None
+
+    # Put the highest-release setup at its latest available cycle first.
+    # Later setup writes shorten their scratch lives while the readers stay fixed.
+    moved = {}
+    for first, last, name, engine in sorted(movable, reverse=True):
+        cycle = next((t for t in range(last, first - 1, -1)
+                      if loads[engine, t] < capacities.get(engine, 0)), None)
+        if cycle is None:
+            break
+        loads[engine, cycle] += 1
+        if cycle != first:
+            moved[name] = [first, cycle]
+            ops[name]["cycle"] = cycle
+    else:
+        candidate = pack(ops, moved)
+        if candidate is not None:
+            return candidate
+    checked = validate(target, schedule)
+    if checked["ok"]:
+        return {"U": checked["makespan"], "schedule": schedule, "moved_setups": {}}
+    return pack(schedule["ops"], {}) or {"U": None, "schedule": None, "moved_setups": {}}
+
+
+def upper_bound(inst, method="greedy", time_limit=10.0, det_time=None, *, setup_source=None) -> dict:
+    """Return a checked U and schedule, or an unknown bound.
+
+    A supplied ``(source_instance, source_schedule)`` selects constructive
+    reuse. Failure in this scope leaves U unknown without an exact solve.
+    """
+    if setup_source is not None:
+        source, schedule = setup_source
+        result = reuse_setup_schedule(source, inst, schedule)
+        result["source"] = ("compatible setup placement, validated" if result["U"] is not None
+                            else "compatible setup placement supplied no validated target witness")
+        return result
     tried = []
     if method in ("greedy", "greedy-then-exact"):
         sched = greedy_schedule(inst)

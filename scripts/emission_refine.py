@@ -11,6 +11,7 @@ import json
 import multiprocessing
 import os
 import tempfile
+import time
 from pathlib import Path
 
 from scripts import emission_structure as es
@@ -66,6 +67,8 @@ def main(argv=None):
                         help="number of compatible Stage 1 provider covers to materialize and score")
     parser.add_argument("--provider-family", choices=("address", "packet-records"), default="address",
                         help="native provider discovery to apply with --provider-budget")
+    parser.add_argument("--terminal-payload", action="store_true",
+                        help="try one solver-selected terminal scalar payload plan and preserve the measured incumbent")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
     parser.add_argument("--show-scheduled-cycles", action="store_true",
                         help="diagnostic: also print the winner's schedule length (cycles are always simulator cycles)")
@@ -94,6 +97,8 @@ def main(argv=None):
         parser.error("--encoded-gather-budget must be nonnegative")
     if args.provider_budget < 0:
         parser.error("--provider-budget must be nonnegative")
+    if args.terminal_payload and not args.values_only:
+        parser.error("--terminal-payload requires values-only output")
     if args.budget < 0:
         parser.error("--budget must be nonnegative")
     if args.max_changed_rounds < 1:
@@ -394,6 +399,54 @@ def main(argv=None):
             trace.append({"source": "encoded_gather", "parent_address_forms": parent.get("address_forms"), **result})
             if result["best_cycles"] < best:
                 options, best = trial, result["best_cycles"]
+    if args.terminal_payload and not options.get("deep_pointer_scalar_payload") \
+            and options.get("deep_pointer_mode") == "window-flow":
+        from scripts.select_terminal_payloads import discover, select
+        from solver.count_bounds.replay import ReplayFailure, simulate
+
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+
+        def terminal_replay(instrs):
+            try:
+                return simulate(dict(instrs=instrs, rounds=ctx.rounds, forest_height=ctx.forest_height,
+                                     batch_size=ctx.n_groups * es.VLEN, values_only=True))
+            except ReplayFailure as exc:
+                raise ValueError(str(exc)) from exc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.ssa.json"
+            clock = time.perf_counter()
+            recorded, _ = evaluate(rows, "terminal payload source", options, capture=source,
+                                   validator=terminal_replay)
+            source_wall = time.perf_counter() - clock
+            if recorded != best:
+                raise RuntimeError("terminal payload source did not reproduce the incumbent")
+            schedule = json.loads(source.read_text())
+            sites = discover(schedule)
+            clock = time.perf_counter()
+            if sites:
+                with multiprocessing.get_context("spawn").Pool(1) as pool:
+                    selection = pool.apply(select, (sites,))
+            else:
+                selection = select(sites)
+            solve_wall = time.perf_counter() - clock
+            result = dict(source="terminal payload search", **selection, candidates=len(sites),
+                          source_wall=source_wall, solve_wall=solve_wall, accepted=False)
+            if selection["sites"]:
+                trial = options | {"deep_pointer_scalar_payload": selection["sites"]}
+                capture = Path(tmp) / "candidate.ssa.json"
+                clock = time.perf_counter()
+                cycles, _ = evaluate(rows, "terminal scalar payload", trial, capture=capture,
+                                     validator=terminal_replay)
+                result["candidate_wall"] = time.perf_counter() - clock
+                if cycles is not None:
+                    peak = json.loads(capture.read_text())["peak_live_words"]
+                    incumbent = (best, schedule["peak_live_words"])
+                    result.update(incumbent=list(incumbent), measured=[cycles, peak])
+                    if (cycles, peak) < incumbent:
+                        best, options = cycles, trial
+                        result["accepted"] = True
+            trace.append(result)
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options

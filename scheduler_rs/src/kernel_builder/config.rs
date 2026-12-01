@@ -421,6 +421,9 @@ pub struct ProblemSpec {
     pub deep_pointer_mode: DeepPointerMode,
     /// Number of eligible groups to start carrying at each round. None selects all.
     pub deep_pointer_prefix: Option<Vec<usize>>,
+    /// Portably load only the demanded node at selected carried terminal visits.
+    /// Each pair is (round, group). Empty preserves the window representation.
+    pub deep_pointer_scalar_payload: Vec<[usize; 2]>,
     /// Gather this heap level from a C5-adjusted copy in consumed value storage.
     /// None keeps the ordinary raw-tree or packet path.
     pub encoded_gather_depth: Option<usize>,
@@ -472,6 +475,7 @@ impl Default for ProblemSpec {
             reassociate_gather_xor: false,
             deep_pointer_mode: DeepPointerMode::Off,
             deep_pointer_prefix: None,
+            deep_pointer_scalar_payload: Vec::new(),
             encoded_gather_depth: None,
             encoded_gather_in_place: false,
             index_early_terms: IndexEarlyTerms::None,
@@ -796,6 +800,25 @@ impl ProblemSpec {
                 || self.n_nodes != (1usize << (self.forest_height + 1)) - 1
             {
                 return Err("deep pointer mode needs the complete tree and a nonempty batch".into());
+            }
+        }
+
+        if !self.deep_pointer_scalar_payload.is_empty() {
+            let (active, _, _) = self.deep_pointer_plan();
+            let mut seen = std::collections::BTreeSet::new();
+            for &[round, group] in &self.deep_pointer_scalar_payload {
+                let carries = |r: usize| {
+                    active.get(r).and_then(|groups| groups.get(group)).copied() == Some(true)
+                };
+                if self.deep_pointer_mode != DeepPointerMode::WindowFlow
+                    || round == 0
+                    || !carries(round)
+                    || !carries(round - 1)
+                    || self.round_depth(round) + 1 != self.tree_height()
+                    || !seen.insert((round, group))
+                {
+                    return Err("deep_pointer_scalar_payload needs distinct portable carried leaf visits".into());
+                }
             }
         }
 
