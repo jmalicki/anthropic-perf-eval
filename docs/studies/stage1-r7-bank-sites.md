@@ -71,3 +71,40 @@ uv run python -m scripts.emission_structure refine --budget 0 \
 
 To rebuild the lower-pressure mixed witness, pass its plan as `--seed-plan`
 with `--budget 0` and `--save-kernel`. This reproduced the same 896-cycle tape.
+
+## Diverse portfolio follow-up
+
+The first four mixed proposals all used 31 banks. The follow-up reused those
+covers and both controls as anchors. Each of three CP-SAT solves had a
+0.08-deterministic-second budget, required a previously unmeasured bank count,
+and required at least four differing sites from every anchor and earlier
+proposal. CP-SAT chose the counts and group identities.
+
+| Proposal objective | Bank sites | Projected peak STORE use | Frozen cycles | Peak live words |
+|---|---:|---:|---:|---:|
+| Pooled work, then private word-cycles | 28 | 68.6% | 898 | 1,509 |
+| STORE slack, then pooled work | 4 | 12.0% | 910 | 1,402 |
+| Pooled work under midpoint STORE target | 20 | 39.8% | 902 | 1,476 |
+
+The work proposal kept the original reference-calendar screens. The other
+two could explore beyond those screens. The 4-bank proposal projected 1,597
+live words in the fixed calendar and allocated at 1,402 after rescheduling.
+CP-SAT took its midpoint STORE target of 64.7% from the two preceding solves.
+Every mode used its projected ranking to select a candidate for rebuild.
+The experiment leaves untimed covers open.
+
+The 895-cycle incumbent retained the fastest frozen time. The 20-bank and
+4-bank proposals extend the measured cycle and scratch trade-off. The 28-bank
+proposal has higher cycles and peak scratch than the earlier 31-bank group 9
+witness. All three rebuilt kernels passed the strict frozen harness, exact
+edge checks, and full graded frame equivalence against native scratch on
+both layouts. The control tapes matched their archived instruction digests.
+[Portfolio measurements and measured frontier](stage1-r7-bank-portfolio-results.json)
+
+```sh
+uv run python -m scripts.research.r7_bank_choices --out "$out" --strict \
+  --portfolio-from docs/studies/stage1-r7-bank-sites-results.json
+```
+
+For regular refine, add `--provider-portfolio-from` with the same record and
+use `--provider-family r7-banks --provider-budget 3`.
