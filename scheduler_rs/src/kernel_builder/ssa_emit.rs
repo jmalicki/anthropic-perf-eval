@@ -2217,7 +2217,8 @@ impl SsaTickTockKernelBuilder {
                 self.emit.set_iter_group(it, g);
                 let (visit, packet_terms) = match record {
                     Some(v) if self.config.spec.packet_group_reads(v.0, tree_depth, g) => (Some(v), record_terms),
-                    _ => (family, family_terms),
+                    _ if self.config.spec.in_family(g) => (family, family_terms),
+                    _ => (None, None),
                 };
                 let group_packet = visit.and_then(|(table, count, levels)| {
                     let used = self.config.spec.packet_levels_for_group(levels, g);
@@ -2276,7 +2277,7 @@ impl SsaTickTockKernelBuilder {
                                 _ => unreachable!("validated source record must supply its configured pointers"),
                             }
                         } else if let Some((prior, depth, _, terms)) =
-                            packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix)
+                            packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix && self.config.spec.in_family(g))
                         {
                             let full = self.config.spec.packet_address_full_bias_sites.contains(&(round, g));
                             let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms, full);
@@ -2328,7 +2329,7 @@ impl SsaTickTockKernelBuilder {
                 let v_addr = if let Some(pointer) = self.ctx.deep_pointer[g].filter(|_| carried) {
                     pointer
                 } else if let Some((prior, depth, _, terms)) =
-                    packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && visit.is_none())
+                    packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && visit.is_none() && self.config.spec.in_family(g))
                 {
                     let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms, false);
                     if defer_packet_reuse {

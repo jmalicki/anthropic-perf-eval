@@ -417,6 +417,10 @@ pub struct ProblemSpec {
     pub raw_root_groups: usize,
     /// Prefix of packet groups for each complete depth-3/4 visit.
     pub shallow_packet_groups: Vec<usize>,
+    /// Groups taken out of the packet family (deep and shallow tables, third level, address
+    /// reuse and deep-pointer carries) whatever the family counts and prefixes say. Lets a
+    /// per-group choice (e.g. packet records) select any set of groups, not only a suffix.
+    pub packet_family_exclude: Vec<usize>,
     /// Depth-3 packet users on the last visit that select three staged fields from scratch.
     pub shallow_scratch_groups: Vec<usize>,
     /// Number of the twelve leaf muxes per user lowered to shared-delta FMAs.
@@ -489,6 +493,7 @@ impl Default for ProblemSpec {
             packet_strided_selects: Vec::new(),
             raw_root_groups: 0,
             shallow_packet_groups: Vec::new(),
+            packet_family_exclude: Vec::new(),
             shallow_scratch_groups: Vec::new(),
             shallow_scratch_fma_leaves: 0,
             packet_address_reuse_prefix: None,
@@ -563,6 +568,11 @@ impl ProblemSpec {
     /// after the deepest level.
     pub fn round_depth(&self, rnd: usize) -> usize {
         rnd % self.tree_height()
+    }
+
+    /// Whether group `g` takes part in the packet family (`packet_family_exclude`).
+    pub(super) fn in_family(&self, g: usize) -> bool {
+        !self.packet_family_exclude.contains(&g)
     }
 
     pub(super) fn shallow_packet_count(&self, rnd: usize, depth: usize) -> usize {
@@ -648,7 +658,7 @@ impl ProblemSpec {
         let depth = self.round_depth(rnd);
         match self.record_visit(rnd) {
             Some(visit) if self.packet_group_reads(visit.0, depth, g) => Some(visit),
-            _ => self.family_visit(rnd),
+            _ => self.family_visit(rnd).filter(|_| self.in_family(g)),
         }
     }
 
@@ -750,7 +760,7 @@ impl ProblemSpec {
         {
             return AccessEncoding::Gather;
         }
-        if g < self.shallow_packet_count(rnd, tree_depth) {
+        if g < self.shallow_packet_count(rnd, tree_depth) && self.in_family(g) {
             return AccessEncoding::Gather;
         }
         if let Some(plan) = &self.access_plan {
@@ -831,7 +841,8 @@ impl ProblemSpec {
             }
             let cap = self.deep_pointer_prefix.as_ref().map_or(self.n_groups(), |p| p[start]);
             for group in 0..self.n_groups() {
-                let legal = (start..end).all(|round| self.raw_gather_site(round, group));
+                // A group outside the packet family has no family address to carry from.
+                let legal = self.in_family(group) && (start..end).all(|round| self.raw_gather_site(round, group));
                 if !legal {
                     continue;
                 }
@@ -1077,6 +1088,11 @@ impl ProblemSpec {
             }
         }
 
+        if self.packet_family_exclude.iter().any(|&g| g >= self.n_groups())
+            || self.packet_family_exclude.iter().collect::<std::collections::BTreeSet<_>>().len() != self.packet_family_exclude.len()
+        {
+            return Err(format!("packet_family_exclude needs distinct groups below {}", self.n_groups()));
+        }
         if !self.shallow_packet_groups.is_empty() {
             let visits = if self.rounds >= 5 && self.forest_height >= 4 {
                 1 + (self.rounds - 5) / self.tree_height()
@@ -1186,10 +1202,9 @@ impl ProblemSpec {
         };
         let family_ranges: Vec<(usize, usize)> = deep.into_iter().chain(shallow).map(family_range).collect();
         let max_shallow = self.shallow_packet_groups.iter().copied().max().unwrap_or(0);
-        let carried = |g: usize| {
+        let carried = |g: usize| self.in_family(g) && (
             self.packet_address_reuse_prefix.as_ref().is_some_and(|p| p.iter().any(|&n| g < n))
-                || self.deep_pointer_prefix.as_ref().is_some_and(|p| p.iter().any(|&n| g < n))
-        };
+                || self.deep_pointer_prefix.as_ref().is_some_and(|p| p.iter().any(|&n| g < n)));
         for record in &self.packet_records {
             let Some(users) = record.users.as_deref() else {
                 return Err(format!("packet record at depth {} beside the packet family needs explicit users", record.depth));
@@ -1197,9 +1212,9 @@ impl ProblemSpec {
             let table = record.table(self.batch_size);
             let covered = record.depth..record.depth + table.levels;
             for &g in users {
-                let in_deep = deep.is_some_and(|t| g < self.packet_groups
+                let in_deep = self.in_family(g) && deep.is_some_and(|t| g < self.packet_groups
                     && covered.clone().any(|d| (t.depth..t.depth + self.packet_levels_for_group(t.levels, g)).contains(&d)));
-                let in_shallow = shallow.is_some_and(|t| g < max_shallow
+                let in_shallow = self.in_family(g) && shallow.is_some_and(|t| g < max_shallow
                     && covered.clone().any(|d| (t.depth..t.depth + t.levels).contains(&d)));
                 if in_deep || in_shallow {
                     return Err(format!("group {g} reads both a packet record and a family table at depth {}", record.depth));
