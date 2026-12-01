@@ -198,7 +198,7 @@ pub(super) struct AddressBounds<'a> {
 const WORD_LIMIT: usize = 4096;
 
 /// Strides (record widths) for which the stored-pointer bound is Z3-checked
-/// (verification/rewrites.py `STORED_POINTER_STRIDES`); 0 is an exact address.
+/// (verification/rewrites.py `STORED_POINTER_STRIDES`, R37-lane-class); 0 is an exact address. A symbolic stride timed out in Z3, so the analysis asserts membership here.
 const PROVED_STRIDES: [i64; 8] = [0, 1, 2, 3, 4, 5, 7, 8];
 
 impl<'a> AddressBounds<'a> {
@@ -264,7 +264,7 @@ impl<'a> AddressBounds<'a> {
     }
 
     /// Stored-pointer bound of lane `lane` of load op `index` (docs/research/deep-pointer-word.md;
-    /// Z3 class check `stored-pointer-bound` in verification/rewrites.py). The load's words for
+    /// R37 in verification/rewrites.py: init, preserve and conclude for any number of stores, and the lane-class arithmetic per proved stride). The load's words for
     /// that lane are named exactly by its address bound and congruence. Every store before it in
     /// program order that may write one of those words must have a proven address (an unknown
     /// store address refuses) and a bounded stored value for the lane that hits; every word must
@@ -657,7 +657,7 @@ mod tests {
         assert!(!valid_operand_kinds(&op));
     }
 
-    /// Stored-pointer bound (Z3 class check `stored-pointer-bound`): a strided record table
+    /// Stored-pointer bound (R37): a strided record table
     /// whose pointer lanes the setup stored bounds those lanes of a record load; a data lane,
     /// or a table nobody wrote first, is refused.
     #[test]
