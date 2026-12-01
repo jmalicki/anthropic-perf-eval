@@ -49,3 +49,25 @@ python -m pytest -q tests/test_four_pointer_packets.py tests/test_packet_records
 sh scripts/check_upstream.sh --strict --kernel "$OUT/short/carry-initial.kernel.json"
 python -m verification.kernel_dataflow --kernel "$OUT/fitting/bank.kernel.json" --scheduler "$OUT/fitting/bank.ssa.json"
 ```
+
+## Ready-store scheduling
+
+The optional `--greedy-store-fanout-first` orders only ready STORE operations by the number of memory readers with a read-after-write dependency on each store. Ties retain the previous order. Both calendars enforce the original memory, scratch, issue and dependency restrictions.
+
+The 32-bank depth-3 tape falls from 1366/1525 to 996/1416. Both graphs contain the same SSA IDs, opcodes, ordered sources, destinations and data and memory dependencies. In group 0, the original calendar reloads its pointer at cycle 93, but the first dependent packet read issues at 576. Its last three table setup stores issue at 574, 575 and 575. Their input producers had finished at 95, 95 and 97. The new calendar issues those stores at 87, 87 and 88, reloads the bank at 87 and reads the first packet at 89. Both ABI replays and symbolic physical-to-SSA comparison pass. The 996 tape passes the official strict suite and all elapsed-cycle thresholds.
+
+| Complete native schedule | Original cycles / peak scratch | Ready-store priority |
+| --- | ---: | ---: |
+| Graded incumbent | 895 / 1533 | 896 / 1485 |
+| Three short tables, carried coordinates | 923 / 1241 | 923 / 1241 |
+| Four pointers at depth 3, direct lookup | 979 / 1092 | 979 / 1092 |
+| Four pointers at depth 3, one bank | 980 / 1130 | 980 / 1130 |
+| Four pointers at depth 3, 32 banks | 1366 / 1525 | 996 / 1416 |
+
+On the independently generated nine-round shape, zero, sixteen and 32 banked groups retain their original 552, 544 and 606 cycles. With 32 banks, every table setup store has issued by cycle 64. The 1024 bank stores fill two STORE slots every cycle from 66 to 577. This leaves no competing setup store during that burst. The two layouts have different causes for their delays.
+
+```sh
+python -m scripts.research.pointer_packet_routes "$OUT/fanout" --depth 3 --store-fanout-first
+sh scripts/check_upstream.sh --strict --kernel "$OUT/fanout/bank.kernel.json"
+python -m verification.kernel_dataflow --kernel "$OUT/fanout/bank.kernel.json" --scheduler "$OUT/fanout/bank.ssa.json"
+```

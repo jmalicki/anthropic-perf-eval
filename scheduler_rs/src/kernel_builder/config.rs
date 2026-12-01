@@ -1448,6 +1448,7 @@ pub struct CompilerConfig {
     pub greedy_budget_force: super::ssa_greedy::BudgetForce,
     /// Wavefront: native scalar ops before vector ops on the scalar ALU (default: `Key`).
     pub greedy_alu_priority: super::ssa_greedy::AluPriority,
+    pub greedy_store_fanout_first: bool,
     /// Where the greedy materialises ConstChoices (default: `Default`); greedy-only.
     pub greedy_const_policy: super::ssa_greedy::ConstPolicy,
     /// Wavefront: a different stagger for the first groups (default: none).
@@ -1702,6 +1703,7 @@ impl Default for CompilerConfig {
             greedy_select_overflow: super::ssa_greedy::SelectOverflow::Never,
             greedy_budget_force: super::ssa_greedy::BudgetForce::SameCycle,
             greedy_alu_priority: super::ssa_greedy::AluPriority::Key,
+            greedy_store_fanout_first: false,
             greedy_const_policy: super::ssa_greedy::ConstPolicy::Default,
             greedy_early_stagger: None,
             greedy_forced: GreedyForcedChoices::default(),
@@ -1832,6 +1834,7 @@ impl CompilerConfig {
             select_overflow: self.greedy_select_overflow,
             budget_force: self.greedy_budget_force,
             alu_priority: self.greedy_alu_priority,
+            store_fanout_first: self.greedy_store_fanout_first,
             const_policy: self.greedy_const_policy,
             early_stagger: self.greedy_early_stagger,
             shift_policy: {
