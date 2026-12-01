@@ -219,3 +219,10 @@ def test_guarded_dispatch_theorem_on_switch_and_distinct_router():
     assert verify(replace(router,guard=z3.BoolVal(False)))['status']=='UNREACHABLE'
     with pytest.raises(ValueError,match='declared'):
         verify(replace(router,inputs=(x,u,v,w)))
+    hidden=z3.Function('hidden_router',z3.BitVecSort(32),z3.BitVecSort(32))
+    with pytest.raises(ValueError,match='uninterpreted functions'):
+        verify(replace(router,reference_liveouts=(hidden(x),)))
+    with pytest.raises(ValueError,match='quantified'):
+        verify(replace(router,guard=z3.ForAll([u],u==u)))
+    with pytest.raises(ValueError,match='input symbols'):
+        verify(replace(router,inputs=(x,u,v,w,z3.BitVecVal(1,32))))

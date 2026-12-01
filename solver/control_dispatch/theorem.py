@@ -55,7 +55,10 @@ def verify(contract, timeout_ms=5000):
     if any(type(x.key) is not int or not 0<=x.key<2**32 or type(x.target) is not int or
            not c.code_base<=x.target<c.code_base+c.code_bundles or type(x.body_cycles) is not int or x.body_cycles<1 for x in c.cases):
         raise ValueError('invalid key, target or body cost')
-    if len({str(x) for x in c.inputs})!=len(c.inputs) or any(not z3.is_bv(x) or x.size()!=32 for x in c.inputs):
+    if len({str(x) for x in c.inputs})!=len(c.inputs) or any(
+        not z3.is_bv(x) or x.size()!=32 or not z3.is_const(x)
+        or x.decl().kind()!=z3.Z3_OP_UNINTERPRETED for x in c.inputs
+    ):
         raise ValueError('distinct word input symbols required')
     if any(len(x.liveouts)!=len(c.reference_liveouts) or len(x.effects)!=len(c.reference_effects) for x in c.cases):
         raise ValueError('all paths must provide the same ordered boundary shape')
@@ -67,6 +70,16 @@ def verify(contract, timeout_ms=5000):
     if any(not z3.is_expr(x) for x in expressions): raise ValueError('boundary expressions must be symbolic words')
     if any(not z3.is_bv(x) or x.size()!=32 for x in expressions[1:]):
         raise ValueError('boundary expressions must be 32-bit words')
+    stack=list(expressions)
+    while stack:
+        node=stack.pop()
+        if z3.is_quantifier(node) or not z3.is_app(node):
+            raise ValueError('quantified expressions are not supported')
+        if not (z3.is_bool(node) or z3.is_bv(node)):
+            raise ValueError('only Boolean and bit-vector expressions are supported')
+        if node.decl().kind()==z3.Z3_OP_UNINTERPRETED and node.num_args():
+            raise ValueError('uninterpreted functions are not supported')
+        stack.extend(node.children())
     declared=set(c.inputs)
     if any(v not in declared for expr in expressions for v in get_vars(expr)):
         raise ValueError('every symbolic input must be declared')
