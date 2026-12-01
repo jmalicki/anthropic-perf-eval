@@ -32,6 +32,7 @@ prefix sums. ``check`` evaluates named site sets against (W)/(S). ``reference`` 
 CP-SAT model (one worker, <= 10 s) that maximises lanes saved under (W), (S) and (B), as a
 reference for the Stage 1 integration (W2); it is not the deliverable choice.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -49,8 +50,27 @@ ROUTE_BANKS = 4
 
 MEASURED = {  # ablation arms at 16 rounds on the 895 plan (neighbourhood min; control 895)
     "least-contended-8": ([[15, 31], [15, 30], [15, 26], [15, 29], [15, 24], [15, 25], [15, 27], [15, 28]], 894),
-    "least-contended-16": ([[15, 31], [15, 30], [15, 26], [15, 29], [15, 24], [15, 25], [15, 27], [15, 28],
-                            [15, 23], [4, 30], [4, 31], [15, 16], [15, 17], [15, 20], [15, 22], [4, 20]], 894),
+    "least-contended-16": (
+        [
+            [15, 31],
+            [15, 30],
+            [15, 26],
+            [15, 29],
+            [15, 24],
+            [15, 25],
+            [15, 27],
+            [15, 28],
+            [15, 23],
+            [4, 30],
+            [4, 31],
+            [15, 16],
+            [15, 17],
+            [15, 20],
+            [15, 22],
+            [4, 20],
+        ],
+        894,
+    ),
     "r4-8": ([[4, 30], [4, 31], [4, 20], [4, 24], [4, 29], [4, 21], [4, 26], [4, 0]], 895),
     "r4-16": ([[4, g] for g in (30, 31, 20, 24, 29, 21, 26, 0, 1, 2, 3, 4, 5, 6, 7, 8)], 895),
     "budget-34": ([[4, g] for g in range(32)] + [[15, 31], [15, 30]], 903),
@@ -70,10 +90,19 @@ def export(kernel_path: Path) -> dict:
             selects = [c for e, c, _ in slots if e == "flow"]
             if not selects:
                 continue
-            forms = ["dual"] + (["overlap"] if rnd in OVERLAP_ROUNDS else []) + (["route"] if rnd in ROUTE_ROUNDS else [])
+            forms = (
+                ["dual"] + (["overlap"] if rnd in OVERLAP_ROUNDS else []) + (["route"] if rnd in ROUTE_ROUNDS else [])
+            )
             sites.append({"round": rnd, "group": g, "select_cycle": max(selects), "forms": forms})
-    return {"kernel": str(kernel_path), "bundles": len(trace.program), "costs": COSTS,
-            "flow_idle": flow_idle, "store_idle": store_idle, "sites": sites, "route_banks": ROUTE_BANKS}
+    return {
+        "kernel": str(kernel_path),
+        "bundles": len(trace.program),
+        "costs": COSTS,
+        "flow_idle": flow_idle,
+        "store_idle": store_idle,
+        "sites": sites,
+        "route_banks": ROUTE_BANKS,
+    }
 
 
 def overload(data: dict, chosen: dict, window: int) -> dict:
@@ -100,8 +129,15 @@ def check(data: dict, window: int) -> list:
     rows = []
     for name, (sites, measured) in MEASURED.items():
         o = overload(data, {tuple(s): "overlap" for s in sites}, window)
-        rows.append({"arm": name, "measured_min": measured, "flow_overload": o["flow"],
-                     "admitted": (o["flow"] or 0) <= 0, "paid": measured < 895})
+        rows.append(
+            {
+                "arm": name,
+                "measured_min": measured,
+                "flow_overload": o["flow"],
+                "admitted": (o["flow"] or 0) <= 0,
+                "paid": measured < 895,
+            }
+        )
     return rows
 
 
@@ -121,18 +157,28 @@ def reference(data: dict, window: int, seconds: float = 10.0, forms=("overlap", 
     for engine, form, per in (("flow", "overlap", 1), ("store", "route", 16)):
         idle = data[f"{engine}_idle"]
         for a in range(0, len(idle)):
-            members = [v for (r, g, f), v in x.items() if f == form and
-                       a <= next(s["select_cycle"] for s in data["sites"] if (s["round"], s["group"]) == (r, g)) < a + window]
+            members = [
+                v
+                for (r, g, f), v in x.items()
+                if f == form
+                and a
+                <= next(s["select_cycle"] for s in data["sites"] if (s["round"], s["group"]) == (r, g))
+                < a + window
+            ]
             if members:
-                m.Add(per * sum(members) <= sum(idle[a:a + window]))
+                m.Add(per * sum(members) <= sum(idle[a : a + window]))
     m.Maximize(sum(8 * v for v in x.values()))
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.max_time_in_seconds = seconds
     status = solver.Solve(m)
     chosen = sorted([r, g, f] for (r, g, f), v in x.items() if solver.Value(v))
-    return {"status": solver.StatusName(status), "lanes_saved": int(solver.ObjectiveValue()), "chosen": chosen,
-            "note": "route sites are bank-limited (B) only in the integration model; here (S) alone binds them"}
+    return {
+        "status": solver.StatusName(status),
+        "lanes_saved": int(solver.ObjectiveValue()),
+        "chosen": chosen,
+        "note": "route sites are bank-limited (B) only in the integration model; here (S) alone binds them",
+    }
 
 
 def main():
@@ -140,9 +186,13 @@ def main():
     ap.add_argument("mode", choices=["export", "check", "reference"])
     ap.add_argument("--kernel", type=Path, required=True, help="control kernel JSON (calendar the windows come from)")
     ap.add_argument("--window", type=int, default=32)
-    ap.add_argument("--forms", nargs="+", default=["overlap", "route"],
-                    help="alternatives offered to the reference model (route is uncalibrated: its measured "
-                         "arms lost to bank serialisation, which only (B) with rotation addresses)")
+    ap.add_argument(
+        "--forms",
+        nargs="+",
+        default=["overlap", "route"],
+        help="alternatives offered to the reference model (route is uncalibrated: its measured "
+        "arms lost to bank serialisation, which only (B) with rotation addresses)",
+    )
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
     data = export(args.kernel)
