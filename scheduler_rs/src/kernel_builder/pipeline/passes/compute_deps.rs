@@ -6,6 +6,7 @@
 use crate::kernel_builder::barrier_elision::{count_barriers, elide_barriers};
 use crate::kernel_builder::config::GreedyBarrierMode;
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
+use crate::kernel_builder::memory_contract::check_store_legality;
 use crate::kernel_builder::memory_deps::{add_barrier_dependencies, compute_memory_dependencies};
 use crate::kernel_builder::packet_select;
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
@@ -15,7 +16,8 @@ use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 /// Sets `op.dep_ids` on each SSA op from RAW data dependencies and, in
 /// `GreedyBarrierMode::Round`, the barrier ordering constraints, and `op.mem_deps` from the
 /// main-memory edges that the data dependencies do not imply.
-/// Fails if a memory op has no memory location. In
+/// Fails if a memory op has no memory location, or (when `PipelineContext::memory_contract`
+/// is set) if a store can overwrite a region the memory contract preserves. In
 /// `GreedyBarrierMode::None` the barrier pseudo-ops are removed here, so every later pass
 /// (bounds, greedy, per-section budget check, CP-SAT) sees one section ordered by data
 /// and memory dependencies.
@@ -40,6 +42,9 @@ impl Pass for ComputeDependenciesPass {
             Some(&ctx.vector_group_lanes)
         };
         compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, vgl);
+        if let Some(c) = &ctx.memory_contract {
+            check_store_legality(&ctx.ops, &c.contract, c.values_only, c.n_nodes, c.batch_size)?;
+        }
         // Memory edges are filtered against data paths only, before the barrier edges are
         // added: barriers are elided before CP-SAT, so they cannot be what implies an edge.
         let mem = compute_memory_dependencies(&mut ctx.ops)?;

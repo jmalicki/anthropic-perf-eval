@@ -164,6 +164,19 @@ pub struct PipelineContext {
     /// Peak words of the per-section scratch check on the greedy schedule (see
     /// `SsaScheduleResult::section_check_peak`).
     pub section_check_peak: Option<usize>,
+    /// Stage 1 store legality (`memory_contract::check_store_legality`), checked by
+    /// `ComputeDependenciesPass` on the finished program: the contract, whether the indices are
+    /// unobserved, n_nodes and batch_size. Set by the kernel builder; None skips the check.
+    pub memory_contract: Option<StoreContract>,
+}
+
+/// What `ComputeDependenciesPass` needs to check stores against the memory contract.
+#[derive(Clone, Debug)]
+pub struct StoreContract {
+    pub contract: crate::kernel_builder::memory_contract::MemoryContract,
+    pub values_only: bool,
+    pub n_nodes: usize,
+    pub batch_size: usize,
 }
 
 impl PipelineContext {
@@ -205,6 +218,7 @@ impl PipelineContext {
             config,
             reports: Vec::new(),
             section_check_peak: None,
+            memory_contract: None,
         }
     }
 
