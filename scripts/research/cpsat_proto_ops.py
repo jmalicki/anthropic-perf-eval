@@ -144,3 +144,114 @@ def solve(model, *, dtime: float, workers: int = 1, wall: float = 600.0, params:
     resp = s.response_proto
     obj = resp.objective_value if name in ("OPTIMAL", "FEASIBLE") else None
     return name, obj, resp.best_objective_bound, resp, s
+
+
+def structural_chains(ssa_ops: list[dict]) -> dict[int, int]:
+    """Position in ssa_ops -> chain rank, as the wavefront greedy finds chains (wavefront.rs).
+
+    Sinks are ops nothing depends on; an op reaching more sinks than the median op is shared
+    (constants, cached tree vectors); chains are the connected components of the other
+    (private) ops along dependency edges, ranked by their first op. Shared ops are absent from
+    the result.
+    """
+    pos = {op["id"]: i for i, op in enumerate(ssa_ops)}
+    n = len(ssa_ops)
+    consumers: list[list[int]] = [[] for _ in range(n)]
+    for i, op in enumerate(ssa_ops):
+        for d in op.get("dep_ids") or []:
+            if d in pos:
+                consumers[pos[d]].append(i)
+    # topological order: ssa_ops are in emission order, deps precede consumers; verify
+    order = list(range(n))
+    if any(pos.get(d, -1) > i for i, op in enumerate(ssa_ops) for d in (op.get("dep_ids") or [])):
+        indeg = [0] * n
+        for i in range(n):
+            for c in consumers[i]:
+                indeg[c] += 1
+        order, stack = [], [i for i in range(n) if indeg[i] == 0]
+        while stack:
+            i = stack.pop()
+            order.append(i)
+            for c in consumers[i]:
+                indeg[c] -= 1
+                if indeg[c] == 0:
+                    stack.append(c)
+    sinks = [i for i in range(n) if not consumers[i]]
+    bit = {s: 1 << k for k, s in enumerate(sinks)}
+    reach = [0] * n
+    for i in reversed(order):
+        r = bit.get(i, 0)
+        for c in consumers[i]:
+            r |= reach[c]
+        reach[i] = r
+    counts = [bin(r).count("1") for r in reach]
+    nz = sorted(c for c in counts if c > 0)
+    shared_above = nz[(len(nz) - 1) // 2] if nz else 0
+    private = [0 < c <= shared_above for c in counts]
+    parent = list(range(n))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for i in range(n):
+        if private[i]:
+            for c in consumers[i]:
+                if private[c]:
+                    a, b = find(i), find(c)
+                    if a != b:
+                        parent[max(a, b)] = min(a, b)
+    roots: dict[int, int] = {}
+    for i in range(n):
+        if private[i]:
+            roots.setdefault(find(i), i)
+    rank = {r: k for k, r in enumerate(sorted(roots, key=lambda r: roots[r]))}
+    return {i: rank[find(i)] for i in range(n) if private[i]}
+
+
+def tagged_groups(ssa_ops: list[dict]) -> dict[int, int]:
+    """Position in ssa_ops -> group, from the emitter's group tags on tree-access ops.
+
+    An untagged op belongs to group g when g is the only group among the tagged ops it reaches
+    (descendants); an op with no tagged descendant (the last round's hash, the stores) takes the
+    only group among its tagged ancestors. Ops reaching or reached from several groups (shared
+    constants, tables) are absent.
+    """
+    pos = {op["id"]: i for i, op in enumerate(ssa_ops)}
+    n = len(ssa_ops)
+    preds: list[list[int]] = [[pos[d] for d in (op.get("dep_ids") or []) if d in pos] for op in ssa_ops]
+    cons: list[list[int]] = [[] for _ in range(n)]
+    for i, ps in enumerate(preds):
+        for p in ps:
+            cons[p].append(i)
+    indeg = [len(p) for p in preds]
+    order, stack = [], [i for i in range(n) if indeg[i] == 0]
+    while stack:
+        i = stack.pop()
+        order.append(i)
+        for c in cons[i]:
+            indeg[c] -= 1
+            if indeg[c] == 0:
+                stack.append(c)
+    tag = [((op.get("source_info") or {}).get("group")) for op in ssa_ops]
+    own = [(1 << t) if t is not None else 0 for t in tag]
+    down = [0] * n
+    for i in reversed(order):
+        r = own[i]
+        for c in cons[i]:
+            r |= down[c]
+        down[i] = r
+    up = [0] * n
+    for i in order:
+        r = own[i]
+        for p in preds[i]:
+            r |= up[p]
+        up[i] = r
+    out = {}
+    for i in range(n):
+        m = down[i] or up[i]
+        if m and m & (m - 1) == 0:
+            out[i] = m.bit_length() - 1
+    return out

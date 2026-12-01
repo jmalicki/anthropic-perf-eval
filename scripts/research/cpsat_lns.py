@@ -13,6 +13,14 @@ Each step fixes most of the incumbent and lets CP-SAT re-solve a neighbourhood:
   scheduler_rs/src/cpsat_scheduler/window.rs).
 - ``suffix``: every op with a slot at or after a is free; ops before a are pinned.
 - ``prefix``: ops in [0, b) free, the rest moves as one block by ``delta`` in [0, b].
+- ``group``: every op of ``--group-k`` groups (all rounds) is free, everything else pinned
+  (needs ``--ops-json``, a scheduler JSON whose ``ssa_ops`` positions are the model's op
+  indices, e.g. the greedy JSON of the export). This moves groups relative to each other: the
+  stagger decision that time windows cannot change.
+
+Acceptance uses the potential (makespan, sum of op cycles), lexicographically; each neighbourhood
+minimises ``M * makespan + sum of c`` (the model's own objective is replaced), so a move that
+does not shorten the schedule but packs ops earlier is kept and can enable a later one.
 
 Pinning means fixing the op's primary variables (cpsat_proto_ops.OpVars); auxiliary variables
 (liveness, completion, choice literals of pinned ops) stay free, so the neighbourhood contains the
@@ -38,7 +46,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(__file__))
-from cpsat_proto_ops import index_ops, load_model, set_domain, solve  # noqa: E402
+from cpsat_proto_ops import index_ops, load_model, set_domain, solve, tagged_groups  # noqa: E402
 
 
 
@@ -75,10 +83,25 @@ def initial_incumbent(model, names, dtime: float, workers: int):
     return sol, obj
 
 
-def build_neighbourhood(model, ops, sol, kind: str, a: int, w: int):
+def potential(ops, names, sol) -> tuple[int, int]:
+    return makespan_of(names, sol), sum(sol[ov.c] for ov in ops.values() if ov.c is not None)
+
+
+def set_potential_objective(m, ops, names) -> None:
+    cs = [ov.c for ov in ops.values() if ov.c is not None]
+    big = len(cs) * (max(m.variables[names["makespan"]].domain) + 1)
+    m.objective.Clear()
+    m.objective.vars.append(names["makespan"])
+    m.objective.coeffs.append(big)
+    m.objective.vars.extend(cs)
+    m.objective.coeffs.extend([1] * len(cs))
+
+
+def build_neighbourhood(model, ops, names, sol, kind: str, a: int, w: int, free_groups=None, op_group=None):
     """Copy of `model` restricted to a neighbourhood of `sol`; returns (model, n_free)."""
     m = type(model)()
     m.CopyFrom(model)
+    set_potential_objective(m, ops, names)
     del m.solution_hint.vars[:]
     del m.solution_hint.values[:]
     m.solution_hint.vars.extend(range(len(sol)))
@@ -99,6 +122,14 @@ def build_neighbourhood(model, ops, sol, kind: str, a: int, w: int):
         if not slots:
             continue
         shifted = ov.shift is not None and sol[ov.shift] == 1
+        if kind == "group":
+            if op_group.get(ov.idx) in free_groups:
+                n_free += 1
+            else:
+                for v in ([ov.c, ov.shift] + (ov.lanes if shifted else [])):
+                    if v is not None:
+                        set_domain(m, v, sol[v], sol[v])
+            continue
         if min(slots) >= lo and max(slots) < hi:
             n_free += 1
             continue
@@ -126,11 +157,13 @@ def main() -> None:
     ap.add_argument("model")
     ap.add_argument("--budget", type=float, default=60.0, help="total deterministic time (all steps)")
     ap.add_argument("--step-dtime", type=float, default=5.0)
-    ap.add_argument("--kinds", default="window", help="comma list of window,suffix,prefix")
+    ap.add_argument("--kinds", default="window", help="comma list of window,suffix,prefix,group")
     ap.add_argument("--window", type=int, default=50)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--sweep", action="store_true", help="windows in order a=0, W/2, W, ... instead of random")
+    ap.add_argument("--ops-json", help="scheduler JSON with ssa_ops in model op order (for group)")
+    ap.add_argument("--group-k", type=int, default=3)
     ap.add_argument("--report")
     ap.add_argument("--save-solution", help="write the final full assignment (JSON list) here")
     a = ap.parse_args()
@@ -139,8 +172,15 @@ def main() -> None:
     model = load_model(a.model)
     ops, names = index_ops(model)
     print(f"{len(model.variables)} variables, {len(model.constraints)} constraints, {len(ops)} ops", flush=True)
-    sol, obj = initial_incumbent(model, names, dtime=max(5.0, a.step_dtime), workers=a.workers)
+    sol, _ = initial_incumbent(model, names, dtime=max(5.0, a.step_dtime), workers=a.workers)
     start_ms = makespan_of(names, sol)
+    pot = potential(ops, names, sol)
+    op_group, groups = {}, []
+    if a.ops_json:
+        with open(a.ops_json) as f:
+            ssa = json.load(f)["ssa_ops"]
+        op_group = {idx: g for idx, g in tagged_groups(ssa).items() if idx in ops}
+        groups = sorted(set(op_group.values()))
     used = 0.0
     steps = []
     kinds = a.kinds.split(",")
@@ -158,20 +198,31 @@ def main() -> None:
             start = rng.randrange(0, max(1, ms - (a.window if kind != "suffix" else 1)))
         if kind == "suffix":
             start = max(0, ms - a.window)
-        sub, n_free = build_neighbourhood(model, ops, sol, kind, start, a.window)
+        free_groups = None
+        if kind == "group":
+            if not groups:
+                raise SystemExit("group neighbourhoods need --ops-json")
+            free_groups = set(rng.sample(groups, min(a.group_k, len(groups))))
+            start = min(free_groups)
+        sub, n_free = build_neighbourhood(model, ops, names, sol, kind, start, a.window, free_groups, op_group)
         st, nobj, bound, resp, solver = solve(sub, dtime=min(a.step_dtime, a.budget - used), workers=a.workers)
         dt = resp.deterministic_time
         used += dt
         rec = dict(kind=kind, start=start, w=a.window, free=n_free, status=st, dtime=round(dt, 3),
                    wall=round(resp.wall_time, 2), before=ms)
-        if st in ("OPTIMAL", "FEASIBLE") and nobj is not None and nobj < obj - 1e-6:
-            sol = list(resp.solution)[: len(sol)]
-            obj = nobj
+        if st in ("OPTIMAL", "FEASIBLE"):
+            cand = list(resp.solution)[: len(sol)]
+            cpot = potential(ops, names, cand)
+            if cpot < pot:
+                sol, pot = cand, cpot
+        if free_groups:
+            rec["groups"] = sorted(free_groups)
         rec["after"] = makespan_of(names, sol)
+        rec["sum_c"] = pot[1]
         steps.append(rec)
         print(json.dumps(rec), flush=True)
     out = dict(model=a.model, start_makespan=start_ms, final_makespan=makespan_of(names, sol),
-               final_objective=obj, dtime=round(used, 2), wall=round(time.time() - t0, 1),
+               final_potential=pot, dtime=round(used, 2), wall=round(time.time() - t0, 1),
                args=vars(a), steps=steps)
     print(f"LNS: {start_ms} -> {out['final_makespan']} in {used:.1f} dtime, {out['wall']} s", flush=True)
     if a.report:
