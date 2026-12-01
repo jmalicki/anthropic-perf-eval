@@ -300,12 +300,12 @@ mod tests {
     #[test]
     fn restored_borrow_passes_preserved() {
         let block = MemLocation::block(MemRegion::Tree, 64, 8);
-        let (addr, saved, data) = (Operand::VReg(v(1)), VReg::vector(2), VReg::vector(3));
+        let (addr, saved, data) = (|| Operand::VReg(v(1)), VReg::vector(2), VReg::vector(3));
         let mut ops = vec![
-            op(0, Opcode::Vload, Some(saved), vec![addr], block),
-            op(1, Opcode::Vstore, None, vec![addr, Operand::VReg(data)], block),
-            op(2, Opcode::Vload, Some(VReg::vector(4)), vec![addr], block),
-            op(3, Opcode::Vstore, None, vec![addr, Operand::VReg(saved)], block),
+            op(0, Opcode::Vload, Some(saved), vec![addr()], block),
+            op(1, Opcode::Vstore, None, vec![addr(), Operand::VReg(data)], block),
+            op(2, Opcode::Vload, Some(VReg::vector(4)), vec![addr()], block),
+            op(3, Opcode::Vstore, None, vec![addr(), Operand::VReg(saved)], block),
         ];
         check_store_legality(&ops, &MemoryContract::frame_preserving(), true, N, B).unwrap();
         // Without the restore the staging store is a lasting overwrite.
@@ -313,9 +313,9 @@ mod tests {
         assert!(check_store_legality(&ops, &MemoryContract::frame_preserving(), true, N, B).is_err());
         // A save taken after the first store does not hold the entry value.
         let late = vec![
-            op(0, Opcode::Vstore, None, vec![addr, Operand::VReg(data)], block),
-            op(1, Opcode::Vload, Some(saved), vec![addr], block),
-            op(2, Opcode::Vstore, None, vec![addr, Operand::VReg(saved)], block),
+            op(0, Opcode::Vstore, None, vec![addr(), Operand::VReg(data)], block),
+            op(1, Opcode::Vload, Some(saved), vec![addr()], block),
+            op(2, Opcode::Vstore, None, vec![addr(), Operand::VReg(saved)], block),
         ];
         assert!(check_store_legality(&late, &MemoryContract::frame_preserving(), true, N, B).is_err());
     }
@@ -323,19 +323,19 @@ mod tests {
     #[test]
     fn xor_involution_restores_the_entry_value() {
         let block = MemLocation::block(MemRegion::Tree, 64, 8);
-        let (addr, mask) = (Operand::VReg(v(1)), VReg::vector(9));
+        let (addr, mask) = (|| Operand::VReg(v(1)), VReg::vector(9));
         let xor_op = |id, dest, a| {
             let mut o = SsaOp::new(id, Engine::Valu, Opcode::Xor, Some(dest), vec![Operand::VReg(a), Operand::VReg(mask)]);
             o.mem_loc = None;
             o
         };
         let mut ops = vec![
-            op(0, Opcode::Vload, Some(VReg::vector(2)), vec![addr], block),
+            op(0, Opcode::Vload, Some(VReg::vector(2)), vec![addr()], block),
             xor_op(1, VReg::vector(3), VReg::vector(2)),
-            op(2, Opcode::Vstore, None, vec![addr, Operand::VReg(VReg::vector(3))], block),
-            op(3, Opcode::Vload, Some(VReg::vector(4)), vec![addr], block),
+            op(2, Opcode::Vstore, None, vec![addr(), Operand::VReg(VReg::vector(3))], block),
+            op(3, Opcode::Vload, Some(VReg::vector(4)), vec![addr()], block),
             xor_op(4, VReg::vector(5), VReg::vector(4)),
-            op(5, Opcode::Vstore, None, vec![addr, Operand::VReg(VReg::vector(5))], block),
+            op(5, Opcode::Vstore, None, vec![addr(), Operand::VReg(VReg::vector(5))], block),
         ];
         check_store_legality(&ops, &MemoryContract::frame_preserving(), true, N, B).unwrap();
         // One application only: the tree keeps the encoded words.
