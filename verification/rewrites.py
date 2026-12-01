@@ -1316,7 +1316,9 @@ def _stored_pointer_instance(covering: bool, stride: int = 7, ctx=None):
     # No wraparound: table addresses are small (the analysis only applies this to words of the
     # 2,566-word image, strides below 256 and at most 4,096 records), so `base + m*i + k` is the
     # exact integer and the class is a true congruence for any stride. Checked per stride in STORED_POINTER_STRIDES.
-    pre = [ULT(k, m), ULE(i, _const(1 << 12)), ULE(base, _const(1 << 16))]
+    # Lanes 0..7 at any stride, as the analysis applies the bound (k may exceed m: the class is
+    # still base + k mod m, since no word wraps).
+    pre = [ULE(k, _const(VLEN - 1)), ULE(i, _const(1 << 12)), ULE(base, _const(1 << 16))]
     in_class = lambda a: URem(a - base - k, m) == _const(0)
     covered = []
     for j in range(STORED_POINTER_STORES):

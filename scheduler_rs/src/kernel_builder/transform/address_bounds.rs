@@ -292,33 +292,48 @@ impl<'a> AddressBounds<'a> {
         let wanted: BTreeSet<i64> = address.words(lane, WORD_LIMIT)?.into_iter().collect();
         let mut covered = BTreeSet::new();
         let mut hull: Option<Bound> = None;
-        for store in &self.graph.ops[..index] {
-            if !store.writes_memory() {
+        // Every store of the program, before or after the load in program order. The bound is
+        // a statement about program order (R37); a legal schedule keeps it only when each store
+        // that can hit the loaded words is ordered against the load by a memory edge, i.e. its
+        // annotation may alias the load's. A store whose words cannot be proven separate and
+        // whose annotation does not alias refuses the bound.
+        let ordered = |store: &SsaOp| store.mem_loc.zip(load.mem_loc).is_some_and(|(s, l)| s.may_alias(&l));
+        for (position, store) in self.graph.ops.iter().enumerate() {
+            if !store.writes_memory() || position == index {
                 continue;
             }
+            let before = position < index;
             let (Some(Operand::VReg(target)), Some(Operand::VReg(value))) = (store.srcs.first(), store.srcs.get(1)) else {
                 return None;
             };
             let target = self.reg(*target)?;
             let width = if store.opcode == Opcode::Vstore { VLEN as i64 } else { 1 };
+            // The same no-wraparound guarantee as the load: offsets compare as integers only if
+            // neither address wraps modulo 2^32.
+            let theirs = target.physical_access(self.layout, width, &[7, 8])?;
+            if target.base != address.base {
+                // Different layout terms: only provably separate physical words may pass.
+                let ours = address.physical_access(self.layout, VLEN as i64, &[7, 8])?;
+                if theirs.start < ours.end && ours.start < theirs.end {
+                    return None;
+                }
+                continue;
+            }
             let lanes = self.graph.group_lanes(*value);
             for j in 0..width {
-                if target.base != address.base {
-                    // Different layout terms: only provably separate physical words may pass.
-                    let theirs = target.physical_access(self.layout, width, &[7, 8])?;
-                    let ours = address.physical_access(self.layout, VLEN as i64, &[7, 8])?;
-                    if theirs.start < ours.end && ours.start < theirs.end {
-                        return None;
-                    }
-                    break;
-                }
                 let words = target.words(j, WORD_LIMIT)?;
                 if !words.iter().any(|w| wanted.contains(w)) {
                     continue;
                 }
+                if !ordered(store) {
+                    return None;
+                }
+                if !before {
+                    // Ordered after the load by its memory edge: it cannot reach this load.
+                    continue;
+                }
                 let stored = match lanes {
                     Some(lanes) => self.reg(*lanes.get(j as usize)?)?,
-                    None if width == 1 => self.reg(*value)?,
                     None => self.reg(*value)?,
                 };
                 hull = Some(match hull { None => stored, Some(h) => h.union(stored)? });
@@ -691,7 +706,10 @@ mod tests {
             ops.push(op(Engine::Alu, Opcode::Add, Some(ps[t]), vec![r(idx_p), r(ks[t])]));
         }
         ops.push(op(Engine::Alu, Opcode::Xor, Some(d), vec![r(ps[0]), r(ps[1])]));
-        let setup = op(Engine::Store, Opcode::Vstore, None, vec![r(idx_p), r(table)]);
+        use crate::types::{MemLocation, MemOffset, MemRegion};
+        let block = MemLocation::block(MemRegion::Indices, 0, VLEN as u32);
+        let mut setup = op(Engine::Store, Opcode::Vstore, None, vec![r(idx_p), r(table)]);
+        setup.mem_loc = Some(block);
         ops.push(setup);
         ops.extend([
             op(Engine::Load, Opcode::Vload, Some(unknown), vec![r(idx_p)]),
@@ -704,6 +722,10 @@ mod tests {
             op(Engine::Valu, Opcode::MultiplyAdd, Some(addr), vec![r(i), r(two), r(idx_v)]),
             op(Engine::Load, Opcode::Vload, Some(record), vec![r(addr_lanes[0])]),
         ]);
+        let record_at = ops.len() - 1;
+        ops[record_at].mem_loc = Some(MemLocation {
+            region: MemRegion::Indices, offset: MemOffset::Range { lo: 0, hi: 7 }, width: VLEN as u32,
+        });
         let mut groups: HashMap<VReg, Vec<VReg>> = HashMap::new();
         groups.insert(table, vec![ps[0], d, ps[1], d, ps[2], d, ps[3], d]);
         groups.insert(addr, addr_lanes.clone());
@@ -725,6 +747,38 @@ mod tests {
         let facts = ValueFacts::compute(&graph, None, &layout, &[]);
         let bounds = AddressBounds::compute(&graph, &facts, &layout);
         assert!(bounds.reg(record_lanes[0]).is_none(), "no covering store: input data could be read");
+
+        let bound_of = |ops: &[SsaOp]| {
+            let graph = SsaGraph::new(ops, &groups);
+            let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+            AddressBounds::compute(&graph, &facts, &layout).reg(record_lanes[0])
+        };
+        // A store after the load that hits its words: bounded only if a memory edge orders it,
+        // i.e. its annotation may alias the load's.
+        let late = |loc: MemLocation| {
+            let mut store = op(Engine::Store, Opcode::Store, None, vec![r(idx_p), r(d)]);
+            store.mem_loc = Some(loc);
+            let mut late = ops.clone();
+            late.push(store);
+            late
+        };
+        assert!(bound_of(&late(MemLocation::word(MemRegion::Indices, 0))).is_some(), "ordered after the load");
+        assert!(bound_of(&late(MemLocation::word(MemRegion::Values, 0))).is_none(),
+            "a store after the load whose annotation does not alias may run before it");
+        // An overwriting store before the load with an unbounded value at a pointer word.
+        let mut overwrite = ops.clone();
+        let mut store = op(Engine::Store, Opcode::Store, None, vec![r(idx_p), r(d)]);
+        store.mem_loc = Some(MemLocation::word(MemRegion::Indices, 0));
+        overwrite.insert(record_at, store);
+        assert!(bound_of(&overwrite).is_none(), "an unbounded value overwrites a pointer word");
+        // A store before the load whose address is not proven: it may hit any word.
+        let mut unknown_address = ops.clone();
+        let wild = VReg::scalar(90);
+        unknown_address.insert(record_at, op(Engine::Load, Opcode::Load, Some(wild), vec![r(idx_p)]));
+        let mut store = op(Engine::Store, Opcode::Store, None, vec![r(wild), r(ps[0])]);
+        store.mem_loc = Some(MemLocation::word(MemRegion::Indices, 0));
+        unknown_address.insert(record_at + 1, store);
+        assert!(bound_of(&unknown_address).is_none(), "a store with an unproven address");
     }
 
 }
