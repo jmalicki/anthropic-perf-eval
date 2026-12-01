@@ -1287,21 +1287,34 @@ pub(super) fn interval_liveness_curve(
     select_fma_ops: &HashSet<usize>,
     const_alu_derive_ops: &HashMap<usize, crate::types::AluDeriveInfo>,
 ) -> Result<(Vec<usize>, usize, HashMap<VReg, LiveInterval>), String> {
-    let (curve, peak, intervals, _, _) =
+    let IntervalLiveness { curve, peak, intervals, .. } =
         interval_liveness_inputs(ops, vector_group_lanes, shifted_lane_cycles, select_fma_ops, const_alu_derive_ops)?;
     Ok((curve, peak, intervals))
 }
 
+/// Interval liveness of a finished greedy schedule, with the inputs it was computed from.
+struct IntervalLiveness {
+    /// Live words at each cycle (`curve[t]` for cycle `t`).
+    curve: Vec<usize>,
+    /// `address_assign::compute_peak_liveness` of `intervals`.
+    peak: usize,
+    /// Live interval of every value.
+    intervals: HashMap<VReg, LiveInterval>,
+    /// The address-assignment config the intervals were computed with.
+    config: AddressAssignConfig,
+    /// The scheduled ops (cycle >= 0) the intervals were computed from.
+    scheduled: Vec<SsaOp>,
+}
+
 /// [`interval_liveness_curve`], also returning the address-assignment config and the
 /// scheduled ops it used (for pool peaks with the same inputs).
-#[allow(clippy::type_complexity)]
 fn interval_liveness_inputs(
     ops: &[SsaOp],
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     shifted_lane_cycles: &HashMap<usize, Vec<i32>>,
     select_fma_ops: &HashSet<usize>,
     const_alu_derive_ops: &HashMap<usize, crate::types::AluDeriveInfo>,
-) -> Result<(Vec<usize>, usize, HashMap<VReg, LiveInterval>, AddressAssignConfig, Vec<SsaOp>), String> {
+) -> Result<IntervalLiveness, String> {
     let scheduled: Vec<SsaOp> = ops.iter().filter(|op| op.cycle >= 0).cloned().collect();
     // A group none of whose VRegs is written by a scheduled op occupies nothing.
     // (`compute_live_intervals` would give it a phantom [0, 1] interval.)
@@ -1336,7 +1349,8 @@ fn interval_liveness_inputs(
         live += d;
         curve.push(live as usize);
     }
-    Ok((curve, compute_peak_liveness(&intervals), intervals, config, scheduled))
+    let peak = compute_peak_liveness(&intervals);
+    Ok(IntervalLiveness { curve, peak, intervals, config, scheduled })
 }
 
 /// Compare the scheduler's counter with interval liveness of the finished schedule.
@@ -1890,7 +1904,7 @@ pub(super) fn scratch_pool_peaks(
     select_fma_ops: &HashSet<usize>,
     const_alu_derive_ops: &HashMap<usize, crate::types::AluDeriveInfo>,
 ) -> Result<crate::address_assign::PoolPeaks, String> {
-    let (_, _, intervals, config, scheduled) =
+    let IntervalLiveness { intervals, config, scheduled, .. } =
         interval_liveness_inputs(ops, vector_group_lanes, shifted_lane_cycles, select_fma_ops, const_alu_derive_ops)?;
     let spans = crate::address_assign::compute_value_spans(
         &intervals,
