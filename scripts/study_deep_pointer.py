@@ -17,7 +17,7 @@ def write(path, value):
 
 def build(out, mode, start=None, count=0, save=None):
     import scheduler_rs
-    from generate_ssa_kernel import check_executed_cycles, cycle_counts, save_kernel_to_json, validate_kernel
+    from generate_ssa_kernel import check_executed_cycles, scored_cycle_counts, save_kernel_to_json, validate_kernel
     from kernel_build_args import args_to_build_kwargs
 
     seed = json.loads(SEED.read_text())
@@ -44,7 +44,7 @@ def build(out, mode, start=None, count=0, save=None):
         return row
     if stats["budget_exceeded"]:
         return row | {"refused": "scratch budget exceeded"}
-    accounted = cycle_counts(instructions, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
+    accounted = scored_cycle_counts(instructions, stats, forest_height=height, batch_size=batch, rounds=rounds, values_only=options.get("values_only", True))
     cycles = accounted["cycles"]
     if mode != "window-7" and not validate_kernel(instructions, height, batch, rounds, 123):
         raise ValueError(f"local validation failed for {row}")

@@ -10,6 +10,44 @@ pub(super) struct PacketTable {
     pub levels: usize,
     pub offset: usize,
     pub aligned: bool,
+    /// Explicit physical slots for the parent, left child and right child.
+    pub fields: [usize; 3],
+    pub anchor: Option<PacketAnchor>,
+}
+
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PacketAnchor {
+    pub field: usize,
+    pub target_depth: usize,
+}
+
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PacketRecord {
+    pub depth: usize,
+    pub offset: usize,
+    pub fields: [usize; 3],
+    pub anchor: Option<PacketAnchor>,
+    #[serde(default)]
+    pub lookup: RecordLookup,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecordLookup {
+    #[default]
+    Mirrored,
+    Anchor,
+}
+
+impl PacketRecord {
+    pub(super) fn table(self) -> PacketTable {
+        PacketTable {
+            depth: self.depth, levels: 2, offset: self.offset, aligned: false,
+            fields: self.fields, anchor: self.anchor,
+        }
+    }
 }
 
 impl PacketTable {
@@ -22,7 +60,7 @@ impl PacketTable {
     }
 
     pub fn stride(self) -> usize {
-        if self.aligned { VLEN } else { self.record_words() }
+        if self.aligned { VLEN } else { self.record_words() + usize::from(self.anchor.is_some()) }
     }
 
     pub fn stored_words(self) -> usize {
@@ -55,6 +93,10 @@ impl PacketTable {
         let level_width = 1 << (word + 1).ilog2();
         (self.parents() - 1) * (level_width - 1) + level_width * parent + word
     }
+
+    pub fn field(self, role: usize) -> usize {
+        self.fields.get(role).copied().unwrap_or(role)
+    }
 }
 
 impl SsaTickTockKernelBuilder {
@@ -66,6 +108,9 @@ impl SsaTickTockKernelBuilder {
         let forest = self.ctx.forest_p.unwrap();
         let indices = self.ctx.idx_p.unwrap();
         let mask = self.ctx.stage5_xor_s.unwrap();
+        let target = table.anchor.map(|anchor| {
+            self.config.spec.packet_record_at(anchor.target_depth).unwrap()
+        });
 
         // Nodes at the packet depths form a contiguous band in heap order.
         let mut heap_words = Vec::with_capacity(words);
@@ -90,10 +135,19 @@ impl SsaTickTockKernelBuilder {
             for (i, lane) in lanes.into_iter().enumerate() {
                 let word = offset + i;
                 let parent = word / table.stride();
-                // Fill alignment lanes by repeating the start of the record.
-                let record_word = (word % table.stride()) % table.record_words();
-                let heap_offset = table.heap_offset(parent, record_word);
-                self.emit.emit_alu_into(Opcode::Xor, heap_words[heap_offset], mask, lane);
+                let field = word % table.stride();
+                if let Some(target) = target.filter(|_| table.anchor.unwrap().field == field) {
+                    // The rightmost depth-(d+2) descendant is the zero digit
+                    // of the two complemented path bits. Keep its actual address.
+                    let offset = target.offset + target.stride() * (4 * parent + 3);
+                    let constant = self.emit.emit_const_choice(offset as i64);
+                    self.emit.emit_alu_into(Opcode::Add, indices, constant, lane);
+                } else {
+                    let record_word = table.fields.iter().position(|&slot| slot == field)
+                        .unwrap_or(field % table.record_words());
+                    let heap_offset = table.heap_offset(parent, record_word);
+                    self.emit.emit_alu_into(Opcode::Xor, heap_words[heap_offset], mask, lane);
+                }
             }
             let offset = offset + table.offset;
             let address = if offset == 0 {

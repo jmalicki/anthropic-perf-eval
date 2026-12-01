@@ -22,9 +22,9 @@ from pathlib import Path
 
 import pytest
 
-from solver.count_bounds import bounds, fold, from_ssa, stage2
+from solver.count_bounds import bounds, fold, from_ssa, oracle as fixed_oracle, replay, stage2
 from solver.count_bounds.__main__ import SIZE_KEYS, compare
-from solver.count_bounds.instance import INSTANCE_DIR, load
+from solver.count_bounds.instance import INSTANCE_DIR, check_format, load
 from solver.count_bounds.upper import greedy_schedule
 from solver.count_bounds.validate import validate
 
@@ -101,6 +101,56 @@ def test_reduced_stage2_keeps_every_optimal_encoding(name, upper, expected):
     if cert["restrictions"]:
         sz = cmp["sizes"]
         assert sz["reduced"]["encoding_literals"] <= sz["unrestricted"]["encoding_literals"]
+
+
+def test_rich_fold_preserves_ties_metadata_and_advisory_hints():
+    source = inst("adv_tie_at_U")
+    for site in source["sites"]:
+        site.update(eligible=list(site["alts"]), baseline="b", ext={"producer_site": site["id"]})
+    source["_source_schedule"] = stage2.solve(source, {"fix": {"Q": "b"}})["schedule"]
+    original = copy.deepcopy(source)
+    check_format(source)
+    cert = bounds.derive(source, "exact")
+    assert cert["restrictions"] == {"fix_not": {"Q": ["b"]}}
+    reduced, branch, _ = fold.fold(source, cert["restrictions"])
+    check_format(reduced)
+    assert source == original
+    assert "_source_schedule" not in reduced
+    p, q = reduced["sites"]
+    assert p["eligible"] == ["a", "b"] and p["baseline"] == "b"
+    assert q["eligible"] == ["a"] and "baseline" not in q
+    assert q["ext"] == {"producer_site": "Q"}
+
+    before = stage2.build(source, cert["restrictions"], cert["U"])
+    after = stage2.build(reduced, branch, cert["U"], fold_singletons=True)
+    def shape(model):
+        return (len(model.model.proto.variables), len(model.model.proto.constraints),
+                model.sizes["optional_intervals"])
+
+    print(f"\nMEASURED annotated tie case (variables, constraints, optional intervals) {shape(before)} -> {shape(after)}")
+    assert all(new < old for new, old in zip(shape(after), shape(before)))
+    assert stage2.add_choice_hints(after, {"Q": "b"}) == {}
+    assert stage2.add_choice_hints(after, {"Q": "a", "P": "b"}) == {"P": "b"}
+    assert len(after.model.proto.solution_hint.vars) == 1
+    # Force the opposite of the hint: a warm-start candidate never constrains the search.
+    after.model.Add(after.enc["P"]["a"] == 1)
+    result = stage2.run(after, source)
+    assert result["validation"]["ok"]
+    assert result["schedule"]["encoding"] == {"P": "a", "Q": "a"}
+
+    oracle = fixed_oracle.exhaustive(source)
+    optimum, ties, _ = stage2.optimal_choice_set(reduced, branch, True, source)
+    assert optimum == oracle["optimum"] == cert["U"]
+    assert {key(v) for v in ties} == {
+        k for k, value in oracle["values"].items() if value is not None and value <= cert["U"]
+    } == {(("P", "a"), ("Q", "a")), (("P", "b"), ("Q", "a"))}
+
+    unknown = bounds.derive(source, "exact", endpoint=fake_endpoint("UNKNOWN"))
+    assert unknown["restrictions"] == {}
+    undecided, undecided_branch, _ = fold.fold(source, unknown["restrictions"])
+    undecided_model = stage2.build(undecided, undecided_branch)
+    assert stage2.add_choice_hints(undecided_model, {"Q": "b"}) == {"Q": "b"}
+    assert fixed_oracle.exhaustive(undecided)["values"] == oracle["values"]
 
 
 def test_iso4_forced_site_matches_oracle_without_enumeration():
@@ -263,6 +313,34 @@ def test_from_ssa_windows_keep_every_optimal_encoding(kernel_2r16, upper):
     # MEASURED on this kernel: the ConstChoice windows compete for LOAD and FLOW slots, so some
     # count is proved; if emission changes and nothing is proved any more, revisit the windows.
     assert proved_any or upper != "source"
+
+
+def test_folded_compiler_choice_ids_match_materialized_ssa(kernel_2r16, tmp_path):
+    # Exercise a fresh lowering of an encoding that differs from the source.
+    t0, t1 = windows(kernel_2r16)[-1]
+    original, incumbent, info = from_ssa.cut(kernel_2r16, t0, t1)
+    choices = set(info["choice_sites"])
+    assert choices
+    for site in original["sites"]:
+        site_id = str(site["id"])
+        site.update(eligible=list(site["alts"]), baseline=incumbent["encoding"][site_id])
+    initial, = {incumbent["encoding"][sid] for sid in choices}
+    alternative = "fma" if initial == "vselect" else "vselect"
+    reduced, branch, _ = fold.fold(original, {"fix": dict.fromkeys(choices, alternative)})
+    result = stage2.solve(reduced, branch, fold_singletons=True, check_inst=original)
+    assert result["validation"]["ok"]
+    encoding = {sid: alt for sid, alt in result["schedule"]["encoding"].items() if sid in choices}
+    assert encoding == dict.fromkeys(choices, alternative)
+
+    sched = tmp_path / "materialized.json"
+    kernel = tmp_path / "kernel.json"
+    subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", "2", "--batch-size", "16",
+                    "--use-greedy", "--select-choice", alternative, "-q", "--output-json", str(sched),
+                    "--save-kernel", str(kernel)], cwd=ROOT, check=True, capture_output=True, timeout=300)
+    checked = replay.implements(sched, encoding, require_all=True, source=kernel_2r16)
+    assert set(checked["checked"]) == choices and not checked["unchecked"]
+    with pytest.raises(replay.ReplayFailure, match="kernel does not implement the selection"):
+        replay.implements(kernel_2r16, encoding, require_all=True, source=kernel_2r16)
 
 
 def test_from_ssa_refuses_a_cut_that_excludes_its_source(kernel_2r16):

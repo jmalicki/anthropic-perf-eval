@@ -8,6 +8,7 @@
 use crate::types::ConstEncodingFlags;
 
 use super::packet_setup::PacketTable;
+pub use super::packet_setup::{PacketRecord, RecordLookup};
 
 /// Hash stage definition: (op1, constant, op2, op3, shift)
 /// Each stage computes: result = (val op1 constant) op2 (val op3 shift)
@@ -398,6 +399,8 @@ pub struct ProblemSpec {
     pub packet_groups: usize,
     /// Number of heap levels stored per deep record.
     pub packet_levels: usize,
+    /// Explicit record layouts selected by the emission plan.
+    pub packet_records: Vec<PacketRecord>,
     /// Cap depth-7 reuse at min(packet_groups, cap). None uses all deep packet groups.
     pub packet_third_level_groups: Option<usize>,
     /// Align each deep record to one vector.
@@ -452,6 +455,7 @@ impl Default for ProblemSpec {
             access_plan: None,
             packet_groups: 0,
             packet_levels: 2,
+            packet_records: Vec::new(),
             packet_third_level_groups: None,
             align_packets: false,
             raw_root_groups: 0,
@@ -534,7 +538,8 @@ impl ProblemSpec {
     }
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
-        PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets }
+        PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
+            fields: [0, 1, 2], anchor: None }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -545,12 +550,29 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: [0, 1, 2], anchor: None }
+    }
+
+    pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
+        self.packet_records.iter().copied().find(|r| r.depth == depth).map(PacketRecord::table)
+    }
+
+    pub(super) fn packet_record_lookup(&self, depth: usize) -> RecordLookup {
+        self.packet_records.iter().find(|record| record.depth == depth)
+            .map_or(RecordLookup::Mirrored, |record| record.lookup)
     }
 
     /// Match a producer and its consumers inside the same tree visit.
     pub(super) fn packet_visit(&self, rnd: usize) -> Option<(PacketTable, usize, usize)> {
         let depth = self.round_depth(rnd);
+        if let Some(table) = self.packet_record_at(depth) {
+            if rnd + 1 < self.rounds {
+                return Some((table, self.n_groups(), 2));
+            }
+        }
+        if let Some(table) = depth.checked_sub(1).and_then(|parent| self.packet_record_at(parent)) {
+            return Some((table, self.n_groups(), 2));
+        }
         for (table, count) in [
             (self.shallow_packet_table(), self.shallow_packet_count(rnd, depth)),
             (self.deep_packet_table(), self.packet_groups),
@@ -602,6 +624,9 @@ impl ProblemSpec {
     /// every group: `Gather` unless `selects_cached_level`, then `Standard` or the bit-driven
     /// encoding of `cached_select`.
     pub fn access_encoding(&self, rnd: usize, tree_depth: usize, g: usize) -> AccessEncoding {
+        if !self.packet_records.is_empty() && self.packet_visit(rnd).is_some() {
+            return AccessEncoding::Gather;
+        }
         if g < self.shallow_packet_count(rnd, tree_depth) {
             return AccessEncoding::Gather;
         }
@@ -843,6 +868,7 @@ impl ProblemSpec {
     /// # Returns
     /// `Ok(())` when there is no plan or it is valid, else a message naming the first bad entry.
     pub fn check_access_plan(&self) -> Result<(), String> {
+        self.check_packet_records()?;
         if self.raw_root_groups > self.n_groups() || (self.rounds == 0 && self.raw_root_groups > 0) {
             return Err("raw_root_groups requires a round and must fit the batch group count".into());
         }
@@ -909,6 +935,62 @@ impl ProblemSpec {
                 encoding
                     .check_plannable(depth)
                     .map_err(|e| format!("emission plan round {} (depth {}) group {}: {}", rnd, depth, g, e))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn check_packet_records(&self) -> Result<(), String> {
+        if self.packet_records.is_empty() {
+            return Ok(());
+        }
+        if self.packet_groups != 0 || !self.shallow_packet_groups.is_empty()
+            || self.packet_address_reuse_prefix.is_some() || self.deep_pointer_mode != DeepPointerMode::Off
+            || self.raw_root_groups != 0 || self.enable_partition_stores
+            || self.enable_lazy_partition || self.index_form != IndexForm::Mirrored
+            || !self.values_only || self.batch_size == 0 || self.batch_size % crate::types::VLEN != 0
+            || self.forest_height >= 29 || self.n_nodes != (1 << (self.forest_height + 1)) - 1
+        {
+            return Err("packet records need a complete values-only mirrored tree, a vector-aligned batch and exclusive use of index storage".into());
+        }
+        for (i, record) in self.packet_records.iter().enumerate() {
+            if record.depth < 3 || record.depth >= self.forest_height || record.depth + 1 >= self.rounds
+                || record.offset >= self.batch_size
+            {
+                return Err(format!("invalid packet record depth or offset: {record:?}"));
+            }
+            let table = record.table();
+            let mut fields = record.fields.to_vec();
+            if let Some(anchor) = record.anchor {
+                if anchor.target_depth != record.depth + 2
+                    || !self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
+                {
+                    return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
+                }
+                fields.push(anchor.field);
+            }
+            if record.lookup == RecordLookup::Anchor
+                && !self.packet_records.iter().any(|source| {
+                    source.anchor.is_some_and(|anchor| anchor.target_depth == record.depth)
+                })
+            {
+                return Err(format!("packet record at depth {} has no incoming anchor", record.depth));
+            }
+            fields.sort_unstable();
+            if fields != (0..table.stride()).collect::<Vec<_>>() {
+                return Err(format!("packet record fields must cover the record exactly: {record:?}"));
+            }
+            if table.read_end() > self.batch_size {
+                return Err(format!("packet record at depth {} needs {} index words", table.depth, table.read_end()));
+            }
+            for other in &self.packet_records[..i] {
+                let other_table = other.table();
+                if other.depth.abs_diff(record.depth) < 2
+                    || (table.offset < other.offset + other_table.stored_words()
+                        && other.offset < table.offset + table.stored_words())
+                {
+                    return Err(format!("packet records overlap at depths {} and {}", other.depth, record.depth));
+                }
             }
         }
         Ok(())
