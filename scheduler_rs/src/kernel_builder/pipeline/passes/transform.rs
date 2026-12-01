@@ -242,10 +242,10 @@ impl Pass for TransformPass {
         ) {
             return Err("route_lane_site requires a terminal one-site lane routing transform".into());
         }
-        if transforms.is_empty() {
+        if transforms.is_empty() && ctx.config.compiler.address_forms.is_empty() {
             return Ok("none".into());
         }
-        if transforms[..transforms.len() - 1].iter().any(|t| {
+        if transforms.iter().rev().skip(1).any(|t| {
             matches!(
                 t,
                 TransformKind::MemoryBankSelect
@@ -438,6 +438,36 @@ impl Pass for TransformPass {
             ctx.vector_group_lanes = program.vector_group_lanes;
             ctx.transform_sites.push(("packet-address-reuse".into(), sites));
             summaries.push(format!("packet address reuse: installed {sites} equal addresses"));
+        }
+        // Address forms (count-bounds choice producer): after every transform and the late
+        // packet-address reuse, so the address's readers (8 VLOAD lanes, the carry) are final.
+        if !ctx.config.compiler.address_forms.is_empty() {
+            let b = batch_size.ok_or("address_forms needs the batch size")?;
+            let layout = match n_nodes {
+                Some(n) => crate::kernel_builder::transform::MemoryLayout::problem_with_tree(n, b),
+                None => crate::kernel_builder::transform::MemoryLayout::problem(b),
+            };
+            let program = SsaProgram {
+                ops: ctx.ops.clone(),
+                vreg_def: ctx.vreg_def.clone(),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: ctx.const_alternatives.clone(),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes.clone(),
+            };
+            let (program, summary) = crate::kernel_builder::transform::address_forms::apply_address_forms(
+                program, layout, &ctx.config.compiler.address_forms)?;
+            ctx.ops = program.ops;
+            ctx.vreg_def = program.vreg_def;
+            ctx.vreg_count = program.vreg_count;
+            ctx.const_alternatives = program.const_alternatives;
+            ctx.vector_group_lanes = program.vector_group_lanes;
+            ctx.transform_sites.push(("address-forms".into(),
+                ctx.config.compiler.address_forms.values().filter(|&&c| c != 'a').count()));
+            if ctx.config.verbose || ctx.config.greedy_verbose {
+                eprintln!("[transform] {summary}");
+            }
+            summaries.push(summary);
         }
         Ok(summaries.join("; "))
     }

@@ -33,7 +33,7 @@ _FREE_KEYS = {"comment", "output_json", "save_kernel", "use_greedy", "use_cpsat"
               "select_choice", "const_choice", "verbose", "bulk_move", "force_zero_gap"}
 
 
-def same_emission(source, scheduler) -> list:
+def same_emission(source, scheduler, *, address_forms=False) -> list:
     """Differences (empty if none) that would make SSA ids of two scheduler JSONs not correspond:
     ``git_sha``, and any run option outside the free set."""
     diffs = []
@@ -41,7 +41,7 @@ def same_emission(source, scheduler) -> list:
         diffs.append(f"git_sha {source.get('git_sha')!r} != {scheduler.get('git_sha')!r}")
     a, b = source.get("run_options") or {}, scheduler.get("run_options") or {}
     for k in sorted(set(a) | set(b)):
-        if k in _FREE_KEYS or k.startswith(_FREE_PREFIXES):
+        if k in _FREE_KEYS or k.startswith(_FREE_PREFIXES) or (address_forms and k == "address_forms"):
             continue
         if a.get(k) != b.get(k):
             diffs.append(f"run_options[{k}] {a.get(k)!r} != {b.get(k)!r}")
@@ -59,22 +59,49 @@ def implements(scheduler, encoding, require_all=False, source=None) -> dict:
     d = scheduler if isinstance(scheduler, dict) else json.loads(Path(scheduler).read_text())
     ssa = {str(o["id"]): o for o in d["ssa_ops"]}
     src_ssa = None
+    addresses = {}
     if source is not None:  # H7: the SSA ids must denote the same program
         src = source if isinstance(source, dict) else json.loads(Path(source).read_text())
-        diffs = same_emission(src, d)
+        if any(form in ("a", "b", "c") for form in encoding.values()):
+            from scripts.address_forms_producer import match_sites
+
+            address_ids = {str(s["address"]) for s in match_sites(src)}
+            addresses = {sid: form for sid, form in encoding.items() if str(sid) in address_ids}
+        diffs = same_emission(src, d, address_forms=bool(addresses))
         if diffs:
             raise ReplayFailure("materialised build is not the instance's emission: " + "; ".join(diffs[:5]))
         src_ssa = {str(o["id"]): o for o in src["ssa_ops"]}
     lowered = d["ops"]
     checked, unchecked, bad = [], [], []
+    if addresses:
+        from scripts.address_forms_producer import implements as implements_addresses
+        from scripts.address_forms_producer import materialise
+
+        try:
+            implements_addresses(d, addresses, src)
+        except ValueError as exc:
+            raise ReplayFailure(str(exc)) from exc
+        checked.extend(addresses)
+        opts = d.get("run_options") or {}
+        selected = {str(k): v for k, v in (opts.get("address_forms") or {}).items()}
+        expected = {str(k): v for k, v in materialise(addresses, src)["address_forms"].items()}
+        if any(form != "a" and expected.get(key) != form for key, form in selected.items()):
+            raise ReplayFailure("build changed an address form outside the selection")
+        by_dest = {o["dest"]: o for o in d["ssa_ops"] if o.get("dest")}
     for sid, alt in encoding.items():
-        op = ssa.get(str(sid))
+        if sid in addresses:
+            continue
+        so = src_ssa.get(str(sid)) if src_ssa is not None else None
+        if addresses:
+            op = by_dest.get(so["dest"]) if so and so.get("dest") else None
+        else:
+            op = ssa.get(str(sid))
         if op is None or op["opcode"] not in ("select_choice", "const_choice"):
             unchecked.append(sid)
             continue
         if src_ssa is not None:
-            so = src_ssa.get(str(sid))
-            if so is None or so["opcode"] != op["opcode"] or list(so.get("dep_ids", [])) != list(op.get("dep_ids", [])):
+            preds = "srcs" if addresses else "dep_ids"
+            if so is None or so["opcode"] != op["opcode"] or so.get(preds, []) != op.get(preds, []):
                 bad.append(f"site {sid}: SSA op differs from the instance's source (opcode/dep_ids)")
                 continue
         try:
