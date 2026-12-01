@@ -56,11 +56,14 @@ shallow table, when present, starts at input offset 480 in both controls.
 | Shallow only | 1089 | 1056 |
 | Shared depth-5 and depth-7 view only | 1077 | 1496 |
 | Shared view and shallow table | 982 | 1299 |
+| Same tables, with no descendant-window users | 973 | 1162 |
 
 The 982-cycle build used 504 writable input words. Its 32 varying-role
 selectors all shared issue cycles with loads. Whole-machine replay matched
 the native SSA on both supported memory layouts, and reference replay checked
 an input batch hitting every depth-8 node. The combined candidate's count
 ranking was 973, while the best count ranking across duplicate-record
-candidates was 966. The 895-cycle incumbent uses additional graph rewrites
+candidates was 966. The per-group study selected the zero-descendant arm. That arm retains setup
+because the legacy consumers still use the shared row.
+The 895-cycle incumbent uses additional graph rewrites
 and a different staging plan.
