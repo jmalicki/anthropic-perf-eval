@@ -120,16 +120,20 @@ class Check:
     domain_cases: int | None = None
 
 
-def _choose(expr, route, assignment):
+def _choose(expr, axes, assignment):
     while isinstance(expr, Case):
-        if expr.key not in route.axes or len(expr.arms) != route.axes[expr.key]:
+        if expr.key not in axes or len(expr.arms) != axes[expr.key]:
             raise ValueError(f"invalid alternatives for axis {expr.key!r}")
-        expr = expr.arms[assignment[expr.key]]
+        arm = assignment.get(expr.key)
+        if type(arm) is not int or not 0 <= arm < len(expr.arms):
+            raise ValueError(f"invalid assignment for axis {expr.key!r}")
+        expr = expr.arms[arm]
     return expr
 
 
-def _address(expr, layout, route, assignment):
-    expr = _choose(expr, route, assignment)
+def resolve_address(expr, layout, axes, assignment):
+    """Resolve an integer, named base, or finite alternative to an address."""
+    expr = _choose(expr, axes, assignment)
     if isinstance(expr, Base):
         if expr.name not in layout.bases or type(expr.offset) is not int:
             raise ValueError(f"invalid address base {expr}")
@@ -139,8 +143,12 @@ def _address(expr, layout, route, assignment):
     return expr
 
 
+def _address(expr, layout, route, assignment):
+    return resolve_address(expr, layout, route.axes, assignment)
+
+
 def _word(expr, layout, route, assignment, loaded, *, observed=False):
-    expr = _choose(expr, route, assignment)
+    expr = _choose(expr, route.axes, assignment)
     if isinstance(expr, Original):
         if not observed:
             raise ValueError("writes must use a load result to restore original memory")
@@ -168,7 +176,8 @@ def _inside(ranges, word):
     return any(lo <= word < hi for lo, hi in ranges)
 
 
-def _check_layout(layout):
+def validate_layout(layout):
+    """Validate the half-open ownership and discard ranges of a physical layout."""
     if not layout.name or type(layout.size) is not int or layout.size < 1:
         raise ValueError("invalid memory extent")
     if any(type(v) is not int for v in layout.bases.values()):
@@ -276,7 +285,7 @@ def _validate(route, layouts, case_limit):
     if not layouts or len({l.name for l in layouts}) != len(layouts):
         raise ValueError("at least one uniquely named layout is required")
     for layout in layouts:
-        _check_layout(layout)
+        validate_layout(layout)
     return layouts
 
 
