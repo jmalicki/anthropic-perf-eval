@@ -75,7 +75,7 @@ pub struct SsaScheduleResult {
     pub budget_exceeded: bool,
     /// Usage accounting: breakdown by round and var_type
     pub usage_accounting: UsageAccounting,
-    /// VReg metadata for liveness debugging: (var_type, phase, round)
+    /// VReg metadata for liveness debugging (see [`crate::address_assign::VRegMeta`])
     pub vreg_metadata: HashMap<VReg, crate::address_assign::VRegMeta>,
     /// Individual ALU cycle assignments for shifted VALU ops (from CP-SAT)
     /// Maps op_id -> [cycle0, cycle1, ..., cycle7] (8 cycles, one per ALU op)

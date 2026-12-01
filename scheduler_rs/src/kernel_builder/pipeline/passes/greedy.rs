@@ -193,17 +193,19 @@ impl Pass for GreedySchedulePass {
         let (ssa_greedy::GreedyOutcome { cycles, budget_exceeded, peak_live }, _agreement) =
             ssa_greedy::schedule_ssa_greedy_shaped(
                 &mut ctx.ops,
-                enable_valu_shift,
+                ssa_greedy::GreedyRunConfig {
+                    enable_valu_shift,
+                    scratch_budget: greedy_budget,
+                    bounds_usage: &bounds_usage,
+                    strategy: &*strategy,
+                    vector_group_lanes: vgl,
+                    enable_capacity_deferral,
+                },
                 &mut ctx.greedy_decisions.shifted_ops,
-                greedy_budget,
                 Some(&mut select_fma_ops),
                 Some(&mut ctx.greedy_decisions.select_sub_cycles),
                 Some(&mut ctx.greedy_decisions.select_fma_cycles),
                 Some(&mut add_imm_ops),
-                &bounds_usage,
-                &*strategy,
-                vgl,
-                enable_capacity_deferral,
                 ssa_greedy::GreedyFixedChoices {
                     const_choice_fixed_to_load,
                     select_choice_fixed_to_vselect,
