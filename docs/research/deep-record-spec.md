@@ -89,14 +89,28 @@ Disposable space is 256 Indices words, plus 256 Values words until the final sto
 
 Warm cone loads per group are 25 in the 895, 864 and 865: 8 + 0 + 9 + 0 + 8 for 864, and 8 + 0 + 1 + 8 + 8 for 895. The 861 loads 26. Charged loads: 895 837, 864 868, 865 862, 861 898. So the 895 does not load more than the public kernels in this region. The closeout's 26 literal / 17–19 optimistic LOAD deficit is measured against the 860 woven budget of a composed donor cut, not against 864.
 
+## 5a. Can our packed records take the one-FMA D5 address? [M, CP-SAT]
+
+`scripts/research/bilinear_layout_search.py` asks for 8 parents and their 32 D5 children, with the children at `p − s0, p − 2·s0, p − s1, p − 2·s1` for one shared stride pair, all pairwise disjoint in a region of R words. It enumerates every admissible `(s0, s1)` with `|s| ≤ 128`, which covers all strides that fit 256 words, and solves each pair (1 worker, ≤ 1 s each).
+
+| Child width (parent width) | Region | Result |
+|---|---:|---|
+| 4 (864 records, parents 4 wide in the region) | 256 | 1,738 feasible stride pairs out of 3,469 tried with `|s| ≤ 24`, 49 unknown |
+| **7 (our packed D5–D7 record), parents 3 wide or elsewhere** | **256** | **INFEASIBLE for every pair** (26,764 pairs) |
+| 7, parents 3 wide | 512 (Indices + Values, contiguous) | 2,251 feasible out of 2,604 tried with `|s| ≤ 48` |
+
+So piece 1 is **not independent of the layout**. Our 7-word packed D5 table cannot carry the bilinear address inside the 256-word Values array. It needs one of two things:
+- the contiguous 512-word Indices + Values span, which must not hold any other live table while the D5 records are in use;
+- the 864's 4-word records, which split D7 off into its own table (pieces 2 and 3).
+
 ## 6. Compiler spec, separable pieces (site choice left to Stage 1)
 
-1. **D5 bilinear address (proof R29, #244).** Replace the two-FMA D5 address with `FMA(sel(b3, s1, s0), lazy4 | ~1, base)` on a 4-word-stride D5 table. Saves 8 lanes and 1 chain level per group. Expected to close the D5→D7 rung.
+1. **D5 bilinear address (R29/R31, #244).** Replace the two-FMA D5 address with `FMA(sel(b3, s1, s0), lazy4 | ~1, p3)`. Saves 8 lanes and 1 chain level per group; expected to close the D5→D7 rung. It needs a table placed by section 5a: either 7-word records across the 512-word Indices+Values span, or 4-word records.
 2. **D5 record pointer to D7.** Add a pointer word to the D5 record and compute `p7 = FMA(b6, 4, ptr7)`. This needs the D5 table to become the 4-word form `[c_r, c_l, self, ptr]` instead of the packed 7-word one. That is a layout choice, priced by the D7 rung.
 3. **D7 records carrying D8 children.** Needs memory for 512 words: graded-only in the tree area, or a frame repair. It removes the raw D8 address (+8 lanes per group) and the round-7 C5 restore (+8 lanes per group, offset by 8 encodes per group in setup).
 4. The D9 and D10 raw paths stay as they are; the lane counts already match.
 
-Each piece is a Stage 1 choice per group. Piece 1 is independent of 2 and 3.
+Each piece is a Stage 1 choice per group. With 4-word records, piece 1 depends on pieces 2 and 3. With 7-word records it needs the 512-word span instead.
 
 ## Reproduce
 
