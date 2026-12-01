@@ -97,7 +97,8 @@ def set_potential_objective(m, ops, names) -> None:
     m.objective.coeffs.extend([1] * len(cs))
 
 
-def build_neighbourhood(model, ops, names, sol, kind: str, a: int, w: int, free_groups=None, op_group=None):
+def build_neighbourhood(model, ops, names, sol, kind: str, a: int, w: int, free_groups=None, op_group=None,
+                        tail_start: int = 10**9):
     """Copy of `model` restricted to a neighbourhood of `sol`; returns (model, n_free)."""
     m = type(model)()
     m.CopyFrom(model)
@@ -116,12 +117,23 @@ def build_neighbourhood(model, ops, names, sol, kind: str, a: int, w: int, free_
         m.solution_hint.vars.append(delta)
         m.solution_hint.values.append(0)
     lo, hi = (a, a + w) if kind == "window" else ((0, a + w) if kind == "prefix" else (a, 10**9))
+    if kind == "gsuffix":
+        lo, hi = a, tail_start
     n_free = 0
     for ov in ops.values():
         slots = op_slots(ov, sol)
         if not slots:
             continue
         shifted = ov.shift is not None and sol[ov.shift] == 1
+        if kind == "gsuffix":
+            # free: ops of the chosen groups from cycle a on, and every op in the tail [hi, end)
+            if (op_group.get(ov.idx) in free_groups and min(slots) >= a) or min(slots) >= hi:
+                n_free += 1
+            else:
+                for v in ([ov.c, ov.shift] + (ov.lanes if shifted else [])):
+                    if v is not None:
+                        set_domain(m, v, sol[v], sol[v])
+            continue
         if kind == "group":
             if op_group.get(ov.idx) in free_groups:
                 n_free += 1
@@ -157,7 +169,7 @@ def main() -> None:
     ap.add_argument("model")
     ap.add_argument("--budget", type=float, default=60.0, help="total deterministic time (all steps)")
     ap.add_argument("--step-dtime", type=float, default=5.0)
-    ap.add_argument("--kinds", default="window", help="comma list of window,suffix,prefix,group")
+    ap.add_argument("--kinds", default="window", help="comma list of window,suffix,prefix,group,gsuffix")
     ap.add_argument("--window", type=int, default=50)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--seed", type=int, default=1)
@@ -199,12 +211,20 @@ def main() -> None:
         if kind == "suffix":
             start = max(0, ms - a.window)
         free_groups = None
+        tail_start = 10**9
+        if kind == "gsuffix":
+            if not groups:
+                raise SystemExit("gsuffix neighbourhoods need --ops-json")
+            free_groups = set(rng.sample(groups, min(a.group_k, len(groups))))
+            start = rng.randrange(0, max(1, ms // 2))
+            tail_start = ms - a.window
         if kind == "group":
             if not groups:
                 raise SystemExit("group neighbourhoods need --ops-json")
             free_groups = set(rng.sample(groups, min(a.group_k, len(groups))))
             start = min(free_groups)
-        sub, n_free = build_neighbourhood(model, ops, names, sol, kind, start, a.window, free_groups, op_group)
+        sub, n_free = build_neighbourhood(model, ops, names, sol, kind, start, a.window, free_groups, op_group,
+                                          tail_start)
         st, nobj, bound, resp, solver = solve(sub, dtime=min(a.step_dtime, a.budget - used), workers=a.workers)
         dt = resp.deterministic_time
         used += dt
@@ -217,6 +237,8 @@ def main() -> None:
                 sol, pot = cand, cpot
         if free_groups:
             rec["groups"] = sorted(free_groups)
+        if kind == "gsuffix":
+            rec["tail_start"] = tail_start
         rec["after"] = makespan_of(names, sol)
         rec["sum_c"] = pot[1]
         steps.append(rec)

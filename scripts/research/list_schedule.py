@@ -195,6 +195,29 @@ def main() -> None:
     ns = sum(1 for v in shifted.values() if v)
     print(f"list schedule: makespan {ms}, {nf} selects on multiply_add of {len(fma)}, {ns} ops shifted, "
           f"{nmem} memory edges from the model; flow ops {sum(use[x]['flow'] for x in use)}")
+    # approximate live words: a value from its definer's cycle to its last reader's cycle
+    with open(a.sched) as f:
+        vregs = json.load(f)["vregs"]
+    vsize = {v["id"]: v["size_words"] for v in vregs}
+    vdef, vlast = {}, {}
+    for i, op in enumerate(ssa):
+        d = op.get("dest") or ""
+        if d.startswith("v"):
+            try:
+                vdef[int(d[1:].split("_")[0])] = i
+            except ValueError:
+                pass
+    for i, op in enumerate(ssa):
+        for sv in op.get("srcs") or []:
+            if isinstance(sv, dict) and "VReg" in sv:
+                v = sv["VReg"]["id"]
+                vlast[v] = max(vlast.get(v, -1), max(lanes_at.get(i, [cyc[i]])))
+    live = defaultdict(int)
+    for v, i in vdef.items():
+        if v in vlast:
+            for x in range(cyc[i], vlast[v]):
+                live[x] += vsize.get(v, 1)
+    print(f"approximate peak live words {max(live.values())} (budget 1535)")
     if a.profile:
         W = a.profile
         print(f"bucket {W}: flow/{W} valu/{6*W} alu/{12*W} load/{2*W}")
