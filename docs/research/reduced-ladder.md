@@ -25,7 +25,7 @@ the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. R
 taken from a public kernel), `public-slice`, `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
 (reference semantics only), `serial-control`, `none`.
 
-**18 of 55 runnable rungs were run for this table; 37 were not run and carry no verdict or number** (6 further rungs are placeholders; 8 external rungs run in their owners' PRs and are listed only under Open deficiencies). Revisions in this table: `7b84284a`.
+**18 of 55 runnable rungs were run for this table; 37 were not run and carry no verdict or number** (6 further rungs are placeholders; 8 external rungs run in their owners' PRs and are listed only under Open deficiencies). Revisions in this table: `2e00d108`.
 
 ## Open deficiencies
 
@@ -35,8 +35,6 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 |---|---|---|---|---|
 | `861-d5-d6-group0` | W5 | NO-NATIVE | native lowering on the exported 861 boundary | not started |
 | `861-d5-d6-group1-tail` | W5 | NO-NATIVE | native lowering on the exported 861 boundary | not started |
-| `880-group-packet/full` | W1 | NO-NATIVE | 8-lane packet lowering (extend warm-packet to the full group) | not started |
-| `880-group-packet/half` | W1 | NO-NATIVE | 8-lane packet lowering (extend warm-packet to the full group) | not started |
 | `kiet865-d5d6-group0` | W5 | NO-NATIVE | 4-word record D5/D6 lowering | not started |
 | `cold/h4-b32-r5/native-base` | W1 | unknown (not run at this revision) | — | not started |
 | `cold/h4-b32-r5/native-packet` | W1 | unknown (not run at this revision) | — | not started |
@@ -83,8 +81,10 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 | `slice/h10-b8-r16/895-vs-880` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
 | `startup/4` | W2 | run in PR #241 / #252 (scripts/research/endpoint_rungs.py); verdict not imported | R30 header read, R35 pointer increments | not started |
 | `startup/8` | W2 | run in PR #241 / #252; verdict not imported | R30 header read, R35 pointer increments | not started |
-| `spec-packet/full` | W1 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | packet reads inferred from the scalar spec | hand-written match |
-| `spec-packet/half` | W1 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | packet reads inferred from the scalar spec | hand-written match |
+| `880-group-packet/full` | W1 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | move spec packet inference (spec_packet_choice) into the compiler's emission choices | hand-written match |
+| `880-group-packet/half` | W1 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | move spec packet inference (spec_packet_choice) into the compiler's emission choices | hand-written match |
+| `spec-packet/full` | W1 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | move spec packet inference (spec_packet_choice) into the compiler's emission choices | hand-written match |
+| `spec-packet/half` | W1 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | move spec packet inference (spec_packet_choice) into the compiler's emission choices | hand-written match |
 | `warm-packet/full` | W1 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | emit the packet lowering from the compiler (spec-packet inference is the route) | hand-written match |
 | `warm-packet/half` | W1 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | emit the packet lowering from the compiler (spec-packet inference is the route) | hand-written match |
 
@@ -92,16 +92,16 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 
 | Rung | Owner | Machine | Native kind | Native cycles | Reference cycles | Verdict | Native − bound | Bounds | Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind | Measured at |
 |---|---|---|---|---:|---:|---|---:|---|---|---|---|---|
-| `warm-packet/full` | W1 | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | 0 | ≥4 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 10/0/4/0/2 | 4/0/4/0/1 | public-tape | `7b84284a` (256 cases) |
-| `warm-packet/half` | W1 | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | 0 | ≥5 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 4/0/4/0/4 | 4/0/4/0/1 | public-tape | `7b84284a` (256 cases) |
-| `spec-packet/full` | W1 | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | 0 | ≥4 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 8/0/6/0/4 | 4/0/4/0/1 | public-tape | `7b84284a` (256 cases) |
-| `spec-packet/half` | W1 | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | 0 | ≥5 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 11/0/5/0/3 | 4/0/4/0/1 | public-tape | `7b84284a` (256 cases) |
-| `880-group-packet/full` | W1 | full | none | — | 6 | NO-NATIVE | — | ≥6 (reference fixed DAG; CP-SAT OPTIMAL) | — | 8/0/8/0/2 | public-tape | `7b84284a` (256 cases) |
-| `880-group-packet/half` | W1 | half | none | — | 9 | NO-NATIVE | — | ≥9 (reference fixed DAG; CP-SAT OPTIMAL) | — | 8/0/8/0/2 | public-tape | `7b84284a` (256 cases) |
-| `bank-handoff/full` | W1 | full | research-synth | 5 | — | NO-REFERENCE | 0 | ≥5 (native lowering family; CP-SAT OPTIMAL) | 10/4/1/1/1 | — | none | `7b84284a` (256 cases) |
-| `kiet865-d5d6-group0` | W5 | full | none | — | (9 span) | NO-NATIVE | — | — | — | 24/0/8/0/2 | public-tape | `7b84284a` (256 cases) |
-| `861-d5-d6-group0` | W5 | full | none | — | (9 span) | NO-NATIVE | — | — | — | 0/1/2/13/1 | public-tape | `7b84284a` (256 cases) |
-| `861-d5-d6-group1-tail` | W5 | full | none | — | (3 span) | NO-NATIVE | — | — | — | 0/1/1/0/0 | public-tape | `7b84284a` (256 cases) |
+| `warm-packet/full` | W1 | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | 0 | ≥4 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 10/0/4/0/2 | 4/0/4/0/1 | public-tape | `2e00d108` (256 cases) |
+| `warm-packet/half` | W1 | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | 0 | ≥5 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 4/0/4/0/4 | 4/0/4/0/1 | public-tape | `2e00d108` (256 cases) |
+| `spec-packet/full` | W1 | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | 0 | ≥4 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 8/0/6/0/4 | 4/0/4/0/1 | public-tape | `2e00d108` (256 cases) |
+| `spec-packet/half` | W1 | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | 0 | ≥5 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 11/0/5/0/3 | 4/0/4/0/1 | public-tape | `2e00d108` (256 cases) |
+| `880-group-packet/full` | W1 | full | research-synth | 5 | 6 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | 0 | ≥6 (reference fixed DAG; CP-SAT OPTIMAL); ≥5 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 25/0/10/0/5 | 8/0/8/0/2 | public-tape | `2e00d108` (256 cases) |
+| `880-group-packet/half` | W1 | half | research-synth | 9 | 9 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | 0 | ≥9 (reference fixed DAG; CP-SAT OPTIMAL); ≥9 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 22/0/9/0/6 | 8/0/8/0/2 | public-tape | `2e00d108` (256 cases) |
+| `bank-handoff/full` | W1 | full | research-synth | 5 | — | NO-REFERENCE | 0 | ≥5 (native lowering family; CP-SAT OPTIMAL) | 10/4/1/1/1 | — | none | `2e00d108` (256 cases) |
+| `kiet865-d5d6-group0` | W5 | full | none | — | (9 span) | NO-NATIVE | — | — | — | 24/0/8/0/2 | public-tape | `2e00d108` (256 cases) |
+| `861-d5-d6-group0` | W5 | full | none | — | (9 span) | NO-NATIVE | — | — | — | 0/1/2/13/1 | public-tape | `2e00d108` (256 cases) |
+| `861-d5-d6-group1-tail` | W5 | full | none | — | (3 span) | NO-NATIVE | — | — | — | 0/1/1/0/0 | public-tape | `2e00d108` (256 cases) |
 | `cold/h4-b32-r5/native-base` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
 | `cold/h4-b32-r5/native-packet` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
 | `cold/h6-b32-r7/native-base` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
@@ -114,14 +114,14 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 | `cold/h8-b64-r9/native-packet` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
 | `cold/h8-b128-r9/native-base` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
 | `cold/h8-b128-r9/native-packet` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
-| `packet-machine/h4-b8-standard-packed` | W1 | full | hand-emitter | 156 | — | NO-REFERENCE | — | — | 24/99/79/49/27 | — | none | `7b84284a` (256 cases) |
-| `packet-machine/h4-b8-standard-half-select` | W1 | full | hand-emitter | 156 | — | NO-REFERENCE | — | — | 16/99/79/49/28 | — | none | `7b84284a` (256 cases) |
-| `packet-machine/h4-b8-half-packed` | W1 | half | hand-emitter | 222 | — | NO-REFERENCE | — | — | 24/99/79/49/27 | — | none | `7b84284a` (256 cases) |
-| `packet-machine/h4-b8-half-half-select` | W1 | half | hand-emitter | 221 | — | NO-REFERENCE | — | — | 16/99/79/49/28 | — | none | `7b84284a` (256 cases) |
-| `packet-machine/h6-b16-standard-packed` | W1 | full | hand-emitter | 396 | — | NO-REFERENCE | — | — | 48/246/216/194/101 | — | none | `7b84284a` (256 cases) |
-| `packet-machine/h6-b16-standard-half-select` | W1 | full | hand-emitter | 397 | — | NO-REFERENCE | — | — | 32/246/216/194/103 | — | none | `7b84284a` (256 cases) |
-| `packet-machine/h6-b16-half-packed` | W1 | half | hand-emitter | 631 | — | NO-REFERENCE | — | — | 48/246/216/194/101 | — | none | `7b84284a` (256 cases) |
-| `packet-machine/h6-b16-half-half-select` | W1 | half | hand-emitter | 629 | — | NO-REFERENCE | — | — | 32/246/216/194/103 | — | none | `7b84284a` (256 cases) |
+| `packet-machine/h4-b8-standard-packed` | W1 | full | hand-emitter | 156 | — | NO-REFERENCE | — | — | 24/99/79/49/27 | — | none | `2e00d108` (256 cases) |
+| `packet-machine/h4-b8-standard-half-select` | W1 | full | hand-emitter | 156 | — | NO-REFERENCE | — | — | 16/99/79/49/28 | — | none | `2e00d108` (256 cases) |
+| `packet-machine/h4-b8-half-packed` | W1 | half | hand-emitter | 222 | — | NO-REFERENCE | — | — | 24/99/79/49/27 | — | none | `2e00d108` (256 cases) |
+| `packet-machine/h4-b8-half-half-select` | W1 | half | hand-emitter | 221 | — | NO-REFERENCE | — | — | 16/99/79/49/28 | — | none | `2e00d108` (256 cases) |
+| `packet-machine/h6-b16-standard-packed` | W1 | full | hand-emitter | 396 | — | NO-REFERENCE | — | — | 48/246/216/194/101 | — | none | `2e00d108` (256 cases) |
+| `packet-machine/h6-b16-standard-half-select` | W1 | full | hand-emitter | 397 | — | NO-REFERENCE | — | — | 32/246/216/194/103 | — | none | `2e00d108` (256 cases) |
+| `packet-machine/h6-b16-half-packed` | W1 | half | hand-emitter | 631 | — | NO-REFERENCE | — | — | 48/246/216/194/101 | — | none | `2e00d108` (256 cases) |
+| `packet-machine/h6-b16-half-half-select` | W1 | half | hand-emitter | 629 | — | NO-REFERENCE | — | — | 32/246/216/194/103 | — | none | `2e00d108` (256 cases) |
 | `public-bank/h6-b8/scratch` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | serial-control | — |
 | `public-bank/h6-b8/bank` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | serial-control | — |
 | `public-bank/h7-b16/scratch` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | serial-control | — |
@@ -162,8 +162,8 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 - **`warm-packet/half`** (light). Interface: 4 pointers P, 4 states S, 4 Boolean B (scratch) -> X=S^mem[P+2], C=mem[P+B]; memory read-only; 39-word compact scratch. Contract: FragmentMemory: memory immutable, scratch outputs at fixed ports. Native (research-synth): scripts/research/blind_reduced_kernel.py (hand-modelled forms, CP-SAT). Reference (public-tape): 880 donor fragment (reduced_880_even.json) retimed by CP-SAT, compacted to 39 words. Doc: `docs/research/warm-reference-comparison.md`.
 - **`spec-packet/full`** (light). Interface: 4 pointers P, 4 states S, 4 Boolean B (scratch) -> X=S^mem[P+2], C=mem[P+B]; memory read-only; 39-word compact scratch. Contract: FragmentMemory: memory immutable, scratch outputs at fixed ports. Native (research-synth): scripts/research/spec_packet_choice.py (choices inferred from a scalar spec). Reference (public-tape): 880 donor fragment retimed (as warm-packet). Doc: `docs/research/spec-packet-choice.md`.
 - **`spec-packet/half`** (light). Interface: 4 pointers P, 4 states S, 4 Boolean B (scratch) -> X=S^mem[P+2], C=mem[P+B]; memory read-only; 39-word compact scratch. Contract: FragmentMemory: memory immutable, scratch outputs at fixed ports. Native (research-synth): scripts/research/spec_packet_choice.py (choices inferred from a scalar spec). Reference (public-tape): 880 donor fragment retimed (as warm-packet). Doc: `docs/research/spec-packet-choice.md`.
-- **`880-group-packet/full`** (light). Interface: 8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only. Contract: memory immutable; observables at the donor's scratch words. Native (none): MISSING: no native synthesis of the full 8-lane group (W4). Reference (public-tape): scripts/research/reduced_exact.py on reduced_880_group.json. Needs: native: extend blind_reduced_kernel.warm_packet to 8 lanes (W4). Doc: `docs/research/reduced-exact-packet.md`.
-- **`880-group-packet/half`** (light). Interface: 8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only. Contract: memory immutable; observables at the donor's scratch words. Native (none): MISSING: no native synthesis of the full 8-lane group (W4). Reference (public-tape): scripts/research/reduced_exact.py on reduced_880_group.json. Needs: native: extend blind_reduced_kernel.warm_packet to 8 lanes (W4). Doc: `docs/research/reduced-exact-packet.md`.
+- **`880-group-packet/full`** (light). Interface: 8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only. Contract: memory immutable; both sides use the donor's scratch words for every port (pointers 570-577, states 750-757, Booleans 16-23, X 894-901, C 914/916/918/920 and 929/931/933/935). The native is replayed against the scalar spec on 5 pointer patterns (disjoint, equal, overlapping, random, memory edges); the reference against the donor on 2 (reduced_exact.check). Native (research-synth): scripts/research/group_packet_native.py: the 8-lane scalar spec lowered by spec_packet_choice. Reference (public-tape): scripts/research/reduced_exact.py on reduced_880_group.json. Doc: `docs/research/reduced-exact-packet.md`.
+- **`880-group-packet/half`** (light). Interface: 8 pointers, 8 states, 8 Booleans -> X=S^mem[P+2] (8 lanes), C=mem[P+B] (8 lanes); memory read-only. Contract: memory immutable; both sides use the donor's scratch words for every port (pointers 570-577, states 750-757, Booleans 16-23, X 894-901, C 914/916/918/920 and 929/931/933/935). The native is replayed against the scalar spec on 5 pointer patterns (disjoint, equal, overlapping, random, memory edges); the reference against the donor on 2 (reduced_exact.check). Native (research-synth): scripts/research/group_packet_native.py: the 8-lane scalar spec lowered by spec_packet_choice. Reference (public-tape): scripts/research/reduced_exact.py on reduced_880_group.json. Doc: `docs/research/reduced-exact-packet.md`.
 - **`bank-handoff/full`** (light). Interface: X = H ^ (H&1 ? R : L) over 8 lanes; optional cover store of Q at B-1+(H0&1). Contract: FragmentMemory with one writable cover window. Native (research-synth): scripts/research/blind_reduced_kernel.py --benchmark bank-handoff. Reference (none): none: the 861 cut has different live-ins and frame (no donor timing). Needs: reference: a public D5->D6 fragment re-cut to this interface. Doc: `docs/research/blind-reduced-kernel.md`.
 
 ### public-fragment
