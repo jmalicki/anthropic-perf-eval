@@ -2328,6 +2328,24 @@ impl SsaTickTockKernelBuilder {
                         == crate::kernel_builder::config::IndexEarlyTerms::FirstGather;
                 let v_addr = if let Some(pointer) = self.ctx.deep_pointer[g].filter(|_| carried) {
                     pointer
+                } else if let Some(table) = round.and_then(|r| self.config.spec.record_pointer_source(r, g)) {
+                    // Chain part B: heap-ordered 4-word records at heap h put node m at
+                    // forest_p + h + 4 (m - first_d); its grandchild 4m + 6 - 2b - b' is then
+                    // p - 2b - b' + (6 - h + 4 first_d), less the window lane when carried.
+                    let (visited, record_address) = self.ctx.packet_address[g]
+                        .expect("a continue_pointer record visit sets the group's address");
+                    debug_assert_eq!(Some(visited + 2), round);
+                    let path = &self.ctx.path_bits[g];
+                    let (first, second) = (path[tree_depth - 2], path[tree_depth - 1]);
+                    let lane = if carried { mode.window_lane().unwrap_or(0) } else { 0 };
+                    let first_index = (1i64 << (tree_depth - 2)) - 1;
+                    let k = 6 - table.offset as i64 + 4 * first_index - lane as i64;
+                    let tail = self.v_constant(k);
+                    let tail = self.emit.emit_valu(Opcode::Sub, tail, second);
+                    let minus_two = self.v_constant(-2);
+                    let head = self.emit.emit_fma(first, minus_two, record_address);
+                    self.emit.set_next_var_type(VarType::Address);
+                    self.emit.emit_valu(Opcode::Add, head, tail)
                 } else if let Some((prior, depth, _, terms)) =
                     packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && visit.is_none() && self.config.spec.in_family(g))
                 {
