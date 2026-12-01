@@ -325,8 +325,11 @@ def check_schedule(lk: LiftedKernel, cycles: list[int]) -> list[str]:
 
 
 def simulator_cycles(bundles: list[dict]) -> int:
-    """Cycles as the upstream Machine counts them: bundles with a non-debug engine."""
-    return sum(1 for b in bundles if any(e != "debug" and s for e, s in b.items()))
+    """Exact only for the straight-line code this graph lifter models."""
+    controls = {"halt", "jump", "cond_jump", "cond_jump_rel", "jump_indirect"}
+    if any(slot[0] in controls for b in bundles for slot in b.get("flow", ())):
+        raise ValueError("nonlinear control flow requires an execution-path graph")
+    return sum(1 for b in bundles if any(e != "debug" for e in b))
 
 
 def fill_profile(lk: LiftedKernel, cycles: list[int], buckets: int = 10) -> dict:

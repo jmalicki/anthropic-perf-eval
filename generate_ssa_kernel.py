@@ -249,13 +249,15 @@ def main():
             build_time = time.time() - start_time
 
     try:
-        counts = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
+        counts = scored_cycle_counts(instrs, stats, forest_height=args.forest_height, batch_size=args.batch_size,
+                                     rounds=args.rounds, values_only=indices_unobserved_after_build(
+                                         build_kwargs["values_only"], build_kwargs["transform"], stats))
         accounting_error = None
     except CycleAccountingError as e:
         counts = None
         accounting_error = str(e)
-    cycles = counts["cycles"] if counts else simulator_cycles(instrs)[0]
-    speedup = BASELINE / cycles
+    cycles = counts["cycles"] if counts else None
+    speedup = BASELINE / cycles if cycles else None
     indices_unobserved = indices_unobserved_after_build(build_kwargs["values_only"], build_kwargs["transform"], stats)
     if "values-only" in (args.transform or []) and not indices_unobserved:
         print("\n  NOTE: --transform values-only rewrote no index store; the kernel stores the indices, "
@@ -263,14 +265,15 @@ def main():
 
     print(f"\nResults:")
     print(f"  Build time: {build_time:.1f}s")
-    print(f"  Cycles: {cycles}")
-    print(f"  Speedup: {speedup:.1f}x over baseline ({BASELINE})")
+    print(f"  Cycles: {cycles if cycles is not None else 'unavailable'}")
+    if speedup is not None:
+        print(f"  Speedup: {speedup:.1f}x over baseline ({BASELINE})")
     if counts and args.show_scheduled_cycles:
         print(f"  [diagnostic] {len(instrs)} bundles: {cycle_breakdown(counts)}")
     if counts and not counts["verified_shape"]:
-        print("  !! The kernel is not one linear schedule" + (" between a leading and a trailing pause bundle" if counts.get("pause_bundles", PAUSE_BUNDLES) else " without control ops") + ": "
-              "the cycle count is the static bundle count" + ("; validation checks it by execution."
-                                                              if args.validate else ", not checked by execution."))
+        print(f"  [diagnostic] nonlinear runtime is the observed maximum of "
+              f"{len(counts['samples'])} frozen inputs, not a proven worst case; "
+              f"static nonempty footprint is {counts['static_nonempty_bundles']} bundles")
     if accounting_error:
         print(f"\n  !! {accounting_error}\n  !! The kernel is still saved and validated, and the run exits 1.\n")
     print(f"  VRegs: {stats.get('vreg_count', 'N/A')}")
@@ -512,18 +515,17 @@ class CycleAccountingError(RuntimeError):
     or a simulator executed a different number of counted cycles than the kernel's bundles give."""
 
 
-def simulator_cycles(instrs):
-    """The benchmark cycle count of a straight-line kernel, and the bundles it does not count.
-
-    The simulators execute every bundle of a kernel without control flow and count those with at
-    least one non-debug slot; this counts the same bundles without running them. It is
-    `machine.cycle` exactly when execution runs every bundle once (see linear_pause_wrapped);
-    validate_kernel checks the executed count against it.
-
-    Returns (simulator_cycles, empty_bundles).
-    """
+def static_bundle_footprint(instrs):
+    """Nonempty and empty entries in the instruction image, not executed time."""
     counted = sum(1 for bundle in instrs if any(engine != "debug" for engine in bundle))
     return counted, len(instrs) - counted
+
+
+def simulator_cycles(instrs):
+    """Exact static count only for straight-line code with pauses disabled."""
+    if not linear_with_pauses(instrs, pause_op_count(instrs)):
+        raise CycleAccountingError("nonlinear control flow requires simulator execution")
+    return static_bundle_footprint(instrs)
 
 
 def _ops(bundle, engine):
@@ -562,23 +564,13 @@ def linear_with_pauses(instrs, pauses):
 
 
 def cycle_counts(instrs, scheduled_cycles, pause_bundles=PAUSE_BUNDLES, pause_ops=None):
-    """The benchmark cycle count of a built kernel, as a format-2 record fragment.
+    """Return exact linear cycles or None until a nonlinear program is executed.
 
-    Returns {"cycles": the simulator count (the benchmark number), "scheduled_cycles": the
-    builder's stats["cycles"], "empty_bundles", "verified_shape", "pause_bundles", "cycle_format": 2}.
-
-    `pause_bundles` is the builder's stats["pause_bundles"] (standalone pause bundles: 2 under the
-    default per-yield-wrapped contract, 0 under graded and per-yield, 0 or 1 under
-    per-yield-postpass) and `pause_ops` its
-    stats["pause_ops"] (2 wrapped, 0 graded, 1 per-yield or per-yield-postpass). On the verified shape
-    (straight-line, only those pause slots as control ops) the kernel must be exactly
-    `scheduled_cycles + pause_bundles` bundles, and the count is then scheduled + pause_bundles -
-    empty bundles (empty bundles occur in greedy schedules: the default 16-round greedy is 2005
-    scheduled and 1992 simulator cycles); anything else raises CycleAccountingError. On any other
-    shape no relation to the schedule is asserted, "verified_shape" is False, and the static count
-    is only trustworthy once a simulator run confirms it (validate_kernel, check_executed_cycles).
+    `static_nonempty_bundles` describes the stored image only. On the verified
+    linear shape, each bundle executes once and schedule length is checked;
+    otherwise a score must come from actual execution (see scored_cycle_counts).
     """
-    cycles, empty = simulator_cycles(instrs)
+    footprint, empty = static_bundle_footprint(instrs)
     if pause_ops is None:
         pause_ops = 2 if pause_bundles else 0
     # The default contract has exactly one leading and one trailing standalone pause bundle.
@@ -587,18 +579,92 @@ def cycle_counts(instrs, scheduled_cycles, pause_bundles=PAUSE_BUNDLES, pause_op
     if verified and len(instrs) != scheduled_cycles + pause_bundles:
         raise CycleAccountingError(
             f"CYCLE COUNT MISMATCH: {len(instrs)} bundles for {scheduled_cycles} scheduled cycles and "
-            f"{pause_bundles} standalone pause bundles (simulator count {cycles}, empty bundles {empty})")
-    return {"cycles": cycles, "scheduled_cycles": scheduled_cycles, "empty_bundles": empty,
+            f"{pause_bundles} standalone pause bundles (static nonempty {footprint}, empty bundles {empty})")
+    return {"cycles": footprint if verified else None, "scheduled_cycles": scheduled_cycles, "empty_bundles": empty,
+            "static_nonempty_bundles": footprint, "score_kind": "exact_linear" if verified else "unmeasured",
             "verified_shape": verified, "pause_bundles": pause_bundles, "cycle_format": 2}
 
 
 def check_executed_cycles(executed, instrs, where="simulator"):
-    """Raise CycleAccountingError unless a simulator's `machine.cycle` equals the static count."""
-    counted = simulator_cycles(instrs)[0]
+    """For linear code, reject a simulator count that differs from the static count."""
+    if not linear_with_pauses(instrs, pause_op_count(instrs)):
+        return  # A static image does not determine an executed path.
+    counted = static_bundle_footprint(instrs)[0]
     if executed != counted:
         raise CycleAccountingError(f"CYCLE COUNT MISMATCH: {where} counted {executed} cycles, "
                                    f"the kernel's bundles give {counted}")
 
+
+
+def run_bounded(machine, *, max_steps=1_000_000):
+    """Execute with a cap on visited bundles, including empty entries."""
+    step = machine.step
+    count = 0
+    def bounded(bundle, core):
+        nonlocal count
+        count += 1
+        if count > max_steps:
+            raise CycleAccountingError(f"execution exceeded {max_steps} steps")
+        return step(bundle, core)
+    machine.step = bounded
+    try:
+        machine.run()
+    finally:
+        machine.step = step
+
+
+def execute_program_sample(instrs, memory, *, max_steps=1_000_000):
+    """Run one input on the frozen machine, returning its cycles and final memory."""
+    from upstream.tests import frozen_problem as model
+    machine = model.Machine(memory, list(instrs), model.DebugInfo(scratch_map={}), n_cores=model.N_CORES)
+    machine.enable_pause = False
+    machine.enable_debug = False
+    run_bounded(machine, max_steps=max_steps)
+    return machine.cycle, machine.mem
+
+
+def sampled_benchmark_cycles(instrs, forest_height, batch_size, rounds, *, values_only=True,
+                             seeds=(123, 9241), max_steps=1_000_000):
+    """Run and validate the frozen benchmark on named seeds; max is observed, not proved worst."""
+    from upstream.tests import frozen_problem as model
+    if not seeds:
+        raise ValueError("at least one benchmark seed is required")
+    state = random.getstate()
+    samples = []
+    try:
+        for seed in seeds:
+            random.seed(seed)
+            tree = model.Tree.generate(forest_height)
+            inputs = model.Input.generate(tree, batch_size, rounds)
+            memory = model.build_mem_image(tree, inputs)
+            expected = list(model.reference_kernel2(memory.copy()))[-1]
+            try:
+                cycles, actual = execute_program_sample(instrs, memory, max_steps=max_steps)
+            except Exception as exc:
+                raise CycleAccountingError(f"frozen execution failed at seed {seed}: {exc}") from exc
+            ptr = expected[6]
+            if actual[ptr:ptr + batch_size] != expected[ptr:ptr + batch_size]:
+                raise CycleAccountingError(f"frozen benchmark mismatch at seed {seed}")
+            if not values_only:
+                ptr = expected[5]
+                if actual[ptr:ptr + batch_size] != expected[ptr:ptr + batch_size]:
+                    raise CycleAccountingError(f"frozen index mismatch at seed {seed}")
+            samples.append({'seed': seed, 'cycles': cycles})
+    finally:
+        random.setstate(state)
+    return {'cycles': max(s['cycles'] for s in samples), 'samples': samples,
+            'score_kind': 'sampled_max_not_proven_worst'}
+
+
+def scored_cycle_counts(instrs, stats, *, forest_height=10, batch_size=256, rounds=16,
+                        values_only=True, seeds=(123, 9241)):
+    """Use exact linear accounting or an explicitly sampled, validated execution."""
+    result = cycle_counts(instrs, stats['cycles'], pause_bundles=stats.get('pause_bundles', 2),
+                          pause_ops=stats.get('pause_ops'))
+    if result['cycles'] is None:
+        result.update(sampled_benchmark_cycles(instrs, forest_height, batch_size, rounds,
+                                               values_only=values_only, seeds=seeds))
+    return result
 
 def cycle_breakdown(counts):
     """Diagnostic only (--show-scheduled-cycles): how the schedule length relates to the count."""
@@ -713,7 +779,7 @@ def validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only
     machine.prints = False  # Enable to debug
 
     try:
-        machine.run()
+        run_bounded(machine)
     except Exception as e:
         # Print last few cycles for debug
         print(f"\nCrash at cycle {machine.cycle}, core 0 pc={machine.cores[0].pc}")

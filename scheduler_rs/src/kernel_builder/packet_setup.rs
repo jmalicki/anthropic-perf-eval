@@ -12,6 +12,8 @@ pub(super) struct PacketTable {
     pub aligned: bool,
     /// Explicit physical slots for the parent, left child and right child.
     pub fields: [usize; 3],
+    pub region: MemRegion,
+    pub lookbehind: bool,
     pub anchor: Option<PacketAnchor>,
 }
 
@@ -35,6 +37,12 @@ pub struct PacketRecord {
     pub users: Option<Vec<usize>>,
     /// Restrict an anchor lookup to these users; other users use mirrored lookup.
     pub anchor_users: Option<Vec<usize>>,
+    /// Permit overwriting consumed input values until their final stores.
+    #[serde(default)]
+    pub lease_values: bool,
+    /// Place the unused vector lanes before the record rather than after it.
+    #[serde(default)]
+    pub lookbehind: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -46,10 +54,11 @@ pub enum RecordLookup {
 }
 
 impl PacketRecord {
-    pub(super) fn table(&self) -> PacketTable {
+    pub(super) fn table(&self, batch_size: usize) -> PacketTable {
         PacketTable {
             depth: self.depth, levels: 2, offset: self.offset, aligned: false,
-            fields: self.fields, anchor: self.anchor,
+            fields: self.fields, anchor: self.anchor, lookbehind: self.lookbehind,
+            region: if self.lease_values { MemRegion::InputStorage { batch_size } } else { MemRegion::Indices },
         }
     }
 
@@ -84,14 +93,18 @@ impl PacketTable {
         self.parents() * (1 << self.levels) - 1
     }
 
+    pub fn read_prefix(self) -> usize {
+        if self.lookbehind { VLEN - self.stride() } else { 0 }
+    }
+
     pub fn read_end(self) -> usize {
-        self.offset + self.stored_words() - self.stride() + VLEN
+        self.offset + self.stored_words() - self.stride() + VLEN - self.read_prefix()
     }
 
     pub fn read_location(self) -> MemLocation {
-        let lo = self.offset as i64;
+        let lo = (self.offset - self.read_prefix()) as i64;
         MemLocation {
-            region: MemRegion::Indices,
+            region: self.region,
             offset: MemOffset::Range {
                 lo,
                 hi: lo + ((self.parents() - 1) * self.stride()) as i64 + 1,
@@ -152,7 +165,7 @@ impl SsaTickTockKernelBuilder {
                 if let Some(target) = target.filter(|_| table.anchor.unwrap().field == field) {
                     // The rightmost depth-(d+2) descendant is the zero digit
                     // of the two complemented path bits. Keep its actual address.
-                    let offset = target.offset + target.stride() * (4 * parent + 3);
+                    let offset = target.offset + target.stride() * (4 * parent + 3) - target.read_prefix();
                     let constant = self.emit.emit_const_choice(offset as i64);
                     self.emit.emit_alu_into(Opcode::Add, indices, constant, lane);
                 } else {
@@ -169,7 +182,7 @@ impl SsaTickTockKernelBuilder {
                 let off = self.emit.emit_const_choice(offset as i64);
                 self.emit.emit_alu(Opcode::Add, indices, off)
             };
-            self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Indices, offset as i64, VLEN as u32));
+            self.emit.set_next_mem_loc(MemLocation::block(table.region, offset as i64, VLEN as u32));
             self.emit.emit_vstore(address, packet_block);
         }
     }

@@ -21,8 +21,10 @@ class LayoutCandidate:
     @property
     def ready(self):
         signature = tuple((r["depth"], r["offset"], tuple(r["fields"]),
-                           tuple(sorted(r.get("anchor", {}).items()))) for r in self.records)
-        return Port(f"index-records:{signature}", "consumed-index-memory")
+                           tuple(sorted(r.get("anchor", {}).items())),
+                           r.get("lease_values", False), r.get("lookbehind", False))
+                          for r in self.records)
+        return Port(f"input-records:{signature}", "input-memory-lease")
 
     @property
     def anchor(self):
@@ -49,7 +51,7 @@ def _visited_accesses(schedule):
     return {visit for visit, readers in crossings.items() if len(readers) == groups}
 
 
-def discover(schedule):
+def discover(schedule, *, allow_value_lease=False):
     """Discover full-group two-parent/two-child shapes from real access and use regions."""
     visits = _visited_accesses(schedule)
     opts = schedule["run_options"]
@@ -60,12 +62,12 @@ def discover(schedule):
             continue
         if any((rnd + delta, depth + delta) not in visits for delta in range(1, 4)):
             continue
-        if any(plans(depth, batch_size=batch)):
+        if any(plans(depth, batch, allow_value_lease=allow_value_lease)):
             found.append(depth)
     return tuple(dict.fromkeys(found))
 
 
-def plans(depth, batch_size=None):
+def plans(depth, batch_size=None, *, allow_value_lease=False):
     """Equivalent payloads using independent physical layout and coordinate choices."""
     for storage, lookup in (("packed", "mirrored"), ("anchored", "mirrored"), ("anchored", "anchor")):
         first = {"depth": depth, "offset": 0, "fields": [0, 1, 2]}
@@ -75,9 +77,18 @@ def plans(depth, batch_size=None):
             stride = 4
         second = {"depth": depth + 2, "offset": stride << depth,
                   "fields": [2, 0, 1], "lookup": lookup}
-        # Charge the complete physical lookup, including the final VLOAD tail.
-        if batch_size is not None and second["offset"] + (3 << second["depth"]) + 5 > batch_size:
-            continue
+        if batch_size is not None:
+            extent = second["offset"] + (3 << second["depth"])
+            if extent > (2 if allow_value_lease else 1) * batch_size:
+                continue
+            # Prefer the narrower lease. If its final vector would overhang,
+            # consume the same fields from the rightmost lanes of the load.
+            if extent > batch_size:
+                second["lease_values"] = True
+            if extent + 5 > (2 * batch_size if second.get("lease_values") else batch_size):
+                second["lookbehind"] = True
+            if (stride << depth) + (8 - stride) > batch_size:
+                first["lease_values"] = True
         yield f"{storage}/{lookup}", (first, second)
 
 
@@ -156,10 +167,19 @@ def check_options(options):
     if options.get("index_form") != "mirrored" or options.get("values_only") is not True:
         raise ValueError("record discovery requires mirrored values-only emission")
 
-
 def propose(options, *, depth_filter=None):
     """Return Stage 1 problems and native recipes from unplaced compiler SSA."""
+    from kernel_build_args import args_to_build_kwargs
+
     check_options(options)
+    resolved = args_to_build_kwargs(**options)
+    # Destination IDs are specific to a preexisting SSA graph. The caller
+    # retains that incumbent and can ask the address producer to discover
+    # new sites after selecting records.
+    if resolved.get("address_forms"):
+        return {}
+    allow_value_lease = not resolved.get("transform")
+
     with TemporaryDirectory(prefix="ape-record-covers-") as scratch:
         path = Path(scratch) / "graph.json"
 
@@ -169,14 +189,15 @@ def propose(options, *, depth_filter=None):
         plain = analyze(())
         baseline_visits = _visited_accesses(plain)
         candidates = {}
-        for depth in discover(plain):
+        for depth in discover(plain, allow_value_lease=allow_value_lease):
             if depth_filter is not None and depth != depth_filter:
                 continue
             visits = sorted((rnd, d) for rnd, d in baseline_visits if depth <= d <= depth + 3)
             outputs = tuple(Port(f"hash-input:{rnd}", "deferred-c5-u32-batch") for rnd, _ in visits)
             baseline = LayoutCandidate("native", (), outputs, _work(plain["ssa_ops"]))
             layouts = []
-            for name, records in plans(depth, plain["run_options"]["batch_size"]):
+            for name, records in plans(depth, plain["run_options"]["batch_size"],
+                                       allow_value_lease=allow_value_lease):
                 graph = analyze(records)
                 if not set(visits) <= _visited_accesses(graph):
                     raise ValueError("record materializer changes the logical access use sites")

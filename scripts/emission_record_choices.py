@@ -38,7 +38,10 @@ def verify_lookup_edges(schedule, choices):
     targets = {r["depth"]: r for r in choices if r.get("lookup") == "anchor"}
     if not targets:
         return
-    sources = {r["anchor"]["target_depth"]: r["anchor"]["field"] for r in choices if r.get("anchor")}
+    sources = {
+        r["anchor"]["target_depth"]: r["anchor"]["field"] + (8 - len(r["fields"]) - 1 if r.get("lookbehind") else 0)
+        for r in choices if r.get("anchor")
+    }
     definitions, loads = {}, defaultdict(list)
     ops = {op["id"]: op for op in schedule["ssa_ops"]}
     lanes = schedule["vector_group_lanes"]
