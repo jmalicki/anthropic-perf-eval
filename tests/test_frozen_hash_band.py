@@ -14,7 +14,7 @@ from upstream.tests import frozen_problem as machine
 def test_every_spec_association_against_frozen_hash():
     rng = Random(371)
     c5 = machine.HASH_STAGES[-1][1]
-    for mode in ("lazy", "true-after", "true-after-lazy-bit", "true-before"):
+    for mode in ("lazy", "true-after", "true-after-lazy-bit", "true-before", "fused-child"):
         for association in range(3):
             nodes = spec(mode, association)
             for x in [0, 1, MASK, 1 << 31, *(rng.getrandbits(32) for _ in range(128))]:
@@ -24,6 +24,10 @@ def test_every_spec_association_against_frozen_hash():
                         op, [state[arg] if isinstance(arg, str) else arg for arg in args],
                     )
                 true = machine.myhash(x)
+                if mode == "fused-child":
+                    assert state["e"] ^ state["u"] ^ c5 == true
+                    assert state["mask"] == (true & 1) << machine.HASH_STAGES[-1][-1]
+                    continue
                 result = state["repair"] if mode.startswith("true-after") else state["hash"]
                 assert result == (true ^ c5 if mode == "lazy" else true)
                 lazy_bit = mode in {"lazy", "true-after-lazy-bit"}

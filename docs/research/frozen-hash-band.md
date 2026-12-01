@@ -1,16 +1,17 @@
 # Spec-derived hash bands in the public 880 schedule
 
 A single 880-cycle executable combines the [62-stream packet witness](frozen-packet-envelope.md)
-with nine complete eight-lane hashes and the fused tail for D14 group 23.
-The hash compiler emits 153 arithmetic slots (105 VALU and 48 ALU).
-Of these, 136 have changed encodings compared with the replaced arithmetic.
-The selected hash issue cycles coincide with the donor's in this witness.
+with seventeen complete eight-lane hashes and the fused tail for D14 group 23.
+The hash compiler emits 262 arithmetic slots (190 VALU and 72 ALU).
+Of these, 230 have changed encodings compared with the replaced arithmetic, and
+24 hash lane operations move to another issue cycle.
 The packet compiler moves 124 VLOADs and 116 root XORs. Across the two
-nonoverlapping operation sets, the compilers emit 711 slots.
+nonoverlapping operation sets, the compilers emit 820 slots. The preceding ten-band witness emitted 153 hash
+slots (136 changed encodings) and kept the original hash issue cycles.
 
 | Spec-derived region | Hash ports supplied to unchanged code | Arithmetic slots |
 | --- | --- | ---: |
-| D3 and D4 groups 0–3 | Lazy hash word and normalized lazy bit, eight lanes per group | 130 |
+| D3 and D4 groups 0–7 | Lazy hash word and normalized lazy bit, eight lanes per group | 239 |
 | D8 group 0 | True hash word and normalized true bit, eight lanes | 12 |
 | D14 group 23 | Tail affine word, tail shift word and true parity encoded as 0 or 65536, eight lanes | 11 |
 
@@ -49,21 +50,22 @@ reservations. Original producer sites remain as provenance in the report.
 
 CP-SAT maximizes the number of vector forms under actual issue
 capacities, dependencies and the selected lifetime grammar. The
-combined witness closed that objective at 105/105. Associations
+combined witness closed that objective at 190/190. Associations
 that serialize the head XOR miss a D3 group 0 boundary by one cycle.
 Noncontiguous prehash inputs and scattered export pins are rejected.
 The model reserves whole private temporaries through their final use
 and tracks output versions per lane. The study does not establish a
 bound outside this menu or cover the remaining donor hashes.
 
-A final full-tape pass proves 888 generated word definitions and checks
-144,761 scratch-word reads of retained sites against original reaching
+A final full-tape pass proves 1,592 generated word definitions and checks
+143,097 scratch-word reads of retained sites against original reaching
 versions or typed replacements. Memory operations remain in the same
 bundles as in the input packet witness. Thirty-two fresh frozen
 executions match that witness's final memory and the canonical 256
 outputs. The input packet witness also matches the pinned donor's final
 memory on those cases. The standalone D14 execution and the combined
-tape are both 880 cycles. Tests exercise the true-state boundary and
+tape are both 880 cycles. The combined tape also passes the strict
+vendored correctness and speed suites. Tests exercise the true-state boundary and
 reject a wrong coefficient, a missing branch tap and a clobbered
 generated dependency.
 
@@ -80,7 +82,9 @@ WITNESS=/tmp/ape-880-packets-and-hash.kernel.json
 uv run python -m scripts.research.frozen_hash_band \
   --kernel "$CAPTURE" --input-witness "$PACKETS" \
   --band 3 0 --band 3 1 --band 3 2 --band 3 3 \
+  --band 3 4 --band 3 5 --band 3 6 --band 3 7 \
   --band 4 0 --band 4 1 --band 4 2 --band 4 3 \
+  --band 4 4 --band 4 5 --band 4 6 --band 4 7 \
   --band 8 0 --band 14 23 --split-scalar --unaligned-temporaries \
   --seconds 30 --cases 32 --witness "$WITNESS" > /tmp/ape-880-hash-report.json
 sh scripts/check_upstream.sh --strict --kernel "$WITNESS"
