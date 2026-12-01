@@ -93,6 +93,8 @@ def compact(program, substitutions, removed):
                 if engine not in {"alu", "valu", "load", "store", "flow"} or slot[0] == "load_offset" \
                         or (engine == "flow" and slot[0] not in {"add_imm", "select", "vselect", "pause", "halt"}):
                     raise ValueError("compaction requires modeled straight-line physical scratch operands")
+                if slot[0] == "halt" and pc + 1 != len(program):
+                    raise ValueError("fixed issue counts require every measured bundle to execute")
                 writes, reads = slot_effects(engine, slot)
                 if key in substitutions:
                     mul_pos, _ = substitutions[key]

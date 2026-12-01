@@ -2,7 +2,7 @@
 import pytest
 import z3
 
-from solver.count_bounds.affine_constant_views import initialize, saved_constructor
+from solver.count_bounds.affine_constant_views import compact, initialize, saved_constructor
 
 
 def test_swapping_lanes_preserves_the_join_for_arbitrary_words():
@@ -54,3 +54,8 @@ def test_existing_uniform_carrier_must_still_hold_all_lanes_at_the_reader():
     changed = deepcopy(kernel)
     changed["instrs"][3] = {"load": [["const", 9, 99]]}
     assert reuse_resident(changed)[1] == []
+
+
+def test_fixed_count_provider_refuses_a_statically_unreachable_suffix():
+    with pytest.raises(ValueError, match="every measured bundle"):
+        compact([{"flow": [["halt"]]}, {"load": [["const", 1, 3]]}], {}, set())
