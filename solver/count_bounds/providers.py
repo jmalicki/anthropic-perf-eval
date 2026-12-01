@@ -1,0 +1,217 @@
+"""Count relaxation for typed, possibly multi-output compiler providers."""
+
+from collections import defaultdict
+from dataclasses import dataclass
+import math
+
+
+@dataclass(frozen=True, order=True)
+class Port:
+    key: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class Work:
+    alu: int = 0
+    valu: int = 0
+    load: int = 0
+    store: int = 0
+    flow: int = 0
+
+    def resources(self):
+        return self.alu + 8 * self.valu, self.load, self.store, self.flow
+
+
+@dataclass(frozen=True)
+class Setup:
+    id: str
+    work: Work
+
+
+@dataclass(frozen=True)
+class Provider:
+    id: str
+    inputs: tuple[Port, ...]
+    outputs: tuple[Port, ...]
+    work: Work
+    setup: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Problem:
+    inputs: tuple[Port, ...]
+    demanded: tuple[Port, ...]
+    providers: tuple[Provider, ...]
+    baseline: tuple[str, ...]
+    setups: tuple[Setup, ...] = ()
+    background: Work = Work()
+
+
+def _ports(values):
+    result = set(values)
+    if len(result) != len(values) or any(
+        not isinstance(p, Port) or not p.key or not p.kind for p in result
+    ):
+        raise ValueError("invalid or duplicate typed port")
+    return result
+
+
+def _by_id(definitions):
+    result = {d.id: d for d in definitions}
+    if len(result) != len(definitions) or any(not i for i in result):
+        raise ValueError("invalid or duplicate definition ID")
+    return result
+
+
+def validate_cover(problem, cover):
+    """Verify exact coverage, relevance, and an executable dependency order."""
+    definitions = _by_id(problem.providers)
+    if len(set(cover)) != len(cover) or any(i not in definitions for i in cover):
+        raise ValueError("unknown or duplicate selected provider")
+    declared = set(problem.inputs)
+    pending = [definitions[i] for i in cover]
+    demanded = set(problem.demanded)
+    declared_outputs = set()
+    used = demanded.union(*(set(p.inputs) for p in pending))
+    for p in pending:
+        if declared_outputs.intersection(p.outputs) or declared.intersection(p.outputs):
+            raise ValueError("multiple selected definitions")
+        if not used.intersection(p.outputs):
+            raise ValueError("selected provider has no demand")
+        declared_outputs.update(p.outputs)
+    if not used <= declared | declared_outputs:
+        raise ValueError("missing required typed port")
+    while pending:
+        ready = [p for p in pending if declared.issuperset(p.inputs)]
+        if not ready:
+            raise ValueError("selected providers contain a dependency cycle")
+        for p in ready:
+            declared.update(p.outputs)
+        ready_ids = {p.id for p in ready}
+        pending = [p for p in pending if p.id not in ready_ids]
+
+
+def _validate(problem):
+    inputs = _ports(problem.inputs)
+    demanded = _ports(problem.demanded)
+    setups = _by_id(problem.setups)
+    _by_id(problem.providers)
+    outputs = set()
+    for p in problem.providers:
+        _ports(p.inputs)
+        produced = _ports(p.outputs)
+        if not produced or produced & inputs:
+            raise ValueError("each provider must define a non-input port")
+        if len(set(p.setup)) != len(p.setup) or set(p.setup) - setups.keys():
+            raise ValueError("invalid shared setup reference")
+        outputs.update(produced)
+    for work in (problem.background, *(p.work for p in problem.providers), *(s.work for s in problem.setups)):
+        if any(type(n) is not int or n < 0 for n in (work.alu, work.valu, work.load, work.store, work.flow)):
+            raise ValueError("resource counts must be nonnegative integers")
+    validate_cover(problem, problem.baseline)
+    return inputs, demanded, outputs
+
+
+def solve(problem, *, tie_limit=8, deterministic_time=1.0):
+    """Minimize a pooled issue-count lower bound, preserving equivalence ties.
+
+    A finite tie limit or solve timeout can leave a frontier unresolved. The
+    verified semantic baseline is always returned separately. A cover is not
+    a schedule or a proof of the registered materializer's semantics.
+    """
+    from ortools.sat.python import cp_model
+    from problem import SLOT_LIMITS
+
+    if type(tie_limit) is not int or tie_limit < 1:
+        raise ValueError("tie_limit must be a positive integer")
+    if not math.isfinite(deterministic_time) or deterministic_time < 0:
+        raise ValueError("deterministic_time must be finite and nonnegative")
+    inputs, demanded, outputs = _validate(problem)
+    model = cp_model.CpModel()
+    selected = {p.id: model.NewBoolVar(p.id) for p in problem.providers}
+    setup_on = {s.id: model.NewBoolVar(s.id) for s in problem.setups}
+    rank = {port: model.NewIntVar(0, len(outputs), port.key) for port in outputs}
+    producers, readers, setup_users = defaultdict(list), defaultdict(list), defaultdict(list)
+    for p in problem.providers:
+        for port in p.outputs:
+            producers[port].append(selected[p.id])
+        for port in p.inputs:
+            readers[port].append(selected[p.id])
+        for name in p.setup:
+            setup_users[name].append(selected[p.id])
+    for port in sorted(outputs):
+        amount = sum(producers[port])
+        model.Add(amount <= 1)
+        if port in demanded:
+            model.Add(amount == 1)
+        for reader in readers[port]:
+            model.Add(amount >= reader)
+    for p in problem.providers:
+        active = selected[p.id]
+        if not set(p.inputs) <= inputs | outputs:
+            model.Add(active == 0)
+            continue
+        for output in p.outputs:
+            for source in p.inputs:
+                if source not in inputs:
+                    model.Add(rank[output] >= rank[source] + 1).OnlyEnforceIf(active)
+        if not demanded.intersection(p.outputs):
+            model.AddBoolOr([q for port in p.outputs for q in readers[port]]).OnlyEnforceIf(active)
+    for name, active in setup_on.items():
+        users = setup_users[name]
+        if users:
+            model.AddMaxEquality(active, users)
+        else:
+            model.Add(active == 0)
+
+    capacity = (8 * SLOT_LIMITS["valu"] + SLOT_LIMITS["alu"],
+                SLOT_LIMITS["load"], SLOT_LIMITS["store"], SLOT_LIMITS["flow"])
+    background = problem.background.resources()
+    work = [(selected[p.id], p.work.resources()) for p in problem.providers]
+    work.extend((setup_on[s.id], s.work.resources()) for s in problem.setups)
+    limit = max(
+        (base + sum(row[i] for _, row in work) + slots - 1) // slots
+        for i, (base, slots) in enumerate(zip(background, capacity))
+    )
+    bound = model.NewIntVar(0, limit, "cycles")
+    for i, (base, slots) in enumerate(zip(background, capacity)):
+        model.Add(base + sum(row[i] * on for on, row in work) <= slots * bound)
+    model.Minimize(bound)
+
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.max_deterministic_time = deterministic_time
+    status = solver.Solve(model)
+    result = {
+        "status": solver.StatusName(status), "objective": None, "objective_lower": None,
+        "covers": [], "ties_complete": False, "tie_status": "UNRESOLVED", "baseline": problem.baseline,
+        "higher_count_covers_unresolved": True,
+    }
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return result
+
+    def record():
+        cover = tuple(i for i, active in selected.items() if solver.Value(active))
+        validate_cover(problem, cover)
+        result["covers"].append(cover)
+        model.AddBoolOr([active.Not() if i in cover else active for i, active in selected.items()])
+
+    best = solver.Value(bound)
+    result.update(objective=best, objective_lower=solver.BestObjectiveBound())
+    record()
+    if status != cp_model.OPTIMAL:
+        return result
+    model.Add(bound == best)
+    model.ClearObjective()
+    result["tie_status"] = "LIMIT"
+    while len(result["covers"]) < tie_limit:
+        status = solver.Solve(model)
+        if status == cp_model.INFEASIBLE:
+            result.update(ties_complete=True, tie_status="EXHAUSTED")
+            break
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            result["tie_status"] = solver.StatusName(status)
+            break
+        record()
+    return result

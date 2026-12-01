@@ -60,6 +60,16 @@ The plan's main addition is that the two models form **one bounded optimization*
 - **Its objective is a coarse makespan.** It is estimated from separate flow, load and store capacities, legal ALU/VALU encodings, dependency length and per-window demand, with any pause bundles a candidate keeps charged consistently. Our shipped kernels keep two standalone pauses; the public 880 has none. Only proved bounds become hard cuts. Unconfirmed scratch pressure and sampled timing are penalties.
 - **Its output is a proposal:** the cover, its boundary values, representations and layouts, effect order, and coarse resource and timing allowances. A small, bounded number of distinct portfolios is proposed, using no-goods on the exact selection or on distinct resource profiles.
 
+### Runtime jump selection
+
+The plan includes **runtime jumps as an instruction-selection choice**. When several operations use the same bounded selector, the compiler can discover a region with a common entry and a common continuation. Stage 1 can offer straight-line selects, a conditional branch chain, a computed indirect jump into equal-stride case bodies, or an indirect jump through a table of code addresses. All alternatives must produce the same live outputs and observable memory effects for every reachable key.
+
+The public 861 kernel shows why to consider this family. In one dispatch stage, two eight-way keys select one of 64 two-bundle bodies. The choice supplies two XOR source operands and four store source operands. The other issue engines continue working while the FLOW engine jumps. The machine has one shared program counter, so a candidate covering several lanes must describe exactly how it packs their keys or serializes their work. [Public instruction stream](https://github.com/rosadeImar/paradigm-puzzles/blob/7703d8d1c4c0645dea778203f453005e1c654f11/take-home/perf_takehome.py) · [Dispatch trace and reproduction](https://github.com/jmalicki/anthropic-perf-eval/pull/151)
+
+The macro model prices key formation, FLOW issues, code footprint, any target-table initialization and loads, and the join. It keeps per-path resource and dependency bounds for the worst-case objective. Work shared by all cases is charged once per execution. Path correlations matter when several dispatches are chained. Exclusions need a proof for the relevant reachable paths.
+
+An optional control-flow stage can lay out cases and relocate targets while leaving choices open for the scheduler. The micro model can schedule each reachable body against its entry and exit contract, including useful work coissued with the jump. The first acceptance tests should include a case where CP-SAT selects a jump, another where it selects straight-line code, and a non-tree workload. A kernel counts as an improvement after the ordinary entry point materializes the chosen plan and the strict grader executes it.
+
 ### Micro model: when and where
 
 - It takes a **connected window** around the binding interfaces. The window includes the competing ops that may move, and the values live into and out of it.

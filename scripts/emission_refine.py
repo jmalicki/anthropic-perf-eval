@@ -7,6 +7,7 @@ native derivation for the diagnostic that also stores final indices. Its objecti
 is a ranking heuristic for this pipeline. No measured cycle count is used as a model bound.
 """
 import argparse
+import json
 import multiprocessing
 import os
 import tempfile
@@ -57,6 +58,8 @@ def main(argv=None):
                         help="calibrated CP-SAT two-bit path proposals on the best measured packet plan")
     parser.add_argument("--packet-address-budget", type=int, default=0,
                         help="measured packet-address carries on the best and alternate packet plans")
+    parser.add_argument("--provider-budget", type=int, default=0,
+                        help="number of compatible Stage 1 provider covers to materialize and score")
     parser.add_argument("--trace", help="save solve statuses, proposed plans and measured scores")
     parser.add_argument("--show-scheduled-cycles", action="store_true",
                         help="diagnostic: also print the winner's schedule length (cycles are always simulator cycles)")
@@ -81,6 +84,8 @@ def main(argv=None):
         parser.error("--two-bit-budget must be nonnegative")
     if args.packet_address_budget < 0 or (args.packet_address_budget and not args.values_only):
         parser.error("--packet-address-budget requires a nonnegative budget and values-only output")
+    if args.provider_budget < 0:
+        parser.error("--provider-budget must be nonnegative")
     if args.budget < 0:
         parser.error("--budget must be nonnegative")
     if args.max_changed_rounds < 1:
@@ -111,10 +116,11 @@ def main(argv=None):
         parser.error("the values-only transform conflicts with --full-output")
     trace = []
 
-    def evaluate(rows, source, trial, result=None):
+    def evaluate(rows, source, trial, result=None, *, capture=None, validator=None):
         offsets = counts = None
+        refused = None
         try:
-            instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=os.devnull, verbose=False,
+            instrs, stats = build_kernel_with_args(emission_plan=rows, output_json=str(capture or os.devnull), verbose=False,
                                                    **(pinned.SHAPED | trial))
             requested = trial.get(ROUTE_SITE)
             if requested is not None and stats.get("route_lane_selected") != requested:
@@ -126,6 +132,11 @@ def main(argv=None):
                                                                     rounds=ctx.rounds, values_only=trial.get("values_only", True))
             cycles = None if counts is None else counts["cycles"]
             if cycles is not None:
+                if validator is not None:
+                    measured_cycles = validator(instrs)
+                    if counts["verified_shape"] and measured_cycles != cycles:
+                        raise ValueError("linear provider rebuild disagrees with simulator cycle metric")
+                    cycles = measured_cycles
                 # Include pause bundles, which consume flow issue slots on the frozen machine.
                 slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "alu", "valu", "flow")}
                 demand = {"load": slots["load"], "flow": slots["flow"], "compute": es.VLEN * slots["valu"] + slots["alu"]}
@@ -134,6 +145,10 @@ def main(argv=None):
                     offsets = {k: v - predicted[k] for k, v in demand.items()}
         except (scheduler_rs.ScratchBudgetExceeded, CycleAccountingError):
             cycles = None
+        except ValueError as exc:
+            if validator is None:
+                raise
+            cycles, refused = None, str(exc)
         trace.append({"source": source, "plan": plan_document(rows, ctx.forest_height, build_options=dict(trial)),
                       "cycles": cycles, "simulator_cycles": cycles,
                       "scheduled_cycles": None if counts is None else counts["scheduled_cycles"], "cycle_format": 2,
@@ -142,6 +157,8 @@ def main(argv=None):
                       "static_nonempty_bundles": None if counts is None else counts.get("static_nonempty_bundles"),
                       "issue_offsets": offsets, "solves": result["solves"] if result else [],
                       "model_objective": result["objective"] if result else None})
+        if refused is not None:
+            trace[-1]["refused"] = refused
         qualifier = " (sampled maximum, not proven worst)" if counts and counts.get("score_kind") == "sampled_max_not_proven_worst" else ""
         print(f"{source}: {cycles if cycles is not None else 'over budget or failed replay'} cycles{qualifier}", flush=True)
         return cycles, offsets
@@ -298,6 +315,51 @@ def main(argv=None):
             raise RuntimeError("packet address search did not reproduce the seed")
         best = address["best_cycles"]
         trace.append({"source": "packet_address", "plan": doc.copy(), **address})
+    if args.provider_budget:
+        from scripts.emission_provider_choices import candidate, discover, verify
+        from solver.count_bounds.providers import solve as solve_providers
+        from solver.count_bounds.replay import ReplayFailure
+
+        rows = expand_plan(doc, ctx.rounds, ctx.n_groups, ctx.forest_height)
+        source_options = pinned.SHAPED | options | {"address_forms": None}
+        with tempfile.TemporaryDirectory() as tmp:
+            capture = Path(tmp) / "schedule.json"
+            try:
+                _, stats = build_kernel_with_args(emission_plan=rows, output_json=str(capture),
+                                                  verbose=False, **source_options)
+            except scheduler_rs.ScratchBudgetExceeded:
+                stats = {"budget_exceeded": True}
+            if stats["budget_exceeded"]:
+                trace.append({"source": "providers", "status": "UNRESOLVED", "reason": "source exceeds scratch"})
+            else:
+                source = json.loads(capture.read_text())
+                problem, recipes = discover(source)
+                if not recipes:
+                    trace.append({"source": "providers", "status": "NO_MATCH"})
+                else:
+                    with multiprocessing.get_context("spawn").Pool(1) as pool:
+                        selection = pool.apply(solve_providers, (problem,), {"tie_limit": args.provider_budget})
+                    trace.append({"source": "providers", **selection})
+                    for cover in selection["covers"]:
+                        patch, choices = candidate(cover, recipes, source)
+                        previous = {str(k): v for k, v in (options.get("address_forms") or {}).items()}
+                        proposed = {str(k): v for k, v in patch["address_forms"].items()}
+                        trial = options | {"address_forms": previous | proposed}
+                        changed = any(previous.get(k, "a") != v for k, v in proposed.items())
+                        if not changed:
+                            continue
+
+                        def check_candidate(instrs):
+                            try:
+                                return verify(capture, source, choices, instrs, ctx, trial)
+                            except ReplayFailure as exc:
+                                raise ValueError(str(exc)) from exc
+
+                        cycles, _ = evaluate(rows, "provider cover", trial, capture=capture,
+                                             validator=check_candidate)
+                        trace[-1]["cover"] = cover
+                        if cycles is not None and cycles < best:
+                            options, best = trial, cycles
     doc.update(seed_packet_options({"build_options": options}))
     doc.update({name: options[name] for name in PLAN_KEYS if name in options})
     doc["build_options"] = pinned.SHAPED | options
