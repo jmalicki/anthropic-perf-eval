@@ -258,6 +258,40 @@ def check_early_branch_bit_needs_polarity(ctx=None) -> tuple[str, str, float, di
     return ("R19-early-branch-bit-needs-polarity", str(solver.check()), 0.0, _stats(solver))
 
 
+def check_hash_tail_fold(ctx=None) -> tuple[str, str, float, dict]:
+    """R28: (e ^ (e >> 16)) ^ C5 = (e ^ C5) ^ (e >> 16) for every 32-bit e, with C5 the
+    deferred stage-5 constant: the true hash word from the lazy tail. The restore then waits
+    for the shift only, not for the lazy XOR (one level less, same op count). Valid only where
+    the lazy word has no other reader (the transform's sole-reader guard), else the lazy word
+    is still needed and the fold costs an op."""
+    e = _bv("e")
+    k = _const(STAGE5_XOR_CONST)
+    u = LShR(e, HASH_STAGES[5][4])
+    return _refute(
+        "R28-hash-tail-fold",
+        (e ^ u) ^ k != (e ^ k) ^ u,
+        # The folded word is the reference stage 5 of e (the true hash, R2).
+        (e ^ k) ^ u != _reference_stage(e, 5),
+        ctx=ctx,
+    )
+
+
+def check_hash_tail_fold_general(ctx=None) -> tuple[str, str, float, dict]:
+    """R28-general: (e ^ u) ^ k = (e ^ k) ^ u for every 32-bit e, u and k, in either operand
+    order of both XORs. The transform rule `hash-tail-fold`
+    (scheduler_rs/src/kernel_builder/transform/critical_path.rs) matches any broadcast
+    constant as k and any u computed from e."""
+    e, u, k = _bv("e"), _bv("u"), _bv("k")
+    return _refute(
+        "R28-hash-tail-fold-general",
+        (e ^ u) ^ k != (e ^ k) ^ u,
+        k ^ (e ^ u) != (e ^ k) ^ u,
+        (u ^ e) ^ k != u ^ (e ^ k),
+        k ^ (u ^ e) != u ^ (e ^ k),
+        ctx=ctx,
+    )
+
+
 # =============================================================================
 # Select
 # =============================================================================
@@ -1066,6 +1100,8 @@ REWRITE_CHECKS = [
     ("R18-select-xor-pushdown", "Round XOR pushed below the top select", check_select_xor_pushdown),
     ("R19-early-branch-bit", "The adjusted stage-4 FMA gives the lazy branch bit", check_early_branch_bit),
     ("R19-early-branch-bit-needs-polarity", "The unadjusted constant gives the wrong bit (SAT)", check_early_branch_bit_needs_polarity),
+    ("R28-hash-tail-fold", "Deferred constant folded into the hash tail before its last XOR", check_hash_tail_fold),
+    ("R28-hash-tail-fold-general", "The same for any u and constant, either operand order", check_hash_tail_fold_general),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
     ("R27-xor-pair-cancel", "(x ^ k) ^ (y ^ k) = x ^ y, also through a broadcast of a scalar XOR", check_xor_pair_cancel),
