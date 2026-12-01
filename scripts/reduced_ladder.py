@@ -701,8 +701,9 @@ measurement), `none`.
 
 def write_doc(path: Path, results: dict) -> None:
     meta = results.get("meta", {})
-    text = (DOC_HEAD + f"\nMeasured at `{meta.get('revision', '?')}` with {meta.get('cases', '?')} sampled cases "
-            "per fragment rung (where the rung samples).\n\n## Results\n\n" + markdown_table(results)
+    revisions = sorted({entry.get("revision", "?") for entry in results["rungs"].values()})
+    text = (DOC_HEAD + f"\nMeasured at {', '.join(f'`{r}`' for r in revisions)} with {meta.get('cases', '?')} "
+            "sampled cases per fragment rung (where the rung samples).\n\n## Results\n\n" + markdown_table(results)
             + "\n\n## Rungs\n\n" + rung_catalogue())
     path.write_text(text.rstrip() + "\n")
 
@@ -760,10 +761,12 @@ def main(argv=None) -> int:
     names = select(args)
     out.mkdir(parents=True, exist_ok=True)
     ctx = Context(out=out, cases=args.cases)
+    revision = git_revision()
     for name in names:
         entry = run_isolated(name, ctx)
+        entry["revision"] = revision
         results["rungs"][name] = entry
-        results["meta"] = {"revision": git_revision(), "cases": args.cases}
+        results["meta"] = {"cases": args.cases}
         (out / "results.json").write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
         native, reference = entry["outcome"]["native"], entry["outcome"]["reference"]
         print(f"{name:48} {entry['verdict']:14} native={_fmt_cycles(native):>8} "
