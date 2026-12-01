@@ -116,3 +116,18 @@ def test_warm_proof_rejects_hidden_scratch_input():
     # The proof treats every scratch word as an independent arbitrary entry word.
     with pytest.raises(AssertionError, match="unproved read or output: sat"):
         prove_warm_program(program, ports, allow_padding=False)
+
+
+@pytest.mark.parametrize("capacities", [FULL, HALF])
+def test_inferred_programs_prove_outputs_and_reads_for_arbitrary_entry_words(capacities):
+    from scripts.research.literal_fragment import warm_memory, warm_word
+    from scripts.research.spec_packet_choice import compile_choices
+
+    fragment, ports, scratch_size = warm_word()
+    for enabled in (False, True):
+        result, program = compile_choices(
+            fragment, ports, warm_memory(ports), scratch_size, capacities,
+            boolean_inputs=frozenset(f"b{lane}" for lane in range(4)), allow_packet=enabled,
+        )
+        assert result["status"] == "OPTIMAL" and program is not None
+        prove_warm_program(program, ports, allow_padding=enabled)

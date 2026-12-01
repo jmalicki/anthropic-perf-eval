@@ -4,12 +4,12 @@ The executable semantic reference, pinned public 880 donor fragment, and optimiz
 alternative execute from identical entry scratch and memory on the frozen `Machine`.
 The four pointers, four parent words, four Boolean predicates, and eight observable
 outputs use the same compact 39-word physical mapping in all four programs.
-The scalar reference reads only the selected child and parent words; the other
-programs read the union of four eight-word packet windows. All perform no stores
+The scalar reference reads the selected child and parent words. Each packet
+implementation reads the union of four eight-word packet windows. All perform no stores
 and leave the full memory image unchanged. The explicit `FragmentMemory` frame
 checks the access permissions and final image, while the semantic evaluator checks
-all eight outputs. Dead scratch words are available as temporary storage; initial
-scratch is randomized identically for all programs.
+all eight outputs. Initial scratch is randomized identically for all programs. Scratch outside
+the ports is available as temporary storage.
 
 | Program | Full capacity | Half capacity |
 | --- | ---: | ---: |
@@ -29,7 +29,7 @@ one shared symbolic memory. The packet windows must be valid, and the four
 predicates must be Boolean. The optional local donor capture is checked against
 the fixture's pinned program hash.
 
-Reproduce from the repository root with dependencies installed:
+Run from the repository root with dependencies installed.
 
 ```sh
 python -m scripts.research.compare_warm_reference --cases 4096
