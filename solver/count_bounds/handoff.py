@@ -147,10 +147,26 @@ def check_materialization(graph, interface, envelope, scheduler, encoding):
     This checks the existing materialiser contract, not semantic equivalence or
     memory safety. The caller must still run the application replay/proof.
     """
+    from pathlib import Path
     from .replay import implements
     if digest(graph) != envelope['graph_sha256'] or digest(interface) != envelope['interface_sha256']:
         raise ValueError('stale graph or interface at materialization')
-    return implements(scheduler, encoding, require_all=True, source=graph)
+    built = scheduler if isinstance(scheduler, dict) else json.loads(Path(scheduler).read_text())
+    if any(form in ('a', 'b', 'c') for form in encoding.values()):
+        raise ValueError('address-form graph changes require a verified graph-correspondence adapter')
+    def structure(document):
+        ops = document.get('ssa_ops')
+        if not isinstance(ops, list):
+            raise ValueError('missing SSA graph')
+        records = [{k: v for k, v in op.items() if k != 'cycle'} for op in ops]
+        ids = [op.get('id') for op in records]
+        if len(set(ids)) != len(ids) or any(i is None for i in ids):
+            raise ValueError('missing or duplicate SSA IDs')
+        return sorted(records, key=lambda op: op['id'])
+    if (structure(graph) != structure(built) or any(graph.get(k) != built.get(k)
+            for k in ('vector_group_lanes', 'vreg_count'))):
+        raise ValueError('materialized full SSA graph differs in structure or ordered operands')
+    return implements(built, encoding, require_all=True, source=graph)
 
 
 def replay_materialized(inst, incumbent, graph, interface, envelope, solution, kernel_path, scheduler_path,

@@ -80,13 +80,13 @@ def test_replay_requires_verified_selection_and_propagates_bound_scope(monkeypat
     from solver.count_bounds import replay
     args = example(); env = build(args); solution = run(args, env)
     calls = []
-    def implements(scheduler, encoding, *, require_all, source):
-        calls.append(('implements', scheduler, encoding, require_all, source))
+    def implements(source, interface, env, scheduler, encoding):
+        calls.append(('implements', scheduler, encoding, True, source))
         return {'checked': sorted(encoding), 'unchecked': []}
     def replay_kernel(kernel, scheduler):
         calls.append(('replay', kernel, scheduler))
         return {'cycles': 10, 'dataflow': 'PROVED'}
-    monkeypatch.setattr(replay, 'implements', implements)
+    monkeypatch.setattr(handoff, 'check_materialization', implements)
     monkeypatch.setattr(replay, 'replay', replay_kernel)
     result = handoff.replay_materialized(*args[:4], env, solution, 'kernel.json', 'schedule.json',
                                          provider_selection=args[4], bindings=args[5])
@@ -99,3 +99,35 @@ def test_replay_requires_verified_selection_and_propagates_bound_scope(monkeypat
         handoff.replay_materialized(*args[:4], env, bad, 'kernel.json', 'schedule.json',
                                     provider_selection=args[4], bindings=args[5])
     assert len(calls) == 2
+
+
+def test_materializer_rejects_swapped_ordered_operands(monkeypatch):
+    from solver.count_bounds import replay
+    graph = {'ssa_ops': [{'id': 4, 'opcode': 'select_choice', 'dest': 'v4_v',
+                          'srcs': [{'VReg': {'id': 1}}, {'VReg': {'id': 2}}, {'VReg': {'id': 3}}],
+                          'dep_ids': [1, 2, 3]}]}
+    interface = {'outputs': ['selected-value']}
+    env = {'graph_sha256': handoff.digest(graph), 'interface_sha256': handoff.digest(interface)}
+    scheduler = copy.deepcopy(graph)
+    monkeypatch.setattr(replay, 'implements', lambda *args, **kwargs: {'checked': ['4']})
+    assert handoff.check_materialization(graph, interface, env, scheduler, {'4': 'fma'})['checked'] == ['4']
+    scheduler['ssa_ops'][0]['srcs'][1:] = reversed(scheduler['ssa_ops'][0]['srcs'][1:])
+    with pytest.raises(ValueError, match='ordered operands'):
+        handoff.check_materialization(graph, interface, env, scheduler, {'4': 'fma'})
+
+
+def test_materializer_rejects_upstream_mutation_and_unproved_address_change(monkeypatch):
+    from solver.count_bounds import replay
+    graph = {'ssa_ops': [
+        {'id': 1, 'opcode': 'const_choice', 'dest': 'v1_v', 'srcs': [{'Imm': 7}]},
+        {'id': 4, 'opcode': 'select_choice', 'dest': 'v4_v', 'srcs': [{'VReg': {'id': 1}}], 'dep_ids': [1]}]}
+    interface = {'outputs': ['selected-value']}
+    env = {'graph_sha256': handoff.digest(graph), 'interface_sha256': handoff.digest(interface)}
+    scheduler = copy.deepcopy(graph)
+    monkeypatch.setattr(replay, 'implements', lambda *args, **kwargs: {'checked': ['4']})
+    assert handoff.check_materialization(graph, interface, env, scheduler, {'4': 'fma'})['checked'] == ['4']
+    scheduler['ssa_ops'][0]['srcs'][0]['Imm'] = 9
+    with pytest.raises(ValueError, match='full SSA graph'):
+        handoff.check_materialization(graph, interface, env, scheduler, {'4': 'fma'})
+    with pytest.raises(ValueError, match='graph-correspondence'):
+        handoff.check_materialization(graph, interface, env, graph, {'4': 'b'})
