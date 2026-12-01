@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-import random
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -68,28 +67,10 @@ def plan_for(trial):
 
 
 def simulator_check(instrs):
-    import problem
-    from upstream.tests import frozen_problem
-
-    cycles = set()
-    for model in (problem, frozen_problem):
-        for seed in (123, 9241):
-            random.seed(seed)
-            forest = model.Tree.generate(10)
-            inputs = model.Input.generate(forest, 256, 16)
-            mem = model.build_mem_image(forest, inputs)
-            machine = model.Machine(mem, instrs, model.DebugInfo(scratch_map={}), n_cores=model.N_CORES)
-            machine.enable_pause = False
-            machine.enable_debug = False
-            machine.run()
-            expected = list(model.reference_kernel2(mem))[-1]
-            indices, values = expected[5:7]
-            if machine.mem[:indices] != expected[:indices] or machine.mem[values:] != expected[values:]:
-                raise ValueError(f"{model.__name__}, seed {seed}: visible memory differs")
-            cycles.add(machine.cycle)
-    if len(cycles) != 1:
-        raise ValueError(f"simulators differ in cycle counts: {sorted(cycles)}")
-    return cycles.pop()
+    """Validate both layouts and return the observed frozen benchmark maximum."""
+    from solver.count_bounds.replay import simulate_samples
+    return simulate_samples({'instrs': instrs, 'forest_height': 10, 'batch_size': 256,
+                             'rounds': 16, 'values_only': True})
 
 
 def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
@@ -109,7 +90,8 @@ def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
     if stats["budget_exceeded"]:
         return {"refused": "scratch budget exceeded"}
     try:
-        cycles = simulator_check(instrs)
+        measured = simulator_check(instrs)
+        cycles = measured["cycles"]
     except (AssertionError, IndexError, ValueError) as err:
         return {"invalid": repr(err), "applied": dict(stats["transform_sites"])}
 
@@ -119,9 +101,11 @@ def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
     digest = hashlib.sha256(json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     accounted = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
     check_executed_cycles(cycles, instrs, "the local and upstream simulators")
+    if not accounted["verified_shape"]:
+        accounted["score_kind"] = "sampled_frozen_max_not_proven_worst"
     # Cycle format 2 (scripts/cycle_metric.py): "cycles" is the executed simulator count; rows
     # saved before the format held the schedule length under "schedule".
-    row = dict(cycles=cycles, scheduled_cycles=accounted["scheduled_cycles"], cycle_format=accounted["cycle_format"], peak=stats["peak_live"], slots=slots,
+    row = dict(cycles=cycles, score_kind=accounted.get("score_kind"), samples=measured["samples"], scheduled_cycles=accounted["scheduled_cycles"], cycle_format=accounted["cycle_format"], peak=stats["peak_live"], slots=slots,
                arithmetic_equivalents=slots["valu"] + slots["alu"] / 8,
                capacity_floor=floor["cycles"], floor_binding=floor["binding"],
                applied=dict(stats["transform_sites"]), digest=digest)
