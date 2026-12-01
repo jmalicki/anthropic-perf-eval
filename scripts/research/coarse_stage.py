@@ -103,13 +103,26 @@ class Instance:
         for i in range(n):
             b = self.bidx[self.block_of[i]]
             self.cp[b] = max(self.cp[b], depth[i])
-        # block edges
-        self.bedges = set()
+        # head (longest in-block path ending at i, 0-based) and tail (starting at i, 0-based)
+        self.head = [d - 1 for d in depth]
+        tail = [0] * n
+        cons_in = defaultdict(list)
+        for i in range(n):
+            for q in self.preds[i]:
+                if self.block_of[q] == self.block_of[i]:
+                    cons_in[q].append(i)
+        for i in reversed(range(n)):
+            tail[i] = max((1 + tail[c] for c in cons_in[i]), default=0)
+        self.tail = tail
+        # block edges with the implied lag E_b - S_a >= head_a(p) + 1 + tail_b(i), max over edges
+        self.bedges = {}
         for i in range(n):
             for p in self.preds[i]:
                 a, b = self.bidx[self.block_of[p]], self.bidx[self.block_of[i]]
                 if a != b:
-                    self.bedges.add((a, b))
+                    lag = self.head[p] + 1 + self.tail[i]
+                    if lag > self.bedges.get((a, b), -1):
+                        self.bedges[(a, b)] = lag
         # values: def op, readers, size
         size = {v["id"]: v["size_words"] for v in sched["vregs"]}
         self.vdef, self.vread = {}, defaultdict(list)
@@ -181,7 +194,8 @@ def ref_shifts(model_path: str) -> dict[int, int]:
 
 
 def build_coarse(inst: Instance, bucket: int, horizon: int, ref_cycles: list[int], radius: int,
-                 ref_shift: dict[int, int] | None = None, fix_ref: bool = False, scratch: bool = True):
+                 ref_shift: dict[int, int] | None = None, fix_ref: bool = False, scratch: bool = True,
+                 drop: frozenset = frozenset()):
     """Stage C model. Block windows: the reference's block span +/- `radius` buckets (H)."""
     from ortools.sat.python import cp_model
 
@@ -203,7 +217,8 @@ def build_coarse(inst: Instance, bucket: int, horizon: int, ref_cycles: list[int
         k1 = min(K - 1, em["E"][b] // B + radius)
         S[b] = m.new_int_var(k0 * B, (k1 + 1) * B - 1, f"S{b}")
         E[b] = m.new_int_var(k0 * B, (k1 + 1) * B - 1, f"E{b}")
-        m.add(E[b] - S[b] + 1 >= inst.cp[b])
+        if "cp" not in drop:
+            m.add(E[b] - S[b] + 1 >= inst.cp[b])
         m.add(E[b] <= M - 1)
         if fix_ref:
             m.add(S[b] == em["S"][b])
@@ -266,11 +281,13 @@ def build_coarse(inst: Instance, bucket: int, horizon: int, ref_cycles: list[int
                     use[k]["flow"].append(y)
     for k in range(K):
         for e, cap in CAP.items():
-            if use[k][e]:
+            if use[k][e] and "cap" not in drop:
                 m.add(sum(use[k][e]) <= cap * length[k])
-    for (pa, pb) in inst.bedges:
-        m.add(S[pb] >= S[pa] + 1)
-        m.add(E[pb] >= E[pa] + 1)
+    # Implied by every schedule (an edge p -> i: E_b >= t_i + tail(i) >= t_p + 1 + tail(i)
+    # >= S_a + head(p) + 1 + tail(i)); also E_b - S_b + 1 >= cp_b above.
+    for (pa, pb), lag in inst.bedges.items():
+        if "prec" not in drop:
+            m.add(E[pb] - S[pa] >= lag)
     if scratch:
         # internal peaks, and cross-block values aggregated by (def block, reader blocks)
         load_k = defaultdict(list)
@@ -331,7 +348,7 @@ def cmd_solve(a) -> None:
     shifts = ref_shifts(a.model) if a.model else None
     horizon = a.horizon or (max(ref) + 1)
     mdl, v = build_coarse(inst, a.bucket, horizon, ref, a.radius, shifts, fix_ref=a.check,
-                          scratch=not a.no_scratch)
+                          scratch=not a.no_scratch, drop=frozenset(a.drop.split(",")) if a.drop else frozenset())
     p = mdl.proto
     print(f"coarse model: {len(p.variables)} vars, {len(p.constraints)} constraints, "
           f"{len(inst.blocks)} blocks, {v['K']} buckets of {a.bucket}", flush=True)
@@ -368,6 +385,7 @@ def main() -> None:
     so.add_argument("--horizon", type=int)
     so.add_argument("--check", action="store_true", help="fix the coarse vars to the reference's embedding")
     so.add_argument("--no-scratch", action="store_true")
+    so.add_argument("--drop", default="", help="comma list of cp,cap,prec (diagnosis)")
     so.add_argument("--dtime", type=float, default=10.0)
     so.add_argument("--workers", type=int, default=1)
     so.add_argument("--log", action="store_true")

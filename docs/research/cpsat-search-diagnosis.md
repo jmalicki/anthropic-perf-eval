@@ -140,6 +140,33 @@ start is 905/906 at every point (greedy-only: 932/931/891), while the plain CP-S
 hints in the VC9 exports are 891 and 929 (section 2.2); different recipe (VC12 vs VC9) and path,
 not reconciled.
 
+### 2.4 Plain CP-SAT on the small benchmark: search presets and the open model [M]
+
+`scripts/research/run_search_bench.sh runs/small r4b64 r6b64` (cpsat-bench exports of
+cpsat-bounds, origin/main 7259e57b, objective makespan; `restricted` = production cap 15 and
+declared rows, `open` = cap off, no declared rows). Budget 20 deterministic time, 4 workers,
+interleaved (reproducible), each run from the model's hint:
+
+| instance (hint) | model | `prod` | `no-lp` | `lns-only` | external LNS (window, suffix, group) | solver bound |
+|---|---|---:|---:|---:|---:|---|
+| r4b64 (80) | restricted | 79 | 78 | 78 | | 65 |
+| r4b64 (80) | open | 79 | **76** | 77 | 77 | 65-66 |
+| r6b64 (133) | restricted | 133 | 133 | 133 | | 127 (`prod`), 100 (others) |
+| r6b64 (133) | open | 133 | 133 | 133 | 133 | 127 (`prod`), 100 (others) |
+
+(`no-lp` ignores default_lp, fixed, max_lp, max_lp_sym, pseudo_costs, quick_restart,
+reduced_costs; `lns-only` ignores every full-problem worker. cpsat-bounds' time-indexed LP bound:
+r4b64 71, so 76 leaves at most 5.)
+
+- Without the LP workers the incumbent moves further at 4r/b64 (78 and 76 against 79), and the
+  open model is worth 2 more cycles with `no-lp`. None of these are OPTIMAL: comparisons are
+  between incomplete searches.
+- At 6r/b64 no preset and no neighbourhood improves the 133 hint; the LP workers' bound 127
+  leaves a gap of 6.
+- The LP workers are what carry the bound (127 against 100 at r6b64): drop them for search,
+  keep them in a bound run. This is the first concrete change: separate primal and bound
+  portfolios.
+
 ## 3. Proposal: a staged whole-program solve (before coding)
 
 Target: at 16 rounds, CP-SAT returns a schedule shorter than its greedy start, from a collapsed
