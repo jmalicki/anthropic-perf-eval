@@ -47,6 +47,14 @@ The portable literal public pair is four LOAD issues and 489 pooled lanes over b
 
 Without setup or the late change, 861's demand-only arithmetic rises from a worst 3,135 to 3,391 portable or 3,647 fixed, leaving 253, 273 and 283 pooled lanes. The 864 warm arithmetic rises from 3,584 to 3,840 or 4,096, exceeding the corresponding budgets by 196, 176 and 166 lanes. These scoped count screens do not supply a calendar.
 
+## R4 parity depends on the selected D5 consumer
+
+The original native D5 entry reads a binary bit from each lazy R4 hash. The joined public prefix and deep providers already charge all 256 signed offsets `L | 0xfffffffe`, each computed from its full lazy R4 word `L`. The nine donor replays resolve every offset to its actual pre-dispatch D5 address FMA. The selected ownership sets retain all 256 native full hash words, remove all 32 readers of old native parity, and retain every paid donor offset and its reader. This permits retiring the 40 ALU and 27 VALU operations that supplied the old bits. The proof counts the retirement once, even when a region boundary and startup pass both see the same physical issue.
+
+The same check passes when all six exterior sections are selected. All 1,218 old readers of the shared parity-mask broadcast also retire on both layouts, and its scalar source stays reserved. The checker releases the broadcast once, for another eight lanes. The total 264-lane retirement moves the seven-word arm from 43 to 307 pooled lanes of slack and the eight-word arm from 45 to 309. Both retain 26 LOAD and 19 FLOW slots of slack. Peak ALU and VALU usage becomes 10,061 and 5,154 on seven words and 10,051 and 5,155 on eight words. The totals fit the original engine caps before frame repair and calendar placement. The D8/D9 charges remain included. An exterior selection that retains an old parity reader or omits a paid donor offset cannot claim the retirement. [Exterior issue ownership](whole-tape-exterior-ownership.md#closing-the-cuts)
+
+The all-six margins make a frame-preserving composition plausible at the aggregate issue level. The separate frozen seven-word partial repair at `676d8f9b` restores 24 paid deep-clobbered words and redirects the late routing. Its 29 arithmetic lanes, three LOADs and one FLOW would leave 278 pooled lanes, 23 LOADs and 18 FLOW slots when priced against the updated seven-word row. That projection lacks a restore or lease for the remaining protected words. The same frame study observes up to 538 simultaneously live demanded words against 512 disposable locations in the original order, before contiguous VLOAD and all-input constraints. Completing the composition requires a joint timed backing layout, a restore or relocation proof for the remaining frame, and physical placement of the typed ports on both ABIs.
+
 ## Reproduction
 
 Use the pinned public archives and native SSA/kernel pairs from the [slot budget](d5-d9-slot-budget.md). Run the native command with the portable pair at headers 7 and 8, and with each specialized capture at the matching header. Repeat for the 864 boundary capture with seeds 1, 123 and 9241.
@@ -57,4 +65,13 @@ python -m scripts.research.public_d5_d9_cone "$PUBLIC/861.kernel.json" \
 python -m scripts.research.d5_d9_boundary "$OUT/graded/graded" 7 \
   --donor "$OUT/861-boundary.json" > "$OUT/portable-7-boundary.json"
 python -m pytest -q tests/test_d5_d9_boundary.py tests/test_ssa_slot_cut.py
+```
+
+Generate the R4 egress witness using the [startup and parity replay](exterior-startup-dce.md#replay). Apply it to an explicit selection using its matching whole-tape ownership and startup receipts.
+
+```sh
+python -m scripts.research.r4_egress_context "$OWNERSHIP" "$STARTUP" "$R4_EGRESS" \
+  --cut prefix012,prefix34,terminal10,wrap11_13,late14_15,final_values \
+  > "$OUT/r4-all-six-egress-context.json"
+python -m pytest -q tests/test_r4_egress_context.py
 ```

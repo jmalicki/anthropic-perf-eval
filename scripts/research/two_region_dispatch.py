@@ -64,7 +64,7 @@ def variants(code):
     return sources
 
 
-def public_run(code, seed, choices, reads, *, ownership=None):
+def public_run(code, seed, choices, reads, *, ownership=None, export_ownership=False):
     graph = {}
     deep = trace(code, 861, seed, capture=graph, extra_reads=reads)
     parents = graph["parents"]
@@ -192,7 +192,7 @@ def public_run(code, seed, choices, reads, *, ownership=None):
     overlap = slots(late) & slots(deep_nodes)
     # Engine issues are atomic. A partially visited VALU contributes its full
     # instruction cost in the fixed-binding row, even when the lane row is low.
-    return {
+    result = {
         "seed": seed,
         "cycles": deep["cycles"],
         "groups": groups,
@@ -238,6 +238,27 @@ def public_run(code, seed, choices, reads, *, ownership=None):
         "shared_load_sites": [list(slot) for slot in sorted(overlap) if slot[1] == "load"],
         "deep_late_union": detail(graph, deep_nodes | late),
     }
+    if export_ownership:
+        prefix_roots = set().union(*(roots for (rnd, _), roots in graph["heads"].items()
+                                     if 5 <= rnd <= 7))
+        prefix = closure(parents, prefix_roots, parents.keys() - deep_nodes)
+        suffix = deep_nodes - prefix
+        carries = sorted((parent, child) for child in suffix for parent in parents[child]
+                         if parent in prefix)
+        if not carries:
+            raise ValueError("public D8–D9 cut has no observed producer handoff")
+        result["ownership"] = {
+            **{name: sorted(slots(nodes)) for name, nodes in
+               (("prefix", prefix), ("suffix", suffix), ("late", late))},
+            "carry_words": len({p for p, _ in carries}),
+            "carry_edges": len(carries),
+            "carry_sha256": hashlib.sha256(json.dumps(carries).encode()).hexdigest(),
+            "early_load_coordinates": [
+                [tick, pcs[tick], index] for tick, engine, index in sorted(slots(deep_nodes))
+                if engine == "load" and tick < min(t[0] for t in graph["targets"])
+            ],
+        }
+    return result
 
 
 def native_cut(graph, groups):
@@ -337,6 +358,7 @@ def main():
     parser.add_argument("--seeds", type=int, nargs="+", default=[1, 123, 9241])
     parser.add_argument("--native", type=Path, nargs="*", default=[],
                         help="portable or single-arm capture prefixes")
+    parser.add_argument("--ownership", action="store_true", help="export disjoint cut authority")
     parser.add_argument("--woven-recipes", type=Path, help="verify the native late cut survives weaving")
     parser.add_argument("--native-splice", nargs=2, type=Path, metavar=("BASELINE", "EMITTED"),
                         help="replay the original and actual PR 196 images")
@@ -351,7 +373,7 @@ def main():
              for lane in range(VLEN if code[pc][engine][index][0] == "vstore" else 1)}
         for pc, rows in choices.items()
     }
-    runs = [public_run(code, seed, choices, reads) for seed in args.seeds]
+    runs = [public_run(code, seed, choices, reads, export_ownership=args.ownership) for seed in args.seeds]
     groups = runs[0]["groups"]
     if any(row["groups"] != groups for row in runs):
         raise ValueError("public cover differs among the sampled paths")
@@ -381,7 +403,7 @@ def main():
             "per_group": {group: {"through_r15_prehash": work(fused), "packet": work(packet)}
                           for group, (fused, packet) in sites.items()},
         }
-    output = {"instruction_sha256": digest, "public": runs, "native": native}
+    output = {"instruction_sha256": digest, "public_tape_sha256": digest, "public": runs, "native": native}
     if args.native_splice:
         baseline, emitted = [json.loads(path.read_bytes())["instrs"] for path in args.native_splice]
         output["native_dispatch"] = native_dispatch_replay(baseline, emitted, args.seeds)
