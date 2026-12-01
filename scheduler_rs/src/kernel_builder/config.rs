@@ -589,7 +589,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -600,7 +600,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -1326,6 +1326,65 @@ impl ProblemSpec {
         Ok(())
     }
 
+    /// A bilinear record table (`PacketRecord::bilinear`, chain part C): placed around its
+    /// grandparent table, so it needs that table (same region, linear, no lease), every user of
+    /// it to read that table too, records that fit the region without overlapping each other
+    /// or the grandparent's, and stored blocks that touch no other table's words.
+    fn check_bilinear_record(&self, record: &PacketRecord, table: PacketTable, capacity: usize) -> Result<(), String> {
+        let placement = record.bilinear.unwrap();
+        let fail = |why: &str| Err(format!("bilinear packet record at depth {}: {why}", record.depth));
+        let Some(source) = self.packet_records.iter().find(|r| r.depth + 2 == record.depth) else {
+            return fail("needs a packet record two levels up");
+        };
+        let source_table = source.table(self.batch_size);
+        if self.family_active() {
+            return fail("not beside the packet family");
+        }
+        if record.shared.is_some() || record.lookbehind || record.tree_lease.is_some() || record.tree_resident.is_some()
+            || record.lookup != RecordLookup::Mirrored || record.anchor_users.is_some()
+            || source.shared.is_some() || source.lookbehind || source.tree_lease.is_some()
+            || source.tree_resident.is_some() || source.bilinear.is_some() || source.lease_values != record.lease_values
+            || source.anchor.is_some_and(|anchor| anchor.target_depth == record.depth)
+        {
+            return fail("needs plain mirrored records here and two levels up, in the same region, with no anchor into it");
+        }
+        if placement.source_offset != source_table.offset || placement.source_stride != source_table.stride() {
+            return fail("source_offset and source_stride must name the record table two levels up");
+        }
+        if (0..self.n_groups()).any(|g| record.uses_group(g) && !source.uses_group(g)) {
+            return fail("every user must also read the table two levels up (its address is the base)");
+        }
+        let starts = table.bilinear_starts().unwrap();
+        if starts.iter().any(|&s| s < 0) || table.read_end() > capacity {
+            return fail("records leave the region");
+        }
+        let mut ours = std::collections::BTreeSet::new();
+        for &start in &starts {
+            for field in 0..table.stride() {
+                if !ours.insert(start as usize + field) {
+                    return fail("two records overlap");
+                }
+            }
+        }
+        // Words of every other record table in this region.
+        let mut others = std::collections::BTreeSet::new();
+        for other in self.packet_records.iter().filter(|r| r.depth != record.depth) {
+            let t = other.table(self.batch_size);
+            if t.region != table.region {
+                continue;
+            }
+            match t.bilinear_starts() {
+                Some(s) => others.extend(s.iter().flat_map(|&a| (0..t.stride()).map(move |f| a as usize + f))),
+                None => others.extend(t.offset..t.offset + t.stored_words()),
+            }
+        }
+        let touched: std::collections::BTreeSet<usize> = ours.iter().map(|w| w / VLEN).collect();
+        if others.iter().any(|w| touched.contains(&(w / VLEN))) {
+            return fail("a stored block would overwrite another record table");
+        }
+        Ok(())
+    }
+
     fn check_packet_records(&self) -> Result<(), String> {
         if self.packet_records.is_empty() {
             return Ok(());
@@ -1386,6 +1445,9 @@ impl ProblemSpec {
             if record.tree_resident.is_some() {
                 self.check_tree_resident_record(i, record, table)?;
             }
+            if record.bilinear.is_some() {
+                self.check_bilinear_record(record, table, capacity)?;
+            }
             if record.continue_pointer_flow && !record.continue_pointer {
                 return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
             }
@@ -1422,7 +1484,7 @@ impl ProblemSpec {
                         record.depth));
                 }
             }
-            if record.tree_resident.is_none()
+            if record.tree_resident.is_none() && record.bilinear.is_none()
                 && ((table.offset < table.read_prefix() && !record.tree_lease.is_some_and(|lease| lease.tree_first))
                     || table.read_end() > capacity)
             {
@@ -1493,8 +1555,9 @@ impl ProblemSpec {
                 // A tree-resident table lives in tree memory, apart from the index-side tables.
                 let same_space = (table.region == crate::types::MemRegion::Tree)
                     == (other_table.region == crate::types::MemRegion::Tree);
+                let linear = record.bilinear.is_none() && other.bilinear.is_none();
                 if other.depth.abs_diff(record.depth) < depth_span
-                    || (same_space && table.offset < other_table.offset + other_table.input_words()
+                    || (same_space && linear && table.offset < other_table.offset + other_table.input_words()
                         && other_table.offset < table.offset + table.input_words())
                     || tree_overlap
                 {
