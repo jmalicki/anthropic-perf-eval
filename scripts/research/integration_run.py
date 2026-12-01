@@ -46,6 +46,9 @@ INCUMBENT = 893  # W8: HR + PI + child-first + least-contended-8 (frontier/893-n
 # W8 (#245), least FLOW-contended first; parity 2 = overlap consumer on child-first packets.
 R15_8 = [[15, 31, 2], [15, 30, 2], [15, 26, 2], [15, 29, 2], [15, 24, 2], [15, 25, 2], [15, 27, 2], [15, 28, 2]]
 R15_16 = R15_8 + [[15, 23, 2], [4, 30, 2], [4, 31, 2], [15, 16, 2], [15, 17, 2], [15, 20, 2], [15, 22, 2], [4, 20, 2]]
+# W8's windowed FLOW chooser (window 32) on the 895, printed order.
+W16 = [[15, 31, 2], [15, 30, 2], [15, 26, 2], [15, 29, 2], [15, 24, 2], [15, 25, 2], [15, 27, 2], [15, 28, 2],
+       [4, 30, 2], [4, 31, 2], [15, 16, 2], [15, 17, 2], [15, 22, 2], [4, 29, 2], [4, 21, 2], [15, 21, 2]]
 R4_8 = [[4, 30, 2], [4, 31, 2], [4, 20, 2], [4, 24, 2], [4, 29, 2], [4, 21, 2], [4, 26, 2], [4, 0, 2]]
 
 FEATURES = {
@@ -57,6 +60,7 @@ FEATURES = {
     "R15-8": {"extend": {"packet_strided_selects": R15_8}, "set": {"packet_layout": "child-first"}, "dose": "R15"},
     "R15-16": {"extend": {"packet_strided_selects": R15_16}, "set": {"packet_layout": "child-first"}, "dose": "R15"},
     "R4-8": {"extend": {"packet_strided_selects": R4_8}, "set": {"packet_layout": "child-first"}, "all_on_only": True},
+    "W16": {"extend": {"packet_strided_selects": W16}, "set": {"packet_layout": "child-first"}, "extra": True},
     # W8's memory route (child_arm_banks rows [round, group, 4] + pack-xor) lost badly alone
     # (932-988 against 895; route6-32 overflows scratch): left out of the combined builds.
 }
@@ -133,7 +137,7 @@ def finish_best(arm: str, rows: dict, out: Path, control_rows: dict | None) -> d
     return summary
 
 
-def run_16(base_plan: dict, features: dict, out: Path, encoding: str, log) -> list[dict]:
+def run_16(base_plan: dict, features: dict, out: Path, encoding: str, log, arms_only=None) -> list[dict]:
     base = dict(base_plan["build_options"], execution_contract="graded")
     points = neighbourhood(base, justified_only=True)
     results, cache = [], {}
@@ -162,10 +166,14 @@ def run_16(base_plan: dict, features: dict, out: Path, encoding: str, log) -> li
         cache[key] = s
         return s
 
+    if arms_only is not None:
+        for spec in arms_only:
+            arm(tuple(n for n in spec.split("+") if n))
+        return results
     control = arm(())
     if not str(control.get("instr_sha", "")).startswith(CONTROL_SHA) and control.get("min") == 895:
         log({"warning": "control min 895 but best kernel differs from the graded 895 instruction list"})
-    names = [n for n in features if not features[n].get("all_on_only")]
+    names = [n for n in features if not features[n].get("all_on_only") and not features[n].get("extra")]
     doses = [n for n in names if features[n].get("dose") == "R15"] or [None]
     plain = [n for n in names if features[n].get("dose") is None]
     all_on = []
@@ -238,6 +246,7 @@ def main() -> int:
     ap.add_argument("--plan", type=Path, default=PLAN)
     ap.add_argument("--out", type=Path, default=ROOT / "artifacts" / "integration")
     ap.add_argument("--dry-run", action="store_true", help="print the arms that would be built")
+    ap.add_argument("--arms", nargs="*", help="build only these arms ('+'-joined feature names; '' = control)")
     args = ap.parse_args()
     features = usable(json.loads(args.features.read_text()) if args.features else FEATURES)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -258,7 +267,7 @@ def main() -> int:
         return 0
     plan = json.loads(args.plan.read_text())
     if args.stage in ("all", "16"):
-        run_16(plan, features, args.out / "r16", "aa" + "b" * 30, log)
+        run_16(plan, features, args.out / "r16", "aa" + "b" * 30, log, args.arms)
     if args.stage in ("all", "small"):
         run_small(features, args.out / "small", log)
     return 0
