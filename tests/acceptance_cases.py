@@ -13,9 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from solver.count_bounds import oracle
+from scripts.lanewise.pinned_choice import pack_select_choice
+from solver.count_bounds import oracle, stage2
 from solver.count_bounds.acceptance import AcceptanceFailure, Producer, accept
-from solver.count_bounds.instance import INSTANCE_DIR, load
+from solver.count_bounds.instance import INSTANCE_DIR, check_format, load
 from solver.count_bounds.validate import validate
 
 from tests.acceptance.producers import DEEP, SHALLOW, json_producer
@@ -354,3 +355,100 @@ def test_slice_2r16_oracle_vs_forced_rust_enumeration(tmp_path):
     set_o = {r[0] for r in rows if r[1] == best_o}
     set_r = {r[0] for r in rows if r[2] == best_r}
     print(f"  optimal sets: oracle {sorted(set_o)} vs rust {sorted(set_r)}; agree: {set_o == set_r}")
+
+
+def _pinned_memory_instance():
+    bank = [f"bank{i}" for i in range(8)]
+    true_words = [f"t{i}" for i in range(8)]
+    false_words = [f"f{i}" for i in range(8)]
+    sites = [
+        pack_select_choice(i, state="state", pred="pred", true_words=true_words,
+                           false_words=false_words, base="base", bank_lanes=bank,
+                           sink_lanes="sink", window="w")
+        for i in (1, 2)
+    ]
+    # Keep two lanes per arm in this scheduling fixture. This retains ordering and
+    # resource competition without symmetric permutations of 16 independent stores.
+    for site in sites:
+        for alt in site["alts"].values():
+            removed = {op["id"] for op in alt["ops"]
+                       if op["id"][-1] in "234567" and op["id"][0] in "xDO"}
+            alt["ops"] = [op for op in alt["ops"] if op["id"] not in removed]
+            for op in alt["ops"]:
+                op["preds"] = [name for name in op["preds"] if name not in removed]
+            if "lease" in alt:
+                alt["lease"]["from"] = ["D0", "D1"]
+    return dict(
+        name="pinned_pack_select", scope="PINNED owner and engine usage; addresses live at cut",
+        horizon=7, scratch_words=96,
+        resources=dict(alu=1, flow=1, valu=1, load=1, store=1),
+        inputs={n: dict(ready=0, words=8 if n in ("state", "pred", "sink") else 1)
+                for n in [*bank, *true_words, *false_words, "state", "pred", "sink", "base"]},
+        pinned_windows={"w": dict(read_before=1, cover_after=6, layout_proof="L")},
+        sites=sites,
+    )
+
+
+def test_pinned_memory_choices_match_oracle_after_stage1_reduction():
+    report = accept(Producer("pinned_pack_select", _pinned_memory_instance, uppers=("exact",)), time_limit=15)
+    assert report["checks"] == ["O", "A[exact]", "B[exact]"]
+    assert report["n_assignments"] == 4
+    assert report["n_optimal"] == 2
+    assert report["optimum"] == 7
+    (row,) = report["U[exact]"]["restrictions"]["count_rows"]
+    assert (row["enc"], row["lo"]) == ("a", 1)
+
+
+def test_owner_window_exclusion_and_touching_reload():
+    inst = _pinned_memory_instance()
+    enc = {"1": "mF", "2": "mF"}
+    assert stage2.solve(inst, branch={"fix": enc})["status"] == "INFEASIBLE"
+    assert oracle.solve_assignment(inst, enc)[0] == "INFEASIBLE"
+
+    inst["horizon"] = 11
+    inst["pinned_windows"]["w"]["cover_after"] = 10
+    result = stage2.solve(inst, branch={"fix": enc}, first_solution=True, time_limit=15)
+    assert result["status"] in ("FEASIBLE", "OPTIMAL")
+    assert result["validation"]["ok"]
+    sched = result["schedule"]
+    starts = {site: min(sched["ops"][f"{site}.mF.D{i}"]["cycle"] for i in range(2)) for site in enc}
+    first, second = sorted(starts, key=starts.get)
+    assert sched["ops"][f"{first}.mF.R"]["cycle"] == starts[second]
+
+    overlap = copy.deepcopy(sched)
+    overlap["ops"][f"{first}.mF.R"]["cycle"] += 1
+    assert any("overlap" in e for e in validate(inst, overlap)["errors"])
+    before_owner = copy.deepcopy(sched)
+    before_owner["ops"][f"{first}.mF.D0"]["cycle"] = 0
+    assert any("outside owner cycles" in e for e in validate(inst, before_owner)["errors"])
+    during_cover = copy.deepcopy(sched)
+    during_cover["ops"][f"{second}.mF.R"]["cycle"] = inst["pinned_windows"]["w"]["cover_after"]
+    assert any("outside owner cycles" in e for e in validate(inst, during_cover)["errors"])
+
+
+def test_pinned_scope_and_complete_window_epoch_required():
+    inst = _pinned_memory_instance()
+    del inst["scope"]
+    with pytest.raises(ValueError, match="PINNED scope"):
+        check_format(inst)
+    inst["scope"] = "PINNED owner"
+    inst["sites"][0]["alts"]["mF"]["ops"][-2]["preds"].remove("O0")
+    with pytest.raises(ValueError, match="precede the reload"):
+        check_format(inst)
+
+
+@pytest.mark.parametrize("namespace", ["inputs", "setup", "cross_site"])
+def test_pinned_memory_rejects_shadowed_store_dependencies(namespace):
+    inst = _pinned_memory_instance()
+    if namespace == "cross_site":
+        alt = inst["sites"][0]["alts"]["mF"]
+        alt["lease"]["from"][0] = "site:2"
+        for op in alt["ops"]:
+            if op["id"] == "D0":
+                op["id"] = "site:2"
+            op["preds"] = ["site:2" if pred == "D0" else pred for pred in op["preds"]]
+    else:
+        inst.setdefault(namespace, {})["D0"] = ({"ready": 0, "words": 1} if namespace == "inputs"
+                                              else {"engine": "alu", "words": 1})
+    with pytest.raises(ValueError, match="store IDs must not shadow"):
+        check_format(inst)

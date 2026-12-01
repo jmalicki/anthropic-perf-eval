@@ -81,3 +81,21 @@ greedy-bound checks. Its chosen address vector `aabb` compiled to 901 cycles on 
 902 plan, with all four selected sites checked and dataflow proved. That fixture allows
 multiply_add to shift to scalar ALU and is looser than this machine. The address templates in
 the structural producer never mark multiply_add shiftable.
+
+## Compiler reproduction of the 897 and 895 witnesses
+
+With the execution-contract and address-form changes both present, run
+`python -m scripts.verify_address_execution_contracts --out PATH` using the project environment
+with the rebuilt scheduler. The script compiles the original 902 plan twice with the witness's
+supplied choices, then runs the strict frozen upstream suite, both-layout simulator checks and
+the symbolic kernel dataflow check. It saves both compiler outputs and prints the report.
+
+| Execution contract | Simulator cycles | Peak scratch words | SHA-256 of saved kernel |
+|---|---:|---:|---|
+| Per-yield wrapped | 897 | 1,533 | `d948b073fc60b05b97c3b83c506a56f6c4a26a84ce7f814b98c628b47e5bf471` |
+| Graded | 895 | 1,533 | `44c955eca6bc894580834b9df1a7bedc2d1615772e908f86e0a3bb052f6ffb23` |
+
+The wrapped build is byte-for-byte equal to the decompressed archive. The graded compiler
+build emits the same 895 body bundles through its graded execution contract. Both passed all
+strict upstream speed thresholds and the kernel dataflow proof on the seven- and eight-word
+layouts. The solver's ability to choose the full witness vector remains unverified.

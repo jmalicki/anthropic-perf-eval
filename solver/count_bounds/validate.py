@@ -17,8 +17,9 @@ input names. Every requirement is derived from the instance:
 from __future__ import annotations
 
 import collections
+import itertools
 
-from .instance import VEC, check_format, site_id, site_pred
+from .instance import VEC, check_format, leases, site_id, site_pred
 
 
 def required(inst, encoding):
@@ -43,7 +44,7 @@ def required(inst, encoding):
                     preds.append(("op", f"{sid}.{a}.{p}"))
             ops[f"{sid}.{a}.{o['id']}"] = dict(engine=o["engine"], release=o.get("release", 0),
                                                shiftable=bool(o.get("shiftable")), preds=preds,
-                                               words=o.get("words", VEC), value=True)
+                                               words=o.get("words", VEC), value=bool(o.get("words", VEC)))
         for r in site.get("readers", []):
             ops[f"{sid}.r.{r['id']}"] = dict(engine=r["engine"], release=r.get("release", 0), shiftable=False,
                                              preds=[("op", f"{sid}.{a}.{alt['out']}")],
@@ -112,6 +113,19 @@ def validate(inst, sched, makespan=None) -> dict:
     for (e, c), k in sorted(use.items()):
         if k > caps.get(e, 0):
             errs.append(f"slots {e}@{c}: {k} > {caps.get(e, 0)}")
+    windows = collections.defaultdict(list)
+    for sid, a, window, first, last in leases(inst, enc):
+        if last not in cyc or any(name not in cyc for name in first):
+            continue  # missing ops were already reported
+        start, end = min(cyc[name] for name in first), cyc[last]
+        owner = inst["pinned_windows"][window]
+        if start < owner["read_before"] or end >= owner["cover_after"]:
+            errs.append(f"{sid}.{a}: lease {window} outside owner cycles")
+        windows[window].append((start, end, f"{sid}.{a}"))
+    for window, intervals in windows.items():
+        for (x0, x1, x), (y0, y1, y) in itertools.combinations(intervals, 2):
+            if x1 > y0 and y1 > x0:
+                errs.append(f"lease {window}: overlap {x} / {y}")
     span = max(cyc.values(), default=-1) + 1
     if makespan is not None and span != makespan:
         errs.append(f"makespan {makespan} != 1 + last issue = {span}")
