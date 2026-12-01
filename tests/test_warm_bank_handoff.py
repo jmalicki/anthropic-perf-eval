@@ -5,6 +5,9 @@ from scripts.research.warm_bank_handoff import check_case, compile_pair, run
 from upstream.tests.frozen_problem import SCRATCH_SIZE, VLEN
 
 
+pytestmark = pytest.mark.deep
+
+
 @pytest.mark.parametrize("profile", ["full", "half"])
 def test_bank_handoffs_match_under_one_frame(profile):
     results = run(profile, 128)

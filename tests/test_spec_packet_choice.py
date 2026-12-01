@@ -41,6 +41,7 @@ def arbitrary_fragment():
 
 
 @pytest.mark.parametrize("caps", [FULL, HALF])
+@pytest.mark.deep
 def test_inference_does_not_depend_on_names_or_lane_count(caps):
     fragment, ports, contract = arbitrary_fragment()
     packet, = infer_packets(fragment, ports, contract, boolean_inputs=BOOLEAN_INPUTS)
@@ -66,6 +67,7 @@ def test_inference_does_not_depend_on_names_or_lane_count(caps):
         assert {word: scratch[ports[word]] for word in fragment.outputs} == expected
 
 
+@pytest.mark.deep
 def test_requires_proof_of_every_arm_and_the_actual_entry_pointer_and_bit():
     fragment, ports, contract = arbitrary_fragment()
     for invalid in (
@@ -101,6 +103,7 @@ def test_intervening_store_keeps_old_and_new_memory_dependencies():
     assert machine.mem == expected_memory
 
 
+@pytest.mark.deep
 def test_unobserved_fixed_load_does_not_force_a_live_direct_pair():
     fragment, ports, contract = arbitrary_fragment()
     fragment = replace(fragment, outputs=("out/0",))
@@ -111,6 +114,7 @@ def test_unobserved_fixed_load_does_not_force_a_live_direct_pair():
     assert len(program) == 2
 
 
+@pytest.mark.deep
 def test_memory_axis_does_not_imply_a_boolean_scratch_operand():
     fragment, ports, contract = arbitrary_fragment()
     assert infer_packets(fragment, ports, contract) == ()

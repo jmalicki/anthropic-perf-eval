@@ -70,7 +70,7 @@ def check_case(fragment, ports, code, entry, memory, seed):
     }
     if expected != oracle:
         raise ValueError(f"literal semantic reference disagrees with the oracle at seed {seed}")
-    rng = Random(seed)
+    rng = Random(f"warm scratch {seed}")
     initial = [rng.getrandbits(32) for _ in range(39)]
     for word in fragment.inputs:
         initial[ports[word]] = entry[word]

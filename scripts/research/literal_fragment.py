@@ -165,7 +165,7 @@ def replay_case(fragment, program, ports, scratch_size, entry, memory, *, benchm
     machine = ReplayMachine(memory, program, scratch_size)
     scratch = machine.cores[0].scratch
     if seed is not None:
-        rng = Random(seed)
+        rng = Random(f"literal scratch {seed}")
         scratch[:] = [rng.getrandbits(32) for _ in range(scratch_size)]
     for word in fragment.inputs:
         scratch[ports[word]] = entry[word]

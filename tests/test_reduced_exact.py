@@ -1,7 +1,11 @@
+import os
+from pathlib import Path
+
 import pytest
 from scripts.research.reduced_exact import BASE, HALF, bundles, extract, solve, run
 
 
+@pytest.mark.deep
 def test_read_before_overwrite_allows_same_cycle_and_raw_does_not():
     tape = [
         {'load': [['vload', 40, 1]]},
@@ -47,9 +51,8 @@ def test_backward_slice_tracks_selected_lanes_and_same_bundle():
 
 def test_public_fixture_backwards_recovers_nine_when_cache_available():
     import json
-    from pathlib import Path
     from scripts.research.reduced_exact import backward_slots
-    kernel = Path('artifacts/public-kernels/880.kernel.json')
+    kernel = Path(os.environ.get("PUBLIC_880_TAPE", "artifacts/public-kernels/880.kernel.json"))
     if not kernel.exists(): pytest.skip('public archive not fetched')
     tape = json.loads(kernel.read_text())['instrs']
     spec = json.loads(Path('scripts/research/reduced_880_even.json').read_text())
@@ -58,11 +61,11 @@ def test_public_fixture_backwards_recovers_nine_when_cache_available():
                                          [40, 'load', 0], [41, 'alu', 3], [51, 'flow', 0]]
 
 
+@pytest.mark.deep
 def test_public_even_compact_39_word_witness_when_cache_available():
     import json
     import random
-    from pathlib import Path
-    kernel = Path('artifacts/public-kernels/880.kernel.json')
+    kernel = Path(os.environ.get("PUBLIC_880_TAPE", "artifacts/public-kernels/880.kernel.json"))
     if not kernel.exists(): pytest.skip('public archive not fetched')
     tape = json.loads(kernel.read_text())['instrs']
     spec = json.loads(Path('scripts/research/reduced_880_even.json').read_text())
