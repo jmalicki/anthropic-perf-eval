@@ -1246,7 +1246,6 @@ EXTERNAL = (
     ("setup/cached-pairs", "NW-B", "PR #257", "cached-pair setup fix", "compiler emits it"),
     ("setup/all-broadcasts", "NW-B", "PR #251", "R32 vector constants from a ones vector", "not started"),
     ("setup/addr-arms", "NW-B", "PR #251", "", "not started"),
-    ("nwa-loaded/*", "W8", "PR #245", "R29 bilinear address, R31 signed offset, R33", "not started"),
     ("hash-tail/fragment", "W3", "PR #253", "R28 hash-tail fold", "not started"),
 )
 
@@ -1308,6 +1307,7 @@ annotate("shallow/d0-d2", owner="W4")
 annotate("deep/d5-d9-readout", owner="W5")
 annotate("d10/scalar-payload", owner="W6")
 annotate("hash/boundary-c5-tail", owner="W3")
+annotate("nwa", owner="W8", fix="R29 bilinear address, R31 signed offset, R33")
 for _name, _rung in RUNGS.items():
     if "/generic-vs-" in _name:
         _rung.fix = "Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan)"
