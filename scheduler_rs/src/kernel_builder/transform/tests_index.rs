@@ -617,6 +617,12 @@ fn test_values_only_delta_table() {
             }
         }
     }
+    // Print the measured table first, so a changed row can be read from a failing run.
+    eprintln!("| rounds | form | bit source | depths 1-4 | per site (alone) | shared | total |");
+    eprintln!("|---|---|---|---|---|---|---|");
+    for r in &rows {
+        eprintln!("{}", r);
+    }
     // Pinned rows (the measured table, not a formula): the per-site, shared and total deltas.
     // Since #79 DCE drops alternatives that name a constant it removed: where values-only kills
     // the pointer load's address constant 5, 6 loses `1 + 5` and is no longer ALU-derivable,
@@ -630,11 +636,6 @@ fn test_values_only_delta_table() {
         "| 16 | Mirrored | Index | Bits | 32 x [vec_fixed -2, vec_shiftable -2, alu -1, store -1] | vec_fixed -1, load -1, const +1, const_alu -2 | vec_fixed -65, vec_shiftable -64, alu -32, load -1, store -32, const +1, const_alu -2 |",
     ] {
         assert!(rows.iter().any(|r| r == row), "missing or changed row: {}", row);
-    }
-    eprintln!("| rounds | form | bit source | depths 1-4 | per site (alone) | shared | total |");
-    eprintln!("|---|---|---|---|---|---|---|");
-    for r in rows {
-        eprintln!("{}", r);
     }
 }
 
