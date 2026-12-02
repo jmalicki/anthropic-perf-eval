@@ -38,6 +38,7 @@ def test_shape_plans_have_the_shape():
         assert plan["rounds"] == s["rounds"] == len(plan["access"])
         assert plan["groups"] == s["batch"] // 8
         assert plan["build_options"]["batch_size"] == s["batch"]
+        assert plan["build_options"]["execution_contract"] == "graded"
 
 
 def test_small_batch_shapes_use_the_packet_free_base():

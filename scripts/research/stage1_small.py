@@ -137,13 +137,19 @@ def packet_free(plan: dict) -> dict:
 
 def shape_plan(shape: str) -> dict:
     from scripts.research.nwa_small import reduce_plan
+    from scripts.research.stage1_features import CALIBRATION_EXECUTION_CONTRACT
 
     s = SHAPES[shape]
     plan = json.loads(BASE_PLAN.read_text())
     if s["rounds"] < plan["rounds"]:
         plan = reduce_plan(plan, s["rounds"])
     plan = reduce_groups(plan, s["batch"] // 8)
-    plan["build_options"].update(rounds=s["rounds"], batch_size=s["batch"], forest_height=s["height"])
+    plan["build_options"].update(
+        rounds=s["rounds"],
+        batch_size=s["batch"],
+        forest_height=s["height"],
+        execution_contract=CALIBRATION_EXECUTION_CONTRACT,
+    )
     plan = plan if packets_exist(shape) else packet_free(plan)
     return drop_inapplicable(plan)
 
@@ -260,12 +266,12 @@ def build_shape(plan: dict, options: dict, shape: str, out: Path | str, tag: str
 
 
 def calibrate(shape: str, out: Path, encoding: str = "aa" + "b" * 30) -> dict:
-    from scripts.research.stage1_features import CALIBRATION_EXECUTION_CONTRACT, probe_options
+    from scripts.research.stage1_features import probe_options
 
     out.mkdir(parents=True, exist_ok=True)
     plan = shape_plan(shape)
     (out / "base_plan.json").write_text(json.dumps(plan, indent=1))
-    base = dict(plan["build_options"], execution_contract=CALIBRATION_EXECUTION_CONTRACT)
+    base = plan["build_options"]
     spec, report = {}, {}
     for name, (gl, sites) in probe_set(shape).items():
         tag = name.replace(":", "_").replace("+", "_")
@@ -386,11 +392,16 @@ def cpsat(
     shape: str, out: Path, dtime: float | None, workers: int = 4, encoding: str = "aa" + "b" * 30, arm: str = "pick"
 ) -> dict:
     """Build and validate the pick or control on the greedy and CP-SAT schedulers."""
-    from scripts.reduced_ladder import call_isolated, cpsat_log_summary
+    from scripts.reduced_ladder import cpsat_log_summary
+    from scripts.research.stage1_features import CALIBRATION_EXECUTION_CONTRACT
 
     dtime = max(MIN_BUDGET, dtime if dtime is not None else BUDGETS[shape])
     plan = json.loads((out / f"{arm}_plan.json").read_text())
     options = dict(plan["build_options"])
+    # An older cached base plan may omit the graded contract used during calibration.
+    options.setdefault("execution_contract", CALIBRATION_EXECUTION_CONTRACT)
+    if options["execution_contract"] != CALIBRATION_EXECUTION_CONTRACT:
+        raise ValueError(f"{arm} plan must use the calibrated execution contract {CALIBRATION_EXECUTION_CONTRACT!r}")
     res = {"arm": arm, "budget": {"dtime": dtime, "workers": workers, "stated": BUDGETS[shape]}}
     res["greedy"] = build_shape(plan, options, shape, out, f"{arm}.greedy", encoding)
     backstop = max(600.0, 30 * dtime)
@@ -402,17 +413,29 @@ def cpsat(
         cpsat_workers=workers,
     )
     log = out / f"{arm}.cpsat.log"
-    res["cpsat_kernel"] = call_isolated(
-        "scripts.research.stage1_small:build_shape",
-        plan,
-        cp_options,
-        shape,
-        str(out),
-        f"{arm}.cpsat",
-        encoding,
-        log=log,
+    request = [plan, cp_options, shape, str(out), f"{arm}.cpsat", encoding]
+    child_code = (
+        "import json, sys; from scripts.research.stage1_small import build_shape; "
+        "print('STAGE1_RESULT ' + json.dumps(build_shape(*json.load(sys.stdin))), flush=True)"
     )
-    cost = cpsat_log_summary(log.read_text())
+    # Stream the native solver log so an interrupted arm retains its last recorded progress.
+    with log.open("w") as output:
+        child = subprocess.run(
+            [sys.executable, "-u", "-c", child_code],
+            cwd=ROOT,
+            input=json.dumps(request),
+            text=True,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+        )
+    text = log.read_text()
+    marker = "STAGE1_RESULT "
+    result_line = next((line for line in reversed(text.splitlines()) if line.startswith(marker)), None)
+    if child.returncode or result_line is None:
+        res["cpsat_kernel"] = {"error": f"native build did not finish (exit {child.returncode}); see {log}"}
+    else:
+        res["cpsat_kernel"] = json.loads(result_line[len(marker) :])
+    cost = cpsat_log_summary(text)
     if cost and cost["dtime"] is not None:
         if cost["status"] in ("OPTIMAL", "INFEASIBLE"):
             stop = "proved"
@@ -460,6 +483,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.cmd != "price" and not args.shape:
         ap.error("--shape is required")
+    args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     if args.cmd == "plan":
         (args.out / "base_plan.json").write_text(json.dumps(shape_plan(args.shape), indent=1))
