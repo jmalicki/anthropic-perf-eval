@@ -818,12 +818,14 @@ pub fn compute_const_encodings_alu_ready(
         .collect()
 }
 
-/// The nonzero constant values an ALU encoding reads (0 is the reserved zero word: no producer,
-/// never freed). Empty for Load and AddImm.
+/// The constant values an ALU encoding reads, 0 included. 0 is not free: with the zero word
+/// reserved, the CP-SAT model switches off every ALU alternative that reads it
+/// (`const_choice_off_*`), and a produced 0 (`emit_const_choice(0)`) has its own precedence.
+/// Empty for Load and AddImm.
 pub fn const_alu_operand_set(enc: &ConstEncoding) -> std::collections::BTreeSet<i64> {
     match enc {
         ConstEncoding::Load | ConstEncoding::AddImm { .. } => Default::default(),
-        _ => enc.dependencies().into_iter().filter(|&v| v != 0).collect(),
+        _ => enc.dependencies().into_iter().collect(),
     }
 }
 
@@ -834,8 +836,8 @@ pub fn const_alu_operand_set(enc: &ConstEncoding) -> std::collections::BTreeSet<
 /// restrictions of [`compute_const_encodings_alu_ready`], which were heuristic.
 ///
 /// Dominance (holds for every schedule of the CP-SAT model): every alternative here is one ALU
-/// op with latency 1 whose only inputs are constant registers. If Y's operand set (nonzero
-/// values read) is a subset of X's, Y waits on a subset of X's producers and extends the
+/// op with latency 1 whose only inputs are constant registers. If Y's operand set (values
+/// read, 0 included) is a subset of X's, Y waits on a subset of X's producers and extends the
 /// lifetime of a subset of the values X reads, at the same cycle, on the same engine; so any
 /// schedule using X stays feasible, with the same makespan and no more scratch, using Y. X is
 /// removed when some Y has a strictly smaller operand set, or an equal one earlier in the
@@ -2459,8 +2461,17 @@ mod tests {
         let a = avail(&[0, 1, 4096]);
         assert!(compute_const_encodings_alu_ready(4097, &a, 2).is_empty());
         assert_eq!(compute_const_alu_alternatives(4097, &a), vec![ConstEncoding::Add { a_value: 1, b_value: 4096 }]);
-        // Negative: 0 - 7 via the zero word reads only 7
         assert_eq!(compute_const_alu_alternatives(-7, &avail(&[0, 7])), vec![ConstEncoding::Sub { a_value: 0, b_value: 7 }]);
+    }
+
+    #[test]
+    fn alu_alternatives_count_the_zero_word_as_an_operand() {
+        // Reading 0 is not free (CP-SAT switches such alternatives off when the zero word is
+        // reserved; a produced 0 has a precedence): Sub{0,3} must not remove Add{-6,3}
+        // (Z3 CA1-zero-excluded, verification/const_alt_dominance.py).
+        let alts = compute_const_alu_alternatives(-3, &avail(&[0, 3, -6]));
+        assert!(alts.contains(&ConstEncoding::Add { a_value: -6, b_value: 3 }), "{:?}", alts);
+        assert!(alts.contains(&ConstEncoding::Sub { a_value: 0, b_value: 3 }), "{:?}", alts);
     }
 
     #[test]
