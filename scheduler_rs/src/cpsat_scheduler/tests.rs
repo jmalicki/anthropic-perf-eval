@@ -2426,6 +2426,57 @@ mod ssa_tests {
         assert!(!assigned.budget_exceeded, "max_addr {} with {} assignable words", assigned.max_addr, vselect);
     }
 
+    /// `capacity_valu` must count one VALU op for a select whose delta is precomputed
+    /// (`SsaOp::select_fma_valu_ops`), as lowering emits. One constant (cycle 0), 12 vbroadcasts
+    /// (cond, delta, base and 9 more) filling VALU in cycles 1 and 2, the shared true value
+    /// `base + delta` shifted to the ALU at cycle 2, and 14 selects sharing it from cycle 3: 12
+    /// multiply_adds and 2 vselects fill cycles 3 and 4, makespan 5, which no schedule beats (the
+    /// selects start at 3 and need two cycles). Charging 2 VALU ops per select (the old row,
+    /// `6 * 5 + 1 >= 13 + 2 * 12`) cut it (BUGS.md, T15-valu-row-delta-selects).
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_capacity_valu_counts_one_op_per_delta_select() {
+        let mut emit = SsaEmitContext::new();
+        let k = emit.emit_const(3);
+        let cond = emit.emit_vbroadcast_force(k);
+        let delta = emit.emit_vbroadcast_force(k);
+        let base = emit.emit_vbroadcast_force(k);
+        for _ in 0..9 {
+            emit.emit_vbroadcast_force(k);
+        }
+        let true_val = emit.emit_valu(Opcode::Add, base, delta);
+        for _ in 0..14 {
+            emit.emit_select_choice_shared_delta(cond, true_val, delta, base);
+        }
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        let selects: Vec<_> = emit.ops.iter().filter(|op| op.opcode == Opcode::SelectChoice).collect();
+        assert_eq!(selects.len(), 14);
+        assert!(selects.iter().all(|op| op.select_fma_valu_ops(false) == 1));
+        let solve = |disable_row: bool| {
+            let mut config = SsaCpsatConfig {
+                time_limit_secs: 30.0,
+                verbose: false,
+                enable_valu_shift: true,
+                scratch_budget: 1536,
+                select_choice_mode: SelectChoiceMode::Optimize,
+                asap_alap_tightening: crate::cpsat_scheduler::AsapAlapTightening::None,
+                ..Default::default()
+            };
+            if disable_row {
+                config.disable_optional_constraint_groups.insert(OptionalConstraintGroup::CapacityValu);
+            }
+            schedule_ssa_cpsat(&emit.ops, config, SsaCpsatHints::default(), None)
+                .expect("validated")
+                .expect("feasible")
+        };
+        let without_row = solve(true);
+        let with_row = solve(false);
+        assert_eq!(without_row.makespan, 5, "the case: 12 multiply_adds and 2 vselects in cycles 3 and 4");
+        assert_eq!(with_row.makespan, 5, "capacity_valu cut the 5-cycle schedule");
+        assert!(with_row.lb_cycles.unwrap_or(0) <= 5);
+    }
+
     /// Under `Optimize` the solver must be able to take the multiply-add path for a delta
     /// select, and then the delta stays live until the multiply-add reads it. Two selects
     /// with precomputed deltas become ready together; the flow engine runs one vselect per
@@ -6878,7 +6929,7 @@ mod capacity_lb_tests {
     fn test_capacity_lb_no_choices() {
         let (vc, ac, lc, sc, fc) = default_caps();
         let r = compute_capacity_lower_bound_global(
-            18, 0, 0, 0, 0, 0, 0, 0, false, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 1, None,
+            18, 0, 0, 0, 0, 0, 0, 0, false, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 1, None, 0,
         );
         assert_eq!(r.capacity_lower_bound, 3, "18 VALU / 6 = 3 cycles");
         assert_eq!(r.store_bound, 0);
@@ -6888,7 +6939,7 @@ mod capacity_lb_tests {
     fn test_capacity_lb_critical_path_dominates() {
         let (vc, ac, lc, sc, fc) = default_caps();
         let r = compute_capacity_lower_bound_global(
-            6, 0, 0, 0, 0, 0, 0, 0, false, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 10, None,
+            6, 0, 0, 0, 0, 0, 0, 0, false, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 10, None, 0,
         );
         assert_eq!(r.capacity_lower_bound, 10, "critical_path 10 dominates 6/6=1");
     }
@@ -6898,10 +6949,10 @@ mod capacity_lb_tests {
         let (vc, ac, lc, sc, fc) = default_caps();
         // 6 VALU, 3 shiftable. x=0 (all shift): VALU=3, ALU=24 => max(1,2)=2. x=3 (none shift): VALU=6, ALU=0 => max(1,0)=1. Global min = 1.
         let r_no_shift = compute_capacity_lower_bound_global(
-            6, 0, 0, 0, 0, 3, 0, 0, false, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 1, None,
+            6, 0, 0, 0, 0, 3, 0, 0, false, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 1, None, 0,
         );
         let r_shift = compute_capacity_lower_bound_global(
-            6, 0, 0, 0, 0, 3, 0, 0, true, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 1, None,
+            6, 0, 0, 0, 0, 3, 0, 0, true, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 1, None, 0,
         );
         assert_eq!(r_no_shift.capacity_lower_bound, 1);
         assert_eq!(r_shift.capacity_lower_bound, 1, "min over x: best is x=3 => 1 cycle");
@@ -6912,7 +6963,7 @@ mod capacity_lb_tests {
         let (vc, ac, lc, sc, fc) = default_caps();
         // 4 Load ops, 2 ConstChoice. If both add_imm: 2 Load => 1 cycle. If both load: 4 Load => 2 cycles.
         let r = compute_capacity_lower_bound_global(
-            0, 0, 4, 0, 0, 0, 2, 0, false, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 1, None,
+            0, 0, 4, 0, 0, 0, 2, 0, false, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 1, None, 0,
         );
         assert!(r.capacity_lower_bound >= 1 && r.capacity_lower_bound <= 2);
         assert_eq!(r.load_bound, 1, "min Load = 2 ops => ceil(2/2)=1");
@@ -6923,7 +6974,7 @@ mod capacity_lb_tests {
         let (vc, ac, lc, sc, fc) = default_caps();
         // 5 Flow ops (flow_base=5), no others. Makespan must be >= 5.
         let r = compute_capacity_lower_bound_global(
-            0, 0, 0, 0, 5, 0, 0, 0, false, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 1, None,
+            0, 0, 0, 0, 5, 0, 0, 0, false, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 1, None, 0,
         );
         assert_eq!(r.capacity_lower_bound, 5);
     }
@@ -6933,7 +6984,7 @@ mod capacity_lb_tests {
         let (vc, ac, lc, sc, fc) = default_caps();
         // Small mix: some VALU (shiftable), some ConstChoice, some SelectChoice. Just check it runs and returns >= critical_path.
         let r = compute_capacity_lower_bound_global(
-            6, 12, 2, 0, 1, 3, 1, 1, true, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 5, None,
+            6, 12, 2, 0, 1, 3, 1, 1, true, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, 5, None, 0,
         );
         assert!(r.capacity_lower_bound >= 5);
         assert!(r.capacity_lower_bound >= r.store_bound);
@@ -6983,8 +7034,13 @@ mod capacity_lb_tests {
             for y in 0..=const_choice_count {
                 let load_ops = (load_count - y).max(0);
                 for z in 0..=select_choice_count {
+                    // Selects outside the groups take no SUB from a group: 2 VALU ops each.
                     let valu_select = match group_sizes {
-                        Some(sizes) if !sizes.is_empty() => cse_valu(z, sizes),
+                        Some(sizes) if !sizes.is_empty() => {
+                            let members = sizes.iter().sum::<usize>() as i64;
+                            let g = z.min(members);
+                            (if g > 0 { cse_valu(g, sizes) } else { 0 }) + 2 * (z - g)
+                        }
                         _ => 2 * z,
                     };
                     let v = valu_ops + valu_select;
@@ -7050,8 +7106,8 @@ mod capacity_lb_tests {
                 let groups = cse_groups_of_sizes(sizes);
                 let groups_arg = if sizes.is_empty() { None } else { Some(groups.as_slice()) };
                 let got = compute_capacity_lower_bound_global(
-                    v, a, l, s, f, sh, cc, scc, shift, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, cp, groups_arg,
-                );
+                    v, a, l, s, f, sh, cc, scc, shift, RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc }, cp, groups_arg, 0,
+        );
                 let want = capacity_lb_unmemoised(
                     v, a, l, s, f, sh, cc, scc, shift, cp, if sizes.is_empty() { None } else { Some(sizes) },
                 );
@@ -7063,6 +7119,72 @@ mod capacity_lb_tests {
                 );
             }
         }
+    }
+
+    /// `min_valu_from_selects` is the minimum over every set of z selects on the multiply-add
+    /// path: exhaustive over small layouts (one-op selects, two-op selects, CSE groups; a set's
+    /// cost is 1 per one-op select, 2 per two-op select, 1 per CSE consumer plus 1 per group
+    /// touched).
+    #[test]
+    fn test_min_valu_from_selects_is_the_subset_minimum() {
+        use crate::cpsat_scheduler::bounds::min_valu_from_selects;
+        let layouts: [(i64, i64, &[usize]); 7] =
+            [(0, 3, &[]), (3, 0, &[]), (2, 2, &[]), (1, 1, &[3]), (0, 2, &[2, 2]), (2, 1, &[1, 3]), (1, 0, &[4, 1, 2])];
+        for &(ones, twos, sizes) in &layouts {
+            // items: (cost, group or None)
+            let mut items: Vec<(i64, Option<usize>)> = Vec::new();
+            items.extend((0..ones).map(|_| (1, None)));
+            items.extend((0..twos).map(|_| (2, None)));
+            for (g, &n) in sizes.iter().enumerate() {
+                items.extend((0..n).map(|_| (1, Some(g))));
+            }
+            let n = items.len();
+            let mut best = vec![i64::MAX; n + 1];
+            for mask in 0u32..(1 << n) {
+                let mut cost = 0;
+                let mut touched = std::collections::BTreeSet::new();
+                for (i, &(c, g)) in items.iter().enumerate() {
+                    if mask & (1 << i) != 0 {
+                        cost += c;
+                        if let Some(g) = g {
+                            touched.insert(g);
+                        }
+                    }
+                }
+                let z = mask.count_ones() as usize;
+                best[z] = best[z].min(cost + touched.len() as i64);
+            }
+            for (z, &want) in best.iter().enumerate() {
+                assert_eq!(
+                    min_valu_from_selects(z as i64, ones, sizes),
+                    want,
+                    "layout ({}, {}, {:?}) z {}",
+                    ones,
+                    twos,
+                    sizes,
+                    z
+                );
+            }
+        }
+    }
+
+    /// A select with a precomputed delta issues one VALU op on the multiply-add path, not two
+    /// (BUGS.md, "capacity_valu charged 2 VALU ops per delta select"). 30 VALU ops, 6 selects
+    /// and 6 other flow ops (flow_base 12): with z selects on the multiply-add path the flow
+    /// engine carries 12 - z. Delta selects: z = 6 gives VALU 36 (6 cycles), flow 6: floor 6.
+    /// Two ops each: z = 6 gives VALU 42 (7 cycles), smaller z leaves flow above 7: floor 7.
+    #[test]
+    fn test_capacity_lb_delta_selects_cost_one_valu_op() {
+        let (vc, ac, lc, sc, fc) = default_caps();
+        let caps = RowCaps { valu: vc, alu: ac, load: lc, store: sc, flow: fc };
+        // 30 VALU, 6 selects (flow_base counts them), 6 more flow ops: z FMA selects ->
+        // VALU 30 + cost(z), flow 12 - z.
+        let one = compute_capacity_lower_bound_global(30, 0, 0, 0, 12, 0, 0, 6, false, caps, 0, None, 6);
+        let two = compute_capacity_lower_bound_global(30, 0, 0, 0, 12, 0, 0, 6, false, caps, 0, None, 0);
+        // delta: z = 6 -> VALU 36 -> 6 cycles, flow 6 -> 6: floor 6.
+        assert_eq!(one.capacity_lower_bound, 6);
+        // sub + fma: z = 6 -> VALU 42 -> 7; z = 5 -> VALU 40 -> 7, flow 7; z = 4 -> 38 -> 7, 8; ... floor 7.
+        assert_eq!(two.capacity_lower_bound, 7);
     }
 }
 

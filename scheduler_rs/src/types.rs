@@ -1718,6 +1718,23 @@ impl MemEdgeKind {
 }
 
 impl SsaOp {
+    /// VALU ops a SelectChoice issues on the multiply-add path itself, as `ssa_lower.rs` emits
+    /// them: 1 (the multiply_add) when the delta is precomputed (`delta_vreg`) or the subtract
+    /// is a CSE-shared SUB (`shares_cse_sub`; that SUB is counted once per group elsewhere),
+    /// otherwise 2 (the subtract and the multiply_add). The single source for every row that
+    /// counts select VALU work (the VALU cumulative's optional intervals, `capacity_valu`, the
+    /// capacity floor); see BUGS.md "capacity_valu charged 2 VALU ops per delta select".
+    /// A select with no delta and no `sub_temp_vreg` (false value constant 0) is counted 1 too:
+    /// its multiply-add form is the multiply_add alone (`multiply_add(cond, true, 0)`); counting
+    /// fewer ops than lowering would emit only weakens a row.
+    pub fn select_fma_valu_ops(&self, shares_cse_sub: bool) -> i64 {
+        if self.delta_vreg.is_some() || shares_cse_sub || self.sub_temp_vreg.is_none() {
+            1
+        } else {
+            2
+        }
+    }
+
     /// Create a new unscheduled SsaOp
     pub fn new(
         id: usize,
