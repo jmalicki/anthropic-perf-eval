@@ -47,6 +47,9 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--drop-prefix", default="")
     ap.add_argument("--no-hint", action="store_true")
+    ap.add_argument("--complete-hint", action="store_true",
+                    help="first complete a partial hint (fix hinted primary values, solve the rest)")
+    ap.add_argument("--complete-dtime", type=float, default=20.0)
     ap.add_argument("--log", action="store_true")
     ap.add_argument("--report")
     ap.add_argument("--save-solution")
@@ -61,6 +64,25 @@ def main() -> int:
     hint_ms = hint.get(names["makespan"])
     if a.no_hint:
         m.ClearField("solution_hint")
+    completion = None
+    if a.complete_hint:
+        # complete a partial hint: fix the hinted primary values, solve for the rest (1 worker)
+        from cpsat_proto_ops import set_domain, solve as solve_proto
+
+        f = type(m)()
+        f.CopyFrom(m)
+        for ov in ops.values():
+            for v in ov.primary():
+                if v in hint:
+                    set_domain(f, v, hint[v], hint[v])
+        st0, _, _, r0, _ = solve_proto(f, dtime=a.complete_dtime, workers=1, wall=a.wall)
+        completion = dict(status=st0, dtime=round(r0.deterministic_time, 2), wall=round(r0.wall_time, 1))
+        print("hint completion:", completion, flush=True)
+        if st0 in ("OPTIMAL", "FEASIBLE"):
+            del m.solution_hint.vars[:]
+            del m.solution_hint.values[:]
+            m.solution_hint.vars.extend(range(len(m.variables)))
+            m.solution_hint.values.extend(list(r0.solution))
     cm = to_solver_model(m)
     s = cp_model.CpSolver()
     p = s.parameters
@@ -89,7 +111,7 @@ def main() -> int:
     name = s.status_name(st)
     ms = r.solution[names["makespan"]] if name in ("OPTIMAL", "FEASIBLE") else None
     out = dict(model=a.model, preset=a.preset, workers=a.workers, seed=a.seed, dtime_budget=a.dtime,
-               dropped_rows=dropped, hint_makespan=hint_ms, status=name, makespan=ms,
+               dropped_rows=dropped, hint_makespan=hint_ms, hint_completion=completion, status=name, makespan=ms,
                bound=r.best_objective_bound, dtime=round(r.deterministic_time, 2), wall=round(r.wall_time, 1),
                stopped_on=("optimal" if name in ("OPTIMAL", "INFEASIBLE") else
                            "dtime" if r.deterministic_time >= a.dtime * 0.98 else
