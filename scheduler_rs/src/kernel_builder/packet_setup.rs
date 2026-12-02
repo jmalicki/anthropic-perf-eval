@@ -272,6 +272,17 @@ impl PacketTable {
         self.stored_words() - self.input_words()
     }
 
+    /// Heap words (half-open) this table holds in tree memory: a tree lease's band, or every
+    /// word a tree-resident table stores or reads. `None` for a table wholly on the index side.
+    /// Two tables whose spans meet overlap, whatever kind each is (`check_packet_records`).
+    pub(super) fn tree_word_span(self) -> Option<(usize, usize)> {
+        if let Some(lease) = self.tree_lease {
+            return Some((lease.offset, lease.offset + self.tree_words()));
+        }
+        (self.region == MemRegion::Tree)
+            .then(|| (self.offset, (self.offset + self.stored_words()).max(self.read_end())))
+    }
+
     pub(super) fn storage_at(self, word: usize) -> (MemRegion, usize) {
         if let Some(lease) = self.tree_lease {
             let boundary = lease.first_parent * self.stride();
@@ -406,7 +417,7 @@ impl SsaTickTockKernelBuilder {
         Ok(())
     }
 
-    fn packet_storage_base(&self, region: MemRegion) -> VReg {
+    pub(super) fn packet_storage_base(&self, region: MemRegion) -> VReg {
         if region == MemRegion::Tree {
             self.ctx.forest_p.unwrap()
         } else {
@@ -558,5 +569,35 @@ impl SsaTickTockKernelBuilder {
             offset: MemOffset::Pair { first: first + lane as i64, second: first + Self::anchor_bank_false_offset(lane) },
             width,
         }
+    }
+}
+
+#[cfg(test)]
+mod tree_span_tests {
+    use super::*;
+
+    fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
+        PacketTable {
+            depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
+            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None,
+        }
+    }
+
+    /// A tree-resident table and another table's tree lease are compared (the check used to
+    /// compare leases with leases only).
+    #[test]
+    fn test_tree_resident_span_meets_a_tree_lease() {
+        let resident = table(0, MemRegion::Tree, None);
+        let (lo, hi) = resident.tree_word_span().unwrap();
+        assert_eq!(lo, 0);
+        assert!(hi >= resident.stored_words());
+        let inside = TreePacketLease { offset: hi - 1, first_parent: 4, tree_first: true };
+        let leased = table(0, MemRegion::InputStorage { batch_size: 256 }, Some(inside));
+        let (a, b) = leased.tree_word_span().unwrap();
+        assert!(a < hi && lo < b, "spans [{lo}, {hi}) and [{a}, {b}) must meet");
+        let past = TreePacketLease { offset: hi, ..inside };
+        let (a, _) = table(0, MemRegion::InputStorage { batch_size: 256 }, Some(past)).tree_word_span().unwrap();
+        assert!(a >= hi);
+        assert_eq!(table(0, MemRegion::InputStorage { batch_size: 256 }, None).tree_word_span(), None);
     }
 }

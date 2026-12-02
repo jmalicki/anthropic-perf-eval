@@ -50,13 +50,34 @@ def _replay_values(instructions, options):
             machine.enable_debug = machine.enable_pause = False
             machine.run()
             values = memory[6]
-            assert machine.mem[values:values + batch] == expected[values:values + batch]
+            assert machine.mem[values : values + batch] == expected[values : values + batch]
 
 
 def test_tree_resident_records_replay_under_graded():
     options = _graded_options() | {"packet_records": _records()}
     instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
     assert not stats["budget_exceeded"]
+    _replay_values(instructions, options)
+
+
+def test_mirrored_lookup_of_a_tree_resident_table_replays(tmp_path):
+    """A tree-resident table read by a mirrored (unanchored) lookup: its address must be based on
+    the tree pointer, where setup wrote the table (#321 review: it was based on the index
+    pointer, reading the indices region under a tree memory label)."""
+    import json
+
+    from verification.kernel_dataflow import check, format_report
+
+    shallow, deep = dict(plans(DEPTH))["packed/mirrored"]
+    assert deep["lookup"] == "mirrored"
+    options = _graded_options() | {"packet_records": [shallow, deep | {"offset": 0, "tree_resident": 0}]}
+    out = tmp_path / "sched.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    report = check(instructions, json.load(open(out)))
+    assert report.ok, format_report(report)
     _replay_values(instructions, options)
 
 

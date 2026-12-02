@@ -1487,9 +1487,12 @@ impl ProblemSpec {
                 let other_table = other.table(self.batch_size);
                 let earlier = if other.depth < record.depth { other } else { record };
                 let depth_span = if earlier.shared.is_some() { 4 } else { 2 };
-                let tree_overlap = table.tree_lease.zip(other_table.tree_lease).is_some_and(|(a, b)| {
-                    a.offset < b.offset + other_table.tree_words() && b.offset < a.offset + table.tree_words()
-                });
+                // Tree words each table holds (a lease's band or a tree-resident table's words):
+                // any two that meet overlap, whatever kind each is.
+                let tree_overlap = table
+                    .tree_word_span()
+                    .zip(other_table.tree_word_span())
+                    .is_some_and(|((a, b), (c, d))| a < d && c < b);
                 // A tree-resident table lives in tree memory, apart from the index-side tables.
                 let same_space = (table.region == crate::types::MemRegion::Tree)
                     == (other_table.region == crate::types::MemRegion::Tree);
