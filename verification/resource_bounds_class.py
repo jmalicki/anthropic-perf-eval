@@ -148,11 +148,8 @@ def check_count_step(ctx=None):
     s = Solver(ctx=ctx)
     cap, r, t, n_t, units = (Int(x, ctx) for x in ("cap", "r", "t", "n_t", "N_t"))
     base_ok = 0 <= cap * (r - r)  # N(r) = 0
-    step = Implies(
-        And(cap >= 0, t >= r, units <= cap * (t - r), n_t >= 0, n_t <= cap),
-        units + n_t <= cap * (t + 1 - r),
-    )
-    return _prove("RBC1-count-step", s, And(base_ok, step), start)
+    s.add(cap >= 0, t >= r, units >= 0, units <= cap * (t - r), n_t >= 0, n_t <= cap)
+    return _prove("RBC1-count-step", s, And(base_ok, units + n_t <= cap * (t + 1 - r)), start)
 
 
 def check_ceil(ctx=None):

@@ -18,6 +18,42 @@ def test_rewrite(name, desc, check):
     assert result == ("sat" if name in rewrites.EXPECT_SAT else "unsat"), desc
 
 
+def test_rewrite_timeout_precedence(monkeypatch):
+    from verification import verify
+
+    budgets = []
+
+    class Solver:
+        def __init__(self, ctx):
+            pass
+
+        def set(self, key, value):
+            assert key == "timeout"
+            budgets.append(value)
+
+        def add(self, *_):
+            pass
+
+        def check(self):
+            return "unknown"
+
+    monkeypatch.setattr(rewrites, "Solver", Solver)
+    monkeypatch.setattr(verify.z3, "set_param", lambda *_: None)
+
+    monkeypatch.delenv("REWRITE_PROOF_TIMEOUT_MS", raising=False)
+    assert rewrites.check_hash_fma_fusion()[1] == "unknown"
+    assert budgets[-1] == 60_000
+
+    monkeypatch.setenv("REWRITE_PROOF_TIMEOUT_MS", "12")
+    selected = ["R1-hash-fma-fusion"]
+    assert verify.run_verification(theorems=selected, verbose=False) == 1
+    assert budgets[-1] == 12
+    assert verify.run_verification(theorems=selected, timeout_ms=23, verbose=False) == 1
+    assert budgets[-1] == 23
+    assert rewrites.check_hash_fma_fusion()[1] == "unknown"
+    assert budgets[-1] == 12
+
+
 def test_fma_multipliers_match_emission():
     """scheduler_rs fuses stages 0, 2, 4 with these multipliers (context_ssa.rs hash_fma_mult)."""
     assert [rewrites.fma_multiplier(i) for i in range(6)] == [4097, None, 33, None, 9, None]
