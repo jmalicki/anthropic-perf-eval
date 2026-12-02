@@ -193,6 +193,11 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                         2
                     }
                 }),
+                // The CP-SAT model's own predicate (op_times.rs `delayed_result`, model.rs 5d):
+                // the multiply-add form's result is visible 2 cycles after issue iff the op has a
+                // sub_temp_vreg; bounds must read this, not select_fma_vector_ops (a count).
+                select_result_latency: (op.opcode == crate::types::Opcode::SelectChoice)
+                    .then(|| if op.sub_temp_vreg.is_some() { 2 } else { 1 }),
                 const_alu_derivable: (op.opcode == crate::types::Opcode::ConstChoice)
                     .then(|| const_alu_derivable(op, &produced)),
                 const_encodings: (op.opcode == crate::types::Opcode::ConstChoice)
@@ -235,6 +240,10 @@ struct SsaOpDebugOut {
     /// flow op either way.
     #[serde(skip_serializing_if = "Option::is_none")]
     select_fma_vector_ops: Option<u8>,
+    /// SelectChoice only: cycles from issue to visible result in the multiply-add encoding, as
+    /// the CP-SAT model has it (2 iff `sub_temp_vreg` is set, else 1; the vselect encoding is 1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    select_result_latency: Option<u8>,
     /// ConstChoice only: true if the CP-SAT model can derive it on the scalar ALU, i.e. one of
     /// its ALU alternatives reads only values some op of the program produces (an alternative
     /// reading the hardware zero, which has no producing op, is kept but switched off).

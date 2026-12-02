@@ -27,8 +27,10 @@ fraction of the producer's lanes issued by t - 1 (the edge row holds for split l
 Latencies are the minimum over encodings (1; 0 out of an eliminable vbroadcast), as in
 scripts/static_bounds.py. Scratch is ignored (a relaxation).
 
-``--fma-latency``: a SelectChoice without a precomputed delta takes 2 cycles on its multiply-add
-path (sub, then multiply_add; the model's section 5d enforces the same), so an edge out of it
+``--fma-latency``: a SelectChoice whose multiply-add form is a sub then a multiply_add takes 2
+cycles on that path (the model's section 5d, exactly when the op has a sub_temp_vreg; the JSON
+field ``select_result_latency`` carries that predicate, and a missing field counts as 1, the safe
+side; ``--legacy-fma-field`` reads the older proxy, see ``select_result_latency``), so an edge out of it
 waits per encoding: Y[c,t] <= sum_a Y_a[p, t - lat_a], Y_a = fraction of p issued in encoding a.
 A schedule's point still satisfies it (its select is in one encoding, with that latency). This is
 what makes the bound see FLOW contention between selects that become ready together.
@@ -67,7 +69,23 @@ from scripts.static_bounds import (  # noqa: E402
 CAP = {"valu": 6, "alu": 12, "load": 2, "store": 2, "flow": 1}
 
 
-def ops_with_alternatives(d, fma_latency=False):
+def select_result_latency(o, legacy_fma_field=False):
+    """Cycles from issue to visible result of a SelectChoice's multiply-add encoding, as the CP-SAT
+    model has it: the field ``select_result_latency`` (2 iff the op has a sub_temp_vreg; model.rs
+    5d, op_times.rs ``delayed_result``). Missing: 1, the safe value (a latency the model does not
+    have would make the bound stronger than the model). ``legacy_fma_field``: for JSONs written
+    before the field existed, read ``select_fma_vector_ops == 2`` instead. That proxy agrees with
+    the model for every production emitter, but not for a hand-built op (needs_subtraction set,
+    no sub_temp_vreg); use it only on a JSON whose model was cross-checked
+    (scripts/research/check_select_latency.py)."""
+    if "select_result_latency" in o:
+        return int(o["select_result_latency"])
+    if legacy_fma_field:
+        return 2 if o.get("select_fma_vector_ops") == 2 else 1
+    return 1
+
+
+def ops_with_alternatives(d, fma_latency=False, legacy_fma_field=False):
     """[(id, deps [(pred, lat)], alts [ {engine: slots} ])] for the SSA ops of a scheduler JSON.
 
     fma_latency: the per-select rule. A SelectChoice without a precomputed delta has latency 2 on
@@ -97,7 +115,7 @@ def ops_with_alternatives(d, fma_latency=False):
         if e in NO_SLOT_ENGINES:
             alts = [{}]
         elif opc == "select_choice":
-            two_op = fma_latency and o.get("select_fma_vector_ops", 2) == 2
+            two_op = fma_latency and select_result_latency(o, legacy_fma_field) == 2
             alts = [{"flow": 1}, {"valu": 1, "_lat": 2} if two_op else {"valu": 1}]
         elif opc == "const_choice":
             alts = []
@@ -124,7 +142,7 @@ def ops_with_alternatives(d, fma_latency=False):
                 seen.add(k)
                 uniq.append(a)
         deps = [(p, 0 if p in eliminable else 1) for p in o["dep_ids"] if p in ssa]
-        if fma_latency and opc == "select_choice" and o.get("select_fma_vector_ops", 2) == 1:
+        if fma_latency and opc == "select_choice" and o.get("select_fma_vector_ops") == 1:
             # A select with a precomputed delta: its multiply-add form (one op) reads cond, base and
             # the delta, never the true arm (srcs = [cond, true, base], true = base + delta;
             # emit_select_choice_shared_delta). So the true-arm edge belongs to the vselect form
@@ -666,9 +684,20 @@ def readers_of(d):
     return dict(rd)
 
 
-def lp_bound(d, start=None, stop=None, verbose=True, fine=None, mid=1, budget=None, certify=False, fma_latency=False):
+def lp_bound(
+    d,
+    start=None,
+    stop=None,
+    verbose=True,
+    fine=None,
+    mid=1,
+    budget=None,
+    certify=False,
+    fma_latency=False,
+    legacy_fma_field=False,
+):
     """Smallest H (scanning up from ``start``) at which the LP is feasible."""
-    ops = ops_with_alternatives(d, fma_latency)
+    ops = ops_with_alternatives(d, fma_latency, legacy_fma_field)
     head, tail, _ = heads_tails(ops)
     crit = max(head[i] + tail[i] + 1 for i, _, _ in ops)
     static = static_makespan_bound(d)["bound"]
@@ -730,6 +759,12 @@ def main(argv=None):
         help="a select without a precomputed delta has latency 2 on the multiply-add path (as in the model)",
     )
     ap.add_argument(
+        "--legacy-fma-field",
+        action="store_true",
+        help="with --fma-latency, on a JSON without select_result_latency: take latency 2 from "
+        "select_fma_vector_ops == 2 (cross-check the model first: scripts/research/check_select_latency.py)",
+    )
+    ap.add_argument(
         "--certify",
         action="store_true",
         help="check exactly (integer Farkas multipliers) that H = bound - 1 is infeasible",
@@ -749,7 +784,9 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
     d = json.loads(Path(a.schedule_json).read_text())
-    bad = [] if a.no_check else schedule_point_violations(d, ops_with_alternatives(d, a.fma_latency))
+    bad = (
+        [] if a.no_check else schedule_point_violations(d, ops_with_alternatives(d, a.fma_latency, a.legacy_fma_field))
+    )
     print(f"  schedule's own point violates {len(bad)} edge rows" + (f": {bad[:3]}" if bad else ""))
     res = lp_bound(
         d,
@@ -760,13 +797,15 @@ def main(argv=None):
         budget=a.scratch_budget,
         certify=a.certify,
         fma_latency=a.fma_latency,
+        legacy_fma_field=a.legacy_fma_field,
     )
     res["fma_latency"] = a.fma_latency
-    res["ssa_sha256"] = graph_sha256(ops_with_alternatives(d, a.fma_latency))
+    res["legacy_fma_field"] = a.legacy_fma_field
+    res["ssa_sha256"] = graph_sha256(ops_with_alternatives(d, a.fma_latency, a.legacy_fma_field))
     res["schedule_point_violations"] = len(bad)
     res["schedule_cycles"] = d.get("total_cycles")
     if a.integer and (res["lp_bound"] is not None or (a.feasibility and a.horizon)):
-        ops = ops_with_alternatives(d, a.fma_latency)
+        ops = ops_with_alternatives(d, a.fma_latency, a.legacy_fma_field)
         head, tail, _ = heads_tails(ops)
         horizon = a.horizon or res["schedule_cycles"] or res["lp_bound"] + 30
         r = ip_solve(ops, head, tail, horizon, a.dtime, a.workers, minimize=not a.feasibility, lb=res["lp_bound"] or 0)

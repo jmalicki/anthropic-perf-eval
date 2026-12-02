@@ -110,7 +110,15 @@ def test_fma_latency_sees_flow_contention(tmp_path):
     for b in (0, 10):
         ops += [
             {"id": b, "engine": "load", "opcode": "vload", "dep_ids": [], "dest": "v_v"},
-            {"id": b + 1, "engine": "flow", "opcode": "select_choice", "dep_ids": [b], "dest": "s_v"},
+            {
+                "id": b + 1,
+                "engine": "flow",
+                "opcode": "select_choice",
+                "dep_ids": [b],
+                "dest": "s_v",
+                "select_fma_vector_ops": 2,
+                "select_result_latency": 2,
+            },
             {"id": b + 2, "engine": "valu", "opcode": "^", "dep_ids": [b + 1], "dest": "x_v"},
             {"id": b + 3, "engine": "store", "opcode": "vstore", "dep_ids": [b + 2], "dest": None},
         ]
@@ -161,6 +169,7 @@ def test_fma_latency_is_per_select():
                     "dest": "v2_v",
                     "srcs": [vr(0), vr(1), vr(0)],
                     "select_fma_vector_ops": fma_ops,
+                    "select_result_latency": fma_ops,
                 },
             ],
             "run_options": {"enable_valu_shift": False},
@@ -177,6 +186,20 @@ def test_fma_latency_is_per_select():
         assert sorted(sel[0]) == deps and sel[1] == alts
         plain = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops))}[2]
         assert sorted(plain[0]) == [(0, 1), (1, 1)] and plain[1] == [{"flow": 1}, {"valu": 1}]
+
+
+def test_select_latency_safe_default():
+    """The LP takes latency 2 only from the model's own predicate (select_result_latency). A JSON
+    without it counts 1 (the safe side: a latency the model lacks would make the bound stronger than
+    the model), even when select_fma_vector_ops says 2 (a hand-built SsaOp: needs_subtraction set,
+    no sub_temp_vreg, has that count but latency 1 in the model); the legacy proxy only on request."""
+    from scripts.research.time_indexed_bound import select_result_latency
+
+    assert select_result_latency({"select_fma_vector_ops": 2}) == 1
+    assert select_result_latency({}) == 1
+    assert select_result_latency({"select_fma_vector_ops": 2}, legacy_fma_field=True) == 2
+    assert select_result_latency({"select_fma_vector_ops": 2, "select_result_latency": 1}, legacy_fma_field=True) == 1
+    assert select_result_latency({"select_fma_vector_ops": 1, "select_result_latency": 2}) == 2
 
 
 @pytest.mark.deep
