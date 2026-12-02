@@ -311,7 +311,7 @@ class Context:
 # Every rung family is whole-kernel (rungs must name a memory contract), fragment (its memory
 # permissions are the FragmentMemory interface in `contract`) or external (owner's PR; may name
 # one); a new family is added to one of these.
-WHOLE_KERNEL_FAMILIES = frozenset({"cold-kernel", "batch-slice"})
+WHOLE_KERNEL_FAMILIES = frozenset({"cold-kernel", "batch-slice", "round-prefix"})
 # nwa-child-select: nwa/* replay tape slices with memory immutable, nwa-loaded/* compare values in
 # scratch with a Python oracle; neither has a memory output, so both are fragments.
 FRAGMENT_FAMILIES = frozenset({"warm-fragment", "public-fragment", "fragment", "nwa-child-select", "setup-fragment"})
@@ -1706,6 +1706,8 @@ for _public, _batch, _rounds, _variant in itertools.product((880, 864, 865), (8,
         Rung(
             name=f"prefix/h10-b{_batch}-r{_rounds}/vs-{_public}" + ("" if _variant == "base" else f"/{_variant}"),
             family="round-prefix",
+            # The public slice overwrites header words, so the rung compares under graded.
+            memory_contract="graded",
             interface=(
                 f"cold h10 kernel, {_rounds} rounds on {_batch} items: tree + values[0:{_batch}] (zero indices) "
                 f"-> values[0:{_batch}] after {_rounds} rounds"
