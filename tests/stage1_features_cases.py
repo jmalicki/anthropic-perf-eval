@@ -28,18 +28,19 @@ def test_graded_only_offer_is_excluded_on_frame_preserving():
     probes = {"base": base, **{g: base for g in sf.GLOBALS}}
     table = sf.table_from_probes(probes)
     table["coef"]["CHAIN"] = {"arith:0:0": -120}
-    table["offers"] = {"CHAIN": {"requires": [], "sites": [], "contract": "graded"}}
-    graded = sf.solve(table, top=1, contract="graded")[0]
-    frame = sf.solve(table, top=1, contract="frame-preserving")[0]
+    table["offers"] = {"CHAIN": {"requires": [], "sites": [], "memory_contract": "graded"}}
+    graded = sf.solve(table, top=1, memory_contract="graded")[0]
+    frame = sf.solve(table, top=1, memory_contract="frame-preserving")[0]
     assert "CHAIN" in graded["globals"] and graded["predicted_objective"] == 8
+    assert graded["memory_contract"] == "graded" and graded["execution_contract"] == "graded"
     assert "CHAIN" not in frame["globals"] and frame["predicted_objective"] == 10
 
 
-def test_unknown_contract_is_an_error():
+def test_unknown_memory_contract_is_an_error():
     probes = {"base": {"arith:0:0": 600}, **{g: {"arith:0:0": 600} for g in sf.GLOBALS}}
     table = sf.table_from_probes(probes)
     with pytest.raises(ValueError):
-        sf.solve(table, top=1, contract="frame-preserved")
+        sf.solve(table, top=1, memory_contract="frame-preserved")
 
 
 def test_cert_rows_do_not_bind_the_model():

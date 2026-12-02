@@ -81,18 +81,20 @@ OFFERS = {
         "requires": ["CF"],
         "sites": SITES,
         "note": "W5 CHAINC: chain + overlap at R4/R6/R8/R15 on all groups (R6/R8 are in the coefficient)",
-        "contract": "graded",  # D7 records overwrite the tree: not frame-preserving
+        "memory_contract": "graded",  # D7 records overwrite the tree: not frame-preserving
         # Reported PROVED (both layouts) and strict upstream 961 by W5 (2026-12-01). UNPINNED:
         # the build lives outside the repo (~/.cache/anthropic-perf-eval/frontier/chain/CHAINC*.json).
         "status": "reported PROVED + strict 961, unpinned (frontier/chain/CHAINC.json, CHAINC.kernel.json)",
     },
 }
+# Every probe is built with this execution contract (pause observability); predictions hold for it.
+CALIBRATION_EXECUTION_CONTRACT = "graded"
 # Heuristic restrictions (H) of the model, named in every result until a probe removes them.
 RESTRICTIONS = {
     "record:d3": "H: record d3 literals fixed off (superseded by CHAIN, uncalibrated)",
     "record:d5": "H: record d5 literals fixed off (superseded by CHAIN, uncalibrated)",
     "bank_off": "H: grandchild banks fixed on (one bank-off probe removes it)",
-    "chain-all-or-nothing": "H: in-place CHAIN is all or nothing and graded-only. A partial chain is feasible only "
+    "chain-all-or-nothing": "H: in-place CHAIN is all or nothing and graded-memory-contract only. A partial chain is feasible only "
     "with every non-chain depth-5..8 tree read before the record stores. Relocating the records is impossible: the "
     "frozen 7-word image has no extra room, and frame-preserving leaves too few writable words. The remaining route, "
     "a save/restore borrow of the tree band, is unpriced",
@@ -303,7 +305,7 @@ def table_from_probes(probes: dict[str, dict[str, int]]) -> dict:
     return {"base": base, "coef": coef, "interactions": inter}
 
 
-def contract_name(spec) -> str:
+def memory_contract_name(spec) -> str:
     """A memory-contract preset name, checked by solver.memory_contract (a typo raises)."""
     from solver.memory_contract import MemoryContract, instance
 
@@ -314,17 +316,17 @@ def contract_name(spec) -> str:
     raise ValueError(f"memory contract {spec!r} is not a preset of this problem")
 
 
-def offer_allowed(offer_contract: str, contract: str) -> bool:
-    """An offer built for contract A may be used under B when A == B, or when A is
+def offer_allowed(offer_contract: str, memory_contract: str) -> bool:
+    """An offer built for memory contract A may be used under B when A == B, or when A is
     frame-preserving (a frame-preserving kernel also satisfies graded)."""
-    a, b = contract_name(offer_contract), contract_name(contract)
+    a, b = memory_contract_name(offer_contract), memory_contract_name(memory_contract)
     return a == b or a == "frame-preserving"
 
 
 def add_offer(table: dict, name: str, ssa_path: str, kernel_path: str | None = None, depth: int = 16) -> None:
     spec = OFFERS[name]
-    if "contract" not in spec:
-        raise ValueError(f"offer {name} declares no contract")
+    if "memory_contract" not in spec:
+        raise ValueError(f"offer {name} declares no memory contract")
     rows = graph_rows(load_json(ssa_path), depth)
     if kernel_path:
         rows.update(certificate_row(kernel_path))
@@ -337,7 +339,7 @@ def add_offer(table: dict, name: str, ssa_path: str, kernel_path: str | None = N
     table.setdefault("offers", {})[name] = {
         "requires": spec["requires"],
         "sites": [list(x) for x in spec["sites"]],
-        "contract": contract_name(spec["contract"]),
+        "memory_contract": memory_contract_name(spec["memory_contract"]),
     }
 
 
@@ -366,7 +368,7 @@ def solve(
     fix: dict | None = None,
     timeout: float = 10.0,
     joint: bool = True,
-    contract: str = "graded",
+    memory_contract: str = "graded",
 ) -> list[dict]:
     """Minimise the valid row bound over all literals; return the `top` best distinct
     assignments (no-good cuts exclude ones already returned: dominated by construction)."""
@@ -377,7 +379,7 @@ def solve(
         | {k for c in table["coef"].values() for k in c}
         | {k for d in table["interactions"].values() for k in d}
     )
-    contract = contract_name(contract)
+    memory_contract = memory_contract_name(memory_contract)
     results = []
     cuts = []
     for _ in range(top):
@@ -388,8 +390,8 @@ def solve(
         # An offer is one calibrated build, all or nothing: it forces what that build had
         # built in (its coefficient is the build's rows minus the prediction with those on).
         for name, spec in offers.items():
-            # An offer built for a weaker contract is unavailable on a stronger one.
-            if not offer_allowed(spec["contract"], contract):
+            # An offer built for a weaker memory contract is unavailable on a stronger one.
+            if not offer_allowed(spec["memory_contract"], memory_contract):
                 m.Add(x[name] == 0)
             for g in spec["requires"]:
                 m.AddImplication(x[name], x[g])
@@ -476,6 +478,8 @@ def solve(
         restricted += [RESTRICTIONS[n] for n in ("chain-all-or-nothing", "offer-additivity") if offers]
         results.append(
             {
+                "execution_contract": CALIBRATION_EXECUTION_CONTRACT,
+                "memory_contract": memory_contract,
                 "globals": sorted(lits),
                 "sites": sorted(s),
                 # Predicted from the additive calibration (predict), not measured: a built
@@ -555,7 +559,7 @@ def calibrate(out: Path, plan_path: Path, encoding: str = "aa" + "b" * 30, depth
     from scripts.research.greedy_neighbourhood import build_one
 
     plan = json.loads(plan_path.read_text())
-    base = dict(plan["build_options"], execution_contract="graded")
+    base = dict(plan["build_options"], execution_contract=CALIBRATION_EXECUTION_CONTRACT)
     out.mkdir(parents=True, exist_ok=True)
     spec, report = {}, {}
     for name, (gl, sites) in {**probe_plan(), **{f"check:{k}": v for k, v in CHECKS.items()}}.items():
@@ -620,7 +624,12 @@ def main() -> int:
     s.add_argument("table")
     s.add_argument("--top", type=int, default=8)
     s.add_argument("--no-joint", action="store_true", help="leave SelectChoice out of every row")
-    s.add_argument("--contract", default="graded", help="memory-contract preset (solver.memory_contract)")
+    s.add_argument(
+        "--memory-contract",
+        default="graded",
+        help="memory-contract preset (solver.memory_contract): which memory a kernel may overwrite. Not the "
+        "execution contract (pause observability), which is CALIBRATION_EXECUTION_CONTRACT for every probe",
+    )
     s.add_argument(
         "--offer", action="append", default=[], help="NAME,SSA[,KERNEL]: a calibrated build as one literal (OFFERS)"
     )
@@ -678,7 +687,7 @@ def main() -> int:
         for spec in args.offer:
             name, ssa_path, *kernel = spec.split(",")
             add_offer(table, name, ssa_path, kernel[0] if kernel else None)
-        for res in solve(table, args.top, joint=not args.no_joint, contract=args.contract):
+        for res in solve(table, args.top, joint=not args.no_joint, memory_contract=args.memory_contract):
             print(json.dumps(res))
         for target in TARGETS:
             print(json.dumps({"target": target}))
