@@ -117,7 +117,28 @@ interleaved, makespan domain raised to the certified LP bound (`--lb`):
 | r3b64 | open | 30 | 30.1 | FEASIBLE | 54 | 53 |
 | r3b64 | open-dom / open-rows / open-all | 30 | 30.2-31.0 | FEASIBLE | 55 | 53 |
 
-The certified floor holds the bound at 53 but nothing raises it: r3b64 is class B (budget 30 met, no proof).
+cpsat-search's rows (same exports, production portfolio, 4 workers). Sizes (open-dom): r3b64 3,307 variables,
+17,785 constraints, 2,506 intervals; r4b64 4,676 / 24,578 / 3,482; r6b64 7,311 / 39,873 / 5,546.
+
+| Instance | variant | budget | best | bound | consumed | dtime of best |
+|---|---|---:|---:|---:|---:|---:|
+| r3b64 | open | 30 | 56 | 53 | 31.1 | 3.9 |
+| r3b64 | open-dom | 30 | 54 | 53 | 30.6 | 24.1 |
+| r3b64 | open-dom, no scratch | 30 | 54 | 53 | 30.0 | 24.0 |
+| r3b64 | open-dom, encodings fixed | 30 | 55 | 53 | 30.1 | 10.5 |
+| r4b64 | open | 100 | 77 | 71 | 101.0 | 65.5 |
+| r4b64 | open-dom | 100 | 77 | 71 | 101.2 | 27.1 |
+| r4b64 | open-dom, no scratch | 100 | **74** | 71 | 101.3 | 88.0 |
+| r4b64 | open-dom, encodings fixed | 100 | 77 | 71 | 100.0 | 49.6 |
+| r6b64 | open | 100 | 133 (hint) | 127 | | |
+
+The no-scratch 74 at r4b64 is feasible in the full open-dom model with its primaries fixed
+(`scripts/research/fix_solution_check.py`, cpsat-search), so it is a real incumbent: the scratch cumulative costs the
+search 3 cycles at budget 100. Makespan = 53 as pure feasibility on r3b64 (30 dtime each: open-dom, open-dom without
+scratch, open-all without scratch, open-dom without scratch with VALU+ALU pooled to 60 slots): all UNKNOWN.
+
+The certified floor holds the bound at 53 (r3b64) and 71 (r4b64), but nothing raises it. r3b64 is class B (budget 30
+met, gap 53 to 54, no proof). r4b64 is class B (budget 100 met, gap 71 to 74).
 
 ## Group aggregation (symmetry-free relaxation)
 
