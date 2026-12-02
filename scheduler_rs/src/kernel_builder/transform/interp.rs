@@ -141,7 +141,10 @@ pub fn run_with(p: &SsaProgram, mem: &mut [u32], select: SelectLowering) -> Resu
         let lanes = |k: usize, regs: &HashMap<VReg, Vec<u32>>, n: usize| -> Result<Vec<u32>, String> {
             let v = vreg(k)?;
             if width(v) != n {
-                return Err(format!("interp: op {} ({:?}) mixes widths: operand {:?} for a {}-lane op", i, op.opcode, v, n));
+                return Err(format!(
+                    "interp: op {} ({:?}) mixes widths: operand {:?} for a {}-lane op",
+                    i, op.opcode, v, n
+                ));
             }
             read(regs, v)
         };
@@ -197,27 +200,27 @@ pub fn run_with(p: &SsaProgram, mem: &mut [u32], select: SelectLowering) -> Resu
                     // The vselect lowering does not read the delta.
                     Some(vselect)
                 } else {
-                let delta = match op.delta_vreg {
-                    Some(d) => {
-                        if width(d) != n {
-                            return Err(format!("interp: op {} select delta has the wrong width", i));
+                    let delta = match op.delta_vreg {
+                        Some(d) => {
+                            if width(d) != n {
+                                return Err(format!("interp: op {} select delta has the wrong width", i));
+                            }
+                            read(&regs, d)?
                         }
-                        read(&regs, d)?
+                        None => (0..n).map(|k| t[k].wrapping_sub(f[k])).collect(),
+                    };
+                    let fma: Vec<u32> = (0..n).map(|k| c[k].wrapping_mul(delta[k]).wrapping_add(f[k])).collect();
+                    match select {
+                        SelectLowering::Vselect => Some(vselect),
+                        SelectLowering::MultiplyAdd => Some(fma),
+                        SelectLowering::Both if vselect == fma => Some(vselect),
+                        SelectLowering::Both => {
+                            return Err(format!(
+                                "interp: op {} SelectChoice lowerings disagree (vselect {:?}, multiply_add {:?})",
+                                i, vselect, fma
+                            ))
+                        }
                     }
-                    None => (0..n).map(|k| t[k].wrapping_sub(f[k])).collect(),
-                };
-                let fma: Vec<u32> = (0..n).map(|k| c[k].wrapping_mul(delta[k]).wrapping_add(f[k])).collect();
-                match select {
-                    SelectLowering::Vselect => Some(vselect),
-                    SelectLowering::MultiplyAdd => Some(fma),
-                    SelectLowering::Both if vselect == fma => Some(vselect),
-                    SelectLowering::Both => {
-                        return Err(format!(
-                            "interp: op {} SelectChoice lowerings disagree (vselect {:?}, multiply_add {:?})",
-                            i, vselect, fma
-                        ))
-                    }
-                }
                 }
             }
             opc if op.srcs.len() == 2 => {

@@ -36,9 +36,7 @@ struct Site {
 
 fn operands(op: &SsaOp, engine: Engine, opcode: Opcode) -> Option<[VReg; 2]> {
     match op.srcs.as_slice() {
-        [Operand::VReg(a), Operand::VReg(b)] if op.engine == engine && op.opcode == opcode => {
-            Some([*a, *b])
-        }
+        [Operand::VReg(a), Operand::VReg(b)] if op.engine == engine && op.opcode == opcode => Some([*a, *b]),
         _ => None,
     }
 }
@@ -63,9 +61,7 @@ fn match_gather(
         || !other.is_vector()
         || !unobserved(xor_op)
         || [dest, other].into_iter().any(|v| {
-            graph.group_lanes(v).is_some_and(|lanes| {
-                lanes.len() != VLEN || lanes.iter().any(|lane| !lane.is_scalar())
-            })
+            graph.group_lanes(v).is_some_and(|lanes| lanes.len() != VLEN || lanes.iter().any(|lane| !lane.is_scalar()))
         })
         || graph.def_index(gather).is_some()
         || graph.is_kept_live(gather)
@@ -73,10 +69,7 @@ fn match_gather(
         return None;
     }
     let gather_lanes = graph.group_lanes(gather).filter(|l| l.len() == VLEN)?;
-    let loads: Vec<_> = gather_lanes
-        .iter()
-        .map(|&v| graph.def_index(v))
-        .collect::<Option<_>>()?;
+    let loads: Vec<_> = gather_lanes.iter().map(|&v| graph.def_index(v)).collect::<Option<_>>()?;
     let mut addr_lanes = Vec::with_capacity(VLEN);
     for &load_idx in &loads {
         let load = &graph.ops[load_idx];
@@ -84,9 +77,7 @@ fn match_gather(
             || load.opcode != Opcode::Load
             || !unobserved(load)
             || graph.readers(load_idx) != [xor]
-            || !load
-                .mem_loc
-                .is_some_and(|m| m.region == MemRegion::Tree && m.width == 1)
+            || !load.mem_loc.is_some_and(|m| m.region == MemRegion::Tree && m.width == 1)
         {
             return None;
         }
@@ -103,10 +94,7 @@ fn match_gather(
         || !unobserved(address)
         || graph.is_kept_live(addr)
         || graph.readers(addr_op).len() != VLEN
-        || graph
-            .readers(addr_op)
-            .iter()
-            .any(|reader| !loads.contains(reader))
+        || graph.readers(addr_op).iter().any(|reader| !loads.contains(reader))
     {
         return None;
     }
@@ -128,11 +116,9 @@ fn match_gather(
     let base_scalar = graph.broadcast_source(base)?;
     let base_op = graph.def_index(base_scalar)?;
     let [a, b] = operands(&graph.ops[base_op], Engine::Alu, Opcode::Add)?;
-    let forest = [a, b].into_iter().find(|&v| {
-        values
-            .address(graph, v)
-            .is_some_and(|a| a.word == layout.tree_word && a.offset == 0)
-    })?;
+    let forest = [a, b]
+        .into_iter()
+        .find(|&v| values.address(graph, v).is_some_and(|a| a.word == layout.tree_word && a.offset == 0))?;
     let offset = if forest == a { b } else { a };
     if values.value(graph, offset)? != last {
         return None;
@@ -140,47 +126,19 @@ fn match_gather(
 
     let window = MemLocation {
         region: MemRegion::Tree,
-        offset: MemOffset::Range {
-            lo: first - LANE as i64,
-            hi: last + 1 - LANE as i64,
-        },
+        offset: MemOffset::Range { lo: first - LANE as i64, hi: last + 1 - LANE as i64 },
         width: VLEN as u32,
     };
-    Some(Site {
-        xor,
-        dest,
-        other,
-        loads,
-        addr_op,
-        addr,
-        addr_lanes,
-        index,
-        base_op,
-        forest,
-        last,
-        window,
-    })
+    Some(Site { xor, dest, other, loads, addr_op, addr, addr_lanes, index, base_op, forest, last, window })
 }
 
 fn op(engine: Engine, opcode: Opcode, dest: VReg, srcs: &[VReg]) -> SsaOp {
-    SsaOp::new(
-        0,
-        engine,
-        opcode,
-        Some(dest),
-        srcs.iter().copied().map(Operand::VReg).collect(),
-    )
+    SsaOp::new(0, engine, opcode, Some(dest), srcs.iter().copied().map(Operand::VReg).collect())
 }
 
 /// Apply the deterministic window alternative at every qualifying live gather.
-pub fn apply_fused_load_window(
-    program: SsaProgram,
-    layout: MemoryLayout,
-) -> Result<(SsaProgram, RuleReport), String> {
-    let mut report = RuleReport {
-        rule: RULE,
-        ..Default::default()
-    };
+pub fn apply_fused_load_window(program: SsaProgram, layout: MemoryLayout) -> Result<(SsaProgram, RuleReport), String> {
+    let mut report = RuleReport { rule: RULE, ..Default::default() };
     if let Err(e) = Surgery::check(&program) {
         report.refused = Some(e);
         return Ok((program, report));
@@ -240,12 +198,7 @@ pub fn apply_fused_load_window(
         for (lane, load_idx) in site.loads.into_iter().enumerate() {
             let window = surgery.fresh(true);
             let word = surgery.lanes_of(window)[LANE];
-            let mut load = op(
-                Engine::Load,
-                Opcode::Vload,
-                window,
-                &[site.addr_lanes[lane]],
-            );
+            let mut load = op(Engine::Load, Opcode::Vload, window, &[site.addr_lanes[lane]]);
             load.mem_loc = Some(site.window);
             let load_stamp = Stamp::of(&surgery.ops()[load_idx]);
             surgery.insert_before(load_idx, load.clone(), &load_stamp);
@@ -259,10 +212,7 @@ pub fn apply_fused_load_window(
         surgery.remove(site.xor);
         *report.sites.entry(KIND).or_default() += 1;
         if let (Ok(old), Ok(new)) = (old_counts, counts_of(&new_ops)) {
-            *report
-                .site_classes
-                .entry((KIND, sub(&new, &old)))
-                .or_default() += 1;
+            *report.site_classes.entry((KIND, sub(&new, &old))).or_default() += 1;
         }
     }
 
@@ -315,11 +265,7 @@ mod tests {
                 .ops
                 .iter()
                 .filter(|op| op.opcode == Opcode::Vload)
-                .filter_map(|op| {
-                    op.mem_loc
-                        .filter(|m| m.region == MemRegion::Tree)
-                        .map(|m| m.word_range())
-                })
+                .filter_map(|op| op.mem_loc.filter(|m| m.region == MemRegion::Tree).map(|m| m.word_range()))
                 .collect();
             assert_eq!(windows.iter().filter(|&&w| w == (248, 511)).count(), VLEN);
             for (actual, expected) in outputs(&output, &spec, &[1, 9, 27, 88, 1027]) {
@@ -344,12 +290,9 @@ mod tests {
         let (_, report) = apply_fused_load_window(raw_program(&spec_short), layout).unwrap();
         assert_eq!(report.n_sites(), 0);
 
-        let (_, report) =
-            apply_fused_load_window(raw_program(&spec), MemoryLayout::problem_with_tree(510, 8))
-                .unwrap();
+        let (_, report) = apply_fused_load_window(raw_program(&spec), MemoryLayout::problem_with_tree(510, 8)).unwrap();
         assert_eq!(report.n_sites(), 0);
-        let (_, report) =
-            apply_fused_load_window(raw_program(&spec), MemoryLayout::problem(8)).unwrap();
+        let (_, report) = apply_fused_load_window(raw_program(&spec), MemoryLayout::problem(8)).unwrap();
         assert_eq!(report.n_sites(), 0);
 
         let mut permuted = raw_program(&spec);
@@ -358,9 +301,7 @@ mod tests {
             .iter()
             .enumerate()
             .rev()
-            .filter(|(_, op)| {
-                op.opcode == Opcode::Load && op.mem_loc.is_some_and(|m| m.region == MemRegion::Tree)
-            })
+            .filter(|(_, op)| op.opcode == Opcode::Load && op.mem_loc.is_some_and(|m| m.region == MemRegion::Tree))
             .take(2)
             .map(|(i, _)| i)
             .collect();
@@ -375,10 +316,7 @@ mod tests {
             let i = p
                 .ops
                 .iter()
-                .rposition(|op| {
-                    op.opcode == Opcode::Load
-                        && op.mem_loc.is_some_and(|m| m.region == MemRegion::Tree)
-                })
+                .rposition(|op| op.opcode == Opcode::Load && op.mem_loc.is_some_and(|m| m.region == MemRegion::Tree))
                 .unwrap();
             if trace {
                 p.ops[i].trace_id = Some("observe-tree-word".into());

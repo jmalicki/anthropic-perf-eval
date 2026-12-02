@@ -16,9 +16,7 @@ pub(super) fn valid_operand_kinds(op: &SsaOp) -> bool {
     match (op.engine, op.opcode, op.srcs.as_slice()) {
         (Engine::Load, Opcode::Const | Opcode::ConstChoice, [Operand::Imm(_)]) => dest(false),
         (Engine::Valu, Opcode::Vbroadcast, [src]) => dest(true) && scratch(src, false),
-        (Engine::Flow, Opcode::AddImm, [src, Operand::Imm(_)]) => {
-            dest(false) && scratch(src, false)
-        }
+        (Engine::Flow, Opcode::AddImm, [src, Operand::Imm(_)]) => dest(false) && scratch(src, false),
         (Engine::Flow, code @ (Opcode::Select | Opcode::Vselect | Opcode::SelectChoice), srcs) => {
             let vector = code != Opcode::Select;
             dest(vector) && srcs.iter().all(|src| scratch(src, vector))
@@ -34,9 +32,7 @@ pub(super) fn valid_operand_kinds(op: &SsaOp) -> bool {
         }
         (_, Opcode::Const | Opcode::ConstChoice | Opcode::LoadOffset | Opcode::AddImm, _) => false,
         (_, Opcode::Load | Opcode::Vload | Opcode::Store | Opcode::Vstore, _) => false,
-        (_, Opcode::Vbroadcast | Opcode::Select | Opcode::Vselect | Opcode::SelectChoice, _) => {
-            false
-        }
+        (_, Opcode::Vbroadcast | Opcode::Select | Opcode::Vselect | Opcode::SelectChoice, _) => false,
         (Engine::Alu | Engine::Valu, _, srcs) => {
             let vector = op.engine == Engine::Valu;
             dest(vector) && srcs.iter().all(|src| scratch(src, vector))
@@ -70,17 +66,18 @@ fn gcd(a: i64, b: i64) -> i64 {
 impl Bound {
     fn integer(value: i64) -> Self {
         let signed = i64::from(value as i32);
-        Self {
-            base: [0; 3],
-            lo: signed,
-            hi: signed,
-            step: 0,
-        }
+        Self { base: [0; 3], lo: signed, hi: signed, step: 0 }
     }
 
     /// The step of a congruence, with an inexact interval (lo < hi, step 0) meaning step 1.
     fn stride(self) -> i64 {
-        if self.lo == self.hi { 0 } else if self.step == 0 { 1 } else { self.step }
+        if self.lo == self.hi {
+            0
+        } else if self.step == 0 {
+            1
+        } else {
+            self.step
+        }
     }
 
     fn add(self, rhs: Self) -> Option<Self> {
@@ -106,12 +103,7 @@ impl Bound {
         }
         let x = self.lo.checked_mul(factor)?;
         let y = self.hi.checked_mul(factor)?;
-        Some(Self {
-            base,
-            lo: x.min(y),
-            hi: x.max(y),
-            step: self.stride().checked_mul(factor.abs())?,
-        })
+        Some(Self { base, lo: x.min(y), hi: x.max(y), step: self.stride().checked_mul(factor.abs())? })
     }
 
     fn point(self) -> Option<i64> {
@@ -125,14 +117,10 @@ impl Bound {
             [0, 0, 1] => layout.values_word,
             _ => return None,
         };
-        let start = Address {
-            word,
-            offset: self.lo,
-        };
+        let start = Address { word, offset: self.lo };
         let span = self.hi.checked_sub(self.lo)?.checked_add(width)?;
         // Bound the complete access, including the last lane of a vector load.
-        (self.lo >= 0 && self.hi.checked_add(width)? <= layout.extent(start.word)?)
-            .then_some((start, span))
+        (self.lo >= 0 && self.hi.checked_add(width)? <= layout.extent(start.word)?).then_some((start, span))
     }
 
     /// Bound all touched words relative to the index base on every admitted
@@ -149,7 +137,10 @@ impl Bound {
             let tree = i128::from(header);
             let index = tree + nodes;
             let values = index + batch;
-            let affine = self.base.into_iter().zip([tree, index, values])
+            let affine = self
+                .base
+                .into_iter()
+                .zip([tree, index, values])
                 .map(|(coef, base)| i128::from(coef) * base)
                 .sum::<i128>();
             let first = affine + i128::from(self.lo);
@@ -158,9 +149,8 @@ impl Bound {
                 return None;
             }
             let current = i64::try_from(first - index).ok()?..i64::try_from(end - index).ok()?;
-            span = Some(span.map_or(current.clone(), |prior| {
-                prior.start.min(current.start)..prior.end.max(current.end)
-            }));
+            span =
+                Some(span.map_or(current.clone(), |prior| prior.start.min(current.start)..prior.end.max(current.end)));
         }
         span
     }
@@ -202,11 +192,7 @@ const WORD_LIMIT: usize = 4096;
 const PROVED_STRIDES: [i64; 8] = [0, 1, 2, 3, 4, 5, 7, 8];
 
 impl<'a> AddressBounds<'a> {
-    pub fn compute(
-        graph: &'a SsaGraph<'a>,
-        facts: &'a ValueFacts,
-        layout: &'a MemoryLayout,
-    ) -> Self {
+    pub fn compute(graph: &'a SsaGraph<'a>, facts: &'a ValueFacts, layout: &'a MemoryLayout) -> Self {
         let mut this = Self {
             graph,
             facts,
@@ -286,7 +272,9 @@ impl<'a> AddressBounds<'a> {
         let address = self.reg(load.srcs.first()?.as_vreg()?)?;
         // The Z3 check assumes no wraparound: every word the load can read is in the image
         // on every admitted header layout.
-        if !PROVED_STRIDES.contains(&address.stride()) || address.physical_access(self.layout, VLEN as i64, &[7, 8]).is_none() {
+        if !PROVED_STRIDES.contains(&address.stride())
+            || address.physical_access(self.layout, VLEN as i64, &[7, 8]).is_none()
+        {
             return None;
         }
         let wanted: BTreeSet<i64> = address.words(lane, WORD_LIMIT)?.into_iter().collect();
@@ -303,7 +291,8 @@ impl<'a> AddressBounds<'a> {
                 continue;
             }
             let before = position < index;
-            let (Some(Operand::VReg(target)), Some(Operand::VReg(value))) = (store.srcs.first(), store.srcs.get(1)) else {
+            let (Some(Operand::VReg(target)), Some(Operand::VReg(value))) = (store.srcs.first(), store.srcs.get(1))
+            else {
                 return None;
             };
             let target = self.reg(*target)?;
@@ -336,7 +325,10 @@ impl<'a> AddressBounds<'a> {
                     Some(lanes) => self.reg(*lanes.get(j as usize)?)?,
                     None => self.reg(*value)?,
                 };
-                hull = Some(match hull { None => stored, Some(h) => h.union(stored)? });
+                hull = Some(match hull {
+                    None => stored,
+                    Some(h) => h.union(stored)?,
+                });
                 if target.stride() == 0 {
                     covered.insert(target.lo + j);
                 }
@@ -347,19 +339,11 @@ impl<'a> AddressBounds<'a> {
 
     /// The bound of a distinguished layout pointer (plus a constant), if `v` is one.
     fn pointer(&self, v: VReg) -> Option<Bound> {
-        let address = self
-            .facts
-            .address(self.graph, v)
-            .filter(|address| self.layout.extent(address.word).is_some())?;
+        let address = self.facts.address(self.graph, v).filter(|address| self.layout.extent(address.word).is_some())?;
         let words = [self.layout.tree_word, self.layout.indices_word, self.layout.values_word];
         let mut base = [0; 3];
         base[words.iter().position(|&word| word == address.word)?] = 1;
-        Some(Bound {
-            base,
-            lo: address.offset,
-            hi: address.offset,
-            step: 0,
-        })
+        Some(Bound { base, lo: address.offset, hi: address.offset, step: 0 })
     }
 
     fn eval(&self, op: &SsaOp) -> Option<Bound> {
@@ -373,42 +357,21 @@ impl<'a> AddressBounds<'a> {
             Operand::Imm(_) => None,
         };
         match (op.engine, op.opcode, op.srcs.as_slice()) {
-            (Engine::Flow, Opcode::AddImm, [base, Operand::Imm(step)]) => {
-                operand(base)?.add(Bound::integer(*step))
-            }
+            (Engine::Flow, Opcode::AddImm, [base, Operand::Imm(step)]) => operand(base)?.add(Bound::integer(*step)),
             (Engine::Valu, Opcode::Vbroadcast, [src]) => operand(src),
             (Engine::Valu, Opcode::MultiplyAdd, [a, b, c]) => {
                 let a = operand(a)?;
                 let b = operand(b)?;
-                let scaled = if let Some(factor) = a.point() {
-                    b.scale(factor)?
-                } else {
-                    a.scale(b.point()?)?
-                };
+                let scaled = if let Some(factor) = a.point() { b.scale(factor)? } else { a.scale(b.point()?)? };
                 scaled.add(operand(c)?)
             }
-            (Engine::Flow, Opcode::Select | Opcode::Vselect, [_, a, b]) => {
-                operand(a)?.union(operand(b)?)
-            }
+            (Engine::Flow, Opcode::Select | Opcode::Vselect, [_, a, b]) => operand(a)?.union(operand(b)?),
             (Engine::Alu | Engine::Valu, code, [a, b]) => match code {
-                Opcode::Eq | Opcode::Lt => Some(Bound {
-                    base: [0; 3],
-                    lo: 0,
-                    hi: 1,
-                    step: 1,
-                }),
+                Opcode::Eq | Opcode::Lt => Some(Bound { base: [0; 3], lo: 0, hi: 1, step: 1 }),
                 Opcode::And => {
-                    let mask = [a, b]
-                        .iter()
-                        .filter_map(|src| operand(src)?.point())
-                        .filter(|&value| value >= 0)
-                        .min()?;
-                    Some(Bound {
-                        base: [0; 3],
-                        lo: 0,
-                        hi: mask,
-                        step: 1,
-                    })
+                    let mask =
+                        [a, b].iter().filter_map(|src| operand(src)?.point()).filter(|&value| value >= 0).min()?;
+                    Some(Bound { base: [0; 3], lo: 0, hi: mask, step: 1 })
                 }
                 Opcode::Add => operand(a)?.add(operand(b)?),
                 Opcode::Sub => operand(a)?.add(operand(b)?.scale(-1)?),
@@ -474,81 +437,33 @@ mod tests {
         let mask = VReg::vector(11);
         let stride = VReg::vector(12);
         let const_op = |dest, value| {
-            let mut op = op(
-                Engine::Load,
-                Opcode::ConstChoice,
-                dest,
-                vec![Operand::Imm(value)],
-            );
+            let mut op = op(Engine::Load, Opcode::ConstChoice, dest, vec![Operand::Imm(value)]);
             op.produces_constant = Some(value);
             op
         };
-        let mut header_op = op(
-            Engine::Load,
-            Opcode::ConstChoice,
-            header,
-            vec![Operand::Imm(6)],
-        );
+        let mut header_op = op(Engine::Load, Opcode::ConstChoice, header, vec![Operand::Imm(6)]);
         header_op.produces_constant = Some(6);
         let ops = [
             header_op,
             const_op(scalar_mask, 1),
             const_op(scalar_stride, 3),
-            op(
-                Engine::Valu,
-                Opcode::Vbroadcast,
-                mask,
-                vec![Operand::VReg(scalar_mask)],
-            ),
-            op(
-                Engine::Valu,
-                Opcode::Vbroadcast,
-                stride,
-                vec![Operand::VReg(scalar_stride)],
-            ),
-            op(
-                Engine::Load,
-                Opcode::Load,
-                pointer,
-                vec![Operand::VReg(header)],
-            ),
-            op(
-                Engine::Valu,
-                Opcode::Vbroadcast,
-                pointer_vec,
-                vec![Operand::VReg(pointer)],
-            ),
-            op(
-                Engine::Load,
-                Opcode::Vload,
-                other,
-                vec![Operand::VReg(pointer)],
-            ),
-            op(
-                Engine::Valu,
-                Opcode::And,
-                bit,
-                vec![Operand::VReg(other), Operand::VReg(mask)],
-            ),
+            op(Engine::Valu, Opcode::Vbroadcast, mask, vec![Operand::VReg(scalar_mask)]),
+            op(Engine::Valu, Opcode::Vbroadcast, stride, vec![Operand::VReg(scalar_stride)]),
+            op(Engine::Load, Opcode::Load, pointer, vec![Operand::VReg(header)]),
+            op(Engine::Valu, Opcode::Vbroadcast, pointer_vec, vec![Operand::VReg(pointer)]),
+            op(Engine::Load, Opcode::Vload, other, vec![Operand::VReg(pointer)]),
+            op(Engine::Valu, Opcode::And, bit, vec![Operand::VReg(other), Operand::VReg(mask)]),
             op(
                 Engine::Valu,
                 Opcode::MultiplyAdd,
                 bounded,
-                vec![
-                    Operand::VReg(bit),
-                    Operand::VReg(stride),
-                    Operand::VReg(pointer_vec),
-                ],
+                vec![Operand::VReg(bit), Operand::VReg(stride), Operand::VReg(pointer_vec)],
             ),
             op(
                 Engine::Valu,
                 Opcode::MultiplyAdd,
                 unknown,
-                vec![
-                    Operand::VReg(other),
-                    Operand::VReg(stride),
-                    Operand::VReg(pointer_vec),
-                ],
+                vec![Operand::VReg(other), Operand::VReg(stride), Operand::VReg(pointer_vec)],
             ),
         ];
         assert!(ops.iter().all(valid_operand_kinds));
@@ -559,10 +474,7 @@ mod tests {
         let facts = ValueFacts::compute(&graph, None, &layout, &[]);
         let bounds = AddressBounds::compute(&graph, &facts, &layout);
         let range = bounds.reg(lane).unwrap();
-        assert_eq!(
-            range.array_access(&layout, 1),
-            Some((Address { word: 6, offset: 0 }, 4))
-        );
+        assert_eq!(range.array_access(&layout, 1), Some((Address { word: 6, offset: 0 }, 4)));
         assert!(range.array_access(&layout, 8).is_none());
         assert!(bounds.reg(unknown).is_none());
 
@@ -573,10 +485,7 @@ mod tests {
         ops[0].produces_constant = Some(8);
         let graph = SsaGraph::new(&ops, &groups);
         let facts = ValueFacts::compute(&graph, None, &layout, &[]);
-        assert_eq!(
-            facts.address(&graph, pointer),
-            Some(Address { word: 8, offset: 0 })
-        );
+        assert_eq!(facts.address(&graph, pointer), Some(Address { word: 8, offset: 0 }));
         let bounds = AddressBounds::compute(&graph, &facts, &layout);
         assert!(bounds.reg(pointer).is_none());
     }
@@ -587,45 +496,23 @@ mod tests {
         const HEIGHT: usize = 10;
         let n_nodes = (1 << (HEIGHT + 1)) - 1;
         let layout = MemoryLayout::problem_with_tree(n_nodes, 256);
-        let tree = Bound {
-            base: [1, 0, 0],
-            lo: 0,
-            hi: 0,
-            step: 0,
-        };
-        let bit = Bound {
-            base: [0; 3],
-            lo: 0,
-            hi: 1,
-            step: 0,
-        };
+        let tree = Bound { base: [1, 0, 0], lo: 0, hi: 0, step: 0 };
+        let bit = Bound { base: [0; 3], lo: 0, hi: 1, step: 0 };
         let negative_tree = tree.scale(-1).unwrap();
         for lane in [0, VLEN - 1] {
             let lane = lane as i64;
             let width = if lane == 0 { 1 } else { VLEN as i64 };
             let bias = Bound::integer(lane + 2).add(negative_tree).unwrap();
             let step = bias.add(bit.scale(-1).unwrap()).unwrap();
-            let mut pointer = tree
-                .add(Bound {
-                    base: [0; 3],
-                    lo: (1 << 8) - 1 - lane,
-                    hi: (1 << 9) - 2 - lane,
-                    step: 0,
-                })
-                .unwrap();
+            let mut pointer =
+                tree.add(Bound { base: [0; 3], lo: (1 << 8) - 1 - lane, hi: (1 << 9) - 2 - lane, step: 0 }).unwrap();
 
             for depth in 8..=HEIGHT {
                 let min = (1 << depth) - 1 - lane;
                 let span = (1 << depth) + width - 1;
                 assert_eq!(
                     pointer.array_access(&layout, width),
-                    Some((
-                        Address {
-                            word: TREE_WORD,
-                            offset: min
-                        },
-                        span
-                    ))
+                    Some((Address { word: TREE_WORD, offset: min }, span))
                 );
                 let doubled = pointer.scale(2).unwrap();
                 assert!(doubled.array_access(&layout, width).is_none());
@@ -643,13 +530,7 @@ mod tests {
         let vector = VReg::vector(1);
         let dest = VReg::vector(2);
         let scalar_src = VReg::scalar(3);
-        let mut op = SsaOp::new(
-            0,
-            Engine::Valu,
-            Opcode::And,
-            Some(dest),
-            vec![Operand::VReg(vector), Operand::Imm(1)],
-        );
+        let mut op = SsaOp::new(0, Engine::Valu, Opcode::And, Some(dest), vec![Operand::VReg(vector), Operand::Imm(1)]);
         assert!(!valid_operand_kinds(&op));
         op.srcs[1] = Operand::VReg(scalar_src);
         assert!(!valid_operand_kinds(&op));
@@ -694,8 +575,14 @@ mod tests {
         let d = VReg::scalar(30);
         let table = VReg::vector(40);
         // Record index i in 0..3 from an unknown vector & 3; address = idx_p + 2*i (stride 2).
-        let (unknown, three, three_s, two, two_s, idx_v) =
-            (VReg::vector(50), VReg::vector(51), VReg::scalar(52), VReg::vector(53), VReg::scalar(54), VReg::vector(55));
+        let (unknown, three, three_s, two, two_s, idx_v) = (
+            VReg::vector(50),
+            VReg::vector(51),
+            VReg::scalar(52),
+            VReg::vector(53),
+            VReg::scalar(54),
+            VReg::vector(55),
+        );
         let (i, addr) = (VReg::vector(56), VReg::vector(57));
         let addr_lanes: Vec<VReg> = (0..8).map(|l| VReg::scalar(60 + l)).collect();
         let record = VReg::vector(70);
@@ -724,7 +611,9 @@ mod tests {
         ]);
         let record_at = ops.len() - 1;
         ops[record_at].mem_loc = Some(MemLocation {
-            region: MemRegion::Indices, offset: MemOffset::Range { lo: 0, hi: 7 }, width: VLEN as u32,
+            region: MemRegion::Indices,
+            offset: MemOffset::Range { lo: 0, hi: 7 },
+            width: VLEN as u32,
         });
         let mut groups: HashMap<VReg, Vec<VReg>> = HashMap::new();
         groups.insert(table, vec![ps[0], d, ps[1], d, ps[2], d, ps[3], d]);
@@ -763,8 +652,10 @@ mod tests {
             late
         };
         assert!(bound_of(&late(MemLocation::word(MemRegion::Indices, 0))).is_some(), "ordered after the load");
-        assert!(bound_of(&late(MemLocation::word(MemRegion::Values, 0))).is_none(),
-            "a store after the load whose annotation does not alias may run before it");
+        assert!(
+            bound_of(&late(MemLocation::word(MemRegion::Values, 0))).is_none(),
+            "a store after the load whose annotation does not alias may run before it"
+        );
         // An overwriting store before the load with an unbounded value at a pointer word.
         let mut overwrite = ops.clone();
         let mut store = op(Engine::Store, Opcode::Store, None, vec![r(idx_p), r(d)]);
@@ -783,5 +674,4 @@ mod tests {
         unknown_address.insert(record_at + 1, store);
         assert!(bound_of(&unknown_address).is_none(), "a store with an unproven address");
     }
-
 }

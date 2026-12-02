@@ -77,7 +77,10 @@ pub const SELECT_XOR_ALL_RULE: &str = "select-xor-pushdown-all";
 /// Alternatives of a gather XOR site.
 pub const GATHER_XOR_ALTERNATIVES: [AlternativeSpec; 2] = [
     AlternativeSpec { name: "node-first", proofs: &[] },
-    AlternativeSpec { name: "value-first", proofs: &["R16-gather-xor-reassociation-general", "R16-gather-xor-reassociation"] },
+    AlternativeSpec {
+        name: "value-first",
+        proofs: &["R16-gather-xor-reassociation-general", "R16-gather-xor-reassociation"],
+    },
 ];
 /// Alternatives of an index term site.
 pub const INDEX_EARLY_ALTERNATIVES: [AlternativeSpec; 2] = [
@@ -159,9 +162,10 @@ fn fma_with_multiplier(graph: &SsaGraph, v: VReg, factor: i64) -> Option<(VReg, 
 /// `multiply_add(p, -2, V) - b` for `n = multiply_add(p, 2, b)` (what this rule writes).
 fn feeds_gather_address(graph: &SsaGraph, n: VReg) -> bool {
     let Some(def) = graph.def_index(n) else { return false };
-    let direct = graph.readers(def).iter().any(|&r| {
-        is_gather_address(graph, r) && binary(&graph.ops[r], Opcode::Sub).map_or(false, |(_, s)| s[1] == n)
-    });
+    let direct = graph
+        .readers(def)
+        .iter()
+        .any(|&r| is_gather_address(graph, r) && binary(&graph.ops[r], Opcode::Sub).map_or(false, |(_, s)| s[1] == n));
     if direct {
         return true;
     }
@@ -169,8 +173,9 @@ fn feeds_gather_address(graph: &SsaGraph, n: VReg) -> bool {
     let Some(bit_def) = graph.def_index(b) else { return false };
     graph.readers(bit_def).iter().any(|&r| {
         is_gather_address(graph, r)
-            && binary(&graph.ops[r], Opcode::Sub)
-                .map_or(false, |(_, s)| s[1] == b && fma_with_multiplier(graph, s[0], MINUS_TWO).map_or(false, |(q, _)| q == p))
+            && binary(&graph.ops[r], Opcode::Sub).map_or(false, |(_, s)| {
+                s[1] == b && fma_with_multiplier(graph, s[0], MINUS_TWO).map_or(false, |(q, _)| q == p)
+            })
     })
 }
 
@@ -287,8 +292,16 @@ impl Rule for GatherXorRule {
             k,
             inner_pos: pos,
             facts: vec![
-                Fact { name: "gathered", value: "node is a vector group written lane by lane by loads".into(), source: FactSource::Structure },
-                Fact { name: "single_use", value: "node ^ K is read by the value xor only".into(), source: FactSource::Structure },
+                Fact {
+                    name: "gathered",
+                    value: "node is a vector group written lane by lane by loads".into(),
+                    source: FactSource::Structure,
+                },
+                Fact {
+                    name: "single_use",
+                    value: "node ^ K is read by the value xor only".into(),
+                    source: FactSource::Structure,
+                },
             ],
         })
     }
@@ -406,7 +419,9 @@ impl Rule for IndexEarlyRule {
 
     fn match_site(&self, graph: &SsaGraph, proposal: &Proposal) -> Result<IndexEarlySite, Rejection> {
         let Some(&i) = proposal.ops.first() else { return reject("empty proposal") };
-        let Some((o, [minuend, n])) = binary(&graph.ops[i], Opcode::Sub) else { return reject("not a binary vector sub") };
+        let Some((o, [minuend, n])) = binary(&graph.ops[i], Opcode::Sub) else {
+            return reject("not a binary vector sub");
+        };
         if graph.is_redefined(o) {
             return reject("o is defined more than once (not single assignment)");
         }
@@ -441,9 +456,10 @@ impl Rule for IndexEarlyRule {
         // Dead readers disappear during DCE and cannot preserve a traced or kept-live update.
         if let Some(why) = not_removable(graph, update, n, "the index update") {
             let live = graph.live();
-            let survives = graph.readers(update).iter().any(|&r| {
-                live[r] && !binary(&graph.ops[r], Opcode::Sub).is_some_and(|(_, args)| args[1] == n)
-            });
+            let survives = graph
+                .readers(update)
+                .iter()
+                .any(|&r| live[r] && !binary(&graph.ops[r], Opcode::Sub).is_some_and(|(_, args)| args[1] == n));
             if !survives {
                 return Err(Rejection(why));
             }
@@ -456,7 +472,11 @@ impl Rule for IndexEarlyRule {
             bit,
             kind,
             facts: vec![
-                Fact { name: "update", value: "n = multiply_add(p, 2, b), 2 a broadcast constant".into(), source: FactSource::Structure },
+                Fact {
+                    name: "update",
+                    value: "n = multiply_add(p, 2, b), 2 a broadcast constant".into(),
+                    source: FactSource::Structure,
+                },
                 Fact {
                     name: "kind",
                     value: match kind {
@@ -590,7 +610,8 @@ impl Rule for SelectXorRule {
             return reject("r is defined more than once (not single assignment)");
         }
         // The operand that is a select; the last one if both are (the emitter writes `val ^ s`).
-        let is_select = |v: VReg| !graph.is_redefined(v) && graph.def_op(v).map_or(false, |o| o.opcode == Opcode::SelectChoice);
+        let is_select =
+            |v: VReg| !graph.is_redefined(v) && graph.def_op(v).map_or(false, |o| o.opcode == Opcode::SelectChoice);
         if !srcs.iter().copied().any(is_select) {
             return reject("no operand is a SelectChoice");
         }
@@ -603,7 +624,9 @@ impl Rule for SelectXorRule {
             // that constant down would recompute `K ^ a` per group and round, leave the round XOR
             // where it is, and could be applied again. No option does this.
             if graph.broadcast_source(srcs[1 - pos]).is_some() {
-                return reject("the other operand is a broadcast (a constant folded into the node, not the round value)");
+                return reject(
+                    "the other operand is a broadcast (a constant folded into the node, not the round value)",
+                );
             }
             let select = graph.def_index(srcs[pos]).expect("checked by is_select");
             let sop = &graph.ops[select];
@@ -642,12 +665,23 @@ impl Rule for SelectXorRule {
             return reject("the xor is an input of a select already (pushed down)");
         }
         // The label only chooses among valid sites (module doc).
-        let round = xop.region.and_then(|t| t.round).or_else(|| xop.source_info.as_ref().and_then(|s| s.round).map(|r| r as u32));
-        let mut facts = vec![Fact { name: "single_use", value: "the select is read by the value xor only".into(), source: FactSource::Structure }];
+        let round = xop
+            .region
+            .and_then(|t| t.round)
+            .or_else(|| xop.source_info.as_ref().and_then(|s| s.round).map(|r| r as u32));
+        let mut facts = vec![Fact {
+            name: "single_use",
+            value: "the select is read by the value xor only".into(),
+            source: FactSource::Structure,
+        }];
         if let SelectXorRounds::FirstPass { forest_height } = self.rounds {
             match round {
                 Some(rnd) if rnd as usize <= forest_height => {
-                    facts.push(Fact { name: "first_pass", value: format!("round label <= {}", forest_height), source: FactSource::Tag });
+                    facts.push(Fact {
+                        name: "first_pass",
+                        value: format!("round label <= {}", forest_height),
+                        source: FactSource::Tag,
+                    });
                 }
                 Some(_) => return reject("after the first pass (round label)"),
                 None => return reject("no round label (first pass not known)"),
@@ -704,9 +738,8 @@ pub fn apply_select_xor(
             new.trace_id = old.trace_id.clone();
             new.keep_live = old.keep_live.clone();
             // One extra XOR and the change from the original select's lowering to the new one.
-            let delta = counts_of([&old, &new]).and_then(|added| {
-                Ok(sub(&added, &counts_of([&surgery.ops()[s.select]])?))
-            });
+            let delta =
+                counts_of([&old, &new]).and_then(|added| Ok(sub(&added, &counts_of([&surgery.ops()[s.select]])?)));
             surgery.insert_before(s.xor, new, &stamp);
             surgery.remove(s.xor);
             surgery.remove(s.select);
@@ -804,9 +837,8 @@ impl Rule for HashTailFoldRule {
                 continue;
             };
             // The operand of l whose definer reads the other one is the late one.
-            let reads = |a: VReg, b: VReg| {
-                graph.def_op(a).map_or(false, |o| o.srcs.iter().any(|s| s.as_vreg() == Some(b)))
-            };
+            let reads =
+                |a: VReg, b: VReg| graph.def_op(a).map_or(false, |o| o.srcs.iter().any(|s| s.as_vreg() == Some(b)));
             let (early, late) = match (reads(ls[1], ls[0]), reads(ls[0], ls[1])) {
                 (true, false) => (ls[0], ls[1]),
                 (false, true) => (ls[1], ls[0]),
@@ -842,8 +874,16 @@ impl Rule for HashTailFoldRule {
                 round_group: graph.ops[inner].region.map_or((proposal.round, proposal.group), |t| (t.round, t.group)),
                 facts: vec![
                     Fact { name: "constant", value: format!("{:#x}", kv & 0xFFFF_FFFF), source: FactSource::Structure },
-                    Fact { name: "sole_reader", value: "e ^ u is read by the restore only".into(), source: FactSource::Structure },
-                    Fact { name: "late_from_early", value: "the definer of u reads e".into(), source: FactSource::Structure },
+                    Fact {
+                        name: "sole_reader",
+                        value: "e ^ u is read by the restore only".into(),
+                        source: FactSource::Structure,
+                    },
+                    Fact {
+                        name: "late_from_early",
+                        value: "the definer of u reads e".into(),
+                        source: FactSource::Structure,
+                    },
                 ],
             });
         }
@@ -1017,15 +1057,22 @@ pub fn apply_early_branch_bit(
             let multiplier = surgery.vector_constant(EARLY_BIT_MULTIPLIER, anchor, &constant, &constant);
             // The new multiply_add's bit 16 is the actual lazy bit after flipping
             // bit 16 of its constant. All consumers keep their original polarity.
-            let offset = surgery.vector_constant(HASH_STAGE4_CONSTANT + (1 << HASH_TAIL_SHIFT), anchor, &constant, &constant);
+            let offset =
+                surgery.vector_constant(HASH_STAGE4_CONSTANT + (1 << HASH_TAIL_SHIFT), anchor, &constant, &constant);
             let early = surgery.fresh(true);
             let fma = SsaOp::new(
-                0, Engine::Valu, Opcode::MultiplyAdd, Some(early),
+                0,
+                Engine::Valu,
+                Opcode::MultiplyAdd,
+                Some(early),
                 vec![Operand::VReg(site.input), Operand::VReg(multiplier), Operand::VReg(offset)],
             );
             let shifted = surgery.fresh(true);
             let shift = SsaOp::new(
-                0, Engine::Valu, Opcode::Shr, Some(shifted),
+                0,
+                Engine::Valu,
+                Opcode::Shr,
+                Some(shifted),
                 vec![Operand::VReg(early), Operand::VReg(site.shift)],
             );
             let added = counts_of([&fma, &shift]);
@@ -1082,7 +1129,9 @@ fn disjoint<S>(sites: Vec<S>, rejections: &mut BTreeMap<String, usize>, mut admi
         if admit(&s) {
             kept.push(s);
         } else {
-            *rejections.entry("overlaps a site already accepted (rewrite it in a second application)".into()).or_default() += 1;
+            *rejections
+                .entry("overlaps a site already accepted (rewrite it in a second application)".into())
+                .or_default() += 1;
         }
     }
     kept

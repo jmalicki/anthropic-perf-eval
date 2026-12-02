@@ -22,9 +22,14 @@ fn mirror_configs(rounds: usize) -> Vec<(String, ProblemSpec)> {
         (format!("{}r standard d4", rounds), ProblemSpec { tree_reduce_max_depth: 4, ..d.clone() }),
         (format!("{}r standard d2", rounds), ProblemSpec { tree_reduce_max_depth: 2, ..d.clone() }),
     ];
-    for (mode, name) in [(CachedSelect::Bits, "bits"), (CachedSelect::BitsFlow, "bits-flow"), (CachedSelect::Mobius, "mobius")] {
+    for (mode, name) in
+        [(CachedSelect::Bits, "bits"), (CachedSelect::BitsFlow, "bits-flow"), (CachedSelect::Mobius, "mobius")]
+    {
         for depth in [3u32, 4] {
-            out.push((format!("{}r {} d{}", rounds, name, depth), ProblemSpec { cached_select: mode, tree_reduce_max_depth: depth, ..d.clone() }));
+            out.push((
+                format!("{}r {} d{}", rounds, name, depth),
+                ProblemSpec { cached_select: mode, tree_reduce_max_depth: depth, ..d.clone() },
+            ));
         }
     }
     if rounds == 16 {
@@ -57,7 +62,9 @@ fn test_mirror_index_parity_around_the_wrap() {
     // 11 rounds end on the wrap round (every final index is 0); 12 and 13 end one and two
     // rounds after it.
     for rounds in [11, 12, 13] {
-        for (label, spec) in mirror_configs(rounds).into_iter().filter(|(l, _)| l.contains("standard d3") || l.contains("bits d4")) {
+        for (label, spec) in
+            mirror_configs(rounds).into_iter().filter(|(l, _)| l.contains("standard d3") || l.contains("bits d4"))
+        {
             check_parity(&spec, &[TransformKind::MirrorIndex], &label);
         }
     }
@@ -92,8 +99,15 @@ fn test_mirror_index_composes_in_any_order() {
     // it after, prune-index finds nothing to do (no zero-based update is left, C2).
     use TransformKind::*;
     for rounds in [11, 16] {
-        for (label, spec) in mirror_configs(rounds).into_iter().filter(|(l, _)| l.contains("standard d3") || l.contains("bits d4") || l.contains("flow90")) {
-            for set in [vec![MirrorIndex, PruneIndex], vec![MirrorIndex, ValuesOnly], vec![MirrorIndex, PruneIndex, ValuesOnly]] {
+        for (label, spec) in mirror_configs(rounds)
+            .into_iter()
+            .filter(|(l, _)| l.contains("standard d3") || l.contains("bits d4") || l.contains("flow90"))
+        {
+            for set in [
+                vec![MirrorIndex, PruneIndex],
+                vec![MirrorIndex, ValuesOnly],
+                vec![MirrorIndex, PruneIndex, ValuesOnly],
+            ] {
                 for order in permutations(&set) {
                     check_parity(&spec, &order, &label);
                 }
@@ -137,7 +151,12 @@ fn test_mirror_index_preserves_outputs() {
 
 #[test]
 fn test_mirror_index_without_tags() {
-    let spec = ProblemSpec { cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, values_only: false, ..Default::default() };
+    let spec = ProblemSpec {
+        cached_select: CachedSelect::Bits,
+        tree_reduce_max_depth: 4,
+        values_only: false,
+        ..Default::default()
+    };
     let tagged = raw_program(&spec);
     let mut bare = clone_program(&tagged);
     for op in &mut bare.ops {
@@ -175,7 +194,12 @@ fn test_mirror_index_plan_reads_depths_from_the_ops() {
 
 #[test]
 fn test_mirror_index_leaves_a_mirrored_program_alone() {
-    let spec = ProblemSpec { index_form: IndexForm::Mirrored, cached_select: CachedSelect::Bits, values_only: false, ..Default::default() };
+    let spec = ProblemSpec {
+        index_form: IndexForm::Mirrored,
+        cached_select: CachedSelect::Bits,
+        values_only: false,
+        ..Default::default()
+    };
     let p = raw_program(&spec);
     let (q, report) = apply_mirror_index(clone_program(&p), &rule()).unwrap();
     assert_eq!(report.n_sites(), 0);
@@ -188,14 +212,23 @@ fn test_mirror_index_leaves_a_mirrored_program_alone() {
 // ----------------------------------------------------------------------------
 
 fn spec5() -> ProblemSpec {
-    ProblemSpec { rounds: 5, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 3, values_only: false, ..Default::default() }
+    ProblemSpec {
+        rounds: 5,
+        cached_select: CachedSelect::Bits,
+        tree_reduce_max_depth: 3,
+        values_only: false,
+        ..Default::default()
+    }
 }
 
 /// Apply the rule and require it refused the program unchanged with a reason containing `text`.
 fn assert_refused(p: SsaProgram, rule: &MirrorIndexRule, text: &str) {
     let before = canonical_ops(&p);
     let (after, report) = apply_mirror_index(p, rule).unwrap();
-    let why = report.refused.clone().unwrap_or_else(|| panic!("expected a refusal containing {:?}: {}", text, report.summary()));
+    let why = report
+        .refused
+        .clone()
+        .unwrap_or_else(|| panic!("expected a refusal containing {:?}: {}", text, report.summary()));
     assert!(why.contains(text), "{:?} does not contain {:?}", why, text);
     assert_eq!(report.n_sites(), 0);
     // A refused rewrite relied on nothing: no assumption is reported.
@@ -244,14 +277,18 @@ fn extra_reader(twice: bool, text: &str) {
     let mut p = raw_program(&spec5());
     let step = step_of(&p, 2);
     let idx = p.ops[step].dest.unwrap();
-    let xor = (step + 1..p.ops.len()).find(|&i| p.ops[i].opcode == Opcode::Xor && p.ops[i].engine == Engine::Valu).unwrap();
+    let xor =
+        (step + 1..p.ops.len()).find(|&i| p.ops[i].opcode == Opcode::Xor && p.ops[i].engine == Engine::Valu).unwrap();
     let a = p.ops[xor].srcs[0].as_vreg().unwrap();
     let (z, w) = (VReg::vector(p.vreg_count), VReg::vector(p.vreg_count + 1));
     p.vreg_count += 2;
     p.ops[xor].srcs[0] = Operand::VReg(w);
     p.ops.insert(xor, SsaOp::new(0, Engine::Valu, Opcode::Xor, Some(w), vec![Operand::VReg(a), Operand::VReg(z)]));
     let second = if twice { idx } else { a };
-    p.ops.insert(xor, SsaOp::new(0, Engine::Valu, Opcode::Xor, Some(z), vec![Operand::VReg(idx), Operand::VReg(second)]));
+    p.ops.insert(
+        xor,
+        SsaOp::new(0, Engine::Valu, Opcode::Xor, Some(z), vec![Operand::VReg(idx), Operand::VReg(second)]),
+    );
     renumber(&mut p);
     assert_refused(p, &rule(), text);
 }
@@ -287,7 +324,15 @@ fn test_mirror_index_refuses_a_gather_from_a_non_broadcast_base() {
     let plan = rule().plan(&g, p.zero_vreg).unwrap();
     let (r, v, _) = plan.uses.iter().find(|(_, _, u)| matches!(u, IndexUse::Gather { .. })).unwrap().clone();
     let other = p.ops[r].srcs.iter().position(|s| s.as_vreg() != Some(v)).unwrap();
-    let val = p.ops.iter().take(r).rev().find(|o| o.opcode == Opcode::Xor && o.dest.map_or(false, |d| d.is_vector())).unwrap().dest.unwrap();
+    let val = p
+        .ops
+        .iter()
+        .take(r)
+        .rev()
+        .find(|o| o.opcode == Opcode::Xor && o.dest.map_or(false, |d| d.is_vector()))
+        .unwrap()
+        .dest
+        .unwrap();
     drop(g);
     p.ops[r].srcs[other] = Operand::VReg(val);
     assert_refused(p, &rule(), "added to something that is not a vbroadcast");
@@ -302,7 +347,15 @@ fn test_mirror_index_refuses_a_compare_with_a_non_constant() {
     let plan = rule().plan(&g, p.zero_vreg).unwrap();
     let (r, v, _) = plan.uses.iter().find(|(_, _, u)| matches!(u, IndexUse::Compare { .. })).unwrap().clone();
     let other = p.ops[r].srcs.iter().position(|s| s.as_vreg() != Some(v)).unwrap();
-    let val = p.ops.iter().take(r).rev().find(|o| o.opcode == Opcode::Xor && o.dest.map_or(false, |d| d.is_vector())).unwrap().dest.unwrap();
+    let val = p
+        .ops
+        .iter()
+        .take(r)
+        .rev()
+        .find(|o| o.opcode == Opcode::Xor && o.dest.map_or(false, |d| d.is_vector()))
+        .unwrap()
+        .dest
+        .unwrap();
     drop(g);
     p.ops[r].srcs[other] = Operand::VReg(val);
     assert_refused(p, &rule(), "compared with a value that is not a constant");
@@ -343,7 +396,6 @@ fn test_mirror_index_assumes_initial_indices_zero_only_when_it_rewrites() {
     q.ops[st].trace_id = Some("t".into());
     assert_refused(q, &rule(), "carries a trace id");
 }
-
 
 // ----------------------------------------------------------------------------
 // Review of #81
@@ -405,7 +457,11 @@ fn new_vconst(p: &mut SsaProgram, k: i64) -> VReg {
 /// Fresh VReg.
 fn fresh(p: &mut SsaProgram, vector: bool) -> VReg {
     p.vreg_count += 1;
-    if vector { VReg::vector(p.vreg_count - 1) } else { VReg::scalar(p.vreg_count - 1) }
+    if vector {
+        VReg::vector(p.vreg_count - 1)
+    } else {
+        VReg::scalar(p.vreg_count - 1)
+    }
 }
 
 /// Append a vector op.
@@ -514,7 +570,8 @@ fn test_mirror_index_refuses_an_op_reading_two_index_values() {
 fn test_surgery_finish_rechecks_single_assignment() {
     use super::surgery::{Stamp, Surgery};
     let p = raw_program(&spec5());
-    let (at, dup) = p.ops.iter().enumerate().find(|(_, o)| o.opcode == Opcode::Vload).map(|(i, o)| (i, o.clone())).unwrap();
+    let (at, dup) =
+        p.ops.iter().enumerate().find(|(_, o)| o.opcode == Opcode::Vload).map(|(i, o)| (i, o.clone())).unwrap();
     // The copy is inserted before the original: whichever definer liveness follows, one of
     // the two is a second definer of a live VReg.
     let mut s = Surgery::new(p).unwrap();
@@ -531,7 +588,8 @@ fn test_mirror_index_does_not_reuse_an_assumed_constant() {
     // compare constant L_1 - 1 = 1 must come from a real constant, not from t.
     let spec = ProblemSpec { rounds: 3, values_only: false, ..Default::default() };
     let mut p = raw_program(&spec);
-    let (c5, ptr, idx, c1, t) = (fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false));
+    let (c5, ptr, idx, c1, t) =
+        (fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false));
     let mut k5 = SsaOp::new(0, Engine::Load, Opcode::ConstChoice, Some(c5), vec![Operand::Imm(5)]);
     k5.produces_constant = Some(5);
     let mut k1 = SsaOp::new(0, Engine::Load, Opcode::ConstChoice, Some(c1), vec![Operand::Imm(1)]);
@@ -547,7 +605,10 @@ fn test_mirror_index_does_not_reuse_an_assumed_constant() {
     let (after, report) = apply_mirror_index(p, &rule()).unwrap();
     assert!(report.refused.is_none(), "{:?}", report.refused);
     assert!(report.sites.get("compare").copied().unwrap_or(0) > 0);
-    assert!(!after.ops.iter().any(|o| o.srcs.iter().any(|s| s.as_vreg() == Some(t))), "the assumed constant was reused");
+    assert!(
+        !after.ops.iter().any(|o| o.srcs.iter().any(|s| s.as_vreg() == Some(t))),
+        "the assumed constant was reused"
+    );
 }
 
 // Finding 5: refusal branches.
@@ -677,7 +738,8 @@ fn test_mirror_index_rewrites_perturbed_gathers() {
     let other = p.ops[r].srcs.iter().position(|s| s.as_vreg() != Some(v)).unwrap();
     let b = p.ops[r].srcs[other].as_vreg().unwrap();
     let fp = p.ops.iter().find(|o| o.dest == Some(b)).unwrap().srcs[0].as_vreg().unwrap();
-    let c1 = p.ops.iter().find(|o| o.opcode == Opcode::ConstChoice && o.produces_constant == Some(1)).unwrap().dest.unwrap();
+    let c1 =
+        p.ops.iter().find(|o| o.opcode == Opcode::ConstChoice && o.produces_constant == Some(1)).unwrap().dest.unwrap();
     let (s2, b2) = (fresh(&mut p, false), fresh(&mut p, true));
     p.ops[r].srcs[other] = Operand::VReg(b2);
     insert_at(
@@ -700,7 +762,8 @@ fn test_mirror_index_rewrites_two_independent_index_families() {
     let mut p = raw_program(&spec);
     let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
     let plan = rule().plan(&g, p.zero_vreg).unwrap();
-    let steps0: Vec<_> = plan.steps.iter().filter(|s| p.ops[s.op].region.and_then(|t| t.group) == Some(1)).cloned().collect();
+    let steps0: Vec<_> =
+        plan.steps.iter().filter(|s| p.ops[s.op].region.and_then(|t| t.group) == Some(1)).cloned().collect();
     assert_eq!(steps0.len(), 3);
     drop(g);
     let (two, four) = (vconst(&p, 2), vconst(&p, 4));
@@ -799,8 +862,8 @@ fn renumbered(p: &SsaProgram) -> SsaProgram {
 #[test]
 fn test_mirror_index_kernel_equals_the_flag_kernel() {
     use crate::kernel_builder::config::CompilerConfig;
-    use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
     use crate::kernel_builder::config::{GreedyBarrierMode, GreedyPriorityKind, PressureThresholds};
+    use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
     let shaped = CompilerConfig {
         greedy_barriers: GreedyBarrierMode::from_str("none").unwrap(),
         greedy_priority: GreedyPriorityKind::from_str("wavefront").unwrap(),
@@ -811,35 +874,50 @@ fn test_mirror_index_kernel_equals_the_flag_kernel() {
         ..Default::default()
     };
     for (label, compiler) in [("default greedy", CompilerConfig::default()), ("best shape flags", shaped)] {
-    let schedule = |p: SsaProgram| {
-        let config = PipelineConfig { compiler: compiler.clone(), verbose: false, ..Default::default() };
-        let mut ctx = PipelineContext::new(p, config);
-        ctx.run_greedy_pipeline(true).unwrap();
-        // What the kernel is: per lowered op its cycle, engine and slot (HashSet fields such as
-        // dep_ids print in iteration order and are not part of the kernel).
-        ctx.into_result().unwrap().ops.iter().map(|o| format!("{} {:?} {:?}", o.cycle, o.engine, o.slot)).collect::<Vec<String>>()
-    };
-    let mirrored = ProblemSpec { merge_hash_stages: true, index_form: IndexForm::Mirrored, values_only: false, ..Default::default() };
-    let spec = ProblemSpec { access_plan: Some(flow90_plan(&mirrored)), ..mirrored };
-    let flag = raw_program(&spec);
-    let zero_based = raw_program(&ProblemSpec { index_form: IndexForm::ZeroBased, ..spec.clone() });
-    let (rewritten, _) = apply_mirror_index(zero_based, &rule()).unwrap();
-    let as_is = (schedule(clone_program(&flag)), schedule(clone_program(&rewritten)));
-    let renum = (schedule(renumbered(&flag)), schedule(renumbered(&rewritten)));
-    eprintln!("{}: kernels equal as built: {}; equal after renumbering VRegs: {}", label, as_is.0 == as_is.1, renum.0 == renum.1);
-    for (name, (x, y)) in [("as built", &as_is), ("renumbered", &renum)] {
-        let diffs: Vec<usize> = (0..x.len().min(y.len())).filter(|&i| x[i] != y[i]).collect();
-        eprintln!("{}: {} vs {} lowered ops, {} differ", name, x.len(), y.len(), diffs.len());
-        if let Some(&i) = diffs.first() {
-            eprintln!("  first at {}:\n  flag      {}\n  rewritten {}", i, x[i], y[i]);
+        let schedule = |p: SsaProgram| {
+            let config = PipelineConfig { compiler: compiler.clone(), verbose: false, ..Default::default() };
+            let mut ctx = PipelineContext::new(p, config);
+            ctx.run_greedy_pipeline(true).unwrap();
+            // What the kernel is: per lowered op its cycle, engine and slot (HashSet fields such as
+            // dep_ids print in iteration order and are not part of the kernel).
+            ctx.into_result()
+                .unwrap()
+                .ops
+                .iter()
+                .map(|o| format!("{} {:?} {:?}", o.cycle, o.engine, o.slot))
+                .collect::<Vec<String>>()
+        };
+        let mirrored = ProblemSpec {
+            merge_hash_stages: true,
+            index_form: IndexForm::Mirrored,
+            values_only: false,
+            ..Default::default()
+        };
+        let spec = ProblemSpec { access_plan: Some(flow90_plan(&mirrored)), ..mirrored };
+        let flag = raw_program(&spec);
+        let zero_based = raw_program(&ProblemSpec { index_form: IndexForm::ZeroBased, ..spec.clone() });
+        let (rewritten, _) = apply_mirror_index(zero_based, &rule()).unwrap();
+        let as_is = (schedule(clone_program(&flag)), schedule(clone_program(&rewritten)));
+        let renum = (schedule(renumbered(&flag)), schedule(renumbered(&rewritten)));
+        eprintln!(
+            "{}: kernels equal as built: {}; equal after renumbering VRegs: {}",
+            label,
+            as_is.0 == as_is.1,
+            renum.0 == renum.1
+        );
+        for (name, (x, y)) in [("as built", &as_is), ("renumbered", &renum)] {
+            let diffs: Vec<usize> = (0..x.len().min(y.len())).filter(|&i| x[i] != y[i]).collect();
+            eprintln!("{}: {} vs {} lowered ops, {} differ", name, x.len(), y.len(), diffs.len());
+            if let Some(&i) = diffs.first() {
+                eprintln!("  first at {}:\n  flag      {}\n  rewritten {}", i, x[i], y[i]);
+            }
         }
-    }
-    assert_eq!(renum.0, renum.1, "{}: kernels differ beyond VReg numbering", label);
-    // The default greedy builds the same kernel as is; the best-shape configuration may differ
-    // in scratch addresses only (VReg numbering), which the renumbered comparison covers.
-    if label == "default greedy" {
-        assert_eq!(as_is.0, as_is.1, "{}: kernels differ as built", label);
-    }
+        assert_eq!(renum.0, renum.1, "{}: kernels differ beyond VReg numbering", label);
+        // The default greedy builds the same kernel as is; the best-shape configuration may differ
+        // in scratch addresses only (VReg numbering), which the renumbered comparison covers.
+        if label == "default greedy" {
+            assert_eq!(as_is.0, as_is.1, "{}: kernels differ as built", label);
+        }
     }
 }
 
@@ -876,20 +954,31 @@ fn test_mirror_index_records_an_assumption_from_a_step_constant() {
     let st = step_of(&p, 2);
     let two = vconst(&p, 2);
     let k = p.ops[st].srcs.iter().position(|s| s.as_vreg() == Some(two)).unwrap();
-    let (c5, ptr, idx, c2, sum, b2) = (fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, false), fresh(&mut p, true));
+    let (c5, ptr, idx, c2, sum, b2) = (
+        fresh(&mut p, false),
+        fresh(&mut p, false),
+        fresh(&mut p, false),
+        fresh(&mut p, false),
+        fresh(&mut p, false),
+        fresh(&mut p, true),
+    );
     let mut k5 = SsaOp::new(0, Engine::Load, Opcode::ConstChoice, Some(c5), vec![Operand::Imm(5)]);
     k5.produces_constant = Some(5);
     let mut k2 = SsaOp::new(0, Engine::Load, Opcode::ConstChoice, Some(c2), vec![Operand::Imm(2)]);
     k2.produces_constant = Some(2);
     p.ops[st].srcs[k] = Operand::VReg(b2);
-    insert_at(&mut p, 0, vec![
-        k5,
-        SsaOp::new(0, Engine::Load, Opcode::Load, Some(ptr), vec![Operand::VReg(c5)]),
-        SsaOp::new(0, Engine::Load, Opcode::Load, Some(idx), vec![Operand::VReg(ptr)]),
-        k2,
-        SsaOp::new(0, Engine::Alu, Opcode::Add, Some(sum), vec![Operand::VReg(idx), Operand::VReg(c2)]),
-        SsaOp::new(0, Engine::Valu, Opcode::Vbroadcast, Some(b2), vec![Operand::VReg(sum)]),
-    ]);
+    insert_at(
+        &mut p,
+        0,
+        vec![
+            k5,
+            SsaOp::new(0, Engine::Load, Opcode::Load, Some(ptr), vec![Operand::VReg(c5)]),
+            SsaOp::new(0, Engine::Load, Opcode::Load, Some(idx), vec![Operand::VReg(ptr)]),
+            k2,
+            SsaOp::new(0, Engine::Alu, Opcode::Add, Some(sum), vec![Operand::VReg(idx), Operand::VReg(c2)]),
+            SsaOp::new(0, Engine::Valu, Opcode::Vbroadcast, Some(b2), vec![Operand::VReg(sum)]),
+        ],
+    );
     let (_, report) = apply_mirror_index(p, &rule()).unwrap();
     assert!(report.refused.is_none(), "{:?}", report.refused);
     assert_eq!(report.assumptions(), vec!["initial-indices-zero"]);
@@ -906,7 +995,13 @@ fn test_mirror_index_index_store_before_the_last_value_definer() {
     let (r, _, _) = *plan.uses.iter().find(|(_, _, u)| *u == IndexUse::Store).unwrap();
     drop(g);
     let store = p.ops.remove(r);
-    let ready = store.srcs.iter().filter_map(|s| s.as_vreg()).map(|v| p.ops.iter().position(|o| o.dest == Some(v)).unwrap()).max().unwrap();
+    let ready = store
+        .srcs
+        .iter()
+        .filter_map(|s| s.as_vreg())
+        .map(|v| p.ops.iter().position(|o| o.dest == Some(v)).unwrap())
+        .max()
+        .unwrap();
     let moved_srcs = store.srcs.clone();
     p.ops.insert(ready + 1, store);
     renumber(&mut p);
@@ -1006,7 +1101,8 @@ fn test_mirror_index_refuses_a_stored_index_it_does_not_build() {
     let mut p = raw_program(&spec);
     let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
     let plan = rule().plan(&g, p.zero_vreg).unwrap();
-    let bits: Vec<VReg> = plan.steps.iter().filter(|s| p.ops[s.op].region.and_then(|t| t.group) == Some(1)).map(|s| s.bit).collect();
+    let bits: Vec<VReg> =
+        plan.steps.iter().filter(|s| p.ops[s.op].region.and_then(|t| t.group) == Some(1)).map(|s| s.bit).collect();
     drop(g);
     let (two, six) = (vconst(&p, 2), vconst(&p, 6));
     let pos = push_valu(&mut p, Opcode::MultiplyAdd, &[bits[0], two, bits[1]]);

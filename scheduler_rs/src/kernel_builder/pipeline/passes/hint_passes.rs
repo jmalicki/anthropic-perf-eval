@@ -51,9 +51,7 @@ impl Pass for ConstChoiceHintPass {
             let flow_used = *cycle_flow.get(&c).unwrap_or(&0);
             // Flow has slack and Load is tight → use AddImm (Flow). At most one per cycle (Flow limit 1).
             if flow_used < flow_limit && load_used >= load_limit {
-                ctx.greedy_decisions
-                    .const_choice_encoding
-                    .insert(op.id, ConstChoiceEncoding::AddImm);
+                ctx.greedy_decisions.const_choice_encoding.insert(op.id, ConstChoiceEncoding::AddImm);
                 flipped += 1;
                 if let Some(v) = cycle_load.get_mut(&c) {
                     *v = v.saturating_sub(1);
@@ -124,9 +122,7 @@ impl Pass for SelectChoiceHintPass {
             let valu_used = *cycle_valu.get(&c).unwrap_or(&0);
             let flow_used = *cycle_flow.get(&c).unwrap_or(&0);
             if valu_used >= valu_limit && flow_used < flow_limit {
-                ctx.greedy_decisions
-                    .select_choice_encoding
-                    .insert(op.id, SelectChoiceEncoding::Fma);
+                ctx.greedy_decisions.select_choice_encoding.insert(op.id, SelectChoiceEncoding::Fma);
                 flipped += 1;
                 if let Some(v) = cycle_valu.get_mut(&c) {
                     *v = v.saturating_sub(1);
@@ -248,22 +244,12 @@ impl Pass for ScheduleWithFixedChoicesPass {
             || ctx.config.bounds.greedy_use_full_bounds;
 
         let bounds_usage = match ctx.bounds.as_ref() {
-            Some(b) if use_full_bounds => GreedyBoundsUsage::Full {
-                asap: &b.asap,
-                alap: &b.alap,
-            },
-            Some(b) => GreedyBoundsUsage::PolicyOnly {
-                asap: &b.asap,
-                alap: &b.alap,
-            },
+            Some(b) if use_full_bounds => GreedyBoundsUsage::Full { asap: &b.asap, alap: &b.alap },
+            Some(b) => GreedyBoundsUsage::PolicyOnly { asap: &b.asap, alap: &b.alap },
             None => GreedyBoundsUsage::None,
         };
 
-        let vgl = if ctx.vector_group_lanes.is_empty() {
-            None
-        } else {
-            Some(&ctx.vector_group_lanes)
-        };
+        let vgl = if ctx.vector_group_lanes.is_empty() { None } else { Some(&ctx.vector_group_lanes) };
         let enable_capacity_deferral = ctx.config.bounds.enable_capacity_deferral;
 
         // Clone so we can pass refs while scheduler may read; scheduler must not overwrite greedy_decisions
