@@ -1825,7 +1825,7 @@ impl SsaTickTockKernelBuilder {
             .as_ref()
             .map(|c| c.enable_cse_groups)
             .unwrap_or(true);
-        let cse_groups = if enable_cse {
+        let mut cse_groups = if enable_cse {
             crate::cpsat_scheduler::build_cse_groups(&ctx.ops)
         } else {
             vec![]
@@ -1886,7 +1886,7 @@ impl SsaTickTockKernelBuilder {
             None
         };
 
-        let cpsat_result = if let Some(result) = probe_result {
+        let mut cpsat_result = if let Some(result) = probe_result {
             result
         } else {
             match schedule_ssa_cpsat(
@@ -1937,6 +1937,8 @@ impl SsaTickTockKernelBuilder {
             &mut ctx.vreg_def,
             &cpsat_result.vector_const_resolution,
             ctx.zero_vreg,
+            &mut cse_groups,
+            &mut cpsat_result.schedule_constraints,
         ) {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);

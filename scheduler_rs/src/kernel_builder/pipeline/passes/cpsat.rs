@@ -74,7 +74,7 @@ impl Pass for CpSatSchedulePass {
         }
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
-        let cse_groups = if enable_cse {
+        let mut cse_groups = if enable_cse {
             build_cse_groups(&ctx.ops)
         } else {
             vec![]
@@ -91,7 +91,7 @@ impl Pass for CpSatSchedulePass {
             .filter(|(_, e)| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
             .map(|(id, _)| *id)
             .collect();
-        let cpsat_result = schedule_ssa_cpsat(
+        let mut cpsat_result = schedule_ssa_cpsat(
             &ctx.ops,
             cpsat_config,
             SsaCpsatHints {
@@ -129,6 +129,8 @@ impl Pass for CpSatSchedulePass {
             &mut ctx.vreg_def,
             &cpsat_result.vector_const_resolution,
             ctx.zero_vreg,
+            &mut cse_groups,
+            &mut cpsat_result.schedule_constraints,
         )?;
 
         let cycles = cpsat_result.makespan;

@@ -5048,10 +5048,26 @@ pub fn schedule_ssa_cpsat(
                 (eliminated, vb_to_scalar)
             };
 
+            // Post-solve checks run on the program the choice resolves to: sites rewritten to the
+            // alternative they took, absent roots without a cycle, and each value's readers
+            // those of the resolved program.
+            let vc_view_ops: Vec<SsaOp>;
+            let vc_view_cycles: Vec<i32>;
+            let (check_ops, check_cycles): (&[SsaOp], &[i32]) = if vector_const_resolution.is_empty() {
+                (ops, &cycle_assignments)
+            } else {
+                vc_view_ops = super::vector_const_choice::resolve_in_place(ops, &vector_const_resolution, None)?;
+                vc_view_cycles = ops
+                    .iter()
+                    .zip(&cycle_assignments)
+                    .map(|(op, &c)| if vector_const_resolution.absent_roots.contains(&op.id) { -1 } else { c })
+                    .collect();
+                (&vc_view_ops, &vc_view_cycles)
+            };
             // Build schedule constraints once (same as CP-SAT; used for active-set binding list and bulk-move).
             // Use final_asap/final_alap so exported Domain bounds match the cycle var domains the solver used.
             let schedule_constraints = crate::schedule_constraints::build_ssa_schedule_constraints(
-                ops,
+                check_ops,
                 &op_id_to_idx,
                 &final_asap,
                 &final_alap,
@@ -5185,8 +5201,8 @@ pub fn schedule_ssa_cpsat(
                 }
                 // Binding precedence/ordering/domain (same checks bulk-move uses). When bulk-move blocks, it should report one of these.
                 let binding = crate::schedule_constraints::binding_schedule_constraints(
-                    ops,
-                    &cycle_assignments,
+                    check_ops,
+                    check_cycles,
                     &shifted_alu_cycles,
                     &schedule_constraints,
                 );
@@ -5374,22 +5390,6 @@ pub fn schedule_ssa_cpsat(
                 (bound, gap_val)
             };
 
-            // Post-solve checks run on the program the choice resolves to: sites rewritten to the
-            // alternative they took, absent roots without a cycle, and each value's readers
-            // those of the resolved program.
-            let vc_view_ops: Vec<SsaOp>;
-            let vc_view_cycles: Vec<i32>;
-            let (check_ops, check_cycles): (&[SsaOp], &[i32]) = if vector_const_resolution.is_empty() {
-                (ops, &cycle_assignments)
-            } else {
-                vc_view_ops = super::vector_const_choice::resolve_in_place(ops, &vector_const_resolution, None)?;
-                vc_view_cycles = ops
-                    .iter()
-                    .zip(&cycle_assignments)
-                    .map(|(op, &c)| if vector_const_resolution.absent_roots.contains(&op.id) { -1 } else { c })
-                    .collect();
-                (&vc_view_ops, &vc_view_cycles)
-            };
             let check_scratch_values = vc_plan.resolve_scratch_values(ops, &scratch_values, &vector_const_resolution);
 
             // Post-solution validation: slot limits must never be violated (model bug if they are)

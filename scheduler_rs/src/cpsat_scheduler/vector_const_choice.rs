@@ -398,22 +398,60 @@ pub fn apply_resolution(
     vreg_def: &mut HashMap<VReg, usize>,
     resolution: &Resolution,
     zero: Option<VReg>,
+    cse_groups: &mut [super::cse_groups::CseGroup],
+    constraints: &mut Vec<crate::schedule_constraints::ScheduleConstraint>,
 ) -> Result<(), String> {
+    use crate::schedule_constraints::ScheduleConstraint;
+
     if resolution.is_empty() {
         return Ok(());
     }
-    eprintln!(
-        "Vector constants (CP-SAT): {} broadcasts on their alternative, {} scalar roots absent",
-        resolution.alternative_taken.len(),
-        resolution.absent_roots.len()
-    );
-    for op in ops.iter().filter(|op| resolution.absent_roots.contains(&op.id)) {
-        if let Some(d) = op.dest {
-            vreg_def.remove(&d);
+    let mut resolved = resolve_in_place(ops, resolution, zero)?;
+    if !resolution.absent_roots.is_empty() {
+        let mut next = 0;
+        let indices: Vec<_> = ops
+            .iter()
+            .map(|op| {
+                if resolution.absent_roots.contains(&op.id) {
+                    if let Some(dest) = op.dest {
+                        vreg_def.remove(&dest);
+                    }
+                    None
+                } else {
+                    let new = next;
+                    next += 1;
+                    Some(new)
+                }
+            })
+            .collect();
+        let remap = |old: usize| indices[old];
+        for group in cse_groups {
+            for idx in &mut group.consumer_indices {
+                *idx = remap(*idx).expect("an absent scalar root cannot be a SelectChoice");
+            }
+            group.producer_true_idx = group.producer_true_idx.and_then(remap);
+            group.producer_false_idx = group.producer_false_idx.and_then(remap);
         }
+        constraints.retain_mut(|constraint| match constraint {
+            ScheduleConstraint::Precedence { consumer_idx, dep_idx, .. } => {
+                let (Some(consumer), Some(dep)) = (remap(*consumer_idx), remap(*dep_idx)) else { return false };
+                (*consumer_idx, *dep_idx) = (consumer, dep);
+                true
+            }
+            ScheduleConstraint::Ordering { before_idx, after_idx } => {
+                let (Some(before), Some(after)) = (remap(*before_idx), remap(*after_idx)) else { return false };
+                (*before_idx, *after_idx) = (before, after);
+                true
+            }
+            ScheduleConstraint::Domain { idx, .. } => {
+                let Some(new) = remap(*idx) else { return false };
+                *idx = new;
+                true
+            }
+        });
+        resolved.retain(|op| !resolution.absent_roots.contains(&op.id));
     }
-    let taken = std::mem::take(ops);
-    *ops = resolve(taken, resolution, zero)?;
+    *ops = resolved;
     Ok(())
 }
 
