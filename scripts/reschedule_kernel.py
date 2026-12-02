@@ -53,7 +53,17 @@ if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from scripts.kernel_lift import (  # noqa: E402
-    CAP, ENGINES, NON_SHIFTABLE, VLEN, asap, check_schedule, condense, heights, lift, load_graph, value_dependency_graph,
+    CAP,
+    ENGINES,
+    NON_SHIFTABLE,
+    VLEN,
+    asap,
+    check_schedule,
+    condense,
+    heights,
+    lift,
+    load_graph,
+    value_dependency_graph,
 )
 from scripts.kernel_memory_use import peak_live_words, scratch_values  # noqa: E402
 from verification.memory_alias import MemLayout, load_kernel, trace_memory  # noqa: E402
@@ -121,8 +131,16 @@ def greedy(g, priority: str = "height") -> list[int]:
 # =============================================================================
 
 
-def cpsat(g, hint: list[int], deterministic_time: float, time_limit: float, workers: int = 8,
-          valu_shift: bool = False, log: bool = True, seed: int = 0):
+def cpsat(
+    g,
+    hint: list[int],
+    deterministic_time: float,
+    time_limit: float,
+    workers: int = 8,
+    valu_shift: bool = False,
+    log: bool = True,
+    seed: int = 0,
+):
     """Minimise makespan over the graph; returns (start, shifted op set, info dict)."""
     from ortools.sat.python import cp_model
 
@@ -181,8 +199,9 @@ def cpsat(g, hint: list[int], deterministic_time: float, time_limit: float, work
         "bound": solver.BestObjectiveBound(),
         "deterministic_time": solver.deterministic_time,
         "wall_seconds": round(time.perf_counter() - t0, 1),
-        "hit_wall_clock": (time.perf_counter() - t0 >= time_limit * 0.98
-                           and solver.deterministic_time < deterministic_time),
+        "hit_wall_clock": (
+            time.perf_counter() - t0 >= time_limit * 0.98 and solver.deterministic_time < deterministic_time
+        ),
         "horizon": horizon,
     }
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
@@ -217,7 +236,7 @@ def validate(bundles: list[dict], seeds: int, layout: MemLayout | None = None) -
     layout = layout or MemLayout()
     for seed in range(1, seeds + 1):
         _, machine, ref = trace_memory(bundles, 1000 + seed, layout)
-        if machine.mem[layout.val_p:layout.size] != ref[layout.val_p:layout.size]:
+        if machine.mem[layout.val_p : layout.size] != ref[layout.val_p : layout.size]:
             return False
     return True
 
@@ -227,16 +246,23 @@ def main() -> int:
     ap.add_argument("kernel", help="kernel JSON (bundles under 'instrs')")
     ap.add_argument("--graph", help="graph JSON from kernel_lift.py --save-graph-dir (else lift here)")
     ap.add_argument("--scheduler", choices=("greedy", "cpsat"), default="cpsat")
-    ap.add_argument("--hint", choices=("greedy", "original"), default="greedy",
-                    help="CP-SAT warm start: our greedy schedule or the kernel's own")
+    ap.add_argument(
+        "--hint",
+        choices=("greedy", "original"),
+        default="greedy",
+        help="CP-SAT warm start: our greedy schedule or the kernel's own",
+    )
     ap.add_argument("--cpsat-deterministic-time", type=float, default=120.0)
     ap.add_argument("--cpsat-time-limit", type=float, default=3600.0, help="wall-clock backstop")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--valu-shift", action="store_true", help="allow VALU->ALU shift (encoding change)")
-    ap.add_argument("--value-deps", action="store_true",
-                    help="drop the write-after-read/write-after-write scratch edges (needs --graph): "
-                         "a relaxation that would need new addresses, so no kernel is emitted; reports "
-                         "cycles and the schedule's peak live scratch words")
+    ap.add_argument(
+        "--value-deps",
+        action="store_true",
+        help="drop the write-after-read/write-after-write scratch edges (needs --graph): "
+        "a relaxation that would need new addresses, so no kernel is emitted; reports "
+        "cycles and the schedule's peak live scratch words",
+    )
     ap.add_argument("--seeds", type=int, default=8, help="random inputs to validate on (0 skips validation)")
     ap.add_argument("--save-kernel", help="write the kernel JSON after validation passes or is explicitly skipped")
     ap.add_argument("--json", help="write a result summary JSON here")
@@ -258,9 +284,13 @@ def main() -> int:
             ap.error("saved graph layout does not match the supplied kernel; regenerate the graph from this kernel")
         # A saved graph carries the instructions that will actually be scheduled.
         # Verify the original cycles and slots before attributing it to this input.
-        source_ops = ((cycle, engine, slot) for cycle, bundle in enumerate(bundles)
-                      for engine, slots in bundle.items() if engine != "debug"
-                      for slot in slots)
+        source_ops = (
+            (cycle, engine, slot)
+            for cycle, bundle in enumerate(bundles)
+            for engine, slots in bundle.items()
+            if engine != "debug"
+            for slot in slots
+        )
         cached_ops = ((op.cycle, op.engine, op.slot) for op in g.ops)
         if any(source != cached for source, cached in zip_longest(source_ops, cached_ops)):
             ap.error("saved graph does not match the supplied kernel's original cycles and slots")
@@ -274,8 +304,7 @@ def main() -> int:
     if check_schedule(g, original):
         print("the kernel's own schedule violates its lifted graph; refusing to reschedule", file=sys.stderr)
         return 2
-    result = {"kernel": args.kernel, "ops": g.n, "edges": len(g.edges),
-              "original_cycles": len({c for c in original})}
+    result = {"kernel": args.kernel, "ops": g.n, "edges": len(g.edges), "original_cycles": len({c for c in original})}
     t0 = time.perf_counter()
     runs = {p: greedy(g, p) for p in ("height", "original")}
     for p, s in runs.items():
@@ -285,30 +314,51 @@ def main() -> int:
     result["greedy_cycles"] = max(gstart) + 1
     result["greedy_priority"] = best
     result["greedy_seconds"] = round(time.perf_counter() - t0, 1)
-    print(f"greedy: critical-path priority {result['greedy_height_cycles']} cycles, original-order priority "
-          f"{result['greedy_original_cycles']} (kernel's own: {result['original_cycles']})", flush=True)
+    print(
+        f"greedy: critical-path priority {result['greedy_height_cycles']} cycles, original-order priority "
+        f"{result['greedy_original_cycles']} (kernel's own: {result['original_cycles']})",
+        flush=True,
+    )
     sched, shifted = gstart, set()
     if args.scheduler == "cpsat":
         hint = original if args.hint == "original" else gstart
-        sched, shifted, info = cpsat(g, hint, args.cpsat_deterministic_time, args.cpsat_time_limit,
-                                     args.workers, args.valu_shift, log=not args.quiet)
-        result["cpsat"] = info | {"hint": args.hint, "valu_shift": args.valu_shift, "shifted": len(shifted),
-                                  "deterministic_time_budget": args.cpsat_deterministic_time}
+        sched, shifted, info = cpsat(
+            g,
+            hint,
+            args.cpsat_deterministic_time,
+            args.cpsat_time_limit,
+            args.workers,
+            args.valu_shift,
+            log=not args.quiet,
+        )
+        result["cpsat"] = info | {
+            "hint": args.hint,
+            "valu_shift": args.valu_shift,
+            "shifted": len(shifted),
+            "deterministic_time_budget": args.cpsat_deterministic_time,
+        }
         if sched is None:
             print(f"CP-SAT found no schedule: {info}")
             json.dump(result, open(args.json, "w"), indent=1) if args.json else None
             return 1
-        print(f"CP-SAT: {max(sched) + 1} cycles, bound {info['bound']:.0f}, status {info['status']}, "
-              f"dtime {info['deterministic_time']:.0f}, {info['wall_seconds']}s, shifted {len(shifted)}"
-              + ("  WARNING: CP-SAT stopped on the wall-clock limit; result depends on machine load"
-                 if info["hit_wall_clock"] else ""))
+        print(
+            f"CP-SAT: {max(sched) + 1} cycles, bound {info['bound']:.0f}, status {info['status']}, "
+            f"dtime {info['deterministic_time']:.0f}, {info['wall_seconds']}s, shifted {len(shifted)}"
+            + (
+                "  WARNING: CP-SAT stopped on the wall-clock limit; result depends on machine load"
+                if info["hit_wall_clock"]
+                else ""
+            )
+        )
     vals = scratch_values(g.ops)
     result["peak_live_words"] = peak_live_words(vals, sched)[0]
     result["original_peak_live_words"] = peak_live_words(vals, original)[0]
     if args.value_deps:
         result.update(cycles=max(sched) + 1, value_dependency_schedule=True)
-        print(f"value-dependency schedule (addresses re-allocated): {result['cycles']} cycles, peak live scratch words {result['peak_live_words']} "
-              f"(kernel's own schedule: {result['original_peak_live_words']}); not emitted (needs new addresses)")
+        print(
+            f"value-dependency schedule (addresses re-allocated): {result['cycles']} cycles, peak live scratch words {result['peak_live_words']} "
+            f"(kernel's own schedule: {result['original_peak_live_words']}); not emitted (needs new addresses)"
+        )
         if args.json:
             json.dump(result, open(args.json, "w"), indent=1)
         return 0
@@ -324,7 +374,9 @@ def main() -> int:
         print(f"rescheduled: {len(out)} cycles; simulator validation SKIPPED (--seeds 0)")
     else:
         validation = "passed" if ok else "failed"
-        print(f"rescheduled: {len(out)} cycles; simulator vs reference on {args.seeds} inputs: {'PASS' if ok else 'FAIL'}")
+        print(
+            f"rescheduled: {len(out)} cycles; simulator vs reference on {args.seeds} inputs: {'PASS' if ok else 'FAIL'}"
+        )
     result.update(cycles=len(out), validated_seeds=args.seeds, valid=ok, validation=validation)
     if args.save_kernel and ok is not False:
         with open(args.save_kernel, "w") as f:

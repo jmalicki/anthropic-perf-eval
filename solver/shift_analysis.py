@@ -24,8 +24,7 @@ VLEN = 8
 # - VALU multiply_add is 1 fused op
 # - ALU would need 2 separate ops (multiply then add)
 # - Shifting FMA to ALU INCREASES total work
-VALU_TO_ALU_OPS = {'+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>',
-                   '==', '!=', '<', '<=', '>', '>='}
+VALU_TO_ALU_OPS = {"+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "==", "!=", "<", "<=", ">", ">="}
 
 
 @dataclass
@@ -39,6 +38,7 @@ class ShiftAnalysis:
         eliminable_broadcasts: Broadcasts where ALL consumers are shiftable
         broadcast_dest_to_id: Maps broadcast dest base addr → broadcast op_id
     """
+
     shiftable_ops: Set[int] = field(default_factory=set)
     broadcast_ops: Dict[int, int] = field(default_factory=dict)
     broadcast_consumers: Dict[int, Set[int]] = field(default_factory=dict)
@@ -52,7 +52,7 @@ def is_shiftable_op(op) -> bool:
     Only binary vector operations with operators in VALU_TO_ALU_OPS can be shifted.
     vbroadcast itself is NOT shiftable (but can be eliminated).
     """
-    if op.engine != 'valu':
+    if op.engine != "valu":
         return False
     if not op.slot or len(op.slot) < 1:
         return False
@@ -61,10 +61,7 @@ def is_shiftable_op(op) -> bool:
 
 def is_vbroadcast(op) -> bool:
     """Check if op is a vbroadcast operation."""
-    return (op.engine == 'valu' and
-            op.slot and
-            len(op.slot) >= 3 and
-            op.slot[0] == 'vbroadcast')
+    return op.engine == "valu" and op.slot and len(op.slot) >= 3 and op.slot[0] == "vbroadcast"
 
 
 def get_broadcast_dest_range(op) -> Set[int]:
@@ -139,9 +136,7 @@ def analyze_shifts(ops: list, op_by_id: dict) -> ShiftAnalysis:
             # This shouldn't happen in well-formed code, but handle it
             continue
 
-        all_consumers_shiftable = all(
-            c in analysis.shiftable_ops for c in consumers
-        )
+        all_consumers_shiftable = all(c in analysis.shiftable_ops for c in consumers)
 
         if all_consumers_shiftable:
             analysis.eliminable_broadcasts.add(bc_id)
@@ -150,10 +145,7 @@ def analyze_shifts(ops: list, op_by_id: dict) -> ShiftAnalysis:
 
 
 def can_eliminate_broadcast(
-    bc_id: int,
-    analysis: ShiftAnalysis,
-    shifted_ops: Set[int],
-    pending_shift_ops: Optional[Set[int]] = None
+    bc_id: int, analysis: ShiftAnalysis, shifted_ops: Set[int], pending_shift_ops: Optional[Set[int]] = None
 ) -> bool:
     """Check if a broadcast can be eliminated given current shifting state.
 
@@ -192,11 +184,7 @@ def can_eliminate_broadcast(
 
 
 def predict_shifted_ops(
-    ops: list,
-    op_by_id: dict,
-    analysis: ShiftAnalysis,
-    valu_slots_per_cycle: int = 6,
-    alu_slots_per_cycle: int = 12
+    ops: list, op_by_id: dict, analysis: ShiftAnalysis, valu_slots_per_cycle: int = 6, alu_slots_per_cycle: int = 12
 ) -> Set[int]:
     """Predict which VALU ops will be shifted to ALU due to VALU saturation.
 
@@ -218,11 +206,10 @@ def predict_shifted_ops(
         Set of op IDs predicted to be shifted to ALU
     """
     # Count total VALU ops (excluding broadcasts which might be eliminated)
-    valu_ops = [op for op in ops if op.engine == 'valu']
+    valu_ops = [op for op in ops if op.engine == "valu"]
     shiftable_valu = [op for op in valu_ops if op.id in analysis.shiftable_ops]
-    non_shiftable_valu = [op for op in valu_ops if op.id not in analysis.shiftable_ops
-                         and op.slot[0] != 'vbroadcast']
-    broadcast_ops = [op for op in valu_ops if op.slot[0] == 'vbroadcast']
+    non_shiftable_valu = [op for op in valu_ops if op.id not in analysis.shiftable_ops and op.slot[0] != "vbroadcast"]
+    broadcast_ops = [op for op in valu_ops if op.slot[0] == "vbroadcast"]
 
     # Estimate minimum cycles needed based on critical path / dependencies
     # For now, use a simple estimate: total ops / slots per cycle
@@ -277,11 +264,7 @@ def predict_shifted_ops(
     return predicted_shifts
 
 
-def compute_lookahead_eliminations(
-    ops: list,
-    op_by_id: dict,
-    analysis: ShiftAnalysis
-) -> Set[int]:
+def compute_lookahead_eliminations(ops: list, op_by_id: dict, analysis: ShiftAnalysis) -> Set[int]:
     """Compute which broadcasts can be eliminated with lookahead.
 
     Uses predict_shifted_ops to identify broadcasts whose consumers

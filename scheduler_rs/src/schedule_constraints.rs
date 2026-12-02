@@ -17,23 +17,11 @@ use crate::types::SsaOp;
 pub enum ScheduleConstraint {
     /// consumer_idx must run at cycle >= dep_cycle + result_offset.
     /// If dep_is_shifted, dep_cycle is the completion_cycle (max of 8 ALU cycles).
-    Precedence {
-        consumer_idx: usize,
-        dep_idx: usize,
-        result_offset: i32,
-        dep_is_shifted: bool,
-    },
+    Precedence { consumer_idx: usize, dep_idx: usize, result_offset: i32, dep_is_shifted: bool },
     /// before_idx must run at cycle <= after_idx (ordering group or lex stream).
-    Ordering {
-        before_idx: usize,
-        after_idx: usize,
-    },
+    Ordering { before_idx: usize, after_idx: usize },
     /// op at idx must run in [lb, ub] (domain).
-    Domain {
-        idx: usize,
-        lb: i32,
-        ub: i32,
-    },
+    Domain { idx: usize, lb: i32, ub: i32 },
 }
 
 /// Why a schedule or a bulk-move step is invalid.
@@ -52,9 +40,9 @@ pub fn build_ssa_schedule_constraints(
     asap: &HashMap<usize, i32>,
     alap: &HashMap<usize, i32>,
     shiftable_set: &HashSet<usize>,
-    shifted_ops: &HashSet<usize>, // op ids that are shifted (from result)
+    shifted_ops: &HashSet<usize>,                  // op ids that are shifted (from result)
     select_choice_with_fma_delay: &HashSet<usize>, // indices
-    select_fma_ops: &HashSet<usize>,              // op ids that chose FMA (from result)
+    select_fma_ops: &HashSet<usize>,               // op ids that chose FMA (from result)
     horizon: i32,
 ) -> Vec<ScheduleConstraint> {
     let mut out = Vec::new();
@@ -116,11 +104,7 @@ pub fn build_ssa_schedule_constraints(
                 continue;
             }
             let dep_op = &ops[dep_idx];
-            let result_offset = if select_fma_ops.contains(&dep_op.id) {
-                2
-            } else {
-                1
-            };
+            let result_offset = if select_fma_ops.contains(&dep_op.id) { 2 } else { 1 };
             out.push(ScheduleConstraint::Precedence {
                 consumer_idx: idx,
                 dep_idx,
@@ -157,18 +141,12 @@ pub fn build_ssa_schedule_constraints(
         if hint.ordering_group.is_empty() {
             continue;
         }
-        groups
-            .entry(hint.ordering_group.clone())
-            .or_default()
-            .push(idx);
+        groups.entry(hint.ordering_group.clone()).or_default().push(idx);
     }
     for indices in groups.values() {
         for w in indices.windows(2) {
             let (i, j) = (w[0], w[1]);
-            out.push(ScheduleConstraint::Ordering {
-                before_idx: i,
-                after_idx: j,
-            });
+            out.push(ScheduleConstraint::Ordering { before_idx: i, after_idx: j });
         }
     }
 
@@ -182,22 +160,14 @@ pub fn build_ssa_schedule_constraints(
         let Some((ref stream_key, item_key)) = hint.lexicographic_stream else {
             continue;
         };
-        streams
-            .entry(stream_key.clone())
-            .or_default()
-            .entry(item_key)
-            .or_default()
-            .push(idx);
+        streams.entry(stream_key.clone()).or_default().entry(item_key).or_default().push(idx);
     }
     for by_item in streams.values() {
         let ordered: Vec<Vec<usize>> = by_item.values().cloned().collect();
         for w in ordered.windows(2) {
             let first_cur = w[0][0];
             let first_next = w[1][0];
-            out.push(ScheduleConstraint::Ordering {
-                before_idx: first_cur,
-                after_idx: first_next,
-            });
+            out.push(ScheduleConstraint::Ordering { before_idx: first_cur, after_idx: first_next });
         }
     }
 
@@ -214,10 +184,7 @@ pub(crate) fn dep_effective_cycle(
 ) -> i32 {
     if dep_is_shifted {
         let op_id = ops[dep_idx].id;
-        shifted_alu_cycles
-            .get(&op_id)
-            .and_then(|v| v.iter().max().copied())
-            .unwrap_or(cycle_assignments[dep_idx])
+        shifted_alu_cycles.get(&op_id).and_then(|v| v.iter().max().copied()).unwrap_or(cycle_assignments[dep_idx])
     } else {
         cycle_assignments[dep_idx]
     }
@@ -233,20 +200,10 @@ pub fn check_schedule_constraints(
 ) -> Result<(), ConstraintViolation> {
     for c in constraints {
         match c {
-            ScheduleConstraint::Precedence {
-                consumer_idx,
-                dep_idx,
-                result_offset,
-                dep_is_shifted,
-            } => {
+            ScheduleConstraint::Precedence { consumer_idx, dep_idx, result_offset, dep_is_shifted } => {
                 let consumer_cycle = cycle_assignments.get(*consumer_idx).copied().unwrap_or(-1);
-                let dep_cycle = dep_effective_cycle(
-                    *dep_idx,
-                    *dep_is_shifted,
-                    cycle_assignments,
-                    shifted_alu_cycles,
-                    ops,
-                );
+                let dep_cycle =
+                    dep_effective_cycle(*dep_idx, *dep_is_shifted, cycle_assignments, shifted_alu_cycles, ops);
                 if consumer_cycle < dep_cycle + result_offset {
                     return Err(ConstraintViolation {
                         constraint: c.clone(),
@@ -262,10 +219,7 @@ pub fn check_schedule_constraints(
                     });
                 }
             }
-            ScheduleConstraint::Ordering {
-                before_idx,
-                after_idx,
-            } => {
+            ScheduleConstraint::Ordering { before_idx, after_idx } => {
                 let before_c = cycle_assignments.get(*before_idx).copied().unwrap_or(-1);
                 let after_c = cycle_assignments.get(*after_idx).copied().unwrap_or(-1);
                 if before_c > after_c {
@@ -283,10 +237,7 @@ pub fn check_schedule_constraints(
                 if cy < *lb || cy > *ub {
                     return Err(ConstraintViolation {
                         constraint: c.clone(),
-                        message: format!(
-                            "Domain: op {} cycle {} not in [{}, {}]",
-                            idx, cy, lb, ub
-                        ),
+                        message: format!("Domain: op {} cycle {} not in [{}, {}]", idx, cy, lb, ub),
                     });
                 }
             }
@@ -306,20 +257,10 @@ pub fn binding_schedule_constraints(
     let mut out = Vec::new();
     for c in constraints {
         match c {
-            ScheduleConstraint::Precedence {
-                consumer_idx,
-                dep_idx,
-                result_offset,
-                dep_is_shifted,
-            } => {
+            ScheduleConstraint::Precedence { consumer_idx, dep_idx, result_offset, dep_is_shifted } => {
                 let consumer_cycle = cycle_assignments.get(*consumer_idx).copied().unwrap_or(-1);
-                let dep_cycle = dep_effective_cycle(
-                    *dep_idx,
-                    *dep_is_shifted,
-                    cycle_assignments,
-                    shifted_alu_cycles,
-                    ops,
-                );
+                let dep_cycle =
+                    dep_effective_cycle(*dep_idx, *dep_is_shifted, cycle_assignments, shifted_alu_cycles, ops);
                 if consumer_cycle == dep_cycle + result_offset {
                     out.push((
                         c.clone(),
@@ -330,10 +271,7 @@ pub fn binding_schedule_constraints(
                     ));
                 }
             }
-            ScheduleConstraint::Ordering {
-                before_idx,
-                after_idx,
-            } => {
+            ScheduleConstraint::Ordering { before_idx, after_idx } => {
                 let before_c = cycle_assignments.get(*before_idx).copied().unwrap_or(-1);
                 let after_c = cycle_assignments.get(*after_idx).copied().unwrap_or(-1);
                 if before_c == after_c {
@@ -346,10 +284,7 @@ pub fn binding_schedule_constraints(
             ScheduleConstraint::Domain { idx, lb, ub } => {
                 let cy = cycle_assignments.get(*idx).copied().unwrap_or(-1);
                 if cy == *lb || cy == *ub {
-                    out.push((
-                        c.clone(),
-                        format!("op {} cycle {} at bound (lb={}, ub={})", idx, cy, lb, ub),
-                    ));
+                    out.push((c.clone(), format!("op {} cycle {} at bound (lb={}, ub={})", idx, cy, lb, ub)));
                 }
             }
         }
@@ -361,17 +296,9 @@ pub fn binding_schedule_constraints(
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum BulkMoveResult {
     /// Reached end: empty cycles pushed to end; makespan could have been reduced.
-    ReachedEnd {
-        original_max_cycle_plus_one: i32,
-        final_max_cycle_plus_one: i32,
-        steps: usize,
-    },
+    ReachedEnd { original_max_cycle_plus_one: i32, final_max_cycle_plus_one: i32, steps: usize },
     /// A constraint blocked the move at empty C.
-    Blocked {
-        empty_c: i32,
-        violation: ConstraintViolation,
-        steps: usize,
-    },
+    Blocked { empty_c: i32, violation: ConstraintViolation, steps: usize },
     /// No empty cycles.
     NoEmptyCycles,
 }
@@ -408,28 +335,14 @@ pub fn run_bulk_move_simulator(
     let original_max = cycle_assignments.iter().copied().filter(|&x| x >= 0).max().unwrap_or(-1);
 
     loop {
-        let max_cycle = cycle_assignments
-            .iter()
-            .copied()
-            .filter(|&x| x >= 0)
-            .max()
-            .unwrap_or(-1);
-        let ops_at_next: Vec<usize> = cycle_assignments
-            .iter()
-            .enumerate()
-            .filter(|(_, &cy)| cy == c + 1)
-            .map(|(i, _)| i)
-            .collect();
+        let max_cycle = cycle_assignments.iter().copied().filter(|&x| x >= 0).max().unwrap_or(-1);
+        let ops_at_next: Vec<usize> =
+            cycle_assignments.iter().enumerate().filter(|(_, &cy)| cy == c + 1).map(|(i, _)| i).collect();
 
         if ops_at_next.is_empty() {
             c += 1;
             if c + 1 > max_cycle {
-                let final_max = cycle_assignments
-                    .iter()
-                    .copied()
-                    .filter(|&x| x >= 0)
-                    .max()
-                    .unwrap_or(-1);
+                let final_max = cycle_assignments.iter().copied().filter(|&x| x >= 0).max().unwrap_or(-1);
                 return BulkMoveResult::ReachedEnd {
                     original_max_cycle_plus_one: original_max + 1,
                     final_max_cycle_plus_one: final_max + 1,
@@ -452,12 +365,7 @@ pub fn run_bulk_move_simulator(
             }
         }
 
-        if let Err(violation) = check_schedule_constraints(
-            ops,
-            cycle_assignments,
-            shifted_alu_cycles,
-            constraints,
-        ) {
+        if let Err(violation) = check_schedule_constraints(ops, cycle_assignments, shifted_alu_cycles, constraints) {
             // Revert the move
             for &idx in &ops_at_next {
                 cycle_assignments[idx] = c + 1;
@@ -470,20 +378,12 @@ pub fn run_bulk_move_simulator(
                     }
                 }
             }
-            return BulkMoveResult::Blocked {
-                empty_c: c,
-                violation,
-                steps,
-            };
+            return BulkMoveResult::Blocked { empty_c: c, violation, steps };
         }
 
         steps += 1;
         if verbose {
-            eprintln!(
-                "  Bulk move: C={} moved {} ops from C+1 to C",
-                c,
-                ops_at_next.len()
-            );
+            eprintln!("  Bulk move: C={} moved {} ops from C+1 to C", c, ops_at_next.len());
         }
         c += 1;
     }

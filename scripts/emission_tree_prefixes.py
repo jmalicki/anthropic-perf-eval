@@ -4,6 +4,7 @@ Single-axis measurements calibrate setup and marginal costs. CP-SAT then minimiz
 predicted cycles and issue demand across the joint integer domain. The estimates
 rank proposals; only measured, scratch-feasible kernels can replace the seed.
 """
+
 import itertools
 import multiprocessing
 
@@ -16,8 +17,7 @@ AXES = ("deep", "root", "shallow")
 
 def _options(point):
     deep, root, *shallow = point
-    return {"packet_groups": deep, "raw_root_groups": root,
-            "shallow_packet_groups": shallow if any(shallow) else []}
+    return {"packet_groups": deep, "raw_root_groups": root, "shallow_packet_groups": shallow if any(shallow) else []}
 
 
 def _features(point, groups, pairs):
@@ -38,8 +38,9 @@ def _fit(seed, groups, history, pairs):
     import numpy as np
 
     base = next(r for r in history if tuple(r["point"]) == seed)
-    valid = [r for r in history if "simulator_cycles" in r and
-             (r.get("origin") == "seed" or not r.get("route_lane_refused"))]
+    valid = [
+        r for r in history if "simulator_cycles" in r and (r.get("origin") == "seed" or not r.get("route_lane_refused"))
+    ]
 
     def scores(r):
         return [r["simulator_cycles"], *(r["demand"][k] / capacity for k, capacity in CAPACITY.items())]
@@ -149,9 +150,14 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
         # Boundary combinations can remove an entire setup or change an engine
         # bottleneck. Give them their own budget even when each single-axis
         # measurement was expensive. Then cover interior level pairs.
-        levels = (0, groups) if strategy == "corners" else sorted({0, groups // 4, groups // 2, 3 * groups // 4, groups})
-        axis_levels = {i: (0, groups) if memory is not None and memory.is_binary(i) else levels
-                       for i in enabled if i < feature_count}
+        levels = (
+            (0, groups) if strategy == "corners" else sorted({0, groups // 4, groups // 2, 3 * groups // 4, groups})
+        )
+        axis_levels = {
+            i: (0, groups) if memory is not None and memory.is_binary(i) else levels
+            for i in enabled
+            if i < feature_count
+        }
         for i, choices in axis_levels.items():
             model.AddAllowedAssignments([counts[i]], [(v,) for v in choices])
         novelty = []
@@ -161,8 +167,10 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
                 continue
             observed = {(r["point"][i], r["point"][j]) for r in history}
             fresh = model.NewBoolVar(f"new_pair_{i}_{j}")
-            model.AddAllowedAssignments([counts[i], counts[j], fresh],
-                                        [(a, b, int((a, b) not in observed)) for a in axis_levels[i] for b in axis_levels[j]])
+            model.AddAllowedAssignments(
+                [counts[i], counts[j], fresh],
+                [(a, b, int((a, b) not in observed)) for a in axis_levels[i] for b in axis_levels[j]],
+            )
             novelty.append(fresh)
         # Lexicographic: cover the most unmeasured level pairs, then take
         # the fastest fitted point among those tied on experimental coverage.
@@ -170,10 +178,16 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
     elif strategy == "local":
         # Check nearby prefix boundaries on the actual measured winner. A
         # global smooth fit may undervalue a narrow scheduling improvement.
-        incumbent = min((r for r in history if "simulator_cycles" in r and
-                         (r.get("origin") == "seed" or not r.get("route_lane_refused")) and
-                         all(r["point"][i] == v for i, v in enumerate(seed) if i not in enabled)),
-                        key=lambda r: r["simulator_cycles"])
+        incumbent = min(
+            (
+                r
+                for r in history
+                if "simulator_cycles" in r
+                and (r.get("origin") == "seed" or not r.get("route_lane_refused"))
+                and all(r["point"][i] == v for i, v in enumerate(seed) if i not in enabled)
+            ),
+            key=lambda r: r["simulator_cycles"],
+        )
         differences = []
         for i in enabled:
             if i >= feature_count:
@@ -201,8 +215,7 @@ def propose(seed, groups, history, enabled, strategy="rank", memory=None):
         # A timeout on the ranking model leaves the domain open. Ask CP-SAT
         # for a legal unmeasured point with a much smaller satisfaction model.
         fallback = cp_model.CpModel()
-        candidates = [variable(fallback, i) if i in enabled
-                      else fallback.NewConstant(v) for i, v in enumerate(seed)]
+        candidates = [variable(fallback, i) if i in enabled else fallback.NewConstant(v) for i, v in enumerate(seed)]
         if memory is not None:
             memory.constrain(fallback, candidates, route_candidates)
         if strategy == "route_site":
@@ -246,8 +259,16 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
     def evaluate(point, origin, prediction=None, status=None):
         trial = options | _options(point)
         score = measure(rows, trial, point[0])
-        history.append({"point": list(point), "origin": origin, **_options(point), **score,
-                        "predicted_cycles": prediction, "solver_status": status})
+        history.append(
+            {
+                "point": list(point),
+                "origin": origin,
+                **_options(point),
+                **score,
+                "predicted_cycles": prediction,
+                "solver_status": status,
+            }
+        )
         seen.add(point)
         print(f"prefix {point} ({origin}): {score.get('simulator_cycles', 'over scratch budget')}", flush=True)
         return history[-1]
@@ -264,7 +285,7 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
             point = tuple(value if j == i else v for j, v in enumerate(seed))
             if point not in seen and point not in calibration:
                 calibration.append(point)
-    samples = calibration[:budget // 2]
+    samples = calibration[: budget // 2]
     for point in samples:
         evaluate(point, "calibration")
     exhausted = False
@@ -297,11 +318,17 @@ def search(rows, options, budget, axes=AXES, forest_height=10):
             n += 1
     # A control can differ from a partially fixed seed in a disabled axis.
     # It is a diagnostic in that case, never a result of the restricted search.
-    feasible = [r for r in history if "simulator_cycles" in r and
-                all(r["point"][i] == v for i, v in enumerate(seed) if i not in enabled)]
+    feasible = [
+        r
+        for r in history
+        if "simulator_cycles" in r and all(r["point"][i] == v for i, v in enumerate(seed) if i not in enabled)
+    ]
     winner = min(feasible, key=lambda r: r["simulator_cycles"])
     return options | _options(winner["point"]), {
-        "seed_cycles": initial["simulator_cycles"], "control_cycles": matched.get("simulator_cycles"),
-        "best_cycles": winner["simulator_cycles"], "axes": list(axes), "exhausted": exhausted,
+        "seed_cycles": initial["simulator_cycles"],
+        "control_cycles": matched.get("simulator_cycles"),
+        "best_cycles": winner["simulator_cycles"],
+        "axes": list(axes),
+        "exhausted": exhausted,
         "proposals": history,
     }

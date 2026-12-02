@@ -37,7 +37,6 @@ def test_credit_rejects_setup_overpayment_and_mismatched_grammar():
     with multiprocessing.get_context("spawn").Pool(1) as pool:
         certificate = pool.apply(derive_credit, (atoms, choices, setups))
     with pytest.raises(ValueError, match="allowance exceeds"):
-        verify_credit(atoms, choices, setups, certificate | {"allowances": [["first", "common", 4]]},
-                      horizon=1)
+        verify_credit(atoms, choices, setups, certificate | {"allowances": [["first", "common", 4]]}, horizon=1)
     with pytest.raises(ValueError, match="different resource grammar"):
         verify_credit(atoms | {"new": Work(load=1)}, choices, setups, certificate, horizon=1)

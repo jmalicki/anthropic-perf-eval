@@ -18,19 +18,12 @@ pub struct PressureThrottledPolicy {
 
 impl Default for PressureThrottledPolicy {
     fn default() -> Self {
-        PressureThrottledPolicy {
-            soft_threshold_fraction: 0.85,
-            alu_shift_suppress_threshold: 8,
-        }
+        PressureThrottledPolicy { soft_threshold_fraction: 0.85, alu_shift_suppress_threshold: 8 }
     }
 }
 
 impl PressurePolicy for PressureThrottledPolicy {
-    fn sort_ready(
-        &self,
-        candidates: &mut [SchedulingCandidate],
-        ctx: &SchedulingContext,
-    ) {
+    fn sort_ready(&self, candidates: &mut [SchedulingCandidate], ctx: &SchedulingContext) {
         let soft_threshold = (ctx.scratch_budget as f64 * self.soft_threshold_fraction) as usize;
         if ctx.live_words > soft_threshold {
             // Above soft threshold: sort by net pressure ascending (prefer ops

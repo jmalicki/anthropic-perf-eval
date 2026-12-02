@@ -1,4 +1,5 @@
 """scripts/shift_limit_diagnosis.py on a hand-made schedule."""
+
 import os
 import sys
 
@@ -23,8 +24,19 @@ def _schedule():
     ssa, ops = [], []
 
     def add(i, engine, opcode, cycle, rnd, deps=(), lanes=False, select=False):
-        ssa.append({"id": i, "engine": engine, "opcode": opcode, "dep_ids": list(deps), "cycle": cycle,
-                    "source_info": _si(rnd), "srcs": [], "dest": None, "var_type": "x"})
+        ssa.append(
+            {
+                "id": i,
+                "engine": engine,
+                "opcode": opcode,
+                "dep_ids": list(deps),
+                "cycle": cycle,
+                "source_info": _si(rnd),
+                "srcs": [],
+                "dest": None,
+                "var_type": "x",
+            }
+        )
         if lanes:
             for lane in range(8):
                 ops.append({"id": i * 1000 + lane, "engine": "alu", "opcode": opcode, "cycle": cycle})
@@ -73,6 +85,7 @@ def test_report_and_cli(tmp_path, capsys):
     assert "1 cycles above it = 1 shifts 'missing'" in text
     assert "identity V - s = 6T - I: holds" in text
     import json
+
     path = tmp_path / "s.json"
     path.write_text(json.dumps(_schedule()))
     assert main([str(path), "--floor", "2", "--no-static-bound"]) == 0
@@ -82,14 +95,39 @@ def test_report_and_cli(tmp_path, capsys):
 def test_ready_waits_for_the_last_lane_of_a_split_shift():
     """A split-shifted producer (lanes in cycles 0 and 1) is ready for its consumer at cycle 2,
     not 1: the consumer issued at cycle 2 did not wait (review of #76)."""
-    ssa = [{"id": 0, "engine": "valu", "opcode": "^", "dep_ids": [], "cycle": 1, "source_info": _si(0),
-            "srcs": [], "dest": None, "var_type": "x"},
-           {"id": 1, "engine": "valu", "opcode": "^", "dep_ids": [0], "cycle": 2, "source_info": _si(0),
-            "srcs": [], "dest": None, "var_type": "x"}]
+    ssa = [
+        {
+            "id": 0,
+            "engine": "valu",
+            "opcode": "^",
+            "dep_ids": [],
+            "cycle": 1,
+            "source_info": _si(0),
+            "srcs": [],
+            "dest": None,
+            "var_type": "x",
+        },
+        {
+            "id": 1,
+            "engine": "valu",
+            "opcode": "^",
+            "dep_ids": [0],
+            "cycle": 2,
+            "source_info": _si(0),
+            "srcs": [],
+            "dest": None,
+            "var_type": "x",
+        },
+    ]
     ops = [{"id": lane, "engine": "alu", "opcode": "^", "cycle": 0 if lane < 4 else 1} for lane in range(8)]
     ops.append({"id": 1, "engine": "valu", "opcode": "^", "cycle": 2})
-    d = {"total_cycles": 3, "ops": ops, "ssa_ops": ssa, "peak_live_words": 0,
-         "shifted_alu_cycles": {"0": [0, 0, 0, 0, 1, 1, 1, 1]}}
+    d = {
+        "total_cycles": 3,
+        "ops": ops,
+        "ssa_ops": ssa,
+        "peak_live_words": 0,
+        "shifted_alu_cycles": {"0": [0, 0, 0, 0, 1, 1, 1, 1]},
+    }
     a = analyze(d)
     assert a["shifted"] == 1
     assert a["bands"]["r0-4"]["ready_wait"] == 0
@@ -123,13 +161,36 @@ def test_two_op_select_finishes_at_its_multiply_add():
     `ssa_id + 1000000`; it resolves to the select through `from_select_choice`, so the select
     finishes at the multiply_add and a consumer issued the cycle after it did not wait."""
     si = _si(6)
-    ssa = [{"id": 0, "engine": "flow", "opcode": "select_choice", "dep_ids": [], "cycle": 0,
-            "source_info": si, "srcs": [], "dest": None, "var_type": "x", "select_fma_vector_ops": 2},
-           {"id": 1, "engine": "valu", "opcode": "^", "dep_ids": [0], "cycle": 2, "source_info": si,
-            "srcs": [], "dest": None, "var_type": "x"}]
-    ops = [{"id": 0, "engine": "valu", "opcode": "-", "cycle": 0, "from_select_choice": 0},
-           {"id": 1000000, "engine": "valu", "opcode": "multiply_add", "cycle": 1, "from_select_choice": 0},
-           {"id": 1, "engine": "valu", "opcode": "^", "cycle": 2}]
+    ssa = [
+        {
+            "id": 0,
+            "engine": "flow",
+            "opcode": "select_choice",
+            "dep_ids": [],
+            "cycle": 0,
+            "source_info": si,
+            "srcs": [],
+            "dest": None,
+            "var_type": "x",
+            "select_fma_vector_ops": 2,
+        },
+        {
+            "id": 1,
+            "engine": "valu",
+            "opcode": "^",
+            "dep_ids": [0],
+            "cycle": 2,
+            "source_info": si,
+            "srcs": [],
+            "dest": None,
+            "var_type": "x",
+        },
+    ]
+    ops = [
+        {"id": 0, "engine": "valu", "opcode": "-", "cycle": 0, "from_select_choice": 0},
+        {"id": 1000000, "engine": "valu", "opcode": "multiply_add", "cycle": 1, "from_select_choice": 0},
+        {"id": 1, "engine": "valu", "opcode": "^", "cycle": 2},
+    ]
     a = analyze({"total_cycles": 3, "ops": ops, "ssa_ops": ssa, "peak_live_words": 0})
     assert a["bands"]["r5-10"]["ready_wait"] == 0
 
@@ -137,8 +198,20 @@ def test_two_op_select_finishes_at_its_multiply_add():
 def test_cycle_with_only_a_vector_select_belongs_to_its_round():
     """Review of #76 (second pass): a cycle whose only vector work is a round-6 select lowered
     to a multiply_add is attributed to r5-10, not setup."""
-    ssa = [{"id": 0, "engine": "flow", "opcode": "select_choice", "dep_ids": [], "cycle": 0,
-            "source_info": _si(6), "srcs": [], "dest": None, "var_type": "x", "select_fma_vector_ops": 1}]
+    ssa = [
+        {
+            "id": 0,
+            "engine": "flow",
+            "opcode": "select_choice",
+            "dep_ids": [],
+            "cycle": 0,
+            "source_info": _si(6),
+            "srcs": [],
+            "dest": None,
+            "var_type": "x",
+            "select_fma_vector_ops": 1,
+        }
+    ]
     ops = [{"id": 0, "engine": "valu", "opcode": "multiply_add", "cycle": 0, "from_select_choice": 0}]
     a = analyze({"total_cycles": 1, "ops": ops, "ssa_ops": ssa, "peak_live_words": 0})
     assert a["bands"]["r5-10"]["cycles"] == 1 and a["bands"]["setup"]["cycles"] == 0
@@ -149,8 +222,19 @@ def test_eliminated_vbroadcasts_are_not_vector_ops():
     """Review of #76 (second pass): a vbroadcast removed by broadcast elimination has no
     lowered op; counting it breaks V - s = 6T - I."""
     d = _schedule()
-    d["ssa_ops"].append({"id": 20, "engine": "valu", "opcode": "vbroadcast", "dep_ids": [], "cycle": 0,
-                         "source_info": _si(None), "srcs": [], "dest": None, "var_type": "x"})
+    d["ssa_ops"].append(
+        {
+            "id": 20,
+            "engine": "valu",
+            "opcode": "vbroadcast",
+            "dep_ids": [],
+            "cycle": 0,
+            "source_info": _si(None),
+            "srcs": [],
+            "dest": None,
+            "var_type": "x",
+        }
+    )
     d["eliminated_vbroadcast_ops"] = [20]
     a = analyze(d)
     assert a["vector_ops"] == 14 and a["identity_holds"]

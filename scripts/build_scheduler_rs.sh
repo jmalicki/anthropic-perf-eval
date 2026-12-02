@@ -26,4 +26,5 @@ if [ -z "${PYO3_PYTHON}" ] && [ -x ".venv/bin/python" ]; then
   export PYO3_PYTHON="$(pwd)/.venv/bin/python"
 fi
 
-BUILD_FROM_PROJECT_ROOT=1 uv run maturin develop --manifest-path scheduler_rs/Cargo.toml "$@"
+# In CI (CI=true): --locked (fail rather than re-resolve if Cargo.lock does not match Cargo.toml).
+BUILD_FROM_PROJECT_ROOT=1 uv run maturin develop --manifest-path scheduler_rs/Cargo.toml ${CI:+--locked} "$@"

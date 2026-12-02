@@ -303,26 +303,30 @@ def main():
             other_max = max(ssa_cycle.get(d, 0) for d in other_deps) if other_deps else -1
             new_consumer_earliest = max(best_earliest, other_max) + 1
             if new_consumer_earliest < c_cycle:
-                free_at_new = SLOT_LIMITS["alu"] - alu_per_cycle[new_consumer_earliest] if new_consumer_earliest < total_cycles else 0
+                free_at_new = (
+                    SLOT_LIMITS["alu"] - alu_per_cycle[new_consumer_earliest]
+                    if new_consumer_earliest < total_cycles
+                    else 0
+                )
                 eng = (consumer.get("engine") or "").lower()
                 slot_lim = SLOT_LIMITS.get(eng, SLOT_LIMITS["alu"])
-                free_at_new = slot_lim - (
-                    alu_per_cycle[new_consumer_earliest] if eng == "alu" else 0
-                )  # simplified
+                free_at_new = slot_lim - (alu_per_cycle[new_consumer_earliest] if eng == "alu" else 0)  # simplified
                 consumer_moves.append((c_id, c_cycle, new_consumer_earliest, free_at_new >= 1, eng))
                 if free_at_new >= 1:
                     consumer_could_move += 1
 
-        opportunities.append({
-            "op_id": op_id,
-            "value": value,
-            "current_cycle": cycle,
-            "earliest_alu_cycle": best_earliest,
-            "encoding": f"{enc_type}({dep_a}, {dep_b})",
-            "free_alu_at_earliest": free_alu,
-            "has_slot": has_slot,
-            "consumer_moves": consumer_moves,
-        })
+        opportunities.append(
+            {
+                "op_id": op_id,
+                "value": value,
+                "current_cycle": cycle,
+                "earliest_alu_cycle": best_earliest,
+                "encoding": f"{enc_type}({dep_a}, {dep_b})",
+                "free_alu_at_earliest": free_alu,
+                "has_slot": has_slot,
+                "consumer_moves": consumer_moves,
+            }
+        )
 
     print("=== ALU-derived ConstChoice opportunity analysis ===\n")
     print(f"Total ConstChoice ops: {total_const_choice}")
@@ -333,12 +337,16 @@ def main():
     if opportunities:
         print("Opportunities (ConstChoice ops that could use ALU-derived and move earlier):\n")
         for o in opportunities[:20]:
-            print(f"  Op {o['op_id']} value={o['value']}: cycle {o['current_cycle']} -> {o['earliest_alu_cycle']} "
-                  f"via {o['encoding']} | ALU free at earliest: {o['free_alu_at_earliest']}/12 "
-                  f"({'yes' if o['has_slot'] else 'no slot'})")
+            print(
+                f"  Op {o['op_id']} value={o['value']}: cycle {o['current_cycle']} -> {o['earliest_alu_cycle']} "
+                f"via {o['encoding']} | ALU free at earliest: {o['free_alu_at_earliest']}/12 "
+                f"({'yes' if o['has_slot'] else 'no slot'})"
+            )
             for cm in o["consumer_moves"][:3]:
-                print(f"    -> consumer op {cm[0]} could move {cm[1]} -> {cm[2]} "
-                      f"({'slot ok' if cm[3] else 'no slot'}) engine={cm[4]}")
+                print(
+                    f"    -> consumer op {cm[0]} could move {cm[1]} -> {cm[2]} "
+                    f"({'slot ok' if cm[3] else 'no slot'}) engine={cm[4]}"
+                )
         if len(opportunities) > 20:
             print(f"  ... and {len(opportunities) - 20} more")
     else:

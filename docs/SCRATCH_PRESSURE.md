@@ -153,6 +153,8 @@ Methods:
 
 ### Priority Modes
 
+> **Historical note:** the non-SSA ("legacy Op") scheduler in `scheduler_rs/src/scheduler.rs` (`PriorityMode`, `compute_priority`, `ScratchPressureTracker`) was removed in #256 (2026-12-01). This section describes that removed scheduler; the SSA greedy (`kernel_builder/ssa_greedy/`) uses pressure policies instead.
+
 LUC is integrated as a tie-breaker for **all** priority modes:
 
 ```rust

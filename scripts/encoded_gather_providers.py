@@ -1,4 +1,5 @@
 """Whole-level gather representations on the native emission graph."""
+
 from dataclasses import replace
 
 from problem import HASH_STAGES, VLEN
@@ -30,8 +31,10 @@ def discover(graph, native_sites, depth, batch, seed):
     if seed == "raw":
         for ops in regions.values():
             for op in ops:
-                if op["engine"] == "valu" and op["opcode"] == "^" and any(
-                    facts.const(_vid(src)) == mask for src in op["srcs"]
+                if (
+                    op["engine"] == "valu"
+                    and op["opcode"] == "^"
+                    and any(facts.const(_vid(src)) == mask for src in op["srcs"])
                 ):
                     charged.add(op["id"])
                     break
@@ -39,24 +42,27 @@ def discover(graph, native_sites, depth, batch, seed):
     inputs = [Port(f"tree:{depth}", "memory:u32:raw")]
     outputs = [Port(f"tree-restored:{depth}", "memory:u32:raw")]
     for rnd, group in grouped:
-        inputs.extend((Port(f"state:{rnd}:{group}", "v8:u32:lazy"),
-                       Port(f"index:{rnd}:{group}", "v8:u32:index")))
+        inputs.extend((Port(f"state:{rnd}:{group}", "v8:u32:lazy"), Port(f"index:{rnd}:{group}", "v8:u32:index")))
         outputs.append(Port(f"mixed:{rnd}:{group}", "v8:u32:hash-input"))
     chunks = width // VLEN
-    family = {"raw": (Work(valu=len(charged)), ()),
-              "tree": (Work(), ("prepare-tree", "restore-tree"))}
+    family = {"raw": (Work(valu=len(charged)), ()), "tree": (Work(), ("prepare-tree", "restore-tree"))}
     if width <= batch:
         family["values"] = Work(), ("prepare-values",)
     constructor = Work(valu=chunks, load=chunks, store=chunks)
     setups = tuple(Setup(name, constructor) for name in sorted({s for _, setup in family.values() for s in setup}))
-    providers = tuple(Provider(name, tuple(inputs), tuple(outputs), work, setup)
-                      for name, (work, setup) in family.items())
+    providers = tuple(
+        Provider(name, tuple(inputs), tuple(outputs), work, setup) for name, (work, setup) in family.items()
+    )
     # This constructor covers all consumers atomically, so incompatible stores
     # to the original tree and the borrowing values buffer cannot be mixed.
     baseline = seed if seed in family else "raw"
     problem = Problem(tuple(inputs), tuple(outputs), providers, (baseline,), setups)
-    return problem, {"sites": [list(site) for site in grouped], "raw_correction_ops": sorted(charged),
-                     "constructor_vectors": chunks, "available": list(family)}
+    return problem, {
+        "sites": [list(site) for site in grouped],
+        "raw_correction_ops": sorted(charged),
+        "constructor_vectors": chunks,
+        "available": list(family),
+    }
 
 
 def rank(problem, incumbent, budget):

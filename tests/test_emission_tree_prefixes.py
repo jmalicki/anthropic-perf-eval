@@ -14,8 +14,11 @@ def test_joint_search_can_win_when_both_single_axes_lose(monkeypatch):
         if left == groups:
             return {"scratch_exceeded": True}
         score = 100 + raw + left + right - 6 * min(raw, max(left, right))
-        return {"simulator_cycles": score, "scheduled_cycles": score - 2,
-                "demand": dict.fromkeys(prefixes.CAPACITY, 20)}
+        return {
+            "simulator_cycles": score,
+            "scheduled_cycles": score - 2,
+            "demand": dict.fromkeys(prefixes.CAPACITY, 20),
+        }
 
     monkeypatch.setattr(prefixes, "measure", measure)
     best, trace = prefixes.search(rows, {"packet_groups": 2}, 16, ("root", "shallow"))
@@ -30,8 +33,11 @@ def test_joint_search_can_win_when_both_single_axes_lose(monkeypatch):
 
 
 def test_prefix_replay_handles_old_seed_and_infeasible_matched_control(monkeypatch):
-    seed = {"raw_root_groups": 2, "shallow_packet_groups": [1, 0],
-            "build_options": {"packet_groups": 3, "raw_root_groups": 0, "shallow_packet_groups": []}}
+    seed = {
+        "raw_root_groups": 2,
+        "shallow_packet_groups": [1, 0],
+        "build_options": {"packet_groups": 3, "raw_root_groups": 0, "shallow_packet_groups": []},
+    }
     opts = seed_packet_options(seed)
     assert opts == {"packet_groups": 3, "raw_root_groups": 2, "shallow_packet_groups": [1, 0]}
     assert seed_packet_options({"build_options": opts}) == opts
@@ -56,11 +62,22 @@ def test_full_size_prefix_model_returns_a_ranked_feasible_point():
     import multiprocessing
 
     seed = (23, 32, 4, 4)
-    points = [(seed, 957), ((23, 0, 0, 0), 961), ((16, 32, 4, 4), 978),
-              ((23, 16, 4, 4), 959), ((23, 32, 16, 4), 969), ((0, 1, 1, 1), 1039)]
-    history = [{"point": list(p), "simulator_cycles": cycles,
-                "demand": {"load": 2 * cycles - 20, "flow": cycles - 10,
-                           "compute": 30 * cycles, "store": 60}} for p, cycles in points]
+    points = [
+        (seed, 957),
+        ((23, 0, 0, 0), 961),
+        ((16, 32, 4, 4), 978),
+        ((23, 16, 4, 4), 959),
+        ((23, 32, 16, 4), 969),
+        ((0, 1, 1, 1), 1039),
+    ]
+    history = [
+        {
+            "point": list(p),
+            "simulator_cycles": cycles,
+            "demand": {"load": 2 * cycles - 20, "flow": cycles - 10, "compute": 30 * cycles, "store": 60},
+        }
+        for p, cycles in points
+    ]
     with multiprocessing.get_context("spawn").Pool(1) as pool:
         pending = pool.apply_async(prefixes.propose, (seed, 32, history, list(range(4))))
         point, predicted, status = pending.get(timeout=20)
@@ -75,9 +92,10 @@ def test_interaction_design_covers_unmeasured_level_pairs_before_repeating():
     groups = 8
     seed = (4, 0, 0)
     history = []
+
     def add(point):
-        history.append({"point": list(point), "simulator_cycles": 100,
-                        "demand": dict.fromkeys(prefixes.CAPACITY, 20)})
+        history.append({"point": list(point), "simulator_cycles": 100, "demand": dict.fromkeys(prefixes.CAPACITY, 20)})
+
     add(seed)
     with multiprocessing.get_context("spawn").Pool(1) as pool:
         # With two eligible axes, all four corners are covered exactly once,

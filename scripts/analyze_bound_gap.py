@@ -94,8 +94,12 @@ def section_bound(d, ssa_by_id):
     print(f"non-shiftable vector ops      : {fixed} (multiply_add, vbroadcast) -> {fixed / 6:.1f} cycles alone")
 
     # Same search as compute_capacity_lower_bound_global (bounds.rs), z FMA selects cost 2 VALU.
-    load_fixed = load + sum(1 for o, s, _ in ops if o["engine"] == "flow" and s["opcode"] == "const_choice") - const_choice
-    flow_fixed = flow - sum(1 for o, s, _ in ops if o["engine"] == "flow" and s["opcode"] == "const_choice") - select_choice
+    load_fixed = (
+        load + sum(1 for o, s, _ in ops if o["engine"] == "flow" and s["opcode"] == "const_choice") - const_choice
+    )
+    flow_fixed = (
+        flow - sum(1 for o, s, _ in ops if o["engine"] == "flow" and s["opcode"] == "const_choice") - select_choice
+    )
     best = None
     for z in (0, select_choice):  # extremes; VALU term is monotone in z, flow term anti-monotone
         for y in (0, const_choice):
@@ -151,8 +155,10 @@ def section_budget(ops):
         tot["flow"] += fl
         for p in row:
             tot[p] += row[p]
-        print(f"| {r} | {LEVELS[r]} | {kinds[r]} | {row['xor']:.0f} | {row['hash']:.0f} | {row['branch']:.0f} | "
-              f"{row['tree_access']:.0f} | {t:.0f} | {t / N_GROUPS:.2f} | {ld} | {fl} |")
+        print(
+            f"| {r} | {LEVELS[r]} | {kinds[r]} | {row['xor']:.0f} | {row['hash']:.0f} | {row['branch']:.0f} | "
+            f"{row['tree_access']:.0f} | {t:.0f} | {t / N_GROUPS:.2f} | {ld} | {fl} |"
+        )
     other = collections.Counter()
     for (r, p), c in per.items():
         if r is None:
@@ -161,21 +167,34 @@ def section_budget(ops):
             other["flow"] += c["flow"]
             other["store"] += c["store"]
             print(f"| - | - | {p} | | | | | {veq(c):.1f} | | {c['load']} | {c['flow']} |")
-    print(f"| all rounds | | | {tot['xor']:.0f} | {tot['hash']:.0f} | {tot['branch']:.0f} | {tot['tree_access']:.0f} | "
-          f"{tot['veq']:.0f} | {tot['veq'] / N_GROUPS / ROUNDS:.2f} per group-round | {tot['load']} | {tot['flow']} |")
+    print(
+        f"| all rounds | | | {tot['xor']:.0f} | {tot['hash']:.0f} | {tot['branch']:.0f} | {tot['tree_access']:.0f} | "
+        f"{tot['veq']:.0f} | {tot['veq'] / N_GROUPS / ROUNDS:.2f} per group-round | {tot['load']} | {tot['flow']} |"
+    )
     grand = tot["veq"] + other["veq"]
     print(f"\nTOTAL veq = {grand:.2f}   loads = {tot['load'] + other['load']}   flow = {tot['flow'] + other['flow']}")
     for T in (1100, 1000, 863):
-        print(f"budget at {T:>4} cycles: veq <= {T * VEQ_PER_CYCLE:.0f} ({T * VEQ_PER_CYCLE / 512:.2f} per group-round), "
-              f"loads <= {2 * T}, flow <= {T};  our excess veq = {grand - T * VEQ_PER_CYCLE:.0f}, "
-              f"excess loads = {tot['load'] + other['load'] - 2 * T}")
+        print(
+            f"budget at {T:>4} cycles: veq <= {T * VEQ_PER_CYCLE:.0f} ({T * VEQ_PER_CYCLE / 512:.2f} per group-round), "
+            f"loads <= {2 * T}, flow <= {T};  our excess veq = {grand - T * VEQ_PER_CYCLE:.0f}, "
+            f"excess loads = {tot['load'] + other['load'] - 2 * T}"
+        )
 
 
 # ----------------------------------------------------------------------------
 # 3. Design model: op counts and capacity floors for alternative emissions
 # ----------------------------------------------------------------------------
-def design(name, gather_rounds, hash_ops=10, overhead_veq=60, overhead_loads=40, overhead_flow=10,
-           addr_ops=1, c5_in_gather=1, verbose=True):
+def design(
+    name,
+    gather_rounds,
+    hash_ops=10,
+    overhead_veq=60,
+    overhead_loads=40,
+    overhead_flow=10,
+    addr_ops=1,
+    c5_in_gather=1,
+    verbose=True,
+):
     """Per-group op model for a kernel that keeps one scalar load per lane per gathered round.
 
     gather_rounds: dict round -> number of groups (0..32) that gather in that round; the other
@@ -216,14 +235,18 @@ def design(name, gather_rounds, hash_ops=10, overhead_veq=60, overhead_loads=40,
             break
         T += 1
     if verbose:
-        print(f"| {name} | {veq:.0f} | {selects:.0f} | {loads:.0f} | {math.ceil(loads / 2)} | "
-              f"{math.ceil((veq + selects) / (VEQ_PER_CYCLE + 1))} | **{T}** |")
+        print(
+            f"| {name} | {veq:.0f} | {selects:.0f} | {loads:.0f} | {math.ceil(loads / 2)} | "
+            f"{math.ceil((veq + selects) / (VEQ_PER_CYCLE + 1))} | **{T}** |"
+        )
     return T, veq, selects, loads
 
 
 def section_designs():
     hr("3. Composed designs (capacity floors, not achieved schedules)")
-    print("| Design | vector ops excl. selects | 2-way selects | loads | load floor | ALU+flow floor | capacity floor |")
+    print(
+        "| Design | vector ops excl. selects | 2-way selects | loads | load floor | ALU+flow floor | capacity floor |"
+    )
     print("|---|---|---|---|---|---|---|")
     full = N_GROUPS
     deep = {r: full for r in range(5, 11)}
@@ -238,12 +261,13 @@ def section_designs():
                 best = (T, g4, g15)
     T, g4, g15 = best
     design(f"C1: best mix (level 4 gathered by {g4} groups in round 4, {g15} in round 15)", {**deep, 4: g4, 15: g15})
-    design("C2: C0 with selection free of charge (not achievable; shows the residual)", deep,
-           overhead_flow=-10**6)
+    design("C2: C0 with selection free of charge (not achievable; shows the residual)", deep, overhead_flow=-(10**6))
     design("C3: C0 with hypothetical 9-op hash (no identity known)", deep, hash_ops=9)
     print("\nEvery row keeps one scalar `load` per lane per gathered round. None reaches 863:")
-    print(f"  863 * 7.5 = {863 * 7.5:.0f} vector-op equivalents; fixed work alone (xor+hash+bits+final) is "
-          f"{N_GROUPS * (16 * 11 + 14 + 1)} -> {N_GROUPS * (16 * 11 + 14 + 1) / 7.5:.0f} cycles.")
+    print(
+        f"  863 * 7.5 = {863 * 7.5:.0f} vector-op equivalents; fixed work alone (xor+hash+bits+final) is "
+        f"{N_GROUPS * (16 * 11 + 14 + 1)} -> {N_GROUPS * (16 * 11 + 14 + 1) / 7.5:.0f} cycles."
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -352,25 +376,43 @@ def section_z3():
         if name in MOVED_TO_REWRITES:
             _, result, _, _ = fn()
             want = "sat" if name in rewrites.EXPECT_SAT else "unsat"
-            print(f"  [{'PROVED' if result == want else 'NOT PROVED: ' + result}] {name}: {desc}  "
-                  f"(verification/rewrites.py)", flush=True)
+            print(
+                f"  [{'PROVED' if result == want else 'NOT PROVED: ' + result}] {name}: {desc}  "
+                f"(verification/rewrites.py)",
+                flush=True,
+            )
 
     checks = [
         # The whole-hash equivalence in one query times out (three nested multiplies), so it is
         # proved stage by stage; stages 1 and 5 are used unchanged, so composing is substitution.
         ("stage 0 == 4097a + C0  [1 multiply_add]", ref_stage(x, 0) != K(4097) * x + K(C0), []),
         ("stage 4 == 9a + C4  [1 multiply_add]", ref_stage(x, 4) != K(9) * x + K(C4), []),
-        ("stage 5 == (a ^ (a>>16)) ^ C5  [constant can be applied later]",
-         ref_stage(x, 5) != (x ^ sh(x, 16)) ^ K(C5), []),
+        (
+            "stage 5 == (a ^ (a>>16)) ^ C5  [constant can be applied later]",
+            ref_stage(x, 5) != (x ^ sh(x, 16)) ^ K(C5),
+            [],
+        ),
         ("parity(reference hash) == 1 - parity(lazy hash)", (ref_hash(x) & 1) != 1 - (lz & 1), []),
-        ("1-based index: j=idx+1, next j == 2j + bit  [2 ops: and, multiply_add]",
-         (2 * (j - 1) + 1 + (v & 1)) + 1 != 2 * j + (v & 1), []),
-        ("pointer form: p=idx+F, next p == 2p + bit + (1-F)  [3 ops, no address add]",
-         (2 * (j - F) + 1 + (v & 1)) + F != 2 * j + (v & 1) + (1 - F), []),
-        ("v | 0xFFFFFFFE == (v & 1) - 2  [bit plus constant in one op, only for -2]",
-         (v | K(0xFFFFFFFE)) != (v & 1) - 2, []),
-        ("early branch bit: bit16(65545*y + C4) == NOT bit0(lazy hash), y = stage-4 input",
-         z3.Extract(16, 16, K(65545) * st4 + K(C4)) != ~z3.Extract(0, 0, lz), []),
+        (
+            "1-based index: j=idx+1, next j == 2j + bit  [2 ops: and, multiply_add]",
+            (2 * (j - 1) + 1 + (v & 1)) + 1 != 2 * j + (v & 1),
+            [],
+        ),
+        (
+            "pointer form: p=idx+F, next p == 2p + bit + (1-F)  [3 ops, no address add]",
+            (2 * (j - F) + 1 + (v & 1)) + F != 2 * j + (v & 1) + (1 - F),
+            [],
+        ),
+        (
+            "v | 0xFFFFFFFE == (v & 1) - 2  [bit plus constant in one op, only for -2]",
+            (v | K(0xFFFFFFFE)) != (v & 1) - 2,
+            [],
+        ),
+        (
+            "early branch bit: bit16(65545*y + C4) == NOT bit0(lazy hash), y = stage-4 input",
+            z3.Extract(16, 16, K(65545) * st4 + K(C4)) != ~z3.Extract(0, 0, lz),
+            [],
+        ),
     ]
     for name, neg, assume in checks:
         sv = z3.Solver()
@@ -388,26 +430,45 @@ def section_z3():
     for cname, cval in (("C1", C1), ("C5", C5)):
         sv = z3.Solver()
         sv.add(*[(K(p) ^ K(cval)) == K(p) + kk for p in pts])
-        print(f"  [{'NO SUCH CONSTANT' if sv.check() == z3.unsat else 'EXISTS?'}] "
-              f"k with (a ^ {cname}) == a + k for all a  (would fold that xor into the preceding multiply_add)")
+        print(
+            f"  [{'NO SUCH CONSTANT' if sv.check() == z3.unsat else 'EXISTS?'}] "
+            f"k with (a ^ {cname}) == a + k for all a  (would fold that xor into the preceding multiply_add)"
+        )
     m = z3.BitVec("m", 32)
     for base in (7, 8):
-        for opname, f in (("&", lambda q: q & m), ("|", lambda q: q | m), ("^", lambda q: q ^ m),
-                          ("+", lambda q: q + m), ("*", lambda q: q * m), ("%", lambda q: z3.URem(q, m))):
+        for opname, f in (
+            ("&", lambda q: q & m),
+            ("|", lambda q: q | m),
+            ("^", lambda q: q ^ m),
+            ("+", lambda q: q + m),
+            ("*", lambda q: q * m),
+            ("%", lambda q: z3.URem(q, m)),
+        ):
             sv = z3.Solver()
             sv.add(*[f(K(p)) == K((p & 1) + 1 - base) for p in pts])
-            print(f"  [{'NO SUCH MASK' if sv.check() == z3.unsat else 'EXISTS?'}] "
-                  f"m with (v {opname} m) == (v & 1) + 1 - {base} for all v  (2-op pointer update, tree base {base})")
+            print(
+                f"  [{'NO SUCH MASK' if sv.check() == z3.unsat else 'EXISTS?'}] "
+                f"m with (v {opname} m) == (v & 1) + 1 - {base} for all v  (2-op pointer update, tree base {base})"
+            )
     # Address-free gather by vload (phase 2 of docs/EMISSION_STRUCTURE_MODEL.md). A vload at
     # p = idx + F leaves tree[idx] in a fixed word for any F = forest_p - w, w in 0..7, so F is
     # 1 to 8 here. The true branch bit is 1 - (lazy & 1) (parity check above), so the update
     # p' = 2p + bit + 1 - F needs one op giving (2 - F) - (v & 1). No single op does, with the
     # constant on either side: the update stays 3 ops, so removing the address add saves nothing.
-    ops = (("&", lambda a, b: a & b), ("|", lambda a, b: a | b), ("^", lambda a, b: a ^ b),
-           ("+", lambda a, b: a + b), ("-", lambda a, b: a - b), ("*", lambda a, b: a * b),
-           ("%", lambda a, b: z3.URem(a, b)), ("//", lambda a, b: z3.UDiv(a, b)),
-           ("<<", lambda a, b: a << b), (">>", lambda a, b: z3.LShR(a, b)),
-           ("<", lambda a, b: z3.If(z3.ULT(a, b), K(1), K(0))), ("==", lambda a, b: z3.If(a == b, K(1), K(0))))
+    ops = (
+        ("&", lambda a, b: a & b),
+        ("|", lambda a, b: a | b),
+        ("^", lambda a, b: a ^ b),
+        ("+", lambda a, b: a + b),
+        ("-", lambda a, b: a - b),
+        ("*", lambda a, b: a * b),
+        ("%", lambda a, b: z3.URem(a, b)),
+        ("//", lambda a, b: z3.UDiv(a, b)),
+        ("<<", lambda a, b: a << b),
+        (">>", lambda a, b: z3.LShR(a, b)),
+        ("<", lambda a, b: z3.If(z3.ULT(a, b), K(1), K(0))),
+        ("==", lambda a, b: z3.If(a == b, K(1), K(0))),
+    )
     found = []
     for f_base in range(1, 9):
         target = lambda p: K(((2 - f_base) - (p & 1)) & M32)  # noqa: E731
@@ -417,16 +478,20 @@ def section_z3():
                 sv.add(*[g(K(p)) == target(p) for p in pts])
                 if sv.check() != z3.unsat:
                     found.append(f"F={f_base} {side} with {opname}")
-    print(f"  [{'NO SUCH OP' if not found else 'EXISTS? ' + ', '.join(found)}] one op with a constant m giving "
-          f"(2 - F) - (v & 1) for all v, F = 1..8, either operand order  (address-free vload index update)")
+    print(
+        f"  [{'NO SUCH OP' if not found else 'EXISTS? ' + ', '.join(found)}] one op with a constant m giving "
+        f"(2 - F) - (v & 1) for all v, F = 1..8, either operand order  (address-free vload index update)"
+    )
     # Folding the node XOR into hash stage 0 (value x, node y): the multiply_add would have to
     # compute (x ^ y) * 4097 + C0 from x and a per-node precomputed term, i.e. be affine in x
     # and y. No constants a, b, c make it so on a handful of points, so no fold exists.
     a_, b_, c_ = z3.BitVecs("fa fb fc", 32)
     sv = z3.Solver()
     sv.add(*[(K(p) ^ K(q)) * K(4097) + K(C0) == a_ * K(p) + b_ * K(q) + c_ for p in pts[:6] for q in pts[:6]])
-    print(f"  [{'NO SUCH FOLD' if sv.check() == z3.unsat else 'EXISTS?'}] a, b, c with (x ^ y) * 4097 + C0 == "
-          f"a*x + b*y + c for all x, y  (node XOR folded into the stage-0 multiply_add)")
+    print(
+        f"  [{'NO SUCH FOLD' if sv.check() == z3.unsat else 'EXISTS?'}] a, b, c with (x ^ y) * 4097 + C0 == "
+        f"a*x + b*y + c for all x, y  (node XOR folded into the stage-0 multiply_add)"
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -447,8 +512,10 @@ def section_external(path):
             cur = m.group(1)
         m = pat.match(line)
         if m:
-            op = next((put.search(lines[k]).group(2) for k in range(i + 1, min(i + 6, len(lines)))
-                       if put.search(lines[k])), "?")
+            op = next(
+                (put.search(lines[k]).group(2) for k in range(i + 1, min(i + 6, len(lines))) if put.search(lines[k])),
+                "?",
+            )
             eng[m.group(3)] += int(m.group(2))
             by[(cur, m.group(1), m.group(3), op)] += int(m.group(2))
     m = re.search(r"range\((\d+)\)\]", "\n".join(lines[:60]))
@@ -456,7 +523,9 @@ def section_external(path):
     print(f"declared cycles: {cycles}; ops by engine: {dict(eng)}; total {sum(eng.values())}")
     veq = eng["VALU"] + eng["ALU"] / 8
     print(f"vector-op equivalents: {eng['VALU']} + {eng['ALU']}/8 = {veq:.2f} -> {veq / VEQ_PER_CYCLE:.1f} cycles")
-    print(f"load floor {math.ceil(eng['LOAD'] / 2)}, flow floor {eng['FLOW']}, store floor {math.ceil(eng['STORE'] / 2)}")
+    print(
+        f"load floor {math.ceil(eng['LOAD'] / 2)}, flow floor {eng['FLOW']}, store floor {math.ceil(eng['STORE'] / 2)}"
+    )
     if cycles:
         for e, capn in (("VALU", 6), ("ALU", 12), ("LOAD", 2), ("STORE", 2), ("FLOW", 1)):
             print(f"  {e:5s} utilisation {eng[e] / (capn * cycles):.1%}")

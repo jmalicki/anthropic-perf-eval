@@ -20,8 +20,7 @@ def propose(catalog, seen):
     mask = model.NewIntVar(0, 7, "payload_mask")
     shared = model.NewBoolVar("share_addresses")
     rank = model.NewIntVar(0, len(catalog) - 1, "coverage_order")
-    model.AddAllowedAssignments([family, mask, shared, rank],
-                                [(*point, i) for i, point in enumerate(catalog)])
+    model.AddAllowedAssignments([family, mask, shared, rank], [(*point, i) for i, point in enumerate(catalog)])
     if seen:
         model.AddForbiddenAssignments([family, mask, shared], seen)
     model.Minimize(rank)
@@ -42,18 +41,15 @@ def enumerate_catalog(discovery, limit):
             continue
         placements = discovery["shared_route_candidates"][family][1]
         masks = {placement[0] for placement in placements}
-        eligible_pairs = [(left, right) for left, right in ((0, 1), (0, 2), (1, 2))
-                          if ((1 << left) | (1 << right)) in masks]
+        eligible_pairs = [
+            (left, right) for left, right in ((0, 1), (0, 2), (1, 2)) if ((1 << left) | (1 << right)) in masks
+        ]
         left, right = min(eligible_pairs, key=lambda p: (abs(issue[p[0]] - issue[p[1]]), p))
         span = max(issue) - min(issue)
         pair_mask = (1 << left) | (1 << right)
-        ranked.append((abs(issue[left] - issue[right]), span, family,
-                       (pair_mask, 7) if 7 in masks else (pair_mask,)))
+        ranked.append((abs(issue[left] - issue[right]), span, family, (pair_mask, 7) if 7 in masks else (pair_mask,)))
     return [(-1, 0, 0)] + [
-        (family, mask, shared)
-        for _, _, family, masks in sorted(ranked)[:limit]
-        for mask in masks
-        for shared in (0, 1)
+        (family, mask, shared) for _, _, family, masks in sorted(ranked)[:limit] for mask in masks for shared in (0, 1)
     ]
 
 
@@ -72,8 +68,11 @@ def measure(plan, point=None, *, discover=False, output=None):
             options["shared_route"] = point
     try:
         instrs, stats = build_kernel_with_args(
-            emission_plan=plan, output_json=os.devnull if output is None else f"{output}.ssa.json",
-            use_git_sha=False, verbose=False, **(options | shape),
+            emission_plan=plan,
+            output_json=os.devnull if output is None else f"{output}.ssa.json",
+            use_git_sha=False,
+            verbose=False,
+            **(options | shape),
         )
     except scheduler_rs.ScratchBudgetExceeded as exc:
         return {"point": point, "scratch_exceeded": True, "detail": str(exc)}
@@ -85,14 +84,14 @@ def measure(plan, point=None, *, discover=False, output=None):
     if output is not None:
         from generate_ssa_kernel import save_kernel_to_json
 
-        save_kernel_to_json(instrs, f"{output}.kernel.json", **shape, seed=123,
-                            values_only=options["values_only"])
+        save_kernel_to_json(instrs, f"{output}.kernel.json", **shape, seed=123, values_only=options["values_only"])
     return {
         "point": point,
         "cycles": accounted["cycles"],
         "simulator_cycles": accounted["cycles"],
-            "score_kind": accounted.get("score_kind"), "samples": accounted.get("samples"),
-            "static_nonempty_bundles": accounted.get("static_nonempty_bundles"),
+        "score_kind": accounted.get("score_kind"),
+        "samples": accounted.get("samples"),
+        "static_nonempty_bundles": accounted.get("static_nonempty_bundles"),
         "scheduled_cycles": accounted["scheduled_cycles"],
         "cycle_format": accounted["cycle_format"],
         "peak_live": stats["peak_live"],
@@ -100,9 +99,19 @@ def measure(plan, point=None, *, discover=False, output=None):
         "instruction_sha256": hashlib.sha256(json.dumps(instrs, sort_keys=True).encode()).hexdigest(),
         "transform_sites": stats["transform_sites"],
         "address_fma_cycles": stats.get("shared_route_address_fma_cycles", []),
-        **({k: stats[k] for k in ("shared_route_families", "shared_route_candidates", "shared_route_issue",
-                                     "shared_route_blocked")}
-           if discover else {}),
+        **(
+            {
+                k: stats[k]
+                for k in (
+                    "shared_route_families",
+                    "shared_route_candidates",
+                    "shared_route_issue",
+                    "shared_route_blocked",
+                )
+            }
+            if discover
+            else {}
+        ),
     }
 
 
@@ -138,8 +147,11 @@ def main(argv=None):
             row = measure(plan, point, output=output)
             seen.append(point)
             trials.append(row)
-            result = ("over scratch budget" if row.get("scratch_exceeded")
-                      else f"{row['simulator_cycles']} cycles, scratch {row['peak_live']}")
+            result = (
+                "over scratch budget"
+                if row.get("scratch_exceeded")
+                else f"{row['simulator_cycles']} cycles, scratch {row['peak_live']}"
+            )
             print(f"{point}: {result}", flush=True)
     if trials[0]["instruction_sha256"] != discovery["instruction_sha256"]:
         raise RuntimeError("compiler discovery changed emitted instructions")

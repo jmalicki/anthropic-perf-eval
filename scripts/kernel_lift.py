@@ -129,8 +129,9 @@ def save_graph(lk: LiftedKernel, path: str, name: str = "") -> None:
     data = {
         "name": name,
         "layout": asdict(lk.layout),
-        "ops": [{"cycle": o.cycle, "engine": o.engine, "slot": o.slot, "reads": o.reads, "writes": o.writes}
-                for o in lk.ops],
+        "ops": [
+            {"cycle": o.cycle, "engine": o.engine, "slot": o.slot, "reads": o.reads, "writes": o.writes} for o in lk.ops
+        ],
         "edges": [[s, d, lat] for (s, d), lat in sorted(lk.edges.items())],
         "memory_edges": lk.mem_edges,
         "raw": sorted(lk.raw),
@@ -159,13 +160,20 @@ class Graph:
 def load_graph(path: str) -> Graph:
     with open(path) as f:
         data = json.load(f)
-    ops = [KOp(i, o["cycle"], o["engine"], o["slot"], o.get("reads", []), o.get("writes", []))
-           for i, o in enumerate(data["ops"])]
+    ops = [
+        KOp(i, o["cycle"], o["engine"], o["slot"], o.get("reads", []), o.get("writes", []))
+        for i, o in enumerate(data["ops"])
+    ]
     # Graphs saved by the old CLI were always lifted with the default layout.
     layout = MemLayout.from_metadata(data["layout"], require_complete=True) if "layout" in data else MemLayout()
-    return Graph(ops, {(s, d): lat for s, d, lat in data["edges"]}, data["memory_edges"],
-                 {tuple(e) for e in data.get("raw", [])},
-                 {(s, d): lat for s, d, lat in data.get("memory", [])}, layout)
+    return Graph(
+        ops,
+        {(s, d): lat for s, d, lat in data["edges"]},
+        data["memory_edges"],
+        {tuple(e) for e in data.get("raw", [])},
+        {(s, d): lat for s, d, lat in data.get("memory", [])},
+        layout,
+    )
 
 
 def value_dependency_graph(g) -> Graph:
@@ -312,8 +320,11 @@ def dataflow_critical_path(lk) -> int:
 
 def check_schedule(lk: LiftedKernel, cycles: list[int]) -> list[str]:
     """Violated edges and slot overflows of a schedule (empty list = valid)."""
-    bad = [f"edge {s}->{d} needs +{lat}, got {cycles[d] - cycles[s]}"
-           for (s, d), lat in lk.edges.items() if cycles[d] < cycles[s] + lat]
+    bad = [
+        f"edge {s}->{d} needs +{lat}, got {cycles[d] - cycles[s]}"
+        for (s, d), lat in lk.edges.items()
+        if cycles[d] < cycles[s] + lat
+    ]
     use = collections.Counter((cycles[o.index], o.engine) for o in lk.ops)
     bad += [f"cycle {c}: {n} {e} slots > {CAP[e]}" for (c, e), n in use.items() if n > CAP[e]]
     return bad
@@ -347,8 +358,10 @@ def fill_profile(lk: LiftedKernel, cycles: list[int], buckets: int = 10) -> dict
     for b in range(buckets):
         lo, hi = b * T // buckets, (b + 1) * T // buckets
         n = max(1, hi - lo)
-        deciles.append({e: round(100 * sum(per[c][e] for c in range(lo, hi)) / (CAP[e] * n), 1) for e in ENGINES}
-                       | {"veq_pct": round(100 * sum(veq[lo:hi]) / (7.5 * n), 1)})
+        deciles.append(
+            {e: round(100 * sum(per[c][e] for c in range(lo, hi)) / (CAP[e] * n), 1) for e in ENGINES}
+            | {"veq_pct": round(100 * sum(veq[lo:hi]) / (7.5 * n), 1)}
+        )
     return {
         "cycles": T,
         "empty_cycles": sum(1 for p in per if not p),
@@ -365,8 +378,9 @@ def report(lk: LiftedKernel, bundles: list[dict], name: str = "") -> dict:
     vector = counts["valu"]
     non_shiftable = sum(1 for o in lk.ops if o.engine == "valu" and o.slot[0] in NON_SHIFTABLE)
     fixed = emission_floor(vector, counts["alu"], counts["load"], counts["flow"], counts["store"], max_shift=0)
-    joint = emission_floor(vector, counts["alu"], counts["load"], counts["flow"], counts["store"],
-                           max_shift=vector - non_shiftable)
+    joint = emission_floor(
+        vector, counts["alu"], counts["load"], counts["flow"], counts["store"], max_shift=vector - non_shiftable
+    )
     c = condense(lk)
     cp = max(heights(lk, c), default=0)
     cycles = [o.cycle for o in lk.ops]
@@ -387,10 +401,15 @@ def report(lk: LiftedKernel, bundles: list[dict], name: str = "") -> dict:
         "edges": len(lk.edges),
         "memory_edges": lk.mem_edges,
         "memory_alias": {
-            "mem_ops": s.mem_ops, "op_pairs_with_store": s.op_pairs_total, "op_edges": s.op_edges,
-            "z3_disjoint_word_pairs": s.disjoint_z3, "z3_may_alias_word_pairs": s.may_alias_z3,
-            "must_alias_word_pairs": s.must_alias, "z3_queries": s.z3_queries,
-            "sampled_witnesses": s.sampled_witnesses, "seconds": round(s.seconds, 1),
+            "mem_ops": s.mem_ops,
+            "op_pairs_with_store": s.op_pairs_total,
+            "op_edges": s.op_edges,
+            "z3_disjoint_word_pairs": s.disjoint_z3,
+            "z3_may_alias_word_pairs": s.may_alias_z3,
+            "must_alias_word_pairs": s.must_alias,
+            "z3_queries": s.z3_queries,
+            "sampled_witnesses": s.sampled_witnesses,
+            "seconds": round(s.seconds, 1),
         },
         "simulator_cycles": sim,
         "gap_to_fixed_floor": sim - fixed["cycles"],
@@ -405,9 +424,11 @@ def format_report(r: dict) -> str:
     m = r["memory_alias"]
     lines = [
         f"== {r['name']}: {r['simulator_cycles']} cycles on the simulator, {r['total_ops']} ops",
-        "  ops:    " + "  ".join(f"{e}={r['ops'].get(e, 0)}" for e in ENGINES)
+        "  ops:    "
+        + "  ".join(f"{e}={r['ops'].get(e, 0)}" for e in ENGINES)
         + f"  (vector-op equivalents {r['vector_op_equivalents']:.0f})",
-        "  floors: " + "  ".join(f"{e}={v}" for e, v in r["engine_floor"].items())
+        "  floors: "
+        + "  ".join(f"{e}={v}" for e, v in r["engine_floor"].items())
         + f"  -> fixed encoding {r['floor_fixed_encoding']} ({'+'.join(r['floor_fixed_binding'])}),"
         f" with VALU->ALU shift {r['floor_with_valu_shift']}",
         f"  critical path {r['critical_path']} cycles with these addresses, {r['dataflow_critical_path']} "
@@ -424,29 +445,37 @@ def format_report(r: dict) -> str:
     if "concrete_check" in r:
         lines.append("  " + format_concrete_check(r["concrete_check"]))
     if r["original_schedule_violations"]:
-        lines.append(f"  WARNING: the kernel's own schedule violates {r['original_schedule_violations']} lifted constraints")
+        lines.append(
+            f"  WARNING: the kernel's own schedule violates {r['original_schedule_violations']} lifted constraints"
+        )
     return "\n".join(lines)
 
 
 def format_concrete_check(c: dict) -> str:
-    return (f"concrete check ({c['runs']} random inputs): {'PASS' if c['passed'] else 'FAIL'}; "
-            f"{c['observed_alias_pairs']} aliasing pairs seen "
-            f"({c['observed_ordered_transitively']} ordered through a must-alias store), "
-            f"{c['observed_without_edge']} not ordered, {c['edges_never_observed']} memory edges never seen, "
-            f"{c['addresses_outside_value_set']} addresses outside their value set, outputs ok={c['outputs_ok']}")
+    return (
+        f"concrete check ({c['runs']} random inputs): {'PASS' if c['passed'] else 'FAIL'}; "
+        f"{c['observed_alias_pairs']} aliasing pairs seen "
+        f"({c['observed_ordered_transitively']} ordered through a must-alias store), "
+        f"{c['observed_without_edge']} not ordered, {c['edges_never_observed']} memory edges never seen, "
+        f"{c['addresses_outside_value_set']} addresses outside their value set, outputs ok={c['outputs_ok']}"
+    )
 
 
 def table_row(r: dict) -> str:
     o = r["ops"]
-    return (f"| {r['name']} | {o.get('valu', 0)} | {o.get('alu', 0)} | {o.get('load', 0)} | {o.get('store', 0)} "
-            f"| {o.get('flow', 0)} | {r['vector_op_equivalents']:.0f} | {r['floor_fixed_encoding']} "
-            f"| {r['floor_with_valu_shift']} | {r['critical_path']} | {r['simulator_cycles']} "
-            f"| {r['gap_to_fixed_floor']} | {r['fill']['startup_cycles']} / {r['fill']['tail_cycles']} |")
+    return (
+        f"| {r['name']} | {o.get('valu', 0)} | {o.get('alu', 0)} | {o.get('load', 0)} | {o.get('store', 0)} "
+        f"| {o.get('flow', 0)} | {r['vector_op_equivalents']:.0f} | {r['floor_fixed_encoding']} "
+        f"| {r['floor_with_valu_shift']} | {r['critical_path']} | {r['simulator_cycles']} "
+        f"| {r['gap_to_fixed_floor']} | {r['fill']['startup_cycles']} / {r['fill']['tail_cycles']} |"
+    )
 
 
-TABLE_HEAD = ("| kernel | VALU | ALU | load | store | flow | vec-op eq. | floor (fixed) | floor (shift) "
-              "| critical path | cycles | gap | start-up / tail |\n"
-              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+TABLE_HEAD = (
+    "| kernel | VALU | ALU | load | store | flow | vec-op eq. | floor (fixed) | floor (shift) "
+    "| critical path | cycles | gap | start-up / tail |\n"
+    "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+)
 
 
 def main() -> int:
@@ -454,11 +483,16 @@ def main() -> int:
     ap.add_argument("kernels", nargs="+", help="kernel JSON files; NAME=PATH sets the row name")
     ap.add_argument("--table", action="store_true", help="print one Markdown row per kernel")
     ap.add_argument("--json", help="write all reports to this JSON file")
-    ap.add_argument("--concrete-runs", type=int, default=0,
-                    help="also run each kernel on N random inputs and check every observed memory "
-                         "alias has an edge (verification.memory_alias.concrete_check)")
-    ap.add_argument("--save-graph-dir", help="write NAME.graph.json for each kernel here "
-                                             "(input to scripts/reschedule_kernel.py)")
+    ap.add_argument(
+        "--concrete-runs",
+        type=int,
+        default=0,
+        help="also run each kernel on N random inputs and check every observed memory "
+        "alias has an edge (verification.memory_alias.concrete_check)",
+    )
+    ap.add_argument(
+        "--save-graph-dir", help="write NAME.graph.json for each kernel here (input to scripts/reschedule_kernel.py)"
+    )
     args = ap.parse_args()
     if args.concrete_runs < 0:
         ap.error("--concrete-runs must be nonnegative")
@@ -480,12 +514,16 @@ def main() -> int:
         if args.concrete_runs:
             c = concrete_check(lk.sym, args.concrete_runs)
             passed = c.outputs_ok and not (c.missing_edges or c.outside_value_set)
-            r["concrete_check"] = {"runs": c.runs, "observed_alias_pairs": c.observed_pairs,
-                                   "observed_ordered_transitively": c.ordered_transitively,
-                                   "observed_without_edge": len(c.missing_edges),
-                                   "edges_never_observed": c.unseen_edges,
-                                   "addresses_outside_value_set": len(c.outside_value_set),
-                                   "outputs_ok": c.outputs_ok, "passed": passed}
+            r["concrete_check"] = {
+                "runs": c.runs,
+                "observed_alias_pairs": c.observed_pairs,
+                "observed_ordered_transitively": c.ordered_transitively,
+                "observed_without_edge": len(c.missing_edges),
+                "edges_never_observed": c.unseen_edges,
+                "addresses_outside_value_set": len(c.outside_value_set),
+                "outputs_ok": c.outputs_ok,
+                "passed": passed,
+            }
             failed |= not passed
             if args.table:
                 print(f"{name}: {format_concrete_check(r['concrete_check'])}", file=sys.stderr)

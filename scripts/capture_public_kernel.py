@@ -67,33 +67,33 @@ def sandbox_profile(sandbox: str, python_prefix: str, python: str, result: str) 
         allowed_executables.append(framework_app.resolve())
         # A framework launcher realpaths its bin directory before loading Python.
         # That lookup needs metadata for ancestors above the runtime prefix too.
-        parents = " ".join(
-            f"(literal {json.dumps(str(path), ensure_ascii=False)})" for path in executable.parents
-        )
+        parents = " ".join(f"(literal {json.dumps(str(path), ensure_ascii=False)})" for path in executable.parents)
         framework_rules.append(f"(allow file-read-metadata {parents})")
     python_exec_literals = " ".join(
         f"(literal {json.dumps(str(path), ensure_ascii=False)})" for path in allowed_executables
     )
-    return "\n".join([
-        "(version 1)",
-        "(allow default)",
-        "(deny network*)",
-        "(deny signal)",
-        "(deny process-fork)",
-        "(deny process-exec)",
-        f"(allow process-exec {python_exec_literals})",
-        "(deny file-write*)",
-        f"(allow file-write-data (literal {json.dumps(result, ensure_ascii=False)}))",
-        '(allow file-write* (literal "/dev/null"))',
-        "(deny file-read*)",
-        # Python startup needs an operation on the root directory itself.
-        '(allow file-read-data (literal "/"))',
-        *framework_rules,
-        '(allow file-read* (subpath "/System/Library") (subpath "/usr/lib")'
-        ' (literal "/dev/null") (literal "/dev/urandom"))',
-        f"(allow file-read* (subpath {json.dumps(python_prefix, ensure_ascii=False)}))",
-        f"(allow file-read* (subpath {json.dumps(sandbox, ensure_ascii=False)}))",
-    ])
+    return "\n".join(
+        [
+            "(version 1)",
+            "(allow default)",
+            "(deny network*)",
+            "(deny signal)",
+            "(deny process-fork)",
+            "(deny process-exec)",
+            f"(allow process-exec {python_exec_literals})",
+            "(deny file-write*)",
+            f"(allow file-write-data (literal {json.dumps(result, ensure_ascii=False)}))",
+            '(allow file-write* (literal "/dev/null"))',
+            "(deny file-read*)",
+            # Python startup needs an operation on the root directory itself.
+            '(allow file-read-data (literal "/"))',
+            *framework_rules,
+            '(allow file-read* (subpath "/System/Library") (subpath "/usr/lib")'
+            ' (literal "/dev/null") (literal "/dev/urandom"))',
+            f"(allow file-read* (subpath {json.dumps(python_prefix, ensure_ascii=False)}))",
+            f"(allow file-read* (subpath {json.dumps(sandbox, ensure_ascii=False)}))",
+        ]
+    )
 
 
 def check_bundles(bundles) -> list[dict]:
@@ -109,8 +109,12 @@ def check_bundles(bundles) -> list[dict]:
             if not isinstance(slots, list):
                 raise ValueError(f"bundle {i}: {engine} slots are not a list")
             for slot in slots:
-                if not isinstance(slot, list) or not slot or not isinstance(slot[0], str) or not all(
-                        isinstance(x, int) and not isinstance(x, bool) for x in slot[1:]):
+                if (
+                    not isinstance(slot, list)
+                    or not slot
+                    or not isinstance(slot[0], str)
+                    or not all(isinstance(x, int) and not isinstance(x, bool) for x in slot[1:])
+                ):
                     raise ValueError(f"bundle {i}: malformed {engine} slot {slot!r}")
     return bundles
 
@@ -136,8 +140,10 @@ def capture(builder: Path, params=DEFAULT_PARAMS, timeout: float = 600.0, sandbo
     python_prefix = os.path.realpath(sysconfig.get_config_var("prefix") or sys.base_prefix)
     use_sbx = sandbox_exec and shutil.which("sandbox-exec") is not None
     if sandbox_exec and not use_sbx:
-        raise RuntimeError("sandbox-exec not found; refusing to run untrusted code unsandboxed "
-                           "(pass --no-sandbox-exec only inside another sandbox)")
+        raise RuntimeError(
+            "sandbox-exec not found; refusing to run untrusted code unsandboxed "
+            "(pass --no-sandbox-exec only inside another sandbox)"
+        )
     with tempfile.TemporaryDirectory(prefix="pubkernel-") as tmp:
         sandbox = os.path.realpath(tmp)
         shutil.copyfile(builder, os.path.join(sandbox, "perf_takehome.py"))
@@ -147,16 +153,29 @@ def capture(builder: Path, params=DEFAULT_PARAMS, timeout: float = 600.0, sandbo
         Path(result).touch(exist_ok=False)
         driver = os.path.join(sandbox, "_capture_driver.py")
         fh, nn, bs, r = params
-        Path(driver).write_text(DRIVER.format(
-            sandbox=sandbox, fh=fh, nn=nn, bs=bs, r=r, result=result, max_bytes=MAX_CAPTURE_BYTES,
-        ))
+        Path(driver).write_text(
+            DRIVER.format(
+                sandbox=sandbox,
+                fh=fh,
+                nn=nn,
+                bs=bs,
+                r=r,
+                result=result,
+                max_bytes=MAX_CAPTURE_BYTES,
+            )
+        )
         cmd = [python, "-I", "-S", "-B", driver]
         if use_sbx:
             cmd = ["sandbox-exec", "-p", sandbox_profile(sandbox, python_prefix, python, result)] + cmd
         env = {"PATH": "/usr/bin:/bin", "HOME": sandbox, "TMPDIR": sandbox, "LANG": "C.UTF-8"}
         with tempfile.TemporaryFile() as diagnostics:
             proc = subprocess.run(
-                cmd, cwd=sandbox, env=env, timeout=timeout, stdout=subprocess.DEVNULL, stderr=diagnostics,
+                cmd,
+                cwd=sandbox,
+                env=env,
+                timeout=timeout,
+                stdout=subprocess.DEVNULL,
+                stderr=diagnostics,
             )
             if proc.returncode != 0:
                 size = diagnostics.seek(0, os.SEEK_END)
@@ -170,17 +189,20 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("builder", type=Path, help="third-party perf_takehome.py replacement")
     ap.add_argument("--out", type=Path, required=True, help="kernel JSON to write")
-    ap.add_argument("--params", type=int, nargs=4, default=DEFAULT_PARAMS,
-                    metavar=("HEIGHT", "NODES", "BATCH", "ROUNDS"))
+    ap.add_argument(
+        "--params", type=int, nargs=4, default=DEFAULT_PARAMS, metavar=("HEIGHT", "NODES", "BATCH", "ROUNDS")
+    )
     ap.add_argument("--timeout", type=float, default=600.0)
     ap.add_argument("--source", default="", help="provenance (URL/author) stored in the JSON")
-    ap.add_argument("--no-sandbox-exec", action="store_true",
-                    help="skip sandbox-exec (only when already inside another sandbox)")
+    ap.add_argument(
+        "--no-sandbox-exec", action="store_true", help="skip sandbox-exec (only when already inside another sandbox)"
+    )
     args = ap.parse_args()
     bundles = capture(args.builder, tuple(args.params), args.timeout, not args.no_sandbox_exec)
     fh, _, bs, r = args.params
-    args.out.write_text(json.dumps({"forest_height": fh, "batch_size": bs, "rounds": r,
-                                    "source": args.source, "instrs": bundles}))
+    args.out.write_text(
+        json.dumps({"forest_height": fh, "batch_size": bs, "rounds": r, "source": args.source, "instrs": bundles})
+    )
     n_ops = sum(len(s) for b in bundles for s in b.values())
     print(f"captured {len(bundles)} bundles, {n_ops} slots -> {args.out}")
     return 0

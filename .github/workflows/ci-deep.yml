@@ -23,10 +23,11 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read  # the gate lists earlier runs of this workflow
 
 env:
   CARGO_TERM_COLOR: always
+  # Every uv command (sync, run) uses uv.lock as is (hash-checked) and fails if it is out of date.
+  UV_LOCKED: "1"
   BUILD_FROM_PROJECT_ROOT: "1"
   PYTEST_ADDOPTS: "--durations=30"
 
@@ -41,14 +42,21 @@ jobs:
        (github.event.action != 'labeled' || github.event.label.name == 'deep-ci'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # the gate lists earlier runs of this workflow
     outputs:
       run: ${{ steps.check.outputs.run }}
     steps:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          # Context values go through env, never interpolated into the script text.
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then
+          if [ "$EVENT_NAME" != "schedule" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -56,9 +64,9 @@ jobs:
           # result without spending minutes: green (deep jobs skipped) if it passed, red (this
           # gate fails) if it failed. Cancelled runs do not count. The run in progress is not
           # "completed", so it is not its own predecessor.
-          last=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-deep.yml/runs?branch=main&status=completed&head_sha=${{ github.sha }}&per_page=50" \
+          last=$(gh api "repos/$REPO/actions/workflows/ci-deep.yml/runs?branch=main&status=completed&head_sha=$HEAD_SHA&per_page=50" \
             --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure")][0] // empty | "\(.conclusion) \(.html_url)"')
-          sha="${{ github.sha }}"
+          sha="$HEAD_SHA"
           case "$last" in
             success\ *)
               msg="main is still at ${sha:0:7}, which already passed the deep tier: ${last#success }. Deep jobs skipped."
@@ -80,27 +88,34 @@ jobs:
     runs-on: ubuntu-24.04  # must match the OR-Tools archive (setup-ortools)
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install OR-Tools
         uses: ./.github/actions/setup-ortools
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
+          # uv itself, pinned and checksum-verified (the release's uv-x86_64-unknown-linux-gnu.tar.gz.sha256).
+          version: "0.13.9"
+          checksum: "a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5"
           enable-cache: true
           # Explicit path: the default '**/uv.lock' glob walks the tree and dies with ELOOP on
           # the self-referential symlink .claude/.cursor.
           cache-dependency-glob: uv.lock
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1
+        with:
+          toolchain: "1.98.0"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: scheduler_rs -> target
           key: test-deep
 
       - name: Create project venv
-        run: uv sync
+        run: uv sync --locked
 
       - name: Rust tests (all, with deep-tests)
         run: ./scripts/test.sh rust
@@ -112,25 +127,32 @@ jobs:
     runs-on: ubuntu-24.04  # must match the OR-Tools archive (setup-ortools)
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install OR-Tools
         uses: ./.github/actions/setup-ortools
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
+          # uv itself, pinned and checksum-verified (the release's uv-x86_64-unknown-linux-gnu.tar.gz.sha256).
+          version: "0.13.9"
+          checksum: "a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5"
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1
+        with:
+          toolchain: "1.98.0"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: scheduler_rs -> target
           key: release
 
       - name: Create project venv
-        run: uv sync
+        run: uv sync --locked
 
       - name: Build scheduler_rs (release)
         run: ./scripts/build_scheduler_rs.sh --release

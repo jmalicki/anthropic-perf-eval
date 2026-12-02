@@ -23,6 +23,7 @@ optimal schedule, and so every optimal encoding vector, survives.
 Scope: the claims hold for the instance named by its sha256, at cutoff U, against the Stage 1
 relaxation and Stage 2 model in this package. They are not bounds on any kernel.
 """
+
 from __future__ import annotations
 
 import sys
@@ -58,8 +59,8 @@ def targets(inst, handles):
     out = {}
     x = handles["x"]
     multi = {sid for (sid, _) in x if sum(1 for (s, _) in x if s == sid) > 1}  # single-alternative sites
-    x = {k: v for k, v in x.items() if k[0] in multi}                          # have nothing to bound
-    for (sid, a) in x:
+    x = {k: v for k, v in x.items() if k[0] in multi}  # have nothing to bound
+    for sid, a in x:
         out[f"x[{sid}][{a}]"] = ("site", [sid], a)
     encs = sorted({a for (_, a) in x})
     for C, mem in handles["cohorts"].items():
@@ -80,8 +81,9 @@ def endpoints_at(inst, U, time_limit=10.0, det_time=5.0, endpoint=cpsat_endpoint
     ``proved`` is the value only when the status is OPTIMAL, else None."""
     an = stage1.analyse(inst)
     m0, h0 = stage1.build(inst, an)
-    sizes = dict(variables=len(m0.Proto().variables), constraints=len(m0.Proto().constraints),
-                 energy_rows=h0["energy_rows"])
+    sizes = dict(
+        variables=len(m0.Proto().variables), constraints=len(m0.Proto().constraints), energy_rows=h0["energy_rows"]
+    )
     recs = {}
     for name, (kind, sites, a) in targets(inst, h0).items():
         rec = dict(kind=kind, sites=sites, enc=a, eligible=[0, len(sites)])
@@ -123,8 +125,15 @@ def restrictions_from(inst, recs):
         hi = hi if hi is not None and hi < possible else None
         if lo is None and hi is None:
             continue
-        rows.append(dict(name=name, sites=list(rec["sites"]), enc=a,
-                         lo=forced if lo is None else lo, hi=possible if hi is None else hi))
+        rows.append(
+            dict(
+                name=name,
+                sites=list(rec["sites"]),
+                enc=a,
+                lo=forced if lo is None else lo,
+                hi=possible if hi is None else hi,
+            )
+        )
     # with two encodings left at every site of a row, the row on one encoding implies the other's:
     # both are OBBT endpoints at the same U over the same sites, so the kept interval is exactly the
     # complement (|sites| - k) of the dropped one; dropping a row only relaxes in any case
@@ -143,8 +152,16 @@ def restrictions_from(inst, recs):
     return spec
 
 
-def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_endpoint, schedule=None,
-           schedule_source="given schedule", setup_source=None) -> dict:
+def derive(
+    inst,
+    upper="greedy",
+    time_limit=10.0,
+    det_time=5.0,
+    endpoint=cpsat_endpoint,
+    schedule=None,
+    schedule_source="given schedule",
+    setup_source=None,
+) -> dict:
     """The full certificate: U and its source, every endpoint with its status, the restrictions.
 
     U is computed from the instance (``upper``), or is the makespan of ``schedule`` (for example the
@@ -159,37 +176,52 @@ def derive(inst, upper="greedy", time_limit=10.0, det_time=5.0, endpoint=cpsat_e
     else:
         span = max(o["cycle"] for o in schedule["ops"].values()) + 1
         v = validate(inst, schedule, span)
-        U, source = (span, f"{schedule_source}, validated") if v["ok"] else (None, f"{schedule_source} invalid: "
-                                                                                 f"{v['errors'][:3]}")
-    cert = dict(instance=inst.get("name"), instance_sha256=inst.get("_sha256"), U=U, U_source=source,
-                cutoff=None if U is None else f"makespan <= {U} (inclusive: tied optima kept)",
-                relaxation="count_bounds.stage1 (site granularity, rows R0-R4, scratch dropped)",
-                scope=(inst.get("provenance") or {}).get("scope")
-                or "SCOPED: this instance (sha256 above) at this cutoff; not a bound on any kernel")
+        U, source = (
+            (span, f"{schedule_source}, validated")
+            if v["ok"]
+            else (None, f"{schedule_source} invalid: {v['errors'][:3]}")
+        )
+    cert = dict(
+        instance=inst.get("name"),
+        instance_sha256=inst.get("_sha256"),
+        U=U,
+        U_source=source,
+        cutoff=None if U is None else f"makespan <= {U} (inclusive: tied optima kept)",
+        relaxation="count_bounds.stage1 (site granularity, rows R0-R4, scratch dropped)",
+        scope=(inst.get("provenance") or {}).get("scope")
+        or "SCOPED: this instance (sha256 above) at this cutoff; not a bound on any kernel",
+    )
     if inst.get("pinned_windows"):
         cert["scope"] = inst["scope"]
         cert["relaxation"] += "; temporary-memory leases dropped"
     if U is None:
-        cert.update(endpoints={}, restrictions={}, stage1_sizes=None,
-                    note="no validated feasible schedule: nothing proved, nothing restricted")
+        cert.update(
+            endpoints={},
+            restrictions={},
+            stage1_sizes=None,
+            note="no validated feasible schedule: nothing proved, nothing restricted",
+        )
     else:
         recs, sizes = endpoints_at(inst, U, time_limit, det_time, endpoint)
         bad = sorted(f"{n}.{s}" for n, r in recs.items() for s in ("min", "max") if r[s]["status"] == "INFEASIBLE")
         if bad:
-            cert["contradiction"] = (f"Stage 1 INFEASIBLE at M <= {U} ({', '.join(bad[:5])}) although a validated "
-                                     f"schedule has cost {U}: relaxation unsound or scope mismatch; nothing restricted")
+            cert["contradiction"] = (
+                f"Stage 1 INFEASIBLE at M <= {U} ({', '.join(bad[:5])}) although a validated "
+                f"schedule has cost {U}: relaxation unsound or scope mismatch; nothing restricted"
+            )
             print(f"WARNING: {inst.get('name')}: {cert['contradiction']}", file=sys.stderr)
         restr = {} if bad else restrictions_from(inst, recs)
         cert.update(endpoints=recs, stage1_sizes=sizes, restrictions=restr)
         # self-check: the schedule that supplied U has cost U, so it must satisfy everything proved
         miss = violations(cert, schedule["encoding"])
         if miss and not bad:
-            cert["contradiction"] = (f"the schedule that supplied U={U} violates proved bounds {miss[:5]}: "
-                                     "relaxation unsound or models disagree; nothing restricted")
+            cert["contradiction"] = (
+                f"the schedule that supplied U={U} violates proved bounds {miss[:5]}: "
+                "relaxation unsound or models disagree; nothing restricted"
+            )
             print(f"WARNING: {inst.get('name')}: {cert['contradiction']}", file=sys.stderr)
             cert["restrictions"] = {}
-        cert["unproved"] = sorted(f"{n}.{s}" for n, r in recs.items() for s in ("min", "max")
-                                  if r[s]["proved"] is None)
+        cert["unproved"] = sorted(f"{n}.{s}" for n, r in recs.items() for s in ("min", "max") if r[s]["proved"] is None)
     cert["wall"] = round(time.time() - t0, 3)
     return cert
 

@@ -22,11 +22,11 @@ def test_recolor_extended_parity_without_clobbering_the_next_scratch_owner():
     ]
     machine = Machine([], instructions, DebugInfo({}))
     scratch = machine.cores[0].scratch
-    scratch[mask:mask + VLEN] = [1] * VLEN
-    scratch[restored:restored + VLEN] = list(range(20, 28))
+    scratch[mask : mask + VLEN] = [1] * VLEN
+    scratch[restored : restored + VLEN] = list(range(20, 28))
     machine.run()
-    assert scratch[parity_copy:parity_copy + VLEN] == [0, 1] * 4
-    assert scratch[next_owner_copy:next_owner_copy + VLEN] == list(range(21, 29))
+    assert scratch[parity_copy : parity_copy + VLEN] == [0, 1] * 4
+    assert scratch[next_owner_copy : next_owner_copy + VLEN] == list(range(21, 29))
 
 
 def test_window_coordinate_preserves_following_load():

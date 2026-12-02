@@ -42,10 +42,7 @@ fn supported(op: &SsaOp, dest: VReg) -> bool {
     }
 
     let srcs = op.srcs.as_slice();
-    let same_width = |srcs: &[Operand]| {
-        srcs.iter()
-            .all(|s| s.as_vreg().is_some_and(|v| v.width == dest.width))
-    };
+    let same_width = |srcs: &[Operand]| srcs.iter().all(|s| s.as_vreg().is_some_and(|v| v.width == dest.width));
     match (op.engine, op.opcode) {
         (
             Engine::Alu | Engine::Valu,
@@ -68,8 +65,7 @@ fn supported(op: &SsaOp, dest: VReg) -> bool {
         }
         (Engine::Flow, Opcode::Select) => dest.is_scalar() && srcs.len() == 3 && same_width(srcs),
         (Engine::Flow, Opcode::AddImm) => {
-            dest.is_scalar()
-                && matches!(srcs, [Operand::VReg(src), Operand::Imm(_)] if src.is_scalar())
+            dest.is_scalar() && matches!(srcs, [Operand::VReg(src), Operand::Imm(_)] if src.is_scalar())
         }
         _ => false,
     }
@@ -119,10 +115,7 @@ fn expression_classes(program: &SsaProgram) -> Vec<Class> {
                 Operand::Imm(value) => Operand::Imm(*value),
             })
             .collect();
-        if matches!(
-            op.opcode,
-            Opcode::Add | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor | Opcode::Eq
-        ) {
+        if matches!(op.opcode, Opcode::Add | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor | Opcode::Eq) {
             if let [Operand::VReg(a), Operand::VReg(b)] = srcs.as_slice() {
                 if a > b {
                     srcs.swap(0, 1);
@@ -138,10 +131,7 @@ fn expression_classes(program: &SsaProgram) -> Vec<Class> {
         };
         let class = *representatives.entry(key).or_insert_with(|| {
             let class = classes.len();
-            classes.push(Class {
-                representative: (index, dest),
-                members: Vec::new(),
-            });
+            classes.push(Class { representative: (index, dest), members: Vec::new() });
             class
         });
         let class = &mut classes[class];
@@ -179,11 +169,7 @@ fn describe(program: &SsaProgram, classes: &[Class]) -> PureCseReport {
         .enumerate()
         .map(|(id, class)| {
             let (first, representative) = class.representative;
-            let alu = class
-                .members
-                .iter()
-                .filter(|&&(i, _)| program.ops[i].engine == Engine::Alu)
-                .count();
+            let alu = class.members.iter().filter(|&&(i, _)| program.ops[i].engine == Engine::Alu).count();
             let last = class.members.last().unwrap().0;
             // Include the class membership, including exclusion decisions, in the signature.
             class.representative.hash(&mut shape);
@@ -191,11 +177,7 @@ fn describe(program: &SsaProgram, classes: &[Class]) -> PureCseReport {
             (id, alu, representative.size(), last - first)
         })
         .collect();
-    PureCseReport {
-        candidates,
-        selected: Vec::new(),
-        signature: format!("pure-cse/1:{:016x}", shape.finish()),
-    }
+    PureCseReport { candidates, selected: Vec::new(), signature: format!("pure-cse/1:{:016x}", shape.finish()) }
 }
 
 pub(crate) fn apply_pure_cse(
@@ -203,19 +185,12 @@ pub(crate) fn apply_pure_cse(
     mask: Option<&[usize]>,
     signature: Option<&str>,
 ) -> Result<(SsaProgram, RuleReport, Option<PureCseReport>), String> {
-    let mut report = RuleReport {
-        rule: "pure-cse",
-        ..Default::default()
-    };
+    let mut report = RuleReport { rule: "pure-cse", ..Default::default() };
     if mask.is_none() && signature.is_some() {
         return Err("pure-cse signature requires a class mask".into());
     }
     let requires_matching_input = signature.is_some() || mask.is_some_and(|ids| !ids.is_empty());
-    if program
-        .ops
-        .iter()
-        .any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt))
-    {
+    if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
         if requires_matching_input {
             return Err("pure-cse class selection requires straight-line SSA".into());
         }
@@ -234,16 +209,12 @@ pub(crate) fn apply_pure_cse(
     let selected: Vec<_> = match mask {
         None => (0..classes.len()).collect(),
         Some(ids) => {
-            if (!ids.is_empty() || signature.is_some())
-                && signature != Some(stats.signature.as_str())
-            {
+            if (!ids.is_empty() || signature.is_some()) && signature != Some(stats.signature.as_str()) {
                 return Err("pure-cse class mask requires the signature of the current SSA".into());
             }
             let mut ids = ids.to_vec();
             ids.sort_unstable();
-            if ids.last().is_some_and(|&id| id >= classes.len())
-                || ids.windows(2).any(|pair| pair[0] == pair[1])
-            {
+            if ids.last().is_some_and(|&id| id >= classes.len()) || ids.windows(2).any(|pair| pair[0] == pair[1]) {
                 return Err("pure-cse class mask has a duplicate or unknown class id".into());
             }
             ids
@@ -261,10 +232,7 @@ pub(crate) fn apply_pure_cse(
         // when equal operands are recomputed in other unselected classes.
         for &(index, old) in &class.members {
             let removed = counts_of([&surgery.ops()[index]])?.map(|n| -n);
-            *report
-                .site_classes
-                .entry(("duplicate", removed))
-                .or_default() += 1;
+            *report.site_classes.entry(("duplicate", removed)).or_default() += 1;
             surgery.replace_uses(old, class.representative.1);
             surgery.remove(index);
             removed_count += 1;
@@ -347,8 +315,7 @@ mod tests {
     #[test]
     fn discovers_and_shares_some_classes_across_barriers() {
         let p = fixture();
-        let (discovered, report, stats) =
-            apply_pure_cse(clone_program(&p), Some(&[]), None).unwrap();
+        let (discovered, report, stats) = apply_pure_cse(clone_program(&p), Some(&[]), None).unwrap();
         let stats = stats.unwrap();
         assert_eq!(report.n_sites(), 0);
         assert_eq!(p.ops.len(), discovered.ops.len());
@@ -360,21 +327,14 @@ mod tests {
         assert!(stats.selected.is_empty());
 
         for (opcode, id) in [(Opcode::Add, 0), (Opcode::Lt, 1)] {
-            let (q, report, applied) =
-                apply_pure_cse(clone_program(&p), Some(&[id]), Some(&stats.signature)).unwrap();
+            let (q, report, applied) = apply_pure_cse(clone_program(&p), Some(&[id]), Some(&stats.signature)).unwrap();
             let applied = applied.unwrap();
             assert_eq!(report.n_sites(), 1);
             assert_eq!(applied.signature, stats.signature);
             assert_eq!(applied.candidates, stats.candidates);
             assert_eq!(applied.selected, [id]);
             assert_eq!(q.ops.iter().filter(|op| op.opcode == opcode).count(), 1);
-            assert_eq!(
-                q.ops
-                    .iter()
-                    .filter(|op| op.opcode == Opcode::Barrier)
-                    .count(),
-                1
-            );
+            assert_eq!(q.ops.iter().filter(|op| op.opcode == Opcode::Barrier).count(), 1);
             assert_same(&p, &q);
         }
         let (all, report, applied) = apply_pure_cse(clone_program(&p), None, None).unwrap();
@@ -388,26 +348,17 @@ mod tests {
     fn rejects_stale_and_unknown_selections() {
         let p = fixture();
         for signature in [None, Some("obsolete")] {
-            let reason = apply_pure_cse(clone_program(&p), Some(&[0]), signature)
-                .err()
-                .unwrap();
+            let reason = apply_pure_cse(clone_program(&p), Some(&[0]), signature).err().unwrap();
             assert!(reason.contains("signature"));
         }
         let (_, _, stats) = apply_pure_cse(clone_program(&p), Some(&[]), None).unwrap();
         let stats = stats.unwrap();
         for ids in [&[0, 0][..], &[999][..]] {
-            let reason = apply_pure_cse(clone_program(&p), Some(ids), Some(&stats.signature))
-                .err()
-                .unwrap();
+            let reason = apply_pure_cse(clone_program(&p), Some(ids), Some(&stats.signature)).err().unwrap();
             assert!(reason.contains("duplicate or unknown"));
         }
         let mut different = clone_program(&p);
-        different
-            .ops
-            .iter_mut()
-            .find(|op| op.opcode == Opcode::Lt)
-            .unwrap()
-            .opcode = Opcode::Eq;
+        different.ops.iter_mut().find(|op| op.opcode == Opcode::Lt).unwrap().opcode = Opcode::Eq;
         assert!(apply_pure_cse(different, Some(&[0]), Some(&stats.signature)).is_err());
     }
 
@@ -433,13 +384,7 @@ mod tests {
         assert_eq!(report.n_sites(), 0);
         assert_eq!(q.ops.len(), p.ops.len());
         let mut branched = p;
-        branched.ops.push(SsaOp::new(
-            branched.ops.len(),
-            Engine::Flow,
-            Opcode::Jump,
-            None,
-            vec![Operand::Imm(0)],
-        ));
+        branched.ops.push(SsaOp::new(branched.ops.len(), Engine::Flow, Opcode::Jump, None, vec![Operand::Imm(0)]));
         assert!(apply_pure_cse(clone_program(&branched), Some(&[]), Some("stale")).is_err());
         let (_, report, stats) = apply_pure_cse(branched, None, None).unwrap();
         assert!(report.refused.unwrap().contains("dominance"));
@@ -502,11 +447,7 @@ mod tests {
         for (i, result) in outputs.into_iter().enumerate() {
             let word = (1 + i as i64) * crate::types::VLEN as i64;
             let address = e.emit_const_choice(word);
-            e.set_next_mem_loc(MemLocation::block(
-                MemRegion::Values,
-                word,
-                result.size() as u32,
-            ));
+            e.set_next_mem_loc(MemLocation::block(MemRegion::Values, word, result.size() as u32));
             if result.is_vector() {
                 e.emit_vstore(address, result);
             } else {
@@ -517,25 +458,10 @@ mod tests {
         let p = finished(e);
         let (q, report, _) = apply_pure_cse(clone_program(&p), None, None).unwrap();
         assert_eq!(report.n_sites(), 5);
-        for opcode in [
-            Opcode::Select,
-            Opcode::Vselect,
-            Opcode::MultiplyAdd,
-            Opcode::AddImm,
-        ] {
-            assert_eq!(
-                q.ops.iter().filter(|op| op.opcode == opcode).count(),
-                2,
-                "{opcode:?}"
-            );
+        for opcode in [Opcode::Select, Opcode::Vselect, Opcode::MultiplyAdd, Opcode::AddImm] {
+            assert_eq!(q.ops.iter().filter(|op| op.opcode == opcode).count(), 2, "{opcode:?}");
         }
-        assert_eq!(
-            q.ops
-                .iter()
-                .filter(|op| op.opcode == Opcode::Vbroadcast)
-                .count(),
-            3
-        );
+        assert_eq!(q.ops.iter().filter(|op| op.opcode == Opcode::Vbroadcast).count(), 3);
         assert_same(&p, &q);
     }
 
@@ -555,11 +481,7 @@ mod tests {
         assert_eq!(apply_pure_cse(p, None, None).unwrap().1.n_sites(), 0);
 
         let mut traced = fixture();
-        for op in traced
-            .ops
-            .iter_mut()
-            .filter(|op| matches!(op.opcode, Opcode::Add | Opcode::Lt))
-        {
+        for op in traced.ops.iter_mut().filter(|op| matches!(op.opcode, Opcode::Add | Opcode::Lt)) {
             op.trace_id = Some(format!("keep_{}", op.id));
         }
         let (q, report, _) = apply_pure_cse(clone_program(&traced), None, None).unwrap();

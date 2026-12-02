@@ -39,13 +39,8 @@ const HEADER_SPAN: i64 = VLEN as i64;
 
 /// Whether op `i` reads `v` only as a memory address (operand 0 of a load or a store).
 fn address_only(op: &SsaOp, v: VReg) -> bool {
-    let reads: Vec<usize> = op
-        .srcs
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.as_vreg() == Some(v))
-        .map(|(k, _)| k)
-        .collect();
+    let reads: Vec<usize> =
+        op.srcs.iter().enumerate().filter(|(_, s)| s.as_vreg() == Some(v)).map(|(k, _)| k).collect();
     !reads.is_empty()
         && reads == [0]
         && matches!(
@@ -71,8 +66,7 @@ fn store_address_only(program: &SsaProgram, graph: &SsaGraph) -> Vec<bool> {
             && readers.iter().all(|&r| {
                 let user = &program.ops[r];
                 (user.engine == Engine::Store && address_only(user, dest))
-                    || (user.engine == Engine::Alu && user.opcode == Opcode::Add && only[r]
-                        && user.keep_live.is_none())
+                    || (user.engine == Engine::Alu && user.opcode == Opcode::Add && only[r] && user.keep_live.is_none())
             });
     }
     only
@@ -106,16 +100,20 @@ fn header_loads(program: &SsaProgram, graph: &SsaGraph, facts: &ValueFacts) -> V
         let Some(dest) = op.dest.filter(|d| d.is_scalar() && !grouped.contains(d)) else { continue };
         let Some(Operand::VReg(address)) = op.srcs.first() else { continue };
         let Some(word) = facts.value(graph, *address) else { continue };
-        if !(0..HEADER_SPAN).contains(&word)
-            || op.mem_loc != Some(MemLocation::word(MemRegion::Header, word))
-        {
+        if !(0..HEADER_SPAN).contains(&word) || op.mem_loc != Some(MemLocation::word(MemRegion::Header, word)) {
             continue;
         }
         let readers = graph.readers(index);
-        let late_readers: Vec<usize> = readers.iter().copied().filter(|&r| late[r] || {
-            let u = &program.ops[r];
-            u.engine == Engine::Store && address_only(u, dest)
-        }).collect();
+        let late_readers: Vec<usize> = readers
+            .iter()
+            .copied()
+            .filter(|&r| {
+                late[r] || {
+                    let u = &program.ops[r];
+                    u.engine == Engine::Store && address_only(u, dest)
+                }
+            })
+            .collect();
         let early = readers.len() > late_readers.len();
         out.push(HeaderLoad { index, word, dest, late_readers, early });
     }
@@ -164,10 +162,7 @@ fn zero_offset_sites(program: &SsaProgram, graph: &SsaGraph, facts: &ValueFacts)
     sites
 }
 
-pub(crate) fn apply_header_read(
-    program: SsaProgram,
-    layout: MemoryLayout,
-) -> Result<(SsaProgram, RuleReport), String> {
+pub(crate) fn apply_header_read(program: SsaProgram, layout: MemoryLayout) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport { rule: "header-read", ..Default::default() };
     if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump)) {
         report.refused = Some("control flow requires a dominance proof".into());
@@ -348,11 +343,18 @@ mod tests {
         assert_eq!(count(&before, Opcode::Load), 3);
         assert_eq!(count(&after, Opcode::Load), 1);
         assert_eq!(count(&after, Opcode::Vload), count(&before, Opcode::Vload) + 1);
-        let header = after.ops.iter().find(|op| op.mem_loc == Some(MemLocation::block(MemRegion::Header, 0, VLEN as u32))).unwrap();
+        let header = after
+            .ops
+            .iter()
+            .find(|op| op.mem_loc == Some(MemLocation::block(MemRegion::Header, 0, VLEN as u32)))
+            .unwrap();
         assert_eq!(header.srcs, vec![Operand::VReg(after.zero_vreg.unwrap())]);
         // The vload addresses of values and tree read the pointers directly.
-        let adds_of_zero = after.ops.iter().filter(|op| op.opcode == Opcode::Add
-            && op.srcs.iter().any(|s| s.as_vreg() == after.zero_vreg)).count();
+        let adds_of_zero = after
+            .ops
+            .iter()
+            .filter(|op| op.opcode == Opcode::Add && op.srcs.iter().any(|s| s.as_vreg() == after.zero_vreg))
+            .count();
         assert_eq!(adds_of_zero, 0);
         Surgery::check(&after).unwrap();
         // Same memory on both header layouts.

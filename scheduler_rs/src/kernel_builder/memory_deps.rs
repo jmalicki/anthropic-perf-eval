@@ -184,17 +184,15 @@ pub fn compute_memory_dependencies(ops: &mut [SsaOp]) -> Result<MemDepStats, Str
     // least one cycle after the pause (WAW latency: a store in the pause's own bundle would
     // already be observed). Loads are unconstrained. Every pause in the program is a source for
     // every later such store.
-    let compared = [
-        MemLocation::block(MemRegion::Values, 0, 1 << 30),
-        MemLocation::block(MemRegion::Indices, 0, 1 << 30),
-    ];
+    let compared =
+        [MemLocation::block(MemRegion::Values, 0, 1 << 30), MemLocation::block(MemRegion::Indices, 0, 1 << 30)];
     for (p, pause) in ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Pause) {
         debug_assert!(pause.mem_loc.is_none());
         // Edges are built for stores after the pause in program order only, so an aliasing
         // store emitted before it would go unconstrained: refuse such a program.
-        if let Some(&(early, _, _)) = mem_ops.iter().find(|(t, loc, w)| {
-            *t < p && *w && compared.iter().any(|c| c.may_alias(loc))
-        }) {
+        if let Some(&(early, _, _)) =
+            mem_ops.iter().find(|(t, loc, w)| *t < p && *w && compared.iter().any(|c| c.may_alias(loc)))
+        {
             return Err(format!(
                 "store op id={} that may write the compared values or indices is emitted before the pause op id={}; \
                  the pause must precede every such store in program order",
@@ -246,12 +244,8 @@ pub fn compute_memory_dependencies(ops: &mut [SsaOp]) -> Result<MemDepStats, Str
 /// - Each barrier also depends on the previous barrier (to chain them)
 /// - All ops after a barrier depend on that barrier
 pub fn add_barrier_dependencies(ops: &mut [SsaOp]) {
-    let barrier_indices: Vec<usize> = ops
-        .iter()
-        .enumerate()
-        .filter(|(_, op)| op.opcode == Opcode::Barrier)
-        .map(|(idx, _)| idx)
-        .collect();
+    let barrier_indices: Vec<usize> =
+        ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Barrier).map(|(idx, _)| idx).collect();
 
     if barrier_indices.is_empty() {
         return;
@@ -280,11 +274,7 @@ pub fn add_barrier_dependencies(ops: &mut [SsaOp]) {
         }
 
         // All ops after this barrier (until next barrier or end) depend on it
-        let next_barrier_idx = barrier_indices
-            .iter()
-            .find(|&&i| i > barrier_idx)
-            .copied()
-            .unwrap_or(ops.len());
+        let next_barrier_idx = barrier_indices.iter().find(|&&i| i > barrier_idx).copied().unwrap_or(ops.len());
 
         for idx in (barrier_idx + 1)..next_barrier_idx {
             if ops[idx].opcode != Opcode::Barrier {
@@ -516,8 +506,7 @@ mod tests {
         let ops = &emit.ops;
         let store_ids: Vec<usize> = stores.iter().map(|&i| ops[i].id).collect();
 
-        let expected_vload: Vec<(usize, MemEdgeKind)> =
-            store_ids.iter().map(|&id| (id, MemEdgeKind::Raw)).collect();
+        let expected_vload: Vec<(usize, MemEdgeKind)> = store_ids.iter().map(|&id| (id, MemEdgeKind::Raw)).collect();
         assert_eq!(ops[vload].mem_deps, expected_vload);
         assert!(ops[tree_load].mem_deps.is_empty(), "the tree is another region");
         let mut expected_vstore: Vec<(usize, MemEdgeKind)> =
@@ -529,10 +518,7 @@ mod tests {
             assert!(ops[s].mem_deps.is_empty(), "the scatter stores write distinct words");
         }
         assert_eq!(stats, MemDepStats { memory_ops: 11, computed: 17, implied: 0, kept: 17 });
-        assert_eq!(
-            (MemEdgeKind::Raw.latency(), MemEdgeKind::War.latency(), MemEdgeKind::Waw.latency()),
-            (1, 0, 1)
-        );
+        assert_eq!((MemEdgeKind::Raw.latency(), MemEdgeKind::War.latency(), MemEdgeKind::Waw.latency()), (1, 0, 1));
     }
 
     /// A `pause` precedes, with latency 1, every later store that may write the compared values
@@ -743,19 +729,14 @@ mod tests {
             dep_is_shifted: false,
         };
         assert!(constraints.contains(&war));
-        crate::schedule_constraints::check_schedule_constraints(&ops, &cycles, &HashMap::new(), &constraints)
-            .unwrap();
+        crate::schedule_constraints::check_schedule_constraints(&ops, &cycles, &HashMap::new(), &constraints).unwrap();
 
         cycles[ix.load_after] = cycles[ix.store_word0];
         let err = check_memory_edges(&ops, |i| cycles[i]).unwrap_err();
         assert!(err.contains("raw"), "{}", err);
-        let violation = crate::schedule_constraints::check_schedule_constraints(
-            &ops,
-            &cycles,
-            &HashMap::new(),
-            &constraints,
-        )
-        .unwrap_err();
+        let violation =
+            crate::schedule_constraints::check_schedule_constraints(&ops, &cycles, &HashMap::new(), &constraints)
+                .unwrap_err();
         assert!(violation.message.contains("Precedence"), "{}", violation.message);
     }
 
@@ -768,13 +749,8 @@ mod tests {
             ops.iter().filter_map(|o| o.dest.map(|d| (d, o.id))).collect();
         let store_id = ops[ix.store_word0].id;
         let n = ops.len();
-        let (kept, _, _) = crate::kernel_builder::emit_ssa::eliminate_ssa_dead_code(
-            ops,
-            &mut vreg_def,
-            &mut Vec::new(),
-            None,
-            None,
-        );
+        let (kept, _, _) =
+            crate::kernel_builder::emit_ssa::eliminate_ssa_dead_code(ops, &mut vreg_def, &mut Vec::new(), None, None);
         assert!(kept.iter().any(|o| o.id == store_id));
         assert_eq!(kept.len(), n, "every op of the program is live");
     }

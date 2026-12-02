@@ -26,7 +26,13 @@ def test_fma_multipliers_match_emission():
 def test_merged_stage_constants_match_emission():
     """scheduler_rs merges stages 2+3 with these constants (config.rs merged_hash_stage_constants)."""
     assert [rewrites.merged_stage_constants(i) for i in range(6)] == [
-        None, None, (33, 0xE9F8CC1D, 16896, 0xACCF6200), None, None, None]
+        None,
+        None,
+        (33, 0xE9F8CC1D, 16896, 0xACCF6200),
+        None,
+        None,
+        None,
+    ]
 
 
 def test_stage_merge_proof_rejects_a_wrong_constant(monkeypatch):
@@ -34,8 +40,10 @@ def test_stage_merge_proof_rejects_a_wrong_constant(monkeypatch):
     real = rewrites.merged_stage_constants
     for k in range(4):
         monkeypatch.setattr(
-            rewrites, "merged_stage_constants",
-            lambda first, k=k: tuple(v + (i == k) for i, v in enumerate(real(first))))
+            rewrites,
+            "merged_stage_constants",
+            lambda first, k=k: tuple(v + (i == k) for i, v in enumerate(real(first))),
+        )
         _, result, _, _ = rewrites.check_hash_stage_merge()
         assert result == "sat", f"constant {k}"
 
@@ -88,7 +96,9 @@ def test_select_proof_rejects_a_table_without_the_deferred_constant(monkeypatch)
     """R13 must notice a table that is not XORed with the stage-5 constant."""
     real = rewrites.select_table
     monkeypatch.setattr(
-        rewrites, "select_table",
-        lambda nodes, depth: [e ^ rewrites._const(rewrites.STAGE5_XOR_CONST) for e in real(nodes, depth)])
+        rewrites,
+        "select_table",
+        lambda nodes, depth: [e ^ rewrites._const(rewrites.STAGE5_XOR_CONST) for e in real(nodes, depth)],
+    )
     _, result, _, _ = rewrites.check_select_by_path_bits()
     assert result == "sat"

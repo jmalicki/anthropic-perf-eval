@@ -117,10 +117,13 @@ def find_scratch_addr_for_value(scratch_writes, target_value, before_cycle=None)
 
 def main():
     import argparse
+
     parser = argparse.ArgumentParser(
         description="Trace a batch group through the kernel; find where results diverge from reference."
     )
-    parser.add_argument("--kernel", default=None, help="Kernel JSON (default: kernel_treeselect_4round.json or kernel_to_validate.json)")
+    parser.add_argument(
+        "--kernel", default=None, help="Kernel JSON (default: kernel_treeselect_4round.json or kernel_to_validate.json)"
+    )
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--group", type=int, default=20, help="Group index (batch indices group*8 .. group*8+7)")
@@ -129,7 +132,9 @@ def main():
     args = parser.parse_args()
 
     if args.group * 8 + 8 > args.batch_size:
-        print(f"Error: group {args.group} implies batch indices {args.group*8}-{args.group*8+7}, but batch_size={args.batch_size}")
+        print(
+            f"Error: group {args.group} implies batch indices {args.group * 8}-{args.group * 8 + 7}, but batch_size={args.batch_size}"
+        )
         return 1
 
     seed = args.seed
@@ -154,7 +159,7 @@ def main():
     group_end = group_start + 8
 
     print("=" * 80)
-    print(f"REFERENCE TRACE FOR GROUP {args.group} (batch {group_start}-{group_end-1})")
+    print(f"REFERENCE TRACE FOR GROUP {args.group} (batch {group_start}-{group_end - 1})")
     print("=" * 80)
     for h in range(args.rounds):
         print(f"\n--- Round {h} ---")
@@ -192,9 +197,7 @@ def main():
     instrs = kernel_data["instrs"]
 
     print(f"\nRunning kernel ({len(instrs)} cycles)...")
-    scratch_writes, mem_writes, final_scratch, final_mem = run_kernel_tracing_scratch(
-        instrs, deepcopy(mem)
-    )
+    scratch_writes, mem_writes, final_scratch, final_mem = run_kernel_tracing_scratch(instrs, deepcopy(mem))
     print(f"Total cycles with scratch writes: {len(scratch_writes)}")
     print(f"Total cycles with mem writes: {len(mem_writes)}")
 
@@ -236,10 +239,7 @@ def main():
                     kind = "index"
                 ref_val = ref_mem[addr]
                 ok = "OK" if val == ref_val else "WRONG"
-                print(
-                    f"  cycle {cycle:>3d}: batch {batch_i} {kind:>5s} = 0x{val:08x}"
-                    f" (ref=0x{ref_val:08x}) [{ok}]"
-                )
+                print(f"  cycle {cycle:>3d}: batch {batch_i} {kind:>5s} = 0x{val:08x} (ref=0x{ref_val:08x}) [{ok}]")
 
     # Now trace backwards: for each WRONG memory store, find the scratch address
     # that was the source
@@ -314,7 +314,11 @@ def main():
         for i in range(group_start, group_end):
             idx = trace.get((h, i, "idx"), 0)
             tree_val = mem[forest_values_p + idx] if idx < n_nodes else "OOB"
-            print(f"  round {h} batch {i}: tree[{idx}] = 0x{tree_val:08x}" if isinstance(tree_val, int) else f"  round {h} batch {i}: tree[{idx}] = {tree_val}")
+            print(
+                f"  round {h} batch {i}: tree[{idx}] = 0x{tree_val:08x}"
+                if isinstance(tree_val, int)
+                else f"  round {h} batch {i}: tree[{idx}] = {tree_val}"
+            )
 
     # Now let's look at VSTORE operations that write to inp_indices and inp_values
     # memory ranges. The kernel uses vstores to write back results.
@@ -452,7 +456,7 @@ def main():
         return None, 0
 
     # For the detailed trace, focus on first elements of the group
-    print(f"\nDetailed backwards trace for batch {group_start} and {group_start+2}:")
+    print(f"\nDetailed backwards trace for batch {group_start} and {group_start + 2}:")
 
     # Redo the store scan but now trace backwards
     scratch_state3 = [0] * SCRATCH_SIZE
@@ -503,9 +507,7 @@ def main():
                         else:
                             batch_i = target_mem - inp_indices_p
                             kind = "index"
-                        stores_for_group.append(
-                            (cycle_idx, batch_i, kind, src_reg, src_val, ref_mem[target_mem])
-                        )
+                        stores_for_group.append((cycle_idx, batch_i, kind, src_reg, src_val, ref_mem[target_mem]))
 
         for addr, val in this_writes.items():
             scratch_state3[addr] = val
@@ -515,10 +517,7 @@ def main():
     for cycle, batch_i, kind, src_addr, val, ref_val in stores_for_group:
         ok = "OK" if val == ref_val else "WRONG"
         if val != ref_val:
-            print(
-                f"\n  cycle {cycle}: batch {batch_i} {kind} s{src_addr}=0x{val:08x}"
-                f" ref=0x{ref_val:08x} [{ok}]"
-            )
+            print(f"\n  cycle {cycle}: batch {batch_i} {kind} s{src_addr}=0x{val:08x} ref=0x{ref_val:08x} [{ok}]")
 
             # Trace backwards: when was s{src_addr} written?
             prod_cycle, prod_val = trace_scratch_addr(src_addr, cycle)
@@ -549,13 +548,17 @@ def main():
                                         for inp_idx, inp_name in [(2, "a"), (3, "b"), (4, "c")]:
                                             inp_addr = slot[inp_idx] + offset
                                             sc, sv = trace_scratch_addr(inp_addr, prod_cycle)
-                                            print(f"       input {inp_name}: s{inp_addr} = 0x{sv:08x} (written at cycle {sc})")
+                                            print(
+                                                f"       input {inp_name}: s{inp_addr} = 0x{sv:08x} (written at cycle {sc})"
+                                            )
                                     elif len(slot) == 4:
                                         offset = src_addr - dest
                                         for inp_idx, inp_name in [(2, "a"), (3, "b")]:
                                             inp_addr = slot[inp_idx] + offset
                                             sc, sv = trace_scratch_addr(inp_addr, prod_cycle)
-                                            print(f"       input {inp_name}: s{inp_addr} = 0x{sv:08x} (written at cycle {sc})")
+                                            print(
+                                                f"       input {inp_name}: s{inp_addr} = 0x{sv:08x} (written at cycle {sc})"
+                                            )
                         elif engine in ("alu", "flow"):
                             if len(slot) >= 2 and isinstance(slot[1], int):
                                 dest = slot[1]
@@ -573,7 +576,9 @@ def main():
                                         for inp_idx, inp_name in [(2, "cond"), (3, "a"), (4, "b")]:
                                             inp_addr = slot[inp_idx] + offset
                                             sc, sv = trace_scratch_addr(inp_addr, prod_cycle)
-                                            print(f"       input {inp_name}: s{inp_addr} = 0x{sv:08x} (written at cycle {sc})")
+                                            print(
+                                                f"       input {inp_name}: s{inp_addr} = 0x{sv:08x} (written at cycle {sc})"
+                                            )
                                     elif slot[0] == "add_imm":
                                         inp_addr = slot[2]
                                         imm = slot[3]
@@ -584,7 +589,9 @@ def main():
                                         for inp_idx, inp_name in [(2, "a"), (3, "b")]:
                                             inp_addr = slot[inp_idx]
                                             sc, sv = trace_scratch_addr(inp_addr, prod_cycle)
-                                            print(f"       input {inp_name}: s{inp_addr} = 0x{sv:08x} (written at cycle {sc})")
+                                            print(
+                                                f"       input {inp_name}: s{inp_addr} = 0x{sv:08x} (written at cycle {sc})"
+                                            )
 
     # Now let's find the FIRST wrong scratch write by comparing against reference values
     print("\n" + "=" * 80)
@@ -628,7 +635,9 @@ def main():
                         dest = slot[1]
                         if dest <= addr < dest + VLEN:
                             offset = addr - dest
-                            print(f"{prefix}s{addr} = 0x{prod_val:08x} <- cycle {prod_cycle} {engine} {slot[0]} (offset={offset})")
+                            print(
+                                f"{prefix}s{addr} = 0x{prod_val:08x} <- cycle {prod_cycle} {engine} {slot[0]} (offset={offset})"
+                            )
                             found = True
                             if slot[0] == "vbroadcast":
                                 trace_producer_tree(slot[2], prod_cycle, depth + 1, prefix + "  ")
@@ -650,14 +659,18 @@ def main():
                                 addr_reg = slot[2]
                                 ac, av = trace_scratch_addr(addr_reg, prod_cycle)
                                 mem_addr = av + offset
-                                print(f"{prefix}s{addr} = 0x{prod_val:08x} <- cycle {prod_cycle} vload mem[{mem_addr}] (s{addr_reg}={av})")
+                                print(
+                                    f"{prefix}s{addr} = 0x{prod_val:08x} <- cycle {prod_cycle} vload mem[{mem_addr}] (s{addr_reg}={av})"
+                                )
                                 found = True
                         elif slot[0] == "load":
                             dest = slot[1]
                             if dest == addr:
                                 addr_reg = slot[2]
                                 ac, av = trace_scratch_addr(addr_reg, prod_cycle)
-                                print(f"{prefix}s{addr} = 0x{prod_val:08x} <- cycle {prod_cycle} load mem[{av}] (s{addr_reg})")
+                                print(
+                                    f"{prefix}s{addr} = 0x{prod_val:08x} <- cycle {prod_cycle} load mem[{av}] (s{addr_reg})"
+                                )
                                 found = True
                         elif slot[0] == "load_offset":
                             dest = slot[1]
@@ -665,7 +678,9 @@ def main():
                             if dest + offset == addr:
                                 addr_reg = slot[2]
                                 ac, av = trace_scratch_addr(addr_reg + offset, prod_cycle)
-                                print(f"{prefix}s{addr} = 0x{prod_val:08x} <- cycle {prod_cycle} load_offset mem[{av}] (s{addr_reg + offset})")
+                                print(
+                                    f"{prefix}s{addr} = 0x{prod_val:08x} <- cycle {prod_cycle} load_offset mem[{av}] (s{addr_reg + offset})"
+                                )
                                 found = True
                         elif slot[0] == "const":
                             dest = slot[1]

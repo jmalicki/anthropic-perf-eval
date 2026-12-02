@@ -40,8 +40,17 @@ def _run(tmp_path, tag, extra, quiet=True):
     kernel = tmp_path / f"kernel_{tag}.json"
     env = dict(os.environ, CPSAT_EXPORT_MODEL=str(model))
     env.pop("CPSAT_MAX_DETERMINISTIC_TIME", None)
-    cmd = [sys.executable, os.path.join(ROOT, "generate_ssa_kernel.py"), "--no-validate",
-           "--output-json", str(sched), "--save-kernel", str(kernel), *SMALL, *extra]
+    cmd = [
+        sys.executable,
+        os.path.join(ROOT, "generate_ssa_kernel.py"),
+        "--no-validate",
+        "--output-json",
+        str(sched),
+        "--save-kernel",
+        str(kernel),
+        *SMALL,
+        *extra,
+    ]
     if quiet:
         cmd.append("-q")
     result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=110)
@@ -65,6 +74,7 @@ def _model_diff(a, b):
 # Defaults and plumbing
 # ----------------------------------------------------------------------------
 
+
 def test_defaults_come_from_rust_and_are_recorded():
     defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
     assert defaults["workers"] == 8
@@ -86,14 +96,25 @@ def test_every_tuning_option_has_a_cli_flag_and_a_rust_key():
 
 
 def test_search_flags_travel_in_kwargs_and_run_options():
-    args = _parse(["--cpsat-workers", "12", "--no-cpsat-interleave",
-                   "--cpsat-extra-subsolvers", "objective_lb_search, reduced_costs",
-                   "--cpsat-ignore-subsolvers", "rnd_cst_lns"])
+    args = _parse(
+        [
+            "--cpsat-workers",
+            "12",
+            "--no-cpsat-interleave",
+            "--cpsat-extra-subsolvers",
+            "objective_lb_search, reduced_costs",
+            "--cpsat-ignore-subsolvers",
+            "rnd_cst_lns",
+        ]
+    )
     kwargs = kernel_build_args.args_to_build_kwargs(args, use_git_sha=False)
     sent = json.loads(kwargs["cpsat_tuning_json"])
-    assert sent == {"workers": 12, "interleave_search": False,
-                    "extra_subsolvers": ["objective_lb_search", "reduced_costs"],
-                    "ignore_subsolvers": ["rnd_cst_lns"]}
+    assert sent == {
+        "workers": 12,
+        "interleave_search": False,
+        "extra_subsolvers": ["objective_lb_search", "reduced_costs"],
+        "ignore_subsolvers": ["rnd_cst_lns"],
+    }
     recorded = json.loads(kwargs["run_options_json"])["cpsat_tuning"]
     assert recorded["workers"] == 12 and recorded["interleave_search"] is False
     assert recorded["extra_subsolvers"] == ["objective_lb_search", "reduced_costs"]
@@ -104,20 +125,33 @@ def test_search_flags_travel_in_kwargs_and_run_options():
 
 
 @pytest.mark.deep
-@pytest.mark.parametrize("bad", ['{"wrokers": 4}', '{"workers": 0}', '{"workers": 10001}', '{"workers": "8"}', "[1]",
-                                 '{"extra_subsolvers": ["objective_lb"]}'])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        '{"wrokers": 4}',
+        '{"workers": 0}',
+        '{"workers": 10001}',
+        '{"workers": "8"}',
+        "[1]",
+        '{"extra_subsolvers": ["objective_lb"]}',
+    ],
+)
 def test_binding_rejects_bad_tuning(bad):
     with pytest.raises(ValueError, match="cpsat"):
         scheduler_rs.resolve_cpsat_tuning(bad)
     with pytest.raises(ValueError, match="cpsat"):
         scheduler_rs.build_tick_tock_kernel_ssa(
-            forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False,
-            use_cpsat=True, cpsat_tuning_json=bad,
+            forest_height=10,
+            n_nodes=2047,
+            batch_size=16,
+            rounds=2,
+            verbose=False,
+            use_cpsat=True,
+            cpsat_tuning_json=bad,
         )
 
 
-@pytest.mark.parametrize("argv", [["--cpsat-workers", "0"], ["--cpsat-workers", "many"],
-                                  ["--cpsat-workers", "10001"]])
+@pytest.mark.parametrize("argv", [["--cpsat-workers", "0"], ["--cpsat-workers", "many"], ["--cpsat-workers", "10001"]])
 def test_cli_rejects_bad_worker_counts(argv):
     with pytest.raises(SystemExit):
         _parse(argv)
@@ -126,6 +160,7 @@ def test_cli_rejects_bad_worker_counts(argv):
 # ----------------------------------------------------------------------------
 # The flags reach the solver
 # ----------------------------------------------------------------------------
+
 
 @pytest.mark.deep
 def test_default_solver_parameters_are_unchanged(tmp_path):
@@ -139,9 +174,17 @@ def test_default_solver_parameters_are_unchanged(tmp_path):
 @pytest.mark.deep
 def test_search_flags_reach_the_solver(tmp_path):
     output, _, sched, _ = _run(
-        tmp_path, "tuned",
-        ["--cpsat-workers", "3", "--no-cpsat-interleave", "--cpsat-extra-subsolvers", "objective_lb_search",
-         "--cpsat-ignore-subsolvers", "rnd_cst_lns"],
+        tmp_path,
+        "tuned",
+        [
+            "--cpsat-workers",
+            "3",
+            "--no-cpsat-interleave",
+            "--cpsat-extra-subsolvers",
+            "objective_lb_search",
+            "--cpsat-ignore-subsolvers",
+            "rnd_cst_lns",
+        ],
         quiet=False,
     )
     params = _solver_parameters(output)
@@ -179,6 +222,7 @@ def _variables(model):
 # ----------------------------------------------------------------------------
 # Objective
 # ----------------------------------------------------------------------------
+
 
 @pytest.mark.deep
 def test_default_objective_has_the_tie_breaker(tmp_path):
@@ -239,13 +283,15 @@ def _hints(model):
 def _cycle_slack(model):
     """Upper bound minus greedy hint for every op cycle variable (c0, c1, ...)."""
     hints = _hints(model)
-    return [ub - hints[i] for name, (i, _, ub) in _variables(model).items()
-            if re.fullmatch(r"c\d+", name) and i in hints]
+    return [
+        ub - hints[i] for name, (i, _, ub) in _variables(model).items() if re.fullmatch(r"c\d+", name) and i in hints
+    ]
 
 
 # ----------------------------------------------------------------------------
 # Greedy ALAP cap and horizon
 # ----------------------------------------------------------------------------
+
 
 @pytest.mark.deep
 def test_default_alap_cap_is_greedy_plus_15(tmp_path):
@@ -275,6 +321,7 @@ def test_alap_cap_can_be_switched_off(tmp_path):
 @pytest.mark.deep
 def test_horizon_guards_can_be_dropped(tmp_path):
     """The horizon is max(greedy makespan + 20, max-latency critical path, number of ops)."""
+
     def horizon(tag, extra):
         _, path, sched, _ = _run(tmp_path, tag, extra)
         model = diff_cpsat_models.load(str(path))
@@ -300,8 +347,11 @@ def test_horizon_guards_can_be_dropped(tmp_path):
 @pytest.mark.deep
 def test_explicit_default_slack_and_horizon_are_the_default_model(tmp_path):
     _, base, _, _ = _run(tmp_path, "base", [])
-    _, same, _, _ = _run(tmp_path, "explicit", ["--cpsat-greedy-alap-slack", "15", "--cpsat-horizon-num-ops",
-                                                "--cpsat-horizon-max-latency"])
+    _, same, _, _ = _run(
+        tmp_path,
+        "explicit",
+        ["--cpsat-greedy-alap-slack", "15", "--cpsat-horizon-num-ops", "--cpsat-horizon-max-latency"],
+    )
     assert not _model_diff(base, same)
 
 
@@ -347,8 +397,9 @@ def test_makespan_interval_reaches_the_model(tmp_path):
     for name in present:
         before, after = base_cumulatives[name], tuned_cumulatives[name]
         assert len(after.intervals) == len(before.intervals) + 1, name
-        assert not after.demands[-1].vars and after.demands[-1].offset == after.capacity.offset, \
+        assert not after.demands[-1].vars and after.demands[-1].offset == after.capacity.offset, (
             f"{name}: the makespan interval takes the whole capacity"
+        )
         tails.add(after.intervals[-1])
     assert len(tails) == 1, "one interval shared by all engine cumulatives"
     tail = tuned.constraints[tails.pop()].interval
@@ -376,8 +427,7 @@ def test_push_tasks_toward_start_reaches_the_solver(tmp_path):
 def test_makespan_interval_off_is_the_default_model(tmp_path):
     output, base, _, _ = _run(tmp_path, "base", [], quiet=False)
     assert "push_all_tasks_toward_start" not in _solver_parameters(output)
-    _, same, _, _ = _run(tmp_path, "explicit",
-                         ["--no-cpsat-makespan-interval", "--no-cpsat-push-tasks-toward-start"])
+    _, same, _, _ = _run(tmp_path, "explicit", ["--no-cpsat-makespan-interval", "--no-cpsat-push-tasks-toward-start"])
     assert not _model_diff(base, same)
 
 
@@ -386,8 +436,10 @@ def test_makespan_interval_off_is_the_default_model(tmp_path):
 # ----------------------------------------------------------------------------
 
 PROPAGATOR_PARAMETERS = [
-    "use_overload_checker_in_cumulative", "use_timetable_edge_finding_in_cumulative",
-    "max_num_intervals_for_timetable_edge_finding", "use_hard_precedences_in_cumulative",
+    "use_overload_checker_in_cumulative",
+    "use_timetable_edge_finding_in_cumulative",
+    "max_num_intervals_for_timetable_edge_finding",
+    "use_hard_precedences_in_cumulative",
     "exploit_all_precedences",
 ]
 
@@ -403,8 +455,11 @@ def test_cumulative_propagators_default_to_off(tmp_path):
 @pytest.mark.deep
 def test_cumulative_propagators_reach_the_solver(tmp_path):
     output, model_path, sched, _ = _run(
-        tmp_path, "props", ["--cpsat-cumulative-propagators", "all", "--cpsat-ttef-max-intervals", "100000"],
-        quiet=False)
+        tmp_path,
+        "props",
+        ["--cpsat-cumulative-propagators", "all", "--cpsat-ttef-max-intervals", "100000"],
+        quiet=False,
+    )
     params = _solver_parameters(output)
     assert "use_overload_checker_in_cumulative: true" in params
     assert "use_timetable_edge_finding_in_cumulative: true" in params
@@ -506,6 +561,7 @@ def test_no_disabled_groups_is_recorded_as_empty():
 # Linearization, probing and makespan rows
 # ----------------------------------------------------------------------------
 
+
 @pytest.mark.deep
 def test_linearization_and_probing_default_to_level_2(tmp_path):
     output, _, _, _ = _run(tmp_path, "default", [], quiet=False)
@@ -527,8 +583,9 @@ def test_linearization_and_probing_reach_the_solver(tmp_path):
     assert recorded["linearization_level"] == 1 and recorded["probing_level"] == 0
 
 
-@pytest.mark.parametrize("argv", [["--cpsat-linearization-level", "3"], ["--cpsat-probing-level", "4"],
-                                  ["--cpsat-makespan-rows", "all"]])
+@pytest.mark.parametrize(
+    "argv", [["--cpsat-linearization-level", "3"], ["--cpsat-probing-level", "4"], ["--cpsat-makespan-rows", "all"]]
+)
 def test_cli_rejects_bad_levels_and_rows(argv):
     with pytest.raises(SystemExit):
         _parse(argv)
@@ -571,7 +628,9 @@ def test_symmetry_rows_declared_is_the_default_model(tmp_path):
     _, base, _, _ = _run(tmp_path, "base", SYMMETRY)
     _, explicit, sched, _ = _run(tmp_path, "declared", SYMMETRY + ["--cpsat-symmetry-rows", "declared"])
     assert not _model_diff(base, explicit)
-    assert any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(base)))), "the instance has declared rows"
+    assert any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(base)))), (
+        "the instance has declared rows"
+    )
     with open(sched) as f:
         assert json.load(f)["run_options"]["cpsat_tuning"]["symmetry_rows"] == "declared"
 

@@ -20,8 +20,9 @@ def reference_access(source, kernel):
     slots = machine_slots(kernel)
     reference_rows(source, slots)
     module = ast.parse(source.read_bytes())
-    issue = ast.literal_eval(next(node.value for node in module.body if isinstance(node, ast.Assign)
-                                 and node.targets[0].id == "_ISSUE_PLAN"))
+    issue = ast.literal_eval(
+        next(node.value for node in module.body if isinstance(node, ast.Assign) and node.targets[0].id == "_ISSUE_PLAN")
+    )
 
     def active(family):
         axes, cycles = issue[family]
@@ -29,35 +30,34 @@ def reference_access(source, kernel):
 
     packet = active("packet")
     shallow = {
-        str(r): len({group for round_, group, _ in packet if round_ == r}
-                    | ({31} if r == 14 and active("packet_10") else set()))
+        str(r): len(
+            {group for round_, group, _ in packet if round_ == r} | ({31} if r == 14 and active("packet_10") else set())
+        )
         for r in (3, 14)
     }
-    overlap = {str(r): sorted({group for round_, group, _ in active("overlap_child") if round_ == r})
-               for r in (4, 15)}
+    overlap = {str(r): sorted({group for round_, group, _ in active("overlap_child") if round_ == r}) for r in (4, 15)}
     round7_stores = (
         sum(round_ == 5 and word == 4 for round_, _, _, word in active("packet_3"))
         + sum(word == 6 for _, _, word in active("packet_6"))
-        + len(active("packet_7")) + len(active("packet_8"))
+        + len(active("packet_7"))
+        + len(active("packet_8"))
     )
     return {
         "source_sha256": REFERENCE_HASH,
-        "raw_root_groups": len({coords[0] for family in ("root_xor", "root_xor_2")
-                                for coords in active(family)}),
+        "raw_root_groups": len({coords[0] for family in ("root_xor", "root_xor_2") for coords in active(family)}),
         "shallow_packet_groups": shallow,
         "shallow_overlap_consumer_groups": overlap,
         "deep_packet_groups": len({group for group, _ in active("packet_2")}),
-        "round6_scratch_select_groups": sorted(group for group, in active("packet_select")),
-        "round6_bank_groups": sorted(group for family in ("middle_node", "middle_bank_node")
-                                      for group, in active(family)),
-        "round7_bank_groups": len({group for group, in active("leaf_node")}),
+        "round6_scratch_select_groups": sorted(group for (group,) in active("packet_select")),
+        "round6_bank_groups": sorted(
+            group for family in ("middle_node", "middle_bank_node") for (group,) in active(family)
+        ),
+        "round7_bank_groups": len({group for (group,) in active("leaf_node")}),
         "round7_bank_stores": round7_stores,
         "round8_to10_window_groups": {
-            str(r): len({group for round_, group, _ in active("deep_packet") if round_ == r})
-            for r in (8, 9, 10)
+            str(r): len({group for round_, group, _ in active("deep_packet") if round_ == r}) for r in (8, 9, 10)
         },
-        "slots": {engine: sum(len(bundle.get(engine, ())) for bundle in kernel["instrs"])
-                  for engine in ENGINES},
+        "slots": {engine: sum(len(bundle.get(engine, ())) for bundle in kernel["instrs"]) for engine in ENGINES},
     }
 
 
@@ -83,8 +83,10 @@ def reference_contract(kernel):
         else:
             expected = list(model.reference_kernel2(mem))[-1]
             regions = ("header", "tree", "indices", "values", "extra")
-            changes = {region: sum(a != b for a, b in zip(machine.mem[lo:hi], expected[lo:hi]))
-                       for region, lo, hi in zip(regions, ends, ends[1:])}
+            changes = {
+                region: sum(a != b for a, b in zip(machine.mem[lo:hi], expected[lo:hi]))
+                for region, lo, hi in zip(regions, ends, ends[1:])
+            }
             results[model.__name__] = {"cycles": machine.cycle, "cycle_format": 2, "different_words": changes}
     return results
 
@@ -107,8 +109,16 @@ def experiments(anchor, coverage):
         ("shallow-coverage", projected | {"raw_root_groups": incumbent["raw_root_groups"]}, None),
         ("shallow-and-root", projected, None),
         ("full-three-level", projected, Trial(deep)),
-        ("full-three-level-window", projected, Trial(deep, pointer_mode="window", pointer_limit=pointers, pointer_start=8)),
-        ("full-three-level-flow", projected, Trial(deep, pointer_mode="window-flow", pointer_limit=pointers, pointer_start=8)),
+        (
+            "full-three-level-window",
+            projected,
+            Trial(deep, pointer_mode="window", pointer_limit=pointers, pointer_start=8),
+        ),
+        (
+            "full-three-level-flow",
+            projected,
+            Trial(deep, pointer_mode="window-flow", pointer_limit=pointers, pointer_start=8),
+        ),
         ("full-bank", projected, Trial(deep, bank)),
         ("full-bank-window", projected, Trial(deep, bank, "window", pointers, 8)),
         ("full-bank-flow", projected, Trial(deep, bank, "window-flow", pointers, 8)),
@@ -171,8 +181,10 @@ def main():
         row = measure(args.out, plan, save=label)
         print(label, row, flush=True)
         rows[label] = {"options": plan["build_options"], **row}
-    write(args.out / "projection.json", {"reference": coverage, "reference_contract": reference_contract(kernel),
-                                         "measurements": rows})
+    write(
+        args.out / "projection.json",
+        {"reference": coverage, "reference_contract": reference_contract(kernel), "measurements": rows},
+    )
     if args.neighbors:
         measure_neighbors(args.out / "neighbors", plans["full-bank-flow"], rows["full-bank-flow"]["cycles"])
 

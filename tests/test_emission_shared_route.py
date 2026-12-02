@@ -40,7 +40,9 @@ def test_shared_addresses_issue_once_and_restore_both_layouts(tmp_path, values_o
         ssa = json.loads((tmp_path / "routed.ssa.json").read_text())
         assert check(kernel, ssa).ok
         results = check_temporal_equivalence(
-            baseline, ssa, values_only=values_only,
+            baseline,
+            ssa,
+            values_only=values_only,
         )
         assert [result.layout.forest_p for result in results] == [7, 8]
         assert all(result.ok for result in results)

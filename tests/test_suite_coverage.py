@@ -5,6 +5,7 @@ without editing anything. A test file elsewhere is not collected unless the scri
 this test lists every tracked `test_*.py` / `*_test.py` outside `tests/` and fails on one that
 is neither run by the suite nor excluded below with a reason.
 """
+
 import os
 import re
 import subprocess
@@ -17,7 +18,7 @@ RUN_EXPLICITLY = {"solver/test_slot_utilization.py"}
 EXCLUDED = {
     "scripts/test_slot.py": "a tool (machine-wide test slots), not tests; tested by tests/test_test_slot.py",
     "test_optimized.py": "manual 16-round performance harness (`uv run test_optimized.py`), "
-                         "its test_ function takes build parameters; covered by the kernel/upstream suites",
+    "its test_ function takes build parameters; covered by the kernel/upstream suites",
 }
 
 
@@ -39,7 +40,7 @@ def test_every_test_file_is_run_or_excluded():
 
 def test_python_suite_collects_tests_and_the_named_files():
     script = open(os.path.join(ROOT, "scripts", "test.sh")).read()
-    body = script[script.index("run_python() {"):script.index("run_ci_only() {")]
+    body = script[script.index("run_python() {") : script.index("run_ci_only() {")]
     default = re.search(r"set -- (.*)\n", body).group(1).split()
     assert default[0] == "tests", "the python suite must collect tests/ by discovery"
     assert set(default[1:]) == RUN_EXPLICITLY

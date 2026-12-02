@@ -46,24 +46,15 @@ fn find_windows(program: &SsaProgram, layout: MemoryLayout) -> Vec<Window> {
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
     let live = graph.live();
     // An implicit read through another vector group cannot be renamed to a lane alias.
-    let grouped: HashSet<_> = program
-        .vector_group_lanes
-        .values()
-        .flatten()
-        .copied()
-        .collect();
+    let grouped: HashSet<_> = program.vector_group_lanes.values().flatten().copied().collect();
     let mut pending = BTreeMap::<MemRegion, Window>::new();
     let mut windows = Vec::new();
 
     for (index, op) in program.ops.iter().enumerate() {
         if op.writes_memory() || matches!(op.opcode, Opcode::Barrier | Opcode::Halt) {
             let written = match (op.engine, op.opcode, op.srcs.len()) {
-                (Engine::Store, Opcode::Store, 2) => {
-                    checked_location(op, 1, &graph, &facts, layout)
-                }
-                (Engine::Store, Opcode::Vstore, 2) => {
-                    checked_location(op, VLEN as u32, &graph, &facts, layout)
-                }
+                (Engine::Store, Opcode::Store, 2) => checked_location(op, 1, &graph, &facts, layout),
+                (Engine::Store, Opcode::Vstore, 2) => checked_location(op, VLEN as u32, &graph, &facts, layout),
                 _ => None,
             };
             let mut disjoint = BTreeMap::new();
@@ -81,9 +72,7 @@ fn find_windows(program: &SsaProgram, layout: MemoryLayout) -> Vec<Window> {
             || op.engine != Engine::Load
             || op.opcode != Opcode::Load
             || op.srcs.len() != 1
-            || !op
-                .dest
-                .is_some_and(|dest| dest.is_scalar() && !grouped.contains(&dest))
+            || !op.dest.is_some_and(|dest| dest.is_scalar() && !grouped.contains(&dest))
             || op.keep_live.is_some()
             || op.trace_id.is_some()
         {
@@ -109,14 +98,7 @@ fn find_windows(program: &SsaProgram, layout: MemoryLayout) -> Vec<Window> {
         }
         let address = op.srcs[0].as_vreg().and_then(|v| facts.address(&graph, v));
         if let Some(location) = address.and_then(|a| layout.fixed_location(a, VLEN as u32)) {
-            pending.insert(
-                loc.region,
-                Window {
-                    location,
-                    first: offset,
-                    reads: vec![index],
-                },
-            );
+            pending.insert(loc.region, Window { location, first: offset, reads: vec![index] });
         }
     }
     for (_, window) in pending {
@@ -130,15 +112,8 @@ pub(crate) fn apply_coalesce_loads(
     program: SsaProgram,
     layout: MemoryLayout,
 ) -> Result<(SsaProgram, RuleReport), String> {
-    let mut report = RuleReport {
-        rule: "coalesce-loads",
-        ..Default::default()
-    };
-    if program
-        .ops
-        .iter()
-        .any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump))
-    {
+    let mut report = RuleReport { rule: "coalesce-loads", ..Default::default() };
+    if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump)) {
         report.refused = Some("control flow requires a dominance proof".into());
         return Ok((program, report));
     }
@@ -166,9 +141,7 @@ pub(crate) fn apply_coalesce_loads(
 
         surgery.insert_before(first, load, &stamp);
         for (&index, lane) in window.reads.iter().zip(lanes) {
-            let dest = surgery.ops()[index]
-                .dest
-                .expect("matched scalar load has a result");
+            let dest = surgery.ops()[index].dest.expect("matched scalar load has a result");
             surgery.remove(index);
             surgery.replace_uses(dest, lane);
         }
@@ -204,10 +177,7 @@ mod tests {
     use crate::kernel_builder::SsaEmitContext;
     use crate::types::VReg;
 
-    fn fixture(
-        offsets: &[i64],
-        between: impl FnOnce(&mut SsaEmitContext, VReg, VReg),
-    ) -> SsaProgram {
+    fn fixture(offsets: &[i64], between: impl FnOnce(&mut SsaEmitContext, VReg, VReg)) -> SsaProgram {
         let mut emit = SsaEmitContext::new();
         emit.reserve_zero_vreg();
         let indices_word = emit.emit_const_choice(5);
@@ -253,22 +223,8 @@ mod tests {
             let before = fixture(offsets, |_, _, _| {});
             let (after, sites) = rewrite(clone_program(&before), 16);
             assert_eq!(sites, 1);
-            assert_eq!(
-                after
-                    .ops
-                    .iter()
-                    .filter(|op| op.opcode == Opcode::Load)
-                    .count(),
-                2
-            );
-            assert_eq!(
-                after
-                    .ops
-                    .iter()
-                    .filter(|op| op.opcode == Opcode::Vload)
-                    .count(),
-                1
-            );
+            assert_eq!(after.ops.iter().filter(|op| op.opcode == Opcode::Load).count(), 2);
+            assert_eq!(after.ops.iter().filter(|op| op.opcode == Opcode::Vload).count(), 1);
             assert_eq!(rewrite(clone_program(&after), 16).1, 0);
             Surgery::check(&after).unwrap();
             for header in [7, 8] {
@@ -287,21 +243,12 @@ mod tests {
     #[test]
     fn traced_address_refusal_preserves_the_original_program() {
         let mut before = fixture(&[0, 1, 2, 3, 4, 5, 6, 7], |_, _, _| {});
-        let load = before
-            .ops
-            .iter()
-            .find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Indices, 1)))
-            .unwrap();
+        let load = before.ops.iter().find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Indices, 1))).unwrap();
         let address = load.srcs[0].as_vreg().unwrap();
         let def = before.vreg_def[&address];
         before.ops[def].trace_id = Some("keep_address".into());
 
-        let (after, outcome) = apply_transform(
-            clone_program(&before),
-            TransformKind::CoalesceLoads,
-            Some(8),
-        )
-        .unwrap();
+        let (after, outcome) = apply_transform(clone_program(&before), TransformKind::CoalesceLoads, Some(8)).unwrap();
         assert_eq!(outcome.sites, 0);
         assert!(outcome.refused.unwrap().contains("trace id"));
         assert_eq!(canonical_ops(&after), canonical_ops(&before));
@@ -318,11 +265,8 @@ mod tests {
         let tail = fixture(&[1, 2, 3, 4, 5, 6, 7], |_, _, _| {});
         assert_eq!(rewrite(tail, 8).1, 0);
         let mut forged = fixture(&[0, 1, 2, 3], |_, _, _| {});
-        let load = forged
-            .ops
-            .iter_mut()
-            .find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Indices, 2)))
-            .unwrap();
+        let load =
+            forged.ops.iter_mut().find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Indices, 2))).unwrap();
         load.mem_loc = Some(MemLocation::word(MemRegion::Indices, 3));
         assert_eq!(rewrite(forged, 8).1, 0);
     }

@@ -40,6 +40,7 @@ Usage (from the project root):
 
 docs/SCRATCH_CEILING_DIAGNOSIS.md and docs/STARTUP_AND_STALL_LOOP.md use both.
 """
+
 import argparse
 import collections
 import json
@@ -65,7 +66,9 @@ def load_row(sched: dict) -> dict:
     bops = static_bounds.ops_from_schedule_json(sched, "run")
     rows = static_bounds.makespan_rows(bops)
     if rows["engine"] != "load":
-        raise ValueError(f"the static bound's row is {rows['engine']}, not load: this split is for load-bound schedules")
+        raise ValueError(
+            f"the static bound's row is {rows['engine']}, not load: this split is for load-bound schedules"
+        )
     t, q, w = rows["t"], rows["q"], rows["work"]
     h, tl = static_bounds.heads(bops), static_bounds.tails(bops)
     window_ids = {o.id for o in bops if o.work.get("load", 0) and h[o.id] >= t and tl[o.id] >= q}
@@ -91,8 +94,11 @@ def _uses(sched: dict):
 def executed_ops(sched: dict) -> dict:
     """Scheduled SSA ops by id, each with the engine that executes it: a SelectChoice lowered to
     a multiply_add keeps SSA engine flow but runs on the vector ALU (a vselect stays flow)."""
-    on_valu = {low["from_select_choice"] for low in sched["ops"]
-               if low.get("from_select_choice") is not None and low["engine"] == "valu"}
+    on_valu = {
+        low["from_select_choice"]
+        for low in sched["ops"]
+        if low.get("from_select_choice") is not None and low["engine"] == "valu"
+    }
     # The cycle of each op's last lowered op: the multiply_add of a two-op select (its own
     # lowered id, `from_select_choice` set) and the second-cycle lanes of a split shift finish
     # after the SSA op's issue cycle.
@@ -101,9 +107,15 @@ def executed_ops(sched: dict) -> dict:
         sid = s["id"] if s is not None else low.get("from_select_choice")
         if sid is not None:
             finish[sid] = max(finish.get(sid, -1), low["cycle"])
-    return {o["id"]: dict(o, engine="valu" if o["id"] in on_valu else o["engine"],
-                          finish=max(finish.get(o["id"], o["cycle"]), o["cycle"]))
-            for o in sched["ssa_ops"] if o["cycle"] >= 0}
+    return {
+        o["id"]: dict(
+            o,
+            engine="valu" if o["id"] in on_valu else o["engine"],
+            finish=max(finish.get(o["id"], o["cycle"]), o["cycle"]),
+        )
+        for o in sched["ssa_ops"]
+        if o["cycle"] >= 0
+    }
 
 
 def _operand_ready(op: dict, ops: dict) -> int:
@@ -153,7 +165,9 @@ def gap_report(sched: dict, row: dict | None = None) -> dict:
         raise AssertionError(f"window loads outside [t, T - q) = [{t}, {end}): {misplaced[:5]}")
     in_window = [(c, i) for c, i in loads if t <= c < end]
     if sum(1 for _, i in in_window if i in row["window_ids"]) != w:
-        raise AssertionError(f"W = {w} but {sum(1 for _, i in in_window if i in row['window_ids'])} window loads issued")
+        raise AssertionError(
+            f"W = {w} but {sum(1 for _, i in in_window if i in row['window_ids'])} window loads issued"
+        )
     extra = [(c, i) for c, i in in_window if i not in row["window_ids"]]
     extra_head = sum(1 for _, i in extra if i is not None and row["heads"].get(i, 0) < t)
     idle = {c: CAP["load"] - use["load"][c] for c in range(t, end) if use["load"][c] < CAP["load"]}
@@ -183,13 +197,24 @@ def gap_report(sched: dict, row: dict | None = None) -> dict:
         group = [i for i in possible if ops[i]["cycle"] == first]
         for i in group:
             engine, full, _ = blame(i, ops, use)
-            label = "starved: tight chain" if engine == "none" else \
-                f"starved: delayed {engine} op, {'no room' if full else 'room'}"
+            label = (
+                "starved: tight chain"
+                if engine == "none"
+                else f"starved: delayed {engine} op, {'no room' if full else 'room'}"
+            )
             classes[label] += Fraction(n, len(group))
     return {
-        "cycles": total, "bound": bound, "row_bound": row["bound"], "gap": gap, "t": t, "q": q, "w": w,
-        "idle_slots": n_idle, "idle_cycles": sorted(idle),
-        "extra_loads": len(extra), "extra_head_below_t": extra_head,
+        "cycles": total,
+        "bound": bound,
+        "row_bound": row["bound"],
+        "gap": gap,
+        "t": t,
+        "q": q,
+        "w": w,
+        "idle_slots": n_idle,
+        "idle_cycles": sorted(idle),
+        "extra_loads": len(extra),
+        "extra_head_below_t": extra_head,
         "last_load": max(c for c, _ in loads),
         "classes": {k: float(v) for k, v in classes.items()},
     }
@@ -204,8 +229,12 @@ def peak_report(sched: dict) -> dict:
     kinds = collections.Counter()
     for v in live:
         kinds[v["var_type"] or v["phase"] or "unknown"] += v["size_words"]
-    return {"peak": peak, "peak_cycle": pc, "top_values": sorted(top.items()),
-            "live_by_kind": dict(kinds.most_common())}
+    return {
+        "peak": peak,
+        "peak_cycle": pc,
+        "top_values": sorted(top.items()),
+        "live_by_kind": dict(kinds.most_common()),
+    }
 
 
 def main(argv=None) -> int:
@@ -220,19 +249,26 @@ def main(argv=None) -> int:
         sched = json.load(f)
     if args.cmd == "gap":
         r = gap_report(sched)
-        print(f"{r['cycles']} cycles, static bound {r['bound']} (load row t={r['t']}, q={r['q']}, W={r['w']}): "
-              f"gap {r['gap']}  [2*gap = idle + extra - rounding: checked]")
-        print(f"  idle load slots in [t, T-q): {r['idle_slots']} = {r['idle_slots'] / 2:.1f} cycles "
-              f"(last load at {r['last_load']}; idle at cycles {r['idle_cycles']})")
-        print(f"  extra loads in the window (not in W): {r['extra_loads']} = {r['extra_loads'] / 2:.1f} cycles "
-              f"({r['extra_head_below_t']} with head < t)")
+        print(
+            f"{r['cycles']} cycles, static bound {r['bound']} (load row t={r['t']}, q={r['q']}, W={r['w']}): "
+            f"gap {r['gap']}  [2*gap = idle + extra - rounding: checked]"
+        )
+        print(
+            f"  idle load slots in [t, T-q): {r['idle_slots']} = {r['idle_slots'] / 2:.1f} cycles "
+            f"(last load at {r['last_load']}; idle at cycles {r['idle_cycles']})"
+        )
+        print(
+            f"  extra loads in the window (not in W): {r['extra_loads']} = {r['extra_loads'] / 2:.1f} cycles "
+            f"({r['extra_head_below_t']} with head < t)"
+        )
         print("  idle slots by attributed cause (accounting, not counterfactual):")
         for k, n in sorted(r["classes"].items(), key=lambda x: -x[1]):
             print(f"    {n:6.1f} slots ({n / 2:5.2f} cycles)  {k}")
     else:
         r = peak_report(sched)
-        print(f"peak {r['peak']} words at cycle {r['peak_cycle']}; curve values within 32 of the peak: "
-              f"{r['top_values']}")
+        print(
+            f"peak {r['peak']} words at cycle {r['peak_cycle']}; curve values within 32 of the peak: {r['top_values']}"
+        )
         for k, n in r["live_by_kind"].items():
             print(f"  {k:>24}: {n}")
     return 0

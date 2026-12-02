@@ -142,16 +142,14 @@ class Layout:
     values_p: int
 
     @classmethod
-    def from_params(cls, rounds: int, batch_size: int, forest_height: int, *,
-                    upstream: bool = False) -> "Layout":
+    def from_params(cls, rounds: int, batch_size: int, forest_height: int, *, upstream: bool = False) -> "Layout":
         if upstream:
             from upstream.tests.frozen_problem import Input, Tree, build_mem_image
         else:
             from problem import Input, Tree, build_mem_image
 
         n_nodes = (1 << (forest_height + 1)) - 1
-        mem = build_mem_image(Tree(forest_height, [0] * n_nodes),
-                              Input([0] * batch_size, [0] * batch_size, rounds))
+        mem = build_mem_image(Tree(forest_height, [0] * n_nodes), Input([0] * batch_size, [0] * batch_size, rounds))
         return cls(rounds, batch_size, forest_height, n_nodes, tuple(mem), mem[4], mem[5], mem[6])
 
     @property
@@ -160,8 +158,10 @@ class Layout:
 
     def is_input(self, addr: int) -> bool:
         """True for the words the preconditions leave free (tree values and input values)."""
-        return (self.forest_p <= addr < self.forest_p + self.n_nodes
-                or self.values_p <= addr < self.values_p + self.batch_size)
+        return (
+            self.forest_p <= addr < self.forest_p + self.n_nodes
+            or self.values_p <= addr < self.values_p + self.batch_size
+        )
 
     def fixed_word(self, addr: int) -> int | None:
         """The initial value of `addr` if the preconditions fix it, else None."""
@@ -170,9 +170,11 @@ class Layout:
         return None
 
     def region(self, addr: int) -> str:
-        for name, base, size in (("values", self.values_p, self.batch_size),
-                                 ("indices", self.indices_p, self.batch_size),
-                                 ("tree", self.forest_p, self.n_nodes)):
+        for name, base, size in (
+            ("values", self.values_p, self.batch_size),
+            ("indices", self.indices_p, self.batch_size),
+            ("tree", self.forest_p, self.n_nodes),
+        ):
             if base <= addr < base + size:
                 return f"{name}[{addr - base}]"
         return "header" if addr < self.forest_p else "extra"
@@ -188,8 +190,10 @@ class Layout:
         rng = np.random.default_rng(seed)
         base = np.array(self.image, dtype=np.uint64)
         images = np.tile(base, (n, 1))
-        regions = [slice(self.forest_p, self.forest_p + self.n_nodes),
-                   slice(self.values_p, self.values_p + self.batch_size)]
+        regions = [
+            slice(self.forest_p, self.forest_p + self.n_nodes),
+            slice(self.values_p, self.values_p + self.batch_size),
+        ]
         for s in range(n):
             for region in regions:
                 size = region.stop - region.start
@@ -224,8 +228,10 @@ def layout_of(sched_a: dict, sched_b: dict, shape: tuple[int, int, int] | None =
     if len(shapes) > 1:
         raise EquivalenceError(f"problem shapes disagree (rounds, batch_size, forest_height): {sorted(shapes)}")
     if not shapes:
-        raise EquivalenceError("neither scheduler JSON records run_options (rounds, batch_size, forest_height); "
-                               "regenerate with the generator (--output-json) or give the shape")
+        raise EquivalenceError(
+            "neither scheduler JSON records run_options (rounds, batch_size, forest_height); "
+            "regenerate with the generator (--output-json) or give the shape"
+        )
     return Layout.from_params(*shapes.pop())
 
 
@@ -295,8 +301,9 @@ class NormTerms(Terms):
         self.rows = np.arange(images.shape[0])
         # Fixed words at or above the input bound (header words holding the shape, e.g. a
         # rounds count of 2^30): a load whose address may reach one can read it.
-        self.big_fixed = [(a, v) for a, v in enumerate(layout.image)
-                          if v >= VALUE_BOUND and layout.fixed_word(a) is not None]
+        self.big_fixed = [
+            (a, v) for a, v in enumerate(layout.image) if v >= VALUE_BOUND and layout.fixed_word(a) is not None
+        ]
         # Every live load with a non-constant address, per program, before normalisation can
         # drop it from the output graph (the memory-order audit checks all of them).
         self.live_loads: dict[str, list[int]] = {}
@@ -585,8 +592,9 @@ class NormTerms(Terms):
 
     def select(self, cond: int, if_true: int, if_false: int) -> int:
         v = self.vals
-        return self._checked(self.sel(cond, if_true, if_false),
-                             np.where(v[cond] != 0, v[if_true], v[if_false]), "select")
+        return self._checked(
+            self.sel(cond, if_true, if_false), np.where(v[cond] != 0, v[if_true], v[if_false]), "select"
+        )
 
     def ite_eq(self, a: int, b: int, if_equal: int, otherwise: int) -> int:
         return self.select(self.binop("==", a, b), if_equal, otherwise)
@@ -614,8 +622,11 @@ class NormTerms(Terms):
     def mem(self, addr: int, record: bool = True) -> int:
         """A load. From the SSA program (`record`), its address must be provably in memory."""
         if record and self.iv[addr][1] >= self.layout.mem_size:
-            self._trap(addr, f"load address {self.show(addr)} may be outside memory "
-                             f"(interval {list(self.iv[addr])}, memory has {self.layout.mem_size} words)")
+            self._trap(
+                addr,
+                f"load address {self.show(addr)} may be outside memory "
+                f"(interval {list(self.iv[addr])}, memory has {self.layout.mem_size} words)",
+            )
         ca = self.const_value(addr)
         if ca is not None and self.layout.fixed_word(ca) is not None:
             tid = self.const(self.layout.fixed_word(ca))
@@ -638,7 +649,11 @@ class NormTerms(Terms):
             parts = [f"{k if k < SIGNED_HALF else k - MOD}*{self.show(a, depth - 1)}" for a, k in term[2]]
             return "(" + " + ".join(parts + ([str(term[1])] if term[1] else [])) + ")"
         if term[0] == "xor":
-            return "(" + " ^ ".join([self.show(a, depth - 1) for a in term[2]] + ([f"{term[1]:#x}"] if term[1] else [])) + ")"
+            return (
+                "("
+                + " ^ ".join([self.show(a, depth - 1) for a in term[2]] + ([f"{term[1]:#x}"] if term[1] else []))
+                + ")"
+            )
         return f"{term[0]}(" + ", ".join(self.show(t, depth - 1) for t in term[1:]) + ")"
 
 
@@ -685,25 +700,34 @@ def well_formed(sched: dict, name: str) -> dict:
             if op["opcode"] == "pause":
                 continue  # a flow slot that parks the core: no effect on the final memory
             if op["opcode"] not in ("store", "vstore"):
-                raise EquivalenceError(f"{name}: op {op['id']} ({op['opcode']!r}) has no destination and is not a "
-                                       "store; the checker models straight-line SSA only")
+                raise EquivalenceError(
+                    f"{name}: op {op['id']} ({op['opcode']!r}) has no destination and is not a "
+                    "store; the checker models straight-line SSA only"
+                )
             continue
         vid = _vreg_id(dest)
         if vid in first:
             a, b = first[vid], op
             consts = ("const", "const_choice")
-            same_const = (a["opcode"] in consts and b["opcode"] in consts
-                          and a["srcs"][0].get("Imm") is not None and a["srcs"][0].get("Imm") == b["srcs"][0].get("Imm"))
+            same_const = (
+                a["opcode"] in consts
+                and b["opcode"] in consts
+                and a["srcs"][0].get("Imm") is not None
+                and a["srcs"][0].get("Imm") == b["srcs"][0].get("Imm")
+            )
             if not same_const:
-                raise EquivalenceError(f"{name}: v{vid} is defined by two live ops ({a['id']} {a['opcode']!r} and "
-                                       f"{b['id']} {b['opcode']!r}); the program is not single assignment")
+                raise EquivalenceError(
+                    f"{name}: v{vid} is defined by two live ops ({a['id']} {a['opcode']!r} and "
+                    f"{b['id']} {b['opcode']!r}); the program is not single assignment"
+                )
         else:
             first[vid] = op
     return {**sched, "ssa_ops": live}
 
 
-def build_program(sched: dict, terms: Terms, name: str,
-                  mem_size: int | None = None) -> tuple[dict[int, tuple[int, str]], int]:
+def build_program(
+    sched: dict, terms: Terms, name: str, mem_size: int | None = None
+) -> tuple[dict[int, tuple[int, str]], int]:
     """Run ``kernel_dataflow.ssa_values`` with `terms`; return {address: (value, where)}.
 
     The program is first checked by ``well_formed`` (live ops only, single assignment, no
@@ -716,9 +740,11 @@ def build_program(sched: dict, terms: Terms, name: str,
     values = ssa_values(sched, terms)
     dangling = sorted(set(values.undefined_vregs) - {ZERO_VREG})
     if dangling:
-        raise EquivalenceError(f"{name}: reads undefined VReg(s) {['v%d' % v for v in dangling[:5]]}; only "
-                               f"v{ZERO_VREG} (scratch[0], always 0) may be read without a definition "
-                               "(a VReg defined only by a dead op counts as undefined)")
+        raise EquivalenceError(
+            f"{name}: reads undefined VReg(s) {['v%d' % v for v in dangling[:5]]}; only "
+            f"v{ZERO_VREG} (scratch[0], always 0) may be read without a definition "
+            "(a VReg defined only by a dead op counts as undefined)"
+        )
     stores: dict[int, tuple[int, str]] = {}
     outside = 0
     for addr_tid, (val, where) in values.stores.items():
@@ -732,8 +758,10 @@ def build_program(sched: dict, terms: Terms, name: str,
             continue
         stores[addr] = (val, where)
     if len(stores) + outside != _store_words(sched):
-        raise EquivalenceError(f"{name}: some word is stored more than once ({_store_words(sched)} store "
-                               f"words, {len(stores) + outside} distinct addresses); the SSA program does not order them")
+        raise EquivalenceError(
+            f"{name}: some word is stored more than once ({_store_words(sched)} store "
+            f"words, {len(stores) + outside} distinct addresses); the SSA program does not order them"
+        )
     return stores, len(sched["ssa_ops"])
 
 
@@ -890,7 +918,7 @@ class _TemporalMemory(_WrittenMemory):
             low, high = self.terms.iv[atom]
             if high - low > 64:
                 return None
-            values = {(base + factor*x) % MOD for base in values for x in range(low, high+1)}
+            values = {(base + factor * x) % MOD for base in values for x in range(low, high + 1)}
             if len(values) > 128:
                 return None
         return sorted(values) if values.issubset(self.words) else None
@@ -935,8 +963,9 @@ def _temporal_final_memory(sched, image):
     return memory.terms.image
 
 
-def memory_order_problems(sched: dict, terms: NormTerms, stores: dict[int, tuple[int, str]],
-                          reach: set[int], layout: Layout, name: str) -> list[str]:
+def memory_order_problems(
+    sched: dict, terms: NormTerms, stores: dict[int, tuple[int, str]], reach: set[int], layout: Layout, name: str
+) -> list[str]:
     """Loads that might observe a store of the same program (the model reads initial memory)."""
     stored = set(stores)
     problems = []
@@ -950,7 +979,9 @@ def memory_order_problems(sched: dict, terms: NormTerms, stores: dict[int, tuple
         if hi >= layout.mem_size:
             problems.append(f"{name}: load {terms.show(t)} may read outside memory (address in [{lo}, {hi}])")
         elif any(lo <= s <= hi for s in stored):
-            problems.append(f"{name}: load {terms.show(t)} (address in [{lo}, {hi}]) may read a word the program stores")
+            problems.append(
+                f"{name}: load {terms.show(t)} (address in [{lo}, {hi}]) may read a word the program stores"
+            )
     # Constant-address loads (including those folded by the preconditions): exact, via the
     # dependency sets of the concrete interpreter.
     # Lenient: an op that may trap is already recorded by the symbolic run; replaying it here
@@ -960,8 +991,10 @@ def memory_order_problems(sched: dict, terms: NormTerms, stores: dict[int, tuple
     deps_of = {addr: val[1] for addr, (val, _) in concrete.items()}
     for load_id, addr in interp.loads:
         if addr in deps_of and load_id not in deps_of[addr]:
-            problems.append(f"{name}: a load of mem[{addr}] ({layout.region(addr)}) is not ordered before "
-                            f"the store to that word ({stores[addr][1]})")
+            problems.append(
+                f"{name}: a load of mem[{addr}] ({layout.region(addr)}) is not ordered before "
+                f"the store to that word ({stores[addr][1]})"
+            )
     return problems
 
 
@@ -1193,11 +1226,19 @@ class Sweeper:
                     facts += [z3.ULE(e, bv(node[3]))]
             else:
                 a, b = ex[node[1]], ex[node[2]]
-                e = {"&": lambda: a & b, "|": lambda: a | b, "*": lambda: a * b, "<<": lambda: a << b,
-                     ">>": lambda: z3.LShR(a, b), "//": lambda: z3.UDiv(a, b), "%": lambda: z3.URem(a, b),
-                     "<": lambda: z3.If(z3.ULT(a, b), one, zero),
-                     "cdiv": lambda: z3.Extract(31, 0, z3.UDiv(z3.ZeroExt(1, a) + z3.ZeroExt(1, b) - 1,
-                                                                z3.ZeroExt(1, b)))}[kind]()
+                e = {
+                    "&": lambda: a & b,
+                    "|": lambda: a | b,
+                    "*": lambda: a * b,
+                    "<<": lambda: a << b,
+                    ">>": lambda: z3.LShR(a, b),
+                    "//": lambda: z3.UDiv(a, b),
+                    "%": lambda: z3.URem(a, b),
+                    "<": lambda: z3.If(z3.ULT(a, b), one, zero),
+                    "cdiv": lambda: z3.Extract(
+                        31, 0, z3.UDiv(z3.ZeroExt(1, a) + z3.ZeroExt(1, b) - 1, z3.ZeroExt(1, b))
+                    ),
+                }[kind]()
             ex.append(e)
         return ex, facts
 
@@ -1307,9 +1348,16 @@ def _reach(terms: NormTerms, roots) -> set[int]:
     return seen
 
 
-def check_equivalence(sched_a: dict, sched_b: dict, values_only: bool = False, samples: int = 32,
-                      seed: int = 0, timeout_ms: int = 20000, node_budget: int = 4000,
-                      shape: tuple[int, int, int] | None = None) -> Result:
+def check_equivalence(
+    sched_a: dict,
+    sched_b: dict,
+    values_only: bool = False,
+    samples: int = 32,
+    seed: int = 0,
+    timeout_ms: int = 20000,
+    node_budget: int = 4000,
+    shape: tuple[int, int, int] | None = None,
+) -> Result:
     """Decide whether SSA program B writes the same final memory as SSA program A.
 
     # Arguments
@@ -1330,23 +1378,32 @@ def check_equivalence(sched_a: dict, sched_b: dict, values_only: bool = False, s
     return _check_in_layout(sched_a, sched_b, layout, values_only, samples, seed, timeout_ms, node_budget)
 
 
-def check_temporal_equivalence(sched_a: dict, sched_b: dict, values_only: bool = False,
-                               samples: int = 32, seed: int = 0, timeout_ms: int = 20000,
-                               node_budget: int = 4000,
-                               shape: tuple[int, int, int] | None = None) -> tuple[Result, Result]:
+def check_temporal_equivalence(
+    sched_a: dict,
+    sched_b: dict,
+    values_only: bool = False,
+    samples: int = 32,
+    seed: int = 0,
+    timeout_ms: int = 20000,
+    node_budget: int = 4000,
+    shape: tuple[int, int, int] | None = None,
+) -> tuple[Result, Result]:
     """Prove ordered SSA equivalence independently for the frozen and local layouts."""
     local = layout_of(sched_a, sched_b, shape)
     upstream = Layout.from_params(local.rounds, local.batch_size, local.forest_height, upstream=True)
     return (
-        _check_in_layout(sched_a, sched_b, upstream, values_only, samples, seed,
-                         timeout_ms, node_budget, temporal_memory=True),
-        _check_in_layout(sched_a, sched_b, local, values_only, samples, seed,
-                         timeout_ms, node_budget, temporal_memory=True),
+        _check_in_layout(
+            sched_a, sched_b, upstream, values_only, samples, seed, timeout_ms, node_budget, temporal_memory=True
+        ),
+        _check_in_layout(
+            sched_a, sched_b, local, values_only, samples, seed, timeout_ms, node_budget, temporal_memory=True
+        ),
     )
 
 
-def _check_in_layout(sched_a, sched_b, layout, values_only, samples, seed, timeout_ms,
-                     node_budget, *, temporal_memory=False):
+def _check_in_layout(
+    sched_a, sched_b, layout, values_only, samples, seed, timeout_ms, node_budget, *, temporal_memory=False
+):
     t0 = time.perf_counter()
     images = layout.sample_images(max(samples, 2), seed)
     terms = NormTerms(layout, images)
@@ -1371,8 +1428,9 @@ def _check_in_layout(sched_a, sched_b, layout, values_only, samples, seed, timeo
         stores_b = {addr: value for addr, (value, _) in legacy_b.items()}
         words = layout.value_words() if values_only else sorted(set(stores_a) | set(stores_b))
     if not words:
-        raise EquivalenceError("no word would be compared (neither program stores a word in memory); "
-                               "an empty comparison proves nothing")
+        raise EquivalenceError(
+            "no word would be compared (neither program stores a word in memory); an empty comparison proves nothing"
+        )
 
     def final(stores, addr):
         return stores[addr] if addr in stores else terms.mem(terms.const(addr), record=False)
@@ -1380,11 +1438,9 @@ def _check_in_layout(sched_a, sched_b, layout, values_only, samples, seed, timeo
     pairs = [(addr, final(stores_a, addr), final(stores_b, addr)) for addr in words]
     reach_a = _reach(terms, [a for _, a, _ in pairs] + list(stores_a.values()))
     reach_b = _reach(terms, [b for _, _, b in pairs] + list(stores_b.values()))
-    origin = {t: (PROGRAM_A if t in reach_a else 0) | (PROGRAM_B if t in reach_b else 0)
-              for t in reach_a | reach_b}
+    origin = {t: (PROGRAM_A if t in reach_a else 0) | (PROGRAM_B if t in reach_b else 0) for t in reach_a | reach_b}
 
-    result = Result("unproved", layout, values_only, len(words), 0, ops=(n_a, n_b),
-                    temporal_memory=temporal_memory)
+    result = Result("unproved", layout, values_only, len(words), 0, ops=(n_a, n_b), temporal_memory=temporal_memory)
     problems = list(terms.traps)
     if not temporal_memory:
         problems += memory_order_problems(sched_a, terms, legacy_a, reach_a, layout, "A")
@@ -1410,7 +1466,7 @@ def _check_in_layout(sched_a, sched_b, layout, values_only, samples, seed, timeo
 
     # A failed memory-order or trap audit means the model (loads read initial memory, no
     # trap) may not be the machine's behaviour, so no sample is a trustworthy witness.
-    for addr, a, b in ([] if problems else unproved):
+    for addr, a, b in [] if problems else unproved:
         diff = np.nonzero(terms.vals[a] != terms.vals[b])[0]
         if len(diff):
             s = int(diff[0])
@@ -1429,8 +1485,9 @@ def _check_in_layout(sched_a, sched_b, layout, values_only, samples, seed, timeo
     else:
         # Audit failures first: they are why no word may be trusted, proved or not.
         result.unproved = list(problems)
-        result.unproved += [f"mem[{addr}] ({layout.region(addr)}): A {terms.show(a)}, B {terms.show(b)}"
-                            for addr, a, b in unproved]
+        result.unproved += [
+            f"mem[{addr}] ({layout.region(addr)}): A {terms.show(a)}, B {terms.show(b)}" for addr, a, b in unproved
+        ]
         if sweeper.stats.unknown:
             result.unproved.append(f"{sweeper.stats.unknown} Z3 quer(y/ies) returned unknown (timeout {timeout_ms} ms)")
         result.verdict = "proved" if not unproved and not problems else "unproved"
@@ -1440,32 +1497,43 @@ def _check_in_layout(sched_a, sched_b, layout, values_only, samples, seed, timeo
 
 def format_result(result: Result, name_a: str = "A", name_b: str = "B", limit: int = 5) -> str:
     L, s = result.layout, result.stats
-    what = ("the output values only (no other word is compared, indices included)" if result.values_only
-            else "every word either program stores")
+    what = (
+        "the output values only (no other word is compared, indices included)"
+        if result.values_only
+        else "every word either program stores"
+    )
     layout_name = ""
     if result.temporal_memory:
         layout_name = f", {'frozen upstream' if L.forest_p == 7 else 'local'} {L.forest_p}-word header"
         what = "output values and memory outside indices" if result.values_only else "outputs and memory frame"
-    lines = [f"ssa equivalence: {name_a} ({result.ops[0]} ops) vs {name_b} ({result.ops[1]} ops); "
-             f"{L.rounds} rounds, batch {L.batch_size}, height {L.forest_height}{layout_name}",
-             f"  compared {result.compared} words: {what}"]
+    lines = [
+        f"ssa equivalence: {name_a} ({result.ops[0]} ops) vs {name_b} ({result.ops[1]} ops); "
+        f"{L.rounds} rounds, batch {L.batch_size}, height {L.forest_height}{layout_name}",
+        f"  compared {result.compared} words: {what}",
+    ]
     if result.verdict == "proved":
         lines.append("  PROVED - B writes the same final memory as A for every input satisfying the preconditions")
     elif result.verdict == "counterexample":
         d = result.difference
-        lines.append(f"  COUNTEREXAMPLE - first differing word mem[{d.address}] = {d.region}: "
-                     f"A writes {d.value_a:#x}, B writes {d.value_b:#x}")
+        lines.append(
+            f"  COUNTEREXAMPLE - first differing word mem[{d.address}] = {d.region}: "
+            f"A writes {d.value_a:#x}, B writes {d.value_b:#x}"
+        )
         lines.append(f"    on sample input {d.sample} (write it with --counterexample-out)")
     else:
-        lines.append(f"  NOT PROVED - {result.proved_words}/{result.compared} words proved, no sample input separates "
-                     "the rest; reasons:")
+        lines.append(
+            f"  NOT PROVED - {result.proved_words}/{result.compared} words proved, no sample input separates "
+            "the rest; reasons:"
+        )
         lines += [f"    {u}" for u in result.unproved[:limit]]
         if len(result.unproved) > limit:
             lines.append(f"    … {len(result.unproved) - limit} more")
-    lines.append(f"  {s.terms} terms, {s.swept} swept, {s.merged} merged by Z3 ({s.queries} queries, "
-                 f"{s.cache_hits} answered from cache, {s.sat} sat, {s.unknown} unknown, {s.too_large} too large; "
-                 f"{s.z3_seconds:.1f} s in Z3, slowest {s.max_query_seconds:.2f} s, largest {s.max_query_nodes} nodes); "
-                 f"{result.seconds:.1f} s")
+    lines.append(
+        f"  {s.terms} terms, {s.swept} swept, {s.merged} merged by Z3 ({s.queries} queries, "
+        f"{s.cache_hits} answered from cache, {s.sat} sat, {s.unknown} unknown, {s.too_large} too large; "
+        f"{s.z3_seconds:.1f} s in Z3, slowest {s.max_query_seconds:.2f} s, largest {s.max_query_nodes} nodes); "
+        f"{result.seconds:.1f} s"
+    )
     return "\n".join(lines)
 
 
@@ -1473,18 +1541,32 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("a", help="scheduler JSON of the reference program (e.g. the default emission)")
     ap.add_argument("b", help="scheduler JSON of the transformed program")
-    ap.add_argument("--values-only", action="store_true",
-                    help="exclude final indices (legacy mode compares only values; temporal mode also checks the frame)")
-    ap.add_argument("--temporal-memory", action="store_true",
-                    help="prove ordered SSA with fixed and two-way scalar stores on both memory layouts")
+    ap.add_argument(
+        "--values-only",
+        action="store_true",
+        help="exclude final indices (legacy mode compares only values; temporal mode also checks the frame)",
+    )
+    ap.add_argument(
+        "--temporal-memory",
+        action="store_true",
+        help="prove ordered SSA with fixed and two-way scalar stores on both memory layouts",
+    )
     ap.add_argument("--samples", type=int, default=32, help="random valid inputs (default 32)")
     ap.add_argument("--seed", type=int, default=0, help="seed of the sample inputs")
     ap.add_argument("--timeout-ms", type=int, default=20000, help="Z3 timeout per query")
     ap.add_argument("--node-budget", type=int, default=4000, help="largest Z3 query, in term nodes")
-    ap.add_argument("--shape", nargs=3, type=int, metavar=("ROUNDS", "BATCH", "HEIGHT"),
-                    help="problem shape, for older JSONs written without run_options")
-    ap.add_argument("--counterexample-out", metavar="PATH",
-                    help="write the counterexample (initial memory image, word, both values) as JSON")
+    ap.add_argument(
+        "--shape",
+        nargs=3,
+        type=int,
+        metavar=("ROUNDS", "BATCH", "HEIGHT"),
+        help="problem shape, for older JSONs written without run_options",
+    )
+    ap.add_argument(
+        "--counterexample-out",
+        metavar="PATH",
+        help="write the counterexample (initial memory image, word, both values) as JSON",
+    )
     args = ap.parse_args(argv)
     try:
         with open(args.a) as f:
@@ -1496,8 +1578,16 @@ def main(argv=None) -> int:
         return 3
     try:
         check = check_temporal_equivalence if args.temporal_memory else check_equivalence
-        results = check(sched_a, sched_b, args.values_only, args.samples, args.seed,
-                        args.timeout_ms, args.node_budget, tuple(args.shape) if args.shape else None)
+        results = check(
+            sched_a,
+            sched_b,
+            args.values_only,
+            args.samples,
+            args.seed,
+            args.timeout_ms,
+            args.node_budget,
+            tuple(args.shape) if args.shape else None,
+        )
         if not args.temporal_memory:
             results = (results,)
     except EquivalenceError as e:
@@ -1517,8 +1607,10 @@ def main(argv=None) -> int:
     if result.difference is not None and args.counterexample_out:
         d = result.difference
         with open(args.counterexample_out, "w") as f:
-            json.dump({"address": d.address, "region": d.region, "value_a": d.value_a,
-                       "value_b": d.value_b, "mem": d.image}, f)
+            json.dump(
+                {"address": d.address, "region": d.region, "value_a": d.value_a, "value_b": d.value_b, "mem": d.image},
+                f,
+            )
         print(f"  counterexample written to {args.counterexample_out}")
     return 1
 

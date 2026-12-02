@@ -15,8 +15,10 @@ ENGINES = ("alu", "valu", "load", "store", "flow")
 def configure(seed, prefix):
     rules = seed.get("transform", seed["build_options"].get("transform")) or []
     after_affine = max((i + 1 for i, rule in enumerate(rules) if rule == AFFINE_RULE), default=0)
-    index = next((i for i, rule in enumerate(rules)
-                  if i >= after_affine and (rule == "pack-xor" or rule in TERMINALS)), len(rules))
+    index = next(
+        (i for i, rule in enumerate(rules) if i >= after_affine and (rule == "pack-xor" or rule in TERMINALS)),
+        len(rules),
+    )
     transforms = [*rules[:index], RULE, *rules[index:]]
     options = seed["build_options"] | {"transform": transforms, PREFIX: prefix}
     result = seed | {"transform": transforms, PREFIX: prefix, "build_options": options}
@@ -38,7 +40,10 @@ def measure(seed, out, save=None):
     prefix = options.get(PREFIX, [0] * rounds)
     try:
         instrs, stats = build_kernel_with_args(
-            **options, output_json=scheduler_dump, emission_plan=rows, verbose=False,
+            **options,
+            output_json=scheduler_dump,
+            emission_plan=rows,
+            verbose=False,
         )
     except scheduler_rs.ScratchBudgetExceeded as error:
         return {PREFIX: prefix, "refused": str(error)}, None
@@ -51,14 +56,28 @@ def measure(seed, out, save=None):
     if selected is not None and selected != sum(min(prefix[r], n) for r, n in candidates.items()):
         raise ValueError("two-bit path compiler hits differ from requested eligible prefixes")
     row = {
-        PREFIX: prefix, **scored_cycle_counts(instrs, stats, forest_height=height, batch_size=groups * 8, rounds=rounds,
-                                             values_only=options.get("values_only", True)),
-        "peak": stats["peak_live"], "candidates": candidates, "selected": selected or 0,
+        PREFIX: prefix,
+        **scored_cycle_counts(
+            instrs,
+            stats,
+            forest_height=height,
+            batch_size=groups * 8,
+            rounds=rounds,
+            values_only=options.get("values_only", True),
+        ),
+        "peak": stats["peak_live"],
+        "candidates": candidates,
+        "selected": selected or 0,
         "slots": {key: sum(len(bundle.get(key, ())) for bundle in instrs) for key in ENGINES},
     }
     if save:
         save_kernel_to_json(
-            instrs, out / f"{save}.kernel.json", height, groups * 8, rounds, 123,
+            instrs,
+            out / f"{save}.kernel.json",
+            height,
+            groups * 8,
+            rounds,
+            123,
             values_only=options.get("values_only", True),
         )
     return row, instrs

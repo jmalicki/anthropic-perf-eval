@@ -103,10 +103,14 @@ def main(argv=None):
     if args.as_json:
         print(json.dumps(results, indent=2))
         return 0
-    print(f"{'schedule':<40} {'cycles':>6} {'peak cycle':>10} {'peak phase':>10} {'max over':>8} {'at':>6} {'#cyc over':>9}")
+    print(
+        f"{'schedule':<40} {'cycles':>6} {'peak cycle':>10} {'peak phase':>10} {'max over':>8} {'at':>6} {'#cyc over':>9}"
+    )
     for path, r in results.items():
-        print(f"{path[-40:]:<40} {r['cycles']!s:>6} {r['peak_cycle_count']:>10} {r['peak_phase_count']:>10} "
-              f"{r['max_overcount']:>8} {r['max_overcount_at']!s:>6} {r['cycles_overcounted']:>9}")
+        print(
+            f"{path[-40:]:<40} {r['cycles']!s:>6} {r['peak_cycle_count']:>10} {r['peak_phase_count']:>10} "
+            f"{r['max_overcount']:>8} {r['max_overcount_at']!s:>6} {r['cycles_overcounted']:>9}"
+        )
     return 0
 
 

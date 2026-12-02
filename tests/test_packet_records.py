@@ -95,8 +95,7 @@ def test_native_layout_and_lookup_choices(depth, batch):
 
 def test_native_lookup_rejects_missing_anchor():
     _, (first, second) = next(plans(3))
-    kwargs = args_to_build_kwargs(**_options(3, 136),
-                                  packet_records=[first, second | {"lookup": "anchor"}])
+    kwargs = args_to_build_kwargs(**_options(3, 136), packet_records=[first, second | {"lookup": "anchor"}])
     with pytest.raises(ValueError, match="no incoming anchor"):
         build_tick_tock_kernel_ssa(**kwargs)
 
@@ -104,18 +103,23 @@ def test_native_lookup_rejects_missing_anchor():
 def test_record_lease_covers_batch_256_and_restores_output():
     plan_path = Path(__file__).resolve().parents[1] / "docs/studies/stage1-shared-setup-address-897-plan.json"
     plan = json.loads(plan_path.read_text())
-    scheduler = {name: value for name, value in plan["build_options"].items()
-                 if name.startswith(("greedy", "pressure"))}
-    options = _options(5, 256) | scheduler | {
-        "forest_height": 10,
-        "rounds": 16,
-        "greedy_groups_in_flight": 16,
-        "merge_hash_stages": True,
-        "reassociate_gather_xor": True,
-        "index_early_terms": "final",
-        "select_bit_source": "path",
-        "emission_plan": {"access": plan["access"]},
+    scheduler = {
+        name: value for name, value in plan["build_options"].items() if name.startswith(("greedy", "pressure"))
     }
+    options = (
+        _options(5, 256)
+        | scheduler
+        | {
+            "forest_height": 10,
+            "rounds": 16,
+            "greedy_groups_in_flight": 16,
+            "merge_hash_stages": True,
+            "reassociate_gather_xor": True,
+            "index_early_terms": "final",
+            "select_bit_source": "path",
+            "emission_plan": {"access": plan["access"]},
+        }
+    )
     _, recipes = propose(options, depth_filter=5)[5]
     recipe = recipes["anchored/anchor"]
     target = recipe["packet_records"][1]
@@ -154,8 +158,7 @@ def test_tree_packet_lease_rejects_unsafe_boundaries():
         with pytest.raises(ValueError, match=msg):
             build_tick_tock_kernel_ssa(**args_to_build_kwargs(**build))
 
-    build = base | {"packet_records": records(88, 1040, four_pointers=True),
-                    "rounds": 20, "emission_plan": None}
+    build = base | {"packet_records": records(88, 1040, four_pointers=True), "rounds": 20, "emission_plan": None}
     with pytest.raises(ValueError, match="no safe restore before the original tree visit"):
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**build))
 
@@ -163,8 +166,7 @@ def test_tree_packet_lease_rejects_unsafe_boundaries():
 def test_discovery_preserves_explicit_graph_specific_address_forms():
     # Record materialization creates a new SSA graph. Fixed IDs from an
     # incumbent can never be assumed to name that graph's address sites.
-    options = _options(5, 256) | {"forest_height": 10, "rounds": 16,
-                                  "address_forms": {2217: "a"}}
+    options = _options(5, 256) | {"forest_height": 10, "rounds": 16, "address_forms": {2217: "a"}}
     assert propose(options, depth_filter=5) == {}
 
 
@@ -186,6 +188,7 @@ def test_solver_shared_record_replays_native_both_layouts(tmp_path):
     with multiprocessing.get_context("spawn").Pool(1) as pool:
         report = pool.apply(solve, (geometry,), {"fixed_lanes": False, "objective": "role_lanes"})
     assert report["status"] == "OPTIMAL"
+
     def make_recipe(users):
         return native_recipe(geometry, report["witness"], depth=5, offset=0, batch_size=256, users=users)
 
@@ -233,17 +236,20 @@ def test_forward_four_pointer_packets_compile_a_mixed_d8_cover(tmp_path):
 
     baseline = unplaced_schedule(build, recipe, tmp_path / "forward.json")
     offered = unplaced_schedule(
-        build | {"packet_strided_selects": [[8, 0, 2], [8, 1, 2]]}, recipe, tmp_path / "offer.json",
+        build | {"packet_strided_selects": [[8, 0, 2], [8, 1, 2]]},
+        recipe,
+        tmp_path / "offer.json",
     )
     problem, lowers = project(baseline, offered, child_round=8)
-    cover = tuple(site.replace(":keep", ":strided") if site in {"packet:8:0:keep", "packet:8:1:keep"}
-                  else site for site in problem.baseline)
+    cover = tuple(
+        site.replace(":keep", ":strided") if site in {"packet:8:0:keep", "packet:8:1:keep"} else site
+        for site in problem.baseline
+    )
     choices = materialize(problem, lowers, cover)
     assert choices == {"packet_strided_selects": [[8, 0, 2], [8, 1, 2]]}
 
     path = tmp_path / "placed.json"
-    kwargs = args_to_build_kwargs(**(build | choices | {"packet_records": recipe}),
-                                  output_json=str(path))
+    kwargs = args_to_build_kwargs(**(build | choices | {"packet_records": recipe}), output_json=str(path))
     tape, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False}))
     schedule = json.loads(path.read_text())
     assert not stats["budget_exceeded"]
@@ -251,10 +257,13 @@ def test_forward_four_pointer_packets_compile_a_mixed_d8_cover(tmp_path):
     by_id = {op["id"]: op for op in schedule["ssa_ops"]}
     typed = [op for op in by_id.values() if op["opcode"] == "demanded_packet_select"]
     assert sorted(op["region"]["group"] for op in typed) == [0, 0, 1, 1]
-    parent_wars = [(by_id[edge["source"]]["cycle"], op["cycle"])
-                   for op in by_id.values() if op["opcode"] == "vload"
-                   for edge in op.get("mem_deps", ())
-                   if edge["kind"] == "war" and by_id[edge["source"]]["engine"] == "alu"]
+    parent_wars = [
+        (by_id[edge["source"]]["cycle"], op["cycle"])
+        for op in by_id.values()
+        if op["opcode"] == "vload"
+        for edge in op.get("mem_deps", ())
+        if edge["kind"] == "war" and by_id[edge["source"]]["engine"] == "alu"
+    ]
     assert len(parent_wars) == 12
     assert all(parent <= overwrite for parent, overwrite in parent_wars)
     assert any(parent == overwrite for parent, overwrite in parent_wars)

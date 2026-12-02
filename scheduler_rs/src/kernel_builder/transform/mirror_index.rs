@@ -206,7 +206,9 @@ impl MirrorIndexRule {
             }
             let Some(l) = zero_form(d) else { continue };
             let readers = graph.readers(i);
-            let stored = readers.iter().any(|r| index_stores.contains(r) && graph.ops[*r].srcs.get(1).and_then(|s| s.as_vreg()) == Some(d));
+            let stored = readers
+                .iter()
+                .any(|r| index_stores.contains(r) && graph.ops[*r].srcs.get(1).and_then(|s| s.as_vreg()) == Some(d));
             // A reader other than a step that reads `d` as its offset.
             let not_offset = readers.iter().any(|&r| !plan.steps.iter().any(|s| s.op == r && s.offset == d));
             if l.len() == 1 && not_offset {
@@ -277,7 +279,11 @@ impl MirrorIndexRule {
                 // A constant the use rewrites with (compare, level position, mirror) may itself
                 // rely on InitialIndicesZero: the rewrite then does too.
                 if matches!(u, IndexUse::Compare { .. } | IndexUse::LevelPosition { .. } | IndexUse::Mirror)
-                    && op.srcs.iter().filter_map(|s| s.as_vreg()).any(|w| w != v && values.relies_on_assumption(graph, w))
+                    && op
+                        .srcs
+                        .iter()
+                        .filter_map(|s| s.as_vreg())
+                        .any(|w| w != v && values.relies_on_assumption(graph, w))
                 {
                     plan.assumed = true;
                 }
@@ -312,7 +318,11 @@ impl MirrorIndexRule {
         }
         plan.facts.push(Fact {
             name: "index_chain",
-            value: format!("{} steps, {} index values, depth from the step count", plan.steps.len(), plan.index_values.len()),
+            value: format!(
+                "{} steps, {} index values, depth from the step count",
+                plan.steps.len(),
+                plan.index_values.len()
+            ),
             source: FactSource::Structure,
         });
         plan.facts.push(Fact { name: "proofs", value: MIRROR_INDEX_PROOFS.join(", "), source: FactSource::Structure });
@@ -336,9 +346,11 @@ impl MirrorIndexRule {
             .filter(|(_, o)| o.opcode == Opcode::Vstore)
             .filter(|(_, o)| {
                 // Inside the array `word` points to (`MemoryLayout::located`).
-                o.srcs.first().and_then(|s| s.as_vreg()).and_then(|a| values.address(graph, a)).map_or(false, |a| {
-                    a.word == word && self.layout.located(a, 8)
-                })
+                o.srcs
+                    .first()
+                    .and_then(|s| s.as_vreg())
+                    .and_then(|a| values.address(graph, a))
+                    .map_or(false, |a| a.word == word && self.layout.located(a, 8))
             })
             .map(|(i, _)| i)
             .collect()
@@ -356,7 +368,12 @@ impl MirrorIndexRule {
         k: usize,
     ) -> Result<IndexUse, String> {
         let op = &graph.ops[r];
-        let refuse = |why: &str| Err(format!("index value {:?} (depth {}) read by op {} ({:?} {:?}): {}", v, k, r, op.engine, op.opcode, why));
+        let refuse = |why: &str| {
+            Err(format!(
+                "index value {:?} (depth {}) read by op {} ({:?} {:?}): {}",
+                v, k, r, op.engine, op.opcode, why
+            ))
+        };
         if let Some(s) = plan.steps.iter().find(|s| s.op == r) {
             return if s.index == v { Ok(IndexUse::Step) } else { refuse("an index used as a step's addend") };
         }
@@ -370,12 +387,10 @@ impl MirrorIndexRule {
         match (op.engine, op.opcode, op.srcs.len()) {
             (Engine::Store, Opcode::Vstore, 2) if p == 1 && index_stores.contains(&r) => Ok(IndexUse::Store),
             _ if k == 0 => Ok(IndexUse::Constant),
-            (Engine::Valu, Opcode::Add, 2) => {
-                match other(1 - p).and_then(|w| graph.broadcast_source(w)) {
-                    Some(s) => Ok(IndexUse::Gather { scalar: s }),
-                    None => refuse("added to something that is not a vbroadcast"),
-                }
-            }
+            (Engine::Valu, Opcode::Add, 2) => match other(1 - p).and_then(|w| graph.broadcast_source(w)) {
+                Some(s) => Ok(IndexUse::Gather { scalar: s }),
+                None => refuse("added to something that is not a vbroadcast"),
+            },
             (Engine::Valu, Opcode::Eq, 2) => match other(1 - p).and_then(|w| values.value(graph, w)) {
                 Some(c) => Ok(IndexUse::Compare { pos: p, constant: c }),
                 None => refuse("compared with a value that is not a constant"),
@@ -426,7 +441,9 @@ fn v_constant(surgery: &mut Surgery, graph_values: &[Option<i64>], value: i64, a
     } else if value <= 15 {
         // `graph_values` holds only constant expressions (`constant_expressions`): a scalar
         // that equals `value` only under an assumption, or an ALU temporary, is never reused.
-        (0..=after).find(|&i| ops[i].dest.map_or(false, |d| d.is_scalar()) && graph_values[i] == Some(value)).and_then(|i| ops[i].dest)
+        (0..=after)
+            .find(|&i| ops[i].dest.map_or(false, |d| d.is_scalar()) && graph_values[i] == Some(value))
+            .and_then(|i| ops[i].dest)
     } else {
         None
     };
@@ -521,7 +538,8 @@ pub fn apply_mirror_index(program: SsaProgram, rule: &MirrorIndexRule) -> Result
         if k != 0 {
             continue;
         }
-        let only_index = plan.uses.iter().filter(|(_, u, _)| *u == v).all(|(_, _, u)| matches!(u, IndexUse::Step | IndexUse::Store));
+        let only_index =
+            plan.uses.iter().filter(|(_, u, _)| *u == v).all(|(_, _, u)| matches!(u, IndexUse::Step | IndexUse::Store));
         if let (true, Some(d)) = (only_index, surgery.ops().iter().position(|o| o.dest == Some(v))) {
             surgery.remove(d);
         }
@@ -536,7 +554,13 @@ pub fn apply_mirror_index(program: SsaProgram, rule: &MirrorIndexRule) -> Result
             None => s.bit,
             Some(p) => {
                 let new = surgery.fresh(true);
-                let fma = SsaOp::new(0, Engine::Valu, Opcode::MultiplyAdd, Some(new), vec![Operand::VReg(p), Operand::VReg(s.two), Operand::VReg(s.bit)]);
+                let fma = SsaOp::new(
+                    0,
+                    Engine::Valu,
+                    Opcode::MultiplyAdd,
+                    Some(new),
+                    vec![Operand::VReg(p), Operand::VReg(s.two), Operand::VReg(s.bit)],
+                );
                 surgery.insert_before(s.op, fma, &Stamp::of(&op));
                 new
             }
@@ -560,9 +584,8 @@ pub fn apply_mirror_index(program: SsaProgram, rule: &MirrorIndexRule) -> Result
                 _ => 0,
             };
             let k = plan.index_values[v].0;
-            let same = last.map_or(false, |(lk, ld, lo)| {
-                lk == kind && ld == k && !step_ops_all.iter().any(|&o| o > lo && o < *r)
-            });
+            let same = last
+                .map_or(false, |(lk, ld, lo)| lk == kind && ld == k && !step_ops_all.iter().any(|&o| o > lo && o < *r));
             if !same {
                 visit_first.push(*r);
             }
@@ -633,9 +656,19 @@ pub fn apply_mirror_index(program: SsaProgram, rule: &MirrorIndexRule) -> Result
                     visit.unwrap().3
                 } else {
                     let base_stamp = visit_stamp(&op, r.checked_sub(1).map(|p| &surgery.ops()[p]));
-                    let kst = surgery.constant(level_last(k), r - 1, &base_stamp.clone().with_var_type(Some(VarType::Constant)));
+                    let kst = surgery.constant(
+                        level_last(k),
+                        r - 1,
+                        &base_stamp.clone().with_var_type(Some(VarType::Constant)),
+                    );
                     let a = surgery.fresh(false);
-                    let add = SsaOp::new(0, Engine::Alu, Opcode::Add, Some(a), vec![Operand::VReg(*scalar), Operand::VReg(kst)]);
+                    let add = SsaOp::new(
+                        0,
+                        Engine::Alu,
+                        Opcode::Add,
+                        Some(a),
+                        vec![Operand::VReg(*scalar), Operand::VReg(kst)],
+                    );
                     surgery.insert_before(r, add, &base_stamp.clone().with_var_type(Some(VarType::Pointer)));
                     let b = surgery.fresh(true);
                     let bc = SsaOp::new(0, Engine::Valu, Opcode::Vbroadcast, Some(b), vec![Operand::VReg(a)]);
@@ -681,7 +714,17 @@ pub fn apply_mirror_index(program: SsaProgram, rule: &MirrorIndexRule) -> Result
                     Some(nv) => {
                         let last = v_constant(&mut surgery, &op_values, level_last(k), at, &fstamp);
                         let d = surgery.fresh(true);
-                        surgery.insert_after(at, SsaOp::new(0, Engine::Valu, Opcode::Sub, Some(d), vec![Operand::VReg(last), Operand::VReg(nv)]), &fstamp);
+                        surgery.insert_after(
+                            at,
+                            SsaOp::new(
+                                0,
+                                Engine::Valu,
+                                Opcode::Sub,
+                                Some(d),
+                                vec![Operand::VReg(last), Operand::VReg(nv)],
+                            ),
+                            &fstamp,
+                        );
                         d
                     }
                 };

@@ -35,11 +35,7 @@ impl Default for PressureGatedPolicy {
 }
 
 impl PressurePolicy for PressureGatedPolicy {
-    fn sort_ready(
-        &self,
-        candidates: &mut [SchedulingCandidate],
-        ctx: &SchedulingContext,
-    ) {
+    fn sort_ready(&self, candidates: &mut [SchedulingCandidate], ctx: &SchedulingContext) {
         let pressure_fraction = ctx.live_words as f64 / ctx.scratch_budget as f64;
 
         if pressure_fraction <= self.soft_threshold_fraction {
@@ -56,9 +52,7 @@ impl PressurePolicy for PressureGatedPolicy {
                 let net_b = b.words_added as f64 - b.words_freed as f64;
                 let score_a = pressure_weight * net_a - (1.0 - pressure_weight) * a.luc as f64;
                 let score_b = pressure_weight * net_b - (1.0 - pressure_weight) * b.luc as f64;
-                score_a
-                    .partial_cmp(&score_b)
-                    .unwrap_or(std::cmp::Ordering::Equal)
+                score_a.partial_cmp(&score_b).unwrap_or(std::cmp::Ordering::Equal)
             });
         }
     }
@@ -77,8 +71,7 @@ impl PressurePolicy for PressureGatedPolicy {
     }
 
     fn allow_shift(&self, live_words: usize, alu_used: usize, scratch_budget: usize) -> bool {
-        let critical_threshold =
-            (scratch_budget as f64 * self.critical_threshold_fraction) as usize;
+        let critical_threshold = (scratch_budget as f64 * self.critical_threshold_fraction) as usize;
         live_words <= critical_threshold && alu_used <= self.alu_shift_suppress_threshold
     }
 }

@@ -67,9 +67,7 @@ def run(
 
 
 def main():
-    ap = argparse.ArgumentParser(
-        description="Before/after treeselect (tree_reduce_max_depth 2 vs 3) with full options"
-    )
+    ap = argparse.ArgumentParser(description="Before/after treeselect (tree_reduce_max_depth 2 vs 3) with full options")
     ap.add_argument("--rounds", type=int, default=4, help="Rounds (default 4)")
     ap.add_argument(
         "--cpsat-time",
@@ -138,7 +136,11 @@ def main():
         if bc is not None and ac is not None:
             dcy = ac - bc
             dpl = (ap_ - bp) if (ap_ is not None and bp is not None) else None
-            print(f"    Delta:  cycles {dcy:+d}, peak_live {dpl:+d}" if dpl is not None else f"    Delta:  cycles {dcy:+d}")
+            print(
+                f"    Delta:  cycles {dcy:+d}, peak_live {dpl:+d}"
+                if dpl is not None
+                else f"    Delta:  cycles {dcy:+d}"
+            )
         print()
 
     row("Tree-reduce depth3 (8-way selection)", before, after)

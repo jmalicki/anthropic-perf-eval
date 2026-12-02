@@ -44,8 +44,8 @@ def parse_arm(arm_str):
     If no colon is present, the entire string is treated as the arm name
     with no extra args.
     """
-    if ':' in arm_str:
-        name, extra = arm_str.split(':', 1)
+    if ":" in arm_str:
+        name, extra = arm_str.split(":", 1)
         return name.strip(), extra.strip()
     return arm_str.strip(), ""
 
@@ -61,25 +61,31 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
     loaded scheduler output JSON.
     """
     # Sanitize arm name for filenames
-    safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', arm_name.lower())
+    safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", arm_name.lower())
     output_json = f"scheduler_output_{safe_name}.json"
     log_file = f"ablation_log_{safe_name}.txt"
 
-    print(f"\n{'='*80}")
+    print(f"\n{'=' * 80}")
     print(f"Running arm: {arm_name}")
     print(f"  Extra args: {extra_args_str or '(none)'}")
     print(f"  Rounds: {rounds}, Batch size: {batch_size}")
     print(f"  Time limit: {time_limit}s")
-    print(f"{'='*80}\n")
+    print(f"{'=' * 80}\n")
 
     # Build command
     cmd = [
-        sys.executable, "generate_ssa_kernel.py",
-        "--rounds", str(rounds),
-        "--batch-size", str(batch_size),
-        "--cpsat-time-limit", str(time_limit),
-        "--output-json", output_json,
-        "--comment", f"ablation: {arm_name}",
+        sys.executable,
+        "generate_ssa_kernel.py",
+        "--rounds",
+        str(rounds),
+        "--batch-size",
+        str(batch_size),
+        "--cpsat-time-limit",
+        str(time_limit),
+        "--output-json",
+        output_json,
+        "--comment",
+        f"ablation: {arm_name}",
     ]
 
     # Add shared args
@@ -92,12 +98,12 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
 
     # Run and stream output
     start_time = time.time()
-    with open(log_file, 'w') as log_f:
-        log_f.write(f"{'='*80}\n")
+    with open(log_file, "w") as log_f:
+        log_f.write(f"{'=' * 80}\n")
         log_f.write(f"Arm: {arm_name}\n")
         log_f.write(f"Command: {' '.join(cmd)}\n")
         log_f.write(f"Start time: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(start_time))}\n")
-        log_f.write(f"{'='*80}\n\n")
+        log_f.write(f"{'=' * 80}\n\n")
         log_f.flush()
 
         proc = subprocess.Popen(
@@ -113,14 +119,14 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
             log_f.write(line)
             log_f.flush()
             if not quiet:
-                print(line, end='')
+                print(line, end="")
         proc.wait()
-        stdout_output = ''.join(lines)
+        stdout_output = "".join(lines)
 
-        log_f.write(f"\n\n{'='*80}\n")
+        log_f.write(f"\n\n{'=' * 80}\n")
         log_f.write(f"End time: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}\n")
         log_f.write(f"Return code: {proc.returncode}\n")
-        log_f.write(f"{'='*80}\n")
+        log_f.write(f"{'=' * 80}\n")
         log_f.flush()
 
     elapsed_time = time.time() - start_time
@@ -133,7 +139,7 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
     json_data = None
     if Path(output_json).exists():
         try:
-            with open(output_json, 'r') as f:
+            with open(output_json, "r") as f:
                 json_data = json.load(f)
         except Exception as e:
             print(f"Warning: Could not parse JSON: {e}")
@@ -150,7 +156,7 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
     validation_passed = _parse_validation(stdout_output)
 
     # Use the more detailed solver_status from solver_stats if available
-    final_status = solver_stats.pop('solver_status', None) or solver_status
+    final_status = solver_stats.pop("solver_status", None) or solver_status
 
     # On non-zero exit, infer failure reason and still record full parsed result
     failure_reason = None
@@ -164,10 +170,13 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
             print("  Validation: FAILED")
 
     return _make_result(
-        arm_name, extra_args_str, rounds, batch_size,
+        arm_name,
+        extra_args_str,
+        rounds,
+        batch_size,
         makespan=makespan,
         elapsed_time=elapsed_time,
-        solver_status=final_status or solver_status or 'UNKNOWN',
+        solver_status=final_status or solver_status or "UNKNOWN",
         return_code=proc.returncode,
         output_json=output_json,
         log_file=log_file,
@@ -182,10 +191,13 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
 
 def _parse_validation(stdout_output):
     """Parse validation result from stdout. Returns True if PASSED, False if FAILED, None if not run."""
-    for line in stdout_output.split('\n'):
-        if line.strip().startswith(('PASSED - kernel produces correct output', 'PASSED (values only) -')) or 'Validation: PASSED' in line:
+    for line in stdout_output.split("\n"):
+        if (
+            line.strip().startswith(("PASSED - kernel produces correct output", "PASSED (values only) -"))
+            or "Validation: PASSED" in line
+        ):
             return True
-        if 'FAILED - kernel produces incorrect output' in line or 'Validation: FAILED' in line:
+        if "FAILED - kernel produces incorrect output" in line or "Validation: FAILED" in line:
             return False
     return None
 
@@ -195,53 +207,53 @@ def _parse_failure_reason(stdout_output, return_code):
     if return_code == 0:
         return None
     out = stdout_output
-    if 'FAILED - kernel produces incorrect output' in out or 'Value mismatch:' in out:
-        return 'validation_failed'
-    if 'budget exceeded' in out.lower() or 'Skipping validation - budget exceeded' in out:
-        return 'budget_exceeded'
-    if 'INFEASIBLE' in out.upper():
-        return 'infeasible'
-    if 'error' in out.lower() or 'Error' in out:
-        return 'error'
-    return 'non_zero_exit'
+    if "FAILED - kernel produces incorrect output" in out or "Value mismatch:" in out:
+        return "validation_failed"
+    if "budget exceeded" in out.lower() or "Skipping validation - budget exceeded" in out:
+        return "budget_exceeded"
+    if "INFEASIBLE" in out.upper():
+        return "infeasible"
+    if "error" in out.lower() or "Error" in out:
+        return "error"
+    return "non_zero_exit"
 
 
 def _parse_solver_status(stdout_output):
     """Parse solver status from stdout."""
     solver_status = None
-    for line in stdout_output.split('\n'):
+    for line in stdout_output.split("\n"):
         line_lower = line.lower()
-        if 'status:' in line_lower:
-            if 'optimal' in line_lower:
-                return 'OPTIMAL'
-            if 'feasible' in line_lower:
-                return 'FEASIBLE'
-            if 'infeasible' in line_lower:
-                return 'INFEASIBLE'
-            if 'unknown' in line_lower:
-                return 'UNKNOWN'
-        if 'no solution found' in line_lower and 'status' in line_lower:
-            if 'infeasible' in line_lower:
-                return 'INFEASIBLE'
-            if 'unknown' in line_lower:
-                return 'UNKNOWN'
+        if "status:" in line_lower:
+            if "optimal" in line_lower:
+                return "OPTIMAL"
+            if "feasible" in line_lower:
+                return "FEASIBLE"
+            if "infeasible" in line_lower:
+                return "INFEASIBLE"
+            if "unknown" in line_lower:
+                return "UNKNOWN"
+        if "no solution found" in line_lower and "status" in line_lower:
+            if "infeasible" in line_lower:
+                return "INFEASIBLE"
+            if "unknown" in line_lower:
+                return "UNKNOWN"
     return solver_status
 
 
 def _parse_makespan(stdout_output):
     """Parse makespan (cycle count) from stdout."""
     makespan = None
-    for line in stdout_output.split('\n'):
-        if 'Cycles:' in line and 'Results:' not in line:
+    for line in stdout_output.split("\n"):
+        if "Cycles:" in line and "Results:" not in line:
             try:
-                parts = line.split('Cycles:')
+                parts = line.split("Cycles:")
                 if len(parts) > 1:
                     makespan = int(parts[1].strip().split()[0])
             except (ValueError, IndexError):
                 pass
-        if makespan is None and '  Cycles:' in line:
+        if makespan is None and "  Cycles:" in line:
             try:
-                makespan = int(line.split('Cycles:')[1].strip().split()[0])
+                makespan = int(line.split("Cycles:")[1].strip().split()[0])
             except (ValueError, IndexError):
                 pass
     return makespan
@@ -249,7 +261,7 @@ def _parse_makespan(stdout_output):
 
 def _parse_objective_scale(stdout_output):
     """Parse CP-SAT objective scale from log. floor(obj/scale) = makespan cycles."""
-    match = re.search(r'Objective:\s*scale=(\d+)', stdout_output, re.IGNORECASE)
+    match = re.search(r"Objective:\s*scale=(\d+)", stdout_output, re.IGNORECASE)
     if match:
         return int(match.group(1))
     return 1_000_000  # default for typical larger problems
@@ -259,7 +271,7 @@ def _parse_lower_bound(json_data):
     """Extract the solver lower bound on cycles (for that run's emission, not the problem) from scheduler output JSON."""
     if not json_data:
         return None
-    return json_data.get('lb_cycles')
+    return json_data.get("lb_cycles")
 
 
 def _parse_optimization_milestones(stdout_output, scale=None):
@@ -277,16 +289,16 @@ def _parse_optimization_milestones(stdout_output, scale=None):
         scale = _parse_objective_scale(stdout_output)
     seen_cycles = set()
     milestones = []
-    for line in stdout_output.split('\n'):
+    for line in stdout_output.split("\n"):
         # Match solution improvement lines: #N TIME best:OBJ
-        match = re.search(r'#\d+\s+([\d.]+)s\s+best:(\d+)', line)
+        match = re.search(r"#\d+\s+([\d.]+)s\s+best:(\d+)", line)
         if match:
             time_secs = float(match.group(1))
             obj = int(match.group(2))
             cycles = obj // scale
             if cycles not in seen_cycles:
                 seen_cycles.add(cycles)
-                milestones.append({'cycles': cycles, 'time_secs': time_secs})
+                milestones.append({"cycles": cycles, "time_secs": time_secs})
     return milestones
 
 
@@ -301,11 +313,11 @@ def _parse_solver_stats(stdout_output, json_data):
     solution_count = 0
     first_feasible_time = None
 
-    for line in stdout_output.split('\n'):
+    for line in stdout_output.split("\n"):
         line_lower = line.lower()
 
         # Parse "Solution #X found at time Y"
-        solution_match = re.search(r'solution\s+#(\d+)\s+found\s+at\s+time\s+([\d.]+)', line_lower)
+        solution_match = re.search(r"solution\s+#(\d+)\s+found\s+at\s+time\s+([\d.]+)", line_lower)
         if solution_match:
             solution_count = int(solution_match.group(1))
             solution_time = float(solution_match.group(2))
@@ -313,106 +325,123 @@ def _parse_solver_stats(stdout_output, json_data):
                 first_feasible_time = solution_time
 
         # Parse "best: X"
-        if 'best:' in line_lower:
+        if "best:" in line_lower:
             try:
-                parts = line.split('best:')
+                parts = line.split("best:")
                 if len(parts) > 1:
                     best_val = parts[1].strip().split()[0]
-                    if best_val.lower() not in ('inf', '-', 'infinity'):
+                    if best_val.lower() not in ("inf", "-", "infinity"):
                         if first_feasible_time is None:
-                            time_match = re.search(r'time[:\s]+([\d.]+)', line_lower)
+                            time_match = re.search(r"time[:\s]+([\d.]+)", line_lower)
                             if time_match:
                                 first_feasible_time = float(time_match.group(1))
             except (ValueError, IndexError):
                 pass
 
         # Parse solver status
-        if 'status:' in line_lower or ('cp-sat' in line_lower and 'status' in line_lower):
-            if 'optimal' in line_lower:
-                solver_status = 'OPTIMAL'
-            elif 'feasible' in line_lower:
-                solver_status = 'FEASIBLE'
-            elif 'infeasible' in line_lower:
-                solver_status = 'INFEASIBLE'
-            elif 'unknown' in line_lower:
-                solver_status = 'UNKNOWN'
+        if "status:" in line_lower or ("cp-sat" in line_lower and "status" in line_lower):
+            if "optimal" in line_lower:
+                solver_status = "OPTIMAL"
+            elif "feasible" in line_lower:
+                solver_status = "FEASIBLE"
+            elif "infeasible" in line_lower:
+                solver_status = "INFEASIBLE"
+            elif "unknown" in line_lower:
+                solver_status = "UNKNOWN"
 
         # Parse "SSA CP-SAT result" line
-        if 'ssa cp-sat result' in line_lower:
-            status_match = re.search(r'status\s+(\w+)', line_lower)
+        if "ssa cp-sat result" in line_lower:
+            status_match = re.search(r"status\s+(\w+)", line_lower)
             if status_match:
                 solver_status = status_match.group(1).upper()
-            time_match = re.search(r'time\s+([\d.]+)s', line_lower)
+            time_match = re.search(r"time\s+([\d.]+)s", line_lower)
             if time_match:
                 solve_time_secs = float(time_match.group(1))
-            gap_match = re.search(r'gap\s+([\d.]+)%', line_lower)
+            gap_match = re.search(r"gap\s+([\d.]+)%", line_lower)
             if gap_match:
                 optimality_gap = float(gap_match.group(1)) / 100.0
 
         # Parse solver iterations
-        if 'branches:' in line_lower or 'conflicts:' in line_lower:
-            branches_match = re.search(r'branches[:\s]+(\d+)', line_lower)
+        if "branches:" in line_lower or "conflicts:" in line_lower:
+            branches_match = re.search(r"branches[:\s]+(\d+)", line_lower)
             if branches_match:
                 solver_iterations = int(branches_match.group(1))
 
     # Supplement from JSON
-    if json_data and 'stats' in json_data:
-        stats = json_data['stats']
+    if json_data and "stats" in json_data:
+        stats = json_data["stats"]
         if solve_time_secs is None:
-            solve_time_secs = stats.get('solve_time_secs')
+            solve_time_secs = stats.get("solve_time_secs")
         if optimality_gap is None:
-            optimality_gap = stats.get('gap')
+            optimality_gap = stats.get("gap")
 
     # Compute derived timing
     if first_feasible_time is not None:
         time_to_feasibility = first_feasible_time
-    elif solve_time_secs is not None and solver_status in ('OPTIMAL', 'FEASIBLE'):
+    elif solve_time_secs is not None and solver_status in ("OPTIMAL", "FEASIBLE"):
         time_to_feasibility = solve_time_secs
 
-    if solver_status == 'OPTIMAL' and solve_time_secs is not None:
+    if solver_status == "OPTIMAL" and solve_time_secs is not None:
         time_to_optimum = solve_time_secs
 
     return {
-        'solve_time_secs': solve_time_secs,
-        'time_to_feasibility': time_to_feasibility,
-        'time_to_optimum': time_to_optimum,
-        'solver_status': solver_status,
-        'optimality_gap': optimality_gap,
-        'solver_iterations': solver_iterations,
-        'solution_count': solution_count,
+        "solve_time_secs": solve_time_secs,
+        "time_to_feasibility": time_to_feasibility,
+        "time_to_optimum": time_to_optimum,
+        "solver_status": solver_status,
+        "optimality_gap": optimality_gap,
+        "solver_iterations": solver_iterations,
+        "solution_count": solution_count,
     }
 
 
-def _make_result(arm_name, extra_args, rounds, batch_size, *, makespan,
-                 elapsed_time, solver_status, return_code, output_json,
-                 log_file, json_data=None, solve_time_secs=None,
-                 time_to_feasibility=None, time_to_optimum=None,
-                 optimality_gap=None, solver_iterations=None,
-                 solution_count=0, lb_cycles=None, optimization_milestones=None,
-                 validation_passed=None, failure_reason=None):
+def _make_result(
+    arm_name,
+    extra_args,
+    rounds,
+    batch_size,
+    *,
+    makespan,
+    elapsed_time,
+    solver_status,
+    return_code,
+    output_json,
+    log_file,
+    json_data=None,
+    solve_time_secs=None,
+    time_to_feasibility=None,
+    time_to_optimum=None,
+    optimality_gap=None,
+    solver_iterations=None,
+    solution_count=0,
+    lb_cycles=None,
+    optimization_milestones=None,
+    validation_passed=None,
+    failure_reason=None,
+):
     """Build a result dict for one arm."""
     return {
-        'arm_name': arm_name,
-        'extra_args': extra_args,
-        'rounds': rounds,
-        'batch_size': batch_size,
-        'makespan': makespan,
-        'elapsed_time': elapsed_time,
-        'solve_time_secs': solve_time_secs,
-        'time_to_feasibility': time_to_feasibility,
-        'time_to_optimum': time_to_optimum,
-        'solver_status': solver_status,
-        'optimality_gap': optimality_gap,
-        'solver_iterations': solver_iterations,
-        'solution_count': solution_count,
-        'return_code': return_code,
-        'output_json': output_json,
-        'log_file': log_file,
-        'json_data': json_data,
-        'lb_cycles': lb_cycles,
-        'optimization_milestones': optimization_milestones or [],
-        'validation_passed': validation_passed,
-        'failure_reason': failure_reason,
+        "arm_name": arm_name,
+        "extra_args": extra_args,
+        "rounds": rounds,
+        "batch_size": batch_size,
+        "makespan": makespan,
+        "elapsed_time": elapsed_time,
+        "solve_time_secs": solve_time_secs,
+        "time_to_feasibility": time_to_feasibility,
+        "time_to_optimum": time_to_optimum,
+        "solver_status": solver_status,
+        "optimality_gap": optimality_gap,
+        "solver_iterations": solver_iterations,
+        "solution_count": solution_count,
+        "return_code": return_code,
+        "output_json": output_json,
+        "log_file": log_file,
+        "json_data": json_data,
+        "lb_cycles": lb_cycles,
+        "optimization_milestones": optimization_milestones or [],
+        "validation_passed": validation_passed,
+        "failure_reason": failure_reason,
     }
 
 
@@ -423,45 +452,45 @@ def _do_reanalyze(path: str) -> int:
         print(f"ERROR: --reanalyze path not found: {path}")
         return 1
 
-    with open(p, 'r') as f:
+    with open(p, "r") as f:
         data = json.load(f)
 
-    results = data.get('results', [])
+    results = data.get("results", [])
     if not results:
         print("ERROR: No results in ablation file")
         return 1
 
     for r in results:
-        log_file = r.get('log_file')
-        output_json = r.get('output_json')
+        log_file = r.get("log_file")
+        output_json = r.get("output_json")
         if log_file and Path(log_file).exists():
-            with open(log_file, 'r') as f:
+            with open(log_file, "r") as f:
                 log_content = f.read()
             scale = _parse_objective_scale(log_content)
-            r['optimization_milestones'] = _parse_optimization_milestones(log_content, scale=scale)
+            r["optimization_milestones"] = _parse_optimization_milestones(log_content, scale=scale)
             # Fill makespan / failure_reason from log when missing (e.g. from a run before we stored them on failure)
-            if r.get('makespan') is None:
-                r['makespan'] = _parse_makespan(log_content)
-            if r.get('failure_reason') is None and r.get('return_code', 0) != 0:
-                r['failure_reason'] = _parse_failure_reason(log_content, r.get('return_code', 1))
-            r['validation_passed'] = _parse_validation(log_content)
+            if r.get("makespan") is None:
+                r["makespan"] = _parse_makespan(log_content)
+            if r.get("failure_reason") is None and r.get("return_code", 0) != 0:
+                r["failure_reason"] = _parse_failure_reason(log_content, r.get("return_code", 1))
+            r["validation_passed"] = _parse_validation(log_content)
         else:
-            r['optimization_milestones'] = r.get('optimization_milestones') or []
+            r["optimization_milestones"] = r.get("optimization_milestones") or []
 
         if output_json and Path(output_json).exists():
             try:
-                with open(output_json, 'r') as f:
+                with open(output_json, "r") as f:
                     sched = json.load(f)
-                r['lb_cycles'] = _parse_lower_bound(sched)
+                r["lb_cycles"] = _parse_lower_bound(sched)
                 # Fill json_data if missing (e.g. from a run that exited with 1 before we stored it)
-                if r.get('json_data') is None:
-                    r['json_data'] = sched
+                if r.get("json_data") is None:
+                    r["json_data"] = sched
             except Exception as e:
                 print(f"Warning: Could not parse {output_json}: {e}")
-                r['lb_cycles'] = r.get('lb_cycles')
+                r["lb_cycles"] = r.get("lb_cycles")
 
     print_summary(results)
-    with open(p, 'w') as f:
+    with open(p, "w") as f:
         json.dump(data, f, indent=2)
     print(f"\nResults saved to: {p}")
     return 0
@@ -469,44 +498,44 @@ def _do_reanalyze(path: str) -> int:
 
 def print_summary(results):
     """Print a quick summary table after all arms complete."""
-    print(f"\n{'='*80}")
+    print(f"\n{'=' * 80}")
     print("ABLATION RESULTS SUMMARY")
-    print(f"{'='*80}")
+    print(f"{'=' * 80}")
 
     baseline = results[0]
 
     for i, r in enumerate(results):
         label = "BASELINE" if i == 0 else f"arm {i}"
-        status = r.get('solver_status', '?')
-        makespan = r.get('makespan')
+        status = r.get("solver_status", "?")
+        makespan = r.get("makespan")
 
         print(f"\n  [{label}] {r['arm_name']}")
-        if r['extra_args']:
+        if r["extra_args"]:
             print(f"    Options: {r['extra_args']}")
         if makespan is not None:
             print(f"    Makespan: {makespan} cycles")
         else:
             print(f"    Makespan: -- ({status})")
 
-        if r.get('elapsed_time'):
+        if r.get("elapsed_time"):
             print(f"    Elapsed: {r['elapsed_time']:.1f}s")
-        if r.get('solve_time_secs'):
+        if r.get("solve_time_secs"):
             print(f"    Solve time: {r['solve_time_secs']:.2f}s")
-        if r.get('solver_status'):
+        if r.get("solver_status"):
             print(f"    Status: {r['solver_status']}")
-        if r.get('optimality_gap') is not None:
+        if r.get("optimality_gap") is not None:
             print(f"    Gap: {r['optimality_gap']:.4f}")
-        if r.get('lb_cycles') is not None:
+        if r.get("lb_cycles") is not None:
             print(f"    Lower bound for this emission: {r['lb_cycles']} cycles")
-        if r.get('solver_iterations'):
+        if r.get("solver_iterations"):
             print(f"    Branches: {r['solver_iterations']}")
-        if r.get('solution_count'):
+        if r.get("solution_count"):
             print(f"    Solutions: {r['solution_count']}")
-        if r.get('validation_passed') is not None:
+        if r.get("validation_passed") is not None:
             print(f"    Validation: {'PASSED' if r['validation_passed'] else 'FAILED'}")
 
         # Optimization milestones: "reached X cycles after Ys"
-        milestones = r.get('optimization_milestones') or []
+        milestones = r.get("optimization_milestones") or []
         if milestones:
             ms_strs = [f"{m['cycles']}@{m['time_secs']:.1f}s" for m in milestones]
             if len(ms_strs) <= 10:
@@ -517,13 +546,13 @@ def print_summary(results):
                 print(f"    Milestones: {' → '.join(head)} ... {' → '.join(tail)}")
 
         # Compare to baseline
-        if i > 0 and baseline.get('makespan') and makespan:
-            diff = makespan - baseline['makespan']
-            pct = (diff / baseline['makespan']) * 100
+        if i > 0 and baseline.get("makespan") and makespan:
+            diff = makespan - baseline["makespan"]
+            pct = (diff / baseline["makespan"]) * 100
             print(f"    vs baseline: {diff:+d} cycles ({pct:+.1f}%)")
 
-        if i > 0 and baseline.get('time_to_feasibility') and r.get('time_to_feasibility'):
-            tdiff = r['time_to_feasibility'] - baseline['time_to_feasibility']
+        if i > 0 and baseline.get("time_to_feasibility") and r.get("time_to_feasibility"):
+            tdiff = r["time_to_feasibility"] - baseline["time_to_feasibility"]
             print(f"    Feasibility vs baseline: {tdiff:+.2f}s")
 
 
@@ -551,32 +580,52 @@ Examples:
 
   # Re-parse existing ablation logs (extract lb_cycles, milestones) without re-running
   %(prog)s --reanalyze ablation_tightening_extensions_3r_64b_240s.json
-""")
+""",
+    )
 
-    parser.add_argument("--rounds", type=int, default=4,
-                        help="Number of rounds (default: 4)")
-    parser.add_argument("--batch-size", type=int, default=256,
-                        help="Batch size (default: 256, must be multiple of 8)")
-    parser.add_argument("--time-limit", type=float, default=600.0,
-                        help="CP-SAT time limit per arm in seconds (default: 600)")
-    parser.add_argument("--arm", action="append", default=None,
-                        metavar='"name:options"',
-                        help='Arm specification as "name:extra_args". '
-                             'Repeat for each arm. First arm is treated as baseline. '
-                             'Not required with --reanalyze.')
-    parser.add_argument("--shared-args", type=str, default="",
-                        help="Extra args applied to ALL arms (e.g. '--no-valu-shift')")
-    parser.add_argument("--output", type=str, default="ablation_general_results.json",
-                        help="Output JSON path (default: ablation_general_results.json)")
-    parser.add_argument("--quiet", action="store_true",
-                        help="Only write scheduler output to log files; do not print to terminal")
-    parser.add_argument("--reanalyze", type=str, metavar="PATH",
-                        help="Re-parse existing ablation logs/JSON; skip running. Loads PATH, "
-                             "re-extracts lb_cycles and optimization_milestones, prints summary, saves.")
-    parser.add_argument("--validate", action="store_true",
-                        help="Add --validate to each arm's generator command (run reference validation).")
-    parser.add_argument("--fail-on-validation-error", action="store_true",
-                        help="Exit with code 1 if any arm fails validation (use with --validate).")
+    parser.add_argument("--rounds", type=int, default=4, help="Number of rounds (default: 4)")
+    parser.add_argument("--batch-size", type=int, default=256, help="Batch size (default: 256, must be multiple of 8)")
+    parser.add_argument(
+        "--time-limit", type=float, default=600.0, help="CP-SAT time limit per arm in seconds (default: 600)"
+    )
+    parser.add_argument(
+        "--arm",
+        action="append",
+        default=None,
+        metavar='"name:options"',
+        help='Arm specification as "name:extra_args". '
+        "Repeat for each arm. First arm is treated as baseline. "
+        "Not required with --reanalyze.",
+    )
+    parser.add_argument(
+        "--shared-args", type=str, default="", help="Extra args applied to ALL arms (e.g. '--no-valu-shift')"
+    )
+    parser.add_argument(
+        "--output",
+        type=str,
+        default="ablation_general_results.json",
+        help="Output JSON path (default: ablation_general_results.json)",
+    )
+    parser.add_argument(
+        "--quiet", action="store_true", help="Only write scheduler output to log files; do not print to terminal"
+    )
+    parser.add_argument(
+        "--reanalyze",
+        type=str,
+        metavar="PATH",
+        help="Re-parse existing ablation logs/JSON; skip running. Loads PATH, "
+        "re-extracts lb_cycles and optimization_milestones, prints summary, saves.",
+    )
+    parser.add_argument(
+        "--validate",
+        action="store_true",
+        help="Add --validate to each arm's generator command (run reference validation).",
+    )
+    parser.add_argument(
+        "--fail-on-validation-error",
+        action="store_true",
+        help="Exit with code 1 if any arm fails validation (use with --validate).",
+    )
 
     args = parser.parse_args()
 
@@ -601,10 +650,10 @@ Examples:
     arms = []
     for arm_str in args.arm:
         name, extra = parse_arm(arm_str)
-        arms.append({'name': name, 'extra_args': extra})
+        arms.append({"name": name, "extra_args": extra})
 
     # Check for duplicate arm names
-    names = [a['name'] for a in arms]
+    names = [a["name"] for a in arms]
     if len(names) != len(set(names)):
         print("ERROR: duplicate arm names detected")
         return 1
@@ -618,15 +667,15 @@ Examples:
     print(f"Arms ({len(arms)}):")
     for i, arm in enumerate(arms):
         label = " (baseline)" if i == 0 else ""
-        print(f"  {i+1}. {arm['name']}{label}: {arm['extra_args'] or '(no extra args)'}")
+        print(f"  {i + 1}. {arm['name']}{label}: {arm['extra_args'] or '(no extra args)'}")
     print()
 
     # Run each arm
     results = []
     for arm in arms:
         result = run_arm(
-            arm['name'],
-            arm['extra_args'],
+            arm["name"],
+            arm["extra_args"],
             rounds=args.rounds,
             batch_size=args.batch_size,
             time_limit=args.time_limit,
@@ -640,29 +689,29 @@ Examples:
 
     # Optionally fail if any arm failed validation
     if args.fail_on_validation_error:
-        failed = [r['arm_name'] for r in results if r.get('validation_passed') is False]
+        failed = [r["arm_name"] for r in results if r.get("validation_passed") is False]
         if failed:
             print(f"\nERROR: Validation failed for arm(s): {', '.join(failed)}")
             return 1
 
     # Save results
     output_data = {
-        'config': {
-            'rounds': args.rounds,
-            'batch_size': args.batch_size,
-            'time_limit': args.time_limit,
-            'shared_args': shared_args_str,
-            'validate': args.validate,
-            'arms': arms,
+        "config": {
+            "rounds": args.rounds,
+            "batch_size": args.batch_size,
+            "time_limit": args.time_limit,
+            "shared_args": shared_args_str,
+            "validate": args.validate,
+            "arms": arms,
         },
-        'results': results,
+        "results": results,
     }
-    with open(args.output, 'w') as f:
+    with open(args.output, "w") as f:
         json.dump(output_data, f, indent=2)
 
     print(f"\nResults saved to: {args.output}")
 
-    log_files = [r.get('log_file') for r in results if r.get('log_file')]
+    log_files = [r.get("log_file") for r in results if r.get("log_file")]
     if log_files:
         print("\nSolver logs:")
         for lf in log_files:

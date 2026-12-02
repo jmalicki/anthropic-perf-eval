@@ -34,8 +34,11 @@ def test_partial_and_full_coverage_preserve_outputs(tmp_path):
         _, stats = build(rewrite, transform=[RULE], affine_packet_limit=limit)
         assert dict(stats["transform_sites"])[RULE] == expected
         results = check_temporal_equivalence(
-            json.loads(baseline.read_text()), json.loads(rewrite.read_text()),
-            shape=(5, 32, 5), values_only=True, timeout_ms=5_000,
+            json.loads(baseline.read_text()),
+            json.loads(rewrite.read_text()),
+            shape=(5, 32, 5),
+            values_only=True,
+            timeout_ms=5_000,
         )
         assert all(result.ok for result in results)
 
@@ -59,7 +62,8 @@ def test_plan_limit_and_cli_override():
     options["emission_plan"] = plan
     assert emission_options(options.get)["affine_packet_limit"] == 1
     assert seed_memory_options(plan, EMISSION_DEFAULTS, TRANSFORM_RULES) == {
-        "transform": [RULE], "affine_packet_limit": 1,
+        "transform": [RULE],
+        "affine_packet_limit": 1,
     }
     assert emission_options((options | {"affine_packet_limit": 0}).get)["affine_packet_limit"] == 0
     with pytest.raises(ValueError, match="affine_packet_limit"):

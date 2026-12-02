@@ -4,9 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::super::{pipeline::passes::transform::TransformOutcome, SsaProgram};
 use super::graph::SsaGraph;
-use super::memory_bank_select::{
-    fixed_address, fixed_windows, proven_bit, select_site, Site, Window,
-};
+use super::memory_bank_select::{fixed_address, fixed_windows, proven_bit, select_site, Site, Window};
 use super::surgery::{Finished, Stamp, Surgery};
 use super::temporary_memory::TemporaryMemory;
 use super::values::{MemoryLayout, ValueFacts};
@@ -25,13 +23,7 @@ struct Family {
     placements: Vec<(usize, Window, Window)>,
 }
 
-fn restoration(
-    graph: &SsaGraph,
-    memory: &TemporaryMemory,
-    window: Window,
-    start: usize,
-    end: usize,
-) -> bool {
+fn restoration(graph: &SsaGraph, memory: &TemporaryMemory, window: Window, start: usize, end: usize) -> bool {
     memory
         .lease(window.location, start..end)
         .is_ok_and(|lease| graph.ops[lease.overwrite_index].mem_loc == Some(window.location))
@@ -43,17 +35,7 @@ pub fn apply(
     batch_size: usize,
     selection: Option<[usize; 3]>,
 ) -> Result<(SsaProgram, TransformOutcome, SharedRouteReport), String> {
-    let unchanged = |p, summary: String, report| {
-        Ok((
-            p,
-            TransformOutcome {
-                sites: 0,
-                summary,
-                refused: None,
-            },
-            report,
-        ))
-    };
+    let unchanged = |p, summary: String, report| Ok((p, TransformOutcome { sites: 0, summary, refused: None }, report));
     let mut report = SharedRouteReport::default();
     Surgery::check(&program)?;
     let memory = match TemporaryMemory::analyze_bounded(&program, n_nodes, batch_size) {
@@ -80,12 +62,7 @@ pub fn apply(
         .filter_map(|sites| {
             if sites.len() != 3
                 || !proven_bit(&graph, &facts, sites[0].cond)
-                || sites
-                    .iter()
-                    .map(|s| (s.when_true, s.when_false))
-                    .collect::<HashSet<_>>()
-                    .len()
-                    != 3
+                || sites.iter().map(|s| (s.when_true, s.when_false)).collect::<HashSet<_>>().len() != 3
             {
                 return None;
             }
@@ -100,19 +77,13 @@ pub fn apply(
                         .collect();
                     let start = included[0];
                     let windows: Vec<_> = fixed_windows(&graph, &facts, &memory, &layout, start)
-                        .filter(|&w| {
-                            included[1..]
-                                .iter()
-                                .all(|&at| restoration(&graph, &memory, w, at, at))
-                        })
+                        .filter(|&w| included[1..].iter().all(|&at| restoration(&graph, &memory, w, at, at)))
                         .collect();
                     windows.iter().enumerate().find_map(|(i, &sink)| {
                         windows[i + 1..]
                             .iter()
                             .copied()
-                            .find(|bank| {
-                                bank.base == sink.base && !bank.location.may_alias(&sink.location)
-                            })
+                            .find(|bank| bank.base == sink.base && !bank.location.may_alias(&sink.location))
                             .map(|bank| (mask, bank, sink))
                     })
                 })
@@ -123,19 +94,15 @@ pub fn apply(
                 let reason = match offsets.first() {
                     None => "no final vector value store".to_string(),
                     Some(&offset) => {
-                        let block = MemLocation::block(
-                            crate::types::MemRegion::Values,
-                            offset,
-                            crate::types::VLEN as u32,
-                        );
+                        let block =
+                            MemLocation::block(crate::types::MemRegion::Values, offset, crate::types::VLEN as u32);
                         memory.lease(block, at..at).err().map_or_else(
                             || "first remaining value store backs a point lease only".into(),
                             |reason| reason.0,
                         )
                     }
                 };
-                if let Some((_, count)) = report.blocked.iter_mut().find(|(key, _)| *key == reason)
-                {
+                if let Some((_, count)) = report.blocked.iter_mut().find(|(key, _)| *key == reason) {
                     *count += 1;
                 } else {
                     report.blocked.push((reason, 1));
@@ -152,39 +119,20 @@ pub fn apply(
                 f.sites.iter().map(|s| s.dest.id).collect(),
                 f.placements
                     .iter()
-                    .map(|&(mask, bank, sink)| {
-                        (
-                            mask,
-                            bank.location.word_range().0,
-                            sink.location.word_range().0,
-                        )
-                    })
+                    .map(|&(mask, bank, sink)| (mask, bank.location.word_range().0, sink.location.word_range().0))
                     .collect(),
             )
         })
         .collect();
     let Some([family, mask, share]) = selection else {
-        return unchanged(
-            program,
-            format!("shared route: {} eligible families", families.len()),
-            report,
-        );
+        return unchanged(program, format!("shared route: {} eligible families", families.len()), report);
     };
-    let family = families
-        .get(family)
-        .ok_or("shared route family ordinal does not exist")?;
+    let family = families.get(family).ok_or("shared route family ordinal does not exist")?;
     if !matches!(mask, 3 | 5 | 6 | 7) || share > 1 {
-        return Err(
-            "shared route selection needs a two- or three-reader bitmask and a 0/1 share flag"
-                .into(),
-        );
+        return Err("shared route selection needs a two- or three-reader bitmask and a 0/1 share flag".into());
     }
-    let sites: Vec<_> = family
-        .sites
-        .iter()
-        .enumerate()
-        .filter_map(|(i, site)| (mask & (1 << i) != 0).then_some(site))
-        .collect();
+    let sites: Vec<_> =
+        family.sites.iter().enumerate().filter_map(|(i, site)| (mask & (1 << i) != 0).then_some(site)).collect();
     let &(_, bank_window, sink_window) = family
         .placements
         .iter()
@@ -228,11 +176,7 @@ pub fn apply(
                     Engine::Valu,
                     Opcode::MultiplyAdd,
                     Some(routed),
-                    vec![
-                        Operand::VReg(cond),
-                        Operand::VReg(stride),
-                        Operand::VReg(sinks),
-                    ],
+                    vec![Operand::VReg(cond), Operand::VReg(stride), Operand::VReg(sinks)],
                 ),
                 &stamp,
             );
@@ -249,30 +193,16 @@ pub fn apply(
         edit.insert_before(at, init, &stamp);
         let payload = edit.vector_lanes(site.when_true);
         for (i, (&target, &value)) in targets.iter().zip(&payload).enumerate() {
-            let mut store = SsaOp::new(
-                0,
-                Engine::Store,
-                Opcode::Store,
-                None,
-                vec![Operand::VReg(target), Operand::VReg(value)],
-            );
+            let mut store =
+                SsaOp::new(0, Engine::Store, Opcode::Store, None, vec![Operand::VReg(target), Operand::VReg(value)]);
             store.mem_loc = Some(MemLocation {
                 region: block.region,
-                offset: MemOffset::Pair {
-                    first: bank + i as i64,
-                    second: sink + i as i64,
-                },
+                offset: MemOffset::Pair { first: bank + i as i64, second: sink + i as i64 },
                 width: 1,
             });
             edit.insert_before(at, store, &stamp);
         }
-        let mut reload = SsaOp::new(
-            0,
-            Engine::Load,
-            Opcode::Vload,
-            Some(site.dest),
-            vec![Operand::VReg(bank_pointer)],
-        );
+        let mut reload = SsaOp::new(0, Engine::Load, Opcode::Vload, Some(site.dest), vec![Operand::VReg(bank_pointer)]);
         reload.mem_loc = Some(block);
         reload.keep_live = edit.ops()[at].keep_live.clone();
         reload.trace_id = edit.ops()[at].trace_id.clone();
@@ -298,8 +228,5 @@ pub fn apply(
 }
 
 fn route_stamp(edit: &Surgery, at: usize) -> Stamp {
-    Stamp {
-        symmetry_hint: None,
-        ..Stamp::of(&edit.ops()[at])
-    }
+    Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) }
 }

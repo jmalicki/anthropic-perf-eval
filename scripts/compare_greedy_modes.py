@@ -61,25 +61,15 @@ def check_slot_limits_lowered(lowered_ops: list[dict]) -> list[str]:
 
     for cycle in range(n):
         if alu_per[cycle] > SLOT_LIMITS["alu"]:
-            violations.append(
-                f"ALU slot limit at cycle {cycle}: {alu_per[cycle]} > {SLOT_LIMITS['alu']}"
-            )
+            violations.append(f"ALU slot limit at cycle {cycle}: {alu_per[cycle]} > {SLOT_LIMITS['alu']}")
         if valu_per[cycle] > SLOT_LIMITS["valu"]:
-            violations.append(
-                f"VALU slot limit at cycle {cycle}: {valu_per[cycle]} > {SLOT_LIMITS['valu']}"
-            )
+            violations.append(f"VALU slot limit at cycle {cycle}: {valu_per[cycle]} > {SLOT_LIMITS['valu']}")
         if load_per[cycle] > SLOT_LIMITS["load"]:
-            violations.append(
-                f"Load slot limit at cycle {cycle}: {load_per[cycle]} > {SLOT_LIMITS['load']}"
-            )
+            violations.append(f"Load slot limit at cycle {cycle}: {load_per[cycle]} > {SLOT_LIMITS['load']}")
         if store_per[cycle] > SLOT_LIMITS["store"]:
-            violations.append(
-                f"Store slot limit at cycle {cycle}: {store_per[cycle]} > {SLOT_LIMITS['store']}"
-            )
+            violations.append(f"Store slot limit at cycle {cycle}: {store_per[cycle]} > {SLOT_LIMITS['store']}")
         if flow_per[cycle] > SLOT_LIMITS["flow"]:
-            violations.append(
-                f"Flow slot limit at cycle {cycle}: {flow_per[cycle]} > {SLOT_LIMITS['flow']}"
-            )
+            violations.append(f"Flow slot limit at cycle {cycle}: {flow_per[cycle]} > {SLOT_LIMITS['flow']}")
     return violations
 
 
@@ -118,14 +108,8 @@ def check_constraints(
             dep_idx = p["dep_idx"]
             result_offset = p["result_offset"]
             dep_is_shifted = p.get("dep_is_shifted", False)
-            consumer_cycle = (
-                cycle_assignments[consumer_idx]
-                if consumer_idx < len(cycle_assignments)
-                else -1
-            )
-            dep_cycle = dep_effective_cycle(
-                dep_idx, dep_is_shifted, cycle_assignments, shifted_alu_cycles, ops
-            )
+            consumer_cycle = cycle_assignments[consumer_idx] if consumer_idx < len(cycle_assignments) else -1
+            dep_cycle = dep_effective_cycle(dep_idx, dep_is_shifted, cycle_assignments, shifted_alu_cycles, ops)
             if consumer_cycle < dep_cycle + result_offset:
                 violations.append(
                     (
@@ -137,16 +121,8 @@ def check_constraints(
             o = c["Ordering"]
             before_idx = o["before_idx"]
             after_idx = o["after_idx"]
-            before_c = (
-                cycle_assignments[before_idx]
-                if before_idx < len(cycle_assignments)
-                else -1
-            )
-            after_c = (
-                cycle_assignments[after_idx]
-                if after_idx < len(cycle_assignments)
-                else -1
-            )
+            before_c = cycle_assignments[before_idx] if before_idx < len(cycle_assignments) else -1
+            after_c = cycle_assignments[after_idx] if after_idx < len(cycle_assignments) else -1
             if before_c > after_c:
                 violations.append(
                     (
@@ -171,9 +147,7 @@ def check_constraints(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Compare PolicyOnly vs Full greedy and report constraint violations"
-    )
+    parser = argparse.ArgumentParser(description="Compare PolicyOnly vs Full greedy and report constraint violations")
     parser.add_argument(
         "policy_only",
         nargs="?",
@@ -250,9 +224,7 @@ def main() -> int:
 
     # Domain, Ordering, Precedence. Policy has no shifted_alu_cycles; use empty so
     # dep_effective = policy_cycles[dep_idx] (one cycle per op in greedy output).
-    constraint_violations = check_constraints(
-        ssa_ops, policy_cycles, {}, constraints
-    )
+    constraint_violations = check_constraints(ssa_ops, policy_cycles, {}, constraints)
     print("=== Constraint violations (PolicyOnly vs CP-SAT model) ===")
     by_type: dict[str, list[str]] = {}
     for ctype, msg in constraint_violations:
