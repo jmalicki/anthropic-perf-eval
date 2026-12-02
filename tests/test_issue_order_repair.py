@@ -64,10 +64,11 @@ def test_weighted_scratch_tracks_keep_live_ranges_disjoint():
     # Both scratch intervals may change duration, and the second needs both
     # available words. Their original adjacent lifetimes must stay ordered.
     m.variables.add(name="length", domain=[1, 2])
-    m.solution_hint.vars.append(5)
-    m.solution_hint.values.append(1)
+    m.variables.add(name="next_start", domain=[0, 2])
+    m.solution_hint.vars.extend([5, 6])
+    m.solution_hint.values.extend([1, 1])
     refs = []
-    for start, end in ((0, 1), (1, 2)):
+    for start, end in ((0, 1), (6, 2)):
         refs.append(len(m.constraints))
         it = m.constraints.add().interval
         for expr, v in ((it.start, start), (it.end, end), (it.size, 5)):
@@ -81,8 +82,8 @@ def test_weighted_scratch_tracks_keep_live_ranges_disjoint():
     stats = issue_order_neighborhood(m, scratch_tracks=True)
     assert stats["engines"]["cumul_scratch"]["precedences"] == 1
     last = m.constraints[-1].linear
-    # The two original intervals are already joined at the same variable.
-    assert not last.vars and last.domain[0] == 0
+    assert list(zip(last.vars, last.coeffs, strict=True)) == [(1, -1), (6, 1)]
+    assert last.domain[0] == 0
 
 
 def test_mandatory_path_cannot_be_cut():

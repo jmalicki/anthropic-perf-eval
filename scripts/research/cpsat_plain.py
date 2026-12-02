@@ -118,7 +118,7 @@ def main() -> int:
                 dict(
                     makespan=int(self.value(cm.get_int_var_from_proto_index(names["makespan"]))),
                     wall=round(time.time() - t0, 2),
-                    dtime=round(self.deterministic_time, 3),
+                    dtime=self.deterministic_time,
                     bound=self.best_objective_bound,
                 )
             )
@@ -133,6 +133,7 @@ def main() -> int:
         preset=a.preset,
         workers=a.workers,
         seed=a.seed,
+        probing_level=p.cp_model_probing_level,
         dtime_budget=a.dtime,
         dropped_rows=dropped,
         lb=a.lb,
@@ -142,6 +143,8 @@ def main() -> int:
         makespan=ms,
         bound=r.best_objective_bound,
         dtime=r.deterministic_time,
+        branches=r.num_branches,
+        conflicts=r.num_conflicts,
         wall=round(r.wall_time, 1),
         stopped_on="optimal" if stop == "proof" else stop,
         complete=stop in ("proof", "dtime"),

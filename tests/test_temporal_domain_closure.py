@@ -61,3 +61,18 @@ def test_bad_potential_rejected():
     model.solution_hint.values[1] = 0
     with pytest.raises(ValueError, match="active temporal difference"):
         close_temporal_domains(model)
+
+
+def test_target_projection_preserves_all_solutions_within_the_horizon():
+    original = _model()
+    original.variables[2].name = "makespan"
+    closed = cp_model_pb2.CpModelProto.FromString(original.SerializeToString())
+    stats = close_temporal_domains(closed, makespan_limit=4)
+    assert stats["hints_dropped"] > 0
+    assert 2 not in closed.solution_hint.vars
+    for values in product(range(-3, 7), range(-4, 9), range(-1, 9), range(2), [1]):
+        assert _allows(closed, values) == (values[2] <= 4 and _allows(original, values))
+    before = original.SerializeToString()
+    with pytest.raises(ValueError, match="empty domain"):
+        close_temporal_domains(original, makespan_limit=-10)
+    assert original.SerializeToString() == before
