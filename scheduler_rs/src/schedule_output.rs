@@ -166,7 +166,7 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
             SsaOpDebugOut {
                 id: op.id,
                 engine: op.engine.as_str().to_string(),
-                opcode: op.opcode.as_str().to_string(),
+                opcode: op.vector_literal_splat.as_ref().map_or(op.opcode.as_str(), |_| "vector_literal_splat").to_string(),
                 dest: op.dest.as_ref().map(|v| {
                     format!(
                         "v{}_{}",

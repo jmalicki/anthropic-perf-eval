@@ -305,6 +305,23 @@ pub(crate) fn validate_ssa_slot_limits(
             continue;
         }
 
+        if let Some(splat) = &op.vector_literal_splat {
+            if splat.lanes.len() != VLEN
+                || splat.lanes.iter().map(|&(_, c)| c).max() != Some(cycle as i32)
+            {
+                return Err(format!("op {}: malformed literal splat completion", op.id));
+            }
+            for &(engine, issue) in &splat.lanes {
+                let counts = match engine {
+                    Engine::Load => &mut load_per_cycle,
+                    Engine::Flow => &mut flow_per_cycle,
+                    _ => return Err(format!("op {}: invalid literal splat engine", op.id)),
+                };
+                let count = counts.get_mut(issue as usize).ok_or_else(|| format!("op {}: invalid splat lane cycle", op.id))?;
+                *count += 1;
+            }
+            continue;
+        }
         if op.opcode == Opcode::ConstChoice {
             match const_choice_encoding.get(&op.id) {
                 Some(ConstChoiceEncoding::AluDerive(_)) => {
@@ -500,6 +517,23 @@ pub(crate) fn try_validate_ssa_slot_limits(
     for (idx, op) in ops.iter().enumerate() {
         let cycle = cycle_assignments.get(idx).copied().unwrap_or(0) as usize;
         if cycle >= alu_per_cycle.len() {
+            continue;
+        }
+        if let Some(splat) = &op.vector_literal_splat {
+            if splat.lanes.len() != VLEN
+                || splat.lanes.iter().map(|&(_, c)| c).max() != Some(cycle as i32)
+            {
+                return Err(format!("op {}: malformed literal splat completion", op.id));
+            }
+            for &(engine, issue) in &splat.lanes {
+                let counts = match engine {
+                    Engine::Load => &mut load_per_cycle,
+                    Engine::Flow => &mut flow_per_cycle,
+                    _ => return Err(format!("op {}: invalid literal splat engine", op.id)),
+                };
+                let count = counts.get_mut(issue as usize).ok_or_else(|| format!("op {}: invalid splat lane cycle", op.id))?;
+                *count += 1;
+            }
             continue;
         }
         if op.opcode == Opcode::ConstChoice {

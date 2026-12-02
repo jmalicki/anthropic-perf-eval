@@ -31,7 +31,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::types::{Opcode, Operand, SsaOp, VReg, VecConstEncoding};
+use crate::types::{Opcode, Operand, SsaOp, VReg, VecConstEncoding, VectorLiteralSplat};
 
 #[cfg(feature = "cpsat")]
 use super::op_times::OpTimes;
@@ -49,6 +49,8 @@ fn word(v: i64) -> i64 {
 pub(crate) enum AltOperands {
     /// `z == z`: nothing a model op produces
     Ones,
+    /// Broadcast and literal splat are the only offered forms.
+    SplatOnly,
     /// One VALU op whose operands are the results of these ops (indices into `ops`)
     Derive { opcode: Opcode, operands: Vec<usize> },
 }
@@ -74,6 +76,8 @@ pub(crate) struct Plan {
     pub(crate) optional_roots: BTreeMap<usize, Vec<usize>>,
     /// Ordinary readers of a scalar root that can themselves be absent.
     group_root_reads: BTreeMap<usize, Vec<usize>>,
+    /// Offering operation index and its compiler-proved 32-bit literal.
+    pub(crate) splat_values: BTreeMap<usize, i64>,
 }
 
 impl Plan {
@@ -96,7 +100,17 @@ impl Plan {
         whole_kernel: bool,
         roots_optional: bool,
     ) -> Result<Plan, String> {
-        if !whole_kernel || ops.iter().all(|op| op.vector_const_alternatives.is_none()) {
+        Self::find_with_splats(ops, vector_group_lanes, whole_kernel, roots_optional, false)
+    }
+
+    pub(crate) fn find_with_splats(
+        ops: &[SsaOp],
+        vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+        whole_kernel: bool,
+        roots_optional: bool,
+        enable_splats: bool,
+    ) -> Result<Self, String> {
+        if !whole_kernel || (!enable_splats && ops.iter().all(|op| op.vector_const_alternatives.is_none())) {
             return Ok(Plan::default());
         }
         let def: HashMap<VReg, usize> = ops.iter().enumerate().filter_map(|(i, op)| Some((op.dest?, i))).collect();
@@ -121,8 +135,37 @@ impl Plan {
             }
         }
         let mut sites = Vec::new();
+        let mut splat_values = BTreeMap::new();
         for (i, op) in ops.iter().enumerate() {
-            let Some(alts) = &op.vector_const_alternatives else { continue };
+            let source = op.srcs.first().and_then(Operand::as_vreg).and_then(|v| def.get(&v).copied());
+            let literal = if enable_splats
+                && op.opcode == Opcode::Vbroadcast
+                && op.dest.is_some_and(|dest| dest.is_vector())
+                && op.trace_id.is_none()
+                && op.keep_live.is_none()
+                && op.mem_deps.is_empty()
+            {
+                source.and_then(|r| {
+                    let value = constant_of(r)?;
+                    let producer = &ops[r];
+                    // Require the literal encoded in the defining operation, in addition
+                    // to the compiler's constant metadata. A memory load is never a proof.
+                    (producer.srcs.first()?.as_imm().map(word) == Some(value)
+                        && op.dep_ids.iter().all(|&id| id == producer.id))
+                    .then_some(value)
+                })
+            } else {
+                None
+            };
+            if let Some(value) = literal {
+                splat_values.insert(i, value);
+            }
+            let Some(alts) = &op.vector_const_alternatives else {
+                if literal.is_some() {
+                    sites.push(Site { idx: i, root: source.expect("literal source"), alt: AltOperands::SplatOnly });
+                }
+                continue;
+            };
             if op.opcode != Opcode::Vbroadcast || alts.len() != 2 || alts[0] != VecConstEncoding::Broadcast {
                 return Err(format!(
                     "op {}: vector-constant alternatives must be [Broadcast, alternative] on a vbroadcast, got {:?} on {:?}",
@@ -144,6 +187,7 @@ impl Plan {
                         Some(operands) if !operands.contains(&i) => AltOperands::Derive { opcode: *opcode, operands },
                         // An operand is not broadcast here (dead code elimination removed it):
                         // the alternative is off.
+                        None if literal.is_some() => AltOperands::SplatOnly,
                         _ => continue,
                     }
                 }
@@ -183,7 +227,7 @@ impl Plan {
                 optional_roots.insert(root, positions);
             }
         }
-        Ok(Plan { sites, optional_roots, ..Default::default() })
+        Ok(Plan { sites, optional_roots, splat_values, ..Default::default() })
     }
 
     /// In a grouped model a scalar reader that exists only on some implementations keeps
@@ -296,7 +340,8 @@ impl Plan {
                 .sites
                 .iter()
                 .flat_map(|s| {
-                    let root = (s.root == *def).then_some((s.idx, !taken(s)));
+                    let splatted = resolution.splats.contains_key(&ops[s.idx].id);
+                    let root = (s.root == *def).then_some((s.idx, !taken(s) && !splatted));
                     let operand = match &s.alt {
                         AltOperands::Derive { operands, .. } if operands.contains(def) => Some((s.idx, taken(s))),
                         _ => None,
@@ -325,6 +370,7 @@ pub(crate) struct Vars {
     pub(crate) alt: Vec<BoolVar>,
     /// Presence of each optional root, by root index
     pub(crate) present: BTreeMap<usize, BoolVar>,
+    pub(crate) literal_splats: BTreeMap<usize, super::vector_literal_splat::SplatVars>,
 }
 
 #[cfg(feature = "cpsat")]
@@ -333,20 +379,58 @@ impl Vars {
     pub(crate) fn presence(&self, root: usize) -> Option<BoolVar> {
         self.present.get(&root).copied()
     }
+
+    fn broadcast(&self, p: usize, idx: usize) -> BoolVar {
+        self.literal_splats.get(&idx).map_or(!self.alt[p], |s| s.broadcast)
+    }
 }
 
 #[cfg(feature = "cpsat")]
 impl Plan {
     /// Create the literals (after every other per-op variable, so a model without sites has
     /// the same variables in the same order as before).
-    pub(crate) fn create_vars(&self, model: &mut CpModelBuilder) -> Vars {
-        let alt = self.sites.iter().map(|s| model.new_bool_var_with_name(format!("vc_alt_{}", s.idx))).collect();
+    pub(crate) fn create_vars(
+        &self,
+        model: &mut CpModelBuilder,
+        times: &[OpTimes],
+        groups: Option<&super::alt_groups::AltVars>,
+        horizon: i64,
+        zero_reserved: bool,
+    ) -> Vars {
+        let alt: Vec<_> =
+            self.sites.iter().map(|s| model.new_bool_var_with_name(format!("vc_alt_{}", s.idx))).collect();
         let present = self
             .optional_roots
             .keys()
             .map(|&r| (r, model.new_bool_var_with_name(format!("vc_root_present_{}", r))))
             .collect();
-        Vars { alt, present }
+        let literal_splats = self
+            .sites
+            .iter()
+            .zip(&alt)
+            .filter_map(|(site, &alternative)| {
+                let idx = site.idx;
+                let value = *self.splat_values.get(&idx)?;
+                let group_presence = groups.and_then(|g| g.presence[idx]);
+                let present_in_hint = groups.is_none_or(|g| g.hinted[idx]);
+                Some((
+                    idx,
+                    super::vector_literal_splat::SplatVars::create(
+                        model,
+                        idx,
+                        value,
+                        alternative,
+                        site.alt == AltOperands::SplatOnly,
+                        group_presence,
+                        present_in_hint,
+                        &times[idx],
+                        horizon,
+                        zero_reserved,
+                    ),
+                ))
+            })
+            .collect();
+        Vars { alt, present, literal_splats }
     }
 
     /// Precedences of each alternative, enforced by its literal: `Broadcast` waits for the
@@ -355,7 +439,7 @@ impl Plan {
         for (p, s) in self.sites.iter().enumerate() {
             let alt = vars.alt[p];
             let c = model.add_ge(times[s.idx].issue(), times[s.root].visible());
-            model.only_enforce_if(c, [!alt]);
+            model.only_enforce_if(c, [vars.broadcast(p, s.idx)]);
             model.set_constraint_name(c, &format!("vc_prec_root_{}_{}", s.idx, s.root));
             if let AltOperands::Derive { operands, .. } = &s.alt {
                 for &o in operands {
@@ -388,10 +472,11 @@ impl Plan {
                 }
             } else {
                 for &p in positions {
-                    // present >= !alt
-                    let c = model.add_ge(LinearExpr::from(present) + LinearExpr::from(vars.alt[p]), 1);
-                    model.set_constraint_name(c, &format!("vc_root_needed_{}_{}", root, self.sites[p].idx));
-                    needs.push(LinearExpr::from(1) - LinearExpr::from(vars.alt[p]));
+                    let site = self.sites[p].idx;
+                    let broadcast = vars.broadcast(p, site);
+                    let c = model.add_implication(broadcast, present);
+                    model.set_constraint_name(c, &format!("vc_root_needed_{}_{}", root, site));
+                    needs.push(LinearExpr::from(broadcast));
                 }
             }
             for (k, &(_, need)) in other_needs.get(&root).into_iter().flatten().enumerate() {
@@ -416,7 +501,7 @@ impl Plan {
         let mut out = BTreeMap::new();
         for (p, s) in self.sites.iter().enumerate() {
             if let Some(d) = ops[s.root].dest {
-                out.insert((d, s.idx), (!vars.alt[p], true));
+                out.insert((d, s.idx), (vars.broadcast(p, s.idx), true));
             }
             if let AltOperands::Derive { operands, .. } = &s.alt {
                 for &o in operands {
@@ -493,7 +578,9 @@ impl GroupOperands {
         for (p, site) in plan.sites.iter().enumerate() {
             let r = site.idx;
             let derive = vars.alt[p];
-            let broadcast = if let Some(present) = group_vars.presence[r] {
+            let broadcast = if let Some(splat) = vars.literal_splats.get(&r) {
+                splat.broadcast
+            } else if let Some(present) = group_vars.presence[r] {
                 let b = model.new_bool_var_with_name(format!("vc_broadcast_{}", r));
                 let both = LinearExpr::from(b) + LinearExpr::from(derive);
                 model.add_eq(both, LinearExpr::from(present));
@@ -607,12 +694,13 @@ pub struct Resolution {
     pub absent_roots: BTreeSet<usize>,
     /// Chosen producer IDs for each Derive site when its inputs came from an expanded graph.
     pub derive_inputs: BTreeMap<usize, Vec<usize>>,
+    pub splats: BTreeMap<usize, VectorLiteralSplat>,
 }
 
 impl Resolution {
     /// True when nothing changes.
     pub fn is_empty(&self) -> bool {
-        self.alternative_taken.is_empty() && self.absent_roots.is_empty()
+        self.alternative_taken.is_empty() && self.absent_roots.is_empty() && self.splats.is_empty()
     }
 }
 
@@ -795,6 +883,7 @@ pub(crate) fn resolve_in_place_with_absent(
         }
         let op = &mut out[s.idx];
         match &s.alt {
+            AltOperands::SplatOnly => return Err(format!("op {}: no VALU alternative", op.id)),
             AltOperands::Ones => {
                 op.opcode = Opcode::Eq;
                 op.srcs = zero.map_or_else(Vec::new, |z| vec![Operand::VReg(z), Operand::VReg(z)]);
@@ -812,6 +901,19 @@ pub(crate) fn resolve_in_place_with_absent(
                 op.srcs = producers.iter().map(|&o| Operand::VReg(ops[o].dest.expect("vector operand"))).collect();
                 op.dep_ids = producers.iter().map(|&o| ops[o].id).collect();
             }
+        }
+    }
+    if !resolution.splats.is_empty() {
+        let splat_plan = Plan::find_with_splats(ops, None, true, false, true)?;
+        for (&id, splat) in &resolution.splats {
+            let idx = by_id.get(&id).copied().ok_or_else(|| format!("unknown literal splat op {id}"))?;
+            if splat_plan.splat_values.get(&idx) != Some(&splat.value) {
+                return Err(format!("op {id} does not prove the selected literal splat"));
+            }
+            let op = &mut out[idx];
+            op.vector_literal_splat = Some(splat.clone());
+            op.srcs = vec![Operand::Imm(splat.value)];
+            op.dep_ids.clear();
         }
     }
     for op in &mut out {

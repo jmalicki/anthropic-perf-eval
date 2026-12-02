@@ -147,6 +147,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_linearization_level", "linearization_level"),
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
+    ("cpsat_vector_literal_splats", "vector_literal_splats"),
     ("cpsat_symmetry_rows", "symmetry_rows"),
     ("cpsat_random_seed", "random_seed"),
     ("choice_restrictions", "choice_restrictions"),
@@ -981,6 +982,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "LP relaxations and cuts of cumulatives; see docs/CPSAT_CONFIG_ABLATION.md.")
     group.add_argument("--cpsat-probing-level", type=int, choices=[0, 1, 2, 3], default=None,
                        help="CP-SAT cp_model_probing_level (default: 2)")
+    group.add_argument("--cpsat-vector-literal-splats", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer CP-SAT per-lane LOAD or FLOW materialization of proven constant vectors")
     group.add_argument("--cpsat-makespan-rows", choices=["none", "static", "bucketed"], default=None,
                        help="Extra makespan lower-bound rows (default: none). static: per-engine head/tail "
                             "energy rows from static longest-path heads and tails. bucketed: static plus "

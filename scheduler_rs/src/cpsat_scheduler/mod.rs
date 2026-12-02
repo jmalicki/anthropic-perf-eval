@@ -174,6 +174,8 @@ pub(crate) mod symmetry_ordering;
 pub mod window;
 pub mod alt_groups;
 pub mod vector_const_choice;
+#[cfg(feature = "cpsat")]
+mod vector_literal_splat;
 #[cfg(test)]
 mod tests;
 
