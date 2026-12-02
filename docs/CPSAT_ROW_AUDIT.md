@@ -21,6 +21,7 @@ lists what it charges per op kind and alternative.
 | SelectChoice | multiply-add, `delta_vreg` set | 1 VALU (multiply_add) | optional 1 VALU |
 | SelectChoice | multiply-add, CSE consumer | 1 VALU + the group's shared SUB (1 VALU per active group) | optional 1 VALU + 1 per active group |
 | SelectChoice | multiply-add, otherwise | 2 VALU (sub, multiply_add) | optional 2 VALU |
+| SelectChoice | multiply-add, no delta and no `sub_temp_vreg` (false value 0) | intended: 1 (`multiply_add(cond, true, 0)`); today's lowering expects a `sub_temp_vreg` and would panic | optional 2 VALU: **open**, an overcount if this form is ever taken; the rows charge 1 (safe) |
 | ConstChoice | load / add_imm / ALU derivation | 1 LOAD / 1 FLOW / 1 ALU | optional intervals on each |
 | scalar ALU, load, store, flow op | — | 1 slot | 1 slot |
 
