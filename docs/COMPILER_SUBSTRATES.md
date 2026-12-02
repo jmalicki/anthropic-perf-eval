@@ -84,7 +84,7 @@ should have.
 
 | | |
 |---|---|
-| Today | Scattered, by kind. Proved: energetic ASAP/ALAP (`cpsat_scheduler/resource_bounds.rs`, Z3 `RB*` in `verification/resource_bounds.py`); checked group symmetry (`cpsat_scheduler/group_symmetry.rs`, proof `verification/group_symmetry.py`, `--cpsat-symmetry-rows checked`); lane-model rows (`verification/lane_model.py`); memory edges filtered by Z3 alias (`kernel_builder/memory_deps.rs`); dead code under the contract's observed outputs (`values_only.rs`). Unproved but on by default: declared `sym_ord`/`sym_lex` rows (`cpsat_scheduler/config.rs:271`, BUGS.md), the greedy ALAP cap (S7). The certificate is a comment or a doc, never a value that travels with the model. |
+| Today | Scattered, by kind. Proved: energetic ASAP/ALAP (`cpsat_scheduler/resource_bounds.rs`, Z3 `RB*` in `verification/resource_bounds.py`); lane-model rows (`verification/lane_model.py`); memory edges filtered by Z3 alias (`kernel_builder/memory_deps.rs`); dead code under the contract's observed outputs (`values_only.rs`). Unproved but on by default: declared `sym_ord`/`sym_lex` rows (`cpsat_scheduler/config.rs:271`, BUGS.md), the greedy ALAP cap (S7). The optional `checked` group symmetry is a search restriction at this snapshot (D3). The certificate is a comment or a doc, never a value that travels with the model. |
 | Should be | A `Certificate` record attached to every removal: `{ kind: ClassProof(id, class) | Bound(lb, scope) | Symmetry(proof, orbit) | Contract(rule) | Heuristic(reason) }`. The model builder refuses a removal without one; `Heuristic` is allowed but printed in every result ("optimal for the restricted model"). DOMINANCE_PRUNING.md owns the catalogue. |
 
 ### S5. Bound providers
@@ -166,7 +166,7 @@ the code, not a measurement).
 |---|---|---|
 | **Best: memory contract** | `solver/memory_contract/{__init__,benchmark}.py`, `kernel_builder/memory_contract/{mod,benchmark}.rs` | Generic API names no region; instance is one file; toy second instance tests the generic layer. Only gap: `MemLocation.region` (S10) |
 | **Best: choice instances** | `solver/count_bounds/instance.py` | A kernel-free format (sites, alts, setup, background) with exact and relaxed solvers over it |
-| **Best: CP-SAT core** | `cpsat_scheduler/` | No instance facts; machine via `MachineConfig`; symmetry detected (`checked`) rather than declared |
+| **Best: CP-SAT core** | `cpsat_scheduler/` | No instance facts; machine via `MachineConfig`; structural symmetry detection available (`checked`; soundness scope in D3) |
 | **Worst 1: the program definition** | `ProblemSpec` (`config.rs:330`) + `python.rs` signature | 45 benchmark switches in the struct every pass sees; the binding *is* the benchmark. A second kernel cannot be built without a new entry point |
 | **Worst 2: the IR's labels** | `MemRegion`, `RegionKind`, `VarSource`, `VarType` (`types.rs`) | Generic code (memory edges, contract check, transforms, reports) imports benchmark enums; the memory contract inherits the leak |
 | **Worst 3: the machine model** | `ssa_greedy/mod.rs:566`, `justify.rs:48`, ~300 Python lines | Three copies outside the one table; the greedy cannot target another width, so neither can the hint CP-SAT starts from |
@@ -195,7 +195,7 @@ M = machine, I = encodes this kernel.
 | Rule (flag; code) | Kind | Class | Note |
 |---|---|---|---|
 | Ready order FIFO (`GreedyPriority::Fifo`, `wavefront.rs:40`) | G | H | |
-| Wavefront key `depth + stagger * chain_rank`, groups in flight, early stagger (`wavefront.rs:1-31`, `:57`) | G for SPMD programs | H | Chains found structurally (median sink count), so it applies to any batch of independent chains; I only in its tuning (stagger 9-12, 32 in flight). The *ordering of isomorphic chains* has a certified counterpart: `checked` symmetry anchors (THEOREM, `verification/group_symmetry.py`) |
+| Wavefront key `depth + stagger * chain_rank`, groups in flight, early stagger (`wavefront.rs:1-31`, `:57`) | G for SPMD programs | H | Chains found structurally (median sink count), so it applies to any batch of independent chains; I only in its tuning (stagger 9-12, 32 in flight). The corresponding model rule orders anchors of interchangeable chains (D3) |
 | Split shift (`GreedyShape::split_shift`) | M | not a rule | A richer alternative; CP-SAT has it through the lane model (`--cpsat-lane-model`) |
 | Shift when VALU full (`ShiftPolicy::WhenFull`, `mod.rs:285`) | M | **D?** | Claim D1 below |
 | Shift reserve / pace (`ShiftPolicy::{Reserve, Pace}`) | M | H | Measured worse than `WhenFull` (GREEDY_SHAPE_ABLATION.md section 11) |
@@ -240,9 +240,14 @@ model, before it becomes a CP-SAT row):
   and therefore justification is a valid *bound-preserving* improvement there but only a heuristic
   under the budget. What CP-SAT could use: a "no idle start" row per op restricted to ops whose
   value is dead on issue (stores), for which scratch is not affected. CONJECTURE.
-- **D3 (isomorphic chains in order).** Already a THEOREM where it is used: `checked` symmetry
-  (`group_symmetry.rs`) orders anchors of proved-isomorphic groups. The greedy's `chain_rank`
-  is the heuristic shadow of it. The *declared* rows (default) are not proved (BUGS.md): R.
+- **D3 (isomorphic chains in order).** **SCOPED GUARANTEE.** An anchor chain preserves a
+  makespan optimum if every swap used to generate the orbit is an automorphism of the full
+  model, including scratch lifetimes and the objective. The `checked` detector at the audit
+  snapshot misses scratch readers from `keep_live` and select deltas. [#342](https://github.com/jmalicki/anthropic-perf-eval/pull/342)
+  shows a missed reader that removes a 3-cycle optimum and proposes a fix. Its class lemmas
+  prove the sorting argument given the automorphism premise. The implementation's coverage of
+  that premise is assessed by a row-family audit. Treat `checked` and default `declared`
+  rows as search restrictions for this snapshot. Greedy `chain_rank` is a heuristic.
 
 ### 3.2 How the greedy constrains CP-SAT
 
@@ -255,7 +260,7 @@ model, before it becomes a CP-SAT row):
 | Per-section repair on round sections; its schedule becomes the hint | `tick_tock_ssa/mod.rs`, `round_budget.rs` | H (sections are I) | |
 | `--cpsat-greedy-bounds full` makes the hinting greedy a different, longer schedule | `GreedyBoundsUsage::Full` | H | |
 | Stage 1 judged by greedy-scheduled simulator cycles | ARCHITECTURE.md section 1 | **R** on Stage 1 | A greedy number is a valid incumbent `U` (an upper bound) but not an exclusion; dropping a plan because the greedy is slower is a heuristic cut. The `nogood` mode (floor-based) is sound |
-| Declared symmetry rows (emission) also feed symmetry-aware ASAP/ALAP | `cpsat_scheduler/bounds.rs:1117`, `cpsat_scheduler/config.rs:271` | **R** | Not greedy, but the same kind of debt; `checked` is the certified replacement |
+| Declared symmetry rows (emission) also feed symmetry-aware ASAP/ALAP | `cpsat_scheduler/bounds.rs:1117`, `cpsat_scheduler/config.rs:271` | **R** | An emitter-supplied search restriction. `checked` detects candidate orbits structurally and has the separate soundness limitation in D3 |
 
 ### 3.3 Generic list scheduler vs this kernel
 
@@ -323,7 +328,7 @@ a `Heuristic` removal voids that, and the result must say "optimal for the restr
 | P5 Bounds | `compute_bounds.rs`, `bounds.rs`, `resource_bounds.rs` | Domains | Energetic (ClassProof `RB*`); symmetry-aware tightening on declared rows (Heuristic) | Partly |
 | P6 Greedy + justify + hint passes | `ssa_greedy/`, `hint_passes.rs` | Hint | None (correct) | No, if typed as a hint |
 | P7 Per-section repair | `tick_tock_ssa/` | Hint | None | No |
-| P8 CP-SAT | `cpsat_scheduler/model.rs` | Schedule + choices | ALAP cap (Heuristic), horizon (Bound, scoped), declared symmetry (Heuristic), `checked` symmetry (Symmetry) | **Yes**, by default (ALAP cap, declared rows) |
+| P8 CP-SAT | `cpsat_scheduler/model.rs` | Schedule + choices | ALAP cap (Heuristic), horizon (Bound, scoped), declared symmetry (Heuristic), `checked` symmetry (search restriction at this snapshot, D3) | **Yes**, by default (ALAP cap, declared rows) |
 | P9 Address assignment | `address_assign.rs` | Addresses | Placement chosen after the schedule; a schedule optimal under `words` can be unallocatable | **Yes** (phase order; `pools` makes it a scoped guarantee) |
 | P10 Lowering, verification | `ssa_lower.rs`, `kernel_dataflow.py`, simulator, `check_upstream.sh` | Kernel | Replay proof, validation | No |
 
@@ -385,11 +390,12 @@ compilers use these as components rather than developing their own algorithms".*
   and 66, incumbents 55 and 76; greedy 57 and 80) (`docs/research/cpsat-bound-diagnosis.md` on branch `study/cpsat-bounds` (not on main), gap table).
 - **OBSERVATION (small size, compiler + CP-SAT against public kernels).** Prefix rungs reported by
   `w1b-ladder-fixes` (height 10, batch 8G, K rounds, values stored; native = compiler + CP-SAT on
-  the open model with `checked` symmetry, makespan objective, 4 workers; reference = the public
+  the model with the `checked` search restriction, makespan objective, 4 workers; reference = the public
   tape cut to G groups and K rounds, at the best of its original, greedy and CP-SAT-OPTIMAL
   schedules on its own graph). The 1- and 4-group measurements below are recorded in the
   [reduced ladder](research/reduced-ladder.md) (#333) as comparisons to public prefix slices.
-  The larger-group search results below are reported separately.
+  OPTIMAL applies to each measured model with its stated restrictions. The larger-group
+  search results below are reported separately.
 
   | G x K | Native (variant) | Status | dtime to OPTIMAL | 880 slice | 864 slice | 865 slice |
   |---|---:|---|---:|---:|---:|---:|
@@ -422,11 +428,11 @@ bound provider at every size; the list scheduler wins as a full-size producer.
 | Problem | Classical algorithm, guarantee | Solver formulation, guarantee | Evidence here | Stops at | Preprocessing that moves the cutoff | Role the loser keeps |
 |---|---|---|---|---|---|---|
 | Instruction selection / encoding choice | BURS / tree-pattern DP: optimal per tree, linear time (from memory); greedy flags: none | CP-SAT literals per op (`ConstChoice`, `SelectChoice`, shift) and per group (#327); Stage 1 count model (111-201 vars); e-graph + extraction (Denali): optimal relative to the axioms | All incumbents' encodings were chosen by CP-SAT Stage 1 (count model) plus greedy judging; the count model cannot rank near the optimum (>100 plans at or below the best score, TRANSFORM_PIPELINE_AS_BUILT.md "Selection"). Choices inside Stage 2 are CP-SAT's whenever CP-SAT runs | Count model: no size limit seen, but its *ranking* fails because capacity counts miss precedence and scratch (ARCHITECTURE.md, "Known limits") | Certified exclusion at the cutoff (GDM steps 3-4); proved dominance among forms (`feat/const-alt-dominance`); Pareto fronts instead of scalar scores (SPF) | Classical DP: candidate generation and fast cost estimates; greedy: incumbent `U` |
-| Instruction scheduling | List scheduling with priorities (our greedy + wavefront), forward-backward justification: no optimality guarantee; within 2x for identical machines (Graham, from memory) | CP-SAT with cumulatives, optional intervals, lanes: optimal for the model when it proves; time-indexed IP: stronger root (OBSERVATION here: LP 53 vs CP-SAT's own bound 47 at r3b64), same search problem | Greedy wins at 16 rounds (891); CP-SAT wins at 4x64 (118 vs 143) and proves r2b16 | CP-SAT proves up to ~100s of ops (r2b16: 105 ops); fails to prove at 431 ops (r3b64) and fails to *improve* at 13,347 | Proved dominance (D1, D3), proved symmetry (`checked`), time-indexed bound as floor (#319), decomposition into windows / sub-programs (`window.rs`, `feat/subprogram-schedule`) with pinned boundaries (provisional results, GDM A4) | Greedy: warm start, horizon, incumbent; CP-SAT: window improver and certifier |
+| Instruction scheduling | List scheduling with priorities (our greedy + wavefront), forward-backward justification: no optimality guarantee; within 2x for identical machines (Graham, from memory) | CP-SAT with cumulatives, optional intervals, lanes: optimal for the model when it proves; time-indexed IP: stronger root (OBSERVATION here: LP 53 vs CP-SAT's own bound 47 at r3b64), same search problem | Greedy wins at 16 rounds (891); CP-SAT wins at 4x64 (118 vs 143) and proves r2b16 | CP-SAT proves up to ~100s of ops (r2b16: 105 ops); fails to prove at 431 ops (r3b64) and fails to *improve* at 13,347 | Candidate dominance (D1), anchor ordering under the D3 premise, time-indexed bound as floor (#319), decomposition into windows / sub-programs (`window.rs`, `feat/subprogram-schedule`) with pinned boundaries (provisional results, GDM A4) | Greedy: warm start, horizon, incumbent; CP-SAT: window improver and certifier |
 | Scratch (register) allocation | Two-pass interval allocation after scheduling (`address_assign.rs`); linear scan / graph colouring in general: no optimality, fast (from memory) | Scratch cumulative in CP-SAT (`words`: necessary, not sufficient for a layout; `pools`: sufficient, docs/ALLOCATION_CONJECTURES.md); placement inside the model: design only (ARCHITECTURE.md section 2) | Allocation has not been the binding problem at the incumbent (greedy peak 1,532 of 1,535 words, CPSAT_MODEL_SIZES.md); integrated placement is needed for overlapping vector windows that no allocator here expresses (ARCHITECTURE.md, "Known limits") | Untested in CP-SAT at any size for placement | Pools condition (a SCOPED GUARANTEE that turns allocation into a count); windows | Classical allocator: final placement post-pass; solver: the budget row |
 | CSE and constant materialisation | Hash-consing GVN (`pure_cse.rs`): exact for pure ops; greedy const policy (`add_imm` / load / `a + b` of live constants): none | `ConstChoice` N-way alternatives in CP-SAT; eliminable vbroadcasts (`cse_groups.rs`) | `alu-first` moved 23 of 35 load-engine constants on `path_flow90.json` and changed no cycle count without justification (CLAUDE.md, `--greedy-const-policy`); the `a + b` alternatives exist only in the greedy (section 3.1, class A) | n/a | Dominance filter on constant forms (`feat/const-alt-dominance`) to keep the alternative set small | GVN stays classical (exact, linear); the choice of form belongs to the solver |
 | Strength reduction / peephole rewriting | Hand-written rules, trusted by review | SMT-proved rules (Z3 identities in `verification/rewrites.py`, Alive-style); superoptimisation (Souper: verified from abstract; STOKE: from memory); equality saturation (egg: verified from abstract) | Every rewrite here (R1-R39) is a hand-found rule with a Z3 proof; none was found by a synthesizer; "RESEARCH-SYNTH" ladder rungs (hand-modelled forms + CP-SAT) do not count as compiler wins (reduced_ladder.py) | Z3 proof of one rule: seconds; one whole-program equivalence (R18 first-pass at 16 rounds) gave no verdict after 17 minutes (TRANSFORM_PIPELINE_AS_BUILT.md) | Class proofs parametric in sizes, so one proof covers every instance (coordinator rule, not in the repo: Z3's job is "to prove dominance for a whole CLASS of problems ... so the fixing/pruning is applied without re-solving each time") | Hand rules: the source of alternatives; solver: the proof |
-| Symmetry | Hand ordering (declared `sym_ord` / `sym_lex` rows, greedy `chain_rank`): no proof | Detected isomorphism + one anchor chain per orbit (`group_symmetry.rs`, Z3 proof `verification/group_symmetry.py`) | At 4x64 (one seed, FEASIBLE): `none` 118, `checked` 126, `declared` 129 (CPSAT_CONFIG_ABLATION.md section 10). The unproved hand rows were the worst | Isomorphism check is polynomial; not measured at 16 rounds | n/a (this *is* preprocessing) | Hand ordering: none (replace it) |
+| Symmetry | Hand ordering (declared `sym_ord` / `sym_lex` rows, greedy `chain_rank`): no proof | Structural orbit detection + one anchor chain per orbit (`group_symmetry.rs`; soundness scope in D3) | At 4x64 (one seed, FEASIBLE): `none` 118, `checked` 126, `declared` 129 (CPSAT_CONFIG_ABLATION.md section 10). The unproved hand rows were the worst | Isomorphism check is polynomial; not measured at 16 rounds | n/a (this *is* preprocessing) | Hand ordering: none (replace it) |
 | Lower bounds | Critical path, capacity floor, head/tail (`makespan_rows.rs`, Z3-proved): valid, weak | Time-indexed LP (GLOP), CP-SAT's own LP + cuts | LP 53 vs floor 46 (r3b64; certified by exact Farkas check, cpsat-bound-stage.md), 887 vs 881 (16 rounds; bucketed GLOP value, **not certified**); CP-SAT's internal bound 47 at r3b64, *weaker* than the LP and flat from dtime 5 to 60 | Exact TI LP: r6b64 (1,018 ops); bucketed form reaches 16 rounds in 7-10 minutes per horizon | Bucketing (still valid), fixed heads/tails | Classical bounds: cheap floors and sanity checks |
 
 ### 5.3 Unison as the dated reference point
@@ -455,7 +461,7 @@ libraries, instance preprocessing: levels 1-3 of the dominance frame) rather tha
 | Unison, largest function proved optimal | 946 instructions | scheduling + full register allocation + instruction choice, general-purpose targets, one function | OPTIMAL (time limit not read) | TOPLAS 2019 abstract |
 | Unison, earlier version | 647 proved, 874 improved | same | | arXiv 1804.02452 earlier version |
 | Ours, r2b16 | 105 | scheduling + encoding choice (shift, select, constant) + scratch cumulative (count, not placement), VLIW with 5 engines | OPTIMAL (28) | cpsat-bound-diagnosis.md (branch `study/cpsat-bounds`) |
-| Ours, 1-4 groups x 3-4 rounds | not reported | same, open model, `checked` symmetry | OPTIMAL in 0.03-4.5 dtime | w1b prefix rungs (5.1) |
+| Ours, 1-4 groups x 3-4 rounds | not reported | same, with the `checked` search restriction | OPTIMAL in 0.03-4.5 dtime | w1b prefix rungs (5.1) |
 | Ours, r3b64 (8 groups x 3 rounds, cpsat-bench emission) | 431 | same | not proved: 55 / 47 (time-indexed LP root: 53) | cpsat-bound-diagnosis.md (branch `study/cpsat-bounds`) |
 | Ours, 8 x 3 prefix rung (w1b emission) | not reported (3,374 variables) | same | not proved: 51 / 44 at 30 dtime | w1b prefix rungs (5.1) |
 | Ours, r4b64 | 627 | same | not proved: 76 / 66 | cpsat-bound-diagnosis.md (branch `study/cpsat-bounds`) |
@@ -506,7 +512,7 @@ milliseconds per function, a constraint this project does not have.
   already the better *component* for (a) lower bounds (the certified LP bound beats the reported
   classical floors at r3b64; the higher LP values at r4b64 and 16 rounds are uncertified),
   (b) encoding choice at the plan level (every incumbent's plan came from CP-SAT Stage 1),
-  (c) rule correctness (Z3 class proofs), and (d) scheduling up to 4 groups: proved optima that
+  (c) rule correctness (Z3 class proofs), and (d) scheduling up to 4 groups: optima for the measured models that
   match or beat the 880 / 864 / 865 slices at 1 and 4 groups x 3-4 rounds (recorded in the
   reduced ladder), r2b16 proved, 118 vs 143 at 4x64.
 - **Not supported:** that a solver is the better *whole-program scheduler* at the benchmark size.
@@ -514,7 +520,7 @@ milliseconds per function, a constraint this project does not have.
   does not prove optima: a smaller proving range than Unison reported in 2019 for a different
   problem. Nor that solver progress since Unison is what closes our gap: the measured gap is
   formulation (bound) and symmetry.
-- **CONJECTURE (what we expect, and why the cutoff should move):** with proved dominance (D1-D3),
+- **CONJECTURE (what we expect, and why the cutoff should move):** with certified dominance and symmetry,
   the time-indexed root (#319, merged), and decomposition into sub-programs with offers (section 4), the
   solver's proving range extends from ~100 ops to the windows the decomposition hands it, and the
   list scheduler's role shrinks to warm start and horizon. That is the claim to test, not to assert.
@@ -523,13 +529,13 @@ milliseconds per function, a constraint this project does not have.
 
 | Problem | Smallest experiment | Settles |
 |---|---|---|
-| Scheduling | Proving range: dtime-to-OPTIMAL for 1, 2, 4, 6, 8 groups x 3 rounds (prefix rungs), open model, with and without (a) `checked` symmetry, (b) D1 rows, (c) the time-indexed floor (#319, `--cpsat-bound-stage`); same CP-SAT version and portfolio | Where proving stops, and how much of the move comes from proved preprocessing rather than the solver; the row to put beside Unison's 946 |
+| Scheduling | Proving range: dtime-to-OPTIMAL for 1, 2, 4, 6, 8 groups x 3 rounds (prefix rungs), open model, with and without (a) `checked` symmetry, (b) D1 rows, (c) the time-indexed floor (#319, `--cpsat-bound-stage`); same CP-SAT version and portfolio | Where proving stops, and how each preprocessing change affects the result for its model; the row to put beside Unison's 946 |
 | Scheduling | Same 4x64 instance: greedy, greedy + justify 10, CP-SAT (same dtime, 3 seeds) | Whether the 118 vs 143 gap is stable across seeds |
 | Encoding choice | One rule as an alternative group (migration step 2) on r3b64: superset test, then CP-SAT optimum with and without the group | Whether solver choice per site beats the flag on a provable instance |
 | Allocation | r2b16 with addresses in the model (placement rows) vs post-pass: same optimum? | Whether integrated allocation changes optima at all on this machine |
 | Constants | r3b64 with the `a + b` forms as `ConstChoice` alternatives (after the dominance filter) | Whether the greedy-only alternative is worth model size |
 | Peephole | Run a bounded synthesizer on the hash-tail fragment (`hash-tail/fragment` rung) and compare to R28 | Whether a solver finds a rule we did not |
-| Symmetry | `none` / `checked` / `declared` at r3b64 to OPTIMAL, dtime to proof | Whether proved symmetry speeds proofs (the 4x64 comparison is FEASIBLE-only, one seed) |
+| Symmetry | `none` / `checked` / `declared` at r3b64 to OPTIMAL, dtime to proof | How symmetry rows affect solve time and the resulting model bounds (the 4x64 comparison is FEASIBLE-only, one seed) |
 | Bounds | TI LP vs CP-SAT internal bound at each rung of the proving-range experiment | Whether the bound or the search is what fails first |
 
 ## 6. Migration path
@@ -547,7 +553,7 @@ sub-program entry point (`feat/subprogram-schedule`), and Stage 1 literals.
 | 3 | **Region ids owned by the instance.** `MemLocation.region: RegionId`; the benchmark's `MemRegion` becomes a table in `memory_contract/benchmark.rs`; `RegionMap` maps ids to names | S2/S10 leak (`types.rs:1546`) | Completes the user-approved model split; ladder fragments (`FragmentMemory`) can then share it (EXECUTION_CONTRACT.md "Relation") | Memory edges byte-identical (`mem_deps` dump on the matrix) |
 | 4 | **Typed phase record on the sub-program entry point.** `subprogram.rs` returns `Outcome { status, bound, restrictions_used, hint_source }` and takes `Offer` (open groups, removals with certificates); restrictions (ALAP cap, declared rows) are listed in every report | S4/S7 (P8) | The sub-program path is where class A/B verdicts are computed; it must say which restrictions were on | Output unchanged; reports gain fields |
 | 5 | **Verification takes the instance's layout.** `ssa_equivalence.Layout` and `kernel_dataflow`'s end-of-memory from `ProblemInstance.ranges` | S9 leak | Ladder fragments with their own memory need replay and equivalence | Same verdicts on the pinned kernels and the equivalence tests |
-| 6 | **`Certificate` on removals in the CP-SAT builder.** ALAP cap, horizon, declared and checked symmetry, energetic bounds each register a removal; the solver log and scheduler JSON print the list | S4 | "OPTIMAL for the restricted model" becomes mechanical; DOMINANCE_PRUNING.md's catalogue becomes code | Model identity (bookkeeping only) |
+| 6 | **`Certificate` on removals in the CP-SAT builder.** ALAP cap, horizon, declared and checked symmetry, energetic bounds each register a removal and its justification status; the solver log and scheduler JSON print the list | S4 | "OPTIMAL for the restricted model" becomes mechanical; DOMINANCE_PRUNING.md's catalogue becomes code | Model identity (bookkeeping only) |
 | 7 | **Stage 1 emits an offer.** `solver/count_bounds` Stage 1 writes its residual (open counts per cohort, folded exclusions with certificates, `M`, `U`) as the JSON the sub-program / alt-group path reads, instead of one plan | S6 (P1) | Stage 1 literals: the residual becomes CP-SAT choice literals rather than a fixed plan | Default build path unchanged (new path behind a flag) |
 | 8 | **Split the list scheduler.** `list_sched/` (generic, `Priority` + `PressurePolicy` traits, justification without packet code) and an instance policy module; move `a + b` constant derivation into the model as `ConstChoice` alternatives (class A debt) under `feat/const-alt-dominance`'s filter | S7 leak, greedy-only alternative | Last: it is the largest and pays only once the greedy is purely a hint provider | Greedy schedules identical on the pinned configurations |
 
