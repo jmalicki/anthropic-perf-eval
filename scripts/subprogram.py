@@ -182,7 +182,8 @@ def cmd_schedule(args) -> int:
         "valu_shifted": stats.get("valu_shifted"),
     }
     if args.out_json:
-        report = check(instrs, json.load(open(args.out_json)))
+        context = json.load(open(args.context)) if args.context else None
+        report = check(instrs, json.load(open(args.out_json)), context=context)
         summary["dataflow"] = "PROVED" if report.ok else "FAILED"
         if not report.ok:
             print(format_report(report), file=sys.stderr)
@@ -211,6 +212,7 @@ def main() -> int:
     s.add_argument("--cut", required=True)
     s.add_argument("--out-json")
     s.add_argument("--save-kernel")
+    s.add_argument("--context", help="the whole program's scheduler JSON: live-ins replay as its definitions")
     s.add_argument("--scratch-budget", type=int)
     s.add_argument("--workers", type=int)
     s.add_argument("--cpsat-deterministic-time", type=float, default=10.0)

@@ -153,6 +153,12 @@ class Terms:
                 if not self.is_bool(cond):
                     self.unproven_bool_conds.add(cond)
                 return self.select(cond, dterm[1], c)
+        # A select with a shared (precomputed) delta: cond * delta + f with cond provably 0 or 1
+        # is select(cond, f + delta, f). Only for a proven boolean condition, so a genuine
+        # multiply-add (hash stages: a non-boolean multiplier) is left alone.
+        for cond, delta in ((a, b), (b, a)):
+            if self.is_bool(cond) and self.const_value(cond) is None:
+                return self.select(cond, self.binop("+", c, delta), c)
         if b < a:
             a, b = b, a
         return self._intern(("fma", a, b, c))
@@ -188,6 +194,8 @@ class SsaValues:
     stores: dict[int, tuple[int, str]] = field(default_factory=dict)  # addr term -> (value term, where)
     undefined_vregs: list[int] = field(default_factory=list)
     demanded_selects: dict[int, tuple[int, list[int]]] = field(default_factory=dict)
+    # Term of each value computed (vid -> lanes): a cut's live-ins are seeded from it.
+    values: dict[int, list[int]] = field(default_factory=dict)
     # Cut sub-program: scratch word -> (value term, name) each live-out must hold at the end.
     live_outs: dict[int, tuple[int, str]] = field(default_factory=dict)
 
@@ -213,8 +221,14 @@ def _where(op: dict) -> str:
     return " ".join(parts)
 
 
-def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) -> SsaValues:
-    """Build the term of every SSA value, lane by lane."""
+def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
+               context: dict | None = None) -> SsaValues:
+    """Build the term of every SSA value, lane by lane.
+
+    `context`: for a cut sub-program, the whole program's scheduler JSON. A live-in it defines
+    gets the term of that definition (built from the whole program's values, memory as opaque
+    words) instead of an unknown word, so relations such as a select delta being t - f hold.
+    """
     read_word = memory.load if memory is not None else terms.mem
     ops = sched["ssa_ops"]
     out = SsaValues()
@@ -227,6 +241,12 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
 
     live_in_names, live_out_names = subprogram_boundary(sched)
     live_in_width = dict(_vreg_id_width(name) for name in live_in_names)
+    # Definitions outside the cut, from the whole program (first definition wins, as above).
+    own_ids = {op["id"] for op in sched["ssa_ops"]}
+    outer_def: dict[int, dict] = {}
+    for op in (context or {}).get("ssa_ops", ()):
+        if op.get("dest"):
+            outer_def.setdefault(int(op["dest"][1:].split("_")[0]), op)
 
     if "vector_group_lanes" not in sched or "ssa_ops" not in sched:
         raise ValueError("scheduler JSON lacks ssa_ops/vector_group_lanes; regenerate it with the "
@@ -234,7 +254,7 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
     groups = {int(k): v for k, v in sched["vector_group_lanes"].items()}
     lane_of: dict[int, tuple[int, int]] = {}
     for group, lanes in groups.items():
-        if group in def_op or group in live_in_width:  # read group: lanes are slices of a vector
+        if group in def_op or group in live_in_width or group in outer_def:  # read group: lane = slice
             for k, lane in enumerate(lanes):
                 lane_of[lane] = (group, k)
 
@@ -262,6 +282,11 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
             where = _where(def_op[vid])
             for k, tid in enumerate(result):
                 out.names.setdefault(tid, f"v{vid}[{k}] ({where})" if len(result) > 1 else f"v{vid} ({where})")
+        elif vid in outer_def and vid not in def_op:
+            # A live-in of a cut, or a value it is built from: the whole program's definition.
+            result = compute(outer_def[vid])
+            for k, tid in enumerate(result):
+                out.names.setdefault(tid, f"v{vid}[{k}] (outside the cut)" if len(result) > 1 else f"v{vid} (outside)")
         elif vid in live_in_width:  # cut sub-program: an input in scratch at the start
             result = [terms.live_in(vid, k) for k in range(live_in_width[vid])]
             for k, tid in enumerate(result):
@@ -272,6 +297,7 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
             out.undefined_vregs.append(vid)
             result = [terms.const(0)]
         cache[vid] = result
+        out.values[vid] = result
         return result
 
     def compute(op: dict) -> list[int]:
@@ -301,7 +327,8 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
             # those lanes have no users, and the physical replay checks stores.
             results = [terms.select(cond[k], *packets[k // 2][:2]) if k % 2 == parity
                        else terms.const(0) for k in range(VLEN)]
-            out.demanded_selects[op["id"]] = (parity, results)
+            if op["id"] in own_ids:  # a select of the whole program outside a cut is not this kernel's
+                out.demanded_selects[op["id"]] = (parity, results)
             return results
         if opcode in ("select_choice", "vselect", "select"):
             c, t, f = (lanes_of(s, width) for s in srcs)
@@ -593,7 +620,7 @@ def _has_scalar_store(sched, instrs):
             or any(slot[0] == "store" for bundle in instrs for slot in bundle.get("store", [])))
 
 
-def check(kernel: dict | list, sched: dict) -> Report:
+def check(kernel: dict | list, sched: dict, context: dict | None = None) -> Report:
     """Replay the kernel symbolically and compare with the SSA program.
 
     # Arguments
@@ -605,6 +632,15 @@ def check(kernel: dict | list, sched: dict) -> Report:
     the kernel departs from the SSA program.
     """
     instrs = kernel["instrs"] if isinstance(kernel, dict) else kernel
+    if sched.get("subprogram"):
+        # A cut's store addresses derive from live-in pointers, which the memory model cannot
+        # bound. Memory is opaque words: each load and store is matched by its address term,
+        # but the order of a store and a later load of the same word is not replayed (the
+        # schedule's memory edges are the model's to keep).
+        report = _check(instrs, sched, Terms(), context=context)
+        report.memory_assumptions = ("cut sub-program: memory as opaque words; loads and stores matched by "
+                                     "address term, store-to-load order not replayed")
+        return report
     if _reads_written_memory(sched, instrs) or _has_scalar_store(sched, instrs):
         from verification.memory_alias import AliasTerms
 
@@ -635,16 +671,17 @@ def check(kernel: dict | list, sched: dict) -> Report:
     return _check(instrs, sched, Terms())
 
 
-def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
-    ssa = ssa_values(sched, terms, ssa_memory)
+def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=None):
+    ssa = ssa_values(sched, terms, ssa_memory, context)
     state = _Replay(terms, ssa)
     # A cut sub-program starts with its live-ins in scratch at their addresses.
     for name, spec in subprogram_boundary(sched)[0].items():
         if spec.get("addr") is None:
             raise ValueError(f"live-in {name} has no scratch address")
         vid, width = _vreg_id_width(name)
+        held = ssa.values.get(vid) or [terms.live_in(vid, k) for k in range(width)]
         for k in range(width):
-            state.scratch[spec["addr"] + k] = terms.live_in(vid, k)
+            state.scratch[spec["addr"] + k] = held[k]
 
     # Non-SSA terms computed by the kernel and not yet shown to be lowering temporaries
     # (a temporary is consumed by an op that produces an SSA value).

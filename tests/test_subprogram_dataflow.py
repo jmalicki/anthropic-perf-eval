@@ -104,3 +104,16 @@ def test_lane_of_a_live_in_vector_reads_its_word():
     }
     assert check([{"alu": [("+", 200, 103, 103)]}], sched).ok
     assert not check([{"alu": [("+", 200, 102, 102)]}], sched).ok
+
+
+def test_shared_delta_select_fma_normalises_to_the_select():
+    """cond * delta + f with a proven 0/1 condition and a precomputed (constant) delta is the
+    select it lowers: select(cond, f + delta, f)."""
+    from verification.kernel_dataflow import Terms
+
+    t = Terms()
+    x = t.mem(t.const(7))
+    cond = t.binop("&", x, t.const(1))
+    assert t.fma(cond, t.const(-1 % 2**32), t.const(0x1F9)) == t.select(cond, t.const(0x1F8), t.const(0x1F9))
+    # A multiplier that is not provably 0/1 stays a multiply-add.
+    assert t.defs[t.fma(x, t.const(3), t.const(5))][0] == "fma"
