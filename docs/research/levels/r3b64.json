@@ -131,8 +131,7 @@
  },
  {
   "level": 4,
-  "step": "8a. Stage 1 control: packet-free 902 base reduced to r3b64 (stage1_base; a different program from rows 0-7)",
-  "pending": "base (control) .pb not built yet (W2's next build slot)",
+  "step": "8a. Stage 1 control: packet-free 902 base reduced to r3b64, open model + certified LP floor 50",
   "restrictions": [
    {
     "name": "capacity_valu / capacity_load off",
@@ -144,7 +143,11 @@
     "class": "-",
     "why": "W2's export settings: fewer D prunings than rows 4-7"
    }
-  ]
+  ],
+  "pb": "~/src/ape-wt/w2-s1d/runs/r3-b64/base.cpsat.pb",
+  "lb": 50,
+  "lb_source": "time-indexed LP with FMA latency, exact certificate at 49 (cpsat-bench/levels/r3b64_base.ti_lp_fma.json)",
+  "note": "different program from rows 0-7; W2's CP-SAT kernel 54 PROVED/PASSED, W2 re-solve 52/42 at budget 30; greedy hint 60"
  },
  {
   "level": 4,
