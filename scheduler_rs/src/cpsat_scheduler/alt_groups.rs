@@ -889,6 +889,58 @@ mod cpsat_tests {
     }
 
     #[test]
+    fn warm_start_ignores_absent_templates() {
+        let (ops, groups) = selects(4);
+        // The three loads take two cycles. Each inline select takes a FLOW slot,
+        // and its store issues in the next cycle. Eight absent VALU template ops
+        // have placeholder cycle 0, above the six available VALU slots.
+        let greedy_hints = [0, 0, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+        for scratch_pools in [false, true] {
+            let solved = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig { time_limit_secs: 10.0, verbose: false, scratch_pools, ..Default::default() },
+                SsaCpsatHints { greedy_hints: Some(&greedy_hints), alt_groups: Some(&groups), ..Default::default() },
+                Some(true),
+            )
+            .expect("valid model")
+            .expect("a solution");
+            assert_eq!(solved.makespan, 5);
+            assert!(solved.alt_resolution.is_some());
+        }
+    }
+
+    #[test]
+    fn constant_derivation_does_not_use_an_optional_definer() {
+        use crate::types::{ConstChoiceEncoding, ConstEncoding};
+
+        let v = VReg::scalar;
+        let mut group_value = op(1, Engine::Load, Opcode::Const, Some(v(1)), &[], &[]);
+        group_value.produces_constant = Some(11);
+        let mut template = group_value.clone();
+        template.id = 101;
+        template.dest = Some(v(101));
+        let group = AltGroup {
+            inline_ops: vec![1],
+            outputs: vec![v(1)],
+            implementations: vec![
+                AltImpl { name: "inline".into(), ops: vec![], outputs: vec![v(1)] },
+                AltImpl { name: "template".into(), ops: vec![template], outputs: vec![v(101)] },
+            ],
+        };
+
+        let mut derived = op(2, Engine::Load, Opcode::ConstChoice, Some(v(2)), &[], &[]);
+        derived.produces_constant = Some(22);
+        derived.const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 22 },
+            ConstEncoding::Add { a_value: 11, b_value: 11 },
+        ]);
+        let ops = vec![group_value, derived, op(3, Engine::Store, Opcode::Store, None, &[v(1), v(2)], &[1, 2])];
+        let solved = solve(&ops, Some(&[group]));
+        assert!(matches!(solved.const_choice_encoding[&2], ConstChoiceEncoding::Load | ConstChoiceEncoding::AddImm));
+    }
+
+    #[test]
     fn chosen_templates_wait_for_other_groups_chosen_outputs() {
         let v = VReg::vector;
         let mut ops = vec![

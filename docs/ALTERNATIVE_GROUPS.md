@@ -181,6 +181,8 @@ named.
   vector-group aliases, SelectChoice deltas, or liveness-only references.
 - **H-CSE:** a solve that offers alternatives cannot also carry shared CSE groups. Their producer
   and consumer indices refer to the inline program.
+- **H-encodings:** constant derivations and broadcast elimination use producers present in every
+  implementation. Broadcasts with optional presence cannot also be eliminated.
 - **H1 (#276):** at most two new header-lane derivations per constant.
 - **H5:** the bidirectional shift only applies to true lane maps.
 

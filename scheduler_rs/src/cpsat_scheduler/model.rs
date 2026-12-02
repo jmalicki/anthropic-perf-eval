@@ -1064,6 +1064,9 @@ pub fn schedule_ssa_cpsat(
     let eliminable_vbs: Vec<(usize, usize, Vec<usize>)> =
         if enable_valu_shift && enable_vbroadcast_elimination && !shiftable_valu.is_empty() {
             find_eliminable_vbroadcasts(ops, &op_id_to_idx, &shiftable_set)
+                .into_iter()
+                .filter(|(vb, producer, _)| !alt_optional(*vb) && !alt_optional(*producer))
+                .collect()
         } else {
             Vec::new()
         };
@@ -1092,6 +1095,7 @@ pub fn schedule_ssa_cpsat(
     // Alternative-group literals and presence (created after every other per-op variable)
     let alt_vars: Option<super::alt_groups::AltVars> =
         alt_exp.as_ref().map(|e| super::alt_groups::AltVars::create(&mut model, e));
+    let present_in_hint = |idx: usize| alt_vars.as_ref().is_none_or(|v| v.hinted[idx]);
     let alt_enforce = |model: &mut CpModelBuilder, c: cp_sat::builder::Constraint, idxs: &[usize]| {
         if let Some(v) = &alt_vars {
             v.enforce(model, c, idxs);
@@ -1592,7 +1596,10 @@ pub fn schedule_ssa_cpsat(
                             };
                             let only_zero_missing = zero_ok(deps[0], producers.0) && zero_ok(deps[1], producers.1);
                             let (left_idx, right_idx) = match producers {
-                                (Some(l), Some(r)) => (l, r),
+                                // These operands name producers by constant value, outside
+                                // the SSA output interface for alternatives. Derivations
+                                // may only use producers present in every implementation.
+                                (Some(l), Some(r)) if !alt_optional(l) && !alt_optional(r) => (l, r),
                                 _ if only_zero_missing || initial_live.is_some() => {
                                     let c = model.add_eq(LinearExpr::from(use_alu_k), 0);
                                     model.set_constraint_name(c, &format!("const_choice_off_{}_k_{}", idx, k));
@@ -2395,22 +2402,41 @@ pub fn schedule_ssa_cpsat(
                     }
                 }
         };
-        let hinted_first_write = |idx: usize| -> Option<i32> {
+        let hinted_issue = |idx: usize| -> Option<i32> {
             let cycle = greedy_hints?.get(idx).copied().filter(|c| *c >= 0)?;
+            if alt_vars.is_some() {
+                let lb = final_asap.get(&ops[idx].id).copied().unwrap_or(0);
+                let ub = final_alap.get(&ops[idx].id).copied().unwrap_or(horizon as i32 - 1);
+                return Some(cycle.max(lb).min(ub));
+            }
+            Some(cycle)
+        };
+        let hinted_first_write = |idx: usize| -> Option<i32> {
+            let cycle = hinted_issue(idx)?;
             Some(
                 hinted_lanes(ops[idx].id)
                     .and_then(|lanes| lanes.iter().copied().min())
                     .unwrap_or(cycle),
             )
         };
+        let hinted_exec_end = |idx: usize| -> Option<i32> {
+            let cycle = hinted_issue(idx)?;
+            Some(hinted_lanes(ops[idx].id).and_then(|lanes| lanes.iter().copied().max()).unwrap_or(cycle))
+        };
         // Cycle after the last read by reader `idx` under the greedy hint (None without hints).
         let hinted_read_end = |idx: usize| -> Option<i32> {
-            // Dead stores have no hint (cycle -1): they do not contribute to the hinted end.
-            let cycle = greedy_hints?.get(idx).copied().filter(|c| *c >= 0)?;
+            if !present_in_hint(idx) {
+                return None;
+            }
+            let cycle = if alt_vars.is_some() {
+                hinted_exec_end(idx)?
+            } else {
+                greedy_hints?.get(idx).copied().filter(|c| *c >= 0)?
+            };
             Some(cycle + 1 + i32::from(hinted_fma(idx)))
         };
         // Hinted end of each value's interval: the latest hinted read end over all readers.
-        let hinted_live_end: HashMap<VReg, i32> = scratch_readers
+        let mut hinted_live_end: HashMap<VReg, i32> = scratch_readers
             .iter()
             .filter_map(|(vreg, readers)| {
                 readers
@@ -2636,9 +2662,8 @@ pub fn schedule_ssa_cpsat(
                             let c_off = model.add_eq(LinearExpr::from(t), LinearExpr::default());
                             model.only_enforce_if(c_off, [!p]);
                             model.set_constraint_name(c_off, &format!("scratch_alt_no_read_{}_{}", vreg.id, r));
-                            if let Some(c) = greedy_hints.and_then(|h| h.get(r).copied()).filter(|c| *c >= 0) {
-                                let present = alt_vars.as_ref().is_some_and(|v| v.hinted[r]);
-                                model.add_hint(t, if present { c as i64 + 1 } else { 0 });
+                            if let Some(end) = if present_in_hint(r) { hinted_read_end(r) } else { greedy_hints.map(|_| 0) } {
+                                model.add_hint(t, i64::from(end));
                             }
                             read_ends.push(LinearExpr::from(t));
                             continue;
@@ -2680,6 +2705,12 @@ pub fn schedule_ssa_cpsat(
                         // delta select's `true_val = base + delta` reads the delta
                         // unconditionally.
                         read_ends.push(times[def_idx].exec_end() + 2);
+                        if alt_vars.is_some() {
+                            if let Some(end) = hinted_exec_end(def_idx).map(|cycle| cycle + 2) {
+                                let hint = hinted_live_end.entry(*vreg).or_insert(end);
+                                *hint = (*hint).max(end);
+                            }
+                        }
                     }
                     let c = model.add_max_eq(end_var, read_ends);
                     model.set_constraint_name(c, &format!("scratch_live_end_{}", vreg.id));
@@ -3192,7 +3223,7 @@ pub fn schedule_ssa_cpsat(
                     }
                     let def_idx = vreg_def_op[vreg];
                     let last_use_idx = vreg_last_use[vreg];
-                    if def_idx < hints.len() && last_use_idx < hints.len() {
+                    if present_in_hint(def_idx) && present_in_hint(last_use_idx) && def_idx < hints.len() && last_use_idx < hints.len() {
                         let def_cycle = hints[def_idx];
                         let last_use_cycle = hints[last_use_idx];
                         let expected_size = last_use_cycle - def_cycle + 1;
@@ -3285,6 +3316,9 @@ pub fn schedule_ssa_cpsat(
                 }
                 for vreg in &live_vregs {
                     let def_idx = vreg_def_op[vreg];
+                    if !present_in_hint(def_idx) {
+                        continue;
+                    }
                     let last_use_idx = vreg_last_use[vreg];
                     let def_cycle = hinted_first_write(def_idx).unwrap_or(0);
                     let live_end = if live_out_vregs.is_some_and(|s| s.contains(vreg)) {
@@ -3360,6 +3394,9 @@ pub fn schedule_ssa_cpsat(
                             continue;
                         }
                         let def_idx = vreg_def_op[vreg];
+                        if !present_in_hint(def_idx) {
+                            continue;
+                        }
                         let last_use_idx = vreg_last_use[vreg];
                         let def_cycle = hinted_first_write(def_idx).unwrap_or(0);
                         let live_end = if live_out_vregs.is_some_and(|s| s.contains(vreg)) {
@@ -3460,7 +3497,7 @@ pub fn schedule_ssa_cpsat(
         let mut flow_per_cycle = vec![0i32; max_cycle];
 
         for (idx, op) in ops.iter().enumerate() {
-            if idx >= hints.len() {
+            if idx >= hints.len() || !present_in_hint(idx) {
                 continue;
             }
             let cycle = hints[idx] as usize;
@@ -3612,13 +3649,13 @@ pub fn schedule_ssa_cpsat(
     if let Some(hints) = greedy_hints {
         let mut prec_violations = 0;
         for (idx, op) in ops.iter().enumerate() {
-            if idx >= hints.len() || hints[idx] < 0 {
+            if idx >= hints.len() || hints[idx] < 0 || !present_in_hint(idx) {
                 continue;
             }
             let consumer_cycle = hints[idx];
             for &dep_id in &op.dep_ids {
                 if let Some(&dep_idx) = op_id_to_idx.get(&dep_id) {
-                    if dep_idx >= hints.len() || hints[dep_idx] < 0 {
+                    if dep_idx >= hints.len() || hints[dep_idx] < 0 || !present_in_hint(dep_idx) {
                         continue;
                     }
                     let producer_cycle = hints[dep_idx];
@@ -3639,7 +3676,7 @@ pub fn schedule_ssa_cpsat(
                 let Some(&src_idx) = op_id_to_idx.get(&src_id) else {
                     continue;
                 };
-                if src_idx >= hints.len() || hints[src_idx] < 0 {
+                if src_idx >= hints.len() || hints[src_idx] < 0 || !present_in_hint(src_idx) {
                     continue;
                 }
                 if consumer_cycle < hints[src_idx] + kind.latency() {
