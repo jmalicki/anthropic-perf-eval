@@ -299,6 +299,11 @@ impl Plan {
         let mut out = ops.to_vec();
         for s in &self.sites {
             out[s.idx].dep_ids.clear();
+            // The issue-cycle relaxation has no mandatory work on a
+            // particular engine when a literal can use LOAD or FLOW.
+            if self.splat_values.contains_key(&s.idx) {
+                out[s.idx].engine = crate::types::Engine::Barrier;
+            }
         }
         out
     }
