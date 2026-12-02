@@ -153,6 +153,10 @@ class Terms:
                 if not self.is_bool(cond):
                     self.unproven_bool_conds.add(cond)
                 return self.select(cond, dterm[1], c)
+            # A precomputed constant delta need not be spelled as a subtraction.
+            # With a Boolean condition its true arm is base + delta modulo 2**32.
+            if dterm[0] == "const" and self.is_bool(cond):
+                return self.select(cond, self.binop("+", c, delta), c)
         if b < a:
             a, b = b, a
         return self._intern(("fma", a, b, c))

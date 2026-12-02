@@ -20,13 +20,13 @@
 //!
 //! # Rows
 //!
-//! * **Static constant row** (`Floor`, `Static`, `Bucketed`): `makespan >= max over engines and (t, q)
+//! * **Static constant row** (`Floor`, `Static`, `FactoredStatic`, `Bucketed`): `makespan >= max over engines and (t, q)
 //!   of t + q + ceil(W_min / cap)`, where `W_min` takes the cheapest encoding of every op
 //!   (shiftable ops count 8 in the joint VALU+ALU row of capacity `8 * VALU + ALU`; selects
 //!   and constants count 0). This equals `scripts/static_bounds.py` with `encodings="any"`.
 //!   With optional implementations, `Floor` projects the paths and sums the mandatory work
 //!   and minimum workload over each group's implementations for every window.
-//! * **Static literal rows** (`Static`, `Bucketed`): for VALU, ALU, Load and Flow, the work of
+//! * **Static literal rows** (`Static`, `FactoredStatic`, `Bucketed`): for VALU, ALU, Load and Flow, the work of
 //!   a head window (`head >= t`) or a tail window (`tail >= q`) as a linear expression of the
 //!   shift, SelectChoice and ConstChoice literals, at up to [`LITERAL_ROWS_PER_SIDE`]
 //!   thresholds per side: those whose cheapest-encoding bound is highest.
@@ -488,13 +488,13 @@ pub(crate) fn op_work(ctx: &WorkContext<'_>, idx: usize, engine: RowEngine) -> L
 }
 
 /// One row added to the model, kept so it can be checked against the hint:
-/// `sum(coeff * var) >= rhs`, enforced by `enforce` when present.
+/// An interval for `sum(coeff * var)`, enforced by `enforce` when present.
 #[cfg(feature = "cpsat")]
 #[derive(Debug, Clone)]
 pub(crate) struct Row {
     pub(crate) name: String,
     pub(crate) terms: Vec<(i64, IntVar)>,
-    pub(crate) rhs: i64,
+    pub(crate) domain: (i64, i64),
     pub(crate) enforce: Option<BoolVar>,
 }
 
@@ -506,6 +506,7 @@ pub(crate) struct AddedRows {
     pub(crate) literal_rows: usize,
     pub(crate) buckets: usize,
     pub(crate) new_vars: usize,
+    pub(crate) factored_nonzeros_saved: usize,
     pub(crate) rows: Vec<Row>,
     /// Hints for the new variables, in creation order
     pub(crate) hints: Vec<(IntVar, i64)>,
@@ -514,16 +515,17 @@ pub(crate) struct AddedRows {
 #[cfg(feature = "cpsat")]
 impl AddedRows {
     fn ge(&mut self, model: &mut CpModelBuilder, name: String, terms: Vec<(i64, IntVar)>, rhs: i64, enforce: Option<BoolVar>) {
-        let mut lhs = LinearExpr::default();
-        for &(c, v) in &terms {
-            lhs = lhs + LinearExpr::from((c, v));
-        }
-        let ct = model.add_ge(lhs, rhs);
-        if let Some(lit) = enforce {
+        self.add(model, Row { name, terms, domain: (rhs, i64::MAX), enforce });
+    }
+
+    fn add(&mut self, model: &mut CpModelBuilder, row: Row) {
+        let lhs: LinearExpr = row.terms.iter().copied().collect();
+        let ct = model.add_linear_constraint(lhs, [row.domain]);
+        if let Some(lit) = row.enforce {
             model.only_enforce_if(ct, [lit]);
         }
-        model.set_constraint_name(ct, &name);
-        self.rows.push(Row { name, terms, rhs, enforce });
+        model.set_constraint_name(ct, &row.name);
+        self.rows.push(row);
     }
 
     /// Rows the hint (the model's hints plus [`Self::hints`]) violates. Rows whose
@@ -551,11 +553,93 @@ impl AddedRows {
                         None => return false,
                     }
                 }
-                lhs < row.rhs
+                !(row.domain.0..=row.domain.1).contains(&lhs)
             })
             .map(|row| row.name.clone())
             .collect()
     }
+}
+
+/// Replace each profitable class of equal Boolean columns by one bounded count.
+/// Coefficients include their sign and the row index; equal support alone is insufficient.
+/// Substitution preserves every row under the unique extension to the count variables.
+#[cfg(feature = "cpsat")]
+fn factor_static_work(
+    model: &mut CpModelBuilder,
+    added: &mut AddedRows,
+    rows: &mut [Row],
+    makespan: IntVar,
+    hint: &dyn Fn(IntVar) -> Option<i64>,
+) -> Vec<Row> {
+    use std::collections::HashMap;
+
+    // Track first occurrence explicitly so neither the partition nor emitted PB order depends
+    // on HashMap iteration. Sum duplicate terms before comparing a variable's coefficients.
+    let mut columns = Vec::<(IntVar, Vec<(usize, i64)>)>::new();
+    let mut column_index = HashMap::new();
+    for (index, row) in rows.iter().enumerate() {
+        let mut coefficients = HashMap::<IntVar, i64>::new();
+        for &(coeff, var) in &row.terms {
+            if var != makespan && var.index() >= 0 && model.proto().variables[var.index() as usize].domain == [0, 1] {
+                *coefficients.entry(var).or_default() += coeff;
+            }
+        }
+        for &(_, var) in &row.terms {
+            let Some(coeff) = coefficients.remove(&var).filter(|&coeff| coeff != 0) else {
+                continue;
+            };
+            let column = *column_index.entry(var).or_insert_with(|| {
+                columns.push((var, Vec::new()));
+                columns.len() - 1
+            });
+            columns[column].1.push((index, coeff));
+        }
+    }
+
+    let mut groups = Vec::<(&[(usize, i64)], Vec<IntVar>)>::new();
+    let mut group_index = HashMap::new();
+    for (var, signature) in &columns {
+        let group = *group_index.entry(signature.as_slice()).or_insert_with(|| {
+            groups.push((signature, Vec::new()));
+            groups.len() - 1
+        });
+        groups[group].1.push(*var);
+    }
+
+    let original_terms: usize = rows.iter().map(|row| row.terms.len()).sum();
+    let mut definitions = Vec::new();
+    let mut replaced = HashSet::new();
+    let mut new_terms = vec![Vec::new(); rows.len()];
+    for (signature, members) in groups {
+        let width = members.len();
+        let references = signature.len();
+        // The definition costs width + 1 terms and each use costs 1 term.
+        let saved = (width * references).saturating_sub(width + 1 + references);
+        if saved == 0 {
+            continue;
+        }
+        let index = model.proto().variables.len();
+        let aux = model.new_int_var_with_name([(0, width as i64)], format!("static_work_sum_{index}"));
+        let terms = members.iter().map(|&var| (1, var)).chain([(-1, aux)]).collect();
+        definitions.push(Row { name: format!("static_work_definition_{index}"), terms, domain: (0, 0), enforce: None });
+        if let Some(value) = members.iter().map(|&var| hint(var)).sum::<Option<i64>>() {
+            added.hints.push((aux, value));
+        }
+        for &(row, coeff) in signature {
+            new_terms[row].push((coeff, aux));
+        }
+        replaced.extend(members);
+        added.new_vars += 1;
+    }
+    if !replaced.is_empty() {
+        for (row, extra) in rows.iter_mut().zip(new_terms) {
+            row.terms.retain(|&(_, var)| !replaced.contains(&var));
+            row.terms.extend(extra);
+        }
+    }
+    let factored_terms: usize = rows.iter().chain(&definitions).map(|row| row.terms.len()).sum();
+    added.factored_nonzeros_saved = original_terms - factored_terms;
+    definitions
 }
 
 /// `coeff * work` as terms, and its constant times `coeff`.
@@ -624,6 +708,7 @@ pub(crate) fn add_makespan_rows(
     }
 
     // 2. Literal rows over head windows (head >= t) and tail windows (tail >= q).
+    let mut literal_rows = Vec::new();
     for engine in [RowEngine::Valu, RowEngine::Alu, RowEngine::Load, RowEngine::Flow] {
         let cap = caps.of(engine);
         let works: Vec<LinearWork> = (0..n).map(|i| op_work(ctx, i, engine)).collect();
@@ -653,10 +738,19 @@ pub(crate) fn add_makespan_rows(
                 let mut terms = vec![(cap, m)];
                 terms.extend(wt);
                 let name = format!("makespan_rows_{}_{}_{}", engine.name(), side, threshold);
-                added.ge(model, name, terms, cap * threshold - wc, None);
-                added.literal_rows += 1;
+                literal_rows.push(Row { name, terms, domain: (cap * threshold - wc, i64::MAX), enforce: None });
             }
         }
+    }
+
+    added.literal_rows = literal_rows.len();
+    let definitions = if mode == MakespanRows::FactoredStatic {
+        factor_static_work(model, &mut added, &mut literal_rows, m, hint)
+    } else {
+        Vec::new()
+    };
+    for row in literal_rows.into_iter().chain(definitions) {
+        added.add(model, row);
     }
 
     if mode != MakespanRows::Bucketed {
@@ -834,6 +928,108 @@ mod tests {
         let mut o = SsaOp::new(id, engine, opcode, Some(VReg::scalar(id as u32)), vec![Operand::VReg(VReg::scalar(1000))]);
         o.dep_ids = deps.iter().copied().collect();
         o
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn factored_static_preserves_each_row_and_reduced_optimum() {
+        use cp_sat::proto::{CpSolverStatus, SatParameters};
+
+        let build = |factored| {
+            let mut model = CpModelBuilder::default();
+            let m = model.new_int_var([(0, 30)]);
+            let xs: Vec<IntVar> = (0..3).map(|_| model.new_bool_var().into()).collect();
+            let fixed = model.new_int_var([(1, 1)]);
+            let mut rows: Vec<_> = [(1, 1, 11), (-1, 1, 8), (2, -1, 13)]
+                .into_iter()
+                .enumerate()
+                .map(|(index, (coeff, fixed_coeff, rhs))| Row {
+                    name: format!("literal_{index}"),
+                    terms: [(1, m), (fixed_coeff, fixed)].into_iter().chain(xs.iter().map(|&x| (coeff, x))).collect(),
+                    domain: (rhs, i64::MAX),
+                    enforce: None,
+                })
+                .collect();
+            // Its coefficient in the first row is still 1 after combining duplicates.
+            rows[0].terms.extend([(2, xs[0]), (-2, xs[0])]);
+            model.add_ge(xs.iter().copied().collect::<LinearExpr>(), 1);
+            let hint = |var| {
+                if var == m {
+                    Some(10)
+                } else if var == xs[2] {
+                    Some(0)
+                } else {
+                    Some(1)
+                }
+            };
+            let mut added = AddedRows::default();
+            if factored {
+                let original = rows.clone();
+                let definitions = factor_static_work(&mut model, &mut added, &mut rows, m, &hint);
+                assert_eq!(definitions.len(), 1);
+                assert_eq!(added.factored_nonzeros_saved, 4);
+                let (aux, aux_hint) = added.hints[0];
+                assert_eq!(aux_hint, 2);
+                assert_eq!(model.proto().variables[aux.index() as usize].domain, [0, 3]);
+                assert_eq!(definitions[0].domain, (0, 0));
+                assert!(definitions[0].terms.iter().all(|&(_, var)| var != fixed));
+                for assignment in 0u8..8 {
+                    let value = |var| {
+                        if var == aux {
+                            i64::from(assignment.count_ones())
+                        } else if let Some(index) = xs.iter().position(|&x| x == var) {
+                            i64::from((assignment >> index) & 1)
+                        } else {
+                            hint(var).unwrap()
+                        }
+                    };
+                    let lhs = |row: &Row| row.terms.iter().map(|&(c, var)| c * value(var)).sum::<i64>();
+                    assert_eq!(lhs(&definitions[0]), 0);
+                    for (before, after) in original.iter().zip(&rows) {
+                        assert_eq!((&before.name, before.domain, lhs(before)), (&after.name, after.domain, lhs(after)));
+                    }
+                }
+                rows.extend(definitions);
+            }
+            for row in rows {
+                added.add(&mut model, row);
+            }
+            assert!(added.hint_violations(&hint).is_empty());
+            for var in xs.iter().copied().chain([m, fixed]) {
+                model.add_hint(var, hint(var).unwrap());
+            }
+            for (aux, hint_value) in added.hints {
+                model.add_hint(aux, hint_value);
+            }
+            model.minimize(m);
+            let solution = model.solve_with_parameters(&SatParameters {
+                num_workers: Some(1),
+                max_deterministic_time: Some(0.2),
+                ..Default::default()
+            });
+            assert_eq!(solution.status(), CpSolverStatus::Optimal);
+            m.solution_value(&solution)
+        };
+        assert_eq!(build(false), 10);
+        assert_eq!(build(true), 10);
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn factored_static_skips_equal_columns_without_savings() {
+        let mut model = CpModelBuilder::default();
+        let m = model.new_int_var([(0, 30)]);
+        let terms: Vec<_> = [(1, m)].into_iter().chain((0..3).map(|_| (1, model.new_bool_var().into()))).collect();
+        let mut rows = [
+            Row { name: "head".into(), terms: terms.clone(), domain: (1, i64::MAX), enforce: None },
+            Row { name: "tail".into(), terms: terms.clone(), domain: (2, i64::MAX), enforce: None },
+        ];
+        let mut added = AddedRows::default();
+        assert!(factor_static_work(&mut model, &mut added, &mut rows, m, &|_| None).is_empty());
+        assert!(rows.iter().all(|row| row.terms == terms));
+        assert_eq!(added.new_vars, 0);
+        assert_eq!(added.factored_nonzeros_saved, 0);
+        assert!(added.hints.is_empty());
     }
 
     /// Heads count the longest path, tails exclude the op's own cycle, and an eliminable
