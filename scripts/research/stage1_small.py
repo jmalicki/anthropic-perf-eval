@@ -4,7 +4,7 @@ shape, then hand its pick to CP-SAT for comparison with the reference rungs.
     uv run python -m scripts.research.stage1_small plan  --shape r16-b32 --out DIR   # reduced base plan only
     uv run python -m scripts.research.stage1_small calibrate --shape r16-b32 --out DIR  (builds: needs a slot)
     uv run python -m scripts.research.stage1_small solve --shape r16-b32 --out DIR [--memory-contract graded]
-    uv run python -m scripts.research.stage1_small cpsat --shape r16-b32 --out DIR [--dtime 60]  (needs a slot)
+    uv run python -m scripts.research.stage1_small cpsat --shape r16-b32 --out DIR [--dtime D] [--workers 4]  (slot)
 
 Shapes (forest height 10): r4-b64 (4 rounds, 8 groups) and r16-b32 (16 rounds, 4 groups).
 
@@ -19,9 +19,12 @@ coefficient table is priced in a child process (OR-Tools and the extension must 
 
 `solve` minimises the joint valid bound at the shape (sites limited to the shape's groups and
 rounds) and writes the pick as a plan (solver.stage1_plan). `cpsat` builds that plan with the
-CP-SAT scheduler (deterministic time budget) and the greedy, both PROVED/PASSED, and reports
-cycles, the joint bound of the built graph and whether CP-SAT returned OPTIMAL. Results are
-greedy or CP-SAT measurements at a development shape, not benchmark results.
+greedy and with CP-SAT on the open model (makespan objective, no ALAP cap, no declared symmetry
+rows, capacity_valu/capacity_load disabled until fixed), both PROVED/PASSED. It also solves the
+exported model again in Python for the cost record WORKER_RULES asks for: budget (floored at 10
+and stated per shape in BUDGETS), consumed deterministic time, wall time, workers, stop reason,
+status, objective, bound and model size. Results are greedy or CP-SAT measurements at a
+development shape, not benchmark results.
 """
 
 from __future__ import annotations
@@ -38,6 +41,9 @@ BASE_PLAN = ROOT / "docs/studies/stage1-portable-address-902-plan.json"
 SHAPES = {
     "r4-b64": {"rounds": 4, "batch": 64, "height": 10},
     "r16-b32": {"rounds": 16, "batch": 32, "height": 10},
+    # Round prefixes at the benchmark batch, for the round-prefix rungs (w1b / w1-ladder).
+    "r3-b256": {"rounds": 3, "batch": 256, "height": 10},
+    "r4-b256": {"rounds": 4, "batch": 256, "height": 10},
 }
 # Plan keys holding a group count (clamped to the shape's groups).
 GROUP_COUNTS = (
@@ -280,20 +286,85 @@ def solve(shape: str, out: Path, memory_contract: str, top: int) -> list[dict]:
     return results
 
 
-def cpsat(shape: str, out: Path, dtime: float, encoding: str = "aa" + "b" * 30) -> dict:
-    """Build the pick with the greedy and with CP-SAT (deterministic time), both proved."""
+# CP-SAT settings for small-shape rungs (WORKER_RULES "Small references first", 2026-12-02):
+# the open model (no ALAP cap, no declared symmetry rows), objective makespan, greedy hint,
+# capacity_valu / capacity_load disabled until fixed, budgets floored at 10 deterministic time.
+CPSAT_OPEN = {
+    "use_greedy": False,
+    "cpsat_objective": "makespan",
+    "cpsat_greedy_alap_slack": "none",
+    "cpsat_symmetry_rows": "none",
+    "disable_cpsat_constraints": "capacity_valu,capacity_load",
+    "cpsat_split_shift_hint": True,
+    "cpsat_greedy_bounds": "policy-only",
+}
+# Stated per-shape budgets (deterministic time) before running; over budget = class B-cost.
+BUDGETS = {"r4-b64": 100.0, "r16-b32": 300.0, "r3-b256": 100.0, "r4-b256": 200.0}
+MIN_BUDGET = 10.0
+
+
+def solve_exported(pb: Path, dtime: float, workers: int) -> dict:
+    """Solve an exported model in a child process (Python OR-Tools), returning the cost record:
+    status, objective, bound, consumed deterministic time, wall time, stop reason, model size."""
+    code = (
+        "import json,sys\n"
+        "from ortools.sat.python import cp_model\n"
+        "from ortools.sat import cp_model_pb2\n"
+        "p=cp_model_pb2.CpModelProto(); p.ParseFromString(open(sys.argv[1],'rb').read())\n"
+        "m=cp_model.CpModel(); m.Proto().CopyFrom(p)\n"
+        "s=cp_model.CpSolver(); s.parameters.max_deterministic_time=float(sys.argv[2])\n"
+        "s.parameters.num_workers=int(sys.argv[3]); s.parameters.max_time_in_seconds=float(sys.argv[4])\n"
+        "st=s.Solve(m)\n"
+        "iv=sum(1 for c in p.constraints if c.WhichOneof('constraint')=='interval')\n"
+        "print(json.dumps({'status':s.StatusName(st),'objective':s.ObjectiveValue() if st in (2,4) else None,"
+        "'bound':s.BestObjectiveBound(),'dtime_budget':float(sys.argv[2]),'dtime_consumed':s.DeterministicTime(),"
+        "'wall_s':s.WallTime(),'workers':int(sys.argv[3]),'vars':len(p.variables),'constraints':len(p.constraints),"
+        "'intervals':iv}))\n"
+    )
+    wall = max(600.0, 30 * dtime)
+    r = subprocess.run(
+        [sys.executable, "-c", code, str(pb), str(dtime), str(workers), str(wall)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rec = json.loads(r.stdout.strip().splitlines()[-1])
+    if rec["status"] == "OPTIMAL":
+        rec["stop"] = "proved"
+    elif rec["dtime_consumed"] >= dtime:
+        rec["stop"] = "deterministic budget"
+    else:
+        rec["stop"] = "wall-clock backstop (not reproducible)"
+    rec["within_stated_budget"] = rec["status"] == "OPTIMAL" and rec["dtime_consumed"] <= rec["dtime_budget"]
+    return rec
+
+
+def cpsat(shape: str, out: Path, dtime: float | None, workers: int = 4, encoding: str = "aa" + "b" * 30) -> dict:
+    """The pick built with the greedy and with CP-SAT (open model, makespan; the kernel is
+    PROVED/PASSED), and the exported model solved again in Python for the cost record."""
+    import os
+
+    dtime = max(MIN_BUDGET, dtime if dtime is not None else BUDGETS[shape])
     pick = json.loads((out / "pick_plan.json").read_text())
     opts = dict(pick["build_options"])
-    res = {"greedy": build_shape(pick, opts, shape, out, "pick.greedy", encoding)}
-    cp = dict(
-        opts,
-        use_greedy=False,
-        cpsat_deterministic_time=dtime,
-        cpsat_time_limit=max(600.0, 20 * dtime),
-        cpsat_split_shift_hint=True,
-        cpsat_greedy_bounds="policy-only",
-    )
-    res["cpsat"] = build_shape(pick, cp, shape, out, "pick.cpsat", encoding)
+    res = {"budget": {"dtime": dtime, "workers": workers, "stated": BUDGETS[shape]}}
+    res["greedy"] = build_shape(pick, opts, shape, out, "pick.greedy", encoding)
+    pb = out / "pick.cpsat.pb"
+    os.environ["CPSAT_EXPORT_MODEL"] = str(pb)
+    try:
+        cp = dict(
+            opts,
+            **CPSAT_OPEN,
+            cpsat_deterministic_time=dtime,
+            cpsat_time_limit=max(600.0, 30 * dtime),
+            cpsat_workers=workers,
+        )
+        res["cpsat_kernel"] = build_shape(pick, cp, shape, out, "pick.cpsat", encoding)
+    finally:
+        del os.environ["CPSAT_EXPORT_MODEL"]
+    if pb.exists():
+        res["cost"] = solve_exported(pb, dtime, workers)
     joint = subprocess.run(
         [sys.executable, "-m", "scripts.research.stage1_features", "joint", res["greedy"]["ssa"]],
         cwd=ROOT,
@@ -302,13 +373,9 @@ def cpsat(shape: str, out: Path, dtime: float, encoding: str = "aa" + "b" * 30) 
     )
     res["joint_bound_of_built_graph"] = joint.stdout.strip().splitlines()[-1] if joint.stdout.strip() else None
     (out / "cpsat.json").write_text(json.dumps(res, indent=1))
+    keep = ("cycles", "proved", "passed", "error")
     print(
-        json.dumps(
-            {
-                k: (v if not isinstance(v, dict) else {x: v.get(x) for x in ("cycles", "proved", "passed", "error")})
-                for k, v in res.items()
-            }
-        )
+        json.dumps({k: ({x: v.get(x) for x in keep} if k in ("greedy", "cpsat_kernel") else v) for k, v in res.items()})
     )
     return res
 
@@ -320,7 +387,8 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--memory-contract", default="graded")
     ap.add_argument("--top", type=int, default=4)
-    ap.add_argument("--dtime", type=float, default=60.0, help="CP-SAT deterministic-time budget")
+    ap.add_argument("--dtime", type=float, default=None, help="CP-SAT deterministic time (default: BUDGETS; floor 10)")
+    ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args(argv)
     if args.cmd != "price" and not args.shape:
         ap.error("--shape is required")
@@ -339,7 +407,7 @@ def main(argv=None) -> int:
     elif args.cmd == "solve":
         solve(args.shape, args.out, args.memory_contract, args.top)
     else:
-        cpsat(args.shape, args.out, args.dtime)
+        cpsat(args.shape, args.out, args.dtime, args.workers)
     return 0
 
 
