@@ -121,7 +121,7 @@ impl Pass for CpSatSchedulePass {
         if ctx.subprogram.is_some() {
             crate::cpsat_scheduler::window::LAST_SOLVE.set(None);
         }
-        let cpsat_result = schedule_ssa_cpsat(
+        let mut cpsat_result = schedule_ssa_cpsat(
             &ctx.ops,
             cpsat_config,
             SsaCpsatHints {
@@ -173,6 +173,7 @@ impl Pass for CpSatSchedulePass {
             Some(&ctx.vector_group_lanes),
             &cpsat_result.cycle_assignments,
             cpsat_result.alt_resolution.as_ref(),
+            &mut cpsat_result.schedule_constraints,
         )?;
 
         let cycles = cpsat_result.makespan;
