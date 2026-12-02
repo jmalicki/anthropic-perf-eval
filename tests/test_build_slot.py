@@ -26,6 +26,7 @@ _spec.loader.exec_module(bs)
 def _env(lock_dir):
     env = dict(os.environ, PERF_EVAL_BUILD_LOCK_DIR=str(lock_dir), PERF_EVAL_BUILD_POLL="0.05")
     env.pop("PERF_EVAL_BUILD_SLOT", None)
+    env.pop("PERF_EVAL_BUILD_SLOT_FD", None)
     return env
 
 
@@ -220,3 +221,42 @@ def test_builders_marks_unslotted_and_collapses_trees():
     ]
     got = {b["pid"]: b["slot"] for b in bs.builders(procs, {10: "A", 11: "A"})}
     assert got == {11: "A", 20: None}
+
+
+def test_slot_environment_alone_cannot_bypass_queue(tmp_path):
+    lock = tmp_path / "locks"
+    holder = Job(tmp_path, "holder", "A", lock)
+    _poll(holder.running, "holder")
+    env = dict(_env(lock), PERF_EVAL_BUILD_SLOT="A")
+    cmd = [sys.executable, SCRIPT, "run", "--slot", "A", "--who", "stale", "--purpose", "p", "--minutes", "1"]
+    with subprocess.Popen([*cmd, "--", sys.executable, "-c", "pass"], env=env) as waiter:
+        try:
+            _poll(_queued(lock, 1), "stale holder metadata to queue")
+            assert waiter.poll() is None
+        finally:
+            holder.finish()
+        assert waiter.wait(timeout=WAIT) == 0
+
+
+def test_nested_run_cannot_take_a_different_slot(tmp_path):
+    lock = tmp_path / "locks"
+    inner = [sys.executable, SCRIPT, "run", "--slot", "S", "--who", "x", "--purpose", "p", "--minutes", "1"]
+    outer = [sys.executable, SCRIPT, "run", "--slot", "A", "--who", "x", "--purpose", "p", "--minutes", "1"]
+    result = subprocess.run(
+        [*outer, "--", *inner, "--", sys.executable, "-c", "pass"],
+        env=_env(lock),
+        capture_output=True,
+        text=True,
+        timeout=WAIT,
+    )
+    assert result.returncode == 2
+    assert "cannot take S inside slot A" in result.stderr
+
+
+def test_wrapper_forwards_termination_and_releases_slot(tmp_path):
+    lock = tmp_path / "locks"
+    holder = Job(tmp_path, "holder", "A", lock)
+    _poll(holder.running, "holder")
+    holder.proc.send_signal(signal.SIGTERM)
+    assert holder.proc.wait(timeout=WAIT) == 128 + signal.SIGTERM
+    assert "A  free" in _cli(lock, "status", "--no-procs").stdout

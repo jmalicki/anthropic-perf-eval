@@ -24,7 +24,7 @@ How it stays correct under concurrency and crashes
   the last process holding the descriptor exits, including after `kill -9` or a reboot.
 * The descriptor is passed to CMD as well (it is inheritable), so if the `run` wrapper itself
   is killed, CMD keeps the slot until it exits; a background child CMD starts and leaves
-  behind keeps it too (held longer than needed, never exceeded). CMD runs in its own process
+  behind keeps it too if it inherits the descriptor. CMD runs in its own process
   group; SIGINT/SIGTERM/SIGHUP to the wrapper are forwarded to that group.
 * A waiter is a file `queue/<time>-<pid>.json` that the waiter keeps flock'd. An entry whose
   lock is not held (its waiter died) is ignored and removed by the next reader. Order is
@@ -38,7 +38,8 @@ How it stays correct under concurrency and crashes
 * Every queue, acquire, release, leave and prioritise is appended to `ledger.jsonl` (one JSON
   object per line, a single O_APPEND write).
 * Re-entrant: CMD runs with `PERF_EVAL_BUILD_SLOT=<X>`; a nested `run` asking for the same
-  slot (or `any-build` inside A or B) runs its command at once without queueing.
+  slot (or `any-build` inside A or B) reuses the inherited lock descriptor. A nested
+  run cannot take a different slot while the outer slot is held.
 
 Test slots (`scripts/test_slot.py`)
 -----------------------------------
@@ -53,6 +54,7 @@ Environment:
     PERF_EVAL_BUILD_LOCK_DIR  lock directory (default ~/.cache/anthropic-perf-eval/build-slots)
     PERF_EVAL_BUILD_POLL      seconds between queue checks while waiting (default 2)
     PERF_EVAL_BUILD_SLOT      set for CMD: the slot it runs under (see "Re-entrant")
+    PERF_EVAL_BUILD_SLOT_FD   set for CMD: the inherited lock file descriptor
 """
 
 from __future__ import annotations
@@ -67,6 +69,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -246,9 +249,17 @@ def first_for(slot: str, entries: list[Entry], prio: dict[str, int]) -> Entry | 
     return None
 
 
+@contextmanager
+def queue_lock():
+    """Serialize queue insertion, priority changes, cancellation, and slot selection."""
+    with open(_path("queue.lock"), "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
 def enqueue(who: str, slot: str, purpose: str, minutes: float):
     """Create and lock this process's queue entry; return (open locked file, path)."""
-    seq = time.time_ns()
+    seq = time.monotonic_ns()
     path = _path("queue", f"{seq:020d}-{os.getpid()}.json")
     f = open(path, "w")
     fcntl.flock(f, fcntl.LOCK_EX)
@@ -286,7 +297,8 @@ def _say(msg: str) -> None:
 
 def wait_for_slot(who: str, want: str, purpose: str, minutes: float):
     """Queue, wait for our turn, take a slot; return (slot name, locked file, seconds waited)."""
-    qf, qpath = enqueue(who, want, purpose, minutes)
+    with queue_lock():
+        qf, qpath = enqueue(who, want, purpose, minutes)
     start = time.time()
     ledger("queue", who=who, slot=want, purpose=purpose, minutes=minutes, pid=os.getpid())
     announced = False
@@ -301,21 +313,22 @@ def wait_for_slot(who: str, want: str, purpose: str, minutes: float):
     old = {s: signal.signal(s, _leave) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
     try:
         while True:
-            if os.path.exists(qpath + ".leave"):
-                dequeue(qf, qpath)
-                ledger("leave", who=who, slot=want, pid=os.getpid(), by="leave")
-                _say(f"left the queue for {want} (build_slot.py leave)")
-                sys.exit(75)
-            entries = live_entries()
-            prio = priorities()
-            for slot in WANTS[want]:
-                first = first_for(slot, entries, prio)
-                if first is None or os.path.basename(first.path) != me:
-                    continue
-                f = try_take(slot)
-                if f is not None:
+            with queue_lock():
+                if os.path.exists(qpath + ".leave"):
                     dequeue(qf, qpath)
-                    return slot, f, time.time() - start
+                    ledger("leave", who=who, slot=want, pid=os.getpid(), by="leave")
+                    _say(f"left the queue for {want} (build_slot.py leave)")
+                    sys.exit(75)
+                entries = live_entries()
+                prio = priorities()
+                for slot in WANTS[want]:
+                    first = first_for(slot, entries, prio)
+                    if first is None or os.path.basename(first.path) != me:
+                        continue
+                    f = try_take(slot)
+                    if f is not None:
+                        dequeue(qf, qpath)
+                        return slot, f, time.time() - start
             if not announced:
                 ahead = []
                 for e in ordered(entries, prio):
@@ -331,6 +344,33 @@ def wait_for_slot(who: str, want: str, purpose: str, minutes: float):
             signal.signal(s, h)
 
 
+def inherited_slot_fd(slot: str) -> int | None:
+    """Return the descriptor for the current lock directory if CMD inherited it."""
+    path = _path(f"slot-{slot}.lock")
+    try:
+        fd = int(os.environ.get("PERF_EVAL_BUILD_SLOT_FD", ""))
+        if os.path.samestat(os.fstat(fd), os.stat(path)) and is_locked(path):
+            return fd
+    except (OSError, ValueError, OverflowError):
+        pass
+    return None
+
+
+def slot_holder_is_ancestor(slot: str) -> bool:
+    """Find an outer slot command when an intermediate program closed its descriptor."""
+    record = holder(slot)
+    if not record:
+        return False
+    holder_pids = (record.get("pid"), record.get("child"))
+    parents = {p["pid"]: p["ppid"] for p in processes()}
+    pid = os.getppid()
+    while pid > 1:
+        if pid in holder_pids:
+            return True
+        pid = parents.get(pid, 0)
+    return False
+
+
 def cmd_run(args) -> int:
     command = args.command
     if command and command[0] == "--":
@@ -339,15 +379,24 @@ def cmd_run(args) -> int:
         print("build_slot.py run: no command after --", file=sys.stderr)
         return 2
     held = os.environ.get("PERF_EVAL_BUILD_SLOT")
-    if held and held in WANTS[args.slot]:
-        try:
-            return subprocess.call(command)
-        except OSError as e:
-            print(f"build_slot.py: cannot run {command[0]!r}: {e}", file=sys.stderr)
-            return 127
+    if held in SLOTS:
+        fd = inherited_slot_fd(held)
+        if fd is not None:
+            if held not in WANTS[args.slot]:
+                _say(f"cannot take {args.slot} inside slot {held}")
+                return 2
+            try:
+                code = subprocess.call(command, pass_fds=(fd,))
+                return 128 - code if code < 0 else code
+            except OSError as e:
+                _say(f"cannot run {command[0]!r}: {e}")
+                return 127
+        if slot_holder_is_ancestor(held):
+            _say(f"an enclosing command holds slot {held}, but its descriptor was closed")
+            return 2
     _ensure_dirs()
     slot, f, waited = wait_for_slot(args.who, args.slot, args.purpose, args.minutes)
-    env = dict(os.environ, PERF_EVAL_BUILD_SLOT=slot)
+    env = dict(os.environ, PERF_EVAL_BUILD_SLOT=slot, PERF_EVAL_BUILD_SLOT_FD=str(f.fileno()))
     acquired = time.time()
     record = {
         "who": args.who,
@@ -368,39 +417,47 @@ def cmd_run(args) -> int:
         f.flush()
 
     _write(record)
-    try:
-        proc = subprocess.Popen(command, env=env, pass_fds=(f.fileno(),), start_new_session=True)
-    except OSError as e:
-        _say(f"{slot} released by {args.who}: cannot run {command[0]!r}: {e}")
-        ledger("release", who=args.who, slot=slot, exit=127, held_s=0, error=str(e))
-        f.close()
-        return 127
-    record["child"] = proc.pid
-    _write(record)
-    _say(
-        f"{slot} acquired by {args.who} after {fmt_age(waited)} wait "
-        f"(expect {args.minutes:g}m: {args.purpose}) pid {proc.pid}"
-    )
-    ledger(
-        "acquire", who=args.who, slot=slot, purpose=args.purpose, minutes=args.minutes, waited_s=round(waited, 1),
-        pid=os.getpid(), child=proc.pid, cmd=record["cmd"], cwd=record["cwd"],
-    )  # fmt: skip
+    proc: subprocess.Popen[bytes] | None = None
+    pending_signals: list[int] = []
 
     def _forward(signum, _frame):
+        if proc is None:
+            pending_signals.append(signum)
+            return
         try:
             os.killpg(proc.pid, signum)
         except ProcessLookupError:
             pass
 
-    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(s, _forward)
-    code = proc.wait()
+    old = {s: signal.signal(s, _forward) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    try:
+        try:
+            proc = subprocess.Popen(command, env=env, pass_fds=(f.fileno(),), start_new_session=True)
+        except OSError as e:
+            _say(f"{slot} released by {args.who}: cannot run {command[0]!r}: {e}")
+            ledger("release", who=args.who, slot=slot, exit=127, held_s=0, error=str(e))
+            return 127
+        for signum in pending_signals:
+            _forward(signum, None)
+        record["child"] = proc.pid
+        _write(record)
+        _say(
+            f"{slot} acquired by {args.who} after {fmt_age(waited)} wait "
+            f"(expect {args.minutes:g}m: {args.purpose}) pid {proc.pid}"
+        )
+        ledger(
+            "acquire", who=args.who, slot=slot, purpose=args.purpose, minutes=args.minutes, waited_s=round(waited, 1),
+            pid=os.getpid(), child=proc.pid, cmd=record["cmd"], cwd=record["cwd"],
+        )  # fmt: skip
+        code = proc.wait()
+    finally:
+        # Any inherited copy still holds the lock while its process is alive.
+        f.close()
+        for s, handler in old.items():
+            signal.signal(s, handler)
     if code < 0:
         code = 128 - code
     held_s = time.time() - acquired
-    # The record stays in the file: it is believed only while the lock is held, which is
-    # also while a background process CMD left behind still holds the descriptor.
-    f.close()
     _say(f"{slot} released by {args.who} after {fmt_age(held_s)}, exit {code}")
     ledger("release", who=args.who, slot=slot, exit=code, held_s=round(held_s, 1))
     return code
@@ -583,18 +640,19 @@ def cmd_leave(args) -> int:
     # A marker the waiter polls, not a signal: a signal could reach a waiter that has just
     # taken its slot, and the wrapper would forward it to the running command.
     n = 0
-    for e in live_entries():
-        if e.who == args.who and (args.slot is None or e.slot == args.slot):
-            open(e.path + ".leave", "w").close()
-            n += 1
+    if os.path.isdir(_path("queue")):
+        with queue_lock():
+            for e in live_entries():
+                if e.who == args.who and (args.slot is None or e.slot == args.slot):
+                    open(e.path + ".leave", "w").close()
+                    n += 1
     print(f"build_slot: {n} waiting entr{'y' if n == 1 else 'ies'} of {args.who} asked to leave")
     return 0 if n else 1
 
 
 def cmd_prioritise(args) -> int:
     _ensure_dirs()
-    with open(_path("priorities.lock"), "a+") as m:
-        fcntl.flock(m, fcntl.LOCK_EX)
+    with queue_lock():
         prio = priorities()
         if args.level:
             prio[args.who] = args.level

@@ -24,7 +24,7 @@ uv run python scripts/build_slot.py leave --who <name>          # stop waiting (
 uv run python scripts/build_slot.py prioritise <name> [--level N]   # coordinator only; --level 0 clears
 ```
 
-`--slot any-build` takes whichever of A and B frees first. Chain several steps as one command (`-- bash -c 'build && run'`) so the slot is not lost between them. A nested `build_slot.py run` inside a held slot runs at once (re-entrant through `PERF_EVAL_BUILD_SLOT`).
+`--slot any-build` takes whichever of A and B frees first. Chain several steps as one command (`-- bash -c 'build && run'`) so the slot is not lost between them. A nested `build_slot.py run` can reuse a compatible slot if the command inherited the lock descriptor. Chain commands under the outer slot when a launcher closes inherited descriptors. Request a different slot after the outer command finishes.
 
 ## Output
 
