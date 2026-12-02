@@ -15,7 +15,7 @@ The driver replays the fresh program on the same 128 seeds as the inherited-addr
 program. A failed allocation or replay is recorded in the `reallocated` field as an
 error. The slice itself comes from a sampled dependency closure, and the replay
 checks the first 32 final values on the frozen layout when run with `--groups 4`.
-This experiment leaves the reduced ladder's reference schedules as recorded.
+The `--reallocate` report shows all three schedules side by side.
 
 Reproduce from a checkout with the locally reconstructed [public tapes](public-kernels/README.md).
 
