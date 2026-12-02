@@ -409,7 +409,11 @@ def test_native_cpsat_flags_and_overrides_agree_with_the_generator():
     for key, value in solver.build_overrides().items():
         if key != "use_greedy":
             assert parsed[key] == value, key
-    assert "capacity_valu" in solver.disable and "capacity_load" in solver.disable
+    assert solver.disable == "" and "disable_cpsat_constraints" not in solver.build_overrides()  # full model
+    # A non-empty set travels to the generator unchanged.
+    some = ladder.NativeCpsat(dtime=5.0, disable="capacity_valu")
+    parsed = vars(parser.parse_known_args(some.generator_flags())[0])
+    assert parsed["disable_cpsat_constraints"] == some.build_overrides()["disable_cpsat_constraints"]
 
 
 def test_native_cpsat_status_needs_the_bound_to_meet_the_makespan():

@@ -191,9 +191,9 @@ class NativeCpsat:
     dtime: float  # deterministic-time budget per solve: the same command gives the same kernel
     workers: int = 4
     symmetry_rows: str = "checked"  # checked | none (declared rows are not justified by a proof)
-    # Known model bugs (cpsat-bounds, 2026-12-02): these redundant capacity rows can cut feasible
-    # schedules, so a miss with them in would be a false (B). Leave them out until the fixes land.
-    disable: str = "capacity_valu,capacity_load"
+    # Constraint groups to leave out (comma-separated; empty: the full model). capacity_valu and
+    # capacity_load were left out until their fixes landed (#317, #297); both are in the model now.
+    disable: str = ""
     time_limit: float = 3600.0  # wall-clock backstop only; a run that ends on it is reported
 
     def generator_flags(self) -> list[str]:
@@ -210,8 +210,7 @@ class NativeCpsat:
             self.symmetry_rows,
             "--cpsat-objective",
             "makespan",
-            "--disable-cpsat-constraints",
-            self.disable,
+            *(["--disable-cpsat-constraints", self.disable] if self.disable else []),
         ]
 
     def build_overrides(self) -> dict:
@@ -223,13 +222,14 @@ class NativeCpsat:
             "cpsat_greedy_alap_slack": "none",
             "cpsat_symmetry_rows": self.symmetry_rows,
             "cpsat_objective": "makespan",
-            "disable_cpsat_constraints": self.disable,
+            **({"disable_cpsat_constraints": self.disable} if self.disable else {}),
         }
 
     def describe(self) -> str:
         return (
             f"CP-SAT open model (no ALAP cap, makespan objective, symmetry rows {self.symmetry_rows}), "
-            f"deterministic time {self.dtime}, {self.workers} workers, without {self.disable}"
+            f"deterministic time {self.dtime}, {self.workers} workers"
+            + (f", without {self.disable}" if self.disable else ", all constraint groups")
         )
 
 
