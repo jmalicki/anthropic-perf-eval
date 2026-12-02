@@ -207,8 +207,14 @@ impl Pass for CpSatSchedulePass {
         } else {
             cpsat_result.cycle_assignments.clone()
         };
-        let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> =
-            ctx.ops.iter().map(|o| (o.id, o.dep_ids.iter().copied().collect())).collect();
+        let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx
+            .ops
+            .iter()
+            .map(|o| {
+                let on_fma = ctx.final_decisions.select_choice_encoding.get(&o.id) == Some(&crate::types::SelectChoiceEncoding::Fma);
+                (o.id, o.deps_of_chosen_form(on_fma).collect())
+            })
+            .collect();
 
         ctx.cpsat_extra = Some(CpSatExtra {
             empty_cycle_count: cpsat_result.empty_cycle_count,

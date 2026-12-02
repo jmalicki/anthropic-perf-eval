@@ -25,7 +25,7 @@
 
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
-use crate::types::{MemEdgeKind, MemLocation, MemRegion, Opcode, PrecedenceOffset, SsaOp};
+use crate::types::{MemEdgeKind, MemLocation, MemOffset, MemRegion, Opcode, PrecedenceOffset, SsaOp};
 
 /// Counts from one [`compute_memory_dependencies`] run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -38,15 +38,22 @@ pub struct MemDepStats {
     pub implied: usize,
     /// Candidates kept in `mem_deps`
     pub kept: usize,
+    /// Pairs aliasing only an unobserved sink, excluded before candidate generation.
+    pub dead_sink_waw: usize,
 }
 
 impl MemDepStats {
     /// One line for verbose output.
     pub fn summary(&self) -> String {
-        format!(
+        let counts = format!(
             "memory edges: {} computed, {} implied by data dependencies, {} kept ({} memory ops)",
             self.computed, self.implied, self.kept, self.memory_ops
-        )
+        );
+        if self.dead_sink_waw == 0 {
+            counts
+        } else {
+            format!("{counts}; {} dead sink WAW pairs", self.dead_sink_waw)
+        }
     }
 }
 
@@ -121,6 +128,97 @@ fn capped_path_latency_to(
     Ok(best)
 }
 
+/// Verify that the alias classifier accounts for every possible overlap with
+/// indices and values on both supported layouts. Otherwise a read
+/// outside the interval could move across its boundary using a missing ordering edge.
+fn region_contains_access(opcode: Opcode, loc: MemLocation, nodes: usize, batch: usize) -> bool {
+    let width = match opcode {
+        Opcode::Vload | Opcode::Vstore => crate::types::VLEN as u32,
+        Opcode::Load | Opcode::LoadOffset | Opcode::Store => 1,
+        _ => return false,
+    };
+    if loc.width != width {
+        return false;
+    }
+    let (lo, hi) = loc.word_range();
+    let n = nodes as i64;
+    let b = batch as i64;
+    let within = |min, max| min <= lo && lo < hi && hi <= max;
+    match loc.region {
+        // A header vector may overread the tree root on frozen7. Both header
+        // widths place all indices and values beyond the lower bound 7+n.
+        MemRegion::Header => within(0, 7 + n),
+        MemRegion::Tree => within(0, n),
+        MemRegion::Indices | MemRegion::Values => within(0, b),
+        MemRegion::ExtraRoom => lo >= 0 && lo < hi,
+        MemRegion::TreeAndIndexTail => within(-n, b),
+        MemRegion::InputStorage { batch_size } => batch_size == batch && within(0, 2 * b),
+        MemRegion::SplitPacket { batch_size, tree_start, tree_end } => {
+            batch_size == batch
+                && within(0, 2 * b)
+                && tree_start >= 0
+                && tree_start < tree_end
+                && tree_end - 1 + i64::from(width) <= n
+        }
+    }
+}
+
+/// Source index to the first definite restore of the conditional store's second word.
+/// A possibly aliasing read before that restore prevents the certificate. The whole
+/// program must be straight-line, with no yield or intermediate observation.
+fn unobserved_sink_restores(ops: &[SsaOp], memory: &[(usize, MemLocation, bool)]) -> HashMap<usize, usize> {
+    let mut restores = HashMap::new();
+    if ops.iter().any(|op| {
+        matches!(op.opcode, Opcode::Pause | Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::DebugPrint)
+    }) {
+        return restores;
+    }
+    for (index, &(src, loc, _)) in memory.iter().enumerate() {
+        let MemOffset::Pair { first, second } = loc.offset else {
+            continue;
+        };
+        if ops[src].opcode != Opcode::Store
+            || loc.width != 1
+            || first == second
+            || !matches!(loc.region, MemRegion::Indices | MemRegion::Values)
+        {
+            continue;
+        }
+        let sink = MemLocation::word(loc.region, second);
+        for &(target, other, writes) in &memory[index + 1..] {
+            if !sink.may_alias(&other) {
+                continue;
+            }
+            if !writes {
+                break;
+            }
+            let width = match ops[target].opcode {
+                Opcode::Vstore => crate::types::VLEN as u32,
+                Opcode::Store => 1,
+                _ => continue,
+            };
+            if other.region == sink.region && matches!(other.offset, MemOffset::Const(_)) && other.width == width {
+                let (lo, hi) = other.word_range();
+                if lo <= second && second < hi {
+                    restores.insert(src, target);
+                    break;
+                }
+            }
+        }
+    }
+    restores
+}
+
+/// These two exact one-word stores overlap only when both choose the sink.
+fn same_sink_only(src: MemLocation, tgt: MemLocation) -> bool {
+    match (src.offset, tgt.offset) {
+        (MemOffset::Pair { first: a, second: s }, MemOffset::Pair { first: b, second: t }) => {
+            src.region == tgt.region && src.width == 1 && tgt.width == 1 && s == t && a != b && a != s && b != s
+        }
+        _ => false,
+    }
+}
+
 /// Compute exact main-memory edges and keep those the data dependencies do not imply.
 ///
 /// Clears and recomputes `mem_deps` on every op. Must run after `compute_ssa_dependencies`
@@ -133,6 +231,15 @@ fn capped_path_latency_to(
 /// The counts, or an error naming a memory op without a location (or a non-memory op with
 /// one, or a dependency that does not point backwards).
 pub fn compute_memory_dependencies(ops: &mut [SsaOp]) -> Result<MemDepStats, String> {
+    compute_memory_dependencies_with_sinks(ops, None)
+}
+
+/// Both native schedulers consume the resulting edges. A covering store always
+/// retains its WAW edge from every conditional store, and reads keep RAW/WAR.
+pub fn compute_memory_dependencies_with_sinks(
+    ops: &mut [SsaOp],
+    shape: Option<(usize, usize)>,
+) -> Result<MemDepStats, String> {
     for op in ops.iter_mut() {
         op.mem_deps.clear();
     }
@@ -162,6 +269,14 @@ pub fn compute_memory_dependencies(ops: &mut [SsaOp]) -> Result<MemDepStats, Str
     }
     let mut stats = MemDepStats { memory_ops: mem_ops.len(), ..Default::default() };
 
+    let restores = if shape
+        .is_some_and(|(n, b)| mem_ops.iter().all(|&(i, loc, _)| region_contains_access(ops[i].opcode, loc, n, b)))
+    {
+        unobserved_sink_restores(ops, &mem_ops)
+    } else {
+        HashMap::new()
+    };
+
     // Candidate edges by target index; sources in increasing index order.
     let mut candidates: BTreeMap<usize, Vec<(usize, MemEdgeKind)>> = BTreeMap::new();
     for (j, &(tgt, tgt_loc, tgt_writes)) in mem_ops.iter().enumerate() {
@@ -173,6 +288,14 @@ pub fn compute_memory_dependencies(ops: &mut [SsaOp]) -> Result<MemDepStats, Str
                 (true, true) => MemEdgeKind::Waw,
             };
             if !src_loc.may_alias(&tgt_loc) {
+                continue;
+            }
+            if kind == MemEdgeKind::Waw
+                && ops[tgt].opcode == Opcode::Store
+                && restores.get(&src).is_some_and(|&cover| tgt < cover)
+                && same_sink_only(src_loc, tgt_loc)
+            {
+                stats.dead_sink_waw += 1;
                 continue;
             }
             candidates.entry(tgt).or_default().push((src, kind));
@@ -363,6 +486,29 @@ pub(crate) mod test_programs {
     use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
     use crate::types::{MemLocation, MemRegion, Opcode, SsaOp};
 
+    /// A warm slice: the input registers hold two conditional bank/sink addresses,
+    /// an unconditional sink address, and one payload per store.
+    pub(crate) fn sink_stores() -> Vec<SsaOp> {
+        use crate::types::{Engine, MemOffset, Operand, VReg};
+        let locations =
+            [MemOffset::Pair { first: 0, second: 8 }, MemOffset::Pair { first: 16, second: 8 }, MemOffset::Const(8)];
+        locations
+            .into_iter()
+            .enumerate()
+            .map(|(id, offset)| {
+                let mut op = SsaOp::new(
+                    id,
+                    Engine::Store,
+                    Opcode::Store,
+                    None,
+                    vec![Operand::VReg(VReg::scalar(id as u32 + 1)), Operand::VReg(VReg::scalar(id as u32 + 4))],
+                );
+                op.mem_loc = Some(MemLocation { region: MemRegion::Values, offset, width: 1 });
+                op
+            })
+            .collect()
+    }
+
     /// Op indices of [`store_load_same_word`].
     #[derive(Debug, Clone, Copy)]
     pub(crate) struct StoreLoadSameWord {
@@ -437,6 +583,82 @@ mod tests {
     use super::*;
     use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
     use crate::types::{MemOffset, MemRegion, VLEN};
+
+    #[test]
+    fn dead_sink_requires_an_exact_unobserved_restore_and_distinct_banks() {
+        use super::test_programs::sink_stores;
+        let mut ops = sink_stores();
+        let stats = compute_memory_dependencies_with_sinks(&mut ops, Some((2047, 256))).unwrap();
+        assert_eq!(stats.dead_sink_waw, 1);
+        assert!(ops[1].mem_deps.is_empty());
+        assert_eq!(ops[2].mem_deps, vec![(0, MemEdgeKind::Waw), (1, MemEdgeKind::Waw)]);
+
+        let mut no_restore = sink_stores();
+        no_restore.pop();
+        let mut shared_bank = sink_stores();
+        shared_bank[1].mem_loc = shared_bank[0].mem_loc;
+        let mut possible_restore = sink_stores();
+        possible_restore[2].mem_loc.as_mut().unwrap().offset = MemOffset::Pair { first: 8, second: 9 };
+        let mut oversized_restore = sink_stores();
+        oversized_restore[2].mem_loc = Some(MemLocation::block(MemRegion::Values, 1, 8));
+        let mut overread = sink_stores();
+        let mut read = overread[0].clone();
+        read.id = 3;
+        read.opcode = Opcode::Vload;
+        read.engine = crate::types::Engine::Load;
+        read.mem_loc = Some(MemLocation::block(MemRegion::Values, 1, 8));
+        overread.insert(2, read);
+        // A nominal indices VLOAD crosses into Values[8] even after the
+        // covering store. Without a physical alias edge it can float earlier.
+        let mut physical = sink_stores();
+        let mut cross = overread[2].clone();
+        cross.mem_loc = Some(MemLocation::block(MemRegion::Indices, 258, 8));
+        physical.push(cross.clone());
+        let mut undersized = sink_stores();
+        cross.mem_loc = Some(MemLocation::word(MemRegion::Values, 1));
+        undersized.insert(2, cross);
+        let mut pause = sink_stores();
+        let mut parked = SsaOp::new(3, crate::types::Engine::Flow, Opcode::Pause, None, vec![]);
+        // A pause after the stores observes the sink before its restoration.
+        pause.insert(2, parked.clone());
+        // With no eligibility, the pre-existing pause rules reject stores before a pause.
+        assert!(compute_memory_dependencies_with_sinks(&mut pause, Some((2047, 256))).is_err());
+        parked.opcode = Opcode::Halt;
+        let mut early_exit = sink_stores();
+        early_exit.insert(2, parked);
+        for mut unsafe_ops in
+            [no_restore, shared_bank, possible_restore, oversized_restore, overread, early_exit, physical, undersized]
+        {
+            let stats = compute_memory_dependencies_with_sinks(&mut unsafe_ops, Some((2047, 256))).unwrap();
+            assert_eq!(stats.dead_sink_waw, 0);
+            assert!(unsafe_ops[1].mem_deps.contains(&(0, MemEdgeKind::Waw)));
+        }
+    }
+
+    #[test]
+    fn tree_window_overrun_disables_relaxation_in_every_epoch() {
+        use super::test_programs::sink_stores;
+        for position in 0..=3 {
+            let mut ops = sink_stores();
+            let locs = [
+                MemOffset::Pair { first: 8, second: 0 },
+                MemOffset::Pair { first: 16, second: 0 },
+                MemOffset::Const(0),
+            ];
+            for (op, offset) in ops.iter_mut().zip(locs) {
+                op.mem_loc = Some(MemLocation { region: MemRegion::Indices, offset, width: 1 });
+            }
+            let mut read = ops[0].clone();
+            read.id = 3;
+            read.opcode = Opcode::Vload;
+            read.engine = crate::types::Engine::Load;
+            read.mem_loc = Some(MemLocation::block(MemRegion::Tree, 2044, 8));
+            ops.insert(position, read);
+            let stats = compute_memory_dependencies_with_sinks(&mut ops, Some((2047, 256))).unwrap();
+            assert_eq!(stats.dead_sink_waw, 0);
+            assert!(ops.iter().find(|op| op.id == 1).unwrap().mem_deps.contains(&(0, MemEdgeKind::Waw)));
+        }
+    }
 
     /// Alias decision: same region and overlapping word ranges; a data-dependent offset covers
     /// its whole range; different regions never alias.
@@ -517,7 +739,7 @@ mod tests {
         for &s in &stores {
             assert!(ops[s].mem_deps.is_empty(), "the scatter stores write distinct words");
         }
-        assert_eq!(stats, MemDepStats { memory_ops: 11, computed: 17, implied: 0, kept: 17 });
+        assert_eq!(stats, MemDepStats { memory_ops: 11, computed: 17, implied: 0, kept: 17, dead_sink_waw: 0 });
         assert_eq!((MemEdgeKind::Raw.latency(), MemEdgeKind::War.latency(), MemEdgeKind::Waw.latency()), (1, 0, 1));
     }
 

@@ -1482,6 +1482,19 @@ pub struct SsaOp {
     /// dead store even when no op of the cut reads its destination. `false` for every op the
     /// emitter builds.
     pub live_out: bool,
+
+    /// SelectChoice with a precomputed delta only: the subset of `dep_ids` whose values this
+    /// op reads only on its vselect form (the producers of its true arm). The multiply-add form,
+    /// `cond * delta + false`, never reads the true arm, so these edges hold only when the
+    /// vselect form is chosen: an encoding's dependencies are per alternative, not per op.
+    /// Set by `compute_ssa_dependencies`; empty otherwise.
+    pub vselect_only_deps: std::collections::BTreeSet<usize>,
+
+    /// SelectChoice with a precomputed delta only: producers of the delta that the op reads
+    /// only on its multiply-add form. Not in `dep_ids` (the vselect form does not read the
+    /// delta, and the true arm, `false + delta`, orders it on that form). Set by
+    /// `compute_ssa_dependencies`; empty otherwise.
+    pub fma_only_deps: std::collections::BTreeSet<usize>,
 }
 
 // ============================================================================
@@ -1805,6 +1818,9 @@ impl SsaOp {
             region: None,
             earliest_issue: None,
             live_out: false,
+
+            vselect_only_deps: std::collections::BTreeSet::new(),
+            fma_only_deps: std::collections::BTreeSet::new(),
         }
     }
 
@@ -1826,6 +1842,42 @@ impl SsaOp {
     /// Get all VRegs read by this op
     pub fn reads(&self) -> impl Iterator<Item = VReg> + '_ {
         self.srcs.iter().filter_map(|op| op.as_vreg())
+    }
+
+    /// `dep_ids` that hold on every encoding of this op: all of them except the
+    /// vselect-only edges of a delta SelectChoice (`vselect_only_deps`).
+    pub fn hard_deps(&self) -> impl Iterator<Item = usize> + '_ {
+        self.dep_ids.iter().copied().filter(|d| !self.vselect_only_deps.contains(d))
+    }
+
+    /// Dependencies for the selected encoding. A delta select on the FMA form reads its
+    /// delta in place of the true arm. Other ops and the vselect form use `dep_ids`.
+    pub fn deps_of_chosen_form(&self, on_fma: bool) -> impl Iterator<Item = usize> + '_ {
+        self.dep_ids
+            .iter()
+            .copied()
+            .filter(move |d| !(on_fma && self.vselect_only_deps.contains(d)))
+            .chain(self.fma_only_deps.iter().copied().filter(move |_| on_fma))
+    }
+
+    /// The true arm of a SelectChoice with a precomputed delta, when only its vselect form
+    /// reads it: the multiply-add form computes `cond * delta + false` and never reads the true
+    /// arm. None when the op is no such select, or reads the same value otherwise (as its
+    /// condition, false arm, delta or a `keep_live` value).
+    pub fn true_arm_read_only_by_vselect(&self) -> Option<VReg> {
+        if self.opcode != Opcode::SelectChoice || self.srcs.len() != 3 {
+            return None;
+        }
+        let delta = self.delta_vreg?;
+        let true_val = self.srcs[1].as_vreg()?;
+        let read_otherwise = [self.srcs[0].as_vreg(), self.srcs[2].as_vreg(), Some(delta)].contains(&Some(true_val))
+            || self.keep_live.iter().flatten().any(|v| *v == true_val);
+        (!read_otherwise).then_some(true_val)
+    }
+
+    /// Whether this op has dependencies that hold on one encoding only.
+    pub fn has_alternative_deps(&self) -> bool {
+        !self.vselect_only_deps.is_empty() || !self.fma_only_deps.is_empty()
     }
 
     /// Get the destination VReg if any

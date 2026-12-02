@@ -20,6 +20,7 @@ and those tags are the value of the notes. Read a claim's tag before relying on 
 | [cfg-dataflow.md](cfg-dataflow.md) | All-path symbolic replay of kernels with jumps (`verification/cfg_dataflow.py`): indirect-target domains, case-table coverage, merging at rejoins, exact per-path cycles; the switch provider and the public 861 (861 cycles on every path) |
 | [dispatch-rungs.md](dispatch-rungs.md) | Depth-3 record routing as the 861's dispatch, our dispatch prototype, our 895 gather and two select forms: one interface and one specification, every program proved on every path, cycles unloaded and under LOAD- or FLOW-bound background; what the 861 gains (LOAD) and why the native splice lost |
 | [cfg-emitter-interface.md](cfg-emitter-interface.md) | What `--validate` needs from scheduler_rs for a branching kernel: declared case tables, region markers, key-word domains, both header layouts, the per-path cycle report |
+| [native-dispatch-w10.md](native-dispatch-w10.md) | Native dispatch built the 861's way (`native-chain`): proved, matches the 861 encoding in every rung regime; sizing on the 892 (dispatch does not pay while arithmetic and FLOW bind) and the compiler path |
 | [tail-window-cpsat.md](tail-window-cpsat.md) | Deterministic-budget experiment on a pinned tail window of the collapsed greedy schedules, with the model restrictions and warm-start comparison |
 
 Notes on reading them:
