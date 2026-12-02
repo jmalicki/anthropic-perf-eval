@@ -1502,6 +1502,10 @@ impl SsaTickTockKernelBuilder {
                     scratch_pools: ctx.config.compiler.scratch_model.is_pools(),
                     scratch_time: self.cpsat_scratch_time,
                     model_name: Some(format!("section_{}_feasibility", k)),
+                    tuning: crate::cpsat_scheduler::CpsatTuning {
+                        compact_precedence: false,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 };
                 let seg_shift_set: HashSet<usize> = greedy_shifted

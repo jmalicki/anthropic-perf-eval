@@ -139,6 +139,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_horizon_max_latency", "horizon_at_least_max_latency_path"),
     ("cpsat_horizon_num_ops", "horizon_at_least_num_ops"),
     ("cpsat_makespan_interval", "makespan_interval"),
+    ("cpsat_compact_precedence", "compact_precedence"),
     ("cpsat_push_tasks_toward_start", "push_all_tasks_toward_start"),
     ("cpsat_cumulative_propagators", "cumulative_propagators"),
     ("cpsat_ttef_max_intervals", "timetable_edge_finding_max_intervals"),
@@ -928,6 +929,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Raise the horizon (greedy makespan + 20) to the number of ops (default: on). "
                             "--no-cpsat-horizon-num-ops keeps the tight horizon; it relies on the greedy "
                             "schedule being feasible.")
+    group.add_argument("--cpsat-compact-precedence", action=argparse.BooleanOptionalAction, default=None,
+                       help="Remove CP-SAT difference rows implied by retained constraints (default: on).")
     group.add_argument("--cpsat-makespan-interval", action=argparse.BooleanOptionalAction, default=None,
                        help="Add an interval [makespan, horizon) with demand = capacity to each engine "
                             "cumulative, as OR-Tools' rcpsp_sat.py does, so the LP relaxation and energy cuts "

@@ -1,0 +1,565 @@
+{
+  "protocol": {
+    "sequence": "ABBAAB (A=stock, B=compact), each fixture/experiment",
+    "workers": 1,
+    "random_seed": 1,
+    "linearization_level": 0,
+    "presolve_stop_after_presolve": true,
+    "search_stop_after_first_solution": true,
+    "search_max_deterministic_time": 30,
+    "search_max_time_seconds": 1200,
+    "ortools": "9.15.6755",
+    "python": "3.11.14",
+    "note": "Cutoff is applied temporarily to original complete hint minus one; presolve UNKNOWN is expected and reports no search bound. Maximum RSS includes Python/model loading."
+  },
+  "runs": [
+    {
+      "fixture": "full",
+      "experiment": "presolve",
+      "position": 1,
+      "arm": "stock",
+      "model_sha256": "0c9666861574547a74517e22ecedfdc2e2c62e0a743cfb04b0221f20f37dd60d",
+      "hint": 929,
+      "cutoff": 928,
+      "status": "UNKNOWN",
+      "solver_wall_s": 41.149285000000006,
+      "deterministic_s": 2.1459718153672056,
+      "max_rss_bytes": 996179968,
+      "presolved": {
+        "Variables": 74262,
+        "Constraints": 309812,
+        "Terms": 733995
+      },
+      "presolved_constraint_types": {
+        "kBoolAnd": 3,
+        "kBoolOr": 3,
+        "kCumulative": 5,
+        "kExactlyOne": 9,
+        "kInterval": 57309,
+        "kLinMax": 3622,
+        "kLinear2": 235107,
+        "kLinear3": 13751,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "full",
+      "experiment": "presolve",
+      "position": 2,
+      "arm": "compact",
+      "model_sha256": "e4c9341fee286a8b4d60102fa7762b13bc46d76f6b8c68f29f4f1701bf081b7a",
+      "hint": 929,
+      "cutoff": 928,
+      "status": "UNKNOWN",
+      "solver_wall_s": 38.796914,
+      "deterministic_s": 2.12625343636489,
+      "max_rss_bytes": 946339840,
+      "presolved": {
+        "Variables": 74262,
+        "Constraints": 294106,
+        "Terms": 703183
+      },
+      "presolved_constraint_types": {
+        "kBoolAnd": 3,
+        "kBoolOr": 3,
+        "kCumulative": 5,
+        "kExactlyOne": 9,
+        "kInterval": 57309,
+        "kLinMax": 3622,
+        "kLinear2": 219401,
+        "kLinear3": 13751,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "full",
+      "experiment": "presolve",
+      "position": 3,
+      "arm": "compact",
+      "model_sha256": "e4c9341fee286a8b4d60102fa7762b13bc46d76f6b8c68f29f4f1701bf081b7a",
+      "hint": 929,
+      "cutoff": 928,
+      "status": "UNKNOWN",
+      "solver_wall_s": 36.371609,
+      "deterministic_s": 2.12625343636489,
+      "max_rss_bytes": 942866432,
+      "presolved": {
+        "Variables": 74262,
+        "Constraints": 294106,
+        "Terms": 703183
+      },
+      "presolved_constraint_types": {
+        "kBoolAnd": 3,
+        "kBoolOr": 3,
+        "kCumulative": 5,
+        "kExactlyOne": 9,
+        "kInterval": 57309,
+        "kLinMax": 3622,
+        "kLinear2": 219401,
+        "kLinear3": 13751,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "full",
+      "experiment": "presolve",
+      "position": 4,
+      "arm": "stock",
+      "model_sha256": "0c9666861574547a74517e22ecedfdc2e2c62e0a743cfb04b0221f20f37dd60d",
+      "hint": 929,
+      "cutoff": 928,
+      "status": "UNKNOWN",
+      "solver_wall_s": 43.121936000000005,
+      "deterministic_s": 2.1459718153672056,
+      "max_rss_bytes": 996032512,
+      "presolved": {
+        "Variables": 74262,
+        "Constraints": 309812,
+        "Terms": 733995
+      },
+      "presolved_constraint_types": {
+        "kBoolAnd": 3,
+        "kBoolOr": 3,
+        "kCumulative": 5,
+        "kExactlyOne": 9,
+        "kInterval": 57309,
+        "kLinMax": 3622,
+        "kLinear2": 235107,
+        "kLinear3": 13751,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "full",
+      "experiment": "presolve",
+      "position": 5,
+      "arm": "stock",
+      "model_sha256": "0c9666861574547a74517e22ecedfdc2e2c62e0a743cfb04b0221f20f37dd60d",
+      "hint": 929,
+      "cutoff": 928,
+      "status": "UNKNOWN",
+      "solver_wall_s": 40.34922,
+      "deterministic_s": 2.1459718153672056,
+      "max_rss_bytes": 993640448,
+      "presolved": {
+        "Variables": 74262,
+        "Constraints": 309812,
+        "Terms": 733995
+      },
+      "presolved_constraint_types": {
+        "kBoolAnd": 3,
+        "kBoolOr": 3,
+        "kCumulative": 5,
+        "kExactlyOne": 9,
+        "kInterval": 57309,
+        "kLinMax": 3622,
+        "kLinear2": 235107,
+        "kLinear3": 13751,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "full",
+      "experiment": "presolve",
+      "position": 6,
+      "arm": "compact",
+      "model_sha256": "e4c9341fee286a8b4d60102fa7762b13bc46d76f6b8c68f29f4f1701bf081b7a",
+      "hint": 929,
+      "cutoff": 928,
+      "status": "UNKNOWN",
+      "solver_wall_s": 36.220616,
+      "deterministic_s": 2.12625343636489,
+      "max_rss_bytes": 944111616,
+      "presolved": {
+        "Variables": 74262,
+        "Constraints": 294106,
+        "Terms": 703183
+      },
+      "presolved_constraint_types": {
+        "kBoolAnd": 3,
+        "kBoolOr": 3,
+        "kCumulative": 5,
+        "kExactlyOne": 9,
+        "kInterval": 57309,
+        "kLinMax": 3622,
+        "kLinear2": 219401,
+        "kLinear3": 13751,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "presolve",
+      "position": 1,
+      "arm": "stock",
+      "model_sha256": "f752484ba3bf145da57b785dbf2f04d2b8f0ff1c6f10e092870853d23be8fdb6",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "UNKNOWN",
+      "solver_wall_s": 1.1131900000000001,
+      "deterministic_s": 0.043287160999898475,
+      "max_rss_bytes": 198426624,
+      "presolved": {
+        "Variables": 7466,
+        "Constraints": 28455,
+        "Terms": 66542
+      },
+      "presolved_constraint_types": {
+        "kCumulative": 5,
+        "kExactlyOne": 6,
+        "kInterval": 5637,
+        "kLinMax": 224,
+        "kLinear1": 16,
+        "kLinear2": 21497,
+        "kLinear3": 1067,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "presolve",
+      "position": 2,
+      "arm": "compact",
+      "model_sha256": "469f88c931d42bd682761da56eb51ee6e7008f12949f4c6717eb43f629855aaa",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "UNKNOWN",
+      "solver_wall_s": 0.9727640000000001,
+      "deterministic_s": 0.043293146999898405,
+      "max_rss_bytes": 191004672,
+      "presolved": {
+        "Variables": 7466,
+        "Constraints": 28408,
+        "Terms": 66697
+      },
+      "presolved_constraint_types": {
+        "kCumulative": 5,
+        "kExactlyOne": 6,
+        "kInterval": 5637,
+        "kLinMax": 224,
+        "kLinear1": 16,
+        "kLinear2": 21450,
+        "kLinear3": 1067,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "presolve",
+      "position": 3,
+      "arm": "compact",
+      "model_sha256": "469f88c931d42bd682761da56eb51ee6e7008f12949f4c6717eb43f629855aaa",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "UNKNOWN",
+      "solver_wall_s": 1.073495,
+      "deterministic_s": 0.04329314699989841,
+      "max_rss_bytes": 192036864,
+      "presolved": {
+        "Variables": 7466,
+        "Constraints": 28408,
+        "Terms": 66697
+      },
+      "presolved_constraint_types": {
+        "kCumulative": 5,
+        "kExactlyOne": 6,
+        "kInterval": 5637,
+        "kLinMax": 224,
+        "kLinear1": 16,
+        "kLinear2": 21450,
+        "kLinear3": 1067,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "presolve",
+      "position": 4,
+      "arm": "stock",
+      "model_sha256": "f752484ba3bf145da57b785dbf2f04d2b8f0ff1c6f10e092870853d23be8fdb6",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "UNKNOWN",
+      "solver_wall_s": 1.077484,
+      "deterministic_s": 0.043287160999898475,
+      "max_rss_bytes": 194347008,
+      "presolved": {
+        "Variables": 7466,
+        "Constraints": 28455,
+        "Terms": 66542
+      },
+      "presolved_constraint_types": {
+        "kCumulative": 5,
+        "kExactlyOne": 6,
+        "kInterval": 5637,
+        "kLinMax": 224,
+        "kLinear1": 16,
+        "kLinear2": 21497,
+        "kLinear3": 1067,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "presolve",
+      "position": 5,
+      "arm": "stock",
+      "model_sha256": "f752484ba3bf145da57b785dbf2f04d2b8f0ff1c6f10e092870853d23be8fdb6",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "UNKNOWN",
+      "solver_wall_s": 1.1031870000000001,
+      "deterministic_s": 0.043287160999898475,
+      "max_rss_bytes": 194396160,
+      "presolved": {
+        "Variables": 7466,
+        "Constraints": 28455,
+        "Terms": 66542
+      },
+      "presolved_constraint_types": {
+        "kCumulative": 5,
+        "kExactlyOne": 6,
+        "kInterval": 5637,
+        "kLinMax": 224,
+        "kLinear1": 16,
+        "kLinear2": 21497,
+        "kLinear3": 1067,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "presolve",
+      "position": 6,
+      "arm": "compact",
+      "model_sha256": "469f88c931d42bd682761da56eb51ee6e7008f12949f4c6717eb43f629855aaa",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "UNKNOWN",
+      "solver_wall_s": 0.9183610000000001,
+      "deterministic_s": 0.04329314699989841,
+      "max_rss_bytes": 190791680,
+      "presolved": {
+        "Variables": 7466,
+        "Constraints": 28408,
+        "Terms": 66697
+      },
+      "presolved_constraint_types": {
+        "kCumulative": 5,
+        "kExactlyOne": 6,
+        "kInterval": 5637,
+        "kLinMax": 224,
+        "kLinear1": 16,
+        "kLinear2": 21450,
+        "kLinear3": 1067,
+        "kLinearN": 2,
+        "kNoOverlap": 1
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "search",
+      "position": 1,
+      "arm": "stock",
+      "model_sha256": "f752484ba3bf145da57b785dbf2f04d2b8f0ff1c6f10e092870853d23be8fdb6",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "FEASIBLE",
+      "solver_wall_s": 2.1473340000000003,
+      "deterministic_s": 0.317535495997056,
+      "max_rss_bytes": 294010880,
+      "objective": 138.0,
+      "bound": 90.0,
+      "branches": 4253,
+      "conflicts": 121,
+      "propagations": {
+        "num_binary_propagations": 525,
+        "num_integer_propagations": 2171477
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "search",
+      "position": 2,
+      "arm": "compact",
+      "model_sha256": "469f88c931d42bd682761da56eb51ee6e7008f12949f4c6717eb43f629855aaa",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "FEASIBLE",
+      "solver_wall_s": 2.0607640000000003,
+      "deterministic_s": 0.3175409779970547,
+      "max_rss_bytes": 291078144,
+      "objective": 138.0,
+      "bound": 90.0,
+      "branches": 4253,
+      "conflicts": 121,
+      "propagations": {
+        "num_binary_propagations": 525,
+        "num_integer_propagations": 2171477
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "search",
+      "position": 3,
+      "arm": "compact",
+      "model_sha256": "469f88c931d42bd682761da56eb51ee6e7008f12949f4c6717eb43f629855aaa",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "FEASIBLE",
+      "solver_wall_s": 2.005736,
+      "deterministic_s": 0.3175409779970547,
+      "max_rss_bytes": 291340288,
+      "objective": 138.0,
+      "bound": 90.0,
+      "branches": 4253,
+      "conflicts": 121,
+      "propagations": {
+        "num_binary_propagations": 525,
+        "num_integer_propagations": 2171477
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "search",
+      "position": 4,
+      "arm": "stock",
+      "model_sha256": "f752484ba3bf145da57b785dbf2f04d2b8f0ff1c6f10e092870853d23be8fdb6",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "FEASIBLE",
+      "solver_wall_s": 2.1628000000000003,
+      "deterministic_s": 0.317535495997056,
+      "max_rss_bytes": 293830656,
+      "objective": 138.0,
+      "bound": 90.0,
+      "branches": 4253,
+      "conflicts": 121,
+      "propagations": {
+        "num_binary_propagations": 525,
+        "num_integer_propagations": 2171477
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "search",
+      "position": 5,
+      "arm": "stock",
+      "model_sha256": "f752484ba3bf145da57b785dbf2f04d2b8f0ff1c6f10e092870853d23be8fdb6",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "FEASIBLE",
+      "solver_wall_s": 2.227246,
+      "deterministic_s": 0.317535495997056,
+      "max_rss_bytes": 293961728,
+      "objective": 138.0,
+      "bound": 90.0,
+      "branches": 4253,
+      "conflicts": 121,
+      "propagations": {
+        "num_binary_propagations": 525,
+        "num_integer_propagations": 2171477
+      }
+    },
+    {
+      "fixture": "r4",
+      "experiment": "search",
+      "position": 6,
+      "arm": "compact",
+      "model_sha256": "469f88c931d42bd682761da56eb51ee6e7008f12949f4c6717eb43f629855aaa",
+      "hint": 139,
+      "cutoff": 138,
+      "status": "FEASIBLE",
+      "solver_wall_s": 2.0231090000000003,
+      "deterministic_s": 0.3175409779970547,
+      "max_rss_bytes": 290930688,
+      "objective": 138.0,
+      "bound": 90.0,
+      "branches": 4253,
+      "conflicts": 121,
+      "propagations": {
+        "num_binary_propagations": 525,
+        "num_integer_propagations": 2171477
+      }
+    }
+  ],
+  "full_search_pair": {
+    "stock": {
+      "arm": "full",
+      "best_bound": 886.0,
+      "bound_scope": "full cutoff model",
+      "choice_variables_pinned": 0,
+      "config": {
+        "dtime": 30.0,
+        "linearization_level": 0,
+        "seed": 1,
+        "stop_after_first_solution": true,
+        "wall": 1200.0,
+        "workers": 1
+      },
+      "cutoff": 928,
+      "deterministic_s": 5.27132752251159,
+      "elapsed_s": 590.658090500001,
+      "fixed_ops": 0,
+      "free_ops": 13203,
+      "hint_makespan": 929,
+      "model_sha256": "0c9666861574547a74517e22ecedfdc2e2c62e0a743cfb04b0221f20f37dd60d",
+      "num_branches": 52741,
+      "num_conflicts": 0,
+      "objective": 928.0,
+      "ortools": "9.15.6755",
+      "pinned_variables": 0,
+      "python": "3.11.14",
+      "solution_makespan": 928,
+      "status": "FEASIBLE",
+      "suffix_start": null,
+      "suffix_width": null,
+      "tightened_issue_domains": 0,
+      "wall_s": 590.6099280000001
+    },
+    "compact": {
+      "arm": "full",
+      "best_bound": 886.0,
+      "bound_scope": "full cutoff model",
+      "choice_variables_pinned": 0,
+      "config": {
+        "dtime": 30.0,
+        "linearization_level": 0,
+        "seed": 1,
+        "stop_after_first_solution": true,
+        "wall": 1200.0,
+        "workers": 1
+      },
+      "cutoff": 928,
+      "deterministic_s": 5.1683759825061415,
+      "elapsed_s": 595.3480895419998,
+      "fixed_ops": 0,
+      "free_ops": 13203,
+      "hint_makespan": 929,
+      "model_sha256": "e4c9341fee286a8b4d60102fa7762b13bc46d76f6b8c68f29f4f1701bf081b7a",
+      "num_branches": 52741,
+      "num_conflicts": 0,
+      "objective": 928.0,
+      "ortools": "9.15.6755",
+      "pinned_variables": 0,
+      "python": "3.11.14",
+      "solution_makespan": 928,
+      "status": "FEASIBLE",
+      "suffix_start": null,
+      "suffix_width": null,
+      "tightened_issue_domains": 0,
+      "wall_s": 595.317216
+    }
+  }
+}

@@ -165,6 +165,8 @@ pub mod validation;
 pub mod bounds;
 pub mod model;
 pub(crate) mod op_times;
+#[cfg(feature = "cpsat")]
+mod precedence_compaction;
 pub(crate) mod makespan_rows;
 pub(crate) mod resource_bounds;
 pub(crate) mod group_symmetry;
