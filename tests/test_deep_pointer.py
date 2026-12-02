@@ -81,6 +81,8 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
     assert stats["deep_pointer_start_prefix"][3] == start_count
     assert sum(stats["deep_pointer_start_prefix"]) == start_count
     if choice:
+        from verification.kernel_dataflow import check, format_report
+
         schedule = json.loads((tmp_path / "schedule.json").read_text())
         assert any(
             op["opcode"] == "select_choice"
@@ -89,6 +91,8 @@ def test_pointer_chain_covers_leaf_boundaries_and_wrap(tmp_path, mode, isa):
             and (op.get("source_info") or {}).get("round") == 3
             for op in schedule["ssa_ops"]
         )
+        report = check(instructions, schedule)
+        assert report.ok, format_report(report)
     if mixed:
         schedule = json.loads((tmp_path / "schedule.json").read_text())
         payloads = {0: [], 1: []}
