@@ -656,7 +656,7 @@ mod tree_span_tests {
     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
         PacketTable {
             depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
-            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None,
+            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None, bilinear: None,
         }
     }
 
