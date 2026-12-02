@@ -132,6 +132,8 @@ def issue_order_neighborhood(model, *, keep_order=True, scratch_tracks=False, re
                 heappush(tracks, (end, track, ref))
         chains.extend(pairs)
         engines[row.name] = {"row": index, "active": len(active), "precedences": len(pairs)}
+    if scratch_tracks and "cumul_scratch" not in engines:
+        raise ValueError("scratch tracks require a fixed-capacity aggregate cumul_scratch row")
     if not engines:
         raise ValueError("no scheduling-engine cumulatives found")
     for v in guards:
@@ -179,7 +181,9 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--modes-only", action="store_true", help="keep the original capacities for a matched control")
     parser.add_argument(
-        "--scratch-tracks", action="store_true", help="order each scratch word across variable lifetimes"
+        "--scratch-tracks",
+        action="store_true",
+        help="order each scratch word across variable lifetimes in a fixed-capacity aggregate cumul_scratch row",
     )
     parser.add_argument(
         "--release-for", type=int, help="release order edges on paths exceeding this horizon; keep original capacities"

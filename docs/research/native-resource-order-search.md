@@ -62,7 +62,16 @@ At 922 the construction adds 17,854 order edges. Of those, 16,741 lie on a
 critical path. The one-edge cut releases two successive FLOW issues at cycles
 910 and 911. For the 922 and 884 starts CP-SAT closes the target decision in
 presolve at 0 reported deterministic units after domain propagation. Both
-proofs apply only with the remaining orders and issue modes fixed. The native
+proofs apply only with the remaining orders and issue modes fixed.
+
+The propagated domains expose the physical conflicts directly. The 921
+decision forces two mandatory FLOW operations (`c11638`, `c11643`) to cycle
+910 on a one-slot engine. In the 883 decision those same operations collide at
+872. Seven VALU issues are forced into six slots at cycle 869, and three stores
+into two slots at cycle 882. Breaking a longest timing path can simply move its
+operations into an already full cycle. A repair needs to free the operations
+that force those times, or change an available implementation elsewhere.
+The native
 886-, 885- and 884-cycle schedules independently demonstrate that 921 is
 reachable on the original graph. The 883 decision remains open there.
 

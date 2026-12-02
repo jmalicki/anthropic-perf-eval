@@ -1,4 +1,5 @@
 from ortools.sat import cp_model_pb2
+import pytest
 
 from scripts.research.issue_order_repair import issue_order_neighborhood
 from scripts.research.temporal_domain_closure import temporal_bounds
@@ -87,8 +88,6 @@ def test_weighted_scratch_tracks_keep_live_ranges_disjoint():
 
 
 def test_mandatory_path_cannot_be_cut():
-    import pytest
-
     model = _calendar()
     row = model.constraints.add(name="required source order").linear
     row.vars.extend([0, 1])
@@ -96,3 +95,8 @@ def test_mandatory_path_cannot_be_cut():
     row.domain.extend([1, 2**63 - 1])
     with pytest.raises(ValueError, match="mandatory path"):
         issue_order_neighborhood(model, release_for=2, minimum_cut=True)
+
+
+def test_scratch_tracks_require_a_supported_aggregate():
+    with pytest.raises(ValueError, match="aggregate cumul_scratch"):
+        issue_order_neighborhood(_calendar(), scratch_tracks=True)
