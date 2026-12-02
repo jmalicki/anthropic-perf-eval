@@ -29,6 +29,7 @@ the live-out is now the stored state, not the next round's hash input.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import random
 import sys
@@ -107,8 +108,30 @@ def find_live_outs(tape: dict, groups: int, rounds: int, seeds=(1, 2, 3)) -> tup
     for d in RESTORE_CANDIDATES:
         found = {i: common.get((d, i)) for i in items}
         if all(found.values()):
-            return {i: nodes[0] for i, nodes in found.items()}, d
+            return {i: node for g in range(groups) for i, node in _group_live_outs(found, g).items()}, d
     raise ValueError(f"round {rounds}: no restore constant gives a live-out for every item of {groups} groups")
+
+
+def _group_live_outs(found: dict, group: int) -> dict:
+    """One group's live-outs. Prefer one slot that writes all 8 lanes in order (the tape's own
+    vector for the group): picking each lane's first holder separately can take lanes from
+    different vectors, and a later op of the same group then overwrites an earlier pick before
+    the group's store (865, 8 groups, 4 rounds). Otherwise each lane's first holder."""
+    lanes = [VLEN * group + lane for lane in range(VLEN)]
+    by_slot: dict = {}
+    for lane, item in enumerate(lanes):
+        for node in found[item]:
+            by_slot.setdefault(node[0], {})[lane] = node
+    whole = [
+        (slot, nodes)
+        for slot, nodes in by_slot.items()
+        if len(nodes) == VLEN
+        and [nodes[lane][1][1] for lane in range(VLEN)] == list(range(nodes[0][1][1], nodes[0][1][1] + VLEN))
+    ]
+    if whole:
+        _, nodes = min(whole, key=lambda entry: min(found[lanes[0]].index(entry[1][0]), 1 << 30))
+        return {item: nodes[lane] for lane, item in enumerate(lanes)}
+    return {item: found[item][0] for item in lanes}
 
 
 def slice_prefix(tape: dict, live_outs: dict, *, stable: int = 8, max_seeds: int = 128):
@@ -146,16 +169,23 @@ def touched_words(bundles: list[dict]) -> set[int]:
 
 
 def store_ops(
-    live_addr: dict[int, int], groups: int, restore: int, used: set[int]
-) -> tuple[list[dict], dict[int, list[dict]]]:
-    """(head, per-group bundles), one op per bundle in dependency order, that store the live-outs
-    to values[0:8G]. The head reads the values pointer before the slice runs (public tapes may
-    overwrite the header: the 880 stores into header words) and broadcasts the restore constant;
-    each group's ops XOR its live-outs into fresh words (the live-out words stay untouched) and
-    store them."""
+    live_addr: dict[int, int], groups: int, restore: int, used: set[int], one_slot: dict[int, bool] | None = None
+) -> tuple[list[dict], dict[int, list], dict[int, list[dict]]]:
+    """(head, captures, stores), one op per bundle. The head reads the values pointer before the
+    slice runs (public tapes may overwrite the header: the 880 stores into header words) and
+    broadcasts the restore constant. captures[g]: (lane or None, bundle) copying the group's
+    live-outs, restore constant XORed in, into a fresh vector (None: one vector op after the
+    group's last live-out, when one slot writes all 8 lanes contiguously; else one ALU op per lane
+    right after that lane's live-out). stores[g]: the address and the VSTORE of that vector."""
+    one_slot = one_slot if one_slot is not None else {}
     vectors = (w for w in range(VLEN, frozen.SCRATCH_SIZE - VLEN, VLEN) if not used & set(range(w, w + VLEN)))
-    k_vector = next(vectors)
-    group_vectors = [next(vectors) for _ in range(groups)]
+    found = list(itertools.islice(vectors, groups + 1))
+    if len(found) < groups + 1:
+        raise ValueError(
+            f"UNAVAILABLE: the slice leaves {len(found)} free aligned 8-word blocks in scratch; the store "
+            f"path needs {groups + 1} (one capture vector per group and the restore constant)"
+        )
+    k_vector, group_vectors = found[0], found[1:]
     for w in (k_vector, *group_vectors):
         used = used | set(range(w, w + VLEN))
     free = (w for w in range(1, frozen.SCRATCH_SIZE) if w not in used)
@@ -163,45 +193,51 @@ def store_ops(
     head = [("load", ("const", six, 6)), ("load", ("load", pointer, six))]
     if restore:
         head += [("load", ("const", k_scalar, restore)), ("valu", ("vbroadcast", k_vector, k_scalar))]
-    per_group = {}
+    captures, stores = {}, {}
     for g in range(groups):
         lanes = [live_addr[VLEN * g + lane] for lane in range(VLEN)]
         offset, address, out = next(free), next(free), group_vectors[g]
-        ops = [("load", ("const", offset, VLEN * g)), ("alu", ("+", address, pointer, offset))]
-        if lanes == list(range(lanes[0], lanes[0] + VLEN)):
-            if restore:
-                ops += [("valu", ("^", out, lanes[0], k_vector)), ("store", ("vstore", address, out))]
-            else:
-                ops.append(("store", ("vstore", address, lanes[0])))
-        else:  # gather the lanes (scratch word 0 is always 0)
-            for lane, word in enumerate(lanes):
-                ops.append(("alu", ("^", out + lane, word, k_scalar) if restore else ("+", out + lane, word, 0)))
-            ops.append(("store", ("vstore", address, out)))
-        per_group[g] = [{engine: [list(slot)]} for engine, slot in ops]
-    return [{engine: [list(slot)]} for engine, slot in head], per_group
+        if one_slot.get(g, True) and restore and lanes == list(range(lanes[0], lanes[0] + VLEN)):
+            captures[g] = [(None, {"valu": [["^", out, lanes[0], k_vector]]})]
+        else:  # per lane, right after that lane's live-out (scratch word 0 is always 0)
+            captures[g] = [
+                (lane, {"alu": [list(("^", out + lane, word, k_scalar) if restore else ("+", out + lane, word, 0))]})
+                for lane, word in enumerate(lanes)
+            ]
+        stores[g] = [
+            {"load": [["const", offset, VLEN * g]]},
+            {"alu": [["+", address, pointer, offset]]},
+            {"store": [["vstore", address, out]]},
+        ]
+    return [{engine: [list(slot)]} for engine, slot in head], captures, stores
 
 
 def with_stores(tape: dict, kept: set, live_outs: dict, groups: int, restore: int) -> list[dict]:
-    """The thinned slice in original order with each group's stores right after the bundle that
-    writes the group's last live-out (a later slice op may reuse the live-out words)."""
+    """The thinned slice in original order. Each group's live-outs are copied (restore constant
+    XORed in) into a fresh vector right after they are written: a later slice op may reuse the
+    live-out words. The stores to values[0:8G] come after the whole slice: a public tape may stage
+    data through the values array and read it back later (the 865 does)."""
     thinned = thinned_program(tape, kept)
     index, n = {}, 0
     for b, bundle in enumerate(tape["instrs"]):
         if any((b, e, k) in kept for e, slots in bundle.items() for k in range(len(slots))):
             index[b] = n
             n += 1
-    head, per_group = store_ops(
-        {i: node[1][1] for i, node in live_outs.items()}, groups, restore, touched_words(thinned)
+    one_slot = {g: len({live_outs[VLEN * g + lane][0] for lane in range(VLEN)}) == 1 for g in range(groups)}
+    head, captures, stores = store_ops(
+        {i: node[1][1] for i, node in live_outs.items()}, groups, restore, touched_words(thinned), one_slot
     )
     after = {}
     for g in range(groups):
         last = max(index[live_outs[VLEN * g + lane][0][0]] for lane in range(VLEN))
-        after.setdefault(last, []).extend(per_group[g])
+        for lane, bundle in captures[g]:
+            at = last if lane is None else index[live_outs[VLEN * g + lane][0][0]]
+            after.setdefault(at, []).append(bundle)
     program = list(head)
     for t, bundle in enumerate(thinned):
         program.append(bundle)
         program.extend(after.get(t, []))
-    return program
+    return program + [bundle for g in range(groups) for bundle in stores[g]]
 
 
 def check(tape: dict, bundles: list[dict], groups: int, rounds: int, seeds) -> int:
