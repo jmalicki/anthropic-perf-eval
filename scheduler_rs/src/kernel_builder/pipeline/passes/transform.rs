@@ -184,7 +184,7 @@ pub fn apply_transform_with(
             let (program, report, _) = apply_two_bit_path(program, layout()?, None)?;
             rule_outcome((program, report))
         }
-        TransformKind::AffinePacketAddress => rule_outcome(apply_affine_packet_address(program, layout()?, None)?),
+        TransformKind::AffinePacketAddress => rule_outcome(apply_affine_packet_address(program, layout()?, None, false)?),
         TransformKind::TreeAccess => {
             return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
                         TransformPass, first, on a program from the kernel builder"
@@ -332,7 +332,8 @@ impl Pass for TransformPass {
                 let batch = batch_size.ok_or("affine packet address requires the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
                     |nodes| MemoryLayout::problem_with_tree(nodes, batch));
-                rule_outcome(apply_affine_packet_address(program, layout, ctx.config.compiler.affine_packet_limit)?)
+                rule_outcome(apply_affine_packet_address(program, layout, ctx.config.compiler.affine_packet_limit,
+                    ctx.config.spec.select_choice_forms)?)
             } else if t == TransformKind::TwoBitPath {
                 let batch = batch_size.ok_or("two-bit path requires the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),

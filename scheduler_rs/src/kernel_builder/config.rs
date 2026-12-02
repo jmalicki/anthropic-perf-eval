@@ -425,6 +425,10 @@ pub struct ProblemSpec {
     pub shallow_scratch_groups: Vec<usize>,
     /// Number of the twelve leaf muxes per user lowered to shared-delta FMAs.
     pub shallow_scratch_fma_leaves: usize,
+    /// Research, off by default: emit affine-packet-address's two inner selects and the
+    /// window-flow pointer addend as shared-delta SelectChoices (flow or one multiply_add)
+    /// instead of VSELECTs. Changes emission; they return under the alternative-group design.
+    pub select_choice_forms: bool,
     /// Prefix of groups reusing an earlier packet load address at each round.
     pub packet_address_reuse_prefix: Option<Vec<usize>>,
     /// Choose the wider flow-select bias at a three-bit tree-pointer entry.
@@ -496,6 +500,7 @@ impl Default for ProblemSpec {
             packet_family_exclude: Vec::new(),
             shallow_scratch_groups: Vec::new(),
             shallow_scratch_fma_leaves: 0,
+            select_choice_forms: false,
             packet_address_reuse_prefix: None,
             packet_address_flow_bias: false,
             packet_address_full_bias_sites: Vec::new(),

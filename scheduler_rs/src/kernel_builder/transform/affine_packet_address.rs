@@ -310,6 +310,7 @@ pub(crate) fn apply_affine_packet_address(
     program: SsaProgram,
     layout: MemoryLayout,
     limit: Option<usize>,
+    select_choices: bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport {
         rule: RULE,
@@ -346,7 +347,12 @@ pub(crate) fn apply_affine_packet_address(
         select_stamp.symmetry_hint = None;
         let [off0, off1, off2, off3, delta] = *shared
             .entry((site.base_op, site.stride_value))
-            .or_insert_with(|| delta_offsets(&mut surgery, &site));
+            .or_insert_with(|| if select_choices {
+                delta_offsets(&mut surgery, &site)
+            } else {
+                let [a, b, c, d] = offsets(&mut surgery, &site);
+                [a, b, c, d, a]
+            });
         let [b0, b1, b2] = site.bits;
         let low = surgery.fresh(true);
         let high = surgery.fresh(true);
@@ -354,6 +360,9 @@ pub(crate) fn apply_affine_packet_address(
         // Inner selects: SelectChoices with the shared delta (flow VSELECT or one
         // multiply_add, the scheduler's pick); the outer one stays a flow VSELECT.
         let shared_delta = |dest, t, f| {
+            if !select_choices {
+                return op(Engine::Flow, Opcode::Vselect, dest, &[b1, t, f]);
+            }
             let mut select = op(Engine::Flow, Opcode::SelectChoice, dest, &[b1, t, f]);
             select.delta_vreg = Some(delta);
             select.needs_subtraction = true;
@@ -442,7 +451,7 @@ mod tests {
 
     fn assert_refused(program: SsaProgram, message: &str) {
         let before = canonical_ops(&program);
-        let (after, report) = apply_affine_packet_address(program, layout(), None).unwrap();
+        let (after, report) = apply_affine_packet_address(program, layout(), None, false).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert!(
             report
@@ -521,7 +530,7 @@ mod tests {
         };
         edited.ops[load].mem_loc.as_mut().unwrap().region = MemRegion::Tree;
         let before = canonical_ops(&edited);
-        let (after, report) = apply_affine_packet_address(edited, layout(), None).unwrap();
+        let (after, report) = apply_affine_packet_address(edited, layout(), None, false).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert!(report.refused.is_none(), "{report:?}");
         assert_eq!(canonical_ops(&after), before);
