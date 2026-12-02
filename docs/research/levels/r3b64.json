@@ -68,8 +68,8 @@
    },
    {
     "name": "checked symmetry anchors",
-    "class": "D",
-    "why": "verification/group_symmetry.py"
+    "class": "D pending class-proofs #342",
+    "why": "verification/group_symmetry.py misses keep_live / delta readers outside the groups (GSC-keep-live-reader, #342)"
    }
   ]
  },
