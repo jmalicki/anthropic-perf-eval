@@ -42,7 +42,10 @@ impl Pass for CpSatSchedulePass {
                 ))?,
             (_, budget) => budget,
         };
-        let segment = ctx.subprogram.as_ref().map(|boundary| boundary.segment_inputs(&ctx.ops));
+        let segment = ctx
+            .subprogram
+            .as_ref()
+            .map(|boundary| boundary.segment_inputs(&ctx.ops, &ctx.vector_group_lanes));
 
         // Build CP-SAT config
         let mut cpsat_config = cpsat_pipeline_config.to_full_kernel_config(scratch_budget);

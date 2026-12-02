@@ -143,10 +143,17 @@ impl SubprogramBoundary {
     ///
     /// # Returns
     /// `(initial_live, live_out_vregs)` for `SsaCpsatHints`.
-    pub fn segment_inputs(&self, ops: &[SsaOp]) -> (Vec<(VReg, usize)>, HashSet<VReg>) {
+    pub fn segment_inputs(
+        &self,
+        ops: &[SsaOp],
+        vector_group_lanes: &HashMap<VReg, Vec<VReg>>,
+    ) -> (Vec<(VReg, usize)>, HashSet<VReg>) {
+        let group_of: HashMap<VReg, VReg> =
+            vector_group_lanes.iter().flat_map(|(key, lanes)| lanes.iter().map(move |lane| (*lane, *key))).collect();
         let mut reader: BTreeMap<VReg, usize> = BTreeMap::new();
         for (idx, op) in ops.iter().enumerate() {
             for vreg in value_reads(op) {
+                let vreg = group_of.get(&vreg).copied().unwrap_or(vreg);
                 if self.live_ins.get(&vreg).is_some_and(|l| l.addr.is_none()) {
                     reader.insert(vreg, idx);
                 }
@@ -241,20 +248,16 @@ pub fn cut_program(
             || vector_group_lanes.get(&key).is_some_and(|lanes| lanes.iter().any(|l| written_in.contains(l)))
     };
 
-    // Live-ins: read here, written outside.
+    // Live-ins: read here, written outside. A read of a vector group's lane or alias is a read
+    // of the group's 8-word block: the live-in is the group key (its lanes are words of it).
+    let owner = |v: VReg| group_of.get(&v).copied().unwrap_or(v);
     let mut live_in_set: BTreeSet<VReg> = BTreeSet::new();
     for op in &cut_ops {
         for vreg in value_reads(op) {
             if Some(vreg) == zero_vreg || written_in.contains(&vreg) || group_written_in(&vreg) {
                 continue;
             }
-            if group_of.contains_key(&vreg) || vector_group_lanes.contains_key(&vreg) {
-                return Err(format!(
-                    "cut: live-in {} is a lane or alias of a vector group written outside the cut (not supported)",
-                    vreg_name(vreg)
-                ));
-            }
-            live_in_set.insert(vreg);
+            live_in_set.insert(owner(vreg));
         }
     }
     let mut live_ins: BTreeMap<VReg, LiveIn> = live_in_set.iter().map(|&v| (v, LiveIn::default())).collect();
@@ -314,7 +317,7 @@ pub fn cut_program(
         op.dep_ids.retain(|id| cut_ids.contains(id));
         op.mem_deps.retain(|(id, _)| cut_ids.contains(id));
         op.cycle = -1;
-        let release = value_reads(op).filter_map(|v| live_ins.get(&v)).map(|l| l.ready).max().unwrap_or(0);
+        let release = value_reads(op).filter_map(|v| live_ins.get(&owner(v))).map(|l| l.ready).max().unwrap_or(0);
         op.earliest_issue = (release > 0).then_some(release);
         op.live_out = op.dest.is_some_and(|d| live_outs.contains(&d));
     }
@@ -568,7 +571,7 @@ mod tests {
         assert_eq!(cut.ops[1].earliest_issue, None);
         assert!(cut.ops[1].live_out && !cut.ops[0].live_out);
         assert_eq!(cut.boundary.fixed_words(), 8);
-        let (initial_live, live_out) = cut.boundary.segment_inputs(&cut.ops);
+        let (initial_live, live_out) = cut.boundary.segment_inputs(&cut.ops, &HashMap::new());
         assert_eq!(initial_live, vec![(VReg::vector(3), 1)]);
         assert_eq!(live_out, [VReg::vector(12)].into_iter().collect());
     }

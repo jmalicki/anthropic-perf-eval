@@ -83,3 +83,24 @@ def test_whole_kernel_json_unchanged_without_subprogram():
         assert "undefined VRegs" in str(exc)
     else:
         raise AssertionError("undefined live-ins must still be rejected without a subprogram section")
+
+
+def test_lane_of_a_live_in_vector_reads_its_word():
+    """A cut reading lane 3 of a live-in vector (a decomposed group) reads word addr + 3."""
+    sched = {
+        "ssa_ops": [
+            {
+                "id": 0,
+                "engine": "alu",
+                "opcode": "+",
+                "dest": "v10_s",
+                "srcs": [_vreg(23, "scalar"), _vreg(23, "scalar")],
+                "dep_ids": [],
+                "cycle": 0,
+            },
+        ],
+        "vector_group_lanes": {"1": [20, 21, 22, 23, 24, 25, 26, 27]},
+        "subprogram": {"live_ins": {"v1_v": {"ready": 0, "addr": 100}}, "live_outs": {"v10_s": 200}},
+    }
+    assert check([{"alu": [("+", 200, 103, 103)]}], sched).ok
+    assert not check([{"alu": [("+", 200, 102, 102)]}], sched).ok

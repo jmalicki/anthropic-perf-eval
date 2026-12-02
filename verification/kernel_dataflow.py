@@ -234,7 +234,7 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
     groups = {int(k): v for k, v in sched["vector_group_lanes"].items()}
     lane_of: dict[int, tuple[int, int]] = {}
     for group, lanes in groups.items():
-        if group in def_op:  # read group: lanes are slices of a defined vector
+        if group in def_op or group in live_in_width:  # read group: lanes are slices of a vector
             for k, lane in enumerate(lanes):
                 lane_of[lane] = (group, k)
 
@@ -262,12 +262,12 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
             where = _where(def_op[vid])
             for k, tid in enumerate(result):
                 out.names.setdefault(tid, f"v{vid}[{k}] ({where})" if len(result) > 1 else f"v{vid} ({where})")
-        elif vid in groups:  # write group: assembled from scalar lanes
-            result = [value(lane)[0] for lane in groups[vid]]
         elif vid in live_in_width:  # cut sub-program: an input in scratch at the start
             result = [terms.live_in(vid, k) for k in range(live_in_width[vid])]
             for k, tid in enumerate(result):
                 out.names.setdefault(tid, f"live-in v{vid}[{k}]")
+        elif vid in groups:  # write group: assembled from scalar lanes
+            result = [value(lane)[0] for lane in groups[vid]]
         else:  # reserved zero VReg: scratch[0], never written
             out.undefined_vregs.append(vid)
             result = [terms.const(0)]
