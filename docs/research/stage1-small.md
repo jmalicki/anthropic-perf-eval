@@ -16,6 +16,8 @@ coefficients. The Stage 2 scheduler solves the emitted graph.
 The pick and control used the graded execution and frame-preserving memory contracts.
 The CP-SAT scheduler used four workers, all capacity constraint groups, the makespan
 objective, policy-only greedy bounds, no greedy ALAP cap and no declared symmetry rows.
+Stage 1's offer filter used the `graded` memory-contract setting. The saved native
+schedules record the actual frame-preserving memory preset on both header layouts.
 
 | r4-b64 arm | Greedy cycles | CP-SAT cycles | CP-SAT lower bound | Status | Deterministic time consumed |
 | --- | ---: | ---: | ---: | --- | ---: |
@@ -69,9 +71,9 @@ Use a matching scheduler build and a build slot. Set `shape=r16-b32` for the
 shape=r4-b64
 uv run python -m scripts.research.stage1_small calibrate --shape "$shape" --out OUT
 uv run python -m scripts.research.stage1_small solve --shape "$shape" --out OUT
-env -u CPSAT_DISABLE_OPTIONAL_CONSTRAINTS uv run python -m scripts.research.stage1_small cpsat \
+uv run python -m scripts.research.stage1_small cpsat \
   --shape "$shape" --out OUT
-env -u CPSAT_DISABLE_OPTIONAL_CONSTRAINTS uv run python -m scripts.research.stage1_small cpsat \
+uv run python -m scripts.research.stage1_small cpsat \
   --arm base --shape "$shape" --out OUT
 ```
 

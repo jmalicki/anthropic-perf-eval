@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -377,6 +378,7 @@ def solve(shape: str, out: Path, memory_contract: str, top: int) -> list[dict]:
 # all capacity constraints enabled; budgets floored at 10 deterministic time.
 CPSAT_OPEN = {
     "use_greedy": False,
+    "disable_cpsat_constraints": "",
     "cpsat_objective": "makespan",
     "cpsat_greedy_alap_slack": "none",
     "cpsat_symmetry_rows": "none",
@@ -419,10 +421,13 @@ def cpsat(
         "print('STAGE1_RESULT ' + json.dumps(build_shape(*json.load(sys.stdin))), flush=True)"
     )
     # Stream the native solver log so an interrupted arm retains its last recorded progress.
+    environment = os.environ.copy()
+    environment.pop("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS", None)
     with log.open("w") as output:
         child = subprocess.run(
             [sys.executable, "-u", "-c", child_code],
             cwd=ROOT,
+            env=environment,
             input=json.dumps(request),
             text=True,
             stdout=output,
@@ -434,7 +439,13 @@ def cpsat(
     if child.returncode or result_line is None:
         res["cpsat_kernel"] = {"error": f"native build did not finish (exit {child.returncode}); see {log}"}
     else:
-        res["cpsat_kernel"] = json.loads(result_line[len(marker) :])
+        row = json.loads(result_line[len(marker) :])
+        if row.get("ssa"):
+            schedule = json.loads(Path(row["ssa"]).read_text())
+            disabled = schedule["run_options"].get("disabled_cpsat_constraints")
+            if disabled != []:
+                row["error"] = f"expected every CP-SAT constraint group enabled, recorded {disabled!r}"
+        res["cpsat_kernel"] = row
     cost = cpsat_log_summary(text)
     if cost and cost["dtime"] is not None:
         if cost["status"] in ("OPTIMAL", "INFEASIBLE"):
