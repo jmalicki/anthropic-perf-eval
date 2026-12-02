@@ -22,6 +22,45 @@ Two reduced native graphs check time to a proved optimum. Both used height 3, ba
 
 All entries are deterministic time to optimality. These smaller instances show the limit of the full-size result. Factoring saved 27 and 59 coefficient entries, respectively, with identical search effort to the dense static formulation.
 
+## Starting from weaker native schedules
+
+We repeated the dense and native factored static comparisons with four genuine
+starts on the same full 884 graph. Greedy justification budgets of 0, 1, 3 and
+10 produced starts of 922, 886, 885 and 884 cycles, respectively. The no-row
+exports agreed once their hints were removed. Each paired model used all
+71,148 original hint values in the same order, including seven fixed values.
+Factored static added 16 counts with hints computed from their exact sums.
+Expanding those counts again recovered every dense constraint.
+
+Each run used OR-Tools 9.15.6755, one interleaved worker, seed 1 and a limit of
+four deterministic units. Dense static first published its supplied start at
+2.364688 deterministic units in all four runs. Factored static published it
+at 1.620288 in all four, using 31.5% less deterministic time to reach that
+checkpoint.
+
+| Starting cycles | Dense deterministic time | Factored deterministic time | Dense branches | Factored branches |
+| ---: | ---: | ---: | ---: | ---: |
+| 922 | 4.000826 | 4.001255 | 8,666 | 8,873 |
+| 886 | 4.001188 | 4.001052 | 8,493 | 8,743 |
+| 885 | 4.000160 | 4.001086 | 8,528 | 8,786 |
+| 884 | 4.000221 | 4.001175 | 8,505 | 8,733 |
+
+Every arm held its original incumbent and an 880-cycle lower bound from
+first publication through the cutoff, with zero conflicts. On the 922 start,
+factoring reached 207 more branches, 15,431 versus 9,134 LP iterations and
+8,224,303 versus 7,981,674 integer propagations.
+
+To reproduce the pairs, export the original no-row graph as in the linked
+native study, varying only `greedy_justify` across the four values. Copy
+each exported hint into the dense static model, appending any missing fixed
+values in variable order. Apply `factor_static_work` to derive its matched
+factored model or use the native `factored_static` export with the same
+extended hint. Use `cpsat_plain.py --preset prod --seed 1 --workers 1
+--dtime 4` on each model. For the 922 start, the dense and factored SHA-256
+digests are
+`3ddf9dc49c63ffa5cf8d0a627a090210c33b8792881e2f9fe00821d7ab2acc8e`
+and `4d55280438375eb878c90c3335d58c70efd1bf33c1a5354b01159c3befaa8507`.
+
 ## What changes in the model
 
 The native option `--cpsat-makespan-rows floor` emits the strongest constant bound already computed by the static mode. It counts compulsory work between static precedence heads and tails, taking the minimum across permitted encodings. For this graph that is one constraint, `makespan >= 880`. The 56 additional inequalities in the full static formulation can propagate consequences of individual encoding decisions later during search. Floor mode provides a way to measure what that extra propagation costs and what it buys.
