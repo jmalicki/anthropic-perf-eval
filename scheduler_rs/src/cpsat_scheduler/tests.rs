@@ -8028,6 +8028,67 @@ mod delta_select_true_arm_tests {
         (emit.ops, select)
     }
 
+    /// The same shape with a two-op select (no precomputed delta): its multiply-add form
+    /// computes `true - false` first, so it reads the true arm on both forms.
+    fn two_op_program() -> (Vec<SsaOp>, usize) {
+        let mut emit = SsaEmitContext::new();
+        let s = emit.emit_const(5);
+        let base = emit.emit_vbroadcast_force(s);
+        let other = emit.emit_vbroadcast_force(s);
+        let cond = emit.emit_vbroadcast_force(s);
+        let high = emit.emit_valu(Opcode::Add, base, other);
+        let sel = emit.emit_select_choice(cond, high, base);
+        let _sink = emit.emit_valu(Opcode::Xor, sel, cond);
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        let select = emit.ops.iter().position(|op| op.opcode == Opcode::SelectChoice).unwrap();
+        (emit.ops, select)
+    }
+
+    #[test]
+    fn test_two_op_select_keeps_every_edge_on_both_forms() {
+        let (ops, select) = two_op_program();
+        let op = &ops[select];
+        assert!(op.delta_vreg.is_none());
+        assert!(op.vselect_only_deps.is_empty() && op.fma_only_deps.is_empty());
+        assert_eq!(op.hard_deps().count(), op.dep_ids.len());
+        assert!(op.true_arm_read_only_by_vselect().is_none());
+        let high = ops.iter().find(|o| o.opcode == Opcode::Add).unwrap().id;
+        let asap = compute_ssa_asap(&ops, &HashSet::new());
+        assert_eq!(asap[&op.id], asap[&high] + 1, "waits for the true arm");
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_two_op_select_fma_form_still_waits_for_its_true_arm() {
+        let (ops, select) = two_op_program();
+        for mode in [SelectChoiceMode::ForceFma, SelectChoiceMode::Optimize] {
+            let result = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig {
+                    time_limit_secs: 30.0,
+                    verbose: false,
+                    enable_valu_shift: false,
+                    scratch_budget: 1536,
+                    select_choice_mode: mode,
+                    ..Default::default()
+                },
+                SsaCpsatHints::default(),
+                None,
+            )
+            .unwrap()
+            .unwrap_or_else(|| panic!("no solution with {:?}", mode));
+            let high = ops.iter().position(|o| o.opcode == Opcode::Add).unwrap();
+            assert!(
+                result.cycle_assignments[select] > result.cycle_assignments[high],
+                "{:?}: select {} before its true arm {}",
+                mode,
+                result.cycle_assignments[select],
+                result.cycle_assignments[high]
+            );
+        }
+    }
+
     #[test]
     fn test_true_arm_is_a_vselect_only_edge_and_the_delta_an_fma_only_edge() {
         let (ops, select) = program();
