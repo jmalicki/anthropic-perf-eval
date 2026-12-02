@@ -85,6 +85,21 @@ OFFERS = {
         "proved": True,  # PROVED (both layouts) and strict upstream 961 (W5, 2026-12-01)
     },
 }
+# Heuristic restrictions (H) of the model, named in every result until a probe removes them.
+RESTRICTIONS = {
+    "record:d3": "H: record d3 literals fixed off (superseded by CHAIN, uncalibrated)",
+    "record:d5": "H: record d5 literals fixed off (superseded by CHAIN, uncalibrated)",
+    "bank_off": "H: grandchild banks fixed on (one bank-off probe removes it)",
+    "chain-all-or-nothing": "H: in-place CHAIN is all or nothing (a partial chain is feasible only with "
+    "every non-chain depth-5..8 tree read before the record stores; a relocated-records per-group probe removes it)",
+    "offer-additivity": "H: FOLD/HR/VC/CP assumed additive with an offer (probes: CHAINC without VC, CP, FOLD)",
+}
+# Features a pinned plan carries that the valid-bound model does not pick (Stage 2 interactions).
+STAGE2_INTERACTIONS = [
+    "PI (pointer-increments) is in the pinned 891 plan but never lowers a valid row: it changes no lanes and "
+    "lengthens address chains (arith:8..10 +320..336, with HR +498 at arith:5). Its gain was a schedule effect; "
+    "compare the 891 plan with and without PI under Stage 2 CP-SAT.",
+]
 TARGETS = [
     {
         "offer": "chain (864 chained layout, W5), 32 groups, overlap at R4/R6/R8/R15",
@@ -427,7 +442,8 @@ def solve(
         pred = predict(table, lits, sorted(s))
         bound, row = row_bound(pred)
         jb, jx = joint_bound(pred)
-        restricted = [n for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
+        restricted = [RESTRICTIONS[n] for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
+        restricted += [RESTRICTIONS[n] for n in ("chain-all-or-nothing", "offer-additivity") if offers]
         results.append(
             {
                 "globals": sorted(lits),
@@ -629,6 +645,8 @@ def main() -> int:
             print(json.dumps(res))
         for target in TARGETS:
             print(json.dumps({"target": target}))
+        for note in STAGE2_INTERACTIONS:
+            print(json.dumps({"stage2_interaction": note}))
     else:
         table = json.loads(Path(args.table).read_text())
         lits = set(filter(None, args.literals.split(",")))
