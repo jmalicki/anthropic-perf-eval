@@ -1957,6 +1957,8 @@ pub struct CompilerConfig {
     pub packet_grandchild_bank_limit: Option<usize>,
     /// Reuse the same leased discard window across disjoint packet reload banks.
     pub packet_grandchild_shared_sink: bool,
+    /// Child selectors borrowing the bank and first route of a matched grandchild.
+    pub packet_child_shared_bank_sites: Vec<(usize, usize)>,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
     pub packet_grandchild_bank_sites: Option<Vec<(usize, usize)>>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
@@ -2219,6 +2221,7 @@ impl Default for CompilerConfig {
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
             packet_grandchild_shared_sink: false,
+            packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,
             pack_xor_prefix: None,
@@ -2484,6 +2487,15 @@ impl KernelConfig {
                     self.spec.rounds, self.spec.n_groups()));
             }
         }
+        if !self.compiler.packet_child_shared_bank_sites.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            if !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+                || self.compiler.packet_child_shared_bank_sites.iter().any(|&(r, g)| {
+                    r >= self.spec.rounds || g >= self.spec.n_groups() || !seen.insert((r, g))
+                }) {
+                return Err("packet_child_shared_bank_sites requires packet-grandchild-bank and distinct in-range round/group pairs".into());
+            }
+        }
         if self.compiler.packet_grandchild_shared_sink && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
             return Err("packet_grandchild_shared_sink requires packet-grandchild-bank".into());
         }
@@ -2671,10 +2683,10 @@ pub fn merged_hash_stage_constants(first: usize) -> Option<(i64, i64, i64, i64)>
 
 /// Reject greedy shape options that would be silently ignored (review of #76).
 ///
-/// * `greedy_select_overflow_limit` only means something with `greedy_select_overflow = "valu"`.
+/// * `greedy_select_overflow_limit` only applies with `greedy_select_overflow = "valu"` or `"valu2"`.
 /// * `greedy_flow_priority = "feeds-load-first"` is a wavefront ordering; the FIFO priority
 ///   never reads it.
-/// * `greedy_select_overflow = "valu"` decides each select's form in the greedy; a fixed
+/// * `greedy_select_overflow = "valu"` or `"valu2"` decides each select's form in the greedy; a fixed
 ///   select encoding (`select_choice` other than `optimize`), the select-choice hint pass or
 ///   `schedule_with_fixed_choices` owns that decision, and the greedy then never overflows.
 ///
@@ -2692,9 +2704,10 @@ pub fn check_greedy_shape_combinations(
     enable_select_choice_hint_pass: bool,
     enable_schedule_with_fixed_choices: bool,
 ) -> Result<(), String> {
-    if greedy_select_overflow_limit.is_some() && greedy_select_overflow != "valu" {
+    let overflow_enabled = matches!(greedy_select_overflow, "valu" | "valu2");
+    if greedy_select_overflow_limit.is_some() && !overflow_enabled {
         return Err("greedy_select_overflow_limit (--greedy-select-overflow-limit) needs \
-                    greedy_select_overflow = 'valu' (--greedy-select-overflow valu); otherwise it is ignored"
+                    greedy_select_overflow = 'valu' or 'valu2'; otherwise it is ignored"
             .to_string());
     }
     if greedy_load_priority != "key" && greedy_priority != GreedyPriorityKind::Wavefront {
@@ -2718,7 +2731,7 @@ pub fn check_greedy_shape_combinations(
             greedy_alu_priority
         ));
     }
-    if greedy_select_overflow == "valu" {
+    if overflow_enabled {
         let owner = if select_choice != "optimize" {
             Some(format!("select_choice = '{}' (--select-choice {})", select_choice, select_choice))
         } else if enable_select_choice_hint_pass {
@@ -2730,9 +2743,8 @@ pub fn check_greedy_shape_combinations(
         };
         if let Some(owner) = owner {
             return Err(format!(
-                "greedy_select_overflow = 'valu' (--greedy-select-overflow valu) is ignored when {} owns \
-                 the select encoding",
-                owner
+                "greedy_select_overflow = '{greedy_select_overflow}' (--greedy-select-overflow {greedy_select_overflow}) \
+                 is ignored when {owner} owns the select encoding"
             ));
         }
     }
