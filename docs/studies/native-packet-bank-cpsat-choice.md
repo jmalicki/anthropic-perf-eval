@@ -42,6 +42,21 @@ allocation results, and winning settings. The enclosing run options contain
 the fixed winning cap and sites so a replay uses only that plan. The native
 binding's emit-only graph exposes the projected portfolio before trials.
 
+## Measured graded portfolio
+
+A 16-round, batch-256 graded build used the one-reload-bank 889 plan's access
+layout and build options, before its final address-form specialization. The
+selector produced profiles for zero through 32 children in 0.000011210
+deterministic CP-SAT time. The allocator accepted the two-child seed and the
+zero- and one-child profiles. It found no contiguous 14-word scratch window
+for each of the 30 other tried plans. Those failures apply to the exact site
+sets tested.
+
+All three allocated profiles took 894 cycles. The compiler retained the seed
+with 1,519 allocated scratch words. The recorded fixed choices reproduced
+the instruction tape, and the winning tape passed symbolic dataflow and
+reference simulation for seeds 123 and 9241.
+
 ## Optional seed envelope
 
 Use `--packet-grandchild-cpsat-seed-bounded` with the selector to request the
