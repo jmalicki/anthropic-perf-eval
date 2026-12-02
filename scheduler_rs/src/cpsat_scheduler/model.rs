@@ -1380,8 +1380,21 @@ pub fn schedule_ssa_cpsat(
             let op = &ops[vb_idx];
             let eliminate_var = times[vb_idx].eliminate().expect("eliminable vbroadcast has a literal");
             vars.insert(vb_idx, eliminate_var);
-            // eliminate_var = AND(shift[C] for C in shiftable_consumers): encode as
-            // (1) eliminate_var <= shift_c for each c, (2) eliminate_var >= sum(shift_c) - (k-1)
+            // Elimination requires all ordinary readers to shift, and the vector must not be
+            // computed or read by a chosen vector-constant alternative.
+            let blockers: Vec<_> = vc_plan.sites.iter().zip(&vc_vars.alt).filter_map(|(site, &alt)| {
+                let reads_broadcast = matches!(
+                    &site.alt,
+                    super::vector_const_choice::AltOperands::Derive { operands, .. }
+                        if operands.contains(&vb_idx)
+                );
+                (site.idx == vb_idx || reads_broadcast).then_some(alt)
+            }).collect();
+            for (i, &blocker) in blockers.iter().enumerate() {
+                let c = model.add_implication(blocker, !eliminate_var);
+                model.set_constraint_name(c, &format!("vb_elim_{}_vc_blocker_{}", vb_idx, i));
+            }
+            // Encode the AND, including the negation of every blocker.
             for &c in shiftable_consumers {
                 let shift_c = *shift_vars.get(&c).unwrap();
                 let ct = model.add_ge(LinearExpr::from(shift_c), LinearExpr::from(eliminate_var.clone()));
@@ -1394,10 +1407,10 @@ pub fn schedule_ssa_cpsat(
                 .fold(LinearExpr::from(first_shift), |acc, &c| {
                     acc + LinearExpr::from(*shift_vars.get(&c).unwrap())
                 });
-            let ct = model.add_ge(
-                LinearExpr::from(eliminate_var.clone()),
-                sum_shifts - (k - 1),
-            );
+            let min_eliminate = blockers.iter().fold(sum_shifts - (k - 1), |expr, &blocker| {
+                expr - LinearExpr::from(blocker)
+            });
+            let ct = model.add_ge(LinearExpr::from(eliminate_var), min_eliminate);
             model.set_constraint_name(ct, &format!("vb_elim_{}_sum_ge", vb_idx));
             let vb_interval = model.new_optional_fixed_size_interval_var(
                 times[vb_idx].issue(),
@@ -1434,14 +1447,6 @@ pub fn schedule_ssa_cpsat(
         }
         (vars, intervals)
     };
-
-    // An eliminated broadcast's readers read its scalar root: it takes `Broadcast`.
-    for (p, site) in vc_plan.sites.iter().enumerate() {
-        if let Some(&e) = eliminate_vb_vars.get(&site.idx) {
-            let c = model.add_implication(e, !vc_vars.alt[p]);
-            model.set_constraint_name(c, &format!("vc_eliminated_is_broadcast_{}", site.idx));
-        }
-    }
 
     // 6b. ConstChoice optional intervals (decision variables were created in section 4)
 

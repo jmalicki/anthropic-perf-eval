@@ -557,7 +557,7 @@ mod tests {
 #[cfg(all(test, feature = "cpsat"))]
 mod cpsat_tests {
     use super::*;
-    use crate::cpsat_scheduler::{schedule_ssa_cpsat, SsaCpsatConfig, SsaCpsatHints};
+    use crate::cpsat_scheduler::{schedule_ssa_cpsat, CpsatStatus, SsaCpsatConfig, SsaCpsatHints};
     use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
 
     /// Broadcasts of `values`, the sum of all of them (one VALU chain), and the offers
@@ -601,14 +601,20 @@ mod cpsat_tests {
     }
 
     fn solve(ops: &[SsaOp]) -> crate::cpsat_scheduler::SsaCpsatResult {
-        schedule_ssa_cpsat(
-            ops,
-            SsaCpsatConfig { time_limit_secs: 10.0, ..Default::default() },
-            SsaCpsatHints::default(),
-            None,
-        )
-        .expect("validated solution")
-        .expect("a solution")
+        solve_with_options(ops, SsaCpsatConfig::default(), SsaCpsatHints::default())
+    }
+
+    fn solve_with_options(
+        ops: &[SsaOp],
+        mut config: SsaCpsatConfig,
+        hints: SsaCpsatHints<'_>,
+    ) -> crate::cpsat_scheduler::SsaCpsatResult {
+        config.time_limit_secs = 30.0;
+        config.deterministic_time_limit = Some(1.0);
+        config.force_zero_gap = true;
+        let result = schedule_ssa_cpsat(ops, config, hints, None).expect("validated solution").expect("a solution");
+        assert_eq!(result.status, CpsatStatus::Optimal);
+        result
     }
 
     /// One constant: `z == z` needs no root, so the sum can issue one cycle earlier and the
@@ -630,6 +636,22 @@ mod cpsat_tests {
         let resolved = resolve(solved, &b.vector_const_resolution, zero).unwrap();
         assert!(resolved.iter().all(|op| op.opcode != Opcode::ConstChoice));
         assert!(resolved.iter().any(|op| op.opcode == Opcode::Eq));
+    }
+
+    #[test]
+    fn ones_remains_available_when_its_only_reader_is_forced_to_shift() {
+        let (offered, _) = program(&[1], true);
+        let broadcast = offered.iter().find(|op| op.opcode == Opcode::Vbroadcast).unwrap();
+        let reader = offered.iter().find(|op| op.opcode == Opcode::Add).unwrap();
+        let forced_shifts = [reader.id].into();
+        let result = solve_with_options(
+            &offered,
+            SsaCpsatConfig { enable_valu_shift: true, enable_vbroadcast_elimination: true, ..Default::default() },
+            SsaCpsatHints { forced_shifts: Some(&forced_shifts), ..Default::default() },
+        );
+        assert_eq!(result.makespan, 2);
+        assert!(result.vector_const_resolution.alternative_taken.contains(&broadcast.id));
+        assert!(!result.eliminated_vbroadcast_ops.contains(&broadcast.id));
     }
 
     /// The model with offers contains the model without them: never a longer schedule.
