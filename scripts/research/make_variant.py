@@ -9,6 +9,7 @@
 - ``fix-enc``: fix SelectChoice and shift literals to a given solution (a RESTRICTION: diagnosis
   only; tells whether the encoding choice is what makes the proof hard).
 - ``lb=L``: makespan >= L (valid when L is a certified bound).
+- ``ub=U``: makespan <= U, hint dropped: a feasibility probe; INFEASIBLE proves makespan >= U+1 for this model.
 
 Usage: make_variant.py MODEL.pb OUT.pb --variants sorted-lanes,no-scratch [--solution SOL.json] [--lb L]
 """
@@ -38,6 +39,7 @@ def main() -> None:
     ap.add_argument("--variants", default="")
     ap.add_argument("--solution")
     ap.add_argument("--lb", type=int)
+    ap.add_argument("--ub", type=int, help="makespan <= U (feasibility probe: INFEASIBLE proves makespan >= U+1)")
     a = ap.parse_args()
     m = load_model(a.model)
     ops, names = index_ops(m)
@@ -78,6 +80,12 @@ def main() -> None:
         d = m.variables[names["makespan"]].domain
         d[0] = max(d[0], a.lb)
         notes.append(f"makespan >= {a.lb}")
+    if a.ub is not None:
+        d = m.variables[names["makespan"]].domain
+        d[-1] = min(d[-1], a.ub)
+        m.ClearField("solution_hint")
+        m.ClearField("objective")
+        notes.append(f"makespan <= {a.ub} (hint and objective dropped: pure feasibility)")
     save_model(m, a.out)
     print(f"wrote {a.out}: " + "; ".join(notes))
 
