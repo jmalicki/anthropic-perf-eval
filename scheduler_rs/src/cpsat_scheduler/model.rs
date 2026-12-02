@@ -4708,7 +4708,7 @@ pub fn schedule_ssa_cpsat(
             &caps,
             makespan,
             horizon,
-            tuning.makespan_rows == MakespanRows::Bucketed,
+            tuning.makespan_rows,
             &hint,
         );
         for &(var, value) in &added.hints {

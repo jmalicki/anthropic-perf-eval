@@ -20,7 +20,7 @@
 //!
 //! # Rows
 //!
-//! * **Static constant row** (`Static`, `Bucketed`): `makespan >= max over engines and (t, q)
+//! * **Static constant row** (`Floor`, `Static`, `Bucketed`): `makespan >= max over engines and (t, q)
 //!   of t + q + ceil(W_min / cap)`, where `W_min` takes the cheapest encoding of every op
 //!   (shiftable ops count 8 in the joint VALU+ALU row of capacity `8 * VALU + ALU`; selects
 //!   and constants count 0). This equals `scripts/static_bounds.py` with `encodings="any"`.
@@ -45,7 +45,7 @@ use std::collections::{BTreeMap, HashSet};
 use cp_sat::builder::{BoolVar, CpModelBuilder, IntVar, LinearExpr};
 
 #[cfg(feature = "cpsat")]
-use super::config::ConstChoiceMode;
+use super::config::{ConstChoiceMode, MakespanRows};
 #[cfg(feature = "cpsat")]
 use super::op_times::{ConstChoiceVars, FmaPath, OpTimes};
 use crate::types::{Engine, Opcode, SsaOp, VLEN};
@@ -475,7 +475,7 @@ fn top_thresholds(values: &[i64], work: &[i64], cap: i64, k: usize) -> Vec<i64> 
 /// * `caps` - Slots per cycle
 /// * `makespan` - The makespan variable
 /// * `horizon` - Upper bound of cycle domains
-/// * `bucketed` - Also add the bucketed prefix/suffix rows
+/// * `mode` - Which family of head/tail rows to add
 /// * `hint` - Hinted value of a model variable (to hint the new auxiliaries)
 ///
 /// # Returns
@@ -489,7 +489,7 @@ pub(crate) fn add_makespan_rows(
     caps: &RowCaps,
     makespan: IntVar,
     horizon: i64,
-    bucketed: bool,
+    mode: MakespanRows,
     hint: &dyn Fn(IntVar) -> Option<i64>,
 ) -> AddedRows {
     let mut added = AddedRows::default();
@@ -500,6 +500,10 @@ pub(crate) fn add_makespan_rows(
     added.static_bound = static_bound(ctx.ops, paths, &ctx.classes, caps);
     if let Some(sb) = added.static_bound {
         added.ge(model, "makespan_ge_static_headtail".to_string(), vec![(1, m)], sb.bound, None);
+    }
+
+    if mode == MakespanRows::Floor {
+        return added;
     }
 
     // 2. Literal rows over head windows (head >= t) and tail windows (tail >= q).
@@ -538,7 +542,7 @@ pub(crate) fn add_makespan_rows(
         }
     }
 
-    if !bucketed {
+    if mode != MakespanRows::Bucketed {
         return added;
     }
 
