@@ -7979,7 +7979,7 @@ mod memory_edge_tests {
         use crate::kernel_builder::memory_deps::{compute_memory_dependencies_with_sinks, test_programs::sink_stores};
         for (relax, optimal) in [(false, 3), (true, 2)] {
             let mut ops = sink_stores();
-            let stats = compute_memory_dependencies_with_sinks(&mut ops, relax).unwrap();
+            let stats = compute_memory_dependencies_with_sinks(&mut ops, relax.then_some((2047,256))).unwrap();
             assert_eq!(stats.dead_sink_waw, usize::from(relax));
             let result = schedule_ssa_cpsat(
                 &ops,

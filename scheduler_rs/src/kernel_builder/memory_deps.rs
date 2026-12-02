@@ -128,6 +128,41 @@ fn capped_path_latency_to(
     Ok(best)
 }
 
+/// Verify that the alias classifier accounts for every possible overlap with
+/// indices and values on both supported layouts. Otherwise a read
+/// outside the interval could move across its boundary using a missing ordering edge.
+fn region_contains_access(opcode: Opcode, loc: MemLocation, nodes: usize, batch: usize) -> bool {
+    let width = match opcode {
+        Opcode::Vload | Opcode::Vstore => crate::types::VLEN as u32,
+        Opcode::Load | Opcode::LoadOffset | Opcode::Store => 1,
+        _ => return false,
+    };
+    if loc.width != width {
+        return false;
+    }
+    let (lo, hi) = loc.word_range();
+    let n = nodes as i64;
+    let b = batch as i64;
+    let within = |min, max| min <= lo && lo < hi && hi <= max;
+    match loc.region {
+        // A header vector may overread the tree root on frozen7. Both header
+        // widths place all indices and values beyond the lower bound 7+n.
+        MemRegion::Header => within(0, 7 + n),
+        MemRegion::Tree => within(0, n),
+        MemRegion::Indices | MemRegion::Values => within(0, b),
+        MemRegion::ExtraRoom => lo >= 0 && lo < hi,
+        MemRegion::TreeAndIndexTail => within(-n, b),
+        MemRegion::InputStorage { batch_size } => batch_size == batch && within(0, 2 * b),
+        MemRegion::SplitPacket { batch_size, tree_start, tree_end } => {
+            batch_size == batch
+                && within(0, 2 * b)
+                && tree_start >= 0
+                && tree_start < tree_end
+                && tree_end - 1 + i64::from(width) <= n
+        }
+    }
+}
+
 /// Source index to the first definite restore of the conditional store's second word.
 /// A possibly aliasing read before that restore prevents the certificate. The whole
 /// program must be straight-line, with no yield or intermediate observation.
@@ -196,14 +231,14 @@ fn same_sink_only(src: MemLocation, tgt: MemLocation) -> bool {
 /// The counts, or an error naming a memory op without a location (or a non-memory op with
 /// one, or a dependency that does not point backwards).
 pub fn compute_memory_dependencies(ops: &mut [SsaOp]) -> Result<MemDepStats, String> {
-    compute_memory_dependencies_with_sinks(ops, false)
+    compute_memory_dependencies_with_sinks(ops, None)
 }
 
 /// Both native schedulers consume the resulting edges. A covering store always
 /// retains its WAW edge from every conditional store, and reads keep RAW/WAR.
 pub fn compute_memory_dependencies_with_sinks(
     ops: &mut [SsaOp],
-    relax_dead_sinks: bool,
+    shape: Option<(usize, usize)>,
 ) -> Result<MemDepStats, String> {
     for op in ops.iter_mut() {
         op.mem_deps.clear();
@@ -234,7 +269,13 @@ pub fn compute_memory_dependencies_with_sinks(
     }
     let mut stats = MemDepStats { memory_ops: mem_ops.len(), ..Default::default() };
 
-    let restores = if relax_dead_sinks { unobserved_sink_restores(ops, &mem_ops) } else { HashMap::new() };
+    let restores = if shape
+        .is_some_and(|(n, b)| mem_ops.iter().all(|&(i, loc, _)| region_contains_access(ops[i].opcode, loc, n, b)))
+    {
+        unobserved_sink_restores(ops, &mem_ops)
+    } else {
+        HashMap::new()
+    };
 
     // Candidate edges by target index; sources in increasing index order.
     let mut candidates: BTreeMap<usize, Vec<(usize, MemEdgeKind)>> = BTreeMap::new();
@@ -547,7 +588,7 @@ mod tests {
     fn dead_sink_requires_an_exact_unobserved_restore_and_distinct_banks() {
         use super::test_programs::sink_stores;
         let mut ops = sink_stores();
-        let stats = compute_memory_dependencies_with_sinks(&mut ops, true).unwrap();
+        let stats = compute_memory_dependencies_with_sinks(&mut ops, Some((2047, 256))).unwrap();
         assert_eq!(stats.dead_sink_waw, 1);
         assert!(ops[1].mem_deps.is_empty());
         assert_eq!(ops[2].mem_deps, vec![(0, MemEdgeKind::Waw), (1, MemEdgeKind::Waw)]);
@@ -567,19 +608,55 @@ mod tests {
         read.engine = crate::types::Engine::Load;
         read.mem_loc = Some(MemLocation::block(MemRegion::Values, 1, 8));
         overread.insert(2, read);
+        // A nominal indices VLOAD crosses into Values[8] even after the
+        // covering store. Without a physical alias edge it can float earlier.
+        let mut physical = sink_stores();
+        let mut cross = overread[2].clone();
+        cross.mem_loc = Some(MemLocation::block(MemRegion::Indices, 258, 8));
+        physical.push(cross.clone());
+        let mut undersized = sink_stores();
+        cross.mem_loc = Some(MemLocation::word(MemRegion::Values, 1));
+        undersized.insert(2, cross);
         let mut pause = sink_stores();
         let mut parked = SsaOp::new(3, crate::types::Engine::Flow, Opcode::Pause, None, vec![]);
         // A pause after the stores observes the sink before its restoration.
         pause.insert(2, parked.clone());
         // With no eligibility, the pre-existing pause rules reject stores before a pause.
-        assert!(compute_memory_dependencies_with_sinks(&mut pause, true).is_err());
+        assert!(compute_memory_dependencies_with_sinks(&mut pause, Some((2047, 256))).is_err());
         parked.opcode = Opcode::Halt;
         let mut early_exit = sink_stores();
         early_exit.insert(2, parked);
-        for mut unsafe_ops in [no_restore, shared_bank, possible_restore, oversized_restore, overread, early_exit] {
-            let stats = compute_memory_dependencies_with_sinks(&mut unsafe_ops, true).unwrap();
+        for mut unsafe_ops in
+            [no_restore, shared_bank, possible_restore, oversized_restore, overread, early_exit, physical, undersized]
+        {
+            let stats = compute_memory_dependencies_with_sinks(&mut unsafe_ops, Some((2047, 256))).unwrap();
             assert_eq!(stats.dead_sink_waw, 0);
             assert!(unsafe_ops[1].mem_deps.contains(&(0, MemEdgeKind::Waw)));
+        }
+    }
+
+    #[test]
+    fn tree_window_overrun_disables_relaxation_in_every_epoch() {
+        use super::test_programs::sink_stores;
+        for position in 0..=3 {
+            let mut ops = sink_stores();
+            let locs = [
+                MemOffset::Pair { first: 8, second: 0 },
+                MemOffset::Pair { first: 16, second: 0 },
+                MemOffset::Const(0),
+            ];
+            for (op, offset) in ops.iter_mut().zip(locs) {
+                op.mem_loc = Some(MemLocation { region: MemRegion::Indices, offset, width: 1 });
+            }
+            let mut read = ops[0].clone();
+            read.id = 3;
+            read.opcode = Opcode::Vload;
+            read.engine = crate::types::Engine::Load;
+            read.mem_loc = Some(MemLocation::block(MemRegion::Tree, 2044, 8));
+            ops.insert(position, read);
+            let stats = compute_memory_dependencies_with_sinks(&mut ops, Some((2047, 256))).unwrap();
+            assert_eq!(stats.dead_sink_waw, 0);
+            assert!(ops.iter().find(|op| op.id == 1).unwrap().mem_deps.contains(&(0, MemEdgeKind::Waw)));
         }
     }
 

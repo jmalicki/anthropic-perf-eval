@@ -47,7 +47,10 @@ impl Pass for ComputeDependenciesPass {
         }
         // Memory edges are filtered against data paths only, before the barrier edges are
         // added: barriers are elided before CP-SAT, so they cannot be what implies an edge.
-        let mem = compute_memory_dependencies_with_sinks(&mut ctx.ops, ctx.config.compiler.relax_dead_sink_waw)?;
+        let compiler = &ctx.config.compiler;
+        let shape = compiler.transform_n_nodes.zip(compiler.transform_batch_size)
+            .filter(|_| compiler.relax_dead_sink_waw);
+        let mem = compute_memory_dependencies_with_sinks(&mut ctx.ops, shape)?;
         // These edges order scratch versions of overlapping packet loads. They
         // have the same issue latencies as the main-memory ordering edges.
         for (source, target, kind) in packet_select::scratch_edges(
