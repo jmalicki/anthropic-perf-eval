@@ -84,9 +84,11 @@ def main() -> None:
         m.solution_hint.vars.append(v)
         m.solution_hint.values.append(hint[v])
     save_model(m, out)
-    print(f"hint from {sched_path}: makespan {d['total_cycles']}, {nshift} shifted (JSON says "
-          f"{d.get('valu_shifted')}), {nfma} selects on multiply_add ({nunk} without an address), "
-          f"{len(hint)} hinted variables; wrote {out}")
+    print(
+        f"hint from {sched_path}: makespan {d['total_cycles']}, {nshift} shifted (JSON says "
+        f"{d.get('valu_shifted')}), {nfma} selects on multiply_add ({nunk} without an address), "
+        f"{len(hint)} hinted variables; wrote {out}"
+    )
 
 
 if __name__ == "__main__":

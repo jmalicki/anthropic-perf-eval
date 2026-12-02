@@ -3,6 +3,7 @@
 SelectChoice (vselect on flow vs multiply_add on the vector ALU) and VALU shift (vector op vs 8
 scalar-ALU lanes). Usage: count_flips.py MODEL.pb [SOLUTION.json]  (no solution: hint totals only)
 """
+
 import json
 import os
 import sys
@@ -26,5 +27,7 @@ if len(sys.argv) > 2:
     ss = sum(sol[v] for v in sh.values())
     fl = sum(1 for l in sel.values() if lit_value(l, sol) != lit_value(l, full_hint))
     fs = sum(1 for v in sh.values() if sol[v] != full_hint[v])
-    print(f"solution: makespan {sol[names['makespan']]}, {sf} selects on multiply_add ({fl} flipped), "
-          f"{ss} shifted ({fs} flipped)")
+    print(
+        f"solution: makespan {sol[names['makespan']]}, {sf} selects on multiply_add ({fl} flipped), "
+        f"{ss} shifted ({fs} flipped)"
+    )

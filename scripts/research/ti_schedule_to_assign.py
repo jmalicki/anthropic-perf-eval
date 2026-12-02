@@ -13,6 +13,7 @@ op's c and completion, fma_cycle, CSE-sub literals ("eliminated"), scratch auxil
 
 Usage: ti_schedule_to_assign.py MODEL.pb GREEDY.json SCHEDULE.json OUT.json
 """
+
 from __future__ import annotations
 
 import json

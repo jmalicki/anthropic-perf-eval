@@ -6,6 +6,7 @@ decisions separate them.
 
 Usage: python3 scripts/research/group_shape.py A.ssa.json [B.ssa.json ...]
 """
+
 import json
 import sys
 from collections import defaultdict

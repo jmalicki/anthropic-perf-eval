@@ -47,13 +47,17 @@ def main() -> None:
     only_h, only_t = set(h) - set(t), set(t) - set(h)
     # Same op graph check: ids and opcodes must agree.
     mismatched = [i for i in common if hinfo[i]["opcode"] != tinfo[i]["opcode"] or hinfo[i]["dest"] != tinfo[i]["dest"]]
-    print(f"hint makespan {hm}, target makespan {tm}; ops: {len(common)} common, "
-          f"{len(only_h)} hint-only, {len(only_t)} target-only, {len(mismatched)} opcode/dest mismatches")
+    print(
+        f"hint makespan {hm}, target makespan {tm}; ops: {len(common)} common, "
+        f"{len(only_h)} hint-only, {len(only_t)} target-only, {len(mismatched)} opcode/dest mismatches"
+    )
     deltas = [t[i] - h[i] for i in common]
     late = [i for i in common if t[i] > h[i] + a.slack]
     early = sum(1 for d in deltas if d < 0)
-    print(f"target - hint cycle: min {min(deltas)}, max {max(deltas)}, "
-          f"{early} ops earlier, {sum(1 for d in deltas if d == 0)} same, {sum(1 for d in deltas if d > 0)} later")
+    print(
+        f"target - hint cycle: min {min(deltas)}, max {max(deltas)}, "
+        f"{early} ops earlier, {sum(1 for d in deltas if d == 0)} same, {sum(1 for d in deltas if d > 0)} later"
+    )
     print(f"ops the cap hint+{a.slack} excludes: {len(late)}")
     if late:
         by_group = Counter(tinfo[i]["source_info"].get("group") for i in late)
@@ -63,8 +67,7 @@ def main() -> None:
         need = max(t[i] - h[i] for i in late)
         print(f"  smallest slack that admits the target: {need}")
     hist = Counter(min(max(d // 10 * 10, -60), 60) for d in deltas)
-    print("histogram of (target - hint), buckets of 10 (clipped at +-60):",
-          dict(sorted(hist.items())))
+    print("histogram of (target - hint), buckets of 10 (clipped at +-60):", dict(sorted(hist.items())))
 
 
 if __name__ == "__main__":

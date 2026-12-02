@@ -17,6 +17,7 @@ to name the family that rejects a schedule when ``all`` is INFEASIBLE.
 Usage: fix_solution_check.py MODEL.pb SOLUTION.json [--mode all|choices|hint] [--dtime 10]
        [--workers 1] [--drop cumul_scratch]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,7 +28,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from cpsat_proto_ops import (  # noqa: E402
-    drop_named_constraints, index_ops, load_model, select_fma_literals, set_domain, solve,
+    drop_named_constraints,
+    index_ops,
+    load_model,
+    select_fma_literals,
+    set_domain,
+    solve,
 )
 
 _CHOICE = re.compile(r"^(shift_\d+|select_choice_\d+|const_choice_\d+|const_choice_enc_\d+_\d+)$")
@@ -67,9 +73,17 @@ def main() -> None:
             set_domain(m, v, x, x)
             fixed += 1
     r = solve(m, dtime=a.dtime, workers=a.workers)
-    out = dict(mode=a.mode, given=len(assign), fixed=fixed, dropped=dropped,
-               makespan_given=assign.get(names["makespan"]), status=r[0], objective=r[1], bound=r[2],
-               dtime=round(r[3].deterministic_time, 2))
+    out = dict(
+        mode=a.mode,
+        given=len(assign),
+        fixed=fixed,
+        dropped=dropped,
+        makespan_given=assign.get(names["makespan"]),
+        status=r[0],
+        objective=r[1],
+        bound=r[2],
+        dtime=round(r[3].deterministic_time, 2),
+    )
     print(json.dumps(out))
 
 

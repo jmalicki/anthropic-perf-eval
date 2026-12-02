@@ -1,0 +1,114 @@
+"""Guard the fixed-target check without importing or running OR-Tools."""
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "research"))
+import cpsat_fix_check as check  # noqa: E402
+
+
+def model(cycle=1, domain=(0, 10)):
+    return SimpleNamespace(
+        variables=[SimpleNamespace(name="c0", domain=list(domain)), SimpleNamespace(name="makespan", domain=[0, 10])],
+        constraints=[],
+        solution_hint=SimpleNamespace(vars=[0, 1], values=[cycle, cycle]),
+    )
+
+
+def schedule(cycle=1):
+    return [
+        {
+            "id": 7,
+            "engine": "alu",
+            "opcode": "add",
+            "dest": 2,
+            "srcs": [],
+            "dep_ids": [],
+            "mem_deps": [],
+            "cycle": cycle,
+        }
+    ]
+
+
+def validate(source, target, hint_ops, target_ops, assign):
+    ops, _ = check.index_ops(source)
+    hint = dict(zip(source.solution_hint.vars, source.solution_hint.values))
+    check.validate_solve_inputs(source, ops, hint, hint_ops, target_ops, target, assign)
+
+
+def test_complete_matched_target_is_accepted():
+    validate(model(), model(2), schedule(), schedule(2), {0: 2, 1: 2})
+
+
+@pytest.mark.parametrize("case", ["json", "missing", "graph", "cycle", "duplicate"])
+def test_incomplete_or_ambiguous_target_is_rejected(case):
+    source, target = model(), model(2)
+    hssa, tssa, assign = schedule(), schedule(2), {0: 2, 1: 2}
+    if case == "json":
+        target = None
+    elif case == "missing":
+        assign = {}
+    elif case == "graph":
+        tssa[0]["dep_ids"] = [4]
+    elif case == "cycle":
+        tssa[0]["cycle"] = 3
+    else:
+        target.variables.append(SimpleNamespace(name="c0", domain=[0, 10]))
+    with pytest.raises(ValueError):
+        validate(source, target, hssa, tssa, assign)
+
+
+def test_absent_empty_memory_edges_and_duplicate_auxiliary_names():
+    source, target = model(), model(2)
+    target.variables.extend([SimpleNamespace(name="aux", domain=[0, 1]), SimpleNamespace(name="aux", domain=[0, 1])])
+    target_ops = schedule(2)
+    del target_ops[0]["mem_deps"]
+    validate(source, target, schedule(), target_ops, {0: 2, 1: 2})
+
+
+def test_select_literal_transfer_preserves_polarity():
+    source, target = model(), model(2)
+    source.variables.append(SimpleNamespace(name="source_choice", domain=[0, 1]))
+    target.variables.append(SimpleNamespace(name="target_choice", domain=[0, 1]))
+    source.constraints.append(SimpleNamespace(name="makespan_ge_select_fma_0", enforcement_literal=[2]))
+    target.constraints.append(SimpleNamespace(name="makespan_ge_select_fma_0", enforcement_literal=[-3]))
+    assign = {}
+    check.transfer_selects(source, target, {2: 0}, assign)
+    assert assign == {2: 1}
+
+
+@pytest.mark.parametrize("name", ["const_choice_0", "const_choice_enc_0_0"])
+def test_const_choice_and_optional_metadata_are_required(name):
+    source, target = model(), model(2)
+    for m in (source, target):
+        m.variables.append(SimpleNamespace(name=name, domain=[0, 1]))
+        m.solution_hint.vars.append(2)
+        m.solution_hint.values.append(1)
+    hssa, tssa = schedule(), schedule(2)
+    hssa[0]["const_encodings"] = [{"enc": "load"}]
+    tssa[0]["const_encodings"] = [{"enc": "load"}]
+    validate(source, target, hssa, tssa, {0: 2, 1: 2, 2: 1})
+    with pytest.raises(ValueError, match="incomplete"):
+        validate(source, target, hssa, tssa, {0: 2, 1: 2})
+    tssa[0]["const_encodings"] = [{"enc": "add_imm"}]
+    with pytest.raises(ValueError, match="const_encodings"):
+        validate(source, target, hssa, tssa, {0: 2, 1: 2, 2: 1})
+
+
+def test_out_of_domain_value_never_reaches_solver(tmp_path, monkeypatch, capsys):
+    source, target = model(domain=(0, 1)), model(2)
+    hint_file = tmp_path / "hint.json"
+    target_file = tmp_path / "target.json"
+    hint_file.write_text(json.dumps({"ssa_ops": schedule()}))
+    target_file.write_text(json.dumps({"ssa_ops": schedule(2)}))
+    monkeypatch.setattr(check, "load_model", lambda path: source if path == "source.pb" else target)
+    monkeypatch.setattr(check, "solve", lambda *args, **kwargs: pytest.fail("solver must not run"))
+    monkeypatch.setattr(
+        sys, "argv", ["check", "source.pb", str(hint_file), str(target_file), "--target-model", "target.pb", "--solve"]
+    )
+    assert check.main() == 1
+    assert "outside domains" in capsys.readouterr().err

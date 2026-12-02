@@ -48,8 +48,11 @@ def main() -> int:
     ap.add_argument("--drop-prefix", default="")
     ap.add_argument("--no-hint", action="store_true")
     ap.add_argument("--lb", type=int, help="raise the makespan domain's lower bound (valid bound only)")
-    ap.add_argument("--complete-hint", action="store_true",
-                    help="first complete a partial hint (fix hinted primary values, solve the rest)")
+    ap.add_argument(
+        "--complete-hint",
+        action="store_true",
+        help="first complete a partial hint (fix hinted primary values, solve the rest)",
+    )
     ap.add_argument("--complete-dtime", type=float, default=20.0)
     ap.add_argument("--log", action="store_true")
     ap.add_argument("--report")
@@ -107,21 +110,43 @@ def main() -> int:
 
     class CB(cp_model.CpSolverSolutionCallback):
         def on_solution_callback(self):
-            traj.append(dict(makespan=int(self.value(cm.get_int_var_from_proto_index(names["makespan"]))),
-                             wall=round(time.time() - t0, 2), dtime=round(self.deterministic_time, 3),
-                             bound=self.best_objective_bound))
+            traj.append(
+                dict(
+                    makespan=int(self.value(cm.get_int_var_from_proto_index(names["makespan"]))),
+                    wall=round(time.time() - t0, 2),
+                    dtime=round(self.deterministic_time, 3),
+                    bound=self.best_objective_bound,
+                )
+            )
 
     st = s.solve(cm, CB())
     r = s.response_proto
     name = s.status_name(st)
     ms = r.solution[names["makespan"]] if name in ("OPTIMAL", "FEASIBLE") else None
-    out = dict(model=a.model, preset=a.preset, workers=a.workers, seed=a.seed, dtime_budget=a.dtime,
-               dropped_rows=dropped, lb=a.lb, hint_makespan=hint_ms, hint_completion=completion, status=name, makespan=ms,
-               bound=r.best_objective_bound, dtime=round(r.deterministic_time, 2), wall=round(r.wall_time, 1),
-               stopped_on=("optimal" if name in ("OPTIMAL", "INFEASIBLE") else
-                           "dtime" if r.deterministic_time >= a.dtime * 0.98 else
-                           "wall-clock (not reproducible)"),
-               trajectory=traj)
+    out = dict(
+        model=a.model,
+        preset=a.preset,
+        workers=a.workers,
+        seed=a.seed,
+        dtime_budget=a.dtime,
+        dropped_rows=dropped,
+        lb=a.lb,
+        hint_makespan=hint_ms,
+        hint_completion=completion,
+        status=name,
+        makespan=ms,
+        bound=r.best_objective_bound,
+        dtime=round(r.deterministic_time, 2),
+        wall=round(r.wall_time, 1),
+        stopped_on=(
+            "optimal"
+            if name in ("OPTIMAL", "INFEASIBLE")
+            else "dtime"
+            if r.deterministic_time >= a.dtime * 0.98
+            else "wall-clock (not reproducible)"
+        ),
+        trajectory=traj,
+    )
     print(json.dumps({k: v for k, v in out.items() if k != "trajectory"}))
     print("incumbents:", [(t["makespan"], t["dtime"]) for t in traj])
     if a.report:

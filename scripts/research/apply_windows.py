@@ -45,8 +45,11 @@ def restrict(a) -> None:
     for idx, (lo, hi) in win.items():
         ov = ops[idx]
         kinds = a.vars.split(",")
-        vs = ([ov.c] if "c" in kinds else []) + (ov.lanes if "lanes" in kinds else []) + \
-            ([ov.completion] if "completion" in kinds and ov.completion is not None else [])
+        vs = (
+            ([ov.c] if "c" in kinds else [])
+            + (ov.lanes if "lanes" in kinds else [])
+            + ([ov.completion] if "completion" in kinds and ov.completion is not None else [])
+        )
         for v in vs:
             if v is None:
                 continue
@@ -78,8 +81,10 @@ def restrict(a) -> None:
     save_model(m, a.out)
     with open(a.out + ".windows.json", "w") as f:
         json.dump({str(k): v for k, v in win.items()}, f)
-    print(f"windows on {len(win)} of {len(ops)} ops (margin {a.margin}); {narrowed} domains narrowed, "
-          f"{emptied} would be empty (left unchanged); hint: {dropped} values dropped, {len(keep_v)} kept")
+    print(
+        f"windows on {len(win)} of {len(ops)} ops (margin {a.margin}); {narrowed} domains narrowed, "
+        f"{emptied} would be empty (left unchanged); hint: {dropped} values dropped, {len(keep_v)} kept"
+    )
 
 
 def edges(a) -> None:

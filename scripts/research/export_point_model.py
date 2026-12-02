@@ -72,8 +72,9 @@ def main() -> int:
     if not a.encoding:
         sites = []
     else:
-        base_opts = dict(options, use_greedy=True,
-                         transform=[t for t in (options.get("transform") or []) if t not in SITE_REWRITING])
+        base_opts = dict(
+            options, use_greedy=True, transform=[t for t in (options.get("transform") or []) if t not in SITE_REWRITING]
+        )
         base_path = out / f"{a.tag}.baseline.ssa.json"
         build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **base_opts)
         baseline = json.loads(base_path.read_text())
@@ -83,17 +84,24 @@ def main() -> int:
     print(f"address sites: {len(sites)}", flush=True)
 
     greedy_path = out / f"{a.tag}.greedy.ssa.json"
-    _, gstats = build_kernel_with_args(emission_plan=emission, output_json=str(greedy_path), verbose=False,
-                                       **dict(options, use_greedy=True))
-    print(f"greedy point: {gstats.get('cycles')} cycles, sites {dict(gstats.get('transform_sites') or {})}",
-          flush=True)
+    _, gstats = build_kernel_with_args(
+        emission_plan=emission, output_json=str(greedy_path), verbose=False, **dict(options, use_greedy=True)
+    )
+    print(f"greedy point: {gstats.get('cycles')} cycles, sites {dict(gstats.get('transform_sites') or {})}", flush=True)
     if a.greedy_only:
         return 0
 
     os.environ["CPSAT_EXPORT_MODEL"] = export
-    cp = dict(options, use_greedy=False, cpsat_greedy_bounds="policy-only", cpsat_split_shift_hint=True,
-              cpsat_objective=options.get("cpsat_objective", "makespan"), cpsat_deterministic_time=0.01,
-              cpsat_time_limit=900.0, cpsat_workers=1)
+    cp = dict(
+        options,
+        use_greedy=False,
+        cpsat_greedy_bounds="policy-only",
+        cpsat_split_shift_hint=True,
+        cpsat_objective=options.get("cpsat_objective", "makespan"),
+        cpsat_deterministic_time=0.01,
+        cpsat_time_limit=900.0,
+        cpsat_workers=1,
+    )
     try:
         build_kernel_with_args(emission_plan=emission, output_json=None, verbose=True, **cp)
     except Exception as err:  # expected: UNKNOWN at budget 0.01

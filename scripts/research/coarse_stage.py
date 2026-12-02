@@ -39,6 +39,7 @@ from collections import defaultdict
 sys.path.insert(0, os.path.dirname(__file__))
 from cpsat_proto_ops import index_ops, load_model, tagged_groups  # noqa: E402
 
+
 def dom_lo(v) -> int:
     return int(v.proto.domain[0])
 
@@ -184,14 +185,18 @@ def cmd_embed(a) -> None:
     inst = Instance(sched, a.model)
     cycles = [op["cycle"] for op in inst.ssa]
     em = inst.embed(cycles, a.bucket)
-    print(f"{len(inst.ssa)} ops, {len(inst.blocks)} blocks, {len(inst.bedges)} block edges, "
-          f"classes { {c: sum(1 for x in inst.cls if x == c) for c in sorted(set(inst.cls))} }")
+    print(
+        f"{len(inst.ssa)} ops, {len(inst.blocks)} blocks, {len(inst.bedges)} block edges, "
+        f"classes { {c: sum(1 for x in inst.cls if x == c) for c in sorted(set(inst.cls))} }"
+    )
     cps = sorted(inst.cp.values())
-    print(f"block critical paths: min {cps[0]}, median {cps[len(cps)//2]}, max {cps[-1]}")
-    spans = sorted(em['E'][b] - em['S'][b] + 1 for b in em['S'])
-    print(f"block spans in this schedule: min {spans[0]}, median {spans[len(spans)//2]}, max {spans[-1]}")
+    print(f"block critical paths: min {cps[0]}, median {cps[len(cps) // 2]}, max {cps[-1]}")
+    spans = sorted(em["E"][b] - em["S"][b] + 1 for b in em["S"])
+    print(f"block spans in this schedule: min {spans[0]}, median {spans[len(spans) // 2]}, max {spans[-1]}")
     ip = sorted(em["internal_peak"].values())
-    print(f"internal peak words per block: median {ip[len(ip)//2]}, max {ip[-1]}; cross-block values {len(em['cross'])}")
+    print(
+        f"internal peak words per block: median {ip[len(ip) // 2]}, max {ip[-1]}; cross-block values {len(em['cross'])}"
+    )
     # engine use per bucket from the lowered ops (shifted lanes are ALU ops there)
     eng = defaultdict(lambda: defaultdict(int))
     for op in sched["ops"]:
@@ -208,9 +213,17 @@ def ref_shifts(model_path: str) -> dict[int, int]:
     return {i: hint.get(ov.shift, 0) for i, ov in ops.items() if ov.shift is not None}
 
 
-def build_coarse(inst: Instance, bucket: int, horizon: int, ref_cycles: list[int], radius: int,
-                 ref_shift: dict[int, int] | None = None, fix_ref: bool = False, scratch: bool = True,
-                 drop: frozenset = frozenset()):
+def build_coarse(
+    inst: Instance,
+    bucket: int,
+    horizon: int,
+    ref_cycles: list[int],
+    radius: int,
+    ref_shift: dict[int, int] | None = None,
+    fix_ref: bool = False,
+    scratch: bool = True,
+    drop: frozenset = frozenset(),
+):
     """Stage C model. Block windows: the reference's block span +/- `radius` buckets (H)."""
     from ortools.sat.python import cp_model
 
@@ -286,8 +299,11 @@ def build_coarse(inst: Instance, bucket: int, horizon: int, ref_cycles: list[int
                     use[k]["valu"].append(w - x)
                     use[k]["alu"].append(8 * x)
                     if ref_shift is not None:
-                        rx = sum(1 for i in ref_ops if inst.cls[i] == "sh" and ref_cycles[i] // B == k
-                                 and ref_shift.get(i, 0))
+                        rx = sum(
+                            1
+                            for i in ref_ops
+                            if inst.cls[i] == "sh" and ref_cycles[i] // B == k and ref_shift.get(i, 0)
+                        )
                         (m.add(x == rx) if fix_ref else m.add_hint(x, rx))
                 elif c == "sel":
                     kf = max(1, round(inst.fma_ops[b] / max(1, n)))
@@ -352,8 +368,7 @@ def build_coarse(inst: Instance, bucket: int, horizon: int, ref_cycles: list[int
                 started = None if sure_started else a_[bd, k]
                 # some reader block not ended before lo_k: E_br >= lo_k
                 sure_reader = any(dom_lo(E[br]) >= lo_k for br in brs)
-                readers = [z_[br, k] for br in brs
-                           if dom_lo(E[br]) < lo_k <= dom_hi(E[br])]
+                readers = [z_[br, k] for br in brs if dom_lo(E[br]) < lo_k <= dom_hi(E[br])]
                 if not sure_reader and not readers:
                     continue
                 if sure_started and sure_reader:
@@ -386,11 +401,23 @@ def cmd_solve(a) -> None:
     ref = [op["cycle"] for op in inst.ssa]
     shifts = ref_shifts(a.model) if a.model else None
     horizon = a.horizon or (max(ref) + 1)
-    mdl, v = build_coarse(inst, a.bucket, horizon, ref, a.radius, shifts, fix_ref=a.check,
-                          scratch=not a.no_scratch, drop=frozenset(a.drop.split(",")) if a.drop else frozenset())
+    mdl, v = build_coarse(
+        inst,
+        a.bucket,
+        horizon,
+        ref,
+        a.radius,
+        shifts,
+        fix_ref=a.check,
+        scratch=not a.no_scratch,
+        drop=frozenset(a.drop.split(",")) if a.drop else frozenset(),
+    )
     p = mdl.proto
-    print(f"coarse model: {len(p.variables)} vars, {len(p.constraints)} constraints, "
-          f"{len(inst.blocks)} blocks, {v['K']} buckets of {a.bucket}", flush=True)
+    print(
+        f"coarse model: {len(p.variables)} vars, {len(p.constraints)} constraints, "
+        f"{len(inst.blocks)} blocks, {v['K']} buckets of {a.bucket}",
+        flush=True,
+    )
     s = cp_model.CpSolver()
     s.parameters.max_deterministic_time = a.dtime
     s.parameters.num_workers = a.workers
@@ -398,8 +425,15 @@ def cmd_solve(a) -> None:
     s.parameters.log_search_progress = a.log
     st = s.solve(mdl)
     name = s.status_name(st)
-    out = dict(status=name, bucket=a.bucket, radius=a.radius, check=a.check, dtime=s.deterministic_time,
-               wall=s.wall_time, ref_makespan=max(ref) + 1)
+    out = dict(
+        status=name,
+        bucket=a.bucket,
+        radius=a.radius,
+        check=a.check,
+        dtime=s.deterministic_time,
+        wall=s.wall_time,
+        ref_makespan=max(ref) + 1,
+    )
     if name in ("OPTIMAL", "FEASIBLE"):
         out.update(makespan=s.value(v["M"]))
         out["blocks"] = {str(inst.blocks[b]): [s.value(v["S"][b]), s.value(v["E"][b])] for b in v["S"]}

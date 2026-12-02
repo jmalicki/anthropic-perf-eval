@@ -1,10 +1,15 @@
 # CP-SAT primal search: diagnosis (December 2026)
 
-Question (user, 2026-12-01): "CP-SAT should be finding optimums." At 16 rounds no
-whole-program solve has improved on its greedy start, while the greedy itself swings between 891
-and ~932 cycles on the same op graph depending on one stagger setting. This note asks why CP-SAT
-does not find the better schedules (the primal side); the sibling study `cpsat-bounds` takes
-lower bounds and proofs.
+The 16-round VC9 stagger-8 export starts at 929 cycles. Its greedy justification pass rejected
+all 20 candidates for exceeding scratch capacity. The default ALAP cap then excluded the
+known 891-cycle schedule on the same graph. With the cap off and the LP-heavy workers removed,
+CP-SAT reached 928 in one wall-clock-limited run. The 928 schedule remains a model solution.
+The fixed-891 feasibility check in the uncapped export and the 16-round LNS comparison
+remain pending.
+
+The separate VC12 891/932 comparison shows where the cycle gap comes from: idle scalar-ALU
+lanes during startup and a long tail as groups finish at different times. The sibling
+`cpsat-bounds` study covers lower bounds and optimality proofs.
 
 Tags: **[M]** measured (command given), **[P]** proved (argument or solver OPTIMAL/INFEASIBLE),
 **[C]** conjectured. "Optimal for the restricted model" is written whenever a heuristic
@@ -13,12 +18,13 @@ restriction (ALAP cap, declared symmetry rows) is active.
 Prior results not repeated here: docs/CPSAT_CONFIG_ABLATION.md (makespan-only objective helps;
 nothing else moved the makespan at budget 20; the warm start dominates), section 10 of it
 (`--cpsat-symmetry-rows none` beats `declared` by 8 to 17 cycles at 4 and 6 rounds / batch 64
-with the makespan-only objective), docs/CPSAT_FEATURE_SURVEY.md (at 16 rounds the full-problem
-workers spend the whole budget replaying the hint; the LNS ran 14 times), docs/WINDOW_OPTIMALITY_PROBE.md
+with the makespan-only objective), docs/CPSAT_FEATURE_SURVEY.md (in a separate 16-round run with a
+1,314-cycle hint, seven LP-heavy workers spent their first task replaying the hint and LNS ran
+14 times), docs/WINDOW_OPTIMALITY_PROBE.md
 and docs/STARTUP_WINDOW_PROBE.md (full-model rolling passes on the 1,012 / 1,033 kernels: every
 window proved, 0 saved).
 
-## 1. The 891 / 932 pair: what the collapse is
+## 1. VC12: scalar-ALU utilization at 891 and 932 cycles
 
 Same op graph (13,202 SSA ops; ids, opcodes and destinations identical), greedy settings differ
 only in stagger (10 -> 891 cycles, 9 -> 932). Files:
@@ -51,12 +57,12 @@ the later groups slightly earlier), but they finish differently:
 | 29 | 600, 877 | 586, 903 |
 | 31 | 655, 881 | 642, 922 |
 
-In the 891 schedule groups 24 to 31 finish together (869 to 881). In the 932 one they finish 10
-cycles apart (853 to 922), because the wavefront key keeps favouring earlier groups: the last
-group takes 280 cycles from first to last op instead of 226. When only a few groups remain, the
-work left is a latency chain and the scalar ALU idles. The fix is a global property (advance the
-last groups earlier so all finish together); a window that keeps earlier cycles pinned can repair
-only the part that lies inside the window.
+In the 891 schedule groups 24 to 31 finish within 12 cycles (869 to 881). In the 932 schedule
+their finishes span 69 cycles (853 to 922). The last group starts 13 cycles earlier but takes
+280 cycles from first to last op versus 226 in the 891 schedule. This is consistent with the
+wavefront key continuing to favor earlier groups. When few groups remain, the work left is
+latency-limited and scalar lanes idle. Advancing their progress can require changing the schedule
+before the tail.
 
 ## 2. Heuristic restrictions confine the model to the hint's neighbourhood
 
@@ -71,23 +77,22 @@ only the part that lies inside the window.
 
 `scripts/research/cap_superset_check.py HINT.ssa.json TARGET.ssa.json` (arithmetic, no solve):
 
-| Hint (model built from) | Target | ops the cap excludes | slack needed to admit the target |
+| Greedy-only reference | Target | ops the cap excludes | slack needed to admit the target |
 |---|---|---:|---:|
-| stagger 9, 932 | stagger 10, 891 | 602 | 436 |
-| load-key, 934 | stagger 10, 891 | 842 | 455 |
-| stagger 8, 892 | stagger 10, 891 | 2,792 | 61 |
+| VC12: stagger 9, 932 | VC12: stagger 10, 891 | 602 | 436 |
+| VC12: load-key, 934 | VC12: stagger 10, 891 | 842 | 455 |
+| VC12: stagger 8, 892 | VC12: stagger 10, 891 | 2,792 | 61 |
 | VC9 recipe (13,203 ops): stagger 8, 932 | VC9 plan point (stagger 9), 891 | 731 | 444 |
 | VC9: alu-key, 941 | VC9 plan point, 891 | 530 | 459 |
 
 (VC12 rows: `artifacts/integration_vc12/...`, VC9 rows: `artifacts/integration_vc9b/...`, both in
 `~/src/ape-wt/w2-int2`; the VC9 plan kernel is the frontier 891, `~/.cache/anthropic-perf-eval/frontier/891/VC9_plan_justify10.*`.)
 
-From the collapsed 932 hint, the 891 schedule has 8,553 ops earlier, 692 at the same cycle and
+Relative to the VC12 932-cycle schedule, the 891 schedule has 8,553 ops earlier, 692 at the same cycle and
 3,957 later; 602 of the later ones are beyond the cap (413 of them setup ops with no group).
-**So whole-program CP-SAT started from a collapsed greedy point cannot reach the 891 schedule:
-the cap removes it.** Its "OPTIMAL" or bound would be for the restricted model.
-
-(Remaining sections are filled in as the measurements land.)
+These counts apply the cap to greedy-only issue cycles. Section 2.2 checks the domains of
+the exported VC9 model against its 891 target. An optimality claim or bound with the cap
+active is scoped to the restricted model.
 
 ### 2.2 The exported VC9 models: the collapse is justification blocked by scratch [M]
 
@@ -101,13 +106,10 @@ export logs (CP-SAT pipeline greedy, policy-only bounds, split-shift hint):
 | stagger 9 (plan) | 932 | **891** | 3 checked, 1 rejected for scratch | 891, complete and feasible |
 | stagger 8 | 929 | 929 | **20 checked, 20 rejected for scratch** (peak 1,602 > 1,536 words) | 929, complete and feasible |
 
-So the two points start from about the same greedy schedule (932 vs 929); the 891 is the
-justification pass, and at stagger 8 every justified candidate exceeds the scratch budget.
-(The greedy-only build of the stagger-8 point reports 932 in the neighbourhood table; the CP-SAT
-pipeline's greedy gives 929 on the same op graph. The model's hint is the 929.) This points the
-fine stage at scratch-aware compaction: the move that collapses is "compact while staying under
-1,536 words", which is exactly what CP-SAT models and the greedy's justification does not
-search.
+The VC9 stagger-9 justification pass saves 41 cycles. The stagger-8 pass saves zero because
+all candidates exceed 1,536 scratch words. The separate greedy-only build reports 932 for
+stagger 8 (section 2.1); the CP-SAT export uses 929. This motivates searching for schedules
+that compact while respecting scratch capacity.
 
 Superset test, arithmetic part (`scripts/research/cpsat_fix_check.py`, no solve; the idx -> op
 mapping is exact: 13,203 / 13,203 hinted cycles of the s9 model equal its greedy JSON):
@@ -117,10 +119,13 @@ mapping is exact: 13,203 / 13,203 hinted cycles of the s9 model equal its greedy
 | `cap15` | 1,175 (all late, up to 429 cycles) | 0 |
 | `open` (cap off) | 0 | 0 |
 
-The cap is the only domain restriction that excludes the 891 schedule. Feasibility of the fixed
-891 in `open` (conditional rows, scratch cumulative) needs the solve: pending slot S.
+The cap excludes the 891 assignment from the checked primary domains. Removing it clears all
+checked domain conflicts. Here `open` retains declared symmetry rows. The domain and row checks
+cover issue cycles, shift choices, and lane cycles. A fixed-target solve must still check that
+the model can complete the assignment, including its conditional rows and scratch cumulative.
+That check awaits slot S.
 
-### 2.3 Tail windows cannot repair the collapse [M, w9-cfg-verify]
+### 2.3 The tested VC12 tail window saved zero cycles [M, w9-cfg-verify]
 
 One window [700, end) (W = 400, reduced model `restrict_to_window`, ~8.9k of 13.2k ops kept,
 encodings free, symmetry rows none, policy-only greedy bounds, deterministic time 30, 2 workers;
@@ -133,12 +138,10 @@ VC12 recipe at bb443fde), everything before cycle 700 pinned:
 | plan point, cap kept | 905 | FEASIBLE | 0 | 864 |
 | 891 point (stagger 10), cap lifted | 906 | FEASIBLE | 0 | 898 |
 
-All kernels PROVED and PASSED. With the first 700 cycles pinned the tail is within 7 cycles of
-its bound (898 for that restricted model), so the collapse is decided before cycle 700 (the
-start-up and the group order), consistent with section 1. Open: the window-probe path's warm
-start is 905/906 at every point (greedy-only: 932/931/891), while the plain CP-SAT pipeline's
-hints in the VC9 exports are 891 and 929 (section 2.2); different recipe (VC12 vs VC9) and path,
-not reconciled.
+All kernels PROVED and PASSED. With the cap lifted and the first 700 cycles pinned, the
+incumbents are within 7–8 cycles of the restricted model's bound. This supports studying
+startup and group order. The VC12 window-probe path starts at 905/906. The corresponding
+greedy-only results are 932/931/891, and the separate VC9 export hints are 891 and 929.
 
 ### 2.4 Plain CP-SAT on the small benchmark: search presets and the open model [M]
 
@@ -243,8 +246,8 @@ restores the true model; the hint then violates nothing.
 
 ## 3. Proposal: a staged whole-program solve (before coding)
 
-Target: at 16 rounds, CP-SAT returns a schedule shorter than its greedy start, from a collapsed
-hint (VC9 stagger 8, 932) as well as from a good one (VC9 plan, 891). Each restriction is
+Target: at 16 rounds, CP-SAT returns a validated kernel shorter than its greedy start, from
+both VC9 export hints (stagger 8 at 929 and the plan point at 891). Each restriction is
 labelled **D** (dominated: argument or proof) or **H** (heuristic: a debt, results are "optimal
 for the restricted model").
 
@@ -294,9 +297,10 @@ variables.
 
 ### Fine stage: search
 
-- Portfolio without the LP workers that spend the whole budget replaying the hint at 16 rounds
-  (`--cpsat-ignore-subsolvers`, docs/CPSAT_FEATURE_SURVEY.md item 1; config only, no model
-  change; not yet measured at 16 rounds).
+- Portfolio without the LP-heavy workers observed replaying the hint in the earlier 16-round
+  run (`--cpsat-ignore-subsolvers`, docs/CPSAT_FEATURE_SURVEY.md item 1). The VC9 result in
+  section 2.6 combines this setting with lifting the cap. Its individual contribution remains
+  unmeasured on VC9.
 - External LNS on the full model (`scripts/research/cpsat_lns.py`): suffix neighbourhoods (the
   collapse is in the tail), time windows with the after-block shifted by one delta, and
   **group neighbourhoods** (free the ops of 2 to 4 groups over all rounds, others pinned), which
@@ -327,10 +331,11 @@ variables.
 
 ### Order and acceptance
 
-1. Measure the cheapest items first on the exported VC9 models (slot S): LNS-only portfolio and
-   `cpsat_lns.py` suffix/group neighbourhoods, open model, from the 932 hint. If they already
-   cross 932 -> < 932, report it; Stage C is still needed to reach 891 from 932.
+1. On slot S, check fixed-891 feasibility in the open VC9 stagger-8 export. From its own
+   929-cycle hint, compare the LNS-only portfolio and `cpsat_lns.py` suffix/group
+   neighbourhoods against the recorded no-LP result. Record the model variant, incumbent
+   trajectory, bound and stop condition.
 2. Stage C prototype at 4r/b64 and 6r/b64 (reduced rung): must match or beat the best known
    greedy/CP-SAT there before 16 rounds.
-3. 16 rounds: Stage C from the 932 hint; acceptance = CP-SAT kernel < 932 (and the stretch goal
+3. 16 rounds: Stage C from the 929 hint; acceptance = CP-SAT kernel < 929 (and the stretch goal
    <= 891), PROVED, PASSED, strict upstream; from the 891 hint, < 891.

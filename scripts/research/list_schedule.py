@@ -51,8 +51,12 @@ def main() -> None:
     ap.add_argument("--selects-first", action="store_true", help="place ready SelectChoice ops first each cycle")
     ap.add_argument("--split", action="store_true", help="allow split shifts over two cycles")
     ap.add_argument("--profile", type=int, default=0, help="print engine use per bucket of this width")
-    ap.add_argument("--priority", choices=["tail", "ref"], default="ref",
-                    help="tail: longest path to a sink; ref: the cycle in SCHED (keeps the greedy's shape)")
+    ap.add_argument(
+        "--priority",
+        choices=["tail", "ref"],
+        default="ref",
+        help="tail: longest path to a sink; ref: the cycle in SCHED (keeps the greedy's shape)",
+    )
     a = ap.parse_args()
 
     m = load_model(a.model)
@@ -166,8 +170,12 @@ def main() -> None:
                     u["flow"] += 1
                     fma[i] = False
                     ok, vis = True, t + 1
-                elif (a.select == "flow-first" and u["valu"] < 6 and use[t + 1]["valu"] < 6
-                      and sum(1 for v in fma.values() if v) < a.max_fma):
+                elif (
+                    a.select == "flow-first"
+                    and u["valu"] < 6
+                    and use[t + 1]["valu"] < 6
+                    and sum(1 for v in fma.values() if v) < a.max_fma
+                ):
                     u["valu"] += 1
                     use[t + 1]["valu"] += 1
                     fma[i] = True
@@ -193,8 +201,10 @@ def main() -> None:
     ms = max(max(lanes_at.get(i, [cyc[i]])) + 1 for i in range(n))
     nf = sum(1 for v in fma.values() if v)
     ns = sum(1 for v in shifted.values() if v)
-    print(f"list schedule: makespan {ms}, {nf} selects on multiply_add of {len(fma)}, {ns} ops shifted, "
-          f"{nmem} memory edges from the model; flow ops {sum(use[x]['flow'] for x in use)}")
+    print(
+        f"list schedule: makespan {ms}, {nf} selects on multiply_add of {len(fma)}, {ns} ops shifted, "
+        f"{nmem} memory edges from the model; flow ops {sum(use[x]['flow'] for x in use)}"
+    )
     # approximate live words: a value from its definer's cycle to its last reader's cycle
     with open(a.sched) as f:
         vregs = json.load(f)["vregs"]
@@ -220,7 +230,7 @@ def main() -> None:
     print(f"approximate peak live words {max(live.values())} (budget 1535)")
     if a.profile:
         W = a.profile
-        print(f"bucket {W}: flow/{W} valu/{6*W} alu/{12*W} load/{2*W}")
+        print(f"bucket {W}: flow/{W} valu/{6 * W} alu/{12 * W} load/{2 * W}")
         for b0 in range(0, ms, W):
             agg = defaultdict(int)
             for x in range(b0, b0 + W):

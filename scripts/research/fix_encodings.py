@@ -4,6 +4,7 @@ is given (docs/research/cpsat-search-diagnosis.md, "encoding plateau").
 
 Usage: fix_encodings.py MODEL.pb OUT.pb [--shifts]
 """
+
 import argparse
 import os
 import sys

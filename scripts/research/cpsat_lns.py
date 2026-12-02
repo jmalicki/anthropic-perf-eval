@@ -49,7 +49,6 @@ sys.path.insert(0, os.path.dirname(__file__))
 from cpsat_proto_ops import index_ops, load_model, set_domain, solve, tagged_groups  # noqa: E402
 
 
-
 def op_slots(ov, sol) -> list[int]:
     """Cycles at which the op occupies an engine slot in solution `sol`."""
     if ov.shift is not None and sol[ov.shift] == 1 and ov.lanes:
@@ -78,8 +77,10 @@ def initial_incumbent(model, names, dtime: float, workers: int):
     if st not in ("OPTIMAL", "FEASIBLE"):
         raise SystemExit(f"hint completion failed: {st}")
     sol = list(resp.solution)
-    print(f"incumbent from hint: makespan {makespan_of(names, sol)}, objective {obj:.0f} "
-          f"({st}, {time.time() - t:.1f}s)", flush=True)
+    print(
+        f"incumbent from hint: makespan {makespan_of(names, sol)}, objective {obj:.0f} ({st}, {time.time() - t:.1f}s)",
+        flush=True,
+    )
     return sol, obj
 
 
@@ -97,8 +98,9 @@ def set_potential_objective(m, ops, names) -> None:
     m.objective.coeffs.extend([1] * len(cs))
 
 
-def build_neighbourhood(model, ops, names, sol, kind: str, a: int, w: int, free_groups=None, op_group=None,
-                        tail_start: int = 10**9):
+def build_neighbourhood(
+    model, ops, names, sol, kind: str, a: int, w: int, free_groups=None, op_group=None, tail_start: int = 10**9
+):
     """Copy of `model` restricted to a neighbourhood of `sol`; returns (model, n_free)."""
     m = type(model)()
     m.CopyFrom(model)
@@ -130,7 +132,7 @@ def build_neighbourhood(model, ops, names, sol, kind: str, a: int, w: int, free_
             if (op_group.get(ov.idx) in free_groups and min(slots) >= a) or min(slots) >= hi:
                 n_free += 1
             else:
-                for v in ([ov.c, ov.shift] + (ov.lanes if shifted else [])):
+                for v in [ov.c, ov.shift] + (ov.lanes if shifted else []):
                     if v is not None:
                         set_domain(m, v, sol[v], sol[v])
             continue
@@ -138,7 +140,7 @@ def build_neighbourhood(model, ops, names, sol, kind: str, a: int, w: int, free_
             if op_group.get(ov.idx) in free_groups:
                 n_free += 1
             else:
-                for v in ([ov.c, ov.shift] + (ov.lanes if shifted else [])):
+                for v in [ov.c, ov.shift] + (ov.lanes if shifted else []):
                     if v is not None:
                         set_domain(m, v, sol[v], sol[v])
             continue
@@ -147,14 +149,14 @@ def build_neighbourhood(model, ops, names, sol, kind: str, a: int, w: int, free_
             continue
         if kind == "suffix" or min(slots) < lo:
             # pinned
-            for v in ([ov.c, ov.shift] + (ov.lanes if shifted else [])):
+            for v in [ov.c, ov.shift] + (ov.lanes if shifted else []):
                 if v is not None:
                     set_domain(m, v, sol[v], sol[v])
             continue
         # after the window: shift pinned, time vars move by -delta
         if ov.shift is not None:
             set_domain(m, ov.shift, sol[ov.shift], sol[ov.shift])
-        for v in ([ov.c] + (ov.lanes if shifted else [])):
+        for v in [ov.c] + (ov.lanes if shifted else []):
             if v is None:
                 continue
             ct = m.constraints.add()
@@ -223,13 +225,22 @@ def main() -> None:
                 raise SystemExit("group neighbourhoods need --ops-json")
             free_groups = set(rng.sample(groups, min(a.group_k, len(groups))))
             start = min(free_groups)
-        sub, n_free = build_neighbourhood(model, ops, names, sol, kind, start, a.window, free_groups, op_group,
-                                          tail_start)
+        sub, n_free = build_neighbourhood(
+            model, ops, names, sol, kind, start, a.window, free_groups, op_group, tail_start
+        )
         st, nobj, bound, resp, solver = solve(sub, dtime=min(a.step_dtime, a.budget - used), workers=a.workers)
         dt = resp.deterministic_time
         used += dt
-        rec = dict(kind=kind, start=start, w=a.window, free=n_free, status=st, dtime=round(dt, 3),
-                   wall=round(resp.wall_time, 2), before=ms)
+        rec = dict(
+            kind=kind,
+            start=start,
+            w=a.window,
+            free=n_free,
+            status=st,
+            dtime=round(dt, 3),
+            wall=round(resp.wall_time, 2),
+            before=ms,
+        )
         if st in ("OPTIMAL", "FEASIBLE"):
             cand = list(resp.solution)[: len(sol)]
             cpot = potential(ops, names, cand)
@@ -243,9 +254,16 @@ def main() -> None:
         rec["sum_c"] = pot[1]
         steps.append(rec)
         print(json.dumps(rec), flush=True)
-    out = dict(model=a.model, start_makespan=start_ms, final_makespan=makespan_of(names, sol),
-               final_potential=pot, dtime=round(used, 2), wall=round(time.time() - t0, 1),
-               args=vars(a), steps=steps)
+    out = dict(
+        model=a.model,
+        start_makespan=start_ms,
+        final_makespan=makespan_of(names, sol),
+        final_potential=pot,
+        dtime=round(used, 2),
+        wall=round(time.time() - t0, 1),
+        args=vars(a),
+        steps=steps,
+    )
     print(f"LNS: {start_ms} -> {out['final_makespan']} in {used:.1f} dtime, {out['wall']} s", flush=True)
     if a.report:
         with open(a.report, "w") as f:

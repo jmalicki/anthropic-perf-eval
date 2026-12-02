@@ -128,8 +128,7 @@ def to_solver_model(model):
     return cm
 
 
-def solve(model, *, dtime: float, workers: int = 1, wall: float = 600.0, params: dict | None = None,
-          log: bool = False):
+def solve(model, *, dtime: float, workers: int = 1, wall: float = 600.0, params: dict | None = None, log: bool = False):
     """Solve a CpModelProto; return (status_name, objective, bound, response, solver)."""
     from ortools.sat.python import cp_model
 
@@ -273,8 +272,8 @@ def select_fma_literals(model) -> dict[int, int]:
     # selects whose literal is a named Boolean `select_choice_{idx}` (e.g. one-op selects with a
     # precomputed delta, which have no makespan_ge_select_fma row)
     for vi, v in enumerate(model.variables):
-        if v.name.startswith("select_choice_") and v.name[len("select_choice_"):].isdigit():
-            idx = int(v.name[len("select_choice_"):])
+        if v.name.startswith("select_choice_") and v.name[len("select_choice_") :].isdigit():
+            idx = int(v.name[len("select_choice_") :])
             out.setdefault(idx, vi)
     return out
 

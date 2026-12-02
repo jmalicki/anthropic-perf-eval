@@ -33,8 +33,11 @@ def main() -> int:
     ap.add_argument("model")
     ap.add_argument("--limit", type=int, default=20)
     ap.add_argument("--solution", help="JSON list of values instead of the hint")
-    ap.add_argument("--complete-only", action="store_true",
-                    help="evaluate only linear/Boolean rows whose variables are all hinted or fixed")
+    ap.add_argument(
+        "--complete-only",
+        action="store_true",
+        help="evaluate only linear/Boolean rows whose variables are all hinted or fixed",
+    )
     a = ap.parse_args()
     m = load_model(a.model)
     if a.solution:
@@ -62,6 +65,7 @@ def main() -> int:
         if not any(d[i] <= x <= d[i + 1] for i in range(0, len(d), 2)):
             bad.append(("domain", m.variables[v].name or f"#{v}", x, list(d)))
             kinds["domain"] += 1
+
     def complete(c) -> bool:
         k = c.WhichOneof("constraint")
         vs = list(c.enforcement_literal)
@@ -91,8 +95,11 @@ def main() -> int:
             s = sum(co * val(v) for v, co in zip(c.linear.vars, c.linear.coeffs))
             d = c.linear.domain
             ok = any(d[i] <= s <= d[i + 1] for i in range(0, len(d), 2))
-            info = (s, list(d)[:4], [(m.variables[v].name or f"#{v}", co, val(v)) for v, co in
-                                     zip(c.linear.vars, c.linear.coeffs)][:6])
+            info = (
+                s,
+                list(d)[:4],
+                [(m.variables[v].name or f"#{v}", co, val(v)) for v, co in zip(c.linear.vars, c.linear.coeffs)][:6],
+            )
         elif k == "bool_or":
             ok = any(lit(x, val) for x in c.bool_or.literals)
         elif k == "bool_and":

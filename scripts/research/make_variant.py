@@ -41,9 +41,14 @@ def main() -> None:
     ap.add_argument("--variants", default="")
     ap.add_argument("--solution")
     ap.add_argument("--lb", type=int)
-    ap.add_argument("--hint-from", help="replace the hint by a full solution (JSON list) of a model with the same variables")
-    ap.add_argument("--order", help="comma-separated variable names v1,v2,...: add v1 <= v2 <= ... "
-                    "(a HEURISTIC restriction unless a symmetry proof covers it)")
+    ap.add_argument(
+        "--hint-from", help="replace the hint by a full solution (JSON list) of a model with the same variables"
+    )
+    ap.add_argument(
+        "--order",
+        help="comma-separated variable names v1,v2,...: add v1 <= v2 <= ... "
+        "(a HEURISTIC restriction unless a symmetry proof covers it)",
+    )
     ap.add_argument("--ub", type=int, help="makespan <= U (feasibility probe: INFEASIBLE proves makespan >= U+1)")
     a = ap.parse_args()
     m = load_model(a.model)
