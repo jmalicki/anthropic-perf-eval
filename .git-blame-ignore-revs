@@ -11,3 +11,6 @@
 
 # rustfmt: scheduler_rs outside cpsat_scheduler/ (subset B1)
 3d4770876169d0f1ad57512ebbb5a4e4c6a64335
+
+# rustfmt: 5 files in scheduler_rs/src/cpsat_scheduler/ (subset B2)
+62b0208868617e364641369d2bd2a5942c170a8e

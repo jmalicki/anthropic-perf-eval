@@ -223,6 +223,8 @@ for any fixed-point ALAP assignment. *Derives from A3.*
 
 *Verification*: The key implication (N ≤ C·M ⇒ M ≥ ⌈N/C⌉) is proven by Z3 in T14 (refutation: N ≤ M·C and M·C < N ⇒ UNSAT). The optional constraints in the CP-SAT model use the same formulas as in `compute_capacity_lower_bound_global` so that for any fixed (s,y,z), the optional inequality is exactly makespan ≥ ⌈N/C⌉ for that engine; T14 guarantees it holds whenever the cumulative holds.
 
+*Correction (N-way ConstChoices)*: the proof needs N to be the op count of the chosen assignment. A ConstChoice with ALU-derived alternatives (one literal per encoding) that takes AddImm or an ALU derivation issues no load, yet the Load row used to count it in N (only binary AddImm literals entered `y`), and the floor assigned every ConstChoice to Load or Flow; both then excluded valid schedules (`T15-load-row-binary-only`, SAT). The Load row now adds `Σ(1 − use_load)` over those ConstChoices (`T15-load-row-nway`, UNSAT) and the floor leaves them out of the load term (`T14-capacity-floor-nway`, UNSAT). See BUGS.md.
+
 <a id="t16"></a>
 ### T16. Greedy Counter Agreement
 

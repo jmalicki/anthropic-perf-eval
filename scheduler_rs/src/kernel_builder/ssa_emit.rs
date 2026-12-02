@@ -1646,8 +1646,10 @@ impl SsaTickTockKernelBuilder {
         let shift = width * ((1i64 << table.depth) - 1);
         let bias = table.start_offset() + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
-        let idx_p = self.ctx.idx_p.unwrap();
-        let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, idx_p, offset);
+        // The table's own memory: tree words for a tree-resident table (setup writes it at
+        // forest_p + offset, `packet_storage_base`), the index side otherwise.
+        let storage = self.packet_storage_base(table.region);
+        let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, storage, offset);
         (stride, self.emit.emit_vbroadcast(base))
     }
 

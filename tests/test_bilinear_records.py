@@ -13,8 +13,12 @@ STRIDES = [-64, 32]  # b3 = 0 (right): +128 / +64; b3 = 1 (left): -64 / -32 arou
 
 def _records(strides=STRIDES, offset=64):
     shallow = {"depth": 3, "offset": offset, "fields": [2, 0, 1], "stride": 4}
-    deep = {"depth": 5, "offset": 0, "fields": [2, 0, 1],
-            "bilinear": {"strides": strides, "source_offset": offset, "source_stride": 4}}
+    deep = {
+        "depth": 5,
+        "offset": 0,
+        "fields": [2, 0, 1],
+        "bilinear": {"strides": strides, "source_offset": offset, "source_stride": 4},
+    }
     return [shallow, deep]
 
 
@@ -23,12 +27,23 @@ def _options(**extra):
 
 
 @pytest.mark.parametrize("overlap", [False, True])
-def test_bilinear_records_replay(overlap):
+def test_bilinear_records_replay(overlap, tmp_path):
+    """The bilinear kernel is PROVED by the dataflow replay (its address bound needs the
+    ValueSets rule for x | c) and replays the reference values."""
+    import json
+
+    from verification.kernel_dataflow import check, format_report
+
     options = _options()
     if overlap:
         options["packet_strided_selects"] = [[r, g, 2] for r in (4, 6) for g in range(32)]
-    instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
+    out = tmp_path / "sched.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
     assert not stats["budget_exceeded"]
+    report = check(instructions, json.load(open(out)))
+    assert report.ok, format_report(report)
     _replay_values(instructions, options)
 
 

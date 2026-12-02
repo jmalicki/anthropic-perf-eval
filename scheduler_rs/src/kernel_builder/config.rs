@@ -724,9 +724,11 @@ impl ProblemSpec {
         if prefix == 0 {
             return None;
         }
+        // The carried address is rebased on the index pointer (`packet_address_reuse_terms`):
+        // never into or out of a tree-resident table, which lives at forest_p + offset.
         if self.carry_visit(round)
             .is_some_and(|(table, count, _)| table.depth != depth || prefix > count
-                || table.tree_lease.is_some_and(|lease| !lease.tree_first))
+                || table.tree_lease.is_some_and(|lease| !lease.tree_first) || table.is_tree_resident())
         {
             return None;
         }
@@ -740,7 +742,7 @@ impl ProblemSpec {
             }));
             (self.round_depth(prior) == old.depth && prior + levels == round
                 && old.stride() % 2 == 1 && prefix <= eligible && read_old
-                && old.tree_lease.is_none_or(|lease| lease.tree_first))
+                && old.tree_lease.is_none_or(|lease| lease.tree_first) && !old.is_tree_resident())
                 .then_some((prior, old))
         })
     }
@@ -1566,9 +1568,12 @@ impl ProblemSpec {
                 let other_table = other.table(self.batch_size);
                 let earlier = if other.depth < record.depth { other } else { record };
                 let depth_span = if earlier.shared.is_some() { 4 } else { 2 };
-                let tree_overlap = table.tree_lease.zip(other_table.tree_lease).is_some_and(|(a, b)| {
-                    a.offset < b.offset + other_table.tree_words() && b.offset < a.offset + table.tree_words()
-                });
+                // Tree words each table holds (a lease's band or a tree-resident table's words):
+                // any two that meet overlap, whatever kind each is.
+                let tree_overlap = table
+                    .tree_word_span()
+                    .zip(other_table.tree_word_span())
+                    .is_some_and(|((a, b), (c, d))| a < d && c < b);
                 // A tree-resident table lives in tree memory, apart from the index-side tables.
                 let same_space = (table.region == crate::types::MemRegion::Tree)
                     == (other_table.region == crate::types::MemRegion::Tree);

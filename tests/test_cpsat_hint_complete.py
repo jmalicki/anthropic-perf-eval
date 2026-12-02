@@ -84,6 +84,41 @@ def _export_model(tmp_path, extra):
         pytest.param(["--rounds", "3", "--cpsat-makespan-rows", "static"], marks=pytest.mark.deep),
         # Five rounds: static heads span more than one bucket.
         pytest.param(["--rounds", "5", "--cpsat-makespan-rows", "bucketed"], marks=pytest.mark.deep),
+        # Guard for the redundant capacity rows (BUGS.md, capacity_valu and delta selects): the
+        # default emission's depth-1 selects carry a precomputed delta, and select overflow puts
+        # them on the multiply-add path when FLOW is taken, with every redundant group enabled.
+        # Split shifts too (ALU-derived constants cannot be hinted to CP-SAT: --greedy-const-policy
+        # is greedy-only).
+        pytest.param(
+            [
+                "--rounds",
+                "3",
+                "--greedy-barriers",
+                "none",
+                "--greedy-priority",
+                "wavefront",
+                "--greedy-select-overflow",
+                "valu",
+                "--greedy-split-shift",
+                "--cpsat-split-shift-hint",
+                "--cpsat-greedy-bounds",
+                "policy-only",
+            ],
+            marks=pytest.mark.deep,
+        ),
+        pytest.param(
+            [
+                "--rounds",
+                "4",
+                "--greedy-barriers",
+                "none",
+                "--greedy-priority",
+                "wavefront",
+                "--greedy-select-overflow",
+                "valu",
+            ],
+            marks=pytest.mark.deep,
+        ),
     ],
     ids=lambda extra: " ".join(extra).replace("--", ""),
 )

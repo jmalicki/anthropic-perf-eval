@@ -44,9 +44,8 @@ fn cse_sub_temp_base(ops: &[SsaOp], num_groups: usize) -> u32 {
     let max_emit = max_vreg_id_in_ops(ops);
     let base = max_emit.saturating_add(1);
     // Avoid silent truncation: num_groups must fit in u32
-    let num_groups_u: u32 = num_groups.try_into().unwrap_or_else(|_| {
-        panic!("num_groups exceeds u32::MAX: num_groups={}", num_groups)
-    });
+    let num_groups_u: u32 =
+        num_groups.try_into().unwrap_or_else(|_| panic!("num_groups exceeds u32::MAX: num_groups={}", num_groups));
     // Ensure last allocated id (base + num_groups - 1) fits in u32
     assert!(
         num_groups_u == 0 || base <= u32::MAX - (num_groups_u - 1),
@@ -95,18 +94,14 @@ pub struct CseGroupResult {
 /// Returns groups in deterministic order. Each group gets a unique sub_temp_vreg.
 pub fn build_cse_groups(ops: &[SsaOp]) -> Vec<CseGroup> {
     // Build vreg -> op index (defining op)
-    let vreg_def: HashMap<VReg, usize> = ops
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, op)| op.dest.map(|d| (d, idx)))
-        .collect();
+    let vreg_def: HashMap<VReg, usize> =
+        ops.iter().enumerate().filter_map(|(idx, op)| op.dest.map(|d| (d, idx))).collect();
 
     // Group SelectChoice ops by (true_val, false_val)
     // Only include: Opcode::SelectChoice, sub_temp_vreg.is_some(), delta_vreg.is_none()
     // Ordered map: sub_temp VReg ids are handed out in iteration order below, and they must be
     // the same on every run (they break ties in address assignment).
-    let mut key_to_indices: std::collections::BTreeMap<(VReg, VReg), Vec<usize>> =
-        std::collections::BTreeMap::new();
+    let mut key_to_indices: std::collections::BTreeMap<(VReg, VReg), Vec<usize>> = std::collections::BTreeMap::new();
 
     for (idx, op) in ops.iter().enumerate() {
         if op.opcode != Opcode::SelectChoice {
@@ -126,10 +121,7 @@ pub fn build_cse_groups(ops: &[SsaOp]) -> Vec<CseGroup> {
             Some(v) => v,
             None => continue,
         };
-        key_to_indices
-            .entry((true_val, false_val))
-            .or_default()
-            .push(idx);
+        key_to_indices.entry((true_val, false_val)).or_default().push(idx);
     }
 
     // Allocate CSE sub_temp IDs above all emission VReg IDs to avoid collision
@@ -151,10 +143,7 @@ pub fn build_cse_groups(ops: &[SsaOp]) -> Vec<CseGroup> {
                 true_val, false_val
             );
         }
-        let sub_temp_vreg = VReg {
-            id: base + g as u32,
-            width: VRegWidth::Vector,
-        };
+        let sub_temp_vreg = VReg { id: base + g as u32, width: VRegWidth::Vector };
         groups.push(CseGroup {
             true_val,
             false_val,
