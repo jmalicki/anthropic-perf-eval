@@ -90,13 +90,35 @@ def _export_model(tmp_path, extra):
         # Split shifts too (ALU-derived constants cannot be hinted to CP-SAT: --greedy-const-policy
         # is greedy-only).
         pytest.param(
-            ["--rounds", "3", "--greedy-barriers", "none", "--greedy-priority", "wavefront",
-             "--greedy-select-overflow", "valu", "--greedy-split-shift",
-             "--cpsat-split-shift-hint", "--cpsat-greedy-bounds", "policy-only"],
+            [
+                "--rounds",
+                "3",
+                "--greedy-barriers",
+                "none",
+                "--greedy-priority",
+                "wavefront",
+                "--greedy-select-overflow",
+                "valu",
+                "--greedy-split-shift",
+                "--cpsat-split-shift-hint",
+                "--cpsat-greedy-bounds",
+                "policy-only",
+            ],
             marks=pytest.mark.deep,
         ),
-        pytest.param(["--rounds", "4", "--greedy-barriers", "none", "--greedy-priority", "wavefront",
-                      "--greedy-select-overflow", "valu"], marks=pytest.mark.deep),
+        pytest.param(
+            [
+                "--rounds",
+                "4",
+                "--greedy-barriers",
+                "none",
+                "--greedy-priority",
+                "wavefront",
+                "--greedy-select-overflow",
+                "valu",
+            ],
+            marks=pytest.mark.deep,
+        ),
     ],
     ids=lambda extra: " ".join(extra).replace("--", ""),
 )
