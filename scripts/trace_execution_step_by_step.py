@@ -41,27 +41,27 @@ def trace_kernel_step_by_step(instrs, mem):
     machine.enable_pause = False
     machine.enable_debug = False
     machine.prints = False
-    
+
     core = machine.cores[0]
     scratch_history = []
-    
+
     for cycle_idx in range(len(instrs)):
         if core.state != CoreState.RUNNING:
             break
-        
+
         if core.pc >= len(instrs):
             break
-        
+
         instr = instrs[core.pc]
-        
+
         core.pc += 1
         machine.step(instr, core)
         if any(name != "debug" for name in instr.keys()):
             machine.cycle += 1
-        
+
         # Record scratch state
         scratch_history.append((cycle_idx, list(core.scratch)))
-    
+
     return scratch_history, core.scratch, machine.mem
 
 
@@ -101,29 +101,29 @@ def main():
 
     # Trace optimized kernel
     scratch_history, final_scratch, final_mem = trace_kernel_step_by_step(instrs, mem)
-    
+
     batch_idx = args.batch_idx
     group = batch_idx // 8
     lane = batch_idx % 8
-    
+
     print(f"\nTracing batch index {batch_idx} (group {group}, lane {lane}):")
     print("=" * 80)
-    
+
     # Load scheduler JSON to map VRegs to addresses
     vreg_to_addr = {}
     if args.scheduler_json:
         with open(args.scheduler_json) as f:
             sched_data = json.load(f)
-        vreg_to_addr = sched_data.get('vreg_to_addr', {})
+        vreg_to_addr = sched_data.get("vreg_to_addr", {})
         print(f"Loaded {len(vreg_to_addr)} VReg address mappings")
-    
+
     # Check reference values for each round
     print("\nReference kernel values:")
     for h in range(args.rounds):
         hashed = trace_ref.get((h, batch_idx, "hashed_val"))
         if hashed is not None:
             print(f"  Round {h} hash: {hashed}")
-    
+
     # Check final values
     out_values_p = mem_ref[6]
     got_final = final_mem[out_values_p + batch_idx]
@@ -132,23 +132,27 @@ def main():
     print(f"  Got:  {got_final}")
     print(f"  Ref:  {ref_final}")
     print(f"  Match: {'YES' if got_final == ref_final else 'NO'}")
-    
+
     # Try to find where the hash values are stored in scratch
     # For Round 0 hash, check what address it should be at
     # We need to find which VReg stores Round 0 hash and what address it's at
-    
+
     if args.scheduler_json:
         print("\nChecking Round 0 hash storage:")
         # Find Round 0 hash VReg from SSA ops
-        ssa_ops = sched_data.get('ssa_ops', [])
-        round0_hash_ops = [o for o in ssa_ops if o.get('source_info', {}).get('round') == 0 and o.get('source_info', {}).get('phase') == 'hash']
+        ssa_ops = sched_data.get("ssa_ops", [])
+        round0_hash_ops = [
+            o
+            for o in ssa_ops
+            if o.get("source_info", {}).get("round") == 0 and o.get("source_info", {}).get("phase") == "hash"
+        ]
         if round0_hash_ops:
             # Find the last hash op (produces final hash value)
-            round0_hash_ops.sort(key=lambda x: x.get('cycle', -1))
+            round0_hash_ops.sort(key=lambda x: x.get("cycle", -1))
             last_hash = round0_hash_ops[-1]
-            hash_vreg = last_hash.get('dest')
+            hash_vreg = last_hash.get("dest")
             print(f"  Round 0 hash VReg: {hash_vreg}")
-            
+
             # Find address via exact key match. vreg_to_addr keys are Rust Debug format
             # ("VReg { id: N, width: Scalar|Vector }"); ssa_ops dest is "vN_s" or "vN_v".
             def vreg_dest_to_map_key(dest_str):
@@ -165,13 +169,14 @@ def main():
                 if width is None:
                     return None
                 return f"VReg {{ id: {vreg_id}, width: {width} }}"
+
             map_key = vreg_dest_to_map_key(hash_vreg)
             hash_addr = vreg_to_addr.get(map_key) if map_key else None
-            
+
             if hash_addr is not None:
-                print(f"  Round 0 hash address: {hash_addr} (vector, spans {hash_addr} to {hash_addr+7})")
+                print(f"  Round 0 hash address: {hash_addr} (vector, spans {hash_addr} to {hash_addr + 7})")
                 print(f"  Lane {lane} value at address {hash_addr + lane}:")
-                
+
                 # Check scratch at key cycles
                 for cycle, scratch in scratch_history:
                     if cycle >= 15 and cycle <= 20:  # Around Round 0 hash completion

@@ -32,8 +32,16 @@ def configs() -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    args = ["--instances", "4x64,6x64", "--budget", "20", "--out-dir", "build/cpsat_ablation_sym",
-            "--name", "symmetry_seeds"]
+    args = [
+        "--instances",
+        "4x64,6x64",
+        "--budget",
+        "20",
+        "--out-dir",
+        "build/cpsat_ablation_sym",
+        "--name",
+        "symmetry_seeds",
+    ]
     for c in configs():
         args += ["--config", c]
     return run_cpsat_ablation.main(args + argv)

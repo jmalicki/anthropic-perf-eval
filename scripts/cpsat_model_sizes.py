@@ -134,10 +134,12 @@ def count(proto) -> dict:
             bools += 1
     kinds = Counter(c.WhichOneof("constraint") or "empty" for c in proto.constraints)
     enforced = sum(1 for c in proto.constraints if len(c.enforcement_literal))
-    cumul_intervals = sum(len(c.cumulative.intervals) for c in proto.constraints
-                          if c.WhichOneof("constraint") == "cumulative")
-    nooverlap_intervals = sum(len(c.no_overlap.intervals) for c in proto.constraints
-                              if c.WhichOneof("constraint") == "no_overlap")
+    cumul_intervals = sum(
+        len(c.cumulative.intervals) for c in proto.constraints if c.WhichOneof("constraint") == "cumulative"
+    )
+    nooverlap_intervals = sum(
+        len(c.no_overlap.intervals) for c in proto.constraints if c.WhichOneof("constraint") == "no_overlap"
+    )
     return {
         "variables": len(proto.variables),
         "bool_vars": bools,
@@ -230,16 +232,35 @@ def _fmt(n) -> str:
 
 def markdown(rows: list[dict]) -> str:
     types = sorted({t for r in rows for t in r["by_type"] if t != "interval"})
-    head = ["Model", "Variables", "Bool", "Int", "Constraints (excl. intervals)", "Intervals",
-            *types, "Presolved vars", "Presolved bools", "Presolved constraints", "sha256 (12)"]
+    head = [
+        "Model",
+        "Variables",
+        "Bool",
+        "Int",
+        "Constraints (excl. intervals)",
+        "Intervals",
+        *types,
+        "Presolved vars",
+        "Presolved bools",
+        "Presolved constraints",
+        "sha256 (12)",
+    ]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         pre = r.get("presolved") or {}
-        cells = [r["model"], _fmt(r["variables"]), _fmt(r["bool_vars"]), _fmt(r["int_vars"]),
-                 _fmt(r["constraints_without_intervals"]), _fmt(r["intervals"]),
-                 *[_fmt(r["by_type"].get(t, 0)) for t in types],
-                 _fmt(pre.get("variables")), _fmt(pre.get("bool_vars")), _fmt(pre.get("constraints")),
-                 r["sha256"][:12]]
+        cells = [
+            r["model"],
+            _fmt(r["variables"]),
+            _fmt(r["bool_vars"]),
+            _fmt(r["int_vars"]),
+            _fmt(r["constraints_without_intervals"]),
+            _fmt(r["intervals"]),
+            *[_fmt(r["by_type"].get(t, 0)) for t in types],
+            _fmt(pre.get("variables")),
+            _fmt(pre.get("bool_vars")),
+            _fmt(pre.get("constraints")),
+            r["sha256"][:12],
+        ]
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
@@ -253,9 +274,13 @@ def cmd_stage2(args) -> int:
     plan_path = str(Path(args.plan).resolve())
     plan = json.loads(Path(plan_path).read_text())
     opts = dict(plan["build_options"])
-    opts.update(use_greedy=False, emission_plan=plan_path,
-                cpsat_deterministic_time=args.deterministic_time, cpsat_time_limit=args.time_limit,
-                cpsat_workers=args.workers)
+    opts.update(
+        use_greedy=False,
+        emission_plan=plan_path,
+        cpsat_deterministic_time=args.deterministic_time,
+        cpsat_time_limit=args.time_limit,
+        cpsat_workers=args.workers,
+    )
     for item in args.set or ():
         key, _, value = item.partition("=")
         opts[key] = json.loads(value)
@@ -263,30 +288,44 @@ def cmd_stage2(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
     os.environ["CPSAT_EXPORT_MODEL_DIR"] = str(out)
     if args.window:
-        spec = {"window_sizes": [args.window], "stride_fraction": 1.0, "encodings": ["free"],
-                "sweep": True, "rolling": False,
-                "cycle_range": [args.window_start, args.window_start + 1],
-                "deterministic_time": args.deterministic_time, "time_limit_secs": args.time_limit,
-                "workers": args.workers, "output": str(out / "window_report.json")}
+        spec = {
+            "window_sizes": [args.window],
+            "stride_fraction": 1.0,
+            "encodings": ["free"],
+            "sweep": True,
+            "rolling": False,
+            "cycle_range": [args.window_start, args.window_start + 1],
+            "deterministic_time": args.deterministic_time,
+            "time_limit_secs": args.time_limit,
+            "workers": args.workers,
+            "output": str(out / "window_report.json"),
+        }
         (out / "window_spec.json").write_text(json.dumps(spec))
         os.environ["CPSAT_WINDOW_PROBE"] = str(out / "window_spec.json")
     os.environ.setdefault("SCHEDULER_EXPORT_ON_ERROR_PATH", str(out / "scheduler_output_error.json"))
     # The SSA program and warm start: the same build with the shaped greedy only (seconds).
     greedy_json = out / "greedy_schedule.json"
     greedy_opts = dict(opts, use_greedy=True)
-    _, gstats = build_kernel_with_args(verbose=False, output_json=str(greedy_json), liveness_detail="summary",
-                                       **greedy_opts)
+    _, gstats = build_kernel_with_args(
+        verbose=False, output_json=str(greedy_json), liveness_detail="summary", **greedy_opts
+    )
     greedy = json.loads(greedy_json.read_text())
-    record = {"plan": os.path.relpath(plan_path, ROOT), "options": opts,
-              "ssa_ops": len(greedy["ssa_ops"]), "lowered_ops": greedy.get("total_ops"),
-              "greedy_scheduled_cycles": gstats.get("cycles"), "greedy_peak_live": greedy.get("peak_live_words"),
-              "git_sha": greedy.get("git_sha")}
+    record = {
+        "plan": os.path.relpath(plan_path, ROOT),
+        "options": opts,
+        "ssa_ops": len(greedy["ssa_ops"]),
+        "lowered_ops": greedy.get("total_ops"),
+        "greedy_scheduled_cycles": gstats.get("cycles"),
+        "greedy_peak_live": greedy.get("peak_live_words"),
+        "git_sha": greedy.get("git_sha"),
+    }
     # Then the CP-SAT build. With a tiny deterministic budget the solve usually ends before a
     # solution is reported, and the pipeline then raises; the models are already exported.
     t0 = time.perf_counter()
     try:
-        _, stats = build_kernel_with_args(verbose=True, output_json=str(out / "scheduler_output.json"),
-                                          liveness_detail="summary", **opts)
+        _, stats = build_kernel_with_args(
+            verbose=True, output_json=str(out / "scheduler_output.json"), liveness_detail="summary", **opts
+        )
         record["cpsat_build"] = {"cycles": stats.get("cycles"), "budget_exceeded": stats.get("budget_exceeded")}
     except RuntimeError as exc:
         record["cpsat_build"] = {"error": str(exc)}
@@ -308,8 +347,9 @@ def cmd_count_model(args) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         table = es.load_or_calibrate(ctx, args.table, tmp)
     # The refine driver's default proposal parameters (scripts/emission_refine.py, solve()).
-    result = es.solve_plan_isolated(table, max_util={"flow": 0.9}, time_limit=30,
-                                    deterministic_time=args.deterministic_time)
+    result = es.solve_plan_isolated(
+        table, max_util={"flow": 0.9}, time_limit=30, deterministic_time=args.deterministic_time
+    )
     print(json.dumps({"status": result.get("status"), "context": ctx.key()}))
     return 0
 
@@ -364,8 +404,12 @@ def main(argv=None) -> int:
     s.add_argument("--workers", type=int, default=1)
     s.add_argument("--window", type=int, default=0, help="window probe of W cycles instead of the whole-program solve")
     s.add_argument("--window-start", type=int, default=400)
-    s.add_argument("--set", action="append", metavar="KEY=JSON",
-                   help="override a build option, e.g. cpsat_greedy_bounds='\"policy-only\"'")
+    s.add_argument(
+        "--set",
+        action="append",
+        metavar="KEY=JSON",
+        help="override a build option, e.g. cpsat_greedy_bounds='\"policy-only\"'",
+    )
 
     s = sub.add_parser("count-model", help="export Stage 1's access-count model")
     s.add_argument("--out", required=True)
@@ -377,8 +421,9 @@ def main(argv=None) -> int:
     s.add_argument("argv", nargs=argparse.REMAINDER)
 
     args = parser.parse_args(argv)
-    return {"stats": cmd_stats, "stage2": cmd_stage2, "count-model": cmd_count_model,
-            "capture": cmd_capture}[args.cmd](args)
+    return {"stats": cmd_stats, "stage2": cmd_stage2, "count-model": cmd_count_model, "capture": cmd_capture}[args.cmd](
+        args
+    )
 
 
 if __name__ == "__main__":

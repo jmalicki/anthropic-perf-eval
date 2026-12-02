@@ -107,9 +107,16 @@ def _check(name, seeds, rows_of):
         cons, M, c = _encode(inst, horizon)
         best, reason = _optimum(cons, M)
         if reason is not None:
-            return name, "unknown", time.time() - start, {
-                "unresolved_seed": seed, "stage": "baseline optimum", "reason": reason,
-            }
+            return (
+                name,
+                "unknown",
+                time.time() - start,
+                {
+                    "unresolved_seed": seed,
+                    "stage": "baseline optimum",
+                    "reason": reason,
+                },
+            )
         rows = rows_of(inst, c, rng)
         if rows is None:
             continue
@@ -119,9 +126,16 @@ def _check(name, seeds, rows_of):
         if outcome == unsat:
             return name, "sat", time.time() - start, {"counterexample_seed": seed, "instance": inst, "optimum": best}
         if outcome == unknown:
-            return name, "unknown", time.time() - start, {
-                "unresolved_seed": seed, "stage": "schedule with ordering rows", "reason": s.reason_unknown(),
-            }
+            return (
+                name,
+                "unknown",
+                time.time() - start,
+                {
+                    "unresolved_seed": seed,
+                    "stage": "schedule with ordering rows",
+                    "reason": s.reason_unknown(),
+                },
+            )
     return name, "unsat", time.time() - start, {"instances": len(seeds)}
 
 
@@ -165,8 +179,16 @@ def check_within_group_order_can_cut(ctx=None):
 
 GROUP_SYMMETRY_CHECKS = [
     ("GS1-anchor-chain", "One anchor per identical group in a chain keeps the optimum", check_anchor_chain),
-    ("GS2-two-anchors", "Two independently ordered anchors per group can raise the optimum (SAT)", check_two_anchors_can_cut),
-    ("GS3-within-group", "An order between two ops of one group can raise the optimum (SAT)", check_within_group_order_can_cut),
+    (
+        "GS2-two-anchors",
+        "Two independently ordered anchors per group can raise the optimum (SAT)",
+        check_two_anchors_can_cut,
+    ),
+    (
+        "GS3-within-group",
+        "An order between two ops of one group can raise the optimum (SAT)",
+        check_within_group_order_can_cut,
+    ),
 ]
 
 EXPECT_SAT = {"GS2-two-anchors", "GS3-within-group"}

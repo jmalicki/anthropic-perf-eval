@@ -28,6 +28,7 @@ Usage (from the project root):
 
 docs/GREEDY_SHAPE_ABLATION.md section 11 uses it.
 """
+
 import argparse
 import collections
 import json
@@ -63,8 +64,7 @@ def operand_ready_waiting(sched: dict, select) -> list:
     for op in sched["ssa_ops"]:
         if op["cycle"] < 0 or not select(op):
             continue
-        ready = max((by_id[d]["cycle"] + 1 for d in op["dep_ids"]
-                     if d in by_id and by_id[d]["cycle"] >= 0), default=0)
+        ready = max((by_id[d]["cycle"] + 1 for d in op["dep_ids"] if d in by_id and by_id[d]["cycle"] >= 0), default=0)
         for t in range(ready, op["cycle"]):
             waiting[t] += 1
     return waiting
@@ -81,22 +81,24 @@ def summary(sched: dict, start: int) -> dict:
         with_ready += min(idle, waiting[t])
         without_ready += max(0, idle - waiting[t])
     data_cycles = [op["cycle"] for op in sched["ssa_ops"] if is_data_load(op) and op["cycle"] >= 0]
-    constants = collections.Counter(op["opcode"] for op in sched["ops"]
-                                    if op["opcode"] in ("const", "add_imm"))
-    return {"cycles": total, "last_data_load": max(data_cycles, default=None),
-            "idle_with_operand_ready_load": with_ready,
-            "idle_without_operand_ready_load": without_ready,
-            "constants_as_load": constants.get("const", 0),
-            "constants_as_add_imm": constants.get("add_imm", 0)}
+    constants = collections.Counter(op["opcode"] for op in sched["ops"] if op["opcode"] in ("const", "add_imm"))
+    return {
+        "cycles": total,
+        "last_data_load": max(data_cycles, default=None),
+        "idle_with_operand_ready_load": with_ready,
+        "idle_without_operand_ready_load": without_ready,
+        "constants_as_load": constants.get("const", 0),
+        "constants_as_add_imm": constants.get("add_imm", 0),
+    }
 
 
 def report(sched: dict, slice_len: int, start: int) -> str:
     total = sched["total_cycles"]
     use = engine_use(sched)
     shift_waiting = operand_ready_waiting(
-        sched, lambda op: op["engine"] == "valu" and op["opcode"] not in NON_SHIFTABLE)
-    fixed_waiting = operand_ready_waiting(
-        sched, lambda op: op["engine"] == "valu" and op["opcode"] in NON_SHIFTABLE)
+        sched, lambda op: op["engine"] == "valu" and op["opcode"] not in NON_SHIFTABLE
+    )
+    fixed_waiting = operand_ready_waiting(sched, lambda op: op["engine"] == "valu" and op["opcode"] in NON_SHIFTABLE)
     s = summary(sched, start)
 
     lines = [
@@ -115,9 +117,11 @@ def report(sched: dict, slice_len: int, start: int) -> str:
         rng = range(b, min(total, b + slice_len))
         n = len(rng)
         idle = {e: sum(CAPACITY[e] - use[e][t] for t in rng) for e in CAPACITY}
-        lines.append(f"{b:>5} {idle['load']:>9} {idle['valu']:>9} {idle['alu']:>8} "
-                     f"{idle['flow']:>9} {sum(shift_waiting[t] for t in rng) / n:>17.1f} "
-                     f"{sum(fixed_waiting[t] for t in rng) / n:>21.1f}")
+        lines.append(
+            f"{b:>5} {idle['load']:>9} {idle['valu']:>9} {idle['alu']:>8} "
+            f"{idle['flow']:>9} {sum(shift_waiting[t] for t in rng) / n:>17.1f} "
+            f"{sum(fixed_waiting[t] for t in rng) / n:>21.1f}"
+        )
     return "\n".join(lines)
 
 
@@ -125,8 +129,13 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("schedule", help="scheduler output JSON (--output-json)")
     parser.add_argument("--slice", type=int, default=50, help="cycles per row (default 50)")
-    parser.add_argument("--from", dest="start", type=int, default=0,
-                        help="count idle load slots from this cycle (e.g. the static bound's head t)")
+    parser.add_argument(
+        "--from",
+        dest="start",
+        type=int,
+        default=0,
+        help="count idle load slots from this cycle (e.g. the static bound's head t)",
+    )
     args = parser.parse_args(argv)
     with open(args.schedule) as f:
         print(report(json.load(f), args.slice, args.start))

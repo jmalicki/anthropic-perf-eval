@@ -53,33 +53,41 @@ sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != _HERE]
 sys.path.insert(0, ROOT)
 
 from solver.emission_plan import (  # noqa: E402
-    BIT_DRIVEN, ENCODINGS, MAX_CACHED_DEPTH, allowed_encodings, describe_plan, expand_plan, load_plan,
-    plan_document, round_depth,
+    BIT_DRIVEN,
+    ENCODINGS,
+    MAX_CACHED_DEPTH,
+    allowed_encodings,
+    describe_plan,
+    expand_plan,
+    load_plan,
+    plan_document,
+    round_depth,
 )
 
 # ----------------------------------------------------------------------------
 # Counts and the floor
 # ----------------------------------------------------------------------------
 CATEGORIES = (
-    "vec_fixed",      # vector ops that cannot run on the scalar ALU: multiply_add, vbroadcast
+    "vec_fixed",  # vector ops that cannot run on the scalar ALU: multiply_add, vbroadcast
     "vec_shiftable",  # other vector ops: 1 VALU slot, or 8 scalar ALU slots
-    "alu",            # scalar ALU ops
-    "load",           # load, vload (not ConstChoice)
+    "alu",  # scalar ALU ops
+    "load",  # load, vload (not ConstChoice)
     "store",
-    "flow",           # flow ops that are not SelectChoice
-    "select1",        # SelectChoice: 1 flow vselect, or 1 multiply_add
-    "select2",        # SelectChoice: 1 flow vselect, or SUB + multiply_add
-    "const",          # ConstChoice: 1 load or 1 flow add_imm
-    "const_alu",      # ConstChoice: 1 load, 1 flow add_imm, or 1 scalar ALU op
+    "flow",  # flow ops that are not SelectChoice
+    "select1",  # SelectChoice: 1 flow vselect, or 1 multiply_add
+    "select2",  # SelectChoice: 1 flow vselect, or SUB + multiply_add
+    "const",  # ConstChoice: 1 load or 1 flow add_imm
+    "const_alu",  # ConstChoice: 1 load, 1 flow add_imm, or 1 scalar ALU op
 )
 # Issue slots per cycle: the one Python copy (scripts/analyze_bound_gap.py, as schedule_report
 # uses); scheduler_rs/src/architecture.rs holds the same numbers for AnthropicPerfEval.
 from scripts.analyze_bound_gap import CAP  # noqa: E402
+
 VLEN = 8
 ISSUE_CAPACITY = {"load": CAP["load"], "flow": CAP["flow"], "compute": VLEN * CAP["valu"] + CAP["alu"]}
 # Utilisation caps are used as exact ratios; at most 6 decimal places keeps CP-SAT's coefficients
 # within 64 bits.
-MAX_CAP_DENOMINATOR = 10 ** 6
+MAX_CAP_DENOMINATOR = 10**6
 # values_only: the cost model has one feature per gather/select pattern over the tail rounds.
 MAX_TAIL_ROUNDS = 10
 FIXED_VECTOR_OPCODES = ("multiply_add", "vbroadcast")
@@ -116,8 +124,12 @@ def vector_op_equivalents(counts: Mapping[str, int], resolution: Mapping[str, in
     """Vector ops plus scalar ALU ops / 8 for counts with choices resolved as in `resolution`
     (selects not on flow take their multiply_add form; consts on the ALU count 1/8)."""
     r = resolution or {"select1_flow": 0, "select2_flow": 0, "const_alu_on_alu": 0}
-    vec = (counts["vec_fixed"] + counts["vec_shiftable"] + (counts["select1"] - r["select1_flow"])
-           + 2 * (counts["select2"] - r["select2_flow"]))
+    vec = (
+        counts["vec_fixed"]
+        + counts["vec_shiftable"]
+        + (counts["select1"] - r["select1_flow"])
+        + 2 * (counts["select2"] - r["select2_flow"])
+    )
     return vec + (counts["alu"] + r["const_alu_on_alu"]) / VLEN
 
 
@@ -137,7 +149,7 @@ def _feasible_at(c: Mapping[str, int], t: int, cap: Mapping[str, int] = CAP):
         # fixed one: 2-op first is never worse.
         s2 = min(c["select2"], room)
         s1 = min(c["select1"], room - s2)
-        vector = (c["vec_fixed"] + c["vec_shiftable"] + (c["select1"] - s1) + 2 * (c["select2"] - s2))
+        vector = c["vec_fixed"] + c["vec_shiftable"] + (c["select1"] - s1) + 2 * (c["select2"] - s2)
         shiftable = c["vec_shiftable"] + (c["select2"] - s2)
         alu_room = cap["alu"] * t - c["alu"] - on_alu
         if alu_room < 0:
@@ -145,8 +157,13 @@ def _feasible_at(c: Mapping[str, int], t: int, cap: Mapping[str, int] = CAP):
         lo = max(0, vector - cap["valu"] * t)
         hi = min(shiftable, alu_room // VLEN)
         if lo <= hi:
-            return {"select1_flow": s1, "select2_flow": s2, "const_on_flow": on_flow,
-                    "const_alu_on_alu": on_alu, "shifted": hi}
+            return {
+                "select1_flow": s1,
+                "select2_flow": s2,
+                "const_on_flow": on_flow,
+                "const_alu_on_alu": on_alu,
+                "shifted": hi,
+            }
     return None
 
 
@@ -166,8 +183,9 @@ def choice_floor(counts: Mapping[str, int]) -> dict:
         engines at the limit (load / flow: T - 1 does not fit them alone).
     """
     c = {k: int(counts[k]) for k in CATEGORIES}
-    t = max(1, math.ceil(c["store"] / CAP["store"]), math.ceil(c["flow"] / CAP["flow"]),
-            math.ceil(c["load"] / CAP["load"]))
+    t = max(
+        1, math.ceil(c["store"] / CAP["store"]), math.ceil(c["flow"] / CAP["flow"]), math.ceil(c["load"] / CAP["load"])
+    )
     while _feasible_at(c, t) is None:
         t += 1
     res = _feasible_at(c, t)
@@ -176,11 +194,10 @@ def choice_floor(counts: Mapping[str, int]) -> dict:
         # An engine binds if giving it unlimited capacity would let T - 1 fit.
         for engine in ("load", "flow", "valu+alu"):
             lifted = ("valu", "alu") if engine == "valu+alu" else (engine,)
-            relaxed = {k: (10 ** 9 if k in lifted else v) for k, v in CAP.items()}
+            relaxed = {k: (10**9 if k in lifted else v) for k, v in CAP.items()}
             if _feasible_at(c, t - 1, relaxed) is not None:
                 binding.append(engine)
-    return {"cycles": t, "binding": binding, "resolution": res,
-            "vector_op_equivalents": vector_op_equivalents(c, res)}
+    return {"cycles": t, "binding": binding, "resolution": res, "vector_op_equivalents": vector_op_equivalents(c, res)}
 
 
 # ----------------------------------------------------------------------------
@@ -219,9 +236,11 @@ def issue_demand(cnt):
 
     Works on concrete counts and on the linear expressions in the stage-1 model.
     """
-    return {"load": cnt["load"] + cnt["const"] + cnt["const_alu"],
-            "flow": cnt["flow"] + cnt["select1"] + cnt["select2"],
-            "compute": VLEN * (cnt["vec_fixed"] + cnt["vec_shiftable"]) + cnt["alu"]}
+    return {
+        "load": cnt["load"] + cnt["const"] + cnt["const_alu"],
+        "flow": cnt["flow"] + cnt["select1"] + cnt["select2"],
+        "compute": VLEN * (cnt["vec_fixed"] + cnt["vec_shiftable"]) + cnt["alu"],
+    }
 
 
 def greedy_model_cycles(counts: Mapping[str, int], model: Mapping[str, int] | None = None) -> float:
@@ -282,14 +301,17 @@ def window_floor(counts: Mapping[str, int], cap: Mapping[str, int] = CAP, vlen: 
 # ----------------------------------------------------------------------------
 # Building probes with the real emitter
 # ----------------------------------------------------------------------------
-SHAPED_GREEDY = {"greedy_barriers": "none", "greedy_priority": "wavefront", "greedy_split_shift": True,
-                 "pressure_inflation_threshold": 0.95}
+SHAPED_GREEDY = {
+    "greedy_barriers": "none",
+    "greedy_priority": "wavefront",
+    "greedy_split_shift": True,
+    "pressure_inflation_threshold": 0.95,
+}
 
 # Added on top of SHAPED_GREEDY for load-bound plans (docs/GREEDY_SHAPE_ABLATION.md section 11):
 # round-15 gathers yield load slots to earlier rounds' gathers, 32 groups in flight, stagger 9.
 # Raises peak live scratch to about 1,430 of 1,536 words; some emissions overflow the budget.
-LOAD_TAIL_GREEDY = {"greedy_load_priority": "final-last", "greedy_groups_in_flight": 32,
-                    "greedy_stagger_cycles": 9}
+LOAD_TAIL_GREEDY = {"greedy_load_priority": "final-last", "greedy_groups_in_flight": 32, "greedy_stagger_cycles": 9}
 
 
 # Calibration and check builds only read the SSA program, which the scheduler does not change;
@@ -300,6 +322,7 @@ PROBE_OPTIONS = {**SHAPED_GREEDY, "liveness_detail": "none"}
 @dataclass(frozen=True)
 class Context:
     """Everything outside the plan that changes the op counts."""
+
     rounds: int = 16
     batch_size: int = 256
     forest_height: int = 10
@@ -349,8 +372,10 @@ class Context:
             return []
         k = len(self.tail_rounds())
         if k > MAX_TAIL_ROUNDS:
-            raise ValueError(f"values_only with {k} rounds after the last forced gather: the model enumerates "
-                             f"2^{k} tail patterns; at most {MAX_TAIL_ROUNDS} rounds are supported")
+            raise ValueError(
+                f"values_only with {k} rounds after the last forced gather: the model enumerates "
+                f"2^{k} tail patterns; at most {MAX_TAIL_ROUNDS} rounds are supported"
+            )
         return ["".join(p) for p in itertools.product("gs", repeat=k)]
 
     def choice_rounds(self) -> list[int]:
@@ -359,8 +384,9 @@ class Context:
         return [r for r in range(self.rounds) if 1 <= self.depth(r) <= MAX_CACHED_DEPTH]
 
 
-def build_emission(rows: Sequence[Sequence[str]], ctx: Context, workdir: str, name: str = "probe",
-                   extra: Mapping | None = None):
+def build_emission(
+    rows: Sequence[Sequence[str]], ctx: Context, workdir: str, name: str = "probe", extra: Mapping | None = None
+):
     """Build a plan with the greedy scheduler. Returns (instrs, stats, sched dict, sched path)."""
     from kernel_build_args import build_kernel_with_args
 
@@ -404,8 +430,7 @@ def feature_names(ctx: Context) -> list[str]:
     depths = sorted({ctx.depth(r) for r in ctx.choice_rounds()})
     for d in depths:
         names += [f"groups:{d}:{e}" for e in BIT_DRIVEN]
-        names += [f"table:{d}", f"pairs:{d}", f"pairs_delta:{d}", f"pairs_high:{d}", f"mobius:{d}",
-                  f"gather_depth:{d}"]
+        names += [f"table:{d}", f"pairs:{d}", f"pairs_delta:{d}", f"pairs_high:{d}", f"mobius:{d}", f"gather_depth:{d}"]
     names += [f"gather_round:{r}" for r in ctx.choice_rounds()]
     names += [interaction_name(c) for c in interactions(ctx)]
     # One pattern is the reference: the pattern counts always sum to the number of groups.
@@ -470,7 +495,7 @@ def plan_features(rows: Sequence[Sequence[str]], ctx: Context) -> dict[str, int]
 @dataclass
 class CostTable:
     context: Context
-    coefficients: dict[str, dict[str, int]]          # feature -> category -> count
+    coefficients: dict[str, dict[str, int]]  # feature -> category -> count
     calibration_plans: int = 0
     checked_plans: int = 0
     notes: list[str] = field(default_factory=list)
@@ -480,14 +505,23 @@ class CostTable:
         return {c: sum(f[name] * coef[c] for name, coef in self.coefficients.items()) for c in CATEGORIES}
 
     def to_json(self) -> dict:
-        return {"context": asdict(self.context), "coefficients": self.coefficients,
-                "calibration_plans": self.calibration_plans, "checked_plans": self.checked_plans,
-                "notes": self.notes}
+        return {
+            "context": asdict(self.context),
+            "coefficients": self.coefficients,
+            "calibration_plans": self.calibration_plans,
+            "checked_plans": self.checked_plans,
+            "notes": self.notes,
+        }
 
     @classmethod
     def from_json(cls, d: Mapping) -> "CostTable":
-        return cls(Context.from_record(d["context"]), {k: dict(v) for k, v in d["coefficients"].items()},
-                   d.get("calibration_plans", 0), d.get("checked_plans", 0), list(d.get("notes", [])))
+        return cls(
+            Context.from_record(d["context"]),
+            {k: dict(v) for k, v in d["coefficients"].items()},
+            d.get("calibration_plans", 0),
+            d.get("checked_plans", 0),
+            list(d.get("notes", [])),
+        )
 
 
 def uniform_rows(ctx: Context, rule) -> list[list[str]]:
@@ -515,7 +549,7 @@ def random_rows(ctx: Context, rng: random.Random) -> list[list[str]]:
             k = rng.randint(2, len(options))
             chosen = rng.sample(options, k)
             row = [rng.choice(chosen) for _ in range(ctx.n_groups)]
-            for i, e in enumerate(chosen[:ctx.n_groups]):  # every chosen encoding appears
+            for i, e in enumerate(chosen[: ctx.n_groups]):  # every chosen encoding appears
                 row[i] = e
             if rng.random() < 0.5:
                 row.sort(key=chosen.index)
@@ -615,15 +649,18 @@ def calibrate(ctx: Context, workdir: str, n_random: int = 40, seed: int = 1, log
         if log and (i + 1) % 10 == 0:
             log(f"  calibration: {i + 1}/{len(plans)} plans built")
     if not built:
-        raise RuntimeError(f"calibration: none of the {len(plans)} design plans built; first errors: "
-                           + "; ".join(skipped[:3]))
+        raise RuntimeError(
+            f"calibration: none of the {len(plans)} design plans built; first errors: " + "; ".join(skipped[:3])
+        )
     coefficients = {n: {} for n in names}
     notes = []
     for c in CATEGORIES:
         w, free = _solve_exact(xs, [y[c] for y in ys])
         if w is None:
-            raise RuntimeError(f"no exact integer fit for {c}: the emission is not linear in the plan "
-                               f"features (feature_names); refine the structure")
+            raise RuntimeError(
+                f"no exact integer fit for {c}: the emission is not linear in the plan "
+                f"features (feature_names); refine the structure"
+            )
         if free:
             notes.append(f"{c}: features {[names[j] for j in free]} not identified by the design plans (set to 0)")
         for n, v in zip(names, w):
@@ -697,21 +734,32 @@ def derive_table(ctx: Context) -> tuple[CostTable, dict]:
 
     if ctx.cached_pair_high != "sum":
         raise RuntimeError("derive builds the default pair form only; calibrate --cached-pair-high broadcast instead")
-    doc = json.loads(scheduler_rs.derive_tree_access_cost_table(
-        ctx.forest_height, n_nodes_for_height(ctx.forest_height), ctx.batch_size, ctx.rounds,
-        merge_hash_stages=ctx.merge_hash_stages, index_form=ctx.index_form,
-        select_bit_source=ctx.select_bit_source, values_only=ctx.values_only))
+    doc = json.loads(
+        scheduler_rs.derive_tree_access_cost_table(
+            ctx.forest_height,
+            n_nodes_for_height(ctx.forest_height),
+            ctx.batch_size,
+            ctx.rounds,
+            merge_hash_stages=ctx.merge_hash_stages,
+            index_form=ctx.index_form,
+            select_bit_source=ctx.select_bit_source,
+            values_only=ctx.values_only,
+        )
+    )
     if doc["problems"]:
-        raise RuntimeError(f"derived cost table does not fit the features ({len(doc['problems'])} problems): "
-                           + "; ".join(doc["problems"][:5]))
+        raise RuntimeError(
+            f"derived cost table does not fit the features ({len(doc['problems'])} problems): "
+            + "; ".join(doc["problems"][:5])
+        )
     names = feature_names(ctx)
     unknown = sorted(set(doc["coefficients"]) - set(names))
     if unknown:
         raise RuntimeError(f"derived cost table has features the model lacks: {unknown}")
     not_derived = [n for n in names if n not in doc["coefficients"]]
     if not_derived:  # e.g. tail:* (values_only): never zero-filled
-        raise RuntimeError(f"derived cost table does not derive {len(not_derived)} features of the model: "
-                           f"{not_derived[:5]}")
+        raise RuntimeError(
+            f"derived cost table does not derive {len(not_derived)} features of the model: {not_derived[:5]}"
+        )
     coefficients = {n: {c: int(doc["coefficients"].get(n, {}).get(c, 0)) for c in CATEGORIES} for n in names}
     return CostTable(ctx, coefficients, notes=["derived by instantiation (scheduler_rs)"]), doc
 
@@ -759,7 +807,8 @@ def plan_tail_pattern_counts(rows: Sequence[Sequence[str]], ctx: Context) -> dic
         return {}
     tail = ctx.tail_rounds()
     out: dict[str, int] = collections.Counter(
-        "".join("g" if rows[r][g] == "gather" else "s" for r in tail) for g in range(ctx.n_groups))
+        "".join("g" if rows[r][g] == "gather" else "s" for r in tail) for g in range(ctx.n_groups)
+    )
     return dict(out)
 
 
@@ -772,8 +821,12 @@ def plan_model_key(rows: Sequence[Sequence[str]], ctx: Context) -> dict[str, int
     return key
 
 
-def rows_from_counts(ctx: Context, chosen: Mapping[tuple[int, str], int], pattern_values: Mapping[str, int],
-                     fixed: Mapping[int, str] | None = None) -> list[list[str]]:
+def rows_from_counts(
+    ctx: Context,
+    chosen: Mapping[tuple[int, str], int],
+    pattern_values: Mapping[str, int],
+    fixed: Mapping[int, str] | None = None,
+) -> list[list[str]]:
     """The rows `solve_plan` emits for solved counts: per choice round, contiguous runs in
     ENCODINGS order; with tail patterns, each group its pattern (in pattern order) and the
     select groups of each tail round their bit-driven encodings in a fixed order."""
@@ -807,8 +860,8 @@ def _tail_moves(model, ctx, center, pattern_counts):
     tail = ctx.tail_rounds()
     old = {p: center.get(f"tail:{p}", 0) for p in pattern_counts}
     if sum(old.values()) != groups or any(
-            sum(v for p, v in old.items() if p[i] == "g") != center.get(f"{r}:gather", 0)
-            for i, r in enumerate(tail)):
+        sum(v for p, v in old.items() if p[i] == "g") != center.get(f"{r}:gather", 0) for i, r in enumerate(tail)
+    ):
         raise ValueError("neighborhood center tail patterns must match its per-round gather counts")
     transfers = {}
     for start, size in old.items():
@@ -880,13 +933,24 @@ def _add_neighborhood(model, ctx, counts, pattern_counts, spec):
         model.Add(sum(changed) <= limit)
 
 
-def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Mapping[int, str] | None = None,
-               time_limit: float = 60.0, tie_break: bool = True, max_util: Mapping[str, float] | None = None,
-               lateness: bool = True, nogoods: Sequence[Mapping] | None = None, incumbent: int | None = None,
-               windows: Sequence[Mapping] | None = None, floor_incumbent: int | None = None,
-               deterministic_time: float | None = None, greedy_model: Mapping[str, int] | None = None,
-               min_objective: int | None = None, neighborhood: Mapping | None = None,
-               issue_offsets: Mapping[str, int] | None = None) -> dict:
+def solve_plan(
+    table: CostTable,
+    encodings: Iterable[str] = ENCODINGS,
+    fixed: Mapping[int, str] | None = None,
+    time_limit: float = 60.0,
+    tie_break: bool = True,
+    max_util: Mapping[str, float] | None = None,
+    lateness: bool = True,
+    nogoods: Sequence[Mapping] | None = None,
+    incumbent: int | None = None,
+    windows: Sequence[Mapping] | None = None,
+    floor_incumbent: int | None = None,
+    deterministic_time: float | None = None,
+    greedy_model: Mapping[str, int] | None = None,
+    min_objective: int | None = None,
+    neighborhood: Mapping | None = None,
+    issue_offsets: Mapping[str, int] | None = None,
+) -> dict:
     """Plan minimising choice_floor of the predicted counts (CP-SAT, exact, single worker so
     that the same inputs give the same plan).
 
@@ -956,8 +1020,11 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
     fixed = dict(fixed or {})
     for r, e in fixed.items():
         if not 0 <= r < ctx.rounds or e not in allowed_encodings(ctx.depth(r)):
-            raise ValueError(f"fixed: {e!r} is not available in round {r} (depth {ctx.depth(r)})"
-                             if 0 <= r < ctx.rounds else f"fixed: no round {r}")
+            raise ValueError(
+                f"fixed: {e!r} is not available in round {r} (depth {ctx.depth(r)})"
+                if 0 <= r < ctx.rounds
+                else f"fixed: no round {r}"
+            )
     if greedy_model is not None and windows:
         raise ValueError("greedy_model and windows are not combined")
 
@@ -1036,15 +1103,19 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
         if engine not in ("load", "flow", "valu") or not 0 < ratio <= 1:
             raise ValueError(f"max_util: {engine}={frac}; engines load, flow, valu, fraction in (0, 1]")
         if ratio.denominator > MAX_CAP_DENOMINATOR:  # e.g. 0.3333333333333333: coefficients would overflow
-            raise ValueError(f"max_util: {engine}={frac} has more than 6 decimal places; give the cap with at "
-                             f"most 6 (it is used exactly, never rounded)")
+            raise ValueError(
+                f"max_util: {engine}={frac} has more than 6 decimal places; give the cap with at "
+                f"most 6 (it is used exactly, never rounded)"
+            )
         caps[engine] = ratio
     t_max = big if not caps else math.ceil(big / min(caps.values())) + 1
     for engine, ratio in caps.items():
         # CP-SAT rejects a linear constraint whose terms can exceed 64 bits.
-        if max(ratio.denominator * big * 4, ratio.numerator * CAP[engine] * t_max) >= 2 ** 62:
-            raise ValueError(f"max_util: {engine}={ratio} makes the cap constraint too large for CP-SAT "
-                             f"(T up to {t_max:,}); use a larger cap")
+        if max(ratio.denominator * big * 4, ratio.numerator * CAP[engine] * t_max) >= 2**62:
+            raise ValueError(
+                f"max_util: {engine}={ratio} makes the cap constraint too large for CP-SAT "
+                f"(T up to {t_max:,}); use a larger cap"
+            )
     t = m.NewIntVar(1, t_max, "T")
     s1 = m.NewIntVar(0, big, "select1_flow")
     s2 = m.NewIntVar(0, big, "select2_flow")
@@ -1063,8 +1134,11 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
     m.Add(vector - sh <= CAP["valu"] * t)
     m.Add(cnt["alu"] + ca + VLEN * sh <= CAP["alu"] * t)
     m.Add(sh <= cnt["vec_shiftable"] + (cnt["select2"] - s2))
-    used = {"load": cnt["load"] + (cnt["const"] - cf) + (cnt["const_alu"] - ca - cfa),
-            "flow": cnt["flow"] + s1 + s2 + cf + cfa, "valu": vector - sh}
+    used = {
+        "load": cnt["load"] + (cnt["const"] - cf) + (cnt["const_alu"] - ca - cfa),
+        "flow": cnt["flow"] + s1 + s2 + cf + cfa,
+        "valu": vector - sh,
+    }
     for engine, ratio in caps.items():
         m.Add(ratio.denominator * used[engine] <= ratio.numerator * CAP[engine] * t)
 
@@ -1076,7 +1150,7 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
 
     for i, plan in enumerate(nogoods or []):
         want = {n_key(k): int(v) for k, v in plan.items() if not (isinstance(k, str) and k.startswith("tail:"))}
-        want_tail = {k[len("tail:"):]: int(v) for k, v in plan.items() if isinstance(k, str) and k.startswith("tail:")}
+        want_tail = {k[len("tail:") :]: int(v) for k, v in plan.items() if isinstance(k, str) and k.startswith("tail:")}
         differs = []
         for key, var in n.items():
             b = m.NewBoolVar(f"nogood_{i}_{key[0]}_{key[1]}")
@@ -1088,8 +1162,9 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
                 m.Add(var != want_tail.get(p, 0)).OnlyEnforceIf(b)
                 differs.append(b)
         # A key the model cannot express (an encoding not allowed here) already differs.
-        if all(k in n or v == 0 for k, v in want.items()) and all(p in pattern_count or v == 0
-                                                                  for p, v in want_tail.items()):
+        if all(k in n or v == 0 for k, v in want.items()) and all(
+            p in pattern_count or v == 0 for p, v in want_tail.items()
+        ):
             m.AddBoolOr(differs)
 
     objective = t
@@ -1106,7 +1181,7 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
             m.Add(ISSUE_CAPACITY[engine] * objective >= demand + issue_offsets.get(engine, 0))
     if greedy_model is not None:
         gm = dict(GREEDY_MODEL, **greedy_model)
-        objective = m.NewIntVar(1, t_max + 10 ** 6, "M")
+        objective = m.NewIntVar(1, t_max + 10**6, "M")
         m.Add(objective >= t + int(gm["a_floor"]))
         # excess = max(0, flow ops + selects - flow0) exactly, as in greedy_model_cycles: a lower
         # bound alone would let the solver inflate it under a negative slope override.
@@ -1117,7 +1192,7 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
         loads_all = cnt["load"] + cnt["const"] + cnt["const_alu"]
         m.Add(100 * objective >= 50 * loads_all + 100 * int(gm["a_load"]) + int(gm["b_flow_x100"]) * excess)
     if windows:
-        objective = m.NewIntVar(1, t_max + 10 ** 6, "M")
+        objective = m.NewIntVar(1, t_max + 10**6, "M")
         m.Add(objective >= t)
         for w_i, w in enumerate(windows):
             per = {n_key(k): v for k, v in w["per_group"].items()}
@@ -1156,18 +1231,28 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
     def run(phase):
         st = solver.Solve(m)
         wall = solver.WallTime()
-        solves.append({
-            "phase": phase, "status": solver.StatusName(st), "wall_time": round(wall, 3),
-            "deterministic_time": round(solver.deterministic_time, 4),
-            # Ended on the wall clock rather than on optimality/infeasibility or the
-            # deterministic budget: the result then depends on machine load.
-            "stopped_on_wall_clock": st not in (cp_model.OPTIMAL, cp_model.INFEASIBLE) and wall >= 0.98 * time_limit,
-        })
+        solves.append(
+            {
+                "phase": phase,
+                "status": solver.StatusName(st),
+                "wall_time": round(wall, 3),
+                "deterministic_time": round(solver.deterministic_time, 4),
+                # Ended on the wall clock rather than on optimality/infeasibility or the
+                # deterministic budget: the result then depends on machine load.
+                "stopped_on_wall_clock": st not in (cp_model.OPTIMAL, cp_model.INFEASIBLE)
+                and wall >= 0.98 * time_limit,
+            }
+        )
         return st
 
     status = run("main")
-    if status == cp_model.INFEASIBLE and (nogoods or incumbent is not None or floor_incumbent is not None
-                                          or min_objective is not None or neighborhood is not None):
+    if status == cp_model.INFEASIBLE and (
+        nogoods
+        or incumbent is not None
+        or floor_incumbent is not None
+        or min_objective is not None
+        or neighborhood is not None
+    ):
         return {"status": "infeasible", "solves": solves}
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise RuntimeError(f"structure model: {solver.StatusName(status)}")
@@ -1221,12 +1306,24 @@ def solve_plan(table: CostTable, encodings: Iterable[str] = ENCODINGS, fixed: Ma
     # With min_objective, T can sit above the plan's own floor (T is only an upper relaxation
     # of the floor, and the bound pushes it up): the plan's score must be computed from the
     # plan (`plan_score`), not taken from the objective.
-    if (proven and not caps and greedy_model is None and min_objective is None
-            and (tie_break or (not windows and issue_offsets is None))):
+    if (
+        proven
+        and not caps
+        and greedy_model is None
+        and min_objective is None
+        and (tie_break or (not windows and issue_offsets is None))
+    ):
         assert floor["cycles"] == best_t, (floor["cycles"], best_t)
-    return {"rows": rows, "floor": floor, "capped_cycles": best_t, "counts": counts,
-            "objective": best_obj, "status": "optimal" if proven else "feasible", "tie_break": tie_break_status,
-            "solves": solves}
+    return {
+        "rows": rows,
+        "floor": floor,
+        "capped_cycles": best_t,
+        "counts": counts,
+        "objective": best_obj,
+        "status": "optimal" if proven else "feasible",
+        "tie_break": tie_break_status,
+        "solves": solves,
+    }
 
 
 def _solve_plan_child(table_json, kwargs):
@@ -1244,17 +1341,24 @@ def plan_score(table: CostTable, rows, objective: str) -> int:
     raise ValueError(f"objective {objective!r}")
 
 
-def count_plans_at_most(table: CostTable, score: int, objective: str, limit: int = 200,
-                        deterministic_time: float = 5.0) -> dict:
+def count_plans_at_most(
+    table: CostTable, score: int, objective: str, limit: int = 200, deterministic_time: float = 5.0
+) -> dict:
     """Plans (distinct model points, `plan_model_key`) whose stage-1 score is at most `score`, counted by
     repeated solves with a no-good on each plan found, up to `limit`. Returns {"count",
     "complete"}: complete=False means at least `count` such plans exist."""
     found: list = []
     while len(found) < limit:
         try:
-            res = solve_plan(table, nogoods=found, incumbent=score + 1, tie_break=False,
-                             greedy_model={} if objective == "greedy-model" else None,
-                             deterministic_time=deterministic_time, time_limit=60.0)
+            res = solve_plan(
+                table,
+                nogoods=found,
+                incumbent=score + 1,
+                tie_break=False,
+                greedy_model={} if objective == "greedy-model" else None,
+                deterministic_time=deterministic_time,
+                time_limit=60.0,
+            )
         except RuntimeError:  # UNKNOWN: the budget ran out before deciding
             return {"count": len(found), "complete": False}
         if res["status"] == "infeasible":
@@ -1304,8 +1408,13 @@ def what_if_gather_without_address_op(table: CostTable) -> CostTable:
     for name in coef:
         if name.startswith("groups:"):  # these groups no longer gather: give the op back
             coef[name]["vec_shiftable"] += 1
-    return CostTable(ctx, coef, table.calibration_plans, table.checked_plans,
-                     table.notes + ["what-if: gather without the vector address op (not calibrated)"])
+    return CostTable(
+        ctx,
+        coef,
+        table.calibration_plans,
+        table.checked_plans,
+        table.notes + ["what-if: gather without the vector address op (not calibrated)"],
+    )
 
 
 def what_if_packets(table: CostTable, pairs: Sequence[int] = (5, 7)) -> CostTable:
@@ -1325,20 +1434,28 @@ def what_if_packets(table: CostTable, pairs: Sequence[int] = (5, 7)) -> CostTabl
         if level <= MAX_CACHED_DEPTH:
             raise ValueError(f"packet pair {level}+{level + 1} must be deeper than the cached levels")
         if level + 1 > ctx.forest_height:
-            raise ValueError(f"packet pair {level}+{level + 1}: level {level + 1} does not exist "
-                             f"(deepest level {ctx.forest_height})")
+            raise ValueError(
+                f"packet pair {level}+{level + 1}: level {level + 1} does not exist (deepest level {ctx.forest_height})"
+            )
         visits = [sum(1 for r in range(ctx.rounds) if ctx.depth(r) == d) for d in (level, level + 1)]
         if visits != [1, 1]:
-            raise ValueError(f"levels {level} and {level + 1} must each be visited exactly once (visits {visits}): "
-                             f"the estimate replaces one gather pair per group")
+            raise ValueError(
+                f"levels {level} and {level + 1} must each be visited exactly once (visits {visits}): "
+                f"the estimate replaces one gather pair per group"
+            )
         g = ctx.n_groups
-        b["load"] += -8 * g + 3 * 2 ** level // 8
-        b["vec_shiftable"] += -4 * g + 3 * 2 ** level // 8
+        b["load"] += -8 * g + 3 * 2**level // 8
+        b["vec_shiftable"] += -4 * g + 3 * 2**level // 8
         b["vec_fixed"] += g
-        b["alu"] += 24 * g + 2 ** level + 3 * 2 ** level
-        b["store"] += 3 * 2 ** level
-    return CostTable(ctx, coef, table.calibration_plans, table.checked_plans,
-                     table.notes + [f"what-if: packets for level pairs {list(pairs)} (not calibrated)"])
+        b["alu"] += 24 * g + 2**level + 3 * 2**level
+        b["store"] += 3 * 2**level
+    return CostTable(
+        ctx,
+        coef,
+        table.calibration_plans,
+        table.checked_plans,
+        table.notes + [f"what-if: packets for level pairs {list(pairs)} (not calibrated)"],
+    )
 
 
 WHAT_IFS = {
@@ -1355,12 +1472,14 @@ WHAT_IFS = {
 def flag_plan(ctx: Context, mode: str, depth4: str = "none") -> list[list[str]]:
     """The plan a flag configuration emits: `--cached-select mode` on levels 0 to 3, and level 4
     gathered ("none"), selected after the wrap ("after-wrap") or on every visit ("all")."""
+
     def rule(r, d):
         if d <= 3:
             return mode
         if d == 4 and (depth4 == "all" or (depth4 == "after-wrap" and r > ctx.forest_height)):
             return mode
         return "gather"
+
     return uniform_rows(ctx, rule)
 
 
@@ -1380,9 +1499,17 @@ NAMED_PLANS = {
 # ----------------------------------------------------------------------------
 # Evaluation: emit, schedule, prove, validate
 # ----------------------------------------------------------------------------
-def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstream: bool,
-             cpsat_deterministic_time: float | None = None, keep_kernel: str | None = None,
-             greedy_extra: Mapping | None = None) -> dict:
+def measure(
+    rows,
+    table: CostTable,
+    workdir: str,
+    name: str,
+    shaped: bool,
+    upstream: bool,
+    cpsat_deterministic_time: float | None = None,
+    keep_kernel: str | None = None,
+    greedy_extra: Mapping | None = None,
+) -> dict:
     """Build a plan, prove and validate it, and compare predicted with emitted numbers.
     `greedy_extra` is applied after the shaped flags (e.g. LOAD_TAIL_GREEDY)."""
     from generate_ssa_kernel import scored_cycle_counts, save_kernel_to_json, validate_kernel
@@ -1399,11 +1526,18 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
     emitted = emission_counts(sched)
     predicted = table.predict(rows)
     rep = sr.analyze(sched)
-    accounted = scored_cycle_counts(instrs, stats, forest_height=ctx.forest_height, batch_size=ctx.batch_size,
-                                     rounds=ctx.rounds, values_only=ctx.values_only)
+    accounted = scored_cycle_counts(
+        instrs,
+        stats,
+        forest_height=ctx.forest_height,
+        batch_size=ctx.batch_size,
+        rounds=ctx.rounds,
+        values_only=ctx.values_only,
+    )
     proved = check({"instrs": instrs}, sched).ok
     passed = (not stats["budget_exceeded"]) and validate_kernel(
-        instrs, ctx.forest_height, ctx.batch_size, ctx.rounds, 123, values_only=ctx.values_only)
+        instrs, ctx.forest_height, ctx.batch_size, ctx.rounds, 123, values_only=ctx.values_only
+    )
     row = {
         "name": name,
         "plan": describe_plan(rows),
@@ -1417,8 +1551,9 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
         # repeats it for older readers); emission_loop ranks by "scheduled_cycles" by name.
         "cycles": accounted["cycles"],
         "simulator_cycles": accounted["cycles"],
-            "score_kind": accounted.get("score_kind"), "samples": accounted.get("samples"),
-            "static_nonempty_bundles": accounted.get("static_nonempty_bundles"),
+        "score_kind": accounted.get("score_kind"),
+        "samples": accounted.get("samples"),
+        "static_nonempty_bundles": accounted.get("static_nonempty_bundles"),
         "scheduled_cycles": accounted["scheduled_cycles"],
         "cycle_format": accounted["cycle_format"],
         "peak_live": stats.get("peak_live"),
@@ -1428,13 +1563,15 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
         "proved": proved,
         "passed": passed,
         "upstream": None,
-        "scheduler": "greedy (shaped)" if shaped and cpsat_deterministic_time is None else (
-            "greedy" if cpsat_deterministic_time is None else f"CP-SAT dtime {cpsat_deterministic_time:g}"),
+        "scheduler": "greedy (shaped)"
+        if shaped and cpsat_deterministic_time is None
+        else ("greedy" if cpsat_deterministic_time is None else f"CP-SAT dtime {cpsat_deterministic_time:g}"),
     }
     # Always saved (in the working directory unless keep_kernel names a file), so --keep keeps it.
     kernel_path = os.path.abspath(keep_kernel or os.path.join(workdir, f"kernel_{name}.json"))
-    save_kernel_to_json(instrs, kernel_path, ctx.forest_height, ctx.batch_size, ctx.rounds, 123,
-                        values_only=ctx.values_only)
+    save_kernel_to_json(
+        instrs, kernel_path, ctx.forest_height, ctx.batch_size, ctx.rounds, 123, values_only=ctx.values_only
+    )
     row["kernel"] = kernel_path
     row["sched_json"] = os.path.abspath(path)
     row["upstream_strict"] = None
@@ -1442,8 +1579,12 @@ def measure(rows, table: CostTable, workdir: str, name: str, shaped: bool, upstr
         import subprocess
 
         def upstream_ok(*flags):
-            out = subprocess.run([os.path.join(ROOT, "scripts", "check_upstream.sh"), *flags, "--kernel", kernel_path],
-                                 cwd=ROOT, capture_output=True, text=True)
+            out = subprocess.run(
+                [os.path.join(ROOT, "scripts", "check_upstream.sh"), *flags, "--kernel", kernel_path],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
             return out.returncode == 0
 
         # Correctness on the unmodified upstream simulator and tests; --strict adds the upstream
@@ -1465,9 +1606,11 @@ def scatter_svg(series: Sequence[tuple[str, Sequence[Mapping]]], width: int = 64
     sx = lambda x: left + (x - lo) * (width - left - right) / (x_hi - lo)  # noqa: E731
     sy = lambda y: height - bottom - (y - lo) * (height - top - bottom) / (y_hi - lo)  # noqa: E731
     colours = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e"]
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-           f'font-family="sans-serif" font-size="12">',
-           f'<rect width="{width}" height="{height}" fill="white"/>']
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'font-family="sans-serif" font-size="12">',
+        f'<rect width="{width}" height="{height}" fill="white"/>',
+    ]
     for v in range(int(lo // 50 + 1) * 50, int(max(x_hi, y_hi)) + 1, 50):
         if v <= x_hi:
             out.append(f'<line x1="{sx(v):.1f}" y1="{sy(lo):.1f}" x2="{sx(v):.1f}" y2="{top}" stroke="#eee"/>')
@@ -1476,23 +1619,32 @@ def scatter_svg(series: Sequence[tuple[str, Sequence[Mapping]]], width: int = 64
             out.append(f'<line x1="{left}" y1="{sy(v):.1f}" x2="{width - right}" y2="{sy(v):.1f}" stroke="#eee"/>')
             out.append(f'<text x="{left - 6}" y="{sy(v) + 4:.1f}" text-anchor="end">{v}</text>')
     diag = min(x_hi, y_hi)
-    out.append(f'<line x1="{sx(lo):.1f}" y1="{sy(lo):.1f}" x2="{sx(diag):.1f}" y2="{sy(diag):.1f}" '
-               f'stroke="#999" stroke-dasharray="4 3"/>')
-    out.append(f'<text x="{(left + width - right) / 2}" y="{height - 10}" text-anchor="middle">'
-               f'Emitted floor (cycles, choices resolved best)</text>')
-    out.append(f'<text transform="translate(16 {(top + height - bottom) / 2}) rotate(-90)" '
-               f'text-anchor="middle">Simulator cycles</text>')
+    out.append(
+        f'<line x1="{sx(lo):.1f}" y1="{sy(lo):.1f}" x2="{sx(diag):.1f}" y2="{sy(diag):.1f}" '
+        f'stroke="#999" stroke-dasharray="4 3"/>'
+    )
+    out.append(
+        f'<text x="{(left + width - right) / 2}" y="{height - 10}" text-anchor="middle">'
+        f"Emitted floor (cycles, choices resolved best)</text>"
+    )
+    out.append(
+        f'<text transform="translate(16 {(top + height - bottom) / 2}) rotate(-90)" '
+        f'text-anchor="middle">Simulator cycles</text>'
+    )
     for i, (label, rows) in enumerate(series):
         colour = colours[i % len(colours)]
         for r in rows:
-            out.append(f'<circle cx="{sx(r["emitted_floor"]):.1f}" cy="{sy(r["simulator_cycles"]):.1f}" r="5" '
-                       f'fill="{colour}" fill-opacity="0.8"><title>{xml_escape(str(r["name"]))}: floor '
-                       f'{r["emitted_floor"]}, {r["simulator_cycles"]} cycles</title></circle>')
+            out.append(
+                f'<circle cx="{sx(r["emitted_floor"]):.1f}" cy="{sy(r["simulator_cycles"]):.1f}" r="5" '
+                f'fill="{colour}" fill-opacity="0.8"><title>{xml_escape(str(r["name"]))}: floor '
+                f"{r['emitted_floor']}, {r['simulator_cycles']} cycles</title></circle>"
+            )
         y = top + 14 + 18 * i
         out.append(f'<circle cx="{left + 14}" cy="{y - 4}" r="5" fill="{colour}"/>')
         out.append(f'<text x="{left + 24}" y="{y}">{xml_escape(label)}</text>')
-    out.append(f'<text x="{sx(diag) - 4:.1f}" y="{sy(diag) + 14:.1f}" text-anchor="end" fill="#777">'
-               f'cycles = floor</text>')
+    out.append(
+        f'<text x="{sx(diag) - 4:.1f}" y="{sy(diag) + 14:.1f}" text-anchor="end" fill="#777">cycles = floor</text>'
+    )
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
@@ -1506,18 +1658,43 @@ def rows_ok(rows: Sequence[Mapping]) -> bool:
 def format_rows(rows: list[dict], show_scheduled: bool = False) -> str:
     """Markdown table of measured rows. Cycles is the simulator count, the one cycle number;
     `show_scheduled` (--show-scheduled-cycles) adds the schedule length as a diagnostic column."""
-    header = ["Structure", "Predicted floor", "Emitted floor", "Counts match", "Scheduled floor",
-              "Cycles", *(["Scheduled cycles (diagnostic)"] if show_scheduled else []),
-              "Peak live", "PROVED", "PASSED", "Upstream correct", "Upstream --strict"]
+    header = [
+        "Structure",
+        "Predicted floor",
+        "Emitted floor",
+        "Counts match",
+        "Scheduled floor",
+        "Cycles",
+        *(["Scheduled cycles (diagnostic)"] if show_scheduled else []),
+        "Peak live",
+        "PROVED",
+        "PASSED",
+        "Upstream correct",
+        "Upstream --strict",
+    ]
     yes = lambda v: "-" if v is None else ("yes" if v else "NO")  # noqa: E731
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for r in rows:
-        lines.append("| " + " | ".join([
-            r["name"], f"{r['predicted_floor']:,}", f"{r['emitted_floor']:,}", yes(r["counts_match"]),
-            f"{r['scheduled_floor']:,} ({'+'.join(r['scheduled_floor_binds'])})",
-            f"{r['cycles']:,}", *([f"{r['scheduled_cycles']:,}"] if show_scheduled else []),
-            str(r["peak_live"]), yes(r["proved"]),
-            yes(r["passed"]), yes(r["upstream"]), yes(r.get("upstream_strict"))]) + " |")
+        lines.append(
+            "| "
+            + " | ".join(
+                [
+                    r["name"],
+                    f"{r['predicted_floor']:,}",
+                    f"{r['emitted_floor']:,}",
+                    yes(r["counts_match"]),
+                    f"{r['scheduled_floor']:,} ({'+'.join(r['scheduled_floor_binds'])})",
+                    f"{r['cycles']:,}",
+                    *([f"{r['scheduled_cycles']:,}"] if show_scheduled else []),
+                    str(r["peak_live"]),
+                    yes(r["proved"]),
+                    yes(r["passed"]),
+                    yes(r["upstream"]),
+                    yes(r.get("upstream_strict")),
+                ]
+            )
+            + " |"
+        )
     return "\n".join(lines)
 
 
@@ -1526,18 +1703,26 @@ def format_rows(rows: list[dict], show_scheduled: bool = False) -> str:
 # ----------------------------------------------------------------------------
 def add_output_arguments(parser, *, default=True):
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--values-only", dest="values_only", action="store_true",
-                       help="optimize the benchmark's observed output values")
-    modes.add_argument("--full-output", dest="values_only", action="store_false",
-                       help="also compute, store and check final indices")
+    modes.add_argument(
+        "--values-only", dest="values_only", action="store_true", help="optimize the benchmark's observed output values"
+    )
+    modes.add_argument(
+        "--full-output", dest="values_only", action="store_false", help="also compute, store and check final indices"
+    )
     parser.set_defaults(values_only=default)
 
 
 def _context_from_args(args) -> Context:
-    return Context(rounds=args.rounds, batch_size=args.batch_size, forest_height=args.forest_height,
-                   merge_hash_stages=not args.no_merge_hash_stages, index_form=args.index_form,
-                   select_bit_source=args.select_bit_source, values_only=args.values_only,
-                   cached_pair_high=args.cached_pair_high)
+    return Context(
+        rounds=args.rounds,
+        batch_size=args.batch_size,
+        forest_height=args.forest_height,
+        merge_hash_stages=not args.no_merge_hash_stages,
+        index_form=args.index_form,
+        select_bit_source=args.select_bit_source,
+        values_only=args.values_only,
+        cached_pair_high=args.cached_pair_high,
+    )
 
 
 def parse_max_util(text: str) -> dict[str, float]:
@@ -1550,10 +1735,12 @@ def parse_max_util(text: str) -> dict[str, float]:
 def _print_counts(label, counts):
     floor = choice_floor(counts)
     res = floor["resolution"]
-    print(f"{label}: floor {floor['cycles']:,} (binds: {', '.join(floor['binding']) or 'ALUs'}), "
-          f"{floor['vector_op_equivalents']:,.2f} vector-op equivalents, loads "
-          f"{counts['load'] + counts['const'] + counts['const_alu'] - res['const_on_flow'] - res['const_alu_on_alu']:,}, "
-          f"flow {counts['flow'] + res['select1_flow'] + res['select2_flow'] + res['const_on_flow']:,}")
+    print(
+        f"{label}: floor {floor['cycles']:,} (binds: {', '.join(floor['binding']) or 'ALUs'}), "
+        f"{floor['vector_op_equivalents']:,.2f} vector-op equivalents, loads "
+        f"{counts['load'] + counts['const'] + counts['const_alu'] - res['const_on_flow'] - res['const_alu_on_alu']:,}, "
+        f"flow {counts['flow'] + res['select1_flow'] + res['select2_flow'] + res['const_on_flow']:,}"
+    )
     print("  counts: " + ", ".join(f"{k}={v:,}" for k, v in counts.items()))
     print("  resolution: " + ", ".join(f"{k}={v:,}" for k, v in res.items()))
 
@@ -1562,64 +1749,125 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["shared-route"]:
         from scripts import emission_shared_route
+
         return emission_shared_route.main(argv[1:])
     if argv[:1] == ["refine"]:
         from scripts import emission_refine
+
         return emission_refine.main(argv[1:])
     if argv[:1] == ["loop"]:  # the stage 1 / stage 2 feedback loop lives in its own module
         from scripts import emission_loop
+
         return emission_loop.main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["calibrate", "check", "predict", "solve", "sweep", "measure", "table",
-                                        "scatter", "derive", "loop", "refine"],
-                    help="loop: shaped greedy feedback; refine: measured CP-SAT neighborhoods on the path-bit benchmark")
+    ap.add_argument(
+        "command",
+        choices=[
+            "calibrate",
+            "check",
+            "predict",
+            "solve",
+            "sweep",
+            "measure",
+            "table",
+            "scatter",
+            "derive",
+            "loop",
+            "refine",
+        ],
+        help="loop: shaped greedy feedback; refine: measured CP-SAT neighborhoods on the path-bit benchmark",
+    )
     ap.add_argument("--rounds", type=int, default=16)
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--forest-height", type=int, default=10)
     ap.add_argument("--no-merge-hash-stages", action="store_true", help="context: 11-op hash")
     ap.add_argument("--index-form", choices=["zero-based", "mirrored"], default="mirrored")
     ap.add_argument("--select-bit-source", choices=["index", "path"], default="index")
-    ap.add_argument("--cached-pair-high", choices=["sum", "broadcast"], default="sum",
-                    help="bits-flow leaf pairs as built by --cached-pair-high (generator option)")
+    ap.add_argument(
+        "--cached-pair-high",
+        choices=["sum", "broadcast"],
+        default="sum",
+        help="bits-flow leaf pairs as built by --cached-pair-high (generator option)",
+    )
     add_output_arguments(ap, default=None)
-    ap.epilog = ("Planning and measurement default to --values-only. The native derive diagnostic "
-                 "supports --full-output only. Use calibrate for values-only tail costs.")
-    ap.add_argument("--table", help="cost table JSON (default: artifacts/emission_structure/costs_<context>.json, "
-                                    "calibrated on first use)")
+    ap.epilog = (
+        "Planning and measurement default to --values-only. The native derive diagnostic "
+        "supports --full-output only. Use calibrate for values-only tail costs."
+    )
+    ap.add_argument(
+        "--table",
+        help="cost table JSON (default: artifacts/emission_structure/costs_<context>.json, calibrated on first use)",
+    )
     ap.add_argument("--plans", type=int, default=20, help="check: random plans to build")
     ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--plan", action="append", default=[],
-                    help="plan file or named flag plan (" + ", ".join(NAMED_PLANS) + "); repeatable for measure")
+    ap.add_argument(
+        "--plan",
+        action="append",
+        default=[],
+        help="plan file or named flag plan (" + ", ".join(NAMED_PLANS) + "); repeatable for measure",
+    )
     ap.add_argument("--encodings", default=",".join(ENCODINGS), help="solve: encodings allowed")
     ap.add_argument("--time-limit", type=float, default=60.0, help="solve: CP-SAT seconds per solve")
-    ap.add_argument("--max-util", action="append", default=[], metavar="ENGINE=FRAC[,ENGINE=FRAC]",
-                    help="solve: cap the share of an engine's capacity the plan may use (load, flow, valu), "
-                         "e.g. flow=0.8; minimises T under the caps. sweep: repeat for each setting to try "
-                         "('none' = no cap)")
+    ap.add_argument(
+        "--max-util",
+        action="append",
+        default=[],
+        metavar="ENGINE=FRAC[,ENGINE=FRAC]",
+        help="solve: cap the share of an engine's capacity the plan may use (load, flow, valu), "
+        "e.g. flow=0.8; minimises T under the caps. sweep: repeat for each setting to try "
+        "('none' = no cap)",
+    )
     ap.add_argument("--out", help="solve: write the plan here")
-    ap.add_argument("--shaped", action="store_true", help="measure: shaped greedy flags (" +
-                    " ".join(f"{k}={v}" for k, v in SHAPED_GREEDY.items()) + ")")
+    ap.add_argument(
+        "--shaped",
+        action="store_true",
+        help="measure: shaped greedy flags (" + " ".join(f"{k}={v}" for k, v in SHAPED_GREEDY.items()) + ")",
+    )
     ap.add_argument("--cpsat-deterministic-time", type=float, default=None, help="measure: CP-SAT instead of greedy")
-    ap.add_argument("--show-scheduled-cycles", action="store_true",
-                    help="measure: diagnostic column with each kernel's schedule length (Cycles is always the "
-                         "simulator count)")
-    ap.add_argument("--upstream", action="store_true",
-                    help="measure/sweep: also ./scripts/check_upstream.sh, without and with --strict")
+    ap.add_argument(
+        "--show-scheduled-cycles",
+        action="store_true",
+        help="measure: diagnostic column with each kernel's schedule length (Cycles is always the simulator count)",
+    )
+    ap.add_argument(
+        "--upstream",
+        action="store_true",
+        help="measure/sweep: also ./scripts/check_upstream.sh, without and with --strict",
+    )
     ap.add_argument("--keep", help="directory for scheduler JSONs and kernels (default: temporary)")
     ap.add_argument("--json", help="measure/table: also write rows here")
-    ap.add_argument("--fix", action="append", default=[], metavar="ROUND=ENCODING",
-                    help="solve/sweep: keep round ROUND uniform with ENCODING (e.g. 15=gather keeps select work "
-                         "out of the last round, the schedule's tail); repeatable")
-    ap.add_argument("--greedy-model", action="store_true",
-                    help="solve: minimise the greedy pipeline model (GREEDY_MODEL; a calibrated heuristic of the "
-                         "load-tail greedy's cycles, not a bound) instead of the floor")
-    ap.add_argument("--no-lateness", action="store_true",
-                    help="solve/sweep: drop the tie-break that puts select work at a level's earliest visit")
-    ap.add_argument("--input", action="append", default=[], metavar="LABEL=ROWS.json",
-                    help="scatter: rows written by measure/sweep --json, under a legend label; repeatable")
-    ap.add_argument("--what-if", choices=sorted(WHAT_IFS),
-                    help="predict/solve: use a hand-adjusted table for an encoding the emitter does not have "
-                         "yet (an estimate, never compared with an emission)")
+    ap.add_argument(
+        "--fix",
+        action="append",
+        default=[],
+        metavar="ROUND=ENCODING",
+        help="solve/sweep: keep round ROUND uniform with ENCODING (e.g. 15=gather keeps select work "
+        "out of the last round, the schedule's tail); repeatable",
+    )
+    ap.add_argument(
+        "--greedy-model",
+        action="store_true",
+        help="solve: minimise the greedy pipeline model (GREEDY_MODEL; a calibrated heuristic of the "
+        "load-tail greedy's cycles, not a bound) instead of the floor",
+    )
+    ap.add_argument(
+        "--no-lateness",
+        action="store_true",
+        help="solve/sweep: drop the tie-break that puts select work at a level's earliest visit",
+    )
+    ap.add_argument(
+        "--input",
+        action="append",
+        default=[],
+        metavar="LABEL=ROWS.json",
+        help="scatter: rows written by measure/sweep --json, under a legend label; repeatable",
+    )
+    ap.add_argument(
+        "--what-if",
+        choices=sorted(WHAT_IFS),
+        help="predict/solve: use a hand-adjusted table for an encoding the emitter does not have "
+        "yet (an estimate, never compared with an emission)",
+    )
     args = ap.parse_args(argv)
     if args.values_only is None:
         args.values_only = args.command != "derive"
@@ -1666,13 +1914,16 @@ def main(argv=None):
             # reference it is compared with (a later run would then compare it with itself).
             reference = args.table or default_table_path(ctx)
             if args.json and os.path.realpath(args.json) == os.path.realpath(reference):
-                ap.error(f"--json {args.json} is the reference cost table ({reference}); "
-                         "write the derivation elsewhere")
+                ap.error(
+                    f"--json {args.json} is the reference cost table ({reference}); write the derivation elsewhere"
+                )
             derived, doc = derive_table(ctx)
             if args.json:
                 write_json_atomic(args.json, doc)
-            print(f"Derived by instantiation (scheduler_rs): {len(doc['sites'])} sites, "
-                  f"{len(doc['resources'])} shared-resource groups")
+            print(
+                f"Derived by instantiation (scheduler_rs): {len(doc['sites'])} sites, "
+                f"{len(doc['resources'])} shared-resource groups"
+            )
             print("| Feature | " + " | ".join(CATEGORIES) + " |")
             print("|---|" + "---|" * len(CATEGORIES))
             for name, coef in derived.coefficients.items():
@@ -1686,12 +1937,16 @@ def main(argv=None):
             diffs = table_differences(derived, table)
             entries = len(derived.coefficients) * len(CATEGORIES)
             if diffs:
-                print(f"DIFFERS from the calibrated table in {len(diffs)} of {entries} entries (derived vs calibrated):")
+                print(
+                    f"DIFFERS from the calibrated table in {len(diffs)} of {entries} entries (derived vs calibrated):"
+                )
                 for d in diffs:
                     print("  " + d)
                 return 1
-            print(f"Equal to the calibrated table in all {entries} entries "
-                  f"({len(derived.coefficients)} features x {len(CATEGORIES)} categories).")
+            print(
+                f"Equal to the calibrated table in all {entries} entries "
+                f"({len(derived.coefficients)} features x {len(CATEGORIES)} categories)."
+            )
             return 0
         table = load_or_calibrate(ctx, args.table, workdir)
         if args.what_if:
@@ -1708,8 +1963,10 @@ def main(argv=None):
         if args.command == "check":
             result = check_table(table, workdir, args.plans, args.seed)
             bad = result["bad"]
-            print(f"{result['compared']} random plans compared: {result['compared'] - len(bad)} predicted exactly, "
-                  f"{len(bad)} not; {len(result['skipped'])} did not build")
+            print(
+                f"{result['compared']} random plans compared: {result['compared'] - len(bad)} predicted exactly, "
+                f"{len(bad)} not; {len(result['skipped'])} did not build"
+            )
             for b in bad[:3]:
                 print(json.dumps(b))
             for e in result["skipped"][:3]:
@@ -1730,18 +1987,32 @@ def main(argv=None):
         if args.command == "solve":
             max_util = parse_max_util(args.max_util[0] if args.max_util else "none")
             # Isolated: on a cold cache the calibration above has loaded scheduler_rs here.
-            result = solve_plan_isolated(table, encodings=args.encodings.split(","), time_limit=args.time_limit,
-                                         max_util=max_util, lateness=not args.no_lateness, fixed=fixed,
-                                         greedy_model={} if args.greedy_model else None)
+            result = solve_plan_isolated(
+                table,
+                encodings=args.encodings.split(","),
+                time_limit=args.time_limit,
+                max_util=max_util,
+                lateness=not args.no_lateness,
+                fixed=fixed,
+                greedy_model={} if args.greedy_model else None,
+            )
             capped = f", T under caps {result['capped_cycles']:,}" if max_util else ""
             if args.greedy_model:
                 capped += f", greedy model {result['objective']:,} (heuristic)"
             _print_counts(f"best plan ({result['status']}{capped}) [{describe_plan(result['rows'])}]", result["counts"])
             if args.out:
-                doc = plan_document(result["rows"], ctx.forest_height, context=asdict(ctx),
-                                    predicted={"floor": result["floor"]["cycles"], "counts": result["counts"],
-                                               "max_util": max_util, "capped_cycles": result["capped_cycles"]},
-                                    comment="written by scripts/emission_structure.py solve")
+                doc = plan_document(
+                    result["rows"],
+                    ctx.forest_height,
+                    context=asdict(ctx),
+                    predicted={
+                        "floor": result["floor"]["cycles"],
+                        "counts": result["counts"],
+                        "max_util": max_util,
+                        "capped_cycles": result["capped_cycles"],
+                    },
+                    comment="written by scripts/emission_structure.py solve",
+                )
                 with open(args.out, "w") as f:
                     json.dump(doc, f, indent=1)
                 print(f"plan written to {args.out}")
@@ -1750,11 +2021,23 @@ def main(argv=None):
             rows_out = []
             for text in args.max_util or ["none"]:
                 max_util = parse_max_util(text)
-                result = solve_plan_isolated(table, encodings=args.encodings.split(","),
-                                             time_limit=args.time_limit, max_util=max_util,
-                                             lateness=not args.no_lateness, fixed=fixed)
-                row = measure(result["rows"], table, workdir, f"caps {text}", args.shaped, args.upstream,
-                              args.cpsat_deterministic_time)
+                result = solve_plan_isolated(
+                    table,
+                    encodings=args.encodings.split(","),
+                    time_limit=args.time_limit,
+                    max_util=max_util,
+                    lateness=not args.no_lateness,
+                    fixed=fixed,
+                )
+                row = measure(
+                    result["rows"],
+                    table,
+                    workdir,
+                    f"caps {text}",
+                    args.shaped,
+                    args.upstream,
+                    args.cpsat_deterministic_time,
+                )
                 row["capped_cycles"] = result["capped_cycles"]
                 rows_out.append(row)
                 print(f"  done: caps {text}", file=sys.stderr, flush=True)
@@ -1767,8 +2050,9 @@ def main(argv=None):
             rows_out = []
             for spec in args.plan or ["bits"]:
                 name, rows = resolve(spec)
-                rows_out.append(measure(rows, table, workdir, name, args.shaped, args.upstream,
-                                         args.cpsat_deterministic_time))
+                rows_out.append(
+                    measure(rows, table, workdir, name, args.shaped, args.upstream, args.cpsat_deterministic_time)
+                )
                 print(f"  done: {name}", file=sys.stderr, flush=True)
             print(format_rows(rows_out, show_scheduled=args.show_scheduled_cycles))
             if args.json:

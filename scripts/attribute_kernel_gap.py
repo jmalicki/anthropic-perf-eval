@@ -3,6 +3,7 @@
 Run as python -m scripts.attribute_kernel_gap --help. The public source is
 parsed as data. Slot counts are checked against each final machine program.
 """
+
 import argparse
 import ast
 import hashlib
@@ -18,15 +19,20 @@ REFERENCE_HASH = "c955068f8ea8c6180e4c55aea32549137228ec37364d04907370731d0431f7
 
 
 def machine_slots(kernel):
-    return Counter((cycle, engine, slot[0])
-                   for cycle, bundle in enumerate(kernel["instrs"])
-                   for engine, slots in bundle.items() for slot in slots)
+    return Counter(
+        (cycle, engine, slot[0])
+        for cycle, bundle in enumerate(kernel["instrs"])
+        for engine, slots in bundle.items()
+        for slot in slots
+    )
 
 
 def check_counts(observed, expected, label):
     if observed != expected:
-        raise ValueError(f"{label} mismatch: extra {sum((observed - expected).values())}, "
-                         f"missing {sum((expected - observed).values())}")
+        raise ValueError(
+            f"{label} mismatch: extra {sum((observed - expected).values())}, "
+            f"missing {sum((expected - observed).values())}"
+        )
 
 
 def arithmetic(engine):
@@ -39,8 +45,7 @@ def reference_rows(path, machine):
     if hashlib.sha256(source).hexdigest() != REFERENCE_HASH:
         raise ValueError("reference annotation reader requires the documented 880 source")
     module = ast.parse(source)
-    assignments = {node.targets[0].id: node.value for node in module.body
-                   if isinstance(node, ast.Assign)}
+    assignments = {node.targets[0].id: node.value for node in module.body if isinstance(node, ast.Assign)}
     plan = ast.literal_eval(assignments["_ISSUE_PLAN"])
     seen = Counter()
     tagged = Counter()
@@ -55,9 +60,11 @@ def reference_rows(path, machine):
             engine, opcode = map(ast.literal_eval, put.args[1:3])
             dest_round = None
             if arithmetic(engine) and fn.name in {"_emit_traversal", "_emit_hash"}:
-                dest_reg, = (node for node in ast.walk(put.args[3])
-                             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                             and node.func.id == "R")
+                (dest_reg,) = (
+                    node
+                    for node in ast.walk(put.args[3])
+                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "R"
+                )
                 dest_round = dest_reg.args[1]
             for coordinates, cycle in zip(product(*axes), issues, strict=True):
                 if cycle is None:
@@ -84,8 +91,12 @@ def lowered_source(op, definitions):
     candidates = []
     if direct and (direct["engine"], direct["opcode"]) == (op["engine"], op["opcode"]):
         candidates.append(direct)
-    if (vector and op["engine"] == "alu" and op["id"] % 1000 < 8
-            and (vector["engine"], vector["opcode"]) == ("valu", op["opcode"])):
+    if (
+        vector
+        and op["engine"] == "alu"
+        and op["id"] % 1000 < 8
+        and (vector["engine"], vector["opcode"]) == ("valu", op["opcode"])
+    ):
         candidates.append(vector)
     if len(candidates) != 1:
         raise ValueError(f"ambiguous or unrecognized lowering for operation {op['id']}")
@@ -131,16 +142,21 @@ def detailed_slots(kernel, machine, tagged):
     for (_, engine, opcode), count in machine.items():
         slots[engine, opcode] += count
     annotations = [
-        dict(phase=phase, source_round=group if isinstance(group, int) else None,
-             engine=engine, opcode=opcode, count=count, issue_family=family)
+        dict(
+            phase=phase,
+            source_round=group if isinstance(group, int) else None,
+            engine=engine,
+            opcode=opcode,
+            count=count,
+            issue_family=family,
+        )
         for (phase, group, engine, opcode, family), count in tagged.items()
     ]
     return {
         "cycles": len({cycle for cycle, _, _ in machine}),
         "bundles": len(kernel["instrs"]),
         "engine_opcode": [
-            dict(engine=engine, opcode=opcode, count=count)
-            for (engine, opcode), count in sorted(slots.items())
+            dict(engine=engine, opcode=opcode, count=count) for (engine, opcode), count in sorted(slots.items())
         ],
         "annotations": annotations,
     }
@@ -174,8 +190,9 @@ def layout_memory_audit(module, kernel, seed):
     initial = module.build_mem_image(tree, inputs)
     tree_start, indices, values = initial[4:7]
     expected = list(module.reference_kernel2(initial.copy(), {}))[-1]
-    machine = StoreRecorder(initial.copy(), kernel["instrs"], module.DebugInfo(scratch_map={}),
-                            n_cores=module.N_CORES, trace=False)
+    machine = StoreRecorder(
+        initial.copy(), kernel["instrs"], module.DebugInfo(scratch_map={}), n_cores=module.N_CORES, trace=False
+    )
     machine.enable_pause = machine.enable_debug = False
     error = None
     try:
@@ -228,8 +245,9 @@ def packet_copy_consumers(schedule, *, include_sites=False):
                 raise ValueError("ambiguous lane owner")
             lane_parent[lane] = int(vector), index
     by_id = {op["id"]: op for op in schedule["ssa_ops"]}
-    issued = Counter(lowered_source(op, by_id)["id"] for op in schedule["ops"]
-                     if op["engine"] == "alu" and op["opcode"] == "+")
+    issued = Counter(
+        lowered_source(op, by_id)["id"] for op in schedule["ops"] if op["engine"] == "alu" and op["opcode"] == "+"
+    )
     rounds = Counter()
     positions = Counter()
     pack_inputs = defaultdict(dict)
@@ -244,8 +262,11 @@ def packet_copy_consumers(schedule, *, include_sites=False):
             continue
         producer, lane = lane_parent[source]
         group, output_lane = lane_parent[dest]
-        if (definitions.get(producer, {}).get("opcode") != "vload" or uses[dest]
-                or {by_id[user]["opcode"] for user in uses[group]} != {"select_choice"}):
+        if (
+            definitions.get(producer, {}).get("opcode") != "vload"
+            or uses[dest]
+            or {by_id[user]["opcode"] for user in uses[group]} != {"select_choice"}
+        ):
             continue
         pack_inputs[group][output_lane] = (producer, lane)
         rounds[op["source_info"]["round"]] += issued[op["id"]]
@@ -257,13 +278,15 @@ def packet_copy_consumers(schedule, *, include_sites=False):
             continue
         left, right = (pack_inputs.get(src["VReg"]["id"], {}) for src in op["srcs"][1:])
         if left.keys() == right.keys() == set(range(8)) and all(
-            left[i][0] == right[i][0] and {left[i][1], right[i][1]} == {1, 2}
-            for i in range(8)
+            left[i][0] == right[i][0] and {left[i][1], right[i][1]} == {1, 2} for i in range(8)
         ):
             paired[op["source_info"]["round"]] += 1
             site_ids.append(op["id"])
-    result = {"issued_by_round": dict(sorted(rounds.items())), "source_lane": dict(positions),
-            "paired_selects_by_consumer_round": dict(sorted(paired.items()))}
+    result = {
+        "issued_by_round": dict(sorted(rounds.items())),
+        "source_lane": dict(positions),
+        "paired_selects_by_consumer_round": dict(sorted(paired.items())),
+    }
     if include_sites:
         result["site_ids"] = site_ids
     return result
@@ -275,8 +298,12 @@ def trace_screen(folder):
         for row in json.loads(path.read_text())[-1]["proposals"]:
             demand = row.get("demand")
             if demand and row.get("simulator_cycles"):
-                floor = max(math.ceil(demand["compute"] / 60), math.ceil(demand["load"] / 2),
-                            math.ceil(demand["store"] / 2), demand["flow"])
+                floor = max(
+                    math.ceil(demand["compute"] / 60),
+                    math.ceil(demand["load"] / 2),
+                    math.ceil(demand["store"] / 2),
+                    demand["flow"],
+                )
                 data.append((floor, row["simulator_cycles"]))
         best_floor = min(floor for floor, _ in data)
         tied = [cycles for floor, cycles in data if floor == best_floor]
@@ -289,7 +316,9 @@ def main():
         parser.add_argument(f"--{arg}", type=Path, required=True)
     parser.add_argument("--trace-dir", type=Path)
     parser.add_argument("--details-json", type=Path, help="export issued slots by engine, opcode and source")
-    parser.add_argument("--memory-seed", type=int, help="also audit memory on both simulator layouts (requires --details-json)")
+    parser.add_argument(
+        "--memory-seed", type=int, help="also audit memory on both simulator layouts (requires --details-json)"
+    )
     args = parser.parse_args()
     if args.memory_seed is not None and args.details_json is None:
         parser.error("--memory-seed requires --details-json")
@@ -328,9 +357,10 @@ def main():
     print("Our SSA phases", {k: v / 8 for k, v in ours_phases.items()})
     print("Reference emitter sections", {k: v / 8 for k, v in reference_phases.items()})
     print("Packet lane copies", packet_copy_consumers(schedule))
-    print("Local SSA opcodes by phase", dict(sorted(Counter(
-        (op["source_info"]["phase"], op["opcode"]) for op in schedule["ssa_ops"]
-    ).items())))
+    print(
+        "Local SSA opcodes by phase",
+        dict(sorted(Counter((op["source_info"]["phase"], op["opcode"]) for op in schedule["ssa_ops"]).items())),
+    )
     print("Arithmetic by producer round (ours, reference, difference)")
     for group in [*range(16), "setup/banks/output"]:
         a, b = ours_rounds[group] / 8, theirs_rounds[group] / 8

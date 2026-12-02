@@ -13,6 +13,7 @@ the minimal failing config for debugging.
 Usage (from project root):
   uv run python scripts/bisect_select_fma_2round.py
 """
+
 import argparse
 import os
 import subprocess
@@ -36,12 +37,18 @@ def main():
     cmd = [
         sys.executable,
         script,
-        "--rounds", str(args.rounds),
-        "--batch-size", str(args.batch_size),
-        "--const-choice", "optimize",
-        "--select-choice", "fma",
-        "--valu-shift", "valu",
-        "--cpsat-time-limit", str(args.cpsat_time_limit),
+        "--rounds",
+        str(args.rounds),
+        "--batch-size",
+        str(args.batch_size),
+        "--const-choice",
+        "optimize",
+        "--select-choice",
+        "fma",
+        "--valu-shift",
+        "valu",
+        "--cpsat-time-limit",
+        str(args.cpsat_time_limit),
         "-q",
     ]
     if not args.no_validate:

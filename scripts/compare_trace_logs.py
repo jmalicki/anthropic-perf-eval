@@ -100,7 +100,7 @@ def main():
             if len(vp) == len(vf):
                 for i, (a, b) in enumerate(zip(vp, vf)):
                     if a != b:
-                        print(f"    Lane {i}: PASS={a} (0x{a&0xffffffff:x})  FAIL={b} (0x{b&0xffffffff:x})")
+                        print(f"    Lane {i}: PASS={a} (0x{a & 0xFFFFFFFF:x})  FAIL={b} (0x{b & 0xFFFFFFFF:x})")
             return 0
 
     print("  No divergence in trace_io_log (same (cycle, io_type, trace_id) values).")

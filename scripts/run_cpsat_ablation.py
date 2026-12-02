@@ -61,8 +61,10 @@ STANDARD_CONFIGS = [
     ("workers-16", "--cpsat-workers 16"),
     ("no-interleave", "--no-cpsat-interleave"),
     ("no-interleave-w12", "--no-cpsat-interleave --cpsat-workers 12"),
-    ("no-interleave-w12-lb",
-     "--no-cpsat-interleave --cpsat-workers 12 --cpsat-extra-subsolvers objective_lb_search,objective_shaving"),
+    (
+        "no-interleave-w12-lb",
+        "--no-cpsat-interleave --cpsat-workers 12 --cpsat-extra-subsolvers objective_lb_search,objective_shaving",
+    ),
     # 2. Objective
     ("makespan-only", "--cpsat-objective makespan"),
     # 3. Greedy ALAP cap and horizon
@@ -70,8 +72,10 @@ STANDARD_CONFIGS = [
     ("alap-slack-50", "--cpsat-greedy-alap-slack 50"),
     ("alap-slack-none", "--cpsat-greedy-alap-slack none"),
     ("tight-horizon", "--no-cpsat-horizon-num-ops --no-cpsat-horizon-max-latency"),
-    ("alap-slack-none-tight-horizon",
-     "--cpsat-greedy-alap-slack none --no-cpsat-horizon-num-ops --no-cpsat-horizon-max-latency"),
+    (
+        "alap-slack-none-tight-horizon",
+        "--cpsat-greedy-alap-slack none --no-cpsat-horizon-num-ops --no-cpsat-horizon-max-latency",
+    ),
     # 4. Makespan interval
     ("makespan-interval", "--cpsat-makespan-interval"),
     ("push-toward-start", "--cpsat-push-tasks-toward-start"),
@@ -94,6 +98,7 @@ STANDARD_CONFIGS = [
 # ----------------------------------------------------------------------------
 # Instances and configurations
 # ----------------------------------------------------------------------------
+
 
 def parse_instance(text: str, default_budget: float) -> dict:
     """'4x64' or '16x256@60' -> {'rounds': 4, 'batch_size': 64, 'budget': 20.0, 'name': '4r_b64'}."""
@@ -129,8 +134,16 @@ def is_nondeterministic(options: str) -> bool:
 
 # Options the runner sets itself; a configuration may not override them (the budget it records
 # would then not be the one the solver used, and the outputs would go elsewhere).
-RUNNER_OWNED_OPTIONS = ["--cpsat-deterministic-time", "--cpsat-time-limit", "--rounds", "--batch-size",
-                        "--output-json", "--save-kernel", "--validate", "--no-validate"]
+RUNNER_OWNED_OPTIONS = [
+    "--cpsat-deterministic-time",
+    "--cpsat-time-limit",
+    "--rounds",
+    "--batch-size",
+    "--output-json",
+    "--save-kernel",
+    "--validate",
+    "--no-validate",
+]
 
 
 def runner_owned_options(options: str) -> list:
@@ -153,8 +166,12 @@ def runner_owned_options(options: str) -> list:
 def is_valid_measurement(result: dict) -> bool:
     """A run counts as a measurement only if it exited cleanly, its kernel was PROVED and
     PASSED, and the solve did not stop on the wall-clock backstop (then it depends on load)."""
-    return bool(result.get("returncode") == 0 and result.get("proved") and result.get("passed")
-                and not result.get("wall_clock_limit_hit"))
+    return bool(
+        result.get("returncode") == 0
+        and result.get("proved")
+        and result.get("passed")
+        and not result.get("wall_clock_limit_hit")
+    )
 
 
 def cell_stem(instance: dict, config_name: str, repeat: int) -> str:
@@ -170,27 +187,41 @@ def safe(name: str) -> str:
 # One run
 # ----------------------------------------------------------------------------
 
+
 def extension_fingerprint() -> str:
     """SHA-256 prefix of the installed scheduler_rs extension (the code that builds the model).
 
     Part of the reuse key, so results saved with another build are solved again. Read from
     the environment the generator runs in (the same interpreter as this script).
     """
-    code = ("import hashlib, pathlib, scheduler_rs; "
-            "d = pathlib.Path(scheduler_rs.__file__).parent; "
-            "h = hashlib.sha256(); "
-            "[h.update(p.read_bytes()) for p in sorted(d.glob('*.so')) + sorted(d.glob('*.pyd'))]; "
-            "print(h.hexdigest()[:16])")
+    code = (
+        "import hashlib, pathlib, scheduler_rs; "
+        "d = pathlib.Path(scheduler_rs.__file__).parent; "
+        "h = hashlib.sha256(); "
+        "[h.update(p.read_bytes()) for p in sorted(d.glob('*.so')) + sorted(d.glob('*.pyd'))]; "
+        "print(h.hexdigest()[:16])"
+    )
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
     return out.stdout.strip()
 
 
 def build_command(instance: dict, options: str, time_limit: float, paths: dict) -> list:
     return [
-        sys.executable, str(ROOT / "generate_ssa_kernel.py"),
-        "--rounds", str(instance["rounds"]), "--batch-size", str(instance["batch_size"]),
-        "--cpsat-deterministic-time", str(instance["budget"]), "--cpsat-time-limit", str(time_limit),
-        "--validate", "--output-json", str(paths["schedule"]), "--save-kernel", str(paths["kernel"]),
+        sys.executable,
+        str(ROOT / "generate_ssa_kernel.py"),
+        "--rounds",
+        str(instance["rounds"]),
+        "--batch-size",
+        str(instance["batch_size"]),
+        "--cpsat-deterministic-time",
+        str(instance["budget"]),
+        "--cpsat-time-limit",
+        str(time_limit),
+        "--validate",
+        "--output-json",
+        str(paths["schedule"]),
+        "--save-kernel",
+        str(paths["kernel"]),
         *shlex.split(options),
     ]
 
@@ -204,9 +235,16 @@ def last_solve(log: str) -> str:
 def parse_response(solve_log: str) -> dict:
     """Fields of CP-SAT's 'CpSolverResponse summary' block."""
     out = {}
-    block = solve_log[solve_log.rfind("CpSolverResponse summary"):] if "CpSolverResponse summary" in solve_log else ""
-    for key, cast in [("status", str), ("objective", float), ("best_bound", float), ("walltime", float),
-                      ("deterministic_time", float), ("conflicts", int), ("branches", int)]:
+    block = solve_log[solve_log.rfind("CpSolverResponse summary") :] if "CpSolverResponse summary" in solve_log else ""
+    for key, cast in [
+        ("status", str),
+        ("objective", float),
+        ("best_bound", float),
+        ("walltime", float),
+        ("deterministic_time", float),
+        ("conflicts", int),
+        ("branches", int),
+    ]:
         match = re.search(rf"^{key}: (\S+)$", block, re.MULTILINE)
         if match:
             try:
@@ -240,11 +278,26 @@ def parse_last_bound_time(solve_log: str) -> float | None:
 # linearization_level (OR-Tools 9.15, cp_model_search.cc), so they run no LP at level 0.
 # "*_no_lp" variants are never LP workers. (pseudo_costs and reduced_costs are listed as
 # setting their own level without having been checked against the source.)
-LP_SUBSOLVERS_OWN_LEVEL = ("default_lp", "max_lp", "max_lp_sym", "reduced_costs", "pseudo_costs",
-                           "core_default_lp", "core_max_lp", "objective_lb_search", "objective_lb_search_max_lp",
-                           "objective_shaving", "objective_shaving_max_lp", "lb_tree_search", "probing",
-                           "probing_max_lp", "variables_shaving", "variables_shaving_max_lp", "fixed_max_lp",
-                           "quick_restart_max_lp")
+LP_SUBSOLVERS_OWN_LEVEL = (
+    "default_lp",
+    "max_lp",
+    "max_lp_sym",
+    "reduced_costs",
+    "pseudo_costs",
+    "core_default_lp",
+    "core_max_lp",
+    "objective_lb_search",
+    "objective_lb_search_max_lp",
+    "objective_shaving",
+    "objective_shaving_max_lp",
+    "lb_tree_search",
+    "probing",
+    "probing_max_lp",
+    "variables_shaving",
+    "variables_shaving_max_lp",
+    "fixed_max_lp",
+    "quick_restart_max_lp",
+)
 LP_SUBSOLVERS_INHERIT = ("fixed", "quick_restart")
 
 
@@ -265,7 +318,9 @@ def parse_bounds(solve_log: str, scale: int) -> dict:
     """
     out = {}
     lp = lp_subsolvers(solve_log)
-    for match in re.finditer(r"^#Bound\s+([\d.]+)s\s+best:\S+\s+next:\[(-?[\d.e+]+),\S*\]\s+(\S+)", solve_log, re.MULTILINE):
+    for match in re.finditer(
+        r"^#Bound\s+([\d.]+)s\s+best:\S+\s+next:\[(-?[\d.e+]+),\S*\]\s+(\S+)", solve_log, re.MULTILINE
+    ):
         wall, lower, worker = float(match.group(1)), float(match.group(2)), match.group(3)
         makespan = int(math.ceil(lower - 1e-6)) // scale
         if worker == "initial_domain":
@@ -288,9 +343,10 @@ def _seconds(text: str) -> float:
 def parse_task_dtime(solve_log: str) -> dict:
     """Per subsolver of the 'Task timing' table: (tasks, longest task's deterministic time)."""
     out = {}
-    block = solve_log[solve_log.rfind("Task timing"):] if "Task timing" in solve_log else ""
-    for match in re.finditer(r"^\s+'([\w]+)':\s+(\d+) \[.*?\]\s+\S+\s+\S+\s+\S+\s+(\d+) \[\s*(\S+),\s*(\S+)\]",
-                             block, re.MULTILINE):
+    block = solve_log[solve_log.rfind("Task timing") :] if "Task timing" in solve_log else ""
+    for match in re.finditer(
+        r"^\s+'([\w]+)':\s+(\d+) \[.*?\]\s+\S+\s+\S+\s+\S+\s+(\d+) \[\s*(\S+),\s*(\S+)\]", block, re.MULTILINE
+    ):
         out[match.group(1)] = (int(match.group(3)), _seconds(match.group(5)))
     return out
 
@@ -321,10 +377,13 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
         "last_bound_improvement_wall": parse_last_bound_time(solve_log),
         "full_subsolvers": parse_subsolvers(solve_log),
         "wall_clock_limit_hit": "WARNING: CP-SAT stopped on the wall-clock limit" in log,
-        "proved": bool(re.search(
-            r"^[ \t]*PROVED - (?:every store matches|final stored words match) the SSA program\b",
-            log, re.MULTILINE,
-        )),
+        "proved": bool(
+            re.search(
+                r"^[ \t]*PROVED - (?:every store matches|final stored words match) the SSA program\b",
+                log,
+                re.MULTILINE,
+            )
+        ),
         "passed": _parse_validation(log) is True,
         "hint_complete": "The solution hint is complete and is feasible" in solve_log,
         "first_incumbent_wall": incumbents[0][0] if incumbents else None,
@@ -341,15 +400,17 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
         with open(schedule_path) as f:
             data = json.load(f)
         report = schedule_report.analyze(data)
-        result.update({
-            "cycles": report["run"]["cycles"],
-            "lb_cycles": data.get("lb_cycles"),
-            "capacity_floor": report["floor"]["cycles"],
-            "peak_live_words": data.get("peak_live_words"),
-            "valu_shifted": data.get("valu_shifted"),
-            "cpsat_tuning": (data.get("run_options") or {}).get("cpsat_tuning"),
-            "disabled_cpsat_constraints": (data.get("run_options") or {}).get("disabled_cpsat_constraints"),
-        })
+        result.update(
+            {
+                "cycles": report["run"]["cycles"],
+                "lb_cycles": data.get("lb_cycles"),
+                "capacity_floor": report["floor"]["cycles"],
+                "peak_live_words": data.get("peak_live_words"),
+                "valu_shifted": data.get("valu_shifted"),
+                "cpsat_tuning": (data.get("run_options") or {}).get("cpsat_tuning"),
+                "disabled_cpsat_constraints": (data.get("run_options") or {}).get("disabled_cpsat_constraints"),
+            }
+        )
     # When the final makespan was first reached. Wall seconds come from the log; the solver
     # does not print deterministic time per solution, so that figure is an estimate that
     # assumes deterministic time advanced evenly over the solve.
@@ -363,8 +424,16 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
     return result
 
 
-def run_cell(instance: dict, config_name: str, options: str, repeat: int, out_dir: Path,
-             time_limit: float, force: bool, build: str = "") -> dict:
+def run_cell(
+    instance: dict,
+    config_name: str,
+    options: str,
+    repeat: int,
+    out_dir: Path,
+    time_limit: float,
+    force: bool,
+    build: str = "",
+) -> dict:
     """Run one (instance, configuration, repeat), or reuse its saved result."""
     stem = cell_stem(instance, config_name, repeat)
     paths = {
@@ -412,6 +481,7 @@ def run_cell(instance: dict, config_name: str, options: str, repeat: int, out_di
 # ----------------------------------------------------------------------------
 # Tables
 # ----------------------------------------------------------------------------
+
 
 def _spread(values: list, fmt: str = "{}", median: bool = False) -> str:
     """One value, or 'min..max' ('min / median / max' with median=True) over repeated runs."""
@@ -492,26 +562,38 @@ def markdown(results: list, instances: list, configs: list) -> str:
         by_cell.setdefault((cell["instance"], cell["config"]), []).append(cell)
     lines = ["### Cycles by configuration and instance", ""]
     lines += summary_matrix(by_cell, instances, configs)
-    lines += ["", "Non-reproducible configurations show min / median / max over their runs. \"optimal\" is "
-              "optimal for the emitted ops inside the model's domains, not for the problem.", ""]
+    lines += [
+        "",
+        'Non-reproducible configurations show min / median / max over their runs. "optimal" is '
+        "optimal for the emitted ops inside the model's domains, not for the problem.",
+        "",
+    ]
     for instance in instances:
-        rows = [summarise(by_cell[(instance["name"], name)]) for name, _ in configs
-                if (instance["name"], name) in by_cell]
+        rows = [
+            summarise(by_cell[(instance["name"], name)]) for name, _ in configs if (instance["name"], name) in by_cell
+        ]
         if not rows:
             continue
         baseline = rows[0]["best_cycles"]
         greedy = next((r["greedy_cycles"] for r in rows if r["greedy_cycles"]), None)
-        lines.append(f"### {instance['rounds']} rounds, batch {instance['batch_size']} "
-                     f"(budget {instance['budget']:g} deterministic time; greedy hint {greedy} cycles)")
+        lines.append(
+            f"### {instance['rounds']} rounds, batch {instance['batch_size']} "
+            f"(budget {instance['budget']:g} deterministic time; greedy hint {greedy} cycles)"
+        )
         lines.append("")
-        lines.append("| Configuration | Cycles | vs baseline | Status | Bound (lb_cycles) | Floor | "
-                     "Final incumbent at: dtime (est) | wall s | Solver dtime | Solver wall s | Peak live | Valid |")
+        lines.append(
+            "| Configuration | Cycles | vs baseline | Status | Bound (lb_cycles) | Floor | "
+            "Final incumbent at: dtime (est) | wall s | Solver dtime | Solver wall s | Peak live | Valid |"
+        )
         lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
         for row in rows:
             cycles = _spread(row["cycles"], median=True)
             if row["runs"] > 1:
-                cycles += f" (min / median / max of {row['runs']} runs)" if len(set(row["cycles"])) > 1 \
+                cycles += (
+                    f" (min / median / max of {row['runs']} runs)"
+                    if len(set(row["cycles"])) > 1
                     else f" (all {row['runs']} runs)"
+                )
             delta = "-"
             if baseline is not None and row["cycles"]:
                 deltas = [c - baseline for c in row["cycles"]]
@@ -525,20 +607,23 @@ def markdown(results: list, instances: list, configs: list) -> str:
                 f"| {_spread(row['final_incumbent_dtime_estimate'], '{:.1f}')} "
                 f"| {_spread(row['final_incumbent_wall'], '{:.1f}')} "
                 f"| {_spread(row['deterministic_time'], '{:.1f}')} | {_spread(row['solver_walltime'], '{:.1f}')} "
-                f"| {_spread(row['peak_live_words'])} | {valid}{notes} |")
+                f"| {_spread(row['peak_live_words'])} | {valid}{notes} |"
+            )
         lines.append("")
     lines.append("Configurations:")
     lines.append("")
     for name, options in configs:
         lines.append(f"- `{name}`: `{options or '(defaults)'}`")
     lines.append("")
-    lines.append("Columns: *Cycles* is the schedule length of the validated kernel. *Bound* is the solver's "
-                 "lower bound for the ops this run emitted, inside the model's domains; it is not a bound on "
-                 "the problem. *Floor* is the capacity floor of scripts.schedule_report for the emitted ops. "
-                 "*Final incumbent at* is when the final makespan was first reached: wall seconds from the "
-                 "solver log, and a deterministic-time estimate (the log has no per-solution deterministic "
-                 "time; the estimate assumes it advanced evenly). *Solver dtime* is the total the solver "
-                 "reports, summed over workers, so it exceeds the per-worker budget.")
+    lines.append(
+        "Columns: *Cycles* is the schedule length of the validated kernel. *Bound* is the solver's "
+        "lower bound for the ops this run emitted, inside the model's domains; it is not a bound on "
+        "the problem. *Floor* is the capacity floor of scripts.schedule_report for the emitted ops. "
+        "*Final incumbent at* is when the final makespan was first reached: wall seconds from the "
+        "solver log, and a deterministic-time estimate (the log has no per-solution deterministic "
+        "time; the estimate assumes it advanced evenly). *Solver dtime* is the total the solver "
+        "reports, summed over workers, so it exceeds the per-worker budget."
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -546,31 +631,64 @@ def markdown(results: list, instances: list, configs: list) -> str:
 # Main
 # ----------------------------------------------------------------------------
 
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--instances", default=DEFAULT_INSTANCES,
-                        help=f"Comma-separated ROUNDSxBATCH[@BUDGET] (default: {DEFAULT_INSTANCES})")
-    parser.add_argument("--budget", type=float, default=DEFAULT_BUDGET,
-                        help=f"Deterministic-time budget for instances without their own (default: {DEFAULT_BUDGET:g})")
-    parser.add_argument("--config", action="append", default=[], metavar="NAME:OPTIONS",
-                        help="Configuration as 'name:generate_ssa_kernel.py options'. Repeatable; the first is the "
-                             "baseline. Without any, the standard list is run (--list-configs shows it).")
-    parser.add_argument("--add-config", action="append", default=[], metavar="NAME:OPTIONS",
-                        help="Add a configuration to the standard list (e.g. a combination)")
-    parser.add_argument("--only", default=None, metavar="NAME,...",
-                        help="Run only these configurations of the list (the baseline is always kept)")
+    parser.add_argument(
+        "--instances",
+        default=DEFAULT_INSTANCES,
+        help=f"Comma-separated ROUNDSxBATCH[@BUDGET] (default: {DEFAULT_INSTANCES})",
+    )
+    parser.add_argument(
+        "--budget",
+        type=float,
+        default=DEFAULT_BUDGET,
+        help=f"Deterministic-time budget for instances without their own (default: {DEFAULT_BUDGET:g})",
+    )
+    parser.add_argument(
+        "--config",
+        action="append",
+        default=[],
+        metavar="NAME:OPTIONS",
+        help="Configuration as 'name:generate_ssa_kernel.py options'. Repeatable; the first is the "
+        "baseline. Without any, the standard list is run (--list-configs shows it).",
+    )
+    parser.add_argument(
+        "--add-config",
+        action="append",
+        default=[],
+        metavar="NAME:OPTIONS",
+        help="Add a configuration to the standard list (e.g. a combination)",
+    )
+    parser.add_argument(
+        "--only",
+        default=None,
+        metavar="NAME,...",
+        help="Run only these configurations of the list (the baseline is always kept)",
+    )
     parser.add_argument("--shared-args", default="", help="Options added to every configuration")
-    parser.add_argument("--time-limit", type=float, default=3600.0,
-                        help="Wall-clock backstop per run in seconds (default: 3600). A run that ends on it is "
-                             "flagged invalid.")
-    parser.add_argument("--nondeterministic-repeats", type=int, default=3,
-                        help="Runs per non-reproducible configuration (default: 3)")
-    parser.add_argument("--jobs", type=int, default=1,
-                        help="Runs in parallel (default: 1). Deterministic-time budgets make reproducible "
-                             "configurations independent of load; non-reproducible ones are not, so they always "
-                             "run one at a time, after the others.")
-    parser.add_argument("--out-dir", default="build/cpsat_ablation",
-                        help="Directory for logs, schedules and results (default: build/cpsat_ablation, git-ignored)")
+    parser.add_argument(
+        "--time-limit",
+        type=float,
+        default=3600.0,
+        help="Wall-clock backstop per run in seconds (default: 3600). A run that ends on it is flagged invalid.",
+    )
+    parser.add_argument(
+        "--nondeterministic-repeats", type=int, default=3, help="Runs per non-reproducible configuration (default: 3)"
+    )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=1,
+        help="Runs in parallel (default: 1). Deterministic-time budgets make reproducible "
+        "configurations independent of load; non-reproducible ones are not, so they always "
+        "run one at a time, after the others.",
+    )
+    parser.add_argument(
+        "--out-dir",
+        default="build/cpsat_ablation",
+        help="Directory for logs, schedules and results (default: build/cpsat_ablation, git-ignored)",
+    )
     parser.add_argument("--name", default="cpsat_ablation", help="Basename of the result files (.json, .md)")
     parser.add_argument("--force", action="store_true", help="Rerun cells that already have a saved result")
     parser.add_argument("--report-only", action="store_true", help="Only rebuild the tables from saved results")
@@ -593,8 +711,10 @@ def main(argv=None) -> int:
     for name, options in configs:
         owned = runner_owned_options(options)
         if owned:
-            parser.error(f"configuration {name!r} sets {', '.join(owned)}, which the runner sets itself "
-                         "(use --instances ROUNDSxBATCH@BUDGET and --time-limit)")
+            parser.error(
+                f"configuration {name!r} sets {', '.join(owned)}, which the runner sets itself "
+                "(use --instances ROUNDSxBATCH@BUDGET and --time-limit)"
+            )
     if args.list_configs:
         for name, options in configs:
             print(f"{name}: {options or '(defaults)'}")
@@ -605,8 +725,10 @@ def main(argv=None) -> int:
         parser.error(str(err))
     instance_names = [instance["name"] for instance in instances]
     if len(set(instance_names)) != len(instance_names):
-        parser.error("each ROUNDSxBATCH may appear once in --instances (results are filed by rounds and batch; "
-                     "use separate --out-dir for different budgets)")
+        parser.error(
+            "each ROUNDSxBATCH may appear once in --instances (results are filed by rounds and batch; "
+            "use separate --out-dir for different budgets)"
+        )
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -619,9 +741,11 @@ def main(argv=None) -> int:
                 cells.append((instance, name, options, repeat))
     stems = [cell_stem(instance, name, repeat) for instance, name, _, repeat in cells]
     if len(set(stems)) != len(stems):
-        parser.error("two runs would write the same output files: configuration names must stay distinct after "
-                     "replacing characters other than letters, digits, '.', '_' and '-', and must not end in "
-                     "'__runN' (the suffix of repeated runs)")
+        parser.error(
+            "two runs would write the same output files: configuration names must stay distinct after "
+            "replacing characters other than letters, digits, '.', '_' and '-', and must not end in "
+            "'__runN' (the suffix of repeated runs)"
+        )
 
     build = "" if args.report_only else extension_fingerprint()
     results = []
@@ -631,21 +755,29 @@ def main(argv=None) -> int:
             if path.exists():
                 with open(path) as f:
                     saved = json.load(f)
-                if (saved.get("config") != name or saved.get("options") != options
-                        or saved.get("budget") != instance["budget"]):
-                    parser.error(f"{path} holds configuration {saved.get('config')!r} with options "
-                                 f"{saved.get('options')!r} and budget {saved.get('budget')}, not {name!r} with "
-                                 f"{options!r} and {instance['budget']}; rerun it or use another --out-dir")
+                if (
+                    saved.get("config") != name
+                    or saved.get("options") != options
+                    or saved.get("budget") != instance["budget"]
+                ):
+                    parser.error(
+                        f"{path} holds configuration {saved.get('config')!r} with options "
+                        f"{saved.get('options')!r} and budget {saved.get('budget')}, not {name!r} with "
+                        f"{options!r} and {instance['budget']}; rerun it or use another --out-dir"
+                    )
                 results.append(saved)
     else:
+
         def run(cell):
             instance, name, options, repeat = cell
             result = run_cell(instance, name, options, repeat, out_dir, args.time_limit, args.force, build)
             valid = "ok" if is_valid_measurement(result) else "NOT A VALID MEASUREMENT"
-            print(f"{result['instance']:>9} {name:<32} run {repeat}: cycles={result.get('cycles')} "
-                  f"status={result.get('status')} lb={result.get('lb_cycles')} "
-                  f"dtime={result.get('deterministic_time')} wall={result.get('solver_walltime')} {valid}",
-                  flush=True)
+            print(
+                f"{result['instance']:>9} {name:<32} run {repeat}: cycles={result.get('cycles')} "
+                f"status={result.get('status')} lb={result.get('lb_cycles')} "
+                f"dtime={result.get('deterministic_time')} wall={result.get('solver_walltime')} {valid}",
+                flush=True,
+            )
             return result
 
         reproducible = [c for c in cells if not is_nondeterministic(c[2])]
@@ -658,8 +790,11 @@ def main(argv=None) -> int:
     results.sort(key=lambda r: order.get((r["instance"], r["config"], r["repeat"]), len(order)))
     json_path, md_path = out_dir / f"{args.name}.json", out_dir / f"{args.name}.md"
     with open(json_path, "w") as f:
-        json.dump({"instances": instances, "configs": [{"name": n, "options": o} for n, o in configs],
-                   "results": results}, f, indent=1)
+        json.dump(
+            {"instances": instances, "configs": [{"name": n, "options": o} for n, o in configs], "results": results},
+            f,
+            indent=1,
+        )
     table = markdown(results, instances, configs)
     md_path.write_text(table)
     print()

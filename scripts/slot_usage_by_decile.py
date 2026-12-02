@@ -31,9 +31,7 @@ SLOT_LIMITS = {
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Report slot usage and scratch by decile from scheduler output JSON"
-    )
+    parser = argparse.ArgumentParser(description="Report slot usage and scratch by decile from scheduler output JSON")
     parser.add_argument(
         "input_json",
         nargs="?",
@@ -212,12 +210,18 @@ def main():
         print(f"Slot usage and scratch by decile (total cycles = {n})")
         print(f"Input: {args.input_json}")
         print()
-        print("| Decile | Cycle range | ALU | VALU | VALU vb | VALU FMA | VALU other | Flow | Flow add_imm | Flow vselect | Flow other | Load | Load const | Load other | Store | Scratch |")
+        print(
+            "| Decile | Cycle range | ALU | VALU | VALU vb | VALU FMA | VALU other | Flow | Flow add_imm | Flow vselect | Flow other | Load | Load const | Load other | Store | Scratch |"
+        )
         print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
         for r in rows_data:
-            print(f"| {r['d']} | {r['cycle_range']} | {r['alu_str']} | {r['valu_str']} | {r['vb_used']} | {r['fma_used']} | {r['other_used']} | {r['flow_str']} | {r['flow_add_imm_used']} | {r['flow_vselect_used']} | {r['flow_other_used']} | {r['load_str']} | {r['load_const_used']} | {r['load_other_used']} | {r['store_str']} | {r['scratch_str']} |")
+            print(
+                f"| {r['d']} | {r['cycle_range']} | {r['alu_str']} | {r['valu_str']} | {r['vb_used']} | {r['fma_used']} | {r['other_used']} | {r['flow_str']} | {r['flow_add_imm_used']} | {r['flow_vselect_used']} | {r['flow_other_used']} | {r['load_str']} | {r['load_const_used']} | {r['load_other_used']} | {r['store_str']} | {r['scratch_str']} |"
+            )
         print()
-        print("VALU: vb/FMA = not shiftable; other = shiftable. Flow: add_imm = ConstChoice true, vselect = SelectChoice false. Load: const = ConstChoice Load, other = vload/load/load_offset.")
+        print(
+            "VALU: vb/FMA = not shiftable; other = shiftable. Flow: add_imm = ConstChoice true, vselect = SelectChoice false. Load: const = ConstChoice Load, other = vload/load/load_offset."
+        )
     else:
         # Plain terminal table
         print(f"Slot usage and scratch by decile (total cycles = {n})")
@@ -238,10 +242,14 @@ def main():
             print(row)
         print()
         print("VALU breakdown: vbroadcast and FMA (multiply_add / sub) are not shiftable; other is shiftable.")
-        print("Flow breakdown: add_imm (ConstChoice when true), vselect (SelectChoice when false), other (e.g. jump, halt).")
+        print(
+            "Flow breakdown: add_imm (ConstChoice when true), vselect (SelectChoice when false), other (e.g. jump, halt)."
+        )
         print("Load breakdown: const (ConstChoice when Load chosen), other (vload, load, load_offset).")
     if not liveness_curve:
-        print("Scratch: run with liveness_detail=full (default when --output-json is set) to include per-cycle scratch.")
+        print(
+            "Scratch: run with liveness_detail=full (default when --output-json is set) to include per-cycle scratch."
+        )
     return 0
 
 

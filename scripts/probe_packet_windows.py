@@ -3,6 +3,7 @@
 Run 'parents', 'propose', then 'measure' in separate processes. The proposal
 process uses Python CP-SAT, while kernel builds use the native extension.
 """
+
 import argparse
 import hashlib
 import json
@@ -48,8 +49,9 @@ def build(access, opts, out, name):
     from kernel_build_args import build_kernel_with_args
 
     try:
-        instrs, stats = build_kernel_with_args(emission_plan=access, verbose=False,
-                                               output_json=str(out / "last.ssa.json"), **opts)
+        instrs, stats = build_kernel_with_args(
+            emission_plan=access, verbose=False, output_json=str(out / "last.ssa.json"), **opts
+        )
     except (ValueError, scheduler_rs.ScratchBudgetExceeded) as error:
         return {"refused": str(error)}
     if stats["budget_exceeded"]:
@@ -59,12 +61,19 @@ def build(access, opts, out, name):
     accounted = scored_cycle_counts(instrs, stats, values_only=True)
     stream = json.dumps(instrs, separators=(",", ":"), sort_keys=True)
     counts = {e: sum(len(b.get(e, ())) for b in instrs) for e in ("alu", "valu", "flow", "load", "store")}
-    return {"cycles": accounted["cycles"], "scheduled_cycles": accounted["scheduled_cycles"], "cycle_format": accounted["cycle_format"],
-            "peak": stats["peak_live"], "slots": counts, "digest": hashlib.sha256(stream.encode()).hexdigest()}
+    return {
+        "cycles": accounted["cycles"],
+        "scheduled_cycles": accounted["scheduled_cycles"],
+        "cycle_format": accounted["cycle_format"],
+        "peak": stats["peak_live"],
+        "slots": counts,
+        "digest": hashlib.sha256(stream.encode()).hexdigest(),
+    }
 
 
 def calibrate(out):
     from scripts.attribute_kernel_gap import packet_copy_consumers
+
     result = {}
     for name, (rows, options) in parents().items():
         row = build(rows, options, out, name)
@@ -83,11 +92,12 @@ def propose(out):
     data = json.loads((out / "parents.json").read_text())
     eligible = [(name, row) for name, row in data.items() if "cycles" in row]
     plans = []
+
     # Calibrate onset and allow single-window and balanced choices across the two
     # strongest parent shapes. The global search can select every eligible parent.
     def solve(only=None, scope="both", low=1, high=64):
         model = cp_model.CpModel()
-        shape = model.NewIntVar(0, len(eligible)-1, "parent")
+        shape = model.NewIntVar(0, len(eligible) - 1, "parent")
         a = model.NewIntVar(0, 32, "round_6_groups")
         b = model.NewIntVar(0, 32, "round_15_groups")
         bound = model.NewIntVar(0, 2500, "estimated_issue_cycles")
@@ -102,10 +112,13 @@ def propose(out):
             count = a + b
             # A direct scalar select per lane replaces 16 scalar copies and one
             # vector select at each site. Re-encoding elsewhere is left to greedy.
-            for cap, demand in ((60, 8*slots["valu"] + slots["alu"] - 16*count),
-                                (1, slots["flow"] + 7*count), (2, slots["load"]),
-                                (2, slots["store"])):
-                model.Add(cap*bound >= demand).OnlyEnforceIf(here)
+            for cap, demand in (
+                (60, 8 * slots["valu"] + slots["alu"] - 16 * count),
+                (1, slots["flow"] + 7 * count),
+                (2, slots["load"]),
+                (2, slots["store"]),
+            ):
+                model.Add(cap * bound >= demand).OnlyEnforceIf(here)
         if only is not None:
             model.Add(shape == only)
         if scope == "early":
@@ -114,11 +127,11 @@ def propose(out):
             model.Add(a == 0)
         if scope == "balanced":
             model.Add(a == b)
-        model.Add(a+b >= low)
-        model.Add(a+b <= high)
+        model.Add(a + b >= low)
+        model.Add(a + b <= high)
         if plans:
             model.AddForbiddenAssignments([shape, a, b], [(p["idx"], *p["counts"]) for p in plans])
-        model.Minimize(1000000*bound + 1000*(a+b) + 40*shape + a)
+        model.Minimize(1000000 * bound + 1000 * (a + b) + 40 * shape + a)
         solver = cp_model.CpSolver()
         solver.parameters.num_workers = 1
         status = solver.Solve(model)
@@ -127,14 +140,27 @@ def propose(out):
         if status != cp_model.OPTIMAL:
             raise RuntimeError(solver.StatusName(status))
         idx = solver.Value(shape)
-        plans.append({"idx": idx, "parent": eligible[idx][0], "counts": [solver.Value(a), solver.Value(b)],
-                      "estimate": solver.Value(bound), "scope": scope})
+        plans.append(
+            {
+                "idx": idx,
+                "parent": eligible[idx][0],
+                "counts": [solver.Value(a), solver.Value(b)],
+                "estimate": solver.Value(bound),
+                "scope": scope,
+            }
+        )
+
     # Resolve score ties in discovery order. Require the unchanged incumbent in the shortlist.
     ranked = sorted(range(len(eligible)), key=lambda i: eligible[i][1]["cycles"])
+
     def representative(predicate):
         return next(i for i in ranked if predicate(eligible[i][0]))
-    shapes = [0, representative(lambda name: name.startswith("deep-")),
-              representative(lambda name: name.startswith("third-"))]
+
+    shapes = [
+        0,
+        representative(lambda name: name.startswith("deep-")),
+        representative(lambda name: name.startswith("third-")),
+    ]
     for idx in shapes:
         for scope in ("early", "late", "balanced"):
             solve(idx, scope, 1, 4)
@@ -166,8 +192,9 @@ def measure(out):
             sched = json.loads((out / "last.ssa.json").read_text())
             catalog = sched["route_lane_report"]["candidates"]
             paired = set(packet_copy_consumers(sched, include_sites=True)["site_ids"])
-            catalogs[name] = [sorted((g, i) for i, (op, rr, g) in enumerate(catalog)
-                                     if rr == r and op in paired) for r in WINDOWS]
+            catalogs[name] = [
+                sorted((g, i) for i, (op, rr, g) in enumerate(catalog) if rr == r and op in paired) for r in WINDOWS
+            ]
             if [len(sites) for sites in catalogs[name]] != baseline[name]["group_counts"]:
                 raise ValueError(f"catalog disagrees with the parent SSA for {name}")
         prefix = point["counts"]
@@ -188,12 +215,27 @@ def measure(out):
         if "cycles" in row and row["cycles"] < best:
             best = row["cycles"]
             doc = plan_document(access, 10, build_options=options)
-            doc.update({k: options[k] for k in ("transform", "route_lane_sites", "packet_groups",
-                        "packet_levels", "packet_third_level_groups", "packet_layout", "raw_root_groups",
-                        "shallow_packet_groups", "pure_cse_classes", "pure_cse_signature")})
+            doc.update(
+                {
+                    k: options[k]
+                    for k in (
+                        "transform",
+                        "route_lane_sites",
+                        "packet_groups",
+                        "packet_levels",
+                        "packet_third_level_groups",
+                        "packet_layout",
+                        "raw_root_groups",
+                        "shallow_packet_groups",
+                        "pure_cse_classes",
+                        "pure_cse_signature",
+                    )
+                }
+            )
             (out / "winner-plan.json").write_text(json.dumps(doc, indent=2))
-            instrs, _ = build_kernel_with_args(emission_plan=access, verbose=False,
-                                               output_json=str(out / "winner.ssa.json"), **options)
+            instrs, _ = build_kernel_with_args(
+                emission_plan=access, verbose=False, output_json=str(out / "winner.ssa.json"), **options
+            )
             save_kernel_to_json(instrs, out / "winner.kernel.json", 10, 256, 16, 123)
 
 

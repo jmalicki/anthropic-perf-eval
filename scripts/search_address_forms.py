@@ -48,10 +48,7 @@ def project(schedule):
             continue
         # Pin this producer at the first external reader's source readiness.
         deadline = min(readers[address]) - 1
-        baseline = [
-            {"id": i, "engine": ops[i]["engine"], "preds": ops[i]["dep_ids"]}
-            for i in sorted(cover)
-        ]
+        baseline = [{"id": i, "engine": ops[i]["engine"], "preds": ops[i]["dep_ids"]} for i in sorted(cover)]
         alternatives = {"a": (baseline, address)}
         refs = {"bits": site["bits"], "stride": site["stride_op"], "two": site["two"], "off": site["offsets"]}
         for form, alt in zip(("b", "c"), _templates(refs), strict=True):
@@ -61,7 +58,8 @@ def project(schedule):
             continue
         if any(
             op["engine"] not in SLOT_LIMITS or any(isinstance(pred, int) and pred not in ready for pred in op["preds"])
-            for form, _ in alternatives.values() for op in form
+            for form, _ in alternatives.values()
+            for op in form
         ):
             continue
         for i in cover:
@@ -88,7 +86,8 @@ def project(schedule):
             outside[ops[i]["engine"], ops[i]["cycle"]] += 1
 
     return {
-        "sites": sites, "ready": ready,
+        "sites": sites,
+        "ready": ready,
         "source_times": {i: o["cycle"] for i, o in ops.items()},
         "outside": dict(outside),
     }
@@ -114,8 +113,7 @@ def open_consumers(schedule, feedback=None, *, release_consumers=True):
     claimed = Counter(i for a in sites for i in readers[a])
     movable = owners.keys() | claimed.keys()
     used_as_form_operand = {
-        pred for _, alts, _ in sites.values() for form, _ in alts.values()
-        for op in form for pred in op["preds"]
+        pred for _, alts, _ in sites.values() for form, _ in alts.values() for op in form for pred in op["preds"]
     }
     source_times = projection["source_times"]
     lowered_start = dict(source_times)
@@ -126,9 +124,7 @@ def open_consumers(schedule, feedback=None, *, release_consumers=True):
             if (i := op.get(key)) is not None:
                 lowered_start[i] = min(lowered_start[i], op["cycle"])
     horizon = max(source_times.values(), default=0)
-    feedback_ops = {
-        op["dest"]: op for op in (feedback or {}).get("ssa_ops", ()) if op["dest"]
-    }
+    feedback_ops = {op["dest"]: op for op in (feedback or {}).get("ssa_ops", ()) if op["dest"]}
     projection["deadlines"] = {}
     projection["earliest_ticks"] = {}
     projection["pressure"] = {}
@@ -138,8 +134,11 @@ def open_consumers(schedule, feedback=None, *, release_consumers=True):
         if not release_consumers:
             break
         opened = {
-            i for i in readers[a]
-            if i not in owners and claimed[i] == 1 and i in direct
+            i
+            for i in readers[a]
+            if i not in owners
+            and claimed[i] == 1
+            and i in direct
             and all(ops[i][key] == direct[i][key] for key in ("engine", "opcode", "cycle"))
             and ops[i]["engine"] in SLOT_LIMITS
             and all(pred not in owners or owners[pred] == a for pred in ops[i]["dep_ids"])
@@ -159,10 +158,7 @@ def open_consumers(schedule, feedback=None, *, release_consumers=True):
         opened = {i for i in opened if ops[i]["dest"] and i not in used_as_form_operand}
         # Keep consumers with another potentially moving memory endpoint fixed.
         # Edges to fixed endpoints instead bound the consumer's timing.
-        opened = {
-            i for i in opened
-            if not any(j in movable for j, _ in memory_predecessors[i] + memory_successors[i])
-        }
+        opened = {i for i in opened if not any(j in movable for j, _ in memory_predecessors[i] + memory_successors[i])}
         if not opened:
             continue
         frozen_readers = readers[a] - opened
@@ -172,7 +168,8 @@ def open_consumers(schedule, feedback=None, *, release_consumers=True):
                 [horizon]
                 + [lowered_start[r] - 1 for r in readers[i] - opened]
                 + [lowered_start[r] - latency for r, latency in memory_successors[i]]
-            ) for i in opened
+            )
+            for i in opened
         }
         projection["earliest_ticks"][a] = {
             i: max((projection["ready"][p] - 1 + latency for p, latency in memory_predecessors[i]), default=0)
@@ -184,34 +181,50 @@ def open_consumers(schedule, feedback=None, *, release_consumers=True):
             actual = feedback_ops.get(op["dest"])
             displacement = 0
             if actual and (actual["engine"], actual["opcode"], actual.get("region")) == (
-                op["engine"], op["opcode"], op.get("region")
+                op["engine"],
+                op["opcode"],
+                op.get("region"),
             ):
                 displacement = actual["cycle"] - op["cycle"]
             projection["pressure"][a, i] = 1 + max(0, displacement)
             projection["boundary_targets"][a, i] = op["cycle"]
-        common = [{
-            "id": i, "engine": ops[i]["engine"], "preds": ops[i]["dep_ids"],
-        } for i in sorted(opened)]
-        sites[a] = cover | opened, {
-            label: (
-                form + [op | {"preds": [end if pred == a else pred for pred in op["preds"]]}
-                        for op in common],
-                end,
-            ) for label, (form, end) in forms.items()
-        }, address_deadline
+        common = [
+            {
+                "id": i,
+                "engine": ops[i]["engine"],
+                "preds": ops[i]["dep_ids"],
+            }
+            for i in sorted(opened)
+        ]
+        sites[a] = (
+            cover | opened,
+            {
+                label: (
+                    form + [op | {"preds": [end if pred == a else pred for pred in op["preds"]]} for op in common],
+                    end,
+                )
+                for label, (form, end) in forms.items()
+            },
+            address_deadline,
+        )
         projection["deadlines"][a] = deadlines
         consumer_count += len(opened)
     owned = {i for cover, _, _ in sites.values() for i in cover}
     alternative_operands = {
-        pred for _, alternatives, _ in sites.values()
-        for label, (form, _) in alternatives.items() if label != "a"
-        for op in form for pred in op["preds"] if isinstance(pred, int)
+        pred
+        for _, alternatives, _ in sites.values()
+        for label, (form, _) in alternatives.items()
+        if label != "a"
+        for op in form
+        for pred in op["preds"]
+        if isinstance(pred, int)
     }
     setup = {}
     for i in sorted(alternative_operands - owned):
         op = ops[i]
         if (
-            op["opcode"] != "vbroadcast" or i not in direct
+            op["opcode"] != "vbroadcast"
+            or i not in direct
             or any(op[key] != direct[i][key] for key in ("opcode", "cycle", "engine"))
             or any(pred in owned for pred in op["dep_ids"])
         ):
@@ -246,8 +259,7 @@ def check_projection(projection, placements, setup_times=None):
             limit = projection.get("deadlines", {}).get(site, {}).get(op["id"], deadline)
             earliest = projection.get("earliest_ticks", {}).get(site, {}).get(op["id"], 0)
             if not earliest <= tick <= limit or any(
-                tick < (timing[pred] + 1 if pred in timing else ready[pred])
-                for pred in op["preds"]
+                tick < (timing[pred] + 1 if pred in timing else ready[pred]) for pred in op["preds"]
             ):
                 raise ValueError("source operand is unavailable at the selected tick")
             occupancy[op["engine"], tick] += 1
@@ -328,9 +340,7 @@ def solve_projection(projection, objective, limit, *, hint=None, keep_witness=Fa
             if any(lo > hi for lo, hi in domains.values()):
                 model.add(choice[form] == 0)
                 continue
-            timing = common | {
-                i: model.new_int_var(lo, hi, "") for i, (lo, hi) in domains.items() if i not in common
-            }
+            timing = common | {i: model.new_int_var(lo, hi, "") for i, (lo, hi) in domains.items() if i not in common}
             starts[address, form] = timing
             for op in ops:
                 tick = timing[op["id"]]
@@ -368,10 +378,7 @@ def solve_projection(projection, objective, limit, *, hint=None, keep_witness=Fa
     elif objective == "feedback" and pressure_costs:
         model.minimize(sum(pressure_costs))
     elif objective == "feedback-valu" and pressure_costs:
-        pressure_span = sum(
-            weight * projection["deadlines"][a][i]
-            for (a, i), weight in projection["pressure"].items()
-        )
+        pressure_span = sum(weight * projection["deadlines"][a][i] for (a, i), weight in projection["pressure"].items())
         model.minimize((1 + pressure_span) * sum(valu) + sum(pressure_costs))
     else:
         model.minimize((1 + len(valu)) * sum(times_sum) + sum(valu))
@@ -386,14 +393,15 @@ def solve_projection(projection, objective, limit, *, hint=None, keep_witness=Fa
         for addr, alternatives in choices.items()
     }
     placements = {
-        addr: (form, {i: solver.value(var) for i, var in starts[addr, form].items()})
-        for addr, form in picks.items()
+        addr: (form, {i: solver.value(var) for i, var in starts[addr, form].items()}) for addr, form in picks.items()
     }
     used_setup = {i: solver.value(v) for i, v in setup_ticks.items()}
     check_projection(projection, placements, used_setup)
     result = {
-        "status": solver.status_name(status), "choices": picks,
-        "objective": solver.objective_value, "objective_lower": solver.best_objective_bound,
+        "status": solver.status_name(status),
+        "choices": picks,
+        "objective": solver.objective_value,
+        "objective_lower": solver.best_objective_bound,
     }
     if keep_witness:
         result["witness"] = (placements, used_setup)
@@ -443,14 +451,15 @@ def main():
         parser.error("expected a baseline without preselected address forms")
 
     def build(opts, path):
-        instrs, stats = build_kernel_with_args(
-            emission_plan=access, output_json=str(path), verbose=False, **opts
-        )
+        instrs, stats = build_kernel_with_args(emission_plan=access, output_json=str(path), verbose=False, **opts)
         if stats["budget_exceeded"]:
             raise ValueError("measured kernel exceeds scratch")
         params = {
-            "instrs": instrs, "forest_height": height, "batch_size": groups * 8,
-            "rounds": rounds, "values_only": opts.get("values_only", True),
+            "instrs": instrs,
+            "forest_height": height,
+            "batch_size": groups * 8,
+            "rounds": rounds,
+            "values_only": opts.get("values_only", True),
         }
         return simulate(params), stats, instrs
 
@@ -461,6 +470,7 @@ def main():
     measured = [dict(source="baseline", cycles=baseline[0], peak=baseline[1]["peak_live"])]
     projection = project(source)
     winner = options
+
     def score(cycles, peak):
         return cycles, peak if args.prefer_lower_peak_on_tie else 0
 
@@ -471,10 +481,9 @@ def main():
         incumbent = json.loads(args.incumbent_plan.read_text())
         incumbent_options = incumbent["build_options"]
         incumbent_choices = incumbent_options.get("address_forms", {})
-        if (
-            {k: v for k, v in incumbent_options.items() if k != "address_forms"} != options
-            or expand_plan(incumbent, rounds, groups, height) != access
-        ):
+        if {k: v for k, v in incumbent_options.items() if k != "address_forms"} != options or expand_plan(
+            incumbent, rounds, groups, height
+        ) != access:
             parser.error("--incumbent-plan must match the source apart from address forms")
         with tempfile.TemporaryDirectory(dir=args.out) as tmp:
             incumbent_path = Path(tmp) / "incumbent.ssa.json"
@@ -540,13 +549,33 @@ def main():
     verified, stats, instrs = build(winner, args.out / "winner.ssa.json")
     if score(verified, stats["peak_live"]) != winner_score:
         raise RuntimeError("winning measured score did not reproduce")
-    save_kernel_to_json(instrs, args.out / "winner.kernel.json", height, groups * 8, rounds, 123,
-                        values_only=winner.get("values_only", True))
-    (args.out / "winner-plan.json").write_text(json.dumps(plan | {
-        "address_forms": winner.get("address_forms"), "build_options": winner,
-    }, indent=2) + "\n")
-    result = dict(open_sites=len(projection["sites"]), baseline=baseline[0],
-                  winner=verified, peak=stats["peak_live"], trials=measured)
+    save_kernel_to_json(
+        instrs,
+        args.out / "winner.kernel.json",
+        height,
+        groups * 8,
+        rounds,
+        123,
+        values_only=winner.get("values_only", True),
+    )
+    (args.out / "winner-plan.json").write_text(
+        json.dumps(
+            plan
+            | {
+                "address_forms": winner.get("address_forms"),
+                "build_options": winner,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    result = dict(
+        open_sites=len(projection["sites"]),
+        baseline=baseline[0],
+        winner=verified,
+        peak=stats["peak_live"],
+        trials=measured,
+    )
     (args.out / "search.json").write_text(json.dumps(result, indent=2) + "\n")
     print(f"{len(projection['sites'])} address sites, verified {baseline[0]} to {verified} simulator cycles.")
 

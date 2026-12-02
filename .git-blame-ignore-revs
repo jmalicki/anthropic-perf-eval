@@ -5,3 +5,6 @@
 
 # ruff format: solver/ and tests/ (subset A1)
 55af8698f9285a0bc0b8e95a19c2b8ff709b2950
+
+# ruff format: scripts/ (top level), verification/, root modules (subset A2)
+9ad5177cdfeb991f507ecc6d946b2fe12b92ed94

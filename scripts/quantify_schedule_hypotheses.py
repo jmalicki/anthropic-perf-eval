@@ -158,10 +158,20 @@ def vbroadcast_shift_elimination_chains(data, shifted, consumers_by_id):
                 reduction = asap_current - asap_if_elim
                 if reduction <= 0:
                     continue
-                chains.append((
-                    vb_id, vb_cycle, v1_id, v1_cycle, completion_v1, v1_already_shifted,
-                    v2_id, asap_current, asap_if_elim, reduction,
-                ))
+                chains.append(
+                    (
+                        vb_id,
+                        vb_cycle,
+                        v1_id,
+                        v1_cycle,
+                        completion_v1,
+                        v1_already_shifted,
+                        v2_id,
+                        asap_current,
+                        asap_if_elim,
+                        reduction,
+                    )
+                )
                 vb_profitable.add(vb_id)
 
     return chains, vb_profitable
@@ -304,9 +314,7 @@ def decile0_constchoice(data):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Report hypothesis quantification metrics from scheduler output JSON"
-    )
+    parser = argparse.ArgumentParser(description="Report hypothesis quantification metrics from scheduler output JSON")
     parser.add_argument(
         "input_json",
         nargs="?",
@@ -354,9 +362,7 @@ def main():
     if not shifted:
         print("N/A (run with --enable-valu-shift and output-json to get shifted_alu_cycles).\n")
     else:
-        eliminable, slots_by_cycle = vbroadcast_eliminability(
-            data, shifted, consumers_by_id
-        )
+        eliminable, slots_by_cycle = vbroadcast_eliminability(data, shifted, consumers_by_id)
         print(f"Eliminable vbroadcasts (all consumers shifted): {len(eliminable)}")
         if eliminable:
             total_slots = sum(slots_by_cycle.values())
@@ -388,40 +394,77 @@ def main():
         print("## Vbroadcast elimination + VALU shift (combined)\n")
     else:
         print("=== Vbroadcast elimination + VALU shift (combined) ===\n")
-    vb_count = len([o for o in data.get("ops", []) if (o.get("engine") or "").lower() == "valu" and (o.get("opcode") or "").strip() == "vbroadcast"])
-    combined_chains, vb_profitable_combined = vbroadcast_shift_elimination_chains(data, shifted if shifted else {}, consumers_by_id)
+    vb_count = len(
+        [
+            o
+            for o in data.get("ops", [])
+            if (o.get("engine") or "").lower() == "valu" and (o.get("opcode") or "").strip() == "vbroadcast"
+        ]
+    )
+    combined_chains, vb_profitable_combined = vbroadcast_shift_elimination_chains(
+        data, shifted if shifted else {}, consumers_by_id
+    )
     print(
         "Chains vb → valu1 → valu2: if we **combine** (1) shift valu1 to ALU and (2) eliminate vbroadcast (feed valu1 via 8 scalars at cycle 0), then valu1 completes at 1 and valu2's ASAP drops to 2."
     )
-    print(f"Vbroadcasts that can be profitably eliminated with this combined transform: {len(vb_profitable_combined)} (of {vb_count} total)")
+    print(
+        f"Vbroadcasts that can be profitably eliminated with this combined transform: {len(vb_profitable_combined)} (of {vb_count} total)"
+    )
     print(f"Chains with positive ASAP reduction: {len(combined_chains)}")
     if combined_chains:
         already_shifted = sum(1 for c in combined_chains if c[5])
-        print(f"Of those chains: valu1 already shifted in {already_shifted}, would need to shift in {len(combined_chains) - already_shifted}")
+        print(
+            f"Of those chains: valu1 already shifted in {already_shifted}, would need to shift in {len(combined_chains) - already_shifted}"
+        )
         chains = combined_chains
         chains.sort(key=lambda c: (-c[9], c[1]))
-        vb_id, vb_cycle, v1_id, v1_cycle, completion_v1, v1_already_shifted, v2_id, asap_cur, asap_elim, reduction = chains[0]
+        vb_id, vb_cycle, v1_id, v1_cycle, completion_v1, v1_already_shifted, v2_id, asap_cur, asap_elim, reduction = (
+            chains[0]
+        )
         op_by_id = {op["id"]: op for op in data.get("ops", []) if "id" in op}
         v1 = op_by_id.get(v1_id, {})
         v2 = op_by_id.get(v2_id, {})
         print("\n**Example chain:**")
         print(f"  vbroadcast id={vb_id} at cycle {vb_cycle}")
-        print(f"  → valu1 id={v1_id} ({v1.get('opcode', '')}), cycle={v1_cycle}, completion={completion_v1}, already_shifted={v1_already_shifted}")
+        print(
+            f"  → valu1 id={v1_id} ({v1.get('opcode', '')}), cycle={v1_cycle}, completion={completion_v1}, already_shifted={v1_already_shifted}"
+        )
         print(f"  → valu2 id={v2_id} ({v2.get('opcode', '')}), scheduled cycle {v2.get('cycle', '?')}")
-        print(f"  Current: valu2 ASAP = 1 + completion(valu1) = {asap_cur}. Combine: shift valu1 to ALU (if not already) + eliminate vb (feed valu1 via 8 scalars at 0) → valu1 completes at 1, valu2 ASAP = 2.")
+        print(
+            f"  Current: valu2 ASAP = 1 + completion(valu1) = {asap_cur}. Combine: shift valu1 to ALU (if not already) + eliminate vb (feed valu1 via 8 scalars at 0) → valu1 completes at 1, valu2 ASAP = 2."
+        )
         print(f"  **ASAP reduction for valu2: {asap_cur} → 2 (reduction = {reduction} cycles).**")
         n_show = min(12, len(chains))
         print(f"\nChains with largest ASAP reduction (up to {n_show}):")
         if md:
-            print("\n| vb id | vb cycle | valu1 id | valu1 shifted? | completion(valu1) | valu2 id | ASAP current | ASAP if combined | reduction |")
-            print("|-------|----------|----------|-----------------|-------------------|----------|--------------|------------------|-----------|")
+            print(
+                "\n| vb id | vb cycle | valu1 id | valu1 shifted? | completion(valu1) | valu2 id | ASAP current | ASAP if combined | reduction |"
+            )
+            print(
+                "|-------|----------|----------|-----------------|-------------------|----------|--------------|------------------|-----------|"
+            )
         for c in chains[:n_show]:
-            vb_id, vb_cycle, v1_id, v1_cycle, completion_v1, v1_already_shifted, v2_id, asap_cur, asap_elim, reduction = c
+            (
+                vb_id,
+                vb_cycle,
+                v1_id,
+                v1_cycle,
+                completion_v1,
+                v1_already_shifted,
+                v2_id,
+                asap_cur,
+                asap_elim,
+                reduction,
+            ) = c
             ys = "yes" if v1_already_shifted else "no"
             if md:
-                print(f"| {vb_id} | {vb_cycle} | {v1_id} | {ys} | {completion_v1} | {v2_id} | {asap_cur} | {asap_elim} | {reduction} |")
+                print(
+                    f"| {vb_id} | {vb_cycle} | {v1_id} | {ys} | {completion_v1} | {v2_id} | {asap_cur} | {asap_elim} | {reduction} |"
+                )
             else:
-                print(f"  vb {vb_id} (cycle {vb_cycle}) → valu1 {v1_id} (shifted={v1_already_shifted}, completion {completion_v1}) → valu2 {v2_id}: ASAP {asap_cur} → {asap_elim}, reduction {reduction}")
+                print(
+                    f"  vb {vb_id} (cycle {vb_cycle}) → valu1 {v1_id} (shifted={v1_already_shifted}, completion {completion_v1}) → valu2 {v2_id}: ASAP {asap_cur} → {asap_elim}, reduction {reduction}"
+                )
         if len(chains) > n_show:
             print(f"  ... and {len(chains) - n_show} more.")
     else:
@@ -448,11 +491,9 @@ def main():
         if slack_pairs:
             slacks = [s for _p, _c, s in slack_pairs]
             print(
-                f"Wasted slack (max−min ALU cycles) — min: {min(slacks)}, max: {max(slacks)}, mean: {sum(slacks)/len(slacks):.2f}"
+                f"Wasted slack (max−min ALU cycles) — min: {min(slacks)}, max: {max(slacks)}, mean: {sum(slacks) / len(slacks):.2f}"
             )
-            print(
-                f"Theoretical cycle saving (upper bound if dependents scheduled per-lane): {theoretical_saving}"
-            )
+            print(f"Theoretical cycle saving (upper bound if dependents scheduled per-lane): {theoretical_saving}")
         print()
 
     # --- ASAP bounds that could be reduced (per-lane completion) ---
@@ -464,7 +505,11 @@ def main():
         print("N/A (run with --enable-valu-shift and output-json for shifted_alu_cycles).\n")
     else:
         asap_list = asap_bounds(data, shifted)
-        reducible = [(op, asap, asap_per_lane, lim, c_max, c_min) for op, asap, asap_per_lane, lim, c_max, c_min in asap_list if asap_per_lane < asap and (op.get("dep_ids"))]
+        reducible = [
+            (op, asap, asap_per_lane, lim, c_max, c_min)
+            for op, asap, asap_per_lane, lim, c_max, c_min in asap_list
+            if asap_per_lane < asap and (op.get("dep_ids"))
+        ]
         print(f"Ops whose ASAP could be reduced (per-lane completion of shifted dep): {len(reducible)}")
         if reducible:
             # Sort by reduction amount (largest first)
@@ -472,19 +517,31 @@ def main():
             n_show = min(15, len(reducible))
             print(f"Showing {n_show} examples (largest ASAP reduction first):\n")
             if md:
-                print("| op id | engine | opcode | current cycle | ASAP (current) | ASAP (per-lane) | limiting dep | dep completion max→min |")
-                print("|-------|--------|--------|---------------|----------------|-----------------|--------------|------------------------|")
+                print(
+                    "| op id | engine | opcode | current cycle | ASAP (current) | ASAP (per-lane) | limiting dep | dep completion max→min |"
+                )
+                print(
+                    "|-------|--------|--------|---------------|----------------|-----------------|--------------|------------------------|"
+                )
             for op, asap, asap_per_lane, lim, c_max, c_min in reducible[:n_show]:
                 oid = op.get("id")
                 eng = (op.get("engine") or "").lower()
                 opcode = (op.get("opcode") or "").strip()[:12]
                 cur = op.get("cycle", 0)
                 lim_str = str(lim) if lim is not None else ""
-                comp_str = f"{c_max}→{c_min}" if c_max is not None and c_min is not None and c_max != c_min else str(c_max) if c_max is not None else ""
+                comp_str = (
+                    f"{c_max}→{c_min}"
+                    if c_max is not None and c_min is not None and c_max != c_min
+                    else str(c_max)
+                    if c_max is not None
+                    else ""
+                )
                 if md:
                     print(f"| {oid} | {eng} | {opcode} | {cur} | {asap} | {asap_per_lane} | {lim_str} | {comp_str} |")
                 else:
-                    print(f"  op {oid} ({eng} {opcode}): cycle={cur} ASAP={asap} → {asap_per_lane} (limiting dep {lim_str}, completion {comp_str})")
+                    print(
+                        f"  op {oid} ({eng} {opcode}): cycle={cur} ASAP={asap} → {asap_per_lane} (limiting dep {lim_str}, completion {comp_str})"
+                    )
             if len(reducible) > n_show:
                 print(f"\n... and {len(reducible) - n_show} more.")
         print()
@@ -494,9 +551,7 @@ def main():
         print("## Early-slot slack (fillable capacity)\n")
     else:
         print("=== Early-slot slack (fillable capacity) ===\n")
-    for d, c_lo, c_hi, alu_slack, valu_slack, cycles_with_alu in early_slot_slack(
-        data, total_cycles, num_deciles=2
-    ):
+    for d, c_lo, c_hi, alu_slack, valu_slack, cycles_with_alu in early_slot_slack(data, total_cycles, num_deciles=2):
         print(
             f"Decile {d} (cycles {c_lo}–{c_hi}): ALU slack {alu_slack} slot-cycles, VALU slack {valu_slack} slot-cycles"
         )
@@ -516,9 +571,7 @@ def main():
         print("=== Decile 0 ConstChoice ===\n")
     add_imm, load_const = decile0_constchoice(data)
     decile0_end = (total_cycles * 10) // 100 if total_cycles else 0
-    print(
-        f"Decile 0 (cycles 0–{decile0_end - 1 if decile0_end else 0}): add_imm {add_imm}, Load const {load_const}"
-    )
+    print(f"Decile 0 (cycles 0–{decile0_end - 1 if decile0_end else 0}): add_imm {add_imm}, Load const {load_const}")
 
     return 0
 

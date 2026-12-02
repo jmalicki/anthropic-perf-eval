@@ -79,9 +79,7 @@ SCOPE_NOTE = "These are bounds on scheduling the emitted ops, not bounds on the 
 
 # Vector opcodes the scheduler may run as VLEN scalar lanes (Opcode::can_shift_to_alu in
 # scheduler_rs/src/types.rs, by their JSON names).
-SHIFTABLE_OPCODES = frozenset(
-    ("+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "==", "!=", "<", "<=", ">", ">=")
-)
+SHIFTABLE_OPCODES = frozenset(("+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "==", "!=", "<", "<=", ">", ">="))
 # Engines that hold no slot in the CP-SAT model.
 NO_SLOT_ENGINES = frozenset(("debug", "eliminated_broadcast", "shifted_valu"))
 
@@ -270,8 +268,10 @@ def _run_work(d, ssa, shiftable, vlen):
             parent = _shift_lane_parent(lo, ssa, lane_cycles, all_shifts_known, vlen)
             if parent is not None:
                 direct = ssa.get(sid)
-                ambiguous = direct is not None and direct["engine"] == "alu" and (
-                    direct["opcode"] == lo.get("opcode", direct["opcode"])
+                ambiguous = (
+                    direct is not None
+                    and direct["engine"] == "alu"
+                    and (direct["opcode"] == lo.get("opcode", direct["opcode"]))
                 )
                 # Encoded lane IDs can coincide with native scalar IDs. Without reliable
                 # ownership, the slot contributes joint work to the whole schedule only.
