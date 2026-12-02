@@ -8,8 +8,13 @@ it imports at module level (statements outside function bodies, `if TYPE_CHECKIN
 using the AST only: nothing is imported. It fails if `ortools` is imported anywhere on that
 closure and prints the import chain.
 
-Imports inside functions are allowed: they run when the test runs, which is the documented
-pattern for helpers that build a CP-SAT model in a test that does not import scheduler_rs.
+Imports inside a test file's functions count too: test functions run in the main pytest process,
+so a test that imports an OR-Tools-loading module inside its body crashes just the same (seen in
+tests/test_packet_half_select.py, now a child run). Imports inside the functions of library
+modules (solver/, scripts/, verification/) are not followed: whether they run depends on which
+functions a test calls, which the AST does not show; following them all flags about 70 more test
+files, most of which never call the lazy path. A test that needs OR-Tools runs it in a child
+pytest (`*_cases.py`, see tests/test_count_bounds.py).
 Generated protobuf modules (`from ortools.sat import cp_model_pb2`) are allowed: they load no
 native code. Checked on macOS with the project venv: `cp_model_pb2` imports cleanly next to
 `scheduler_rs` in either order, while `ortools.sat.python.cp_model` exits with SIGSEGV (139) in
@@ -47,7 +52,6 @@ KNOWN_VIOLATIONS = {
     "tests/test_frame_issue_repair.py",
     "tests/test_frame_placement.py",
     "tests/test_frozen_hash_band.py",
-    "tests/test_frozen_packet_batch.py",
     "tests/test_frozen_packet_envelope.py",
     "tests/test_frozen_packet_splice.py",
     "tests/test_hash_tail_calendar.py",
@@ -58,6 +62,10 @@ KNOWN_VIOLATIONS = {
 }
 
 BANNED = "ortools"
+
+# An import line carrying this comment runs only in a child process (e.g. a helper submitted to a
+# `multiprocessing` spawn pool); the guard skips it. Say why on the same line.
+CHILD_PRAGMA = "# ortools: child process"
 
 
 def is_banned(module: str) -> bool:
@@ -78,8 +86,12 @@ def _is_type_checking(test: ast.expr) -> bool:
     )
 
 
-def module_level_imports(tree: ast.Module) -> list[tuple[int, str, int]]:
-    """(line, module, relative level) for imports executed when the module is imported."""
+def module_level_imports(tree: ast.Module, into_functions: bool = False) -> list[tuple[int, str, int]]:
+    """(line, module, relative level) for imports executed when the module is imported.
+
+    With `into_functions`, also the imports inside function bodies: used for the test files
+    themselves, whose test functions run in the main pytest process.
+    """
     found: list[tuple[int, str, int]] = []
 
     def visit(stmts: list[ast.stmt]) -> None:
@@ -112,6 +124,8 @@ def module_level_imports(tree: ast.Module) -> list[tuple[int, str, int]]:
                 visit(getattr(node, "orelse", []))
             elif isinstance(node, ast.ClassDef):
                 visit(node.body)  # class bodies run at import time; method bodies do not
+            elif into_functions and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                visit(node.body)
 
     visit(tree.body)
     return found
@@ -162,7 +176,16 @@ def ortools_chains() -> list[str]:
             path, chain = stack.pop()
             if path not in cache:
                 try:
-                    cache[path] = module_level_imports(ast.parse(path.read_text(), filename=str(path)))
+                    source = path.read_text()
+                    tree = ast.parse(source, filename=str(path))
+                    # A test file's function bodies run in this process too; a library
+                    # module's function bodies only if called, which the AST cannot tell.
+                    lines = source.splitlines()
+                    cache[path] = [
+                        imp
+                        for imp in module_level_imports(tree, into_functions=path == test_file)
+                        if CHILD_PRAGMA not in lines[imp[0] - 1]
+                    ]
                 except (SyntaxError, UnicodeDecodeError):
                     cache[path] = []
             for line, module, level in cache[path]:
@@ -185,7 +208,7 @@ def test_no_test_module_imports_ortools_at_collection_time():
     assert not fixed, f"No longer import ortools at collection time; remove from KNOWN_VIOLATIONS: {fixed}"
     assert not problems, (
         "These test files load pip OR-Tools in the main pytest process (it segfaults next to "
-        "scheduler_rs). Move the import into the test function, or run the test as a *_cases.py "
+        "scheduler_rs). Run the test as a *_cases.py "
         "file in a child pytest (see tests/test_count_bounds.py):\n  " + "\n  ".join(problems)
     )
 
@@ -200,6 +223,10 @@ def test_guard_sees_a_direct_and_a_transitive_import(tmp_path, monkeypatch):
     (tmp_path / "tests" / "test_direct.py").write_text("import ortools\n")
     (tmp_path / "tests" / "test_chain.py").write_text("from pkg import model\n")
     (tmp_path / "tests" / "test_lazy.py").write_text("import pkg.lazy\n")
+    (tmp_path / "tests" / "test_in_body.py").write_text("def test_x():\n    from pkg import model\n")
+    (tmp_path / "tests" / "test_pragma.py").write_text(
+        "def helper():\n    from pkg import model  # ortools: child process (spawn pool)\n"
+    )
     (tmp_path / "tests" / "test_typing.py").write_text(
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import ortools\n")
     (tmp_path / "solver").mkdir()
@@ -209,4 +236,6 @@ def test_guard_sees_a_direct_and_a_transitive_import(tmp_path, monkeypatch):
     found = ortools_chains()
     assert any(p.startswith("tests/test_direct.py:1") for p in found), found
     assert any(p.startswith("tests/test_chain.py:1 -> pkg/model.py:1") for p in found), found
+    assert any(p.startswith("tests/test_in_body.py:2 -> pkg/model.py:1") for p in found), found
+    assert not any("test_pragma" in p for p in found), found
     assert not any("test_lazy" in p or "test_typing" in p for p in found), found
