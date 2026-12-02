@@ -565,3 +565,21 @@ def _vector_constants_build(tmp_path, rounds):
                       and 1 <= v["address"] < 8]
     assert occupied_after, "words 1..7 are allocated to other values (not reserved for the ones read)"
     return foreign
+
+
+def test_vector_constants_choice_offers_without_changing_the_kernel(tmp_path):
+    """`--transform vector-constants-choice`: offered broadcasts carry their alternatives
+    (`Broadcast` plus `Ones` or `Derive`) and nothing else changes until the scheduler chooses:
+    the kernel equals the build without the rule."""
+    instrs_plain = scheduler_rs.build_tick_tock_kernel_ssa(
+        forest_height=10, n_nodes=2047, batch_size=BATCH, rounds=6, enable_valu_shift=True, verbose=False,
+        use_cpsat=False, merge_hash_stages=True, values_only=False)[0]
+    _, sched = build(tmp_path, 6, merge_hash_stages=True, transform=["vector-constants-choice"])
+    offered = [o for o in sched["ssa_ops"] if o.get("vector_const_alternatives")]
+    assert offered and all(o["opcode"] == "vbroadcast" for o in offered)
+    assert all(o["vector_const_alternatives"][0] == {"enc": "broadcast"} for o in offered)
+    assert any(a["enc"] == "ones" for o in offered for a in o["vector_const_alternatives"])
+    instrs = scheduler_rs.build_tick_tock_kernel_ssa(
+        forest_height=10, n_nodes=2047, batch_size=BATCH, rounds=6, enable_valu_shift=True, verbose=False,
+        use_cpsat=False, merge_hash_stages=True, values_only=False, transform=["vector-constants-choice"])[0]
+    assert json.loads(json.dumps(list(instrs))) == json.loads(json.dumps(list(instrs_plain)))

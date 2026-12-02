@@ -16,12 +16,16 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from z3 import And, Array, BitVec, BitVecSort, BitVecVal, BoolSort, BoolVal, Function, If, Implies, Int, K, LShR, Not, Or, Select, Solver, Store, ULE, ULT, URem
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from problem import HASH_STAGES  # noqa: E402
+
+from verification.fixtures import DEFAULT_TIMEOUT_MS  # noqa: E402
 
 WIDTH = 32
 # The constant XORed in by the last hash stage; emission defers it into the next round.
@@ -44,11 +48,36 @@ def _stats(solver) -> dict:
         return {}
 
 
+# Per-query Z3 budget: a query that runs out returns "unknown", which every caller reports as a
+# failure (the proofs need "unsat", the negatives "sat"), instead of hanging the test suite.
+_proof_timeout_override: ContextVar[int | None] = ContextVar("rewrite_proof_timeout", default=None)
+
+
+@contextmanager
+def rewrite_proof_timeout(timeout_ms: int | None):
+    """Use the verification runner's explicit timeout for queries in this scope."""
+    token = _proof_timeout_override.set(timeout_ms)
+    try:
+        yield
+    finally:
+        _proof_timeout_override.reset(token)
+
+
+def _solver(ctx=None) -> Solver:
+    """A Z3 solver with the runner, environment or default rewrite proof timeout."""
+    timeout_ms = _proof_timeout_override.get()
+    if timeout_ms is None:
+        timeout_ms = int(os.environ.get("REWRITE_PROOF_TIMEOUT_MS", str(DEFAULT_TIMEOUT_MS)))
+    solver = Solver(ctx=ctx)
+    solver.set("timeout", timeout_ms)
+    return solver
+
+
 def _refute(name: str, *violations, ctx=None) -> tuple[str, str, float, dict]:
     """Check that none of `violations` is satisfiable. Returns the first non-UNSAT result."""
     stats: dict = {}
     for violation in violations:
-        solver = Solver(ctx=ctx)
+        solver = _solver(ctx)
         solver.add(violation)
         result = str(solver.check())
         stats = _stats(solver)
@@ -180,7 +209,7 @@ def check_hash_stage_merge_needs_left_shift(ctx=None) -> tuple[str, str, float, 
     k = HASH_STAGES[1][4]
     merged = (a * m + c + _const(HASH_STAGES[1][1])) ^ (a * LShR(m, k) + LShR(c, k))
     reference = (a * m + c + _const(HASH_STAGES[1][1])) ^ LShR(a * m + c, k)
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(merged != reference)
     return ("R8-hash-stage-merge-needs-left-shift", str(solver.check()), 0.0, _stats(solver))
 
@@ -227,7 +256,7 @@ def check_branch_offset_needs_odd_constant(ctx=None) -> tuple[str, str, float, d
     v, idx, c = _bv("v"), _bv("idx"), _bv("c")
     kernel = idx * _const(2) + (_const(2) - ((v ^ c) & _const(1)))
     reference = _const(2) * idx + If(URem(v, _const(2)) == _const(0), _const(1), _const(2))
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(c & _const(1) == _const(0), kernel != reference)
     return ("R3-branch-offset-needs-odd-constant", str(solver.check()), 0.0, _stats(solver))
 
@@ -253,7 +282,7 @@ def check_early_branch_bit_needs_polarity(ctx=None) -> tuple[str, str, float, di
     stage4 = _const(m) * y + _const(c)
     lazy_bit = (stage4 ^ LShR(stage4, k)) & _const(1)
     early = _const(m + (1 << k)) * y + _const(c)
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add((LShR(early, k) & _const(1)) != lazy_bit)
     return ("R19-early-branch-bit-needs-polarity", str(solver.check()), 0.0, _stats(solver))
 
@@ -312,7 +341,7 @@ def check_fma_select(ctx=None) -> tuple[str, str, float, dict]:
 def check_fma_select_needs_boolean(ctx=None) -> tuple[str, str, float, dict]:
     """R4-needs-boolean: for a condition outside {0, 1} the lowering is wrong (SAT)."""
     cond, t, f = _bv("cond"), _bv("t"), _bv("f")
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(cond * (t - f) + f != If(cond != _const(0), t, f))
     return ("R4-fma-select-needs-boolean", str(solver.check()), 0.0, _stats(solver))
 
@@ -418,7 +447,7 @@ def check_mirrored_index_step_needs_odd_constant(ctx=None) -> tuple[str, str, fl
     """R9-needs-odd: with an even deferred constant the mirrored update is wrong (SAT)."""
     v, idx, level, c = _bv("v"), _bv("idx"), _bv("L"), _bv("c")
     bit = (v ^ c) & _const(1)
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(
         c & _const(1) == _const(0),
         (_const(2) * level + _const(2)) - _reference_next_index(idx, v) != _const(2) * (level - idx) + bit,
@@ -524,7 +553,7 @@ def check_index_update_from_root_needs_zero(ctx=None) -> tuple[str, str, float, 
     """R12-needs-zero: for a nonzero index the offset alone is not the new index (SAT)."""
     v, idx = _bv("v"), _bv("idx")
     offset = _const(2) - ((v ^ _const(STAGE5_XOR_CONST)) & _const(1))
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(idx != _const(0), idx * _const(2) + offset != offset)
     return ("R12-index-update-from-root-needs-zero", str(solver.check()), 0.0, _stats(solver))
 
@@ -628,7 +657,7 @@ def check_select_by_path_bits_needs_bit_order(ctx=None) -> tuple[str, str, float
     bits, boolean = _bit_vars(depth)
     nodes = _nodes(depth)
     selected = select_tree(select_table(nodes, depth), list(reversed(bits)))
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(boolean, selected != _reference_node(nodes, depth, _position(bits)))
     return ("R13-select-by-path-bits-needs-bit-order", str(solver.check()), 0.0, _stats(solver))
 
@@ -656,7 +685,7 @@ def check_mobius_select_needs_boolean(ctx=None) -> tuple[str, str, float, dict]:
     """R14-needs-boolean: for a bit outside {0, 1} the multiply_add form is not the select (SAT)."""
     bit = _bv("b0")
     table = [_bv("u0"), _bv("u1")]
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(mobius_eval(mobius_coefficients(table), [bit]) != select_tree(table, [bit]))
     return ("R14-mobius-select-needs-boolean", str(solver.check()), 0.0, _stats(solver))
 
@@ -696,7 +725,7 @@ def check_bits_from_index_needs_range(ctx=None) -> tuple[str, str, float, dict]:
     """R15-needs-range: for n >= 2^k the unmasked top "bit" is not 0 or 1 (SAT)."""
     n = _bv("n")
     top = extract_bits(n, 2)[0]
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(And(top != _const(0), top != _const(1)))
     return ("R15-bits-from-index-needs-range", str(solver.check()), 0.0, _stats(solver))
 
@@ -772,7 +801,7 @@ def check_mirror_uses_general(ctx=None) -> tuple[str, str, float, dict]:
 def check_bit_path_steps_needs_boolean(ctx=None) -> tuple[str, str, float, dict]:
     """R15-bit-path-steps-needs-boolean: with an addend that is not 0/1, AND no longer reads it (SAT)."""
     n, b = _bv("n"), _bv("b")
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(b != _const(0), b != _const(1), (n * _const(2) + b) & _const(1) != b)
     return ("R15-bit-path-steps-needs-boolean", str(solver.check()), 0.0, _stats(solver))
 
@@ -814,7 +843,7 @@ def check_index_early_terms_needs_wrap(ctx=None) -> tuple[str, str, float, dict]
     """R17-needs-wrap: with -2 replaced by 2 the early form is wrong (SAT): the constant is
     the two's complement of 2, not 2."""
     v, n, bit = _bv("V"), _bv("n"), _bv("bit")
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(v - (_const(2) * n + bit) != (n * _const(2) + v) - bit)
     return ("R17-index-early-terms-needs-wrap", str(solver.check()), 0.0, _stats(solver))
 
@@ -843,7 +872,7 @@ def check_signed_branch_offset(ctx=None) -> tuple[str, str, float, dict]:
 def check_signed_branch_offset_needs_odd_constant(ctx=None) -> tuple[str, str, float, dict]:
     """R31-needs-odd: with an even deferred constant the offset has the wrong polarity (SAT)."""
     h, c = _bv("h"), _bv("c")
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(c & _const(1) == _const(0), ((h ^ c) | _const(0xFFFFFFFE)) != -(_const(1) + (h & _const(1))))
     return ("R31-signed-branch-offset-needs-odd-constant", str(solver.check()), 0.0, _stats(solver))
 
@@ -865,14 +894,14 @@ def _r33_pre(s0, s1, w):
 
 def check_bilinear_two_bit_step_precondition_satisfiable(ctx=None) -> tuple[str, str, float, dict]:
     """R29-precondition-satisfiable: s0 = 1, s1 = 3 meets R29's conditions (SAT: not vacuous)."""
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(_r29_pre(_const(1), _const(3)))
     return ("R29-precondition-satisfiable", str(solver.check()), 0.0, _stats(solver))
 
 
 def check_bilinear_record_non_overlap_precondition_satisfiable(ctx=None) -> tuple[str, str, float, dict]:
     """R33-precondition-satisfiable: w = 64, s0 = 64, s1 = 192 meets R33's precondition (SAT)."""
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(_r33_pre(_const(64), _const(192), _const(64)))
     return ("R33-precondition-satisfiable", str(solver.check()), 0.0, _stats(solver))
 
@@ -932,7 +961,7 @@ def check_bilinear_record_non_overlap_needs_spacing(ctx=None) -> tuple[str, str,
     p = _bv("p")
     w, s0, s1 = _const(4), _const(-4 & 0xFFFFFFFF), _const(-6 & 0xFFFFFFFF)
     starts = [p + s * -(_const(1) + _const(t)) for s in (s0, s1) for t in (0, 1)]
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(Or(*[_within(starts[i] - starts[j], w) for i in range(4) for j in range(4) if i != j]))
     return ("R33-bilinear-record-non-overlap-needs-spacing", str(solver.check()), 0.0, _stats(solver))
 
@@ -941,7 +970,7 @@ def check_bilinear_two_bit_step_needs_distinct_strides(ctx=None) -> tuple[str, s
     """R29-needs-distinct: with s1 = 2*s0 two records collide (SAT)."""
     p, s0 = _bv("p"), _bv("s0")
     s1 = _const(2) * s0
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(s0 != _const(0), p - s0 * _const(2) == p - s1 * _const(1))
     return ("R29-bilinear-two-bit-step-needs-distinct-strides", str(solver.check()), 0.0, _stats(solver))
 
@@ -1044,7 +1073,7 @@ def check_header_read_needs_zero_word(ctx=None) -> tuple[str, str, float, dict]:
     word = BitVecSort(WIDTH)
     mem = Array("mem", word, word)
     z = _bv("z")
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(Select(mem, z + 6) != Select(mem, BitVecVal(6, WIDTH)))
     return ("R30-header-read-needs-zero-word", str(solver.check()), 0.0, _stats(solver))
 
@@ -1053,7 +1082,7 @@ def check_cse_pure_op_needs_commutative(ctx=None) -> tuple[str, str, float, dict
     """R26-needs-commutative: with the operands swapped a subtraction is another value (SAT),
     so only the opcodes of obligation 2 are compared as a set."""
     x, y = _bv("x"), _bv("y")
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(x - y != y - x)
     return ("R26-cse-pure-op-needs-commutative", str(solver.check()), 0.0, _stats(solver))
 
@@ -1091,7 +1120,7 @@ def check_xor_pair_cancel_needs_same_constant(ctx=None) -> tuple[str, str, float
     The rewrite applies only where both sides carry the same value, which is why the site
     search compares value numbers."""
     x, y, k1, k2 = _bv("x"), _bv("y"), _bv("k1"), _bv("k2")
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(k1 != k2, (x ^ k1) ^ (y ^ k2) != x ^ y)
     return ("R27-xor-pair-cancel-needs-same-constant", str(solver.check()), 0.0, _stats(solver))
 
@@ -1282,7 +1311,7 @@ def check_bilinear_table_non_overlap(ctx=None) -> tuple[str, str, float, dict]:
 
 def check_bilinear_table_needs_spacing(ctx=None) -> tuple[str, str, float, dict]:
     """R34 guard: with D5 strides (4, 8) two records of one table collide (SAT)."""
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(Or(*_table_overlap(dict(TABLE_864_SHARED, v=(4, 8)), ctx)))
     return ("R34-bilinear-table-needs-spacing", str(solver.check()), 0.0, _stats(solver))
 
@@ -1417,7 +1446,7 @@ def check_stored_pointer_bound_needs_covering_store(ctx=None) -> tuple[str, str,
     """Negative: without a store that definitely wrote the word, the load can return input data
     outside the hull (SAT). The analysis must refuse the bound then."""
     pre, loaded, lo, hi = _stored_pointer_instance(covering=False, ctx=ctx)
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(*pre, Not(And(ULE(lo, loaded), ULE(loaded, hi))))
     return ("R37-stored-pointer-needs-covering-store", str(solver.check()), 0.0, _stats(solver))
 
@@ -1432,24 +1461,25 @@ def check_stored_pointer_bound_needs_covering_store(ctx=None) -> tuple[str, str,
 
 
 def check_bilinear_record_address(ctx=None) -> tuple[str, str, float, dict]:
-    """R38: the emitted address equals the setup placement for every grandparent, both bits
-    and every lazy word (bit-vector part: lazy | !1 = (lazy & 1) - 2, R31's form). The address
-    part is proved over the integers; the machine computes it modulo 2^32, which reduction
-    mod 2^32 (a ring homomorphism of +, -, *) maps to the same equality, so wraparound is
-    covered."""
-    g, F, off, w, s0, s1 = (Int(n, ctx=ctx) for n in ("g", "F", "off", "w", "s0", "s1"))
-    b, b2 = Int("b", ctx=ctx), Int("b2", ctx=ctx)
+    """R38: recover the grandparent index and both branch bits from the heap addresses.
+
+    Setup and emission then apply the same address formula to these equal operands.
+    The signed lazy offset identity holds in the machine's 32-bit ring, so the
+    multiply-add equality also holds across wraparound.
+    """
+    g, b, b2 = (Int(name, ctx=ctx) for name in ("g", "b", "b2"))
     c = 2 * g + 2 - b
     n = 2 * c + 2 - b2
-    parent, grand = (n - 1) / 2, ((n - 1) / 2 - 1) / 2
-    left = lambda x: If(x % 2 == 1, 1, 0)
-    placed = off + w * (grand - F) + If(left(parent) == 1, s1, s0) * (left(n) - 2)
-    emitted = off + w * (g - F) + If(b == 1, s1, s0) * (b2 - 2)
+    parent = (n - 1) / 2
+    grand = (parent - 1) / 2
     pre = And(g >= 0, Or(b == 0, b == 1), Or(b2 == 0, b2 == 1))
+    # Prove equality of the operands before multiplying them by the symbolic
+    # stride. Index recovery and parity are linear integer arithmetic.
+    wrong_operands = Or(grand != g, parent % 2 != b, n % 2 != b2)
     lazy = BitVec("lazy", WIDTH, ctx=ctx)
     signed = lazy | BitVecVal(~1 & 0xFFFFFFFF, WIDTH, ctx=ctx)
     return _refute("R38-bilinear-record-address",
-                   And(pre, placed != emitted),
+                   And(pre, wrong_operands),
                    signed != (lazy & 1) - 2,
                    ctx=ctx)
 
@@ -1499,7 +1529,7 @@ def check_chain_table_below_d9(ctx=None) -> tuple[str, str, float, dict]:
 def check_chain_grandchild_address_needs_stride_four(ctx=None) -> tuple[str, str, float, dict]:
     """R39 guard: at a 3-word stride the offset depends on the node (SAT)."""
     emitted, wanted = _chain_address(3, ctx)
-    solver = Solver(ctx=ctx)
+    solver = _solver(ctx)
     solver.add(emitted != wanted)
     return ("R39-chain-grandchild-address-needs-stride-four", str(solver.check()), 0.0, _stats(solver))
 

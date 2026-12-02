@@ -133,6 +133,8 @@ def record(args: argparse.Namespace) -> int:
     configs = [(n, o) for n, o in CONFIGS if not args.configs or n in args.configs]
     cells = [(i, n, o) for i in args.instances for n, o in configs]
     cells += [(i, n, o) for i, n, o in SEGMENT_CELLS if not args.configs or n in args.configs]
+    if args.no_cpsat_compact_precedence:
+        cells = [(i, n, f"{o} --no-cpsat-compact-precedence".strip()) for i, n, o in cells]
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futures = {
             pool.submit(_run_cell, out, i, n, o, args.budget, args.time_limit): (i, n) for i, n, o in cells
@@ -228,6 +230,10 @@ def main() -> int:
     rec.add_argument("--budget", type=float, default=1.0, help="--cpsat-deterministic-time per solve")
     rec.add_argument("--time-limit", type=float, default=900.0, help="wall-clock backstop per solve")
     rec.add_argument("--jobs", type=int, default=4)
+    rec.add_argument(
+        "--no-cpsat-compact-precedence", action="store_true",
+        help="Request raw model rows for comparison with records from before compaction",
+    )
     cmp_ = sub.add_parser("compare", help="compare two records")
     cmp_.add_argument("a")
     cmp_.add_argument("b")

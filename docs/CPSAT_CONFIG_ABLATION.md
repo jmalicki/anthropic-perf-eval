@@ -6,6 +6,8 @@ and [PICKUP_ASSESSMENT_2026-11.md](PICKUP_ASSESSMENT_2026-11.md) (section 2) tha
 a re-encoding is now a switch, off by default, and was measured alone against the default
 configuration. Defaults were not changed.
 
+For later full-kernel precedence compaction and its measurements, see [CP-SAT precedence compaction](CPSAT_PRECEDENCE_COMPACTION.md).
+
 ## Summary
 
 - **One switch helps: `--cpsat-objective makespan`** (drop the sum-of-cycles tie-breaker). At

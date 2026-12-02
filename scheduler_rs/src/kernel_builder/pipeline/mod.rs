@@ -114,6 +114,9 @@ pub struct PipelineContext {
     pub zero_vreg: Option<VReg>,
     /// Maps vector group alias VRegs to their 8 scalar lane VRegs (for scatter loads).
     pub vector_group_lanes: HashMap<VReg, Vec<VReg>>,
+    /// Alternative groups offered to the whole-kernel CP-SAT solve (cpsat_scheduler/alt_groups.rs);
+    /// empty unless a pass adds them. Resolved right after the solve.
+    pub alt_groups: Vec<crate::cpsat_scheduler::alt_groups::AltGroup>,
     /// Per transform applied by `TransformPass`, in order: its name and the sites it rewrote
     /// (0 when it matched nothing or refused the program).
     pub transform_sites: Vec<(String, usize)>,
@@ -203,6 +206,7 @@ impl PipelineContext {
             const_alternatives,
             zero_vreg,
             vector_group_lanes,
+            alt_groups: Vec::new(),
             transform_sites: Vec::new(),
             two_bit_path_candidates: Vec::new(),
             early_branch_bit_sites: Vec::new(),
