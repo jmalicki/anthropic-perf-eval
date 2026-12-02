@@ -1890,7 +1890,7 @@ impl SsaTickTockKernelBuilder {
             None
         };
 
-        let cpsat_result = if let Some(result) = probe_result {
+        let mut cpsat_result = if let Some(result) = probe_result {
             result
         } else {
             match schedule_ssa_cpsat(
@@ -1944,6 +1944,7 @@ impl SsaTickTockKernelBuilder {
             Some(&ctx.vector_group_lanes),
             &cpsat_result.cycle_assignments,
             cpsat_result.alt_resolution.as_ref(),
+            &mut cpsat_result.schedule_constraints,
         ) {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);
