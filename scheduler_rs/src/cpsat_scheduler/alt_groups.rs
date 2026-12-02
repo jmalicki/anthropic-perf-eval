@@ -23,6 +23,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::kernel_builder::round_budget::ScratchAliases;
 use crate::types::{SsaOp, VReg};
 
 /// One implementation of a group.
@@ -82,7 +83,13 @@ impl Expansion {
     /// * `ops` - Program ops (dep_ids computed)
     /// * `groups` - Groups offered (empty: the expansion is the program, nothing optional)
     /// * `roots` - Ops that must stay (stores, live-outs): never optional producers
-    pub fn build(ops: &[SsaOp], groups: &[AltGroup], roots: &dyn Fn(&SsaOp) -> bool) -> Result<Expansion, String> {
+    /// * `vector_group_lanes` - Vector-group aliases used by the input program
+    pub fn build(
+        ops: &[SsaOp],
+        groups: &[AltGroup],
+        roots: &dyn Fn(&SsaOp) -> bool,
+        vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+    ) -> Result<Expansion, String> {
         let n = ops.len();
         let mut out = ops.to_vec();
         let mut optional: Vec<Option<Optional>> = vec![None; n];
@@ -96,12 +103,20 @@ impl Expansion {
         let mut def: HashMap<VReg, usize> = ops.iter().enumerate().filter_map(|(i, o)| Some((o.dest?, i))).collect();
         let mut template_outputs: HashMap<VReg, Vec<(VReg, usize)>> = HashMap::new();
         for (g, group) in groups.iter().enumerate() {
+            if group.inline_ops.is_empty() {
+                return Err(format!("group {}: no inline ops", g));
+            }
             let k_count = group.implementations.len();
             if k_count < 2 {
                 return Err(format!("group {}: fewer than two implementations", g));
             }
             if group.implementations[0].outputs != group.outputs || !group.implementations[0].ops.is_empty() {
                 return Err(format!("group {}: implementation 0 must be the inline ops with the group outputs", g));
+            }
+            for (k, imp) in group.implementations.iter().enumerate() {
+                if imp.outputs.iter().collect::<BTreeSet<_>>().len() != imp.outputs.len() {
+                    return Err(format!("group {} implementation {}: duplicate output VReg", g, k));
+                }
             }
             let inline: Vec<usize> = group
                 .inline_ops
@@ -163,12 +178,39 @@ impl Expansion {
         }
         // Look for readers only after appending every template: a group can consume another
         // group's output in any implementation, regardless of the order of the group table.
+        let aliases = vector_group_lanes
+            .map_or_else(ScratchAliases::default, |groups| ScratchAliases::new(groups, |v| def.contains_key(v)));
         let mut value_readers: HashMap<VReg, Vec<usize>> = HashMap::new();
+        let mut readers: Vec<Vec<usize>> = vec![Vec::new(); out.len()];
         for (i, op) in out.iter().enumerate() {
-            for v in op.reads() {
-                let readers = value_readers.entry(v).or_default();
-                if readers.last() != Some(&i) {
-                    readers.push(i);
+            let references = op
+                .reads()
+                .map(|v| (v, None))
+                .chain(op.delta_vreg.map(|v| (v, Some("delta_vreg"))))
+                .chain(op.keep_live.iter().flatten().map(|&v| (v, Some("keep_live"))));
+            for (v, kind) in references {
+                let owners = aliases.resolve(&v);
+                if kind.is_none() && owners == [v] {
+                    let direct_readers = value_readers.entry(v).or_default();
+                    if direct_readers.last() != Some(&i) {
+                        direct_readers.push(i);
+                    }
+                    continue;
+                }
+                for owner in owners {
+                    let Some(&d) = def.get(owner) else { continue };
+                    if let Some(Optional::Impl { g, k }) = optional[d] {
+                        return Err(format!(
+                            "group {} implementation {}: op {} references {:?} through unsupported {} {:?}",
+                            g,
+                            k,
+                            op.id,
+                            owner,
+                            kind.unwrap_or("vector-group alias"),
+                            v
+                        ));
+                    }
+                    readers[d].push(i);
                 }
             }
         }
@@ -199,7 +241,6 @@ impl Expansion {
             }
         }
         // Optional producers, transitively: an op none of whose readers is mandatory.
-        let mut readers: Vec<Vec<usize>> = vec![Vec::new(); out.len()];
         let idx_of: HashMap<usize, usize> = out.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
         for (i, op) in out.iter().enumerate() {
             for d in &op.dep_ids {
@@ -207,6 +248,10 @@ impl Expansion {
                     readers[p].push(i);
                 }
             }
+        }
+        for uses in &mut readers {
+            uses.sort_unstable();
+            uses.dedup();
         }
         loop {
             let mut changed = false;
@@ -512,6 +557,7 @@ pub fn apply_resolution(
     ops: &mut Vec<SsaOp>,
     vreg_def: &mut HashMap<VReg, usize>,
     groups: &[AltGroup],
+    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     cycles: &[i32],
     resolution: Option<&AltResolution>,
 ) -> Result<(), String> {
@@ -520,7 +566,7 @@ pub fn apply_resolution(
         return Ok(());
     }
     let roots = |op: &SsaOp| matches!(op.engine, crate::types::Engine::Store) || op.trace_id.is_some();
-    let exp = Expansion::build(ops, groups, &roots)?;
+    let exp = Expansion::build(ops, groups, &roots, vector_group_lanes)?;
     let taken = res.chosen.iter().filter(|&&k| k > 0).count();
     eprintln!(
         "Alternative groups (CP-SAT): {} of {} groups on another implementation, {} optional producers absent",
@@ -588,7 +634,7 @@ mod tests {
     #[test]
     fn expansion_appends_templates_and_links_outside_readers() {
         let (ops, group) = program();
-        let exp = Expansion::build(&ops, &[group], &is_store).unwrap();
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
         assert_eq!(exp.ops.len(), 7);
         assert_eq!(exp.optional[3], Some(Optional::Impl { g: 0, k: 0 }));
         assert_eq!(exp.optional[5], Some(Optional::Impl { g: 0, k: 1 }));
@@ -610,7 +656,7 @@ mod tests {
         ops.insert(0, op(7, Engine::Load, Opcode::Vload, Some(v(7)), &[], &[]));
         ops.insert(1, op(8, Engine::Valu, Opcode::Add, Some(v(8)), &[v(7), v(7)], &[7]));
         group.implementations[1].ops[0] = op(101, Engine::Valu, Opcode::Sub, Some(v(101)), &[v(2), v(8)], &[2, 8]);
-        let exp = Expansion::build(&ops, &[group], &is_store).unwrap();
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
         assert!(matches!(exp.optional[0], Some(Optional::Producer { .. })));
         assert!(matches!(exp.optional[1], Some(Optional::Producer { .. })));
     }
@@ -618,7 +664,7 @@ mod tests {
     #[test]
     fn resolve_splices_the_chosen_implementation() {
         let (ops, group) = program();
-        let exp = Expansion::build(&ops, &[group], &is_store).unwrap();
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
         let cycles = vec![0, 0, 1, 2, 4, 2, 3];
         let out = resolve(&exp, &cycles, &AltResolution { chosen: vec![1], ..Default::default() }).unwrap();
         assert_eq!(
@@ -639,10 +685,28 @@ mod tests {
     fn invalid_groups_are_refused() {
         let (ops, mut group) = program();
         group.inline_ops = vec![99];
-        assert!(Expansion::build(&ops, &[group], &is_store).unwrap_err().contains("not in the program"));
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("not in the program"));
         let (ops, mut group) = program();
         group.implementations[1].ops[1].id = 2;
-        assert!(Expansion::build(&ops, &[group], &is_store).unwrap_err().contains("already used"));
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("already used"));
+    }
+
+    #[test]
+    fn groups_require_inline_ops_and_distinct_outputs() {
+        let (ops, mut group) = program();
+        group.inline_ops.clear();
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("no inline ops"));
+
+        let (mut ops, mut group) = program();
+        let v = VReg::vector;
+        ops.insert(4, op(6, Engine::Valu, Opcode::Xor, Some(v(6)), &[v(1), v(2)], &[1, 2]));
+        group.inline_ops.push(6);
+        group.outputs.push(v(6));
+        group.implementations[0].outputs.push(v(6));
+        group.implementations[1].outputs.push(v(102));
+        assert!(Expansion::build(&ops, &[group], &is_store, None)
+            .unwrap_err()
+            .contains("implementation 1: duplicate output VReg"));
     }
 
     #[test]
@@ -652,7 +716,7 @@ mod tests {
         for implementation in &mut group.implementations {
             implementation.outputs.clear();
         }
-        assert!(Expansion::build(&ops, &[group], &is_store).unwrap_err().contains("op 5 reads VReg"));
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("op 5 reads VReg"));
     }
 
     #[test]
@@ -660,7 +724,61 @@ mod tests {
         let (mut ops, group) = program();
         ops[4].srcs[0] = Operand::VReg(VReg::vector(102));
         ops[4].dep_ids = BTreeSet::from([102]);
-        assert!(Expansion::build(&ops, &[group], &is_store).unwrap_err().contains("reads private value"));
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("reads private value"));
+    }
+
+    #[test]
+    fn group_values_cannot_be_used_as_select_choice_deltas() {
+        let (mut ops, group) = program();
+        let v = VReg::vector;
+        let mut select = op(6, Engine::Flow, Opcode::SelectChoice, Some(v(6)), &[v(1), v(2), v(3)], &[1, 2, 3]);
+        select.delta_vreg = Some(v(4));
+        ops.insert(4, select);
+        ops[5].srcs[0] = Operand::VReg(v(6));
+        ops[5].dep_ids = BTreeSet::from([6]);
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("unsupported delta_vreg"));
+    }
+
+    #[test]
+    fn group_values_cannot_be_used_in_keep_live() {
+        let (mut ops, group) = program();
+        ops[4].srcs[0] = Operand::VReg(VReg::vector(2));
+        ops[4].dep_ids = BTreeSet::from([2]);
+        ops[4].keep_live = Some(vec![VReg::vector(4)]);
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("unsupported keep_live"));
+    }
+
+    #[test]
+    fn ordinary_values_are_kept_for_mandatory_implicit_readers() {
+        let (mut ops, mut group) = program();
+        let v = VReg::vector;
+        ops.insert(0, op(7, Engine::Load, Opcode::Vload, Some(v(7)), &[], &[]));
+        group.implementations[1].ops[0] = op(101, Engine::Valu, Opcode::Sub, Some(v(101)), &[v(2), v(7)], &[2, 7]);
+        ops[5].keep_live = Some(vec![v(7)]);
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
+        assert_eq!(exp.optional[0], None);
+    }
+
+    #[test]
+    fn vector_group_aliases_cannot_read_group_values() {
+        let (mut ops, mut group) = program();
+        let (vector, lane) = (VReg::vector(4), VReg::scalar(20));
+        let aliases = HashMap::from([(vector, vec![lane])]);
+
+        // A lane read refers to the group-defined decomposed vector.
+        ops[4].srcs[0] = Operand::VReg(lane);
+        assert!(Expansion::build(&ops, &[group.clone()], &is_store, Some(&aliases))
+            .unwrap_err()
+            .contains("unsupported vector-group alias"));
+
+        // A vector read refers to the group-defined lane of an assembled vector.
+        ops[3].dest = Some(lane);
+        ops[4].srcs[0] = Operand::VReg(vector);
+        group.outputs = vec![lane];
+        group.implementations[0].outputs = vec![lane];
+        assert!(Expansion::build(&ops, &[group], &is_store, Some(&aliases))
+            .unwrap_err()
+            .contains("unsupported vector-group alias"));
     }
 }
 
@@ -739,7 +857,7 @@ mod cpsat_tests {
         assert_eq!(offered.makespan, 5, "loads, sub, multiply_add, stores (2 a cycle)");
         let res = offered.alt_resolution.clone().unwrap();
         assert!(res.chosen.iter().filter(|&&k| k == 1).count() >= 2, "{:?}", res.chosen);
-        let exp = Expansion::build(&ops, &groups, &|o: &SsaOp| o.engine == Engine::Store).unwrap();
+        let exp = Expansion::build(&ops, &groups, &|o: &SsaOp| o.engine == Engine::Store, None).unwrap();
         let out = resolve(&exp, &offered.cycle_assignments, &res).unwrap();
         assert_eq!(
             out.iter().filter(|o| o.opcode == Opcode::Vselect).count(),
@@ -813,7 +931,7 @@ mod cpsat_tests {
             if reverse {
                 groups.reverse();
             }
-            let exp = Expansion::build(&ops, &groups, &|o| o.engine == Engine::Store).unwrap();
+            let exp = Expansion::build(&ops, &groups, &|o| o.engine == Engine::Store, None).unwrap();
             let reader = exp.ops.iter().position(|o| o.id == 102).unwrap();
             assert!(exp.ops[reader].dep_ids.contains(&101));
             assert!(exp.output_reads.contains(&(v(101), reader)));
@@ -842,5 +960,26 @@ mod cpsat_tests {
         .expect("a solution");
         assert!(result.alt_resolution.is_none());
         assert_eq!(result.cycle_assignments.len(), ops.len());
+    }
+
+    #[test]
+    fn whole_kernel_solve_refuses_nonempty_cse_with_alternatives() {
+        let (mut ops, groups) = selects(1);
+        let v = VReg::vector;
+        for id in [20, 21] {
+            let mut select =
+                op(id, Engine::Flow, Opcode::SelectChoice, Some(v(id as u32)), &[v(1), v(10), v(2)], &[1, 10, 2]);
+            select.sub_temp_vreg = Some(v(200 + id as u32));
+            ops.push(select);
+        }
+        let cse = crate::cpsat_scheduler::build_cse_groups(&ops);
+        assert_eq!(cse.len(), 1);
+        let result = schedule_ssa_cpsat(
+            &ops,
+            SsaCpsatConfig::default(),
+            SsaCpsatHints { alt_groups: Some(&groups), cse_groups: Some(&cse), ..Default::default() },
+            None,
+        );
+        assert!(result.unwrap_err().contains("shared CSE groups"));
     }
 }

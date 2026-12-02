@@ -524,8 +524,11 @@ pub fn schedule_ssa_cpsat(
     // edge touching an optional op removed, so they hold for every choice.
     let alt_exp: Option<super::alt_groups::Expansion> = match hints.alt_groups {
         Some(groups) if !groups.is_empty() && hints.initial_live.is_none() && window.is_none() => {
+            if cse_groups.is_some_and(|groups| !groups.is_empty()) {
+                return Err("alternative groups cannot be combined with shared CSE groups".to_string());
+            }
             let roots = |op: &SsaOp| matches!(op.engine, Engine::Store) || op.trace_id.is_some();
-            Some(super::alt_groups::Expansion::build(ops, groups, &roots)?)
+            Some(super::alt_groups::Expansion::build(ops, groups, &roots, hints.vector_group_lanes)?)
         }
         _ => None,
     };

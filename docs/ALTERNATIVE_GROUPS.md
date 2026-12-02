@@ -177,6 +177,10 @@ named.
 - **H-shift:** no shifting inside a group implementation (v1).
 - **H-sym:** checked symmetry refuses offering ops.
 - **H-window:** the window probe solves no choices; offers are whole-kernel only.
+- **H-uses:** group-defined values require direct SSA operands. The solver rejects uses through
+  vector-group aliases, SelectChoice deltas, or liveness-only references.
+- **H-CSE:** a solve that offers alternatives cannot also carry shared CSE groups. Their producer
+  and consumer indices refer to the inline program.
 - **H1 (#276):** at most two new header-lane derivations per constant.
 - **H5:** the bidirectional shift only applies to true lane maps.
 

@@ -1937,6 +1937,7 @@ impl SsaTickTockKernelBuilder {
             &mut ctx.ops,
             &mut ctx.vreg_def,
             &ctx.alt_groups,
+            Some(&ctx.vector_group_lanes),
             &cpsat_result.cycle_assignments,
             cpsat_result.alt_resolution.as_ref(),
         ) {
