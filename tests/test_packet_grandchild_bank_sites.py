@@ -54,3 +54,21 @@ def test_grandchild_site_plan_roundtrip_and_conflicts():
         args_to_build_kwargs(
             forest_height=7, batch_size=256, rounds=8, emission_plan=plan | {"packet_grandchild_bank_limit": 1}
         )
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_shared_sink_survives_seed_and_run_options(nested):
+    key = "packet_grandchild_shared_sink"
+    config = {"transform": ["packet-grandchild-bank"], key: True}
+    plan = {"access": ["bits-flow"] * 5 + ["gather"] * 3, "transform": config["transform"]}
+    if nested:
+        plan["build_options"] = config
+    else:
+        plan.update(config)
+    seed = seed_memory_options(plan, EMISSION_DEFAULTS, TRANSFORM_RULES)
+    assert seed[key] is True
+    kwargs = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan)
+    assert kwargs[key] is True
+    assert json.loads(kwargs["run_options_json"])[key] is True
+    override = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan, **{key: False})
+    assert override[key] is False
