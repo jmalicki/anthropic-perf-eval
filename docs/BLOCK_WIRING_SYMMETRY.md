@@ -1,6 +1,6 @@
 # Block wiring: group symmetry without a uniform address setup
 
-Status: design (NW-B, 2026-12-02), not implemented. Reviewers: cpsat-search (symmetry rows), dominance-doc (proof).
+Status: design, PARKED (ranked low on measured data, below). Not implemented. Reviewers: cpsat-search (symmetry rows), dominance-doc (proof).
 
 ## Problem
 
@@ -105,3 +105,22 @@ plus G^2 scratch rows. At 16 rounds with G = 32: about 1k literals and 4k rows, 
 No uniform (swap-symmetric) form exists. The chain `B + 8g = (B + 8(g - p)) + p` is a tree
 over g rooted at g0, and its saving is exactly the cross-group sharing. Under block wiring this
 does not matter: the chain is setup-only, and the bodies stay symmetric.
+
+## Measured value (cpsat-search, 2026-12-02): parked
+
+cpsat-search measured an upper estimate of what wiring buys. On the 3-round main exports, it
+added an H anchor chain over ALL groups (each group's first vload, with the checked rows
+removed): the ordering wiring would make valid, minus wiring's extra freedom. At budget 30:
+
+| Groups | Checked rows only | Chain over all groups |
+|---|---|---|
+| 5 | OPTIMAL 42 in 20.1 dtime | OPTIMAL 42 in 11.1 dtime |
+| 6 | [43, 45] | unchanged |
+| 7 | [48, 49] | unchanged |
+| 8 | [53, 55] | unchanged |
+
+The chain is worth about 2x at the edge of provability and closes nothing beyond it. The
+roughly 10x cost per added group is on the bound side (select/FLOW contention, cpsat-bounds).
+The wiring would also weaken precedence propagation (each body's start depends on G
+literals), and the search has never moved choice literals off a hint. Revisit only if a
+select/FLOW bound row closes G = 6 to 8 and symmetry becomes the remaining cost.
