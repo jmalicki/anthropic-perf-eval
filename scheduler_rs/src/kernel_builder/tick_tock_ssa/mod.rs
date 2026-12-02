@@ -1551,6 +1551,7 @@ impl SsaTickTockKernelBuilder {
                         cse_groups: None, // Per-section: no CSE (feasibility only)
                         vector_group_lanes: Some(&ctx.vector_group_lanes),
                         zero_reserved: ctx.zero_vreg.is_some(),
+                alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
                         ..Default::default()
                     },
                     Some(false),
@@ -1865,6 +1866,7 @@ impl SsaTickTockKernelBuilder {
                 cse_groups: cse_groups_ref,
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
                 zero_reserved: ctx.zero_vreg.is_some(),
+                alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
             };
             match crate::cpsat_scheduler::window::run_window_probe(&ctx.ops, &cpsat_config, &probe_ctx, base, spec) {
                 Ok((report, result)) => {
@@ -1906,6 +1908,7 @@ impl SsaTickTockKernelBuilder {
                 cse_groups: cse_groups_ref,
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
                 zero_reserved: ctx.zero_vreg.is_some(),
+                alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
                 ..Default::default()
             },
             Some(!greedy_budget_exceeded),
@@ -1929,6 +1932,19 @@ impl SsaTickTockKernelBuilder {
             if idx < cpsat_result.cycle_assignments.len() {
                 op.cycle = cpsat_result.cycle_assignments[idx];
             }
+        }
+        // Alternative groups: splice in the chosen implementations before anything reads the
+        // program (checks, address assignment, lowering).
+        if let Err(e) = crate::cpsat_scheduler::alt_groups::apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &ctx.alt_groups,
+            &cpsat_result.cycle_assignments,
+            cpsat_result.alt_resolution.as_ref(),
+        ) {
+            let error = KernelBuilderError::Other(e);
+            export_partial_result_on_error_safe(&ctx, &error);
+            return Err(error);
         }
 
         // Post-solve check: every vstore must be scheduled after its value's producer (cycle[vstore] >= cycle[producer] + 1).
@@ -2028,7 +2044,12 @@ impl SsaTickTockKernelBuilder {
         }
 
         // Capture CP-SAT extra results (bulk-move, constraints, etc.)
-        let ssa_cycle_assignments = cpsat_result.cycle_assignments.clone();
+        // Indexed like `ctx.ops` (the resolved program when groups were offered)
+        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some() {
+            ctx.ops.iter().map(|op| op.cycle).collect()
+        } else {
+            cpsat_result.cycle_assignments.clone()
+        };
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx.ops
             .iter()
             .map(|o| (o.id, o.dep_ids.iter().copied().collect()))
