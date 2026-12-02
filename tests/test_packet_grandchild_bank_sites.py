@@ -113,3 +113,21 @@ def test_shared_child_bank_sites_survive_refinement_and_replay():
     kwargs = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan)
     assert kwargs[key] == [(6, 1), (6, 2)]
     assert json.loads(kwargs["run_options_json"])[key] == sites
+
+
+def test_dedicated_child_and_sink_options_replay():
+    plan = {
+        "access": ["bits-flow"] * 5 + ["gather"] * 3,
+        "transform": ["packet-grandchild-bank"],
+        "packet_grandchild_shared_sink": True,
+        "packet_child_shared_bank_sites": [[6, 1]],
+        "packet_child_dedicated_bank": True,
+        "relax_dead_sink_waw": True,
+    }
+    seed = seed_memory_options(plan, EMISSION_DEFAULTS, TRANSFORM_RULES)
+    kwargs = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan)
+    recorded = json.loads(kwargs["run_options_json"])
+    for key in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+        assert seed[key] is kwargs[key] is recorded[key] is True
+    with pytest.raises(ValueError, match="requires"):
+        args_to_build_kwargs(packet_child_dedicated_bank=True)

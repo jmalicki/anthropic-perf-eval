@@ -1957,6 +1957,10 @@ pub struct CompilerConfig {
     pub packet_grandchild_bank_limit: Option<usize>,
     /// Reuse the same leased discard window across disjoint packet reload banks.
     pub packet_grandchild_shared_sink: bool,
+    /// Route selected children through a distinct reload bank.
+    pub packet_child_dedicated_bank: bool,
+    /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
+    pub relax_dead_sink_waw: bool,
     /// Child selectors borrowing the bank and first route of a matched grandchild.
     pub packet_child_shared_bank_sites: Vec<(usize, usize)>,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
@@ -2221,6 +2225,8 @@ impl Default for CompilerConfig {
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
             packet_grandchild_shared_sink: false,
+            packet_child_dedicated_bank: false,
+            relax_dead_sink_waw: false,
             packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,
@@ -2486,6 +2492,9 @@ impl KernelConfig {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
             }
+        }
+        if self.compiler.packet_child_dedicated_bank && self.compiler.packet_child_shared_bank_sites.is_empty() {
+            return Err("packet_child_dedicated_bank requires selected child sites".into());
         }
         if !self.compiler.packet_child_shared_bank_sites.is_empty() {
             let mut seen = std::collections::HashSet::new();
