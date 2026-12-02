@@ -1,0 +1,391 @@
+//! CP-SAT may replace a scalar broadcast with eight stores and a vector reload.
+//! The greedy hint stays on the unmodified program. All staged sites borrow one
+//! proven window and share its ordinary, optional address-producing operations.
+
+use super::graph::SsaGraph;
+use super::memory_bank_select::Window;
+use super::temporary_memory::TemporaryMemory;
+use super::values::{Address, MemoryLayout, ValueFacts};
+use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+use crate::kernel_builder::memory_contract::FinalRule;
+use crate::kernel_builder::pipeline::PipelineContext;
+use crate::kernel_builder::SsaProgram;
+use crate::types::{Engine, MemEdgeKind, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+
+pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<usize, String> {
+    let limit = ctx.config.compiler.broadcast_reload_limit;
+    if limit == 0 {
+        return Ok(0);
+    }
+    let n_nodes = ctx.config.compiler.transform_n_nodes.ok_or("broadcast reload requires a tree shape")?;
+    let batch = ctx.config.compiler.transform_batch_size.ok_or("broadcast reload requires a batch shape")?;
+    let contract = ctx.memory_contract.as_ref().ok_or("broadcast reload requires a memory contract")?;
+    let program = SsaProgram {
+        ops: ctx.ops.clone(),
+        vreg_def: ctx.vreg_def.clone(),
+        vreg_count: ctx.vreg_count,
+        const_alternatives: vec![],
+        zero_vreg: ctx.zero_vreg,
+        vector_group_lanes: ctx.vector_group_lanes.clone(),
+    };
+    if program.ops.iter().any(|op| op.opcode == Opcode::DebugPrint) {
+        return Ok(0);
+    }
+    let memory = match TemporaryMemory::analyze_broadcast_windows(&program, n_nodes, batch) {
+        Ok(memory) => memory,
+        Err(reason) => {
+            eprintln!("  Broadcast reload: {}", reason.0);
+            return Ok(0);
+        }
+    };
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let layout = MemoryLayout::problem_with_tree(n_nodes, batch);
+    let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    let candidates: Vec<_> = graph
+        .ops
+        .iter()
+        .enumerate()
+        .filter_map(|(i, op)| {
+            let dest = op.dest?;
+            let [Operand::VReg(source)] = op.srcs.as_slice() else { return None };
+            if op.opcode != Opcode::Vbroadcast
+                || source.is_vector()
+                || !dest.is_vector()
+                || graph.group_lanes(dest).is_some()
+                || graph.is_kept_live(dest)
+                || op.keep_live.as_ref().is_some_and(|values| !values.is_empty())
+                || op.trace_id.is_some()
+                || graph.readers(i).is_empty()
+                || graph.readers(i).iter().any(|&reader| graph.ops[reader].delta_vreg == Some(dest))
+            {
+                return None;
+            }
+            Some((i, *source, dest))
+        })
+        .collect();
+
+    // An unused slice is legal only where the unchanged contract explicitly
+    // permits final overwrites. Otherwise require the original covering store.
+    let unused_offset = memory.unused_vector_offset(layout.indices_word);
+    let mut first_rejection = None;
+    let placement = candidates.iter().find_map(|&(at, _, _)| {
+        if let Some(offset) = unused_offset {
+            let location = MemLocation::block(MemRegion::Indices, offset, VLEN as u32);
+            let regions = contract.regions.regions_of(&location);
+            if !regions.is_empty()
+                && regions.iter().all(|name| {
+                    contract.contract.may_write(name)
+                        && contract.contract.rule(name).is_some_and(|rule| rule.final_rule == FinalRule::MayOverwrite)
+                })
+                && !graph.ops[at..].iter().any(is_observer)
+            {
+                if let Some((base, _)) =
+                    address_before(&graph, &facts, at, Address { word: layout.indices_word, offset: 0 })
+                {
+                    return Some((at, Window { base, location }, None));
+                }
+            }
+        }
+        [(MemRegion::Indices, layout.indices_word), (MemRegion::Values, layout.values_word)].into_iter().find_map(
+            |(region, word)| {
+                let (base, _) = address_before(&graph, &facts, at, Address { word, offset: 0 })?;
+                memory.vector_lease_offsets(word, at).into_iter().find_map(|offset| {
+                    let location = MemLocation::block(region, offset, VLEN as u32);
+                    let regions = contract.regions.regions_of(&location);
+                    if regions.is_empty() || !regions.iter().all(|name| contract.contract.may_write(name)) {
+                        return None;
+                    }
+                    let restore = match memory.lease(location, at..at) {
+                        Ok(lease) => lease.overwrite_index,
+                        Err(reason) => {
+                            first_rejection.get_or_insert(reason.0);
+                            return None;
+                        }
+                    };
+                    if graph.ops[restore].mem_loc != Some(location) || graph.ops[at..restore].iter().any(is_observer) {
+                        return None;
+                    }
+                    Some((at, Window { base, location }, Some(restore)))
+                })
+            },
+        )
+    });
+    let Some((first, window, restore)) = placement else {
+        eprintln!("  Broadcast reload: no certified physical window for {} live broadcasts", candidates.len());
+        if let Some(reason) = first_rejection {
+            eprintln!("  Broadcast reload: first lease rejection: {reason}");
+        }
+        return Ok(0);
+    };
+    let selected: Vec<_> = candidates
+        .into_iter()
+        .filter(|&(at, _, _)| first <= at && restore.is_none_or(|end| at < end))
+        .take(limit)
+        .collect();
+
+    let mut next_id = graph.ops.iter().map(|op| op.id).max().unwrap_or(0) + 1;
+    let mut next_vreg = ctx.vreg_count;
+    let mut fresh = |vector| {
+        let v = if vector { VReg::vector(next_vreg) } else { VReg::scalar(next_vreg) };
+        next_vreg += 1;
+        v
+    };
+    let mut setup = Vec::new();
+    let addresses = address_ops(&graph, &facts, &layout, first, window, &mut next_id, &mut fresh, &mut setup);
+    let mut earlier_staged_loads = Vec::new();
+    for (at, source, dest) in selected.iter().copied() {
+        let original = &graph.ops[at];
+        let mut staged = Vec::new();
+        for (lane, &(address, address_id)) in addresses.iter().enumerate() {
+            let offset = window.location.word_range().0 + lane as i64;
+            let location = MemLocation::block(window.location.region, offset, 1);
+            let mut store = new_op(
+                &mut next_id,
+                original,
+                Engine::Store,
+                Opcode::Store,
+                None,
+                vec![Operand::VReg(address), Operand::VReg(source)],
+            );
+            store.dep_ids = original.dep_ids.clone();
+            store.dep_ids.insert(address_id);
+            store.mem_loc = Some(location);
+            for prior in &graph.ops[..at] {
+                if is_observer(prior) || prior.mem_loc.is_some_and(|loc| loc.may_alias(&location)) {
+                    let kind =
+                        if is_observer(prior) || prior.writes_memory() { MemEdgeKind::Waw } else { MemEdgeKind::War };
+                    store.mem_deps.push((prior.id, kind));
+                }
+            }
+            store.mem_deps.extend(earlier_staged_loads.iter().map(|&id| (id, MemEdgeKind::War)));
+            if let Some(restore) = restore {
+                ctx.ops[restore].mem_deps.push((store.id, MemEdgeKind::Waw));
+            }
+            staged.push(store);
+        }
+        let output = fresh(true);
+        let mut load = new_op(
+            &mut next_id,
+            original,
+            Engine::Load,
+            Opcode::Vload,
+            Some(output),
+            vec![Operand::VReg(addresses[0].0)],
+        );
+        load.dep_ids.insert(addresses[0].1);
+        load.mem_loc = Some(window.location);
+        load.mem_deps.extend(staged.iter().map(|op| (op.id, MemEdgeKind::Raw)));
+        if let Some(restore) = restore {
+            ctx.ops[restore].mem_deps.push((load.id, MemEdgeKind::War));
+        }
+        earlier_staged_loads.push(load.id);
+        staged.push(load);
+        ctx.alt_groups.push(AltGroup {
+            inline_ops: vec![original.id],
+            outputs: vec![dest],
+            implementations: vec![
+                AltImpl { name: "vbroadcast".into(), ops: vec![], outputs: vec![dest] },
+                AltImpl { name: "store-reload".into(), ops: staged, outputs: vec![output] },
+            ],
+        });
+    }
+    for op in &setup {
+        ctx.vreg_def.insert(op.dest.expect("address output"), op.id);
+    }
+    ctx.ops.splice(first..first, setup);
+    ctx.vreg_count = next_vreg;
+    eprintln!(
+        "  Broadcast reload: {} offers on {} +{}, restore op {:?}",
+        selected.len(),
+        window.location.region.as_str(),
+        window.location.word_range().0,
+        restore.map(|i| graph.ops[i].id)
+    );
+    Ok(selected.len())
+}
+
+fn is_observer(op: &SsaOp) -> bool {
+    matches!(op.opcode, Opcode::Pause | Opcode::DebugPrint)
+}
+
+fn new_op(
+    id: &mut usize,
+    original: &SsaOp,
+    engine: Engine,
+    opcode: Opcode,
+    dest: Option<VReg>,
+    srcs: Vec<Operand>,
+) -> SsaOp {
+    let mut op = SsaOp::new(*id, engine, opcode, dest, srcs);
+    *id += 1;
+    op.source_info = original.source_info.clone();
+    op.region = original.region;
+    // Setup producers are absent from every inline hint.
+    op.cycle = 0;
+    op
+}
+
+fn address_before(graph: &SsaGraph, facts: &ValueFacts, at: usize, address: Address) -> Option<(VReg, usize)> {
+    graph.ops[..at].iter().find_map(|op| {
+        let dest = op.dest?;
+        std::iter::once(dest)
+            .chain(graph.group_lanes(dest).into_iter().flatten().copied())
+            .find(|&v| v.is_scalar() && facts.address(graph, v) == Some(address))
+            .map(|v| (v, op.id))
+    })
+}
+
+fn address_ops(
+    graph: &SsaGraph,
+    facts: &ValueFacts,
+    layout: &MemoryLayout,
+    at: usize,
+    window: Window,
+    next_id: &mut usize,
+    fresh: &mut impl FnMut(bool) -> VReg,
+    setup: &mut Vec<SsaOp>,
+) -> Vec<(VReg, usize)> {
+    let word = if window.location.region == MemRegion::Indices { layout.indices_word } else { layout.values_word };
+    let (_, base_id) = address_before(graph, facts, at, Address { word, offset: 0 }).expect("window base is defined");
+    (0..VLEN)
+        .map(|lane| {
+            let offset = window.location.word_range().0 + lane as i64;
+            if let Some(address) = address_before(graph, facts, at, Address { word, offset }) {
+                return address;
+            }
+            let (delta, delta_id) = graph.ops[..at]
+                .iter()
+                .find_map(|op| {
+                    let v = op.dest?;
+                    (v.is_scalar() && facts.value(graph, v) == Some(offset)).then_some((v, op.id))
+                })
+                .unwrap_or_else(|| {
+                    let delta = fresh(false);
+                    let constant = new_op(
+                        next_id,
+                        &graph.ops[at],
+                        Engine::Load,
+                        Opcode::Const,
+                        Some(delta),
+                        vec![Operand::Imm(offset)],
+                    );
+                    let id = constant.id;
+                    setup.push(constant);
+                    (delta, id)
+                });
+            let address = fresh(false);
+            let mut add = new_op(
+                next_id,
+                &graph.ops[at],
+                Engine::Alu,
+                Opcode::Add,
+                Some(address),
+                vec![Operand::VReg(window.base), Operand::VReg(delta)],
+            );
+            add.dep_ids.extend([base_id, delta_id]);
+            let id = add.id;
+            setup.push(add);
+            (address, id)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cpsat_scheduler::{schedule_ssa_cpsat, SsaCpsatConfig, SsaCpsatHints};
+    use crate::kernel_builder::memory_contract::benchmark::{frame_preserving, BenchmarkRegions};
+    use crate::kernel_builder::pipeline::{PipelineConfig, StoreContract};
+
+    fn test_program() -> PipelineContext {
+        let s = VReg::scalar;
+        let v = VReg::vector;
+        let r = |value| Operand::VReg(value);
+        let mut ops = vec![
+            SsaOp::new(0, Engine::Load, Opcode::Const, Some(s(0)), vec![Operand::Imm(6)]),
+            SsaOp::new(1, Engine::Load, Opcode::Load, Some(s(1)), vec![r(s(0))]),
+            SsaOp::new(2, Engine::Load, Opcode::Const, Some(s(2)), vec![Operand::Imm(19)]),
+            SsaOp::new(3, Engine::Valu, Opcode::Vbroadcast, Some(v(3)), vec![r(s(2))]),
+            SsaOp::new(4, Engine::Load, Opcode::Const, Some(s(4)), vec![Operand::Imm(27)]),
+            SsaOp::new(5, Engine::Valu, Opcode::Vbroadcast, Some(v(5)), vec![r(s(4))]),
+            SsaOp::new(6, Engine::Valu, Opcode::Xor, Some(v(6)), vec![r(v(3)), r(v(5))]),
+            SsaOp::new(7, Engine::Store, Opcode::Vstore, None, vec![r(s(1)), r(v(6))]),
+        ];
+        ops[0].produces_constant = Some(6);
+        ops[1].mem_loc = Some(MemLocation::block(MemRegion::Header, 6, 1));
+        ops[7].mem_loc = Some(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        let vreg_def = ops.iter().filter_map(|op| Some((op.dest?, op.id))).collect();
+        crate::kernel_builder::emit_ssa::compute_ssa_dependencies(&mut ops, &vreg_def, None, None);
+        let program = SsaProgram {
+            ops,
+            vreg_def,
+            vreg_count: 8,
+            const_alternatives: vec![],
+            zero_vreg: None,
+            vector_group_lanes: Default::default(),
+        };
+        let mut config = PipelineConfig::default();
+        config.compiler.broadcast_reload_limit = 2;
+        config.compiler.transform_batch_size = Some(VLEN);
+        config.compiler.transform_n_nodes = Some(31);
+        let mut ctx = PipelineContext::new(program, config);
+        ctx.memory_contract = Some(StoreContract {
+            contract: frame_preserving(),
+            regions: std::sync::Arc::new(BenchmarkRegions { n_nodes: 31, batch_size: VLEN }),
+        });
+        ctx
+    }
+
+    #[test]
+    fn staged_broadcasts_share_setup_and_restore_after_both_reloads() {
+        for encoding in [0, 1] {
+            let mut ctx = test_program();
+            assert_eq!(offer(&mut ctx).unwrap(), 2);
+            let mut result = schedule_ssa_cpsat(
+                &ctx.ops,
+                SsaCpsatConfig { deterministic_time_limit: Some(2.0), verbose: false, ..Default::default() },
+                SsaCpsatHints {
+                    alt_groups: Some(&ctx.alt_groups),
+                    force_alt_implementation: Some(encoding),
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap()
+            .expect("broadcast control must be feasible");
+            crate::cpsat_scheduler::alt_groups::apply_resolution(
+                &mut ctx.ops,
+                &mut ctx.vreg_def,
+                &ctx.alt_groups,
+                Some(&ctx.vector_group_lanes),
+                &result.cycle_assignments,
+                result.alt_resolution.as_ref(),
+                &mut result.schedule_constraints,
+            )
+            .unwrap();
+            let count = |opcode| ctx.ops.iter().filter(|op| op.opcode == opcode).count();
+            if encoding == 0 {
+                assert_eq!(ctx.ops.len(), 8);
+                assert!(ctx.ops[7].mem_deps.is_empty());
+                continue;
+            }
+            assert_eq!(count(Opcode::Vbroadcast), 0);
+            assert_eq!(count(Opcode::Store), 2 * VLEN);
+            assert_eq!(count(Opcode::Add), VLEN - 1);
+            let [first, second] = ctx.ops.iter().filter(|op| op.opcode == Opcode::Vload).collect::<Vec<_>>()[..] else {
+                panic!("expected the two staged reloads")
+            };
+            let last = ctx.ops.last().unwrap();
+            assert_eq!(first.mem_deps.iter().filter(|(_, kind)| *kind == MemEdgeKind::Raw).count(), VLEN);
+            assert_eq!(second.mem_deps.iter().filter(|(_, kind)| *kind == MemEdgeKind::Raw).count(), VLEN);
+            assert!(ctx
+                .ops
+                .iter()
+                .filter(|op| op.opcode == Opcode::Store)
+                .skip(VLEN)
+                .all(|op| op.mem_deps.contains(&(first.id, MemEdgeKind::War)) && first.cycle <= op.cycle));
+            assert_eq!(last.opcode, Opcode::Vstore);
+            assert!(last.mem_deps.contains(&(second.id, MemEdgeKind::War)) && second.cycle <= last.cycle);
+        }
+    }
+}

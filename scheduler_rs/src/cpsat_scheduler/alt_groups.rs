@@ -24,6 +24,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::kernel_builder::round_budget::ScratchAliases;
+use crate::schedule_constraints::{remap_resolved_constraints, ScheduleConstraint};
 use crate::types::{SsaOp, VReg};
 
 /// One implementation of a group.
@@ -233,9 +234,13 @@ impl Expansion {
                     format!("group {}: op {} reads {:?}, which is not a declared output", g, out[r].id, v)
                 })?;
                 let inline_def_id = out[d].id;
+                let vselect_only = out[r].vselect_only_deps.contains(&inline_def_id);
                 out[r].dep_ids.insert(inline_def_id);
                 for &(tv, def_id) in outputs {
                     out[r].dep_ids.insert(def_id);
+                    if vselect_only {
+                        out[r].vselect_only_deps.insert(def_id);
+                    }
                     output_reads.push((tv, r));
                 }
             }
@@ -243,7 +248,7 @@ impl Expansion {
         // Optional producers, transitively: an op none of whose readers is mandatory.
         let idx_of: HashMap<usize, usize> = out.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
         for (i, op) in out.iter().enumerate() {
-            for d in &op.dep_ids {
+            for d in op.dep_ids.iter().chain(&op.fma_only_deps) {
                 if let Some(&p) = idx_of.get(d) {
                     readers[p].push(i);
                 }
@@ -302,8 +307,14 @@ impl Expansion {
         for (i, op) in out.iter_mut().enumerate() {
             if self.optional[i].is_some() {
                 op.dep_ids.clear();
+                op.vselect_only_deps.clear();
+                op.fma_only_deps.clear();
+                op.mem_deps.clear();
             } else {
                 op.dep_ids.retain(|d| !opt_ids.contains(d));
+                op.vselect_only_deps.retain(|d| !opt_ids.contains(d));
+                op.fma_only_deps.retain(|d| !opt_ids.contains(d));
+                op.mem_deps.retain(|(id, _)| !opt_ids.contains(id));
             }
         }
         out
@@ -351,7 +362,11 @@ impl AltVars {
     /// Create the literals, their constraints (exactly one implementation per group; an optional
     /// producer is present iff one of its readers is) and their hint (implementation 0, every
     /// producer present iff a reader is present in the hint).
-    pub(crate) fn create(model: &mut cp_sat::builder::CpModelBuilder, exp: &Expansion) -> AltVars {
+    pub(crate) fn create(
+        model: &mut cp_sat::builder::CpModelBuilder,
+        exp: &Expansion,
+        force: Option<usize>,
+    ) -> AltVars {
         use cp_sat::builder::LinearExpr;
         let u: Vec<Vec<_>> = exp
             .groups
@@ -366,8 +381,12 @@ impl AltVars {
         for (g, lits) in u.iter().enumerate() {
             let c = model.add_exactly_one(lits.iter().copied());
             model.set_constraint_name(c, &format!("alt_one_{}", g));
+            if let Some(k) = force {
+                let c = model.add_and([lits[k]]);
+                model.set_constraint_name(c, &format!("alt_forced_{}_{}", g, k));
+            }
             for (k, &b) in lits.iter().enumerate() {
-                model.add_hint(b, i64::from(k == 0));
+                model.add_hint(b, i64::from(k == force.unwrap_or(0)));
             }
         }
         let mut presence: Vec<Option<cp_sat::builder::BoolVar>> = vec![None; exp.ops.len()];
@@ -376,7 +395,7 @@ impl AltVars {
             match o {
                 Some(Optional::Impl { g, k }) => {
                     presence[i] = Some(u[*g][*k]);
-                    hinted[i] = *k == 0;
+                    hinted[i] = *k == force.unwrap_or(0);
                 }
                 Some(Optional::Producer { .. }) => {
                     presence[i] = Some(model.new_bool_var_with_name(format!("alt_present_{}", i)));
@@ -529,7 +548,11 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
             }
         }
         // Keep only dep edges to present definers; reads of a group output follow the choice.
-        op.dep_ids.retain(|d| idx_of.get(d).is_some_and(|&p| present[p]));
+        let is_present = |d: &usize| idx_of.get(d).is_some_and(|&p| present[p]);
+        op.dep_ids.retain(is_present);
+        op.vselect_only_deps.retain(is_present);
+        op.fma_only_deps.retain(is_present);
+        op.mem_deps.retain(|(id, _)| is_present(id));
         for v in op.reads().collect::<Vec<_>>() {
             if let Some(&id) = def_of_output.get(&v) {
                 op.dep_ids.insert(id);
@@ -552,7 +575,8 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
 
 /// Apply a whole-kernel solve's alternative-group choice to the builder's program: rebuild the
 /// expansion the solve used, resolve it with the solve's cycles (program ops then template ops)
-/// and rebuild `vreg_def`. A no-op without groups.
+/// and rebuild `vreg_def`. Move the exported constraint rows to the same index space as
+/// the resolved operations and their cycles. A no-op without groups.
 pub fn apply_resolution(
     ops: &mut Vec<SsaOp>,
     vreg_def: &mut HashMap<VReg, usize>,
@@ -560,6 +584,7 @@ pub fn apply_resolution(
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     cycles: &[i32],
     resolution: Option<&AltResolution>,
+    schedule_constraints: &mut Vec<ScheduleConstraint>,
 ) -> Result<(), String> {
     let Some(res) = resolution else { return Ok(()) };
     if groups.is_empty() {
@@ -574,7 +599,9 @@ pub fn apply_resolution(
         groups.len(),
         res.absent_producers.len()
     );
-    *ops = resolve(&exp, cycles, res)?;
+    let resolved = resolve(&exp, cycles, res)?;
+    *schedule_constraints = remap_resolved_constraints(schedule_constraints, &exp.ops, &resolved)?;
+    *ops = resolved;
     // Definers follow the choice; entries of absent ops go (vector-group aliases of present
     // definers stay).
     for op in ops.iter() {
@@ -682,6 +709,34 @@ mod tests {
     }
 
     #[test]
+    fn a_selects_true_arm_stays_conditional_through_alternative_outputs() {
+        let (mut ops, group) = program();
+        let v = VReg::vector;
+        let mut select = op(6, Engine::Flow, Opcode::SelectChoice, Some(v(6)), &[v(1), v(4), v(3)], &[1, 4, 3]);
+        select.delta_vreg = Some(v(2));
+        select.vselect_only_deps.insert(4);
+        select.fma_only_deps.insert(2);
+        ops[4].srcs[0] = Operand::VReg(v(6));
+        ops[4].dep_ids = BTreeSet::from([6]);
+        ops.insert(4, select);
+
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
+        assert_eq!(exp.ops[4].vselect_only_deps, BTreeSet::from([4, 102]));
+        assert_eq!(exp.output_reads, vec![(v(102), 4)]);
+        assert!(exp.relaxed_ops()[4].vselect_only_deps.is_empty());
+
+        let cycles = vec![0; exp.ops.len()];
+        for (implementation, true_arm) in [(0, 4), (1, 102)] {
+            let out =
+                resolve(&exp, &cycles, &AltResolution { chosen: vec![implementation], ..Default::default() }).unwrap();
+            let select = out.iter().find(|op| op.id == 6).unwrap();
+            assert_eq!(select.vselect_only_deps, BTreeSet::from([true_arm]));
+            assert_eq!(select.deps_of_chosen_form(false).collect::<BTreeSet<_>>(), BTreeSet::from([1, 3, true_arm]));
+            assert_eq!(select.deps_of_chosen_form(true).collect::<BTreeSet<_>>(), BTreeSet::from([1, 2, 3]));
+        }
+    }
+
+    #[test]
     fn invalid_groups_are_refused() {
         let (ops, mut group) = program();
         group.inline_ops = vec![99];
@@ -779,6 +834,53 @@ mod tests {
         assert!(Expansion::build(&ops, &[group], &is_store, Some(&aliases))
             .unwrap_err()
             .contains("unsupported vector-group alias"));
+    }
+
+    #[test]
+    fn schedule_rows_follow_resolved_ops_after_removal_and_template_insertion() {
+        use crate::schedule_constraints::{check_schedule_constraints, ScheduleConstraint::*};
+
+        let (mut ops, group) = program();
+        let v = VReg::vector;
+        // This producer is only used by the inline op. Both are absent on implementation 1.
+        ops[3].srcs[1] = Operand::VReg(v(7));
+        ops[3].dep_ids.remove(&2);
+        ops[3].dep_ids.insert(7);
+        ops.insert(0, op(7, Engine::Load, Opcode::Vload, Some(v(7)), &[], &[]));
+        let mut vreg_def = ops.iter().filter_map(|op| op.dest.map(|d| (d, op.id))).collect();
+        let resolution = AltResolution { chosen: vec![1], absent_producers: BTreeSet::from([0]) };
+        // Expanded IDs: [7, 1, 2, 3, 4, 5, 101, 102].
+        let cycles = [0, 0, 0, 0, 1, 3, 1, 2];
+        let mut rows = vec![
+            Domain { idx: 0, lb: 0, ub: 1 },
+            Domain { idx: 4, lb: 1, ub: 4 },
+            Domain { idx: 6, lb: 1, ub: 2 },
+            Precedence { consumer_idx: 4, dep_idx: 1, result_offset: 1, dep_is_shifted: false },
+            Precedence { consumer_idx: 5, dep_idx: 4, result_offset: 1, dep_is_shifted: false },
+            Precedence { consumer_idx: 5, dep_idx: 7, result_offset: 1, dep_is_shifted: false },
+            Precedence { consumer_idx: 7, dep_idx: 1, result_offset: 0, dep_is_shifted: true },
+            Ordering { before_idx: 0, after_idx: 5 },
+            Ordering { before_idx: 1, after_idx: 4 },
+            Ordering { before_idx: 1, after_idx: 7 },
+        ];
+
+        apply_resolution(&mut ops, &mut vreg_def, &[group], None, &cycles, Some(&resolution), &mut rows).unwrap();
+
+        assert_eq!(ops.iter().map(|op| op.id).collect::<Vec<_>>(), [1, 2, 3, 101, 102, 5]);
+        assert_eq!(
+            rows,
+            [
+                Domain { idx: 3, lb: 1, ub: 2 },
+                Precedence { consumer_idx: 5, dep_idx: 4, result_offset: 1, dep_is_shifted: false },
+                Precedence { consumer_idx: 4, dep_idx: 0, result_offset: 0, dep_is_shifted: true },
+                Ordering { before_idx: 0, after_idx: 4 },
+            ]
+        );
+        let mut resolved_cycles: Vec<_> = ops.iter().map(|op| op.cycle).collect();
+        assert!(check_schedule_constraints(&ops, &resolved_cycles, &HashMap::new(), &rows).is_ok());
+        resolved_cycles[5] -= 1;
+        let violation = check_schedule_constraints(&ops, &resolved_cycles, &HashMap::new(), &rows).unwrap_err();
+        assert_eq!(violation.constraint, rows[1]);
     }
 }
 
