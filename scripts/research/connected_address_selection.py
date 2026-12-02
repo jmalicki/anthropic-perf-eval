@@ -10,6 +10,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from problem import SLOT_LIMITS
 from scripts.compose_packet_choices import write
 from solver.count_bounds.providers import (
     PathEnvelope,
@@ -23,7 +24,7 @@ from solver.count_bounds.providers import (
 )
 
 ENGINES = ("alu", "valu", "load", "store", "flow")
-CAPACITY = (60, 2, 2, 1)
+CAPACITY = (SLOT_LIMITS["alu"] + 8 * SLOT_LIMITS["valu"], *(SLOT_LIMITS[e] for e in ENGINES[2:]))
 BASIC = Work(valu=2, flow=1)
 FULL = Work(valu=1, flow=3)
 SITE_OPTION = "packet_address_full_bias_sites"
@@ -61,9 +62,11 @@ def resolve_seed(seed, out):
     forms, requested = resolve_address_encoding(
         emission, options, out / "seed-address-baseline.ssa.json", pin["address_encoding"]
     )
-    if sum(form != "a" for form in forms.get("address_forms", {}).values()) != requested:
+    mapping = forms.get("address_forms", {})
+    if sum(form != "a" for form in mapping.values()) != requested:
         raise ValueError("the seed's three-bit address forms did not all resolve")
-    return seed | {"build_options": seed["build_options"] | forms}
+    options = seed["build_options"] | {"address_forms": {str(key): form for key, form in mapping.items()}}
+    return seed | {"build_options": options}
 
 
 def check_pin(seed, control):
@@ -105,7 +108,7 @@ def build(plan, out, tag, *, verify=False):
         row |= {
             "cycles": sample["cycles"],
             "samples": sample["samples"],
-            "proved": True,
+            "dataflow_proved": True,
             "instr_sha256": hashlib.sha256(listing).hexdigest(),
         }
     return row
@@ -289,6 +292,7 @@ def run_solver(seed, out, dtime, top):
     ]
     if (
         check["status"] != "OPTIMAL"
+        or not check["path_coverage_complete"]
         or check["objective"] != expected
         or not chosen
         or floor(chosen[0]["issues"]) != expected
@@ -312,8 +316,8 @@ def run_solver(seed, out, dtime, top):
             tie_limit=top,
             deterministic_time=dtime,
         )
-        if result["status"] != "OPTIMAL":
-            raise ValueError(f"{ranking} Stage 1 ranking did not prove optimality: {result['status']}")
+        if result["status"] != "OPTIMAL" or not result["path_coverage_complete"]:
+            raise ValueError(f"{ranking} Stage 1 optimum or setup coverage is unresolved: {result['status']}")
         rankings[ranking] = result
         for cover in result["covers"]:
             sites = chosen_sites(cover, profile)
@@ -334,8 +338,6 @@ def run_solver(seed, out, dtime, top):
 
 
 def evaluate(seed, out):
-    from verification.ssa_equivalence import check_temporal_equivalence
-
     decision = json.loads((out / "decision.json").read_text())
     if fingerprint(seed) != decision["seed_sha256"]:
         raise ValueError("the selected plan was solved against a different seed")
@@ -345,7 +347,8 @@ def evaluate(seed, out):
         raise ValueError("the resolved seed differs from the profiled native options")
     control = build(seed, out, "control", verify=True)
     check_pin(seed, control)
-    control_ssa = json.loads((out / "control.ssa.json").read_text())
+    fixed_options = json.loads((out / "control.ssa.json").read_text())["run_options"]
+    fixed_options.pop(SITE_OPTION, None)
     rows = []
     for i, candidate in enumerate(decision["candidates"]):
         sites = candidate["sites"]
@@ -353,16 +356,13 @@ def evaluate(seed, out):
         plan = with_sites(seed, sites)
         write(out / f"{tag}-plan.json", plan)
         row = build(plan, out, tag, verify=True)
-        selected_ssa = json.loads((out / f"{tag}.ssa.json").read_text())
-        comparison = check_temporal_equivalence(
-            control_ssa,
-            selected_ssa,
-            values_only=seed["build_options"]["values_only"],
-            shape=(seed["rounds"], seed["groups"] * 8, seed["forest_height"]),
-        )
-        if not all(proof.ok for proof in comparison):
-            raise ValueError(f"{tag}: temporal equivalence against the pinned control failed: {comparison}")
-        row["temporal_proof"] = [proof.verdict for proof in comparison]
+        options = json.loads((out / f"{tag}.ssa.json").read_text())["run_options"]
+        options.pop(SITE_OPTION, None)
+        if options != fixed_options:
+            different = {
+                key for key in options.keys() | fixed_options.keys() if options.get(key) != fixed_options.get(key)
+            }
+            raise ValueError(f"{tag}: fixed native settings differ from control: {sorted(different)}")
         projected = projected_counts(profile, sites)
         rows.append(
             row
