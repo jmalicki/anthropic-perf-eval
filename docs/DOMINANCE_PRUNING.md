@@ -201,7 +201,7 @@ UNSOUND-REMOVED (section 2). The other columns:
 | 1 | Sorted lanes (`--cpsat-lane-model sorted`) | 5 | model.rs section 6, `CpsatLaneModel` | 8! lane permutations per shiftable op | Pattern: any vector op run as scalar lanes, with no row tying lane i to a lane-specific producer | off | PROVED-CLASS | Per row shape: `LANE-sort-dag`, `LANE-network-sorts`. Composition over the whole model is argued (one row shape at a time) and backed by a structural test, tests/test_cpsat_lane_model.py, which checks that every lane row of real exported models has a proved shape; docs/CPSAT_LANE_MODEL.md |
 | 2 | Pinned lanes of unshifted ops | 5 | same | Free lanes of unshifted ops | Pattern: same | off | PROVED-CLASS | `LANE-pin-dag`, `LANE-pin-unconditional-precedence`; composition as row 1 |
 | 3 | Sorted and pinned | 5 | same | Both | Pattern: same | off | PROVED-CLASS | `LANE-sorted-pinned-dag`; composition as row 1 |
-| 4 | Checked group symmetry: one anchor per identical group, in a chain | 3 (detect), 5 (rows) | cpsat_scheduler/group_symmetry.rs | Group permutations | Pattern: groups isomorphic including encodings and latencies (checked mechanically per instance) | off | CHECKED-INSTANCE | `GS1-anchor-chain` (80 random small instances); sorting argument in the docstring |
+| 4 | Checked group symmetry: one anchor per identical group, in a chain | 3 (detect), 5 (rows) | cpsat_scheduler/group_symmetry.rs | Group permutations | Pattern: groups isomorphic including encodings and latencies (checked mechanically per instance) | off | ARGUED | The sorting argument is Z3-proved for every orbit size, given premise P: `GSC1-conjugation`, `GSC2-lex-descent`, `GSC3-orbits-independent` in verification/group_symmetry_class.py. P says that each pair the check accepts gives a swap that is an automorphism of the model, and it is a code audit (table in that file), so the row stays ARGUED. P was false before the fix: `GSC-keep-live-reader` has an instance the check accepted where the chain raises the optimum from 3 to 4. The reason is that keep_live and delta reads by an op outside the groups were not compared. The fix compares every scratch reader with its role. Tests: `GS1-anchor-chain` (random instances, no scratch) |
 | 5 | Declared symmetry rows `sym_ord_*`, `sym_lex_*` | 5 | model.rs:1109, 1178 | Orders inside ordering groups; one anchor per round | Kernel-specific (emission-declared groups) | **on** | HEURISTIC | BUGS.md "Emission-declared symmetry rows are not justified"; `GS2`, `GS3` (SAT) |
 | 6 | Symmetry-aware ASAP tightening from the declared ordering | 3 | bounds.rs:1015 | Early cycles | Kernel-specific; inherits row 5 | **on** | HEURISTIC | CLAUDE.md `--asap-alap-tightening` |
 | 7 | Resource-aware issue-cycle bounds (`energetic`) | 3 | resource_bounds.rs | Early and late cycles | Pattern: unit-task DAGs with these op kinds. Constants count no slot, which covers ALU alternatives as a relaxation | **on** | CHECKED-INSTANCE | `RB1-bounds-sound` (random graphs) |
@@ -240,8 +240,8 @@ UNSOUND-REMOVED (section 2). The other columns:
 | Status | Rows | Count |
 |---|---|---|
 | PROVED-CLASS | 1, 2, 3, 14, 16 | 5 |
-| CHECKED-INSTANCE | 4, 7, 8 | 3 |
-| ARGUED | 13, 20 | 2 |
+| CHECKED-INSTANCE | 7, 8 | 2 |
+| ARGUED | 4, 13, 20 | 3 |
 | HEURISTIC | 5, 6, 12, 15, 18, 19, 21-36 | 22 |
 | UNSOUND-REMOVED | 9, 10, 11, 17 | 4 |
 
