@@ -142,7 +142,31 @@ def child(spec: dict) -> None:
     )
     row["proved"] = "PROVED" in proof.stdout
     row["kernel"], row["scheduler_json"] = str(kernel), str(ssa)
+    row["ssa_counts"] = ssa_counts(str(ssa))
+    row["kernel_slots_delta_note"] = "engines = issued kernel slots (after shifts); ssa_counts = emitted ops"
     print("RESULT " + json.dumps(row), flush=True)
+
+
+def ssa_counts(scheduler_json: str) -> dict:
+    """Emitted SSA ops by engine and by engine:opcode, before any scheduling choice (no shifts,
+    select and const choices counted once under their own engine)."""
+    ops = json.loads(Path(scheduler_json).read_text())["ssa_ops"]
+    by_engine, by_opcode = {}, {}
+    for op in ops:
+        by_engine[op["engine"]] = by_engine.get(op["engine"], 0) + 1
+        key = f"{op['engine']}:{op['opcode']}"
+        by_opcode[key] = by_opcode.get(key, 0) + 1
+    return {"engine": by_engine, "opcode": by_opcode}
+
+
+def count_delta(site: dict, control: dict) -> dict:
+    """site - control per engine and per engine:opcode, nonzero entries only."""
+    out = {}
+    for level in ("engine", "opcode"):
+        keys = set(site[level]) | set(control[level])
+        out[level] = {k: site[level].get(k, 0) - control[level].get(k, 0) for k in sorted(keys)}
+        out[level] = {k: v for k, v in out[level].items() if v}
+    return out
 
 
 def run_child(spec: dict, log_path: Path, timeout: float) -> tuple[dict, str]:
@@ -226,7 +250,7 @@ def screen(args) -> None:
         out = args.out / f"screen-r{rounds}-b{batch}"
         out.mkdir(parents=True, exist_ok=True)
         arms = {"control": control, "one-site": {**control, **one_site(batch // 8)}}
-        mins = {}
+        mins, counts = {}, {}
         for arm, options in arms.items():
             cycles = []
             for label, over in points:
@@ -248,9 +272,12 @@ def screen(args) -> None:
                 )
                 if ok:
                     cycles.append(row["cycles"])
+                    counts.setdefault(arm, row["ssa_counts"])  # emitted ops: the same at every greedy point
             mins[arm] = min(cycles) if cycles else None
         delta = None if None in mins.values() else mins["one-site"] - mins["control"]
         results[shape] = {**mins, "delta": delta}
+        if len(counts) == 2:
+            results[shape]["op_delta"] = count_delta(counts["one-site"], counts["control"])
         print(f"screen {shape}: {results[shape]}", flush=True)
     (args.out / "screen.json").write_text(json.dumps(results, indent=1))
 
@@ -305,7 +332,21 @@ def solve(args) -> None:
         else:
             verdict = "CLASS B: no proof within budget (hand to cpsat-bounds / cpsat-search)"
         results["verdict"] = verdict
+        if c.get("ssa_counts") and s.get("ssa_counts"):
+            results["op_delta"] = count_delta(s["ssa_counts"], c["ssa_counts"])
+        if c.get("engines") and s.get("engines"):
+            results["issued_slot_delta"] = {k: s["engines"][k] - c["engines"][k] for k in c["engines"]}
         print(f"verdict {args.shape} ({args.symmetry}): {verdict}", flush=True)
+        print(f"  emitted op delta (one-site - control): {results.get('op_delta')}", flush=True)
+        print(f"  issued slot delta: {results.get('issued_slot_delta')}", flush=True)
+        for arm, x in a.items():
+            print(
+                f"  {arm}: status {x.get('status')} makespan {x.get('cycles')} bound {x.get('makespan_bound')} "
+                f"dtime consumed {x.get('deterministic_time')} (budget {budget}) to-final-incumbent "
+                f"{x.get('dtime_to_final_incumbent_est')} model {x.get('model_variables')} vars / "
+                f"{x.get('model_constraints')} constraints / {x.get('model_intervals')} intervals",
+                flush=True,
+            )
     (out / "results.json").write_text(json.dumps(results, indent=1))
 
 
