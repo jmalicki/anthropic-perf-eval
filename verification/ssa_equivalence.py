@@ -901,6 +901,8 @@ class _TemporalMemory(_WrittenMemory):
                 original = self.terms.linear(delta, [(address, 1)])
                 return self.terms.xor([self.terms.mem(original), self.terms.const(mask)])
         original = self.strided_source(address)
+        if original is None:
+            original = self.boolean_field_source(address)
         if original is not None:
             return original
         if term[0] == "lin":
@@ -920,20 +922,12 @@ class _TemporalMemory(_WrittenMemory):
         starts = self.possible.get(address)
         if starts is None or len(starts) < 2 or not starts.issubset(self.words):
             return None
-        reads = []
-        common_mask = None
-        for word in sorted(starts):
-            mask, atoms = self.terms._xor_parts(self.words[word])
-            if len(atoms) != 1 or (common_mask is not None and common_mask != mask):
-                return None
-            item = self.terms.defs[next(iter(atoms))]
-            if item[0] != "mem":
-                return None
-            source = self.terms.const_value(item[1])
-            if source is None or not 0 <= source < self.end:
-                return None
-            common_mask = mask
-            reads.append((word, source))
+        words = sorted(starts)
+        values = self.immutable_sources(words)
+        if values is None:
+            return None
+        sources, common_mask = values
+        reads = list(zip(words, sources))
 
         # Solve slope * gap = difference mod 2^32. Choosing a gap with the
         # smallest power-of-two factor also covers even-stride tables.
@@ -953,6 +947,51 @@ class _TemporalMemory(_WrittenMemory):
         # This synthetic initial-memory lookup is in bounds: every possible
         # target word was checked above. The original program load remains audited.
         return self.terms.xor([self.terms.mem(original, record=False), self.terms.const(common_mask)])
+
+    def immutable_sources(self, words):
+        """Read source atoms from the current overlay, including covering overwrites."""
+        sources = []
+        mask = None
+        for word in words:
+            value = self.words.get(word)
+            if value is None:
+                return None
+            current_mask, atoms = self.terms._xor_parts(value)
+            if len(atoms) != 1 or (mask is not None and current_mask != mask):
+                return None
+            item = self.terms.defs[next(iter(atoms))]
+            if item[0] != "mem":
+                return None
+            source = self.terms.const_value(item[1])
+            if source is None or not 0 <= source < self.end:
+                return None
+            mask = current_mask
+            sources.append(source)
+        return sources, mask
+
+    def boolean_field_source(self, address):
+        """Prove an affine source map on the Boolean atoms of a packed record address."""
+        constant, coefficients = self.terms._lin_parts(address)
+        if not 1 <= len(coefficients) <= 8 or not all(self.terms.is_bool(atom) for atom in coefficients):
+            return None
+        # Index i is the assignment given by its bits in the insertion order of
+        # coefficients. Independent enumeration overapproximates correlations.
+        words = [constant % MOD]
+        for coefficient in coefficients.values():
+            words += [(word + coefficient) % MOD for word in words]
+        values = self.immutable_sources(words)
+        if values is None:
+            return None
+        sources, mask = values
+        base = sources[0]
+        weights = [(sources[1 << i] - base) % MOD for i in range(len(coefficients))]
+        predicted = [base]
+        for weight in weights:
+            predicted += [(source + weight) % MOD for source in predicted]
+        if predicted != sources:
+            return None
+        original = self.terms.linear(base, list(zip(coefficients, weights)))
+        return self.terms.xor([self.terms.mem(original, record=False), self.terms.const(mask)])
 
     def covered_affine_words(self, linear):
         _, constant, coefficients = linear

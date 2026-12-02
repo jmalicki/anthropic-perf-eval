@@ -1083,3 +1083,33 @@ def test_strided_field_requires_complete_affine_immutable_sources():
     assert memory.strided_source(lookup) is None
     del memory.words[dest + 6]
     assert memory.strided_source(lookup) is None
+
+
+def test_boolean_record_field_checks_every_physical_word():
+    layout = se.Layout.from_params(4, 32, 4)
+    t = se.NormTerms(layout, layout.sample_images(8, 0))
+    memory = se._TemporalMemory(t)
+    src = layout.forest_p + 8
+    dest = layout.indices_p
+    bits = [t.binop("&", t.mem(t.const(src + i)), t.const(1)) for i in range(2)]
+    address = t.linear(dest, list(zip(bits, [15, 3])))
+    expected = t.xor([t.mem(t.linear(src, list(zip(bits, [4, -1]))), record=False), t.const(21)])
+
+    def write(offset, source, mask=21):
+        value = t.xor([t.mem(t.const(source), record=False), t.const(mask)])
+        memory.store(t.const(dest + offset), value)
+
+    for i in range(2):
+        for j in range(2):
+            write(15 * i + 3 * j, src + 4 * i - j)
+    assert memory.strided_source(address) is None
+    assert memory.boolean_field_source(address) == expected
+    assert memory.load(address) == expected
+
+    # A nonlinear fourth corner, a changed mask, and an uncovered word must each fail.
+    write(18, src + 2)
+    assert memory.boolean_field_source(address) is None
+    write(18, src + 3, 20)
+    assert memory.boolean_field_source(address) is None
+    del memory.words[dest + 18]
+    assert memory.boolean_field_source(address) is None
