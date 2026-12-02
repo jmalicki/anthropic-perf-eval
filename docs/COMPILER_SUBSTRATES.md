@@ -33,7 +33,11 @@ kernel. "Instance" means: a fact about the tree-hash benchmark.
 - **The pattern** (section 4): every phase hands the next an *offer*: an open set of alternatives,
   a certificate for each removal, a bound pair, and a hint that never constrains. Today five
   phases commit without a certificate.
-- **Migration** (section 5): eight PR-sized steps, each output-identical, starting with the machine
+- **Classical vs solver** (section 5): today a crossover. The solver already wins as bound
+  provider, plan-level chooser and rule prover, and as scheduler below a few hundred ops; the list
+  scheduler still produces every full-size incumbent. The experiments that would move or settle the
+  cutoff are listed per problem.
+- **Migration** (section 6): eight PR-sized steps, each output-identical, starting with the machine
   model (which every reduced-ladder rung on a different width needs), the alternative-group
   interface (#327), and a phase-offer record on the sub-program entry point.
 
@@ -356,7 +360,106 @@ and the shift, with no tree, no index update, no header pointers beyond inputs.
 | S9 | its memory layout and reference | `ssa_equivalence` and `kernel_dataflow` build the tree-hash image (S9) |
 | S10 | a `ProblemInstance` (regions, layouts, presets, reference), ladder rungs | Python side works (the toy instance proves it); Rust `RegionMap` needs its `MemRegion` variants |
 
-## 5. Migration path
+## 5. Classical algorithm vs solver component
+
+The user's question, verbatim: *"this effort should also consider classical specific compiler
+algorithms vs. generalizations one can give to solvers; the underlying idea is that general solvers
+have greatly advanced over time and we should consider if the cutoff point has been reached where
+compilers use these as components rather than developing their own algorithms".*
+
+### 5.1 Where this repository stands, in both directions
+
+- **OBSERVATION (full size, the classical side wins today).** Every best 16-round kernel is a
+  greedy (list-scheduled) schedule: the incumbent 891 and its predecessors 935, 902, 895 all come
+  from Stage 1 plan search with every proposal scheduled by the shaped greedy (docs/PROGRESS.md,
+  "All of these come from Stage 1 ... No whole-program CP-SAT schedule produced any of them"). No
+  whole-program CP-SAT solve at 16 rounds has improved on its greedy start (CLAUDE.md, Performance
+  Status). The model on the 895 path has 79,744 variables, 343,045 constraints and 57,624
+  intervals for 13,347 ops (docs/CPSAT_MODEL_SIZES.md).
+- **OBSERVATION (small size, the solver wins).** At 4 rounds, batch 64, CP-SAT returned 118 cycles
+  against the greedy's 143 (FEASIBLE, deterministic time 20, `--cpsat-symmetry-rows none`;
+  docs/CPSAT_CONFIG_ABLATION.md section 10). On the cpsat-bench set (open models: no ALAP cap, no
+  declared rows), CP-SAT proves r2b16 optimal at 28; it does not prove r3b64 or r4b64 (bounds 47
+  and 66, incumbents 55 and 76; greedy 57 and 80) (docs/research/cpsat-bound-diagnosis.md on
+  `study/cpsat-bounds`, gap table). Per the coordinator, CP-SAT proves optima at 1 and 4 groups x
+  3-4 rounds in under 10 dtime and stops proving from 8 groups (r3b64: bound 53 against best 54
+  with the time-indexed root). Ladder rungs where compiler + CP-SAT match or beat public slices:
+  pending from `w1b-ladder-fixes` (not yet imported into this note; docs/research/reduced-ladder.md on main lists no compiler-vs-public MATCH yet).
+- **OBSERVATION (the solver as certifier, already winning).** The strongest lower bounds we have
+  are relaxations solved by an LP code, not classical bounds: time-indexed LP 53 / 71 at r3b64 /
+  r4b64 against capacity floors 46 / 65 and static head-tail rows 49 / 68; at 16 rounds 887 against
+  static rows 881 (same source, GLOP, validity argued and checked on each instance's own schedule).
+
+So the answer today is a crossover, not a verdict: the solver wins below a few hundred ops and as a
+bound provider at every size; the list scheduler wins as a full-size producer.
+
+### 5.2 Per problem
+
+"Guarantee" is what the method promises on its own. "Evidence here" cites this repository only.
+"Stops at" is the scale where it stops proving or stops being competitive *in this repository*.
+
+| Problem | Classical algorithm, guarantee | Solver formulation, guarantee | Evidence here | Stops at | Preprocessing that moves the cutoff | Role the loser keeps |
+|---|---|---|---|---|---|---|
+| Instruction selection / encoding choice | BURS / tree-pattern DP: optimal per tree, linear time (from memory); greedy flags: none | CP-SAT literals per op (`ConstChoice`, `SelectChoice`, shift) and per group (#327); Stage 1 count model (111-201 vars); e-graph + extraction (Denali): optimal relative to the axioms | All incumbents' encodings were chosen by CP-SAT Stage 1 (count model) plus greedy judging; the count model cannot rank near the optimum (>100 plans at or below the best score, TRANSFORM_PIPELINE_AS_BUILT.md "Selection"). Choices inside Stage 2 are CP-SAT's whenever CP-SAT runs | Count model: no size limit seen, but its *ranking* fails because capacity counts miss precedence and scratch (ARCHITECTURE.md, "Known limits") | Certified exclusion at the cutoff (GDM steps 3-4); proved dominance among forms (`feat/const-alt-dominance`); Pareto fronts instead of scalar scores (SPF) | Classical DP: candidate generation and fast cost estimates; greedy: incumbent `U` |
+| Instruction scheduling | List scheduling with priorities (our greedy + wavefront), forward-backward justification: no optimality guarantee; within 2x for identical machines (Graham, from memory) | CP-SAT with cumulatives, optional intervals, lanes: optimal for the model when it proves; time-indexed IP: stronger root, same search problem | Greedy wins at 16 rounds (891); CP-SAT wins at 4x64 (118 vs 143) and proves r2b16 | CP-SAT proves up to ~100s of ops (r2b16: 105 ops); fails to prove at 431 ops (r3b64) and fails to *improve* at 13,347 | Proved dominance (D1, D3), proved symmetry (`checked`), time-indexed bound as floor (#319), decomposition into windows / sub-programs (`window.rs`, `feat/subprogram-schedule`) with pinned boundaries (provisional results, GDM A4) | Greedy: warm start, horizon, incumbent; CP-SAT: window improver and certifier |
+| Scratch (register) allocation | Two-pass interval allocation after scheduling (`address_assign.rs`); linear scan / graph colouring in general: no optimality, fast | Scratch cumulative in CP-SAT (`words`: necessary, not sufficient for a layout; `pools`: sufficient, docs/ALLOCATION_CONJECTURES.md); placement inside the model: design only (ARCHITECTURE.md section 2) | Allocation has not been the binding problem at the incumbent (greedy peak 1,532 of 1,535 words, CPSAT_MODEL_SIZES.md); integrated placement is needed for overlapping vector windows that no allocator here expresses (ARCHITECTURE.md, "Known limits") | Untested in CP-SAT at any size for placement | Pools condition (a SCOPED GUARANTEE that turns allocation into a count); windows | Classical allocator: final placement post-pass; solver: the budget row |
+| CSE and constant materialisation | Hash-consing GVN (`pure_cse.rs`): exact for pure ops; greedy const policy (`add_imm` / load / `a + b` of live constants): none | `ConstChoice` N-way alternatives in CP-SAT; eliminable vbroadcasts (`cse_groups.rs`) | `alu-first` moved 23 of 35 load-engine constants on `path_flow90.json` and changed no cycle count without justification (CLAUDE.md, `--greedy-const-policy`); the `a + b` alternatives exist only in the greedy (section 3.1, class A) | n/a | Dominance filter on constant forms (`feat/const-alt-dominance`) to keep the alternative set small | GVN stays classical (exact, linear); the choice of form belongs to the solver |
+| Strength reduction / peephole rewriting | Hand-written rules, trusted by review | SMT-proved rules (Z3 identities in `verification/rewrites.py`, Alive-style); superoptimisation (Souper, STOKE); equality saturation (egg) | Every rewrite here (R1-R39) is a hand-found rule with a Z3 proof; none was found by a synthesizer; "RESEARCH-SYNTH" ladder rungs (hand-modelled forms + CP-SAT) do not count as compiler wins (reduced_ladder.py) | Z3 proof of one rule: seconds; one whole-program equivalence (R18 first-pass at 16 rounds) gave no verdict after 17 minutes (TRANSFORM_PIPELINE_AS_BUILT.md) | Class proofs parametric in sizes, so one proof covers every instance (WORKER_RULES "Role of Z3") | Hand rules: the source of alternatives; solver: the proof |
+| Symmetry | Hand ordering (declared `sym_ord` / `sym_lex` rows, greedy `chain_rank`): no proof | Detected isomorphism + one anchor chain per orbit (`group_symmetry.rs`, Z3 proof `verification/group_symmetry.py`) | At 4x64 (one seed, FEASIBLE): `none` 118, `checked` 126, `declared` 129 (CPSAT_CONFIG_ABLATION.md section 10). The unproved hand rows were the worst | Isomorphism check is polynomial; not measured at 16 rounds | n/a (this *is* preprocessing) | Hand ordering: none (replace it) |
+| Lower bounds | Critical path, capacity floor, head/tail (`makespan_rows.rs`, Z3-proved): valid, weak | Time-indexed LP (GLOP), CP-SAT's own LP + cuts | LP 53 vs floor 46 (r3b64), 887 vs 881 (16 rounds); CP-SAT's internal bound 47 at r3b64, *weaker* than the LP and flat from dtime 5 to 60 | Exact TI LP: r6b64 (1,018 ops); bucketed form reaches 16 rounds in 7-10 minutes per horizon | Bucketing (still valid), fixed heads/tails | Classical bounds: cheap floors and sanity checks |
+
+### 5.3 Literature on the cutoff itself
+
+| Work | What it shows about the cutoff | Status |
+|---|---|---|
+| Wilken, Liu, Heffernan, PLDI 2000, doi:10.1145/349299.349318 | IP with graph transformations schedules basic blocks optimally in reasonable time, reported up to about 1,000 instructions | Abstract-level, verified by search; full text not read |
+| Malik, McInnes, van Beek (ICTAI 2006; IJAIT 2007); Malik PhD thesis 2008 | CP scheduler for multiple-issue basic blocks; thesis abstract: optimal and "fast enough for production compilers", basic-block scheduling solved for 97.5% of SPEC 2000 blocks; scaling came from model and propagation improvements | Abstracts verified by search |
+| Unison, Castañeda Lozano, Carlsson, Hjort Blindell, Schulte, TOPLAS 41(3) 2019, doi:10.1145/3332373 | Integrated CP allocation + scheduling solves functions optimally up to 946 instructions under a time limit (earlier version: 647 optimal, improved up to 874); beats sequential optimal phases by 0.7-7.2% | Abstract verified by search (arXiv 1804.02452); Table 4 via GDM section 6.3 |
+| Goodwin and Wilken 1996 (0-1 IP global register allocation) | First practical combinatorial allocator; slower than heuristics; Appel and George's draft notes it can take hundreds of seconds on large procedures | Verified through a survey (arXiv 1409.7628) and the Appel-George draft; original not read |
+| Appel and George, optimal spilling (ILP for spills, heuristic colouring) | Split the problem: solver where it pays (spilling), classical where it is fast (coalescing / colouring) | Draft verified; venue not confirmed |
+| PBQP allocation (Scholz and Eckstein LCTES 2002; Hames and Scholz 2006), shipped in LLVM since 2.4 | A solver formulation in a production compiler, with a *heuristic* PBQP solver; on AArch64 17% slower compile, about 1% slower code than LLVM's greedy allocator (2014 LLVM dev meeting slides) | Verified by search (LLVM source header, slides) |
+| Denali, PLDI 2002 | E-graph of axiom-equivalent forms + SAT for the cycle-level choice; optimal relative to the axioms; high running time | Verified (section 4.3) |
+| egg (POPL 2021); Cranelift ægraph (EGRAPHS 2023 talk) | Equality saturation as a component; Cranelift ships an acyclic e-graph mid-end that replaced its separate GVN / LICM / rematerialisation passes, but does not run full saturation | Verified by search |
+| Souper (Sasnauskas et al., arXiv 1711.04422) | SMT synthesis found ~7,900 LLVM optimisations; some were then implemented by hand: the solver as a *discovery* tool, classical code as the shipped form | Verified by search |
+| Alive2 (PLDI 2021); Tristan and Leroy, POPL 2008 | Solver-backed translation validation of a classical pass (Alive2: LLVM; Tristan-Leroy: a Coq-verified validator for list and trace scheduling) instead of verifying the algorithm | Verified by search |
+| What production compilers ship | Heuristic list scheduling and greedy / linear-scan allocation by default (LLVM, GCC); solvers appear as optional allocators (PBQP), e-graph mid-ends (Cranelift), offline rule discovery (Souper) and validation (Alive2) | From memory except the cited items |
+
+**CONJECTURE (the pattern in the literature).** Solvers entered production compilers in three
+roles before the fourth: (1) certifier / validator (Alive2, translation validation), (2) offline
+discoverer of rules (Souper), (3) representation for alternatives (e-graphs), and only rarely
+(4) the online optimiser of a whole phase (PBQP, optional). Exact online scheduling and allocation
+stayed in research (Unison, Wilken, van Beek) because of compile-time budgets measured in
+milliseconds per function, a constraint this project does not have.
+
+### 5.4 The claim
+
+- **Supported (OBSERVATION, scoped to this repository):** for this machine and kernel, a solver is
+  already the better *component* for (a) lower bounds (LP beats every classical floor at every size
+  measured), (b) encoding choice at the plan level (every incumbent's plan came from CP-SAT Stage 1),
+  (c) rule correctness (Z3 class proofs), and (d) scheduling up to a few hundred ops (proved optima
+  at r2b16; 118 vs 143 at 4x64).
+- **Not supported:** that a solver is the better *whole-program scheduler* at the benchmark size.
+  No 16-round solve has beaten its greedy start, and the bound gap at 431 ops (r3b64) shows the
+  model does not prove even small-medium instances without a stronger root and search.
+- **CONJECTURE (what we expect, and why the cutoff should move):** with proved dominance (D1-D3),
+  the time-indexed root (#319), and decomposition into sub-programs with offers (section 4), the
+  solver's proving range extends from ~100 ops to the windows the decomposition hands it, and the
+  list scheduler's role shrinks to warm start and horizon. That is the claim to test, not to assert.
+
+### 5.5 Experiments that would settle it (smallest rung first)
+
+| Problem | Smallest experiment | Settles |
+|---|---|---|
+| Scheduling | Proving range: dtime-to-OPTIMAL for 1, 2, 4, 8 groups x 3 rounds, open model, with and without D1 rows and the TI floor (cpsat-bench) | Where proving stops, and how far proved preprocessing moves it |
+| Scheduling | Same 4x64 instance: greedy, greedy + justify 10, CP-SAT (same dtime, 3 seeds) | Whether the 118 vs 143 gap is stable across seeds |
+| Encoding choice | One rule as an alternative group (migration step 2) on r3b64: superset test, then CP-SAT optimum with and without the group | Whether solver choice per site beats the flag on a provable instance |
+| Allocation | r2b16 with addresses in the model (placement rows) vs post-pass: same optimum? | Whether integrated allocation changes optima at all on this machine |
+| Constants | r3b64 with the `a + b` forms as `ConstChoice` alternatives (after the dominance filter) | Whether the greedy-only alternative is worth model size |
+| Peephole | Run a bounded synthesizer on the hash-tail fragment (`hash-tail/fragment` rung) and compare to R28 | Whether a solver finds a rule we did not |
+| Symmetry | `none` / `checked` / `declared` at r3b64 to OPTIMAL, dtime to proof | Whether proved symmetry speeds proofs (the 4x64 comparison is FEASIBLE-only, one seed) |
+| Bounds | TI LP vs CP-SAT internal bound at each rung of the proving-range experiment | Whether the bound or the search is what fails first |
+
+## 6. Migration path
 
 Each step is one PR, moves one leak behind an interface, and keeps default output identical:
 `scripts/cpsat_model_identity.py record/compare` on the matrix, pinned kernels
@@ -386,4 +489,12 @@ alternatives; each switch that becomes an alternative stays as an ablation flag 
 - [egg: Fast and Extensible Equality Saturation (arXiv 2004.03082)](https://arxiv.org/abs/2004.03082)
 - [Alive2: Bounded Translation Validation for LLVM (PLDI 2021)](https://pldi21.sigplan.org/details/pldi-2021-papers/5/Alive2-Bounded-Translation-Validation-for-LLVM)
 - [Sprecher, Kolisch, Drexl 1995 (EJOR record)](https://ideas.repec.org/a/eee/ejores/v80y1995i1p94-102.html)
+- [Unison, arXiv 1804.02452](https://www.arxiv.org/abs/1804.02452); [survey, arXiv 1409.7628](https://arxiv.org/pdf/1409.7628)
+- [Wilken, Liu, Heffernan, PLDI 2000](https://www.academia.edu/74643148/Optimal_instruction_scheduling_using_integer_programming)
+- [Malik, McInnes, van Beek, ICTAI 2006](https://cs.uwaterloo.ca/~vanbeek/Publications/ictai06.pdf); [Malik thesis](https://uwspace.uwaterloo.ca/handle/10012/3612)
+- [Appel and George, optimal spilling (draft)](https://www.cs.princeton.edu/~appel/papers/spill.pdf)
+- [LLVM RegAllocPBQP.cpp](https://llvm.org/docs/doxygen/RegAllocPBQP_8cpp_source.html); [PBQP update and in the wild (2014)](https://LLVM.org/devmtg/2014-10/Slides/PBQP-update-and-in-the-wild.pdf)
+- [Cranelift ægraphs, EGRAPHS 2023](https://pldi23.sigplan.org/details/egraphs-2023-papers/2/-graphs-Acyclic-E-graphs-for-Efficient-Optimization-in-a-Production-Compiler)
+- [Souper, arXiv 1711.04422](https://arxiv.org/abs/1711.04422)
+- [Tristan and Leroy, POPL 2008](https://hal.archives-ouvertes.fr/inria-00289540)
 - Unison, Hjort Blindell, Kessler and Bednarski: as verified in [general_decomposition_method.md](research/general_decomposition_method.md) section 6.3.
