@@ -98,9 +98,12 @@ def model_size(m):
                 choices[pre.rstrip("_")] += 1
                 break
     bools = sum(1 for v in m.variables if list(v.domain) == [0, 1])
+    # Total width of the integer domains: what domain reductions (ASAP/ALAP) remove.
+    domain_width = sum(v.domain[-1] - v.domain[0] + 1 for v in m.variables if list(v.domain) != [0, 1])
     return {
         "variables": len(m.variables),
         "booleans": bools,
+        "domain_width": domain_width,
         "constraints": len(m.constraints) - kinds.get("interval", 0),
         "intervals": kinds.get("interval", 0),
         "constraint_kinds": dict(sorted((k, v) for k, v in kinds.items() if k != "interval")),
@@ -212,13 +215,13 @@ def run(spec, dtime, workers, wall, info_only):
 
 def markdown(rows):
     out = [
-        "| Level | Step | vars | cons | intervals | choice literals | status | best | bound | dtime used | to best | to OPTIMAL | restrictions |",
-        "|---|---|---:|---:|---:|---|---|---:|---:|---:|---:|---:|---|",
+        "| Level | Step | vars | domain width | cons | intervals | choice literals | status | best | bound | dtime used | to best | to OPTIMAL | restrictions |",
+        "|---|---|---:|---:|---:|---:|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for r in rows:
         restr = "; ".join(f"{x['name']} ({x['class']})" for x in r.get("restrictions") or [])
         if r.get("pending"):
-            out.append(f"| {r['level']} | {r['step']} | | | | | pending: {r['pending']} | | | | | | {restr} |")
+            out.append(f"| {r['level']} | {r['step']} | | | | | | pending: {r['pending']} | | | | | | {restr} |")
             continue
         ch = ", ".join(f"{k} {v}" for k, v in (r.get("choice_literals") or {}).items())
 
@@ -226,7 +229,7 @@ def markdown(rows):
             return "" if x is None else (f"{x:g}" if isinstance(x, float) else str(x))
 
         out.append(
-            f"| {r['level']} | {r['step']} | {r['variables']} | {r['constraints']} | {r['intervals']} | {ch} | "
+            f"| {r['level']} | {r['step']} | {r['variables']} | {r['domain_width']} | {r['constraints']} | {r['intervals']} | {ch} | "
             f"{f(r.get('status'))} | {f(r.get('best'))} | {f(r.get('bound'))} | {f(r.get('dtime_used'))} | "
             f"{f(r.get('dtime_to_best'))} | {f(r.get('dtime_to_optimal'))} | {restr} |"
         )
