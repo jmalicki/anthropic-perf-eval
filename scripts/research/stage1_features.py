@@ -82,7 +82,9 @@ OFFERS = {
         "sites": SITES,
         "note": "W5 CHAINC: chain + overlap at R4/R6/R8/R15 on all groups (R6/R8 are in the coefficient)",
         "contract": "graded",  # D7 records overwrite the tree: not frame-preserving
-        "proved": True,  # PROVED (both layouts) and strict upstream 961 (W5, 2026-12-01)
+        # Reported PROVED (both layouts) and strict upstream 961 by W5 (2026-12-01). UNPINNED:
+        # the build lives outside the repo (~/.cache/anthropic-perf-eval/frontier/chain/CHAINC*.json).
+        "status": "reported PROVED + strict 961, unpinned (frontier/chain/CHAINC.json, CHAINC.kernel.json)",
     },
 }
 # Heuristic restrictions (H) of the model, named in every result until a probe removes them.
@@ -93,6 +95,8 @@ RESTRICTIONS = {
     "chain-all-or-nothing": "H: in-place CHAIN is all or nothing (a partial chain is feasible only with "
     "every non-chain depth-5..8 tree read before the record stores; a relocated-records per-group probe removes it)",
     "offer-additivity": "H: FOLD/HR/VC/CP assumed additive with an offer (probes: CHAINC without VC, CP, FOLD)",
+    "record-exclusions": "H: a record excludes its group's overlap sites and every bank (placeholders until "
+    "probes; inert while records are fixed off)",
 }
 # Features a pinned plan carries that the valid-bound model does not pick (Stage 2 interactions).
 STAGE2_INTERACTIONS = [
@@ -105,11 +109,10 @@ TARGETS = [
         "offer": "chain (864 chained layout, W5), 32 groups, overlap at R4/R6/R8/R15",
         "fragment_target": 875,
         "fragment_status": "counted (record_fragment.py --chain, simulator-run)",
-        "compiler_today": 873,
-        "compiler_status": "PROVED, strict upstream: "
-        "CHAINC build (FOLD, HR, VC, CP; greedy 961): rows 871, cert 873; "
-        "joint FLOW/arith bound with SelectChoice free 880 (family all64: 883 rows, 885 joint). "
-        "Earlier step CHAIN32-R4R8: 918-922.",
+        "compiler_today": 880,
+        "compiler_status": "joint floor of the CHAINC graph (valid for every select encoding; rows 871). "
+        "The tape certificate of the greedy tape is 873, valid only for that tape's encodings. "
+        "CHAINC reported PROVED + strict 961 by W5, unpinned (frontier/chain/). Earlier step CHAIN32-R4R8: 918-922.",
         "chosen": False,
     },
 ]
@@ -121,6 +124,9 @@ TARGETS = [
 def graph_rows(ssa: dict, depth: int = 16) -> dict[str, int]:
     """Row counts n_e(t, u) of a scheduler JSON's SSA program, keyed "e:t:u"."""
     ops = sorted(ssa["ssa_ops"], key=lambda o: o["id"])
+    for o in ops:
+        if any(p >= o["id"] for p in o.get("dep_ids", [])):
+            raise ValueError(f"op {o['id']} depends on a later id: SSA ids must be topological")
     head: dict[int, int] = {}
     for o in ops:
         head[o["id"]] = max((head[p] + 1 for p in o.get("dep_ids", []) if p in head), default=0)
@@ -295,8 +301,28 @@ def table_from_probes(probes: dict[str, dict[str, int]]) -> dict:
     return {"base": base, "coef": coef, "interactions": inter}
 
 
+def contract_name(spec) -> str:
+    """A memory-contract preset name, checked by solver.memory_contract (a typo raises)."""
+    from solver.memory_contract import MemoryContract, instance
+
+    contract = MemoryContract.parse(spec)
+    for name in instance(None).presets:
+        if MemoryContract.preset(name) == contract:
+            return name
+    raise ValueError(f"memory contract {spec!r} is not a preset of this problem")
+
+
+def offer_allowed(offer_contract: str, contract: str) -> bool:
+    """An offer built for contract A may be used under B when A == B, or when A is
+    frame-preserving (a frame-preserving kernel also satisfies graded)."""
+    a, b = contract_name(offer_contract), contract_name(contract)
+    return a == b or a == "frame-preserving"
+
+
 def add_offer(table: dict, name: str, ssa_path: str, kernel_path: str | None = None, depth: int = 16) -> None:
     spec = OFFERS[name]
+    if "contract" not in spec:
+        raise ValueError(f"offer {name} declares no contract")
     rows = graph_rows(load_json(ssa_path), depth)
     if kernel_path:
         rows.update(certificate_row(kernel_path))
@@ -309,7 +335,7 @@ def add_offer(table: dict, name: str, ssa_path: str, kernel_path: str | None = N
     table.setdefault("offers", {})[name] = {
         "requires": spec["requires"],
         "sites": [list(x) for x in spec["sites"]],
-        "contract": spec.get("contract", "frame-preserving"),
+        "contract": contract_name(spec["contract"]),
     }
 
 
@@ -349,6 +375,7 @@ def solve(
         | {k for c in table["coef"].values() for k in c}
         | {k for d in table["interactions"].values() for k in d}
     )
+    contract = contract_name(contract)
     results = []
     cuts = []
     for _ in range(top):
@@ -359,8 +386,8 @@ def solve(
         # An offer is one calibrated build, all or nothing: it forces what that build had
         # built in (its coefficient is the build's rows minus the prediction with those on).
         for name, spec in offers.items():
-            # A graded-only offer is unavailable on the frame-preserving contract.
-            if contract == "frame-preserving" and spec.get("contract") == "graded":
+            # An offer built for a weaker contract is unavailable on a stronger one.
+            if not offer_allowed(spec["contract"], contract):
                 m.Add(x[name] == 0)
             for g in spec["requires"]:
                 m.AddImplication(x[name], x[g])
@@ -411,8 +438,8 @@ def solve(
         m.Add(xs <= sel_total)
         for key in rows_keys:
             e, t, u = key.split(":")
-            if e not in CAP:
-                continue
+            if e not in CAP or e == "cert":
+                continue  # "cert" holds for one tape's select encodings only: not a row here
             expr = row_expr(key)
             if joint and e in ("arith", "flow"):
                 sel = row_expr(f"sel:{t}:{u}")
@@ -440,19 +467,23 @@ def solve(
         s = {k for k, v in o.items() if solver.Value(v)}
         lits = {k for k, v in g.items() if v}
         pred = predict(table, lits, sorted(s))
-        bound, row = row_bound(pred)
+        bound, row = row_bound({k: v for k, v in pred.items() if not k.startswith("cert")})
         jb, jx = joint_bound(pred)
         restricted = [RESTRICTIONS[n] for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
+        restricted.append(RESTRICTIONS["record-exclusions"])
         restricted += [RESTRICTIONS[n] for n in ("chain-all-or-nothing", "offer-additivity") if offers]
         results.append(
             {
                 "globals": sorted(lits),
                 "sites": sorted(s),
-                "objective": solver.Value(T),
-                "joint_bound": jb,
-                "valu_form_selects": jx,
-                "rows_bound": bound,
-                "binding_row": row,
+                # Predicted from the additive calibration (predict), not measured: a built
+                # graph's bound is measured with `joint`/`rows`, and only that is a valid bound.
+                "predicted_objective": solver.Value(T),
+                "predicted_joint_bound": jb,
+                "predicted_valu_form_selects": jx,
+                "predicted_rows_bound": bound,
+                "predicted_binding_row": row,
+                "cert_estimate": row_bound({k: v for k, v in pred.items() if k.startswith("cert")})[0],
                 "records": sorted(k for k, v in rec.items() if solver.Value(v)),
                 "optimal_for_restricted_model": status == cp_model.OPTIMAL,
                 "uncalibrated_fixed": restricted,
@@ -571,7 +602,11 @@ def price_probes(out: Path, depth: int = 16) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    tr = sub.add_parser("tape-rows", help="valid rows of scheduled tapes (e.g. public kernels)")
+    tr = sub.add_parser(
+        "tape-rows",
+        help="rows of scheduled tapes (e.g. public kernels): valid only for that instruction list "
+        "with its scratch addresses and issued engines",
+    )
     tr.add_argument("kernel", nargs="+")
     jt = sub.add_parser("joint", help="valid bound with SelectChoice free between FLOW and VALU")
     jt.add_argument("ssa", nargs="+")
@@ -583,7 +618,7 @@ def main() -> int:
     s.add_argument("table")
     s.add_argument("--top", type=int, default=8)
     s.add_argument("--no-joint", action="store_true", help="leave SelectChoice out of every row")
-    s.add_argument("--contract", choices=["graded", "frame-preserving"], default="graded")
+    s.add_argument("--contract", default="graded", help="memory-contract preset (solver.memory_contract)")
     s.add_argument(
         "--offer", action="append", default=[], help="NAME,SSA[,KERNEL]: a calibrated build as one literal (OFFERS)"
     )

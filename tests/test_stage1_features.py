@@ -1,6 +1,12 @@
 """stage1_features: valid rows on a tiny graph, and the literal model's pair effect."""
 
+import subprocess
+import sys
+from pathlib import Path
+
 from scripts.research import stage1_features as sf
+
+HERE = Path(__file__).resolve().parent
 
 
 def chain_ssa():
@@ -26,23 +32,6 @@ def test_rows_are_valid_on_a_chain():
     assert rows["sel:0:0"] == 1 and "sel:2:0" not in rows  # ...only in the select counts
 
 
-def test_solve_finds_a_pair_that_only_pays_together():
-    base = {"arith:0:0": 600}  # bound 10
-    probes = {
-        "base": base,
-        "HR": {"arith:0:0": 600},
-        "PI": {"arith:0:0": 660},
-        "FOLD": base,
-        "CP": base,
-        "VC": base,
-        "CF": base,
-        "HR+PI": {"arith:0:0": 540},
-    }
-    table = sf.table_from_probes(probes)
-    best = sf.solve(table, top=1)[0]
-    assert best["objective"] == 9 and {"HR", "PI"} <= set(best["globals"])
-
-
 def test_joint_bound_splits_selects_between_flow_and_valu():
     # 10 fixed FLOW ops, 4 selects, 600 pooled lanes. All on FLOW: 14 cycles; all four in
     # the VALU form: ceil(632 / 60) = 11; three: max(11, ceil(624 / 60)) = 11.
@@ -57,13 +46,14 @@ def test_joint_bound_counts_only_the_selects_a_window_must_hold():
     assert sf.joint_bound(rows)[0] == 1 + 5 + 0  # x = 1: the windowed select may be the VALU one
 
 
-def test_graded_only_offer_is_excluded_on_frame_preserving():
-    base = {"arith:0:0": 600}
-    probes = {"base": base, **{g: base for g in sf.GLOBALS}}
-    table = sf.table_from_probes(probes)
-    table["coef"]["CHAIN"] = {"arith:0:0": -120}
-    table["offers"] = {"CHAIN": {"requires": [], "sites": [], "contract": "graded"}}
-    graded = sf.solve(table, top=1, contract="graded")[0]
-    frame = sf.solve(table, top=1, contract="frame-preserving")[0]
-    assert "CHAIN" in graded["globals"] and graded["objective"] == 8
-    assert "CHAIN" not in frame["globals"] and frame["objective"] == 10
+def test_stage1_solve_cases():
+    """The CP-SAT model tests run in a child pytest: OR-Tools cannot share a process with
+    scheduler_rs (see tests/test_count_bounds.py)."""
+    r = subprocess.run(
+        [sys.executable, "-m", "pytest", str(HERE / "stage1_features_cases.py"), "-q", "-p", "no:cacheprovider"],
+        cwd=HERE.parent,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert r.returncode == 0, r.stdout[-5000:] + r.stderr[-5000:]
