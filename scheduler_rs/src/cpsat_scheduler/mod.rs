@@ -170,6 +170,7 @@ pub(crate) mod resource_bounds;
 pub(crate) mod group_symmetry;
 pub(crate) mod symmetry_ordering;
 pub mod window;
+pub mod alt_groups;
 #[cfg(test)]
 mod tests;
 

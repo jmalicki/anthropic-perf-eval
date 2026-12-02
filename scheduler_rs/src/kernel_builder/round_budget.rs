@@ -39,7 +39,7 @@ impl ScratchAliases {
         Self { owners }
     }
 
-    fn resolve<'a>(&'a self, value: &'a VReg) -> &'a [VReg] {
+    pub(crate) fn resolve<'a>(&'a self, value: &'a VReg) -> &'a [VReg] {
         self.owners.get(value).map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(value))
     }
 
