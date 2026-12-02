@@ -16,8 +16,10 @@ for g in ${GS:-5 6 7 8}; do
   # Floors as in the symh table: G=8 uses rowfix's certified 53; G<=7 use the cached float LP
   # bounds, which are NOT certified (no --certify): an OPTIMAL whose makespan equals such a
   # floor is not a proof (report it as such; recertify with time_indexed_bound.py --certify).
-  if [ "$g" = 8 ]; then L=53; else
-  L=$(python3 -c "import json;print(json.load(open('$CS/runs/symh_main/G$g.ti_lp.json'))['lp_bound'])"); fi
+  # FLOORS="6:44,7:49" overrides with certified floors (e.g. cpsat-bounds' time-indexed sweep).
+  L=$(python3 -c "import os;d=dict(x.split(':') for x in os.environ.get('FLOORS','').split(',') if x);print(d.get('$g',''))")
+  if [ -z "$L" ]; then if [ "$g" = 8 ]; then L=53; else
+  L=$(python3 -c "import json;print(json.load(open('$CS/runs/symh_main/G$g.ti_lp.json'))['lp_bound'])"); fi; fi
   for arm in chain nochain; do
     extra=(); [ $arm = nochain ] && extra=(--no-chain)
     (cd "$HERE" && uv run --quiet python -m scripts.research.block_wiring_proto $d/open-dom.pb $d/greedy.json $O/G$g.$arm.raw.pb "${extra[@]}")
