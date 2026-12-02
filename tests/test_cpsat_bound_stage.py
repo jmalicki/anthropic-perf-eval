@@ -64,6 +64,9 @@ def test_certified_lower_bound_accepts_only_checked_certificates(tmp_path):
     path = tmp_path / "c.json"
     path.write_text(json.dumps(good))
     assert certified_lower_bound(str(path))["value"] == 53
+    path.write_text(json.dumps({**good, "scratch_budget": 1}))
+    with pytest.raises(argparse.ArgumentTypeError, match="without --scratch-budget"):
+        certified_lower_bound(str(path))
     for bad in (
         {**good, "certificate": {"valid": False}},
         {**good, "certificate_at": 51},
@@ -110,7 +113,15 @@ def test_fma_latency_sees_flow_contention(tmp_path):
     for b in (0, 10):
         ops += [
             {"id": b, "engine": "load", "opcode": "vload", "dep_ids": [], "dest": "v_v"},
-            {"id": b + 1, "engine": "flow", "opcode": "select_choice", "dep_ids": [b], "dest": "s_v"},
+            {
+                "id": b + 1,
+                "engine": "flow",
+                "opcode": "select_choice",
+                "dep_ids": [b],
+                "dest": "s_v",
+                "select_fma_vector_ops": 2,
+                "select_result_latency": 2,
+            },
             {"id": b + 2, "engine": "valu", "opcode": "^", "dep_ids": [b + 1], "dest": "x_v"},
             {"id": b + 3, "engine": "store", "opcode": "vstore", "dep_ids": [b + 2], "dest": None},
         ]
@@ -161,13 +172,14 @@ def test_fma_latency_is_per_select():
                     "dest": "v2_v",
                     "srcs": [vr(0), vr(1), vr(0)],
                     "select_fma_vector_ops": fma_ops,
+                    "select_result_latency": fma_ops,
                 },
             ],
             "run_options": {"enable_valu_shift": False},
         }
 
     cases = (
-        (2, [(0, 1), (1, 1)], [{"flow": 1}, {"valu": 1, "_lat": 2}]),
+        (2, [(0, 1), (1, 1)], [{"flow": 1}, {"valu": 1, "_slot_offset": 1, "_lat": 2}]),
         # delta select: the true arm (op 1) only before the vselect form; the multiply-add form
         # waits for the true arm's operands (op 0) instead
         (1, [(0, 1)], [{"flow": 1, "_after": ((1, 1),)}, {"valu": 1, "_after": ((0, 1),)}]),
@@ -176,7 +188,202 @@ def test_fma_latency_is_per_select():
         sel = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops), fma_latency=True)}[2]
         assert sorted(sel[0]) == deps and sel[1] == alts
         plain = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops))}[2]
-        assert sorted(plain[0]) == [(0, 1), (1, 1)] and plain[1] == [{"flow": 1}, {"valu": 1}]
+        plain_fma = {"valu": 1, "_slot_offset": 1} if fma_ops == 2 else {"valu": 1}
+        assert sorted(plain[0]) == [(0, 1), (1, 1)] and plain[1] == [{"flow": 1}, plain_fma]
+
+    legacy = sched(2)
+    del legacy["ssa_ops"][-1]["select_result_latency"]
+    assert ops_with_alternatives(legacy, fma_latency=True)[-1][2] == [{"flow": 1}, {}]
+    assert ops_with_alternatives(legacy, fma_latency=True, legacy_fma_field=True)[-1][2] == cases[0][2]
+
+
+def test_select_latency_safe_default():
+    """The LP takes latency 2 only from the model's own predicate (select_result_latency). A JSON
+    without it counts 1 (the safe side: a latency the model lacks would make the bound stronger than
+    the model), even when select_fma_vector_ops says 2 (a hand-built SsaOp: needs_subtraction set,
+    no sub_temp_vreg, has that count but latency 1 in the model); the legacy proxy only on request."""
+    from scripts.research.time_indexed_bound import select_result_latency
+
+    assert select_result_latency({"select_fma_vector_ops": 2}) == 1
+    assert select_result_latency({}) == 1
+    assert select_result_latency({"select_fma_vector_ops": 2}, legacy_fma_field=True) == 2
+    assert select_result_latency({"select_fma_vector_ops": 2, "select_result_latency": 1}, legacy_fma_field=True) == 1
+    assert select_result_latency({"select_fma_vector_ops": 1, "select_result_latency": 2}) == 2
+
+
+@pytest.mark.parametrize("fma_latency", [False, True])
+def test_bound_uses_exported_select_dependencies(tmp_path, fma_latency):
+    from generate_ssa_kernel import check_bound_applies
+    from scripts.research.time_indexed_bound import graph_sha256, ops_with_alternatives, readers_of
+
+    # Op 1 is a predecessor of the true arm (op 2), but the multiply-add reads
+    # only op 0. A valid three-cycle FMA schedule skips the true-arm edge.
+    select = {
+        "id": 3,
+        "engine": "flow",
+        "opcode": "select_choice",
+        "srcs": [0, {"VReg": {"id": 2}}, 0],
+        "dep_ids": [2],
+        "select_fma_vector_ops": 1,
+        "select_result_latency": 1,
+        "vselect_only_deps": [2],
+        "fma_only_deps": [0],
+    }
+    sched = {
+        "run_options": {"enable_valu_shift": False},
+        "ssa_ops": [
+            {"id": 0, "engine": "load", "opcode": "vload", "dep_ids": []},
+            {"id": 1, "engine": "load", "opcode": "vload", "dep_ids": []},
+            {"id": 2, "engine": "valu", "opcode": "+", "dep_ids": [0, 1], "dest": "v2_v"},
+            select,
+            {"id": 4, "engine": "store", "opcode": "vstore", "dep_ids": [3]},
+        ],
+    }
+    ops = ops_with_alternatives(sched, fma_latency)
+    assert ops[3] == (3, [], [{"flow": 1, "_after": ((2, 1),)}, {"valu": 1, "_after": ((0, 1),)}])
+    assert readers_of(sched) == {0: [2], 1: [2], 3: [4]}
+
+    path = tmp_path / "input.json"
+    out = tmp_path / "bound.json"
+    path.write_text(json.dumps(sched))
+    # An old plain certificate treated the true arm as a hard dependency.
+    old_sched = json.loads(path.read_text())
+    for key in ("vselect_only_deps", "fma_only_deps"):
+        del old_sched["ssa_ops"][3][key]
+    stale = graph_sha256(ops_with_alternatives(old_sched))
+    with pytest.raises(SystemExit, match="the bound does not apply"):
+        check_bound_applies({"value": 4, "ssa_sha256": stale}, str(path))
+
+    args = ["-m", "scripts.research.time_indexed_bound", str(path), "--stop", "3", "--json", str(out)]
+    _run([*args, "--fma-latency"] if fma_latency else args)
+    assert json.loads(out.read_text())["lp_bound"] == 3
+
+    # Empty explicit edge sets are authoritative, too. They keep the true-arm
+    # edge unconditional even when legacy export fields suggest a delta select.
+    select.update(vselect_only_deps=[], fma_only_deps=[])
+    hard = ops_with_alternatives(sched, fma_latency)
+    assert hard[3] == (3, [(2, 1)], [{"flow": 1}, {"valu": 1}])
+    assert graph_sha256(hard) != graph_sha256(ops)
+
+
+def test_schedule_point_check_uses_selected_encoding():
+    from scripts.research.time_indexed_bound import schedule_point_violations
+
+    ops = [
+        (0, [], [{"valu": 1}]),
+        (1, [], [{"flow": 1, "_after": ((0, 1),)}, {"valu": 1, "_lat": 2, "_slot_offset": 1}]),
+        (2, [(1, 1)], [{"store": 1}]),
+    ]
+    selected = {"from_select_choice": 1, "opcode": "multiply_add"}
+    sched = {
+        "ssa_ops": [
+            {"id": 0, "opcode": "+", "cycle": 1},
+            {"id": 1, "opcode": "select_choice", "cycle": 0},
+            {"id": 2, "opcode": "vstore", "cycle": 1},
+        ],
+        "ops": [selected],
+        "total_cycles": 2,
+    }
+    bad = schedule_point_violations(sched, ops)
+    assert [(b["op"], b["pred"], b["lat"]) for b in bad] == [(2, 1, 2)]
+
+    selected["opcode"] = "vselect"
+    bad = schedule_point_violations(sched, ops)
+    assert [(b["op"], b["pred"], b["lat"]) for b in bad] == [(1, 0, 1)]
+
+    # A delayed sink must fit its physical slot before the makespan ends.
+    selected["opcode"] = "multiply_add"
+    sched["ssa_ops"][1]["cycle"] = 1
+    assert schedule_point_violations(sched, ops[:2]) == [{"kind": "horizon", "op": 1, "slot_cycle": 2, "horizon": 2}]
+
+
+def test_delta_broadcast_with_an_fma_only_reader_keeps_its_valu_slot():
+    from scripts.research.time_indexed_bound import ops_with_alternatives
+    from scripts.static_bounds import ops_from_schedule_json
+
+    sched = {
+        "ssa_ops": [
+            {"id": 0, "opcode": "const", "engine": "load", "dep_ids": []},
+            {"id": 1, "opcode": "vbroadcast", "engine": "valu", "dep_ids": [0]},
+            {"id": 2, "opcode": "+", "engine": "valu", "dep_ids": [1]},
+            {
+                "id": 3,
+                "opcode": "select_choice",
+                "engine": "flow",
+                "dep_ids": [2],
+                "vselect_only_deps": [2],
+                "fma_only_deps": [1],
+                "select_result_latency": 1,
+            },
+        ]
+    }
+    for use_fma in (False, True):
+        ops = ops_with_alternatives(sched, fma_latency=use_fma)
+        assert ops[1][2] == [{"valu": 1}]
+        assert ops[3][2][1]["_after"] == ((1, 1),)
+    assert ops_from_schedule_json(sched)[1].work["valu"] == 1
+
+
+def test_select_latency_cross_check_marks_sinks_unverified(tmp_path):
+    _run(
+        [
+            "-c",
+            """
+import json
+import sys
+from pathlib import Path
+
+from ortools.sat import cp_model_pb2
+from scripts.research.check_select_latency import check
+
+schedule, model = map(Path, sys.argv[1:])
+ops = [{"id": 17, "opcode": "select_choice", "select_result_latency": 2, "dep_ids": []}]
+proto = cp_model_pb2.CpModelProto()
+proto.variables.add(name="select_choice_0")
+schedule.write_text(json.dumps({"ssa_ops": ops}))
+model.write_bytes(proto.SerializeToString())
+assert "UNVERIFIED" in check(str(schedule), str(model))[1]
+
+ops.append({"id": 99, "opcode": "store", "dep_ids": [17]})
+schedule.write_text(json.dumps({"ssa_ops": ops}))
+assert "MISMATCH" in check(str(schedule), str(model))[1]
+proto.constraints.add(name="select_fma_extra_0_1")
+model.write_bytes(proto.SerializeToString())
+assert check(str(schedule), str(model))[0]
+
+proto.ClearField("variables")
+model.write_bytes(proto.SerializeToString())
+assert "use --select-choice optimize" in check(str(schedule), str(model))[1]
+""",
+            str(tmp_path / "schedule.json"),
+            str(tmp_path / "model.pb"),
+        ]
+    )
+
+
+def test_bound_charges_two_cycle_select_at_multiply_add_cycle():
+    # With six other VALU operations at issue, a shared SUB's FMA consumer is
+    # feasible if its multiply-add runs on the next cycle. Moving those six
+    # operations to that next cycle makes it infeasible.
+    _run(
+        [
+            "-c",
+            """
+from scripts.research.time_indexed_bound import ip_solve, lp_feasible
+
+ops = [(i, [], [{"valu": 1}]) for i in range(6)]
+ops.append((6, [], [{"valu": 1, "_slot_offset": 1, "_lat": 2}]))
+for valu_cycle, feasible in [(0, True), (1, False)]:
+    head = {i: valu_cycle for i in range(6)} | {6: 0}
+    tail = {i: 1 - valu_cycle for i in range(6)} | {6: 1}
+    assert lp_feasible(ops, head, tail, 2)[0] == feasible
+    expected = "OPTIMAL" if feasible else "INFEASIBLE"
+    assert ip_solve(ops, head, tail, 2, workers=1)["status"] == expected
+    # A single bucket admits the feasible FMA schedule.
+    assert lp_feasible(ops, head, tail, 2, buckets=[(0, 1)])[0]
+""",
+        ]
+    )
 
 
 @pytest.mark.deep

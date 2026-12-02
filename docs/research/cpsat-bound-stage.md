@@ -5,7 +5,7 @@ same options, computes the time-indexed LP bound L of its op graph
 ([`scripts/research/time_indexed_bound.py`](../../scripts/research/time_indexed_bound.py)), checks it
 exactly, and starts the full-kernel CP-SAT model's makespan domain at L (`CpsatTuning::makespan_lower_bound`,
 recorded in `run_options.cpsat_tuning` with the certificate's sha256 and the op-graph digest).
-`--cpsat-makespan-lower-bound CERT` passes a certificate computed earlier.
+`--cpsat-makespan-lower-bound CERT` passes a certificate computed earlier without `--scratch-budget`.
 
 **Why.** CP-SAT's own bound on these models is the capacity floor (its LP has one energy row per
 cumulative); the time-indexed relaxation sees ramp-up and drain. Measured on the reduced benchmark set
@@ -27,10 +27,13 @@ outside and injected.
 - **Argued (not machine-proved), stated in the script's docstring:** every schedule of the CP-SAT model is a point
   of the relaxation at its makespan (encodings as alternatives, lanes of a shifted op split over cycles
   with lane-wise precedence, minimum latencies except the multiply-add path of a select without a
-  precomputed delta (2 cycles, `--fma-latency`, which the bound stage passes), scratch ignored). Checked on each benchmark instance's own
-  schedule (`schedule_point_violations`: 0). Not machine-proved for the model as a whole.
+  precomputed delta (2 cycles, `--fma-latency`, which the bound stage passes), scratch ignored).
+  The two-cycle form charges VALU at issue + 1, when its multiply-add executes. This accounts for
+  shared subtracts that can issue earlier. The schedule-point diagnostic checks precedence and
+  the horizon for each recorded issue time and chosen encoding. It reports zero violations
+  on the benchmark schedules. The projection has no machine proof for the model as a whole.
 - **Checked at run time:** the certificate is for the op graph this build scheduled (digest of ops,
-  dependencies with latencies and alternatives); otherwise the generator stops.
+  dependencies with latencies and alternatives, including the slot offset); otherwise the generator stops.
 - **Measured:** GLOP's LP bound values and times. All bounds are for the emitted ops (an emission), never
   for the problem.
 

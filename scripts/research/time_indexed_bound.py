@@ -13,8 +13,8 @@ Ops are unit tasks. Op o has encodings (alternatives) a, each a map engine -> sl
     vector op, shiftable      {valu: 1}  or  {alu: 8}   (the 8 lanes may run in any cycles)
     vector op, not shiftable  {valu: 1}
     eliminable vbroadcast     {valu: 1}  or  {}         (dropped; edges out of it latency 0)
-    SelectChoice              {flow: 1}  or  {valu: 1}  (vselect, or the FMA path's multiply_add;
-                                                          its delta subtract is not charged)
+    SelectChoice              {flow: 1}  or  {valu: 1}  (vselect, or the FMA path's multiply_add
+                                                          at its actual cycle; the SUB is omitted)
     ConstChoice               one per listed encoding: load {load: 1}, add_imm {flow: 1};
                               ALU-derivable adds {alu: 1} (its extra operands are not charged)
     scalar ALU op             {alu: 1};  load / store / flow ops: 1 slot of their engine.
@@ -27,11 +27,22 @@ fraction of the producer's lanes issued by t - 1 (the edge row holds for split l
 Latencies are the minimum over encodings (1; 0 out of an eliminable vbroadcast), as in
 scripts/static_bounds.py. Scratch is ignored (a relaxation).
 
-``--fma-latency``: a SelectChoice without a precomputed delta takes 2 cycles on its multiply-add
-path (sub, then multiply_add; the model's section 5d enforces the same), so an edge out of it
+``--fma-latency``: a SelectChoice whose multiply-add form is a sub then a multiply_add takes 2
+cycles on that path (the model's section 5d, exactly when the op has a sub_temp_vreg; the JSON
+field ``select_result_latency`` carries that predicate, and a missing field counts as 1, the safe
+side; ``--legacy-fma-field`` reads the older proxy, see ``select_result_latency``), so an edge out of it
 waits per encoding: Y[c,t] <= sum_a Y_a[p, t - lat_a], Y_a = fraction of p issued in encoding a.
 A schedule's point still satisfies it (its select is in one encoding, with that latency). This is
 what makes the bound see FLOW contention between selects that become ready together.
+
+For a two-cycle multiply-add form, the VALU slot is charged at issue + 1 in both latency modes.
+The model may share a SUB and issue it earlier, so charging it at each select's issue can overcount.
+For older exports without the model's timing field, omit the uncertain slot unless explicitly
+using the legacy proxy.
+
+A delta SelectChoice may also have dependencies specific to the vselect or multiply-add form.
+For those edges, the consumer's cumulative issue fraction counts only the relevant form.
+When the scheduler exports those edges, they apply in both latency modes.
 
 ``--integer`` solves the same model as a CP-SAT integer program over lanes (x in eighths for
 shiftable ops, 0/1 otherwise): the optimum of the scratch-free time-indexed relaxation, for
@@ -61,44 +72,66 @@ from scripts.static_bounds import (  # noqa: E402
     NO_SLOT_ENGINES,
     SHIFTABLE_OPCODES,
     _eliminable_vbroadcasts,
+    _raw_consumers,
     static_makespan_bound,
 )
 
 CAP = {"valu": 6, "alu": 12, "load": 2, "store": 2, "flow": 1}
 
 
-def ops_with_alternatives(d, fma_latency=False):
+def select_result_latency(o, legacy_fma_field=False):
+    """Cycles from issue to visible result of a SelectChoice's multiply-add encoding, as the CP-SAT
+    model has it: the field ``select_result_latency`` (2 iff the op has a sub_temp_vreg; model.rs
+    5d, op_times.rs ``delayed_result``). Missing: 1, the safe value (a latency the model does not
+    have would make the bound stronger than the model). ``legacy_fma_field``: for JSONs written
+    before the field existed, read ``select_fma_vector_ops == 2`` instead. That proxy agrees with
+    the model for every production emitter, but not for a hand-built op (needs_subtraction set,
+    no sub_temp_vreg); use it only on a JSON whose model was cross-checked
+    (scripts/research/check_select_latency.py)."""
+    if "select_result_latency" in o:
+        return int(o["select_result_latency"])
+    if legacy_fma_field:
+        return 2 if o.get("select_fma_vector_ops") == 2 else 1
+    return 1
+
+
+def ops_with_alternatives(d, fma_latency=False, legacy_fma_field=False):
     """[(id, deps [(pred, lat)], alts [ {engine: slots} ])] for the SSA ops of a scheduler JSON.
 
     fma_latency: the per-select rule. A SelectChoice without a precomputed delta has latency 2 on
     its multiply-add path (sub then multiply_add; model.rs section 5d), recorded as the key "_lat"
-    of that alternative (not an engine). A select with a precomputed delta is one multiply_add
-    (latency 1) that does not read the true arm: its true-arm edge is dropped. Without the flag
-    every latency is the minimum over encodings (1) and every edge is kept."""
+    of that alternative (not an engine). The "_after" key holds dependencies specific to each
+    encoding. Prefer the scheduler's explicit edge sets in either latency mode; for older exports
+    with unconditional true-arm edges, fma_latency also enables the delta-edge relaxation."""
     ssa = {o["id"]: o for o in d.get("ssa_ops") or [] if o["engine"] != "barrier"}
     opts = d.get("run_options") or {}
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
     shiftable = {i for i, o in ssa.items() if shift_on and o["engine"] == "valu" and o["opcode"] in SHIFTABLE_OPCODES}
-    consumers = collections.defaultdict(list)
-    for o in ssa.values():
-        for p in o["dep_ids"]:
-            consumers[p].append(o["id"])
     elim_on = shift_on and opts.get("enable_vbroadcast_elimination", True)
-    eliminable = _eliminable_vbroadcasts(ssa, consumers, shiftable) if elim_on else set()
+    eliminable = _eliminable_vbroadcasts(ssa, _raw_consumers(ssa), shiftable) if elim_on else set()
     # VReg id -> SSA op that writes it (dest "v<id>_v" / "v<id>_s").
     producer_of = {}
     for i, o in ssa.items():
         dest = str(o.get("dest") or "")
         if dest.startswith("v") and "_" in dest and dest[1 : dest.index("_")].isdigit():
             producer_of[int(dest[1 : dest.index("_")])] = i
+
+    def raw_edges(pred_ids):
+        return tuple(sorted((p, 0 if p in eliminable else 1) for p in pred_ids if p in ssa))
+
     out = []
     for i, o in ssa.items():
         e, opc = o["engine"], o["opcode"]
         if e in NO_SLOT_ENGINES:
             alts = [{}]
         elif opc == "select_choice":
-            two_op = fma_latency and o.get("select_fma_vector_ops", 2) == 2
-            alts = [{"flow": 1}, {"valu": 1, "_lat": 2} if two_op else {"valu": 1}]
+            has_timing = "select_result_latency" in o or (legacy_fma_field and "select_fma_vector_ops" in o)
+            fma = {"valu": 1} if has_timing else {}
+            if select_result_latency(o, legacy_fma_field) == 2:
+                fma["_slot_offset"] = 1
+                if fma_latency:
+                    fma["_lat"] = 2
+            alts = [{"flow": 1}, fma]
         elif opc == "const_choice":
             alts = []
             for enc in o.get("const_encodings") or [{"enc": "load"}, {"enc": "add_imm"}]:
@@ -124,23 +157,28 @@ def ops_with_alternatives(d, fma_latency=False):
                 seen.add(k)
                 uniq.append(a)
         deps = [(p, 0 if p in eliminable else 1) for p in o["dep_ids"] if p in ssa]
-        if fma_latency and opc == "select_choice" and o.get("select_fma_vector_ops", 2) == 1:
+        if opc == "select_choice" and ("vselect_only_deps" in o or "fma_only_deps" in o):
+            vselect_only = set(o.get("vselect_only_deps") or ())
+            deps = [(p, lat) for p, lat in deps if p not in vselect_only]
+            for ai, pred_ids in enumerate((vselect_only, o.get("fma_only_deps") or ())):
+                after = raw_edges(pred_ids)
+                if after:
+                    uniq[ai]["_after"] = after
+        elif fma_latency and opc == "select_choice" and o.get("select_fma_vector_ops") == 1:
             # A select with a precomputed delta: its multiply-add form (one op) reads cond, base and
             # the delta, never the true arm (srcs = [cond, true, base], true = base + delta;
             # emit_select_choice_shared_delta). So the true-arm edge belongs to the vselect form
             # only, and the multiply-add form waits for the true arm's own operands (base and
-            # delta) instead: per-encoding edges, key "_after" (exact with W3's fix, and a
-            # relaxation of the model without it, where the true-arm edge is unconditional).
+            # delta) instead: per-encoding edges, key "_after". Legacy exports have an
+            # unconditional true-arm edge, which implies these predecessor edges.
             srcs = o.get("srcs") or []
             true_v = srcs[1].get("VReg", {}).get("id") if len(srcs) > 1 and isinstance(srcs[1], dict) else None
             true_op = producer_of.get(true_v)
             if true_op is not None and true_op in ssa and any(p == true_op for p, _ in deps):
                 deps = [(p, lat) for p, lat in deps if p != true_op]
-                t_lat = 0 if true_op in eliminable else 1
-                fma_after = tuple(sorted((q, 0 if q in eliminable else 1) for q in ssa[true_op]["dep_ids"] if q in ssa))
-                uniq = [
-                    {**a, "_after": ((true_op, t_lat),)} if "flow" in a else {**a, "_after": fma_after} for a in uniq
-                ]
+                vselect_after = raw_edges([true_op])
+                fma_after = raw_edges(ssa[true_op]["dep_ids"])
+                uniq = [{**a, "_after": vselect_after} if "flow" in a else {**a, "_after": fma_after} for a in uniq]
         for md in o.get("mem_deps") or []:
             # Memory edges (schedule_output.rs MemDepOut: {source, kind, latency}); RAW/WAW latency
             # 1, WAR latency 0; take the latency given, else 0.
@@ -264,11 +302,18 @@ def lp_feasible(ops, head, tail, horizon, time_limit=3600.0, buckets=None, scrat
         for k in range(k0, k1 + 1):
             xs = []
             for ai, a in enumerate(alts):
-                x = lp.NumVar(0, 1, "")
+                first, last = buckets[k]
+                offset = a.get("_slot_offset", 0)
+                first_slot_bucket = bucket_at.get(first + offset)
+                last_slot_bucket = bucket_at.get(last + offset)
+                x = lp.NumVar(0, int(first_slot_bucket is not None), "")
                 xs.append(x)
-                for eng, units in a.items():
-                    if not eng.startswith("_"):
-                        usage[eng, k].append((x, units))
+                # A shifted slot crossing a bucket boundary could belong to either capacity
+                # row. Omit that charge in the bucketed relaxation.
+                if first_slot_bucket is not None and first_slot_bucket == last_slot_bucket:
+                    for eng, units in a.items():
+                        if not eng.startswith("_"):
+                            usage[eng, first_slot_bucket].append((x, units))
                 if alt_lat:
                     # Y_a[o,k]: fraction of o issued in encoding a by bucket k.
                     ya = lp.NumVar(0, 1, "")
@@ -529,6 +574,9 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
         sink = minimize and succ[i] == 0
         for t in range(lo, hi + 1):
             for ai, a in enumerate(alts):
+                slot_cycle = t + a.get("_slot_offset", 0)
+                if slot_cycle >= horizon:
+                    continue
                 if a.get("alu") == 8 and len(a) == 1:
                     n = m.NewIntVar(0, 8, "")
                     usage["alu", t].append((n, 1))
@@ -544,9 +592,9 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
                     issue[i].append((t, ai, b, 8))
                     for eng, units in a.items():
                         if not eng.startswith("_"):
-                            usage[eng, t].append((b, units))
-                    if sink:
-                        m.Add(M >= t + 1).OnlyEnforceIf(b)
+                            usage[eng, slot_cycle].append((b, units))
+                    if sink or (minimize and slot_cycle != t):
+                        m.Add(M >= slot_cycle + 1).OnlyEnforceIf(b)
             y = m.NewIntVar(0, 8, "")
             m.Add(y == sum(run))
             Y[i, t] = y
@@ -621,15 +669,21 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
     return out
 
 
-def schedule_point_violations(d, ops, max_report=10):
-    """Check that the JSON's own schedule is a point of the relaxation's edge rows.
+def schedule_point_violations(d, ops, max_report=None):
+    """Check precedence and the makespan window for the schedule's recorded issue times.
 
-    Each SSA op's issue times: its ``cycle``, or its 8 lane cycles when it was shifted
-    (``shifted_alu_cycles``). Row Y[c,t] <= Y[p,t-l] must hold at every t. A violation means
-    the relaxation is not valid for that schedule (a latency or alternative modelled wrongly).
+    The lowered vselect or multiply_add identifies the form of a SelectChoice. If the form
+    is absent, check unconditional edges at the minimum latency over potential forms and
+    skip form-specific edges. This diagnostic does not check capacity or scratch rows.
     """
     lanes = {int(k): v for k, v in (d.get("shifted_alu_cycles") or {}).items()}
     ssa = {o["id"]: o for o in d.get("ssa_ops") or []}
+    forms = {"vselect": 0, "multiply_add": 1}
+    chosen = {
+        o["from_select_choice"]: forms[o["opcode"]]
+        for o in d.get("ops") or []
+        if o.get("from_select_choice") is not None and o.get("opcode") in forms
+    }
 
     def times(i):
         if i in lanes and len(lanes[i]) == 8:
@@ -640,35 +694,59 @@ def schedule_point_violations(d, ops, max_report=10):
     def frac_by(ts, t):
         return sum(1 for x in ts if x <= t) / len(ts)
 
+    possible = {
+        i: [alts[chosen[i]]] if i in chosen and ssa[i]["opcode"] == "select_choice" else alts for i, _, alts in ops
+    }
+    horizon = d.get("total_cycles")
     bad = []
     for i, deps, _ in ops:
         ti = times(i)
         if ti is None:
             continue
+        if len(possible[i]) == 1:
+            deps = [*deps, *possible[i][0].get("_after", ())]
+        if horizon is not None:
+            slot = max(ti) + min(a.get("_slot_offset", 0) for a in possible[i])
+            if slot >= horizon:
+                bad.append({"kind": "horizon", "op": i, "slot_cycle": slot, "horizon": horizon})
         for p, lat in deps:
             tp = times(p)
             if tp is None:
                 continue
+            lat = min(max(lat, a.get("_lat", lat)) for a in possible[p])
             for t in sorted(set(ti)):
                 if frac_by(ti, t) > frac_by(tp, t - lat) + 1e-9:
-                    bad.append({"op": i, "pred": p, "lat": lat, "t": t, "op_times": ti, "pred_times": tp})
+                    bad.append(
+                        {"kind": "precedence", "op": i, "pred": p, "lat": lat, "t": t, "op_times": ti, "pred_times": tp}
+                    )
                     break
-            if len(bad) >= max_report:
-                return bad
-    return bad
+    return bad[:max_report]
 
 
 def readers_of(d):
     rd = collections.defaultdict(list)
     for o in d.get("ssa_ops") or []:
+        vselect_only = set(o.get("vselect_only_deps") or ())
         for p in o.get("dep_ids", []):
-            rd[p].append(o["id"])
+            if p not in vselect_only:
+                rd[p].append(o["id"])
     return dict(rd)
 
 
-def lp_bound(d, start=None, stop=None, verbose=True, fine=None, mid=1, budget=None, certify=False, fma_latency=False):
+def lp_bound(
+    d,
+    start=None,
+    stop=None,
+    verbose=True,
+    fine=None,
+    mid=1,
+    budget=None,
+    certify=False,
+    fma_latency=False,
+    legacy_fma_field=False,
+):
     """Smallest H (scanning up from ``start``) at which the LP is feasible."""
-    ops = ops_with_alternatives(d, fma_latency)
+    ops = ops_with_alternatives(d, fma_latency, legacy_fma_field)
     head, tail, _ = heads_tails(ops)
     crit = max(head[i] + tail[i] + 1 for i, _, _ in ops)
     static = static_makespan_bound(d)["bound"]
@@ -730,6 +808,13 @@ def main(argv=None):
         help="a select without a precomputed delta has latency 2 on the multiply-add path (as in the model)",
     )
     ap.add_argument(
+        "--legacy-fma-field",
+        action="store_true",
+        help="on a JSON without select_result_latency, infer the multiply-add slot offset and, with "
+        "--fma-latency, result latency from select_fma_vector_ops "
+        "(cross-check the model first: scripts/research/check_select_latency.py)",
+    )
+    ap.add_argument(
         "--certify",
         action="store_true",
         help="check exactly (integer Farkas multipliers) that H = bound - 1 is infeasible",
@@ -749,8 +834,15 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
     d = json.loads(Path(a.schedule_json).read_text())
-    bad = [] if a.no_check else schedule_point_violations(d, ops_with_alternatives(d, a.fma_latency))
-    print(f"  schedule's own point violates {len(bad)} edge rows" + (f": {bad[:3]}" if bad else ""))
+    ops = ops_with_alternatives(d, a.fma_latency, a.legacy_fma_field)
+    bad = None if a.no_check else schedule_point_violations(d, ops)
+    if bad is None:
+        print("  schedule-point check skipped")
+    else:
+        print(
+            f"  schedule-point check found {len(bad)} precedence or horizon violations"
+            + (f": {bad[:3]}" if bad else "")
+        )
     res = lp_bound(
         d,
         a.start,
@@ -760,13 +852,14 @@ def main(argv=None):
         budget=a.scratch_budget,
         certify=a.certify,
         fma_latency=a.fma_latency,
+        legacy_fma_field=a.legacy_fma_field,
     )
     res["fma_latency"] = a.fma_latency
-    res["ssa_sha256"] = graph_sha256(ops_with_alternatives(d, a.fma_latency))
-    res["schedule_point_violations"] = len(bad)
+    res["legacy_fma_field"] = a.legacy_fma_field
+    res["ssa_sha256"] = graph_sha256(ops)
+    res["schedule_point_violations"] = None if bad is None else len(bad)
     res["schedule_cycles"] = d.get("total_cycles")
     if a.integer and (res["lp_bound"] is not None or (a.feasibility and a.horizon)):
-        ops = ops_with_alternatives(d, a.fma_latency)
         head, tail, _ = heads_tails(ops)
         horizon = a.horizon or res["schedule_cycles"] or res["lp_bound"] + 30
         r = ip_solve(ops, head, tail, horizon, a.dtime, a.workers, minimize=not a.feasibility, lb=res["lp_bound"] or 0)

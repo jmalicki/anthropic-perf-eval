@@ -1,7 +1,7 @@
 """Region tags (`SsaOp::region`) change nothing about the emitted program.
 
-The SSA program of a small matrix of builds, without the `region` field and without anything
-the scheduler decides (`cycle`), is compared with fingerprints of the emitted program, recorded
+The SSA program of a small matrix of builds, excluding region tags, scheduled cycles, and
+solver metadata, is compared with fingerprints of the emitted program, recorded
 on main just before tags existed (e6f2579) and unchanged with them (61d7798). They
 pin emission only: a scheduler change does not touch them, a change that alters the emission
 on purpose must update them and say why. The kernel itself is not fingerprinted (it depends
@@ -26,8 +26,8 @@ SHAPED = dict(
 MIRRORED = dict(merge_hash_stages=True, index_form="mirrored")
 
 # Fields outside the original emission fingerprint: region tags, scheduled
-# cycles, and exported constant proof metadata.
-NOT_EMISSION = {"region", "cycle", "const_encodings"}
+# cycles, and exported solver metadata.
+NOT_EMISSION = {"region", "cycle", "const_encodings", "select_result_latency"}
 
 # name -> (build options, sha256 prefix of the ssa_ops without NOT_EMISSION)
 MATRIX = {
