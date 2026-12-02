@@ -37,6 +37,10 @@ what makes the bound see FLOW contention between selects that become ready toget
 shiftable ops, 0/1 otherwise): the optimum of the scratch-free time-indexed relaxation, for
 small instances only (solver slot S).
 
+Without ``--certify`` the bound is GLOP's floating-point answer, not a certificate: a float
+INFEASIBLE can be numerical. Only ``--certify`` (exact integer Farkas check at bound - 1) makes the
+value a proved floor.
+
 Run: uv run python -m scripts.research.time_indexed_bound greedy.json [--start H] [--json out]
 """
 
