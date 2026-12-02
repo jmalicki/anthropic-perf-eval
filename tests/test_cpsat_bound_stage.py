@@ -64,6 +64,9 @@ def test_certified_lower_bound_accepts_only_checked_certificates(tmp_path):
     path = tmp_path / "c.json"
     path.write_text(json.dumps(good))
     assert certified_lower_bound(str(path))["value"] == 53
+    path.write_text(json.dumps({**good, "scratch_budget": 1}))
+    with pytest.raises(argparse.ArgumentTypeError, match="without --scratch-budget"):
+        certified_lower_bound(str(path))
     for bad in (
         {**good, "certificate": {"valid": False}},
         {**good, "certificate_at": 51},
@@ -176,7 +179,7 @@ def test_fma_latency_is_per_select():
         }
 
     cases = (
-        (2, [(0, 1), (1, 1)], [{"flow": 1}, {"valu": 1, "_lat": 2}]),
+        (2, [(0, 1), (1, 1)], [{"flow": 1}, {"valu": 1, "_slot_offset": 1, "_lat": 2}]),
         # delta select: the true arm (op 1) only before the vselect form; the multiply-add form
         # waits for the true arm's operands (op 0) instead
         (1, [(0, 1)], [{"flow": 1, "_after": ((1, 1),)}, {"valu": 1, "_after": ((0, 1),)}]),
@@ -185,7 +188,13 @@ def test_fma_latency_is_per_select():
         sel = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops), fma_latency=True)}[2]
         assert sorted(sel[0]) == deps and sel[1] == alts
         plain = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops))}[2]
-        assert sorted(plain[0]) == [(0, 1), (1, 1)] and plain[1] == [{"flow": 1}, {"valu": 1}]
+        plain_fma = {"valu": 1, "_slot_offset": 1} if fma_ops == 2 else {"valu": 1}
+        assert sorted(plain[0]) == [(0, 1), (1, 1)] and plain[1] == [{"flow": 1}, plain_fma]
+
+    legacy = sched(2)
+    del legacy["ssa_ops"][-1]["select_result_latency"]
+    assert ops_with_alternatives(legacy, fma_latency=True)[-1][2] == [{"flow": 1}, {}]
+    assert ops_with_alternatives(legacy, fma_latency=True, legacy_fma_field=True)[-1][2] == cases[0][2]
 
 
 def test_select_latency_safe_default():
@@ -200,6 +209,77 @@ def test_select_latency_safe_default():
     assert select_result_latency({"select_fma_vector_ops": 2}, legacy_fma_field=True) == 2
     assert select_result_latency({"select_fma_vector_ops": 2, "select_result_latency": 1}, legacy_fma_field=True) == 1
     assert select_result_latency({"select_fma_vector_ops": 1, "select_result_latency": 2}) == 2
+
+
+@pytest.mark.parametrize("fma_latency", [False, True])
+def test_bound_uses_exported_select_dependencies(tmp_path, fma_latency):
+    from scripts.research.time_indexed_bound import graph_sha256, ops_with_alternatives, readers_of
+
+    # Op 1 is a predecessor of the true arm (op 2), but the multiply-add reads
+    # only op 0. A valid three-cycle FMA schedule skips the true-arm edge.
+    select = {
+        "id": 3,
+        "engine": "flow",
+        "opcode": "select_choice",
+        "srcs": [0, {"VReg": {"id": 2}}, 0],
+        "dep_ids": [2],
+        "select_fma_vector_ops": 1,
+        "select_result_latency": 1,
+        "vselect_only_deps": [2],
+        "fma_only_deps": [0],
+    }
+    sched = {
+        "run_options": {"enable_valu_shift": False},
+        "ssa_ops": [
+            {"id": 0, "engine": "load", "opcode": "vload", "dep_ids": []},
+            {"id": 1, "engine": "load", "opcode": "vload", "dep_ids": []},
+            {"id": 2, "engine": "valu", "opcode": "+", "dep_ids": [0, 1], "dest": "v2_v"},
+            select,
+            {"id": 4, "engine": "store", "opcode": "vstore", "dep_ids": [3]},
+        ],
+    }
+    ops = ops_with_alternatives(sched, fma_latency)
+    assert ops[3] == (3, [], [{"flow": 1, "_after": ((2, 1),)}, {"valu": 1, "_after": ((0, 1),)}])
+    assert readers_of(sched) == {0: [2], 1: [2], 3: [4]}
+
+    path = tmp_path / "input.json"
+    out = tmp_path / "bound.json"
+    path.write_text(json.dumps(sched))
+    args = ["-m", "scripts.research.time_indexed_bound", str(path), "--stop", "3", "--json", str(out)]
+    _run([*args, "--fma-latency"] if fma_latency else args)
+    assert json.loads(out.read_text())["lp_bound"] == 3
+
+    # Empty explicit edge sets are authoritative, too. They keep the true-arm
+    # edge unconditional even when legacy export fields suggest a delta select.
+    select.update(vselect_only_deps=[], fma_only_deps=[])
+    hard = ops_with_alternatives(sched, fma_latency)
+    assert hard[3] == (3, [(2, 1)], [{"flow": 1}, {"valu": 1}])
+    assert graph_sha256(hard) != graph_sha256(ops)
+
+
+def test_bound_charges_two_cycle_select_at_multiply_add_cycle():
+    # With six other VALU operations at issue, a shared SUB's FMA consumer is
+    # feasible if its multiply-add runs on the next cycle. Moving those six
+    # operations to that next cycle makes it infeasible.
+    _run(
+        [
+            "-c",
+            """
+from scripts.research.time_indexed_bound import ip_solve, lp_feasible
+
+ops = [(i, [], [{"valu": 1}]) for i in range(6)]
+ops.append((6, [], [{"valu": 1, "_slot_offset": 1, "_lat": 2}]))
+for valu_cycle, feasible in [(0, True), (1, False)]:
+    head = {i: valu_cycle for i in range(6)} | {6: 0}
+    tail = {i: 1 - valu_cycle for i in range(6)} | {6: 1}
+    assert lp_feasible(ops, head, tail, 2)[0] == feasible
+    expected = "OPTIMAL" if feasible else "INFEASIBLE"
+    assert ip_solve(ops, head, tail, 2, workers=1)["status"] == expected
+    # A single bucket admits the feasible FMA schedule.
+    assert lp_feasible(ops, head, tail, 2, buckets=[(0, 1)])[0]
+""",
+        ]
+    )
 
 
 @pytest.mark.deep

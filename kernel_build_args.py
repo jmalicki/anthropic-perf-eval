@@ -190,6 +190,10 @@ def certified_lower_bound(path: str) -> dict:
         data = json.loads(raw)
     except (OSError, ValueError) as e:
         raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
+    if data.get("scratch_budget"):
+        raise argparse.ArgumentTypeError(
+            f"{path}: the CP-SAT makespan floor requires a certificate computed without --scratch-budget"
+        )
     cert = data.get("certificate") or {}
     bound, at = data.get("lp_bound"), data.get("certificate_at")
     if not (cert.get("valid") is True and isinstance(bound, int) and at == bound - 1 and data.get("ssa_sha256")):

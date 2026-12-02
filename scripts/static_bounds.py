@@ -318,7 +318,9 @@ def ops_from_schedule_json(d, encodings="any", vlen=VLEN):
     run = _run_work(d, ssa, shiftable, vlen) if encodings == "run" else None
     out = []
     for i, o in ssa.items():
-        deps = tuple((p, 0 if p in eliminable else 1) for p in o["dep_ids"] if p in ssa)
+        # Head and tail windows use dependencies that hold for every encoding.
+        vselect_only = set(o.get("vselect_only_deps") or ())
+        deps = tuple((p, 0 if p in eliminable else 1) for p in o["dep_ids"] if p in ssa and p not in vselect_only)
         work = dict(run.get(i, {})) if run is not None else _min_work(o, shiftable, eliminable, vlen)
         out.append(BoundOp(i, deps, work))
     if run is not None and run.get(None):
