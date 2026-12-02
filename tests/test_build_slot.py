@@ -270,10 +270,91 @@ def test_separate_descriptor_cannot_reuse_a_held_slot(tmp_path):
     with open(lock / "slot-A.lock", "r+") as independent:
         fd = independent.fileno()
         env = dict(_env(lock), PERF_EVAL_BUILD_SLOT="A", PERF_EVAL_BUILD_SLOT_FD=str(fd))
-        with subprocess.Popen([*cmd, "--", sys.executable, "-c", "pass"], env=env, pass_fds=(fd,)) as waiter:
-            try:
-                _poll(_queued(lock, 1), "unrelated descriptor to queue")
-                assert waiter.poll() is None
-            finally:
-                holder.finish()
-            assert waiter.wait(timeout=WAIT) == 0
+        try:
+            result = subprocess.run(
+                [*cmd, "--", sys.executable, "-c", "pass"], env=env, pass_fds=(fd,), capture_output=True, timeout=WAIT
+            )
+            assert result.returncode == 2
+            assert b"without its enclosing holder" in result.stderr
+        finally:
+            holder.finish()
+
+
+def test_unrelated_descriptor_does_not_take_over_a_released_slot(tmp_path, monkeypatch):
+    (tmp_path / "queue").mkdir()
+    path = tmp_path / "slot-A.lock"
+    original_probe = bs.is_locked
+    with open(path, "w") as owner, open(path, "r+") as unrelated:
+        bs.fcntl.flock(owner, bs.fcntl.LOCK_EX)
+        monkeypatch.setenv("PERF_EVAL_BUILD_LOCK_DIR", str(tmp_path))
+        monkeypatch.setenv("PERF_EVAL_BUILD_SLOT", "A")
+        monkeypatch.setenv("PERF_EVAL_BUILD_SLOT_FD", str(unrelated.fileno()))
+
+        def release_after_probe(slot_path):
+            locked = original_probe(slot_path)
+            owner.close()
+            return locked
+
+        monkeypatch.setattr(bs, "is_locked", release_after_probe)
+        assert (
+            bs.main(
+                [
+                    "run",
+                    "--slot",
+                    "A",
+                    "--who",
+                    "x",
+                    "--purpose",
+                    "p",
+                    "--minutes",
+                    "1",
+                    "--",
+                    sys.executable,
+                    "-c",
+                    "pass",
+                ]
+            )
+            == 2
+        )
+        assert not original_probe(path)
+
+
+def test_nested_run_rejects_a_separately_opened_descriptor(tmp_path):
+    lock = tmp_path / "locks"
+    inner = [
+        sys.executable,
+        SCRIPT,
+        "run",
+        "--slot",
+        "A",
+        "--who",
+        "x",
+        "--purpose",
+        "p",
+        "--minutes",
+        "1",
+        "--",
+        sys.executable,
+        "-c",
+        "pass",
+    ]
+    outer = [sys.executable, SCRIPT, "run", "--slot", "A", "--who", "x", "--purpose", "p", "--minutes", "1"]
+    launch = """
+import os
+import subprocess
+import sys
+
+with open(sys.argv[1], "r+") as unrelated:
+    fd = unrelated.fileno()
+    env = dict(os.environ, PERF_EVAL_BUILD_SLOT_FD=str(fd))
+    sys.exit(subprocess.call(sys.argv[2:], env=env, pass_fds=(fd,)))
+"""
+    result = subprocess.run(
+        [*outer, "--", sys.executable, "-c", launch, str(lock / "slot-A.lock"), *inner],
+        env=_env(lock),
+        capture_output=True,
+        text=True,
+        timeout=WAIT,
+    )
+    assert result.returncode == 2
+    assert "cannot verify the inherited lock for slot A" in result.stderr

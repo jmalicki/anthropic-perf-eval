@@ -38,8 +38,9 @@ How it stays correct under concurrency and crashes
 * Every queue, acquire, release, leave and prioritise is appended to `ledger.jsonl` (one JSON
   object per line, a single O_APPEND write).
 * Re-entrant: CMD runs with `PERF_EVAL_BUILD_SLOT=<X>`; a nested `run` asking for the same
-  slot (or `any-build` inside A or B) reuses the inherited lock descriptor. A nested
-  run cannot take a different slot while the outer slot is held.
+  slot (or `any-build` inside A or B) reuses the inherited lock descriptor while the
+  enclosing holder is present. A nested run cannot take a different slot while the
+  outer slot is held.
 
 Test slots (`scripts/test_slot.py`)
 -----------------------------------
@@ -356,10 +357,7 @@ def inherited_slot_fd(slot: str) -> int | None:
     path = _path(f"slot-{slot}.lock")
     try:
         fd = int(os.environ.get("PERF_EVAL_BUILD_SLOT_FD", ""))
-        if os.path.samestat(os.fstat(fd), os.stat(path)) and is_locked(path):
-            # A separate open of the same inode must not pass while the true owner
-            # holds the flock. Reapplying LOCK_EX to the inherited description is safe.
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.path.samestat(os.fstat(fd), os.stat(path)):
             return fd
     except (OSError, ValueError, OverflowError):
         pass
@@ -368,12 +366,15 @@ def inherited_slot_fd(slot: str) -> int | None:
 
 def slot_holder_is_ancestor(slot: str) -> bool:
     """Find an outer slot command when an intermediate program closed its descriptor."""
-    record = holder(slot)
+    if not os.path.isdir(_path("queue")):
+        return False
+    with queue_lock():
+        record = holder(slot)
     if not record:
         return False
     holder_pids = (record.get("pid"), record.get("child"))
     parents = {p["pid"]: p["ppid"] for p in processes()}
-    pid = os.getppid()
+    pid = os.getpid()
     while pid > 1:
         if pid in holder_pids:
             return True
@@ -391,9 +392,20 @@ def cmd_run(args) -> int:
     held = os.environ.get("PERF_EVAL_BUILD_SLOT")
     if held in SLOTS:
         fd = inherited_slot_fd(held)
+        enclosing_holder = slot_holder_is_ancestor(held)
         if fd is not None:
+            if not enclosing_holder:
+                _say(f"cannot reuse slot {held} without its enclosing holder")
+                return 2
             if held not in WANTS[args.slot]:
                 _say(f"cannot take {args.slot} inside slot {held}")
+                return 2
+            try:
+                # Reapply the flock on the inherited description. A separate open of the
+                # same inode cannot acquire it while the enclosing command holds it.
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                _say(f"cannot verify the inherited lock for slot {held}")
                 return 2
             try:
                 code = subprocess.call(command, pass_fds=(fd,))
@@ -401,7 +413,7 @@ def cmd_run(args) -> int:
             except OSError as e:
                 _say(f"cannot run {command[0]!r}: {e}")
                 return 127
-        if slot_holder_is_ancestor(held):
+        if enclosing_holder:
             _say(f"an enclosing command holds slot {held}, but its descriptor was closed")
             return 2
     _ensure_dirs()
@@ -421,10 +433,11 @@ def cmd_run(args) -> int:
     }
 
     def _write(rec):
-        f.seek(0)
-        f.truncate()
-        f.write(json.dumps(rec))
-        f.flush()
+        with queue_lock():
+            f.seek(0)
+            f.truncate()
+            f.write(json.dumps(rec))
+            f.flush()
 
     _write(record)
     proc: subprocess.Popen[bytes] | None = None
