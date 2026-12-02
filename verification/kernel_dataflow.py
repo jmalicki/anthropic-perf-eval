@@ -371,6 +371,9 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
         vid, width = _vreg_id_width(name)
         for k, tid in enumerate(value(vid)[:width]):
             out.live_outs[addr + k] = (tid, f"{name}[{k}]")
+    # Seed the whole boundary block even when only one scalar lane is read.
+    for vid in sorted(assembled_live_ins):
+        value(vid)
     # Only the reserved zero VReg may be read without a definition.
     if len(set(out.undefined_vregs)) > 1:
         raise ValueError(f"SSA program reads {len(set(out.undefined_vregs))} undefined VRegs "

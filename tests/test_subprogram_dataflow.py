@@ -122,15 +122,30 @@ def test_shared_delta_select_fma_normalises_to_the_select():
 def test_context_reconstructs_a_live_in_from_scalar_lane_definitions():
     from verification.kernel_dataflow import Terms, ssa_values
 
-    sched = _sched()
     lanes = list(range(20, 28))
-    sched["vector_group_lanes"]["1"] = lanes
+    sched = {
+        "ssa_ops": [
+            {
+                "id": 0,
+                "engine": "alu",
+                "opcode": "+",
+                "dest": "v90_s",
+                "srcs": [_vreg(23, "scalar"), _vreg(23, "scalar")],
+                "dep_ids": [],
+                "cycle": 0,
+            }
+        ],
+        "vector_group_lanes": {"1": lanes},
+        "subprogram": {"live_ins": {"v1_v": {"ready": 0, "addr": 100}}, "live_outs": {"v90_s": 200}},
+    }
     context = {
         "ssa_ops": [{"id": lane, "opcode": "const", "dest": f"v{lane}_s", "srcs": [{"Imm": lane}]} for lane in lanes],
     }
     terms = Terms()
     values = ssa_values(sched, terms, context=context)
     assert values.values[1] == [terms.const(lane) for lane in lanes]
+    report = check([{"alu": [("+", 200, 103, 103)]}], sched, context=context)
+    assert report.ok, [f.message for f in report.findings]
 
 
 def test_cli_reports_incumbent_at_wall_limit_as_incomplete(tmp_path, monkeypatch, capsys):
