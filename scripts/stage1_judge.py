@@ -32,6 +32,12 @@ from solver.stage1_plan import OFFERS as PLAN_OFFERS
 from solver.stage1_plan import plan_from_literals
 
 ROOT = Path(__file__).resolve().parents[1]
+# Restrictions of this judge itself, on top of the model's own (stage1_features.RESTRICTIONS).
+# Every entry is labelled D (dominated, with the argument) or H (heuristic, a debt).
+JUDGE_RESTRICTIONS = [
+    "H: tree-access encodings (gather/bits/bits-flow/mobius per group and round) are fixed to the base "
+    "plan's, not chosen by Stage 1 (they become literals in promotion step e)",
+]
 
 
 def stage1_results(table: str, top: int, memory_contract: str, offers: list[str]) -> list[dict]:
@@ -179,7 +185,7 @@ def main(argv=None) -> int:
         "predicted_rows_bound": best["predicted_rows_bound"],
         "predicted_valu_form_selects": best["predicted_valu_form_selects"],
         "optimal_for_restricted_model": best["optimal_for_restricted_model"],
-        "restrictions": best["uncalibrated_fixed"],
+        "restrictions": best["uncalibrated_fixed"] + JUDGE_RESTRICTIONS,
     }
     report = {"valid_judge": {"predicted_joint_bound": best["predicted_joint_bound"]}, "greedy_judge": "not run"}
     if ranked:

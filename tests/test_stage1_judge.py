@@ -48,6 +48,8 @@ def test_judge_valid_writes_a_round_tripping_plan(tmp_path, capsys):
     assert s1["judge"] == "valid" and s1["predicted_joint_bound"] == 9
     assert s1["report"]["greedy_judge"] == "not run"
     assert any(r.startswith("H:") for r in s1["restrictions"])
+    assert all(r[:2] in ("D:", "H:") for r in s1["restrictions"])
+    assert any("tree-access encodings" in r for r in s1["restrictions"])
 
 
 def test_lp_rank_orders_by_fine_lp_then_joint(monkeypatch):
