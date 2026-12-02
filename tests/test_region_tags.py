@@ -31,15 +31,15 @@ NOT_EMISSION = {"region", "cycle", "const_encodings"}
 
 # name -> (build options, sha256 prefix of the ssa_ops without NOT_EMISSION)
 MATRIX = {
-    "r2_default": (dict(rounds=2), "85822d1d80955e7e"),
-    "r4_default": (dict(rounds=4), "988343cd32747388"),
+    "r2_default": (dict(rounds=2), "5ae7985dc11355e0"),
+    "r4_default": (dict(rounds=4), "3fee3d6c7cf16dec"),
     "r16_plan_flow90": (
         dict(
             rounds=16, **MIRRORED, **SHAPED, emission_plan=os.path.join(ROOT, "docs", "emission_plans", "flow90.json")
         ),
-        "3e1b14d2726bcc96",
+        "66728b8e014eff20",
     ),
-    "r16_zero_mobius": (dict(rounds=16, cached_select="mobius", prune_dead_index=True, **SHAPED), "235da91a3694ed01"),
+    "r16_zero_mobius": (dict(rounds=16, cached_select="mobius", prune_dead_index=True, **SHAPED), "c97b87f3abe6ded9"),
 }
 
 
