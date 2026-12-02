@@ -27,7 +27,7 @@ the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. R
 taken from a public kernel), `public-slice`, `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
 (reference semantics only), `serial-control`, `none`.
 
-**99 of 139 runnable rungs were run for this table; 40 were not run and carry no verdict or number** (6 further rungs are placeholders; 4 external rungs run in their owners' PRs and are listed only under Open deficiencies). Revisions in this table: `1e2ef3e9`, `353559a8`, `44081aea`, `b42191dd`, `ea044d4d`.
+**102 of 139 runnable rungs were run for this table; 37 were not run and carry no verdict or number** (6 further rungs are placeholders; 4 external rungs run in their owners' PRs and are listed only under Open deficiencies). Revisions in this table: `1e2ef3e9`, `353559a8`, `44081aea`, `a6b9577e`, `b42191dd`, `ea044d4d`.
 
 ## Open deficiencies
 
@@ -119,9 +119,9 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 | `slice/h10-b32-r16/generic-vs-864` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
 | `slice/h10-b32-r16/generic-vs-865` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
 | `slice/h10-b32-r16/generic-vs-880` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
-| `slice/h10-b32-r16/stage1-vs-864` | W1 | unknown (not run at this revision) | — | not started |
-| `slice/h10-b32-r16/stage1-vs-865` | W1 | unknown (not run at this revision) | — | not started |
-| `slice/h10-b32-r16/stage1-vs-880` | W1 | unknown (not run at this revision) | — | not started |
+| `slice/h10-b32-r16/stage1-vs-864` | W1 | SLICE-ONLY BEAT by 72 (reference is a sampled, rescheduled slice of a public tape, not the public program) | — | not started |
+| `slice/h10-b32-r16/stage1-vs-865` | W1 | SLICE-ONLY BEAT by 112 (reference is a sampled, rescheduled slice of a public tape, not the public program) | — | not started |
+| `slice/h10-b32-r16/stage1-vs-880` | W1 | SLICE-ONLY BEAT by 47 (reference is a sampled, rescheduled slice of a public tape, not the public program) | — | not started |
 | `slice/h10-b64-r16/895-vs-864` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
 | `slice/h10-b64-r16/895-vs-865` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
 | `slice/h10-b64-r16/895-vs-880` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
@@ -268,9 +268,9 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 | `slice/h10-b32-r16/generic-vs-865` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
 | `slice/h10-b64-r16/generic-vs-865` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
 | `slice/h10-b128-r16/generic-vs-865` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
-| `slice/h10-b32-r16/stage1-vs-880` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
-| `slice/h10-b32-r16/stage1-vs-864` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
-| `slice/h10-b32-r16/stage1-vs-865` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
+| `slice/h10-b32-r16/stage1-vs-880` | W1 | full | compiler | 243 | 290 | SLICE-ONLY BEAT by 47 (reference is a sampled, rescheduled slice of a public tape, not the public program) | 81 | ≥137 (reference slice op multiset; capacity floor); ≥278 (reference slice graph (kept addresses, Z3 memory edges); longest latency path); ≥162 (native op multiset; capacity floor) | 199/967/270/4/116 | 1454/693/274/243/123 | public-slice | `a6b9577e` (256 cases) |
+| `slice/h10-b32-r16/stage1-vs-864` | W1 | full | compiler | 243 | 315 | SLICE-ONLY BEAT by 72 (reference is a sampled, rescheduled slice of a public tape, not the public program) | 81 | ≥144 (reference slice op multiset; capacity floor); ≥297 (reference slice graph (kept addresses, Z3 memory edges); longest latency path); ≥162 (native op multiset; capacity floor) | 199/967/270/4/116 | 1485/703/287/246/125 | public-slice | `a6b9577e` (256 cases) |
+| `slice/h10-b32-r16/stage1-vs-865` | W1 | full | compiler | 243 | 355 | SLICE-ONLY BEAT by 112 (reference is a sampled, rescheduled slice of a public tape, not the public program) | 81 | ≥158 (reference slice op multiset; capacity floor); ≥323 (reference slice graph (kept addresses, Z3 memory edges); longest latency path); ≥162 (native op multiset; capacity floor) | 199/967/270/4/116 | 1894/702/282/214/127 | public-slice | `a6b9577e` (256 cases) |
 | `setup/addr-arms/lane-bound` | NW-B | full | research-synth | 123 | 121 | RESEARCH-SYNTH LOSE by 2 (native is research-synth, not the compiler) | 0 | ≥123 (native op list (fixed ops, any schedule); max(critical path, engine ops / width, lanes / 60)); ≥121 (880-staged/w1 op list (fixed ops, any schedule); max(critical path, engine ops / width, lanes / 60)) | 1465/736/16/0/6 | 1441/723/37/136/6 | public-motif | `353559a8` (256 cases) |
 | `setup/addr-arms/lane+load-bound` | NW-B | full | research-synth | 128 | 139 | RESEARCH-SYNTH BEAT by 11 (native is research-synth, not the compiler) | 0 | ≥128 (native op list (fixed ops, any schedule); max(critical path, engine ops / width, lanes / 60)); ≥139 (880-staged/w1 op list (fixed ops, any schedule); max(critical path, engine ops / width, lanes / 60)) | 1465/736/256/0/6 | 1441/723/277/136/6 | public-motif | `353559a8` (256 cases) |
 | `setup/all-broadcasts/alone` | NW-B | full | research-synth | 13 | 9 | RESEARCH-SYNTH LOSE by 4 (native is research-synth, not the compiler) | 1 | ≥12 (native op list (fixed ops, any schedule); max(critical path, engine ops / width, lanes / 60, CP-SAT 1 worker 10 s bound)); ≥7 (864-header-derived op list (fixed ops, any schedule); max(critical path, engine ops / width, lanes / 60, CP-SAT 1 worker 10 s bound)) | 28/38/24/0/11 | 58/38/11/0/3 | public-motif | `353559a8` (256 cases) |
