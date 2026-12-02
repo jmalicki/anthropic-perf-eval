@@ -1,5 +1,10 @@
 # Time-indexed relaxation IP to optimality as a floor (r3, G = 1..8)
 
+Historical experiment. These numbers predate the corrected two-cycle FMA slot timing in
+#335 and use the former time-indexed formulation. The recorded optimization statuses
+describe those formulations. The corrected r3b64 floor is in the
+[main comparison](r3b64_table.md).
+
 Budget 60 dtime, 4 workers, horizon = greedy makespan, IP floor starts at the certified LP floor (FMA latency). One run each. scripts/research/ti_ip_sweep.py; what the relaxation omits is in its docstring.
 
 | instance | ops | LP floor | TI IP status | TI IP opt / bound | dtime used | wall | full model |
@@ -14,4 +19,4 @@ Budget 60 dtime, 4 workers, horizon = greedy makespan, IP floor starts at the ce
 | G8 | 431 | 53 | FEASIBLE | 54.0 / 53.0 | 61.439 | 36.8 | 53-54 |
 
 - G=1..5: the IP proves the relaxation's optimum in 0.1-17 dtime and it equals the full model's proved optimum; at G=5 it is one above the LP floor (42 vs 41), the floor the full model needs 20 dtime to reach.
-- G=6..8: not proved at 60 dtime; its incumbents (44, 49, 54) equal or beat the full model's best (45, 49, 54) and its bounds stay at the LP floor. The gap at G>=6 is in the relaxation itself, so a stronger IP floor needs a stronger relaxation or more search, not a different place for the rows.
+- G=6..8: the solver reached the 60-unit budget. Its incumbents (44, 49, 54) equal or beat the full model's best (45, 49, 54) and its bounds stay at the LP floor. These solves leave open whether additional search on the same relaxation would close the gaps.

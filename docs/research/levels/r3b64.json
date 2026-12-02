@@ -19,13 +19,13 @@
  {
   "level": 5,
   "step": "1. open, rows fixed (#297, #317), no ASAP/ALAP tightening",
-  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-notight.pb",
+  "pb": "$LEVELS_EXPORT_DIR/r3b64/open-notight.pb",
   "restrictions": []
  },
  {
-  "level": 1,
+  "level": 3,
   "step": "2. + resource-aware ASAP/ALAP (energetic)",
-  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open.pb",
+  "pb": "$LEVELS_EXPORT_DIR/r3b64/open.pb",
   "restrictions": [
    {
     "name": "energetic ASAP/ALAP",
@@ -35,9 +35,9 @@
   ]
  },
  {
-  "level": 1,
+  "level": 5,
   "step": "3. + sorted/pinned lanes",
-  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-lanes.pb",
+  "pb": "$LEVELS_EXPORT_DIR/r3b64/open-lanes.pb",
   "restrictions": [
    {
     "name": "energetic ASAP/ALAP",
@@ -52,8 +52,8 @@
   ]
  },
  {
-  "level": 1,
-  "step": "4. + checked group symmetry",
+  "level": 5,
+  "step": "4. Historical diagnostic: checked group symmetry before #342",
   "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-dom.pb",
   "restrictions": [
    {
@@ -68,20 +68,15 @@
    },
    {
     "name": "checked symmetry anchors",
-    "class": "D pending class-proofs #342",
-    "why": "verification/group_symmetry.py misses keep_live / delta readers outside the groups (GSC-keep-live-reader, #342)"
+    "class": "bug",
+    "why": "The pre-#342 detector misses some external keep_live and delta readers."
    }
   ]
  },
  {
-  "level": 1,
-  "step": "5. + const-alternative dominance filter",
-  "pending": "nwb-broadcasts compiling it; no exact proto emulation yet"
- },
- {
   "level": 3,
-  "step": "6. + bucketed makespan rows",
-  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-all.pb",
+  "step": "6. Step 3 + bucketed makespan rows (checked symmetry off)",
+  "pb": "$LEVELS_EXPORT_DIR/r3b64/open-lanes-rows.pb",
   "restrictions": [
    {
     "name": "energetic ASAP/ALAP",
@@ -94,11 +89,6 @@
     "why": "lane_model.py"
    },
    {
-    "name": "checked symmetry anchors",
-    "class": "D",
-    "why": "group_symmetry.py"
-   },
-   {
     "name": "makespan rows",
     "class": "D",
     "why": "valid rows, verification/makespan_rows.py"
@@ -107,13 +97,13 @@
  },
  {
   "level": 3,
-  "step": "7. + certified LP floor (#319)",
-  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-all.pb",
+  "step": "7. Step 6 + certified LP floor (#319)",
+  "pb": "$LEVELS_EXPORT_DIR/r3b64/open-lanes-rows.pb",
   "lb": 53,
-  "lb_source": "time-indexed LP infeasible at 52, exact Farkas certificate (cpsat-bench/r3b64/ti_lp.json)",
+  "lb_source": "Corrected #335 FMA-latency LP, exact Farkas check at 52",
   "restrictions": [
    {
-    "name": "D rows of step 6",
+    "name": "step 6 restrictions",
     "class": "D",
     "why": "as above"
    },
@@ -127,7 +117,7 @@
  {
   "level": 5,
   "step": "7w. model fix: delta select's true-arm edge only on the vselect form (#345)",
-  "pending": "not applicable on r3b64: 0 of its 8 selects have a precomputed delta (all are two-op selects at depth 2), so the fix leaves this model unchanged"
+  "not_applicable": "0 of 8 selects on the benchmark emission have a precomputed delta"
  },
  {
   "level": 4,
@@ -135,19 +125,19 @@
   "restrictions": [
    {
     "name": "capacity_valu / capacity_load off",
-    "class": "D",
-    "why": "redundant rows removed: a relaxation of nothing, the cumulatives remain"
+    "class": "-",
+    "why": "The Stage 1 experiment disabled the optional capacity rows, retaining the scheduling cumulatives."
    },
    {
     "name": "no checked symmetry, free lanes, no makespan rows",
     "class": "-",
-    "why": "W2's export settings: fewer D prunings than rows 4-7"
+    "why": "Common settings of both Stage 1 model exports."
    }
   ],
-  "pb": "~/src/ape-wt/w2-s1d/runs/r3-b64/base.cpsat.pb",
+  "pb": "$LEVELS_STAGE1_DIR/base.cpsat.pb",
   "lb": 50,
-  "lb_source": "time-indexed LP with FMA latency, exact certificate at 49 (cpsat-bench/levels/r3b64_base.ti_lp_fma.json)",
-  "note": "different program from rows 0-7; W2's CP-SAT kernel 54 PROVED/PASSED, W2 re-solve 52/42 at budget 30; greedy hint 60"
+  "lb_source": "Corrected #335 FMA-latency LP, exact Farkas check at 49",
+  "note": "Separate fixed emission from the benchmark arm (steps 0–7)."
  },
  {
   "level": 4,
@@ -155,23 +145,23 @@
   "restrictions": [
    {
     "name": "capacity_valu / capacity_load off",
-    "class": "D",
-    "why": "redundant rows removed: a relaxation of nothing, the cumulatives remain"
+    "class": "-",
+    "why": "The Stage 1 experiment disabled the optional capacity rows, retaining the scheduling cumulatives."
    },
    {
     "name": "no checked symmetry, free lanes, no makespan rows",
     "class": "-",
-    "why": "W2's export settings: fewer D prunings than rows 4-7"
+    "why": "Common settings of both Stage 1 model exports."
+   },
+   {
+    "name": "FOLD+HR fixed by Stage 1",
+    "class": "H",
+    "why": "The plan selection fixes two transforms before scheduling."
    }
   ],
-  "pb": "~/src/ape-wt/w2-s1d/runs/r3-b64/pick.cpsat.pb",
+  "pb": "$LEVELS_STAGE1_DIR/pick.cpsat.pb",
   "lb": 48,
-  "lb_source": "time-indexed LP with FMA latency, exact certificate at 47 (cpsat-bench/levels/r3b64_pick.ti_lp_fma.json)",
-  "note": "different program from rows 0-7; W2's CP-SAT kernel 51 PROVED/PASSED; greedy hint 55"
- },
- {
-  "level": 6,
-  "step": "9. replay / validate the best schedule",
-  "pending": "needs the generator (build slot) to lower the solution"
+  "lb_source": "Corrected #335 FMA-latency LP, exact Farkas check at 47",
+  "note": "Separate fixed emission from the benchmark arm (steps 0–7)."
  }
 ]

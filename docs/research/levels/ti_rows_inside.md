@@ -1,9 +1,15 @@
 # Time-indexed rows inside the CP-SAT model vs the static floor vs the TI IP alone
 
+Historical experiment. These numbers predate the corrected two-cycle FMA slot timing in
+#335 and use the former time-indexed formulation. The recorded optimization statuses
+describe those formulations. The corrected r3b64 floor is in the
+[main comparison](r3b64_table.md).
+
 Budget 30 dtime, 4 workers, interleaved, model hint, one run each (`scripts/research/ti_rows_compare.py`). Floors:
 time-indexed LP with the multiply-add latency (#335), exact certificate at floor - 1. Rows: `ti_rows_in_model.py`,
 issue literals cut at the hint's makespan (schedules no longer than the hint; cannot change an optimality proof).
-All rows D-argued; on r3b40's proved optimum 0 of 23,064 added rows are violated.
+The historical static-floor export uses the checked-symmetry detector from before #342. The
+solver statuses apply to those exports. The added time-indexed rows are D-argued, and on r3b40's proved optimum 0 of 23,064 added rows are violated.
 
 | Instance | arm | vars | constraints | first bound | status | best | bound | dtime used | to best | to OPTIMAL |
 |---|---|---:|---:|---:|---|---:|---:|---:|---:|---:|
