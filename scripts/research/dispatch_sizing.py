@@ -22,10 +22,19 @@ import argparse
 import json
 import math
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ENGINES = ("alu", "valu", "load", "store", "flow")
 CAPS = {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1}
+
+
+@dataclass
+class RoundIssues:
+    depths: Counter[int] = field(default_factory=Counter)
+    load: Counter[str] = field(default_factory=Counter)
+    flow: Counter[str] = field(default_factory=Counter)
+    cycles: list[int] = field(default_factory=list)
 
 
 def per_cycle(instrs):
@@ -37,7 +46,7 @@ def census(instrs, sched, window: int):
     n = len(cycles)
     totals = {e: sum(c[e] for c in cycles) for e in ENGINES}
     ops = [o for o in sched["ssa_ops"] if o.get("cycle") is not None and o["cycle"] >= 0]
-    by_round = defaultdict(lambda: {"depths": Counter(), "load": Counter(), "flow": Counter(), "cycles": []})
+    by_round = defaultdict(RoundIssues)
     for o in ops:
         info = o.get("source_info") or {}
         r = info.get("round")
@@ -45,36 +54,52 @@ def census(instrs, sched, window: int):
             continue
         row = by_round[r]
         if info.get("tree_depth") is not None:
-            row["depths"][info["tree_depth"]] += 1
+            row.depths[info["tree_depth"]] += 1
         if o["engine"] == "load":
-            row["load"][o["opcode"]] += 1
+            row.load[o["opcode"]] += 1
         elif o["engine"] == "flow":
-            row["flow"][o["opcode"]] += 1
-        row["cycles"].append(o["cycle"])
+            row.flow[o["opcode"]] += 1
+        row.cycles.append(o["cycle"])
     rounds = []
     for r in sorted(by_round):
         row = by_round[r]
-        cyc = sorted(row["cycles"])
-        rounds.append({
-            "round": r,
-            "depth": row["depths"].most_common(1)[0][0] if row["depths"] else None,
-            "load_ops": dict(row["load"]), "flow_ops": dict(row["flow"]),
-            "span": [cyc[0], cyc[-1]] if cyc else None,
-            "middle_80pct": [cyc[len(cyc) // 10], cyc[(9 * len(cyc)) // 10]] if cyc else None,
-        })
+        cyc = sorted(row.cycles)
+        rounds.append(
+            {
+                "round": r,
+                "depth": row.depths.most_common(1)[0][0] if row.depths else None,
+                "load_ops": dict(row.load),
+                "flow_ops": dict(row.flow),
+                "span": [cyc[0], cyc[-1]] if cyc else None,
+                "middle_80pct": [cyc[len(cyc) // 10], cyc[(9 * len(cyc)) // 10]] if cyc else None,
+            }
+        )
     windows = []
     for start in range(0, n, window):
-        part = cycles[start:start + window]
+        part = cycles[start : start + window]
         w = len(part)
-        windows.append({
-            "start": start, "bundles": w,
-            "flow_used": sum(c["flow"] for c in part), "flow_slack": w - sum(c["flow"] for c in part),
-            "load_used": sum(c["load"] for c in part), "load_slack": 2 * w - sum(c["load"] for c in part),
-        })
-    return {"cycles": n, "totals": totals,
-            "floors": {"load": math.ceil(totals["load"] / 2), "flow": totals["flow"],
-                       "alu": math.ceil(totals["alu"] / 12), "valu": math.ceil(totals["valu"] / 6)},
-            "rounds": rounds, "windows": windows}
+        windows.append(
+            {
+                "start": start,
+                "bundles": w,
+                "flow_used": sum(c["flow"] for c in part),
+                "flow_slack": w - sum(c["flow"] for c in part),
+                "load_used": sum(c["load"] for c in part),
+                "load_slack": 2 * w - sum(c["load"] for c in part),
+            }
+        )
+    return {
+        "cycles": n,
+        "totals": totals,
+        "floors": {
+            "load": math.ceil(totals["load"] / 2),
+            "flow": totals["flow"],
+            "alu": math.ceil(totals["alu"] / 12),
+            "valu": math.ceil(totals["valu"] / 6),
+        },
+        "rounds": rounds,
+        "windows": windows,
+    }
 
 
 # Per dispatched group at a depth-3 gather site, from the native-chain rung (proved, 4 groups):
@@ -106,8 +131,9 @@ def estimate(result, groups=32, depth=3):
         loads = r["load_ops"].get("vload", 0)
         if r["depth"] == depth and loads >= 8 * groups:
             lo, hi = r["middle_80pct"]
-            slack = sum(w["flow_slack"] for w in result["windows"]
-                        if w["start"] + w["bundles"] > lo and w["start"] <= hi)
+            slack = sum(
+                w["flow_slack"] for w in result["windows"] if w["start"] + w["bundles"] > lo and w["start"] <= hi
+            )
             removed_flow = r["flow_ops"].get("vselect", 0) / groups
             sites.append((r["round"], slack, removed_flow))
     sites.sort(key=lambda x: -x[0])
@@ -127,9 +153,14 @@ def estimate(result, groups=32, depth=3):
             totals, used = trial, used + net_flow
             chosen[rnd] += 1
     after = max(floors_of(totals).values())
-    return {"sites": [{"round": r, "flow_slack": s, "removed_flow_per_group": round(f, 2)} for r, s, f in sites],
-            "chosen_groups": dict(chosen), "binding_floor_now": now, "binding_floor_after": after,
-            "floor_gain": now - after, "floors_after": floors_of(totals)}
+    return {
+        "sites": [{"round": r, "flow_slack": s, "removed_flow_per_group": round(f, 2)} for r, s, f in sites],
+        "chosen_groups": dict(chosen),
+        "binding_floor_now": now,
+        "binding_floor_after": after,
+        "floor_gain": now - after,
+        "floors_after": floors_of(totals),
+    }
 
 
 def scenarios(result, groups=32):
@@ -143,13 +174,22 @@ def scenarios(result, groups=32):
     load = result["totals"]["load"]
     out = []
     for flow_floor in (result["totals"]["flow"], 840, 820, 800, 780):
+
         def floor(g, flow_floor=flow_floor):
             return max(math.ceil((load - 7.25 * g) / 2), math.ceil(flow_floor + 1.25 * g))
+
         best = min((floor(g), g) for g in range(0, 2 * groups + 1))  # 2 depth-3 rounds x 32 groups
         now = floor(0)
-        out.append({"flow_floor_after_levers": flow_floor, "load_floor": math.ceil(load / 2),
-                    "best_groups": best[1], "floor_now": now, "floor_with_dispatch": best[0],
-                    "gain": now - best[0]})
+        out.append(
+            {
+                "flow_floor_after_levers": flow_floor,
+                "load_floor": math.ceil(load / 2),
+                "best_groups": best[1],
+                "floor_now": now,
+                "floor_with_dispatch": best[0],
+                "gain": now - best[0],
+            }
+        )
     return out
 
 
@@ -160,6 +200,8 @@ def main() -> int:
     ap.add_argument("--window", type=int, default=32)
     ap.add_argument("--json", type=Path)
     args = ap.parse_args()
+    if args.window < 1:
+        ap.error("--window must be positive")
     kernel = json.loads(args.kernel.read_text())
     sched = json.loads(args.sched.read_text())
     result = census(kernel["instrs"], sched, args.window)
@@ -167,19 +209,27 @@ def main() -> int:
     result["scenarios"] = scenarios(result)
     print(f"{result['cycles']} cycles; issues {result['totals']}; floors {result['floors']}")
     for r in result["rounds"]:
-        print(f"  round {r['round']:2} depth {r['depth']}  span {r['span']}  mid80 {r['middle_80pct']}  "
-              f"LOAD {r['load_ops']}  FLOW {r['flow_ops']}")
+        print(
+            f"  round {r['round']:2} depth {r['depth']}  span {r['span']}  mid80 {r['middle_80pct']}  "
+            f"LOAD {r['load_ops']}  FLOW {r['flow_ops']}"
+        )
     flow_free = [w for w in result["windows"] if w["flow_slack"]]
-    print(f"  windows of {args.window}: FLOW slack in {len(flow_free)} of {len(result['windows'])}: "
-          + ", ".join(f"{w['start']}:{w['flow_slack']}" for w in flow_free))
+    print(
+        f"  windows of {args.window}: FLOW slack in {len(flow_free)} of {len(result['windows'])}: "
+        + ", ".join(f"{w['start']}:{w['flow_slack']}" for w in flow_free)
+    )
     e = result["estimate"]
     print(f"  depth-3 gather sites: {e['sites']}")
-    print(f"  greedy dispatch: groups {e['chosen_groups'] or 0}; binding floor {e['binding_floor_now']} -> "
-          f"{e['binding_floor_after']} (gain {e['floor_gain']}); floors after {e['floors_after']}")
+    print(
+        f"  greedy dispatch: groups {e['chosen_groups'] or 0}; binding floor {e['binding_floor_now']} -> "
+        f"{e['binding_floor_after']} (gain {e['floor_gain']}); floors after {e['floors_after']}"
+    )
     for sc in result["scenarios"]:
-        print(f"  if FLOW floor were {sc['flow_floor_after_levers']} (arith below it): LOAD floor {sc['load_floor']}, "
-              f"best {sc['best_groups']} groups, floor {sc['floor_now']} -> {sc['floor_with_dispatch']} "
-              f"(gain {sc['gain']})")
+        print(
+            f"  if FLOW floor were {sc['flow_floor_after_levers']} (arith below it): LOAD floor {sc['load_floor']}, "
+            f"best {sc['best_groups']} groups, floor {sc['floor_now']} -> {sc['floor_with_dispatch']} "
+            f"(gain {sc['gain']})"
+        )
     if args.json:
         args.json.write_text(json.dumps(result, indent=1) + "\n")
     return 0

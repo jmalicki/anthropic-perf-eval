@@ -51,7 +51,7 @@ of fixes from the rung analysis:
 | `native-gather` (895 site) | 11 | 23 | 56 | 56 | 52 |
 | `native-dispatch` (prototype) | 19 | 66 | 66 | 66 | 66 |
 
-Ladder verdicts against the 861 encoding: BEAT by 4 (G1), BEAT by 16 (G4 unloaded), and
+Fragment comparisons against the 861 encoding: BEAT by 4 (G1), BEAT by 16 (G4 unloaded), and
 MATCH in all three loaded G4 regimes. **The G4 LOAD-bound row is a MATCH at 43**, where the
 gather loses by 13 and the prototype by 23.
 
@@ -69,12 +69,12 @@ bind. Moving the children onto STORE with VSTOREs fixed it.
 
 What still loses: in the FLOW-bound regime the gather is better, 52 against 57. A 2-lane
 dispatch needs 4.25 FLOW per group against the gather's 3 vselects. Wider dispatch (3 lanes
-and 512-case families: 11 jumps for 32 lanes instead of 17) would cut that. It is not built:
+and 512-case families: 11 target jumps and one rejoin instead of 17 jumps) would cut that. It is not built:
 the 512 × 512 children per stage are beyond the replay's present speed.
 
 ## Stage 2: where could dispatch pay in our kernel?
 
-This stage measures the 892 integration kernel (W2's
+This stage records a census of the historical 892 integration kernel (W2's
 `~/.cache/anthropic-perf-eval/frontier/892/CP_FOLD_HR_PI_R15-8_R4-8.plan_justify10`) with
 `scripts/research/dispatch_sizing.py`.
 
@@ -171,6 +171,7 @@ The additions specific to `native-chain`:
 ```sh
 uv run python -m scripts.research.dispatch_rungs --programs native-chain native-gather 861-dispatch-store
 uv run pytest tests/test_dispatch_rungs.py
+# Supply the kernel and scheduler JSON from the historical integration run.
 uv run python -m scripts.research.dispatch_sizing \
   ~/.cache/anthropic-perf-eval/frontier/892/CP_FOLD_HR_PI_R15-8_R4-8.plan_justify10.kernel.json \
   ~/.cache/anthropic-perf-eval/frontier/892/CP_FOLD_HR_PI_R15-8_R4-8.plan_justify10.ssa.json

@@ -273,7 +273,7 @@ def build_861_dispatch(groups, children="scratch", mem_out=MEM_OUT):
         n_pro = len(code)
     code += [{} for _ in range(exit_pc - len(code))]
     out = OUT_BASE
-    ports = {}
+    ports: dict[int, dict[str, list[int | tuple[str, int]]]] = {}
     for g in range(groups):
         ports[g] = {"x": [out + l for l in range(8)], "c1": [out + 8 + l for l in range(8)],
                     "c2": [out + 16 + l for l in range(8)]}
@@ -580,7 +580,7 @@ def build_select_mobius(groups):
 def build_native_gather(groups):
     consts = Consts()
     neg3 = consts.vector([-3] * 8)
-    ops = []
+    ops: list[tuple[str, tuple]] = []
     ports = {}
     tmp = TMP_BASE
     # Offset vectors P - d are resident in the 895 (shared by all 32 groups); here they are
@@ -754,32 +754,28 @@ def stored_words(code, consts) -> set[int]:
 
 
 def contract_check(code, consts, layout: str) -> dict:
-    """Which memory regions the stores write, and which memory contracts allow it.
+    """Check every store destination against the benchmark memory regions."""
+    from solver.memory_contract import MemoryContract
+    from solver.memory_contract.benchmark import BENCHMARK
 
-    Uses the memory contract API (solver/memory_contract, PR #262) when it is importable;
-    otherwise the same region table and presets, copied from docs/EXECUTION_CONTRACT.md.
-    """
-    header = LAYOUT_HEADERS[layout]
-    try:
-        from solver.memory_contract import MemoryContract
-        from solver.memory_contract.benchmark import BENCHMARK
-
-        entry = BENCHMARK.entry(layout, 123, SHAPE)
-        ranges = BENCHMARK.ranges(layout, entry)
-        allowed = {name: MemoryContract.preset(name).may_write for name in ("frame-preserving", "graded")}
-        source = "solver.memory_contract (PR #262)"
-    except ImportError:
-        n, batch, forest_p, idx_p, val_p = header[1], header[2], header[4], header[5], header[6]
-        ranges = {"header": range(0, forest_p), "tree": range(forest_p, forest_p + n),
-                  "indices": range(idx_p, idx_p + batch), "values": range(val_p, val_p + batch),
-                  "extra_room": range(val_p + batch, 1 << 32)}
-        table = {"frame-preserving": {"indices", "extra_room"},
-                 "graded": {"header", "tree", "indices", "extra_room"}}
-        allowed = {name: (lambda region, ok=ok: region in ok) for name, ok in table.items()}
-        source = "local copy of the EXECUTION_CONTRACT.md region table"
-    regions = sorted({r for w in stored_words(code, consts) for r, span in ranges.items() if w in span})
-    return {"layout": layout, "regions_written": regions, "source": source,
-            "allowed": {name: all(ok(r) for r in regions) for name, ok in allowed.items()}}
+    entry = BENCHMARK.entry(layout, 123, SHAPE)
+    ranges = BENCHMARK.ranges(layout, entry)
+    regions = set()
+    for word in stored_words(code, consts):
+        region = next((name for name, span in ranges.items() if word in span), None)
+        if region is None:
+            raise ValueError(f"store outside the benchmark memory regions: {word}")
+        regions.add(region)
+    allowed = {}
+    for name in ("frame-preserving", "graded"):
+        contract = MemoryContract.preset(name)
+        allowed[name] = all(contract.may_write(region) for region in regions)
+    return {
+        "layout": layout,
+        "regions_written": sorted(regions),
+        "source": "solver.memory_contract",
+        "allowed": allowed,
+    }
 
 
 def run(name: str, groups: int, n_alu: int = 0, n_valu: int = 0, n_load: int = 0, n_flow: int = 0,
@@ -844,7 +840,7 @@ def register_ladder(api) -> list:
     lengths over all paths.
     """
     registered = []
-    for native in ("native-chain", "native-gather", "native-dispatch"):
+    for native in ("native-gather", "native-dispatch"):
         for tag, groups, mix, what in LADDER_VARIANTS:
             def run_rung(ctx, native=native, groups=groups, mix=mix):
                 sides = {}
