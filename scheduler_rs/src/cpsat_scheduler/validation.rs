@@ -27,8 +27,7 @@ pub(crate) fn build_flow_audit(
     let makespan = cycle_assignments.iter().max().copied().unwrap_or(-1) + 1;
     let makespan_usize = makespan.max(0) as usize;
     let mut flow_per_cycle: Vec<i32> = vec![0; makespan_usize];
-    let mut flow_contributors_per_cycle: Vec<Vec<(usize, String)>> =
-        vec![Vec::new(); makespan_usize];
+    let mut flow_contributors_per_cycle: Vec<Vec<(usize, String)>> = vec![Vec::new(); makespan_usize];
     let mut all_flow_rows: Vec<FlowAuditRow> = Vec::new();
 
     for (idx, op) in ops.iter().enumerate() {
@@ -44,13 +43,7 @@ pub(crate) fn build_flow_audit(
                 if cycle < flow_contributors_per_cycle.len() {
                     flow_contributors_per_cycle[cycle].push((idx, reason.clone()));
                 }
-                all_flow_rows.push(FlowAuditRow {
-                    idx,
-                    op_id: op.id,
-                    opcode: op.opcode,
-                    cycle,
-                    reason,
-                });
+                all_flow_rows.push(FlowAuditRow { idx, op_id: op.id, opcode: op.opcode, cycle, reason });
             }
             continue;
         }
@@ -61,13 +54,7 @@ pub(crate) fn build_flow_audit(
                 if cycle < flow_contributors_per_cycle.len() {
                     flow_contributors_per_cycle[cycle].push((idx, reason.clone()));
                 }
-                all_flow_rows.push(FlowAuditRow {
-                    idx,
-                    op_id: op.id,
-                    opcode: op.opcode,
-                    cycle,
-                    reason,
-                });
+                all_flow_rows.push(FlowAuditRow { idx, op_id: op.id, opcode: op.opcode, cycle, reason });
             }
             continue;
         }
@@ -78,13 +65,7 @@ pub(crate) fn build_flow_audit(
             if cycle < flow_contributors_per_cycle.len() {
                 flow_contributors_per_cycle[cycle].push((idx, reason.clone()));
             }
-            all_flow_rows.push(FlowAuditRow {
-                idx,
-                op_id: op.id,
-                opcode: op.opcode,
-                cycle,
-                reason,
-            });
+            all_flow_rows.push(FlowAuditRow { idx, op_id: op.id, opcode: op.opcode, cycle, reason });
         }
     }
 
@@ -114,10 +95,7 @@ pub(crate) fn format_flow_violation_breadcrumbs(
         .map(|(&id, _)| id)
         .collect();
     let mut s = String::new();
-    s.push_str(&format!(
-        "\n\n=== Flow slot violation at cycle {}: {} > {} ===\n",
-        violating_cycle, count, limit
-    ));
+    s.push_str(&format!("\n\n=== Flow slot violation at cycle {}: {} > {} ===\n", violating_cycle, count, limit));
     s.push_str("Contributors at this cycle (from flow_contributors_per_cycle):\n");
     if violating_cycle < flow_contributors_per_cycle.len() {
         for (idx, desc) in &flow_contributors_per_cycle[violating_cycle] {
@@ -228,27 +206,13 @@ pub(crate) fn summarise_ssa_solution_engines_and_choices(
         }
     }
 
-    let const_add_imm = const_choice_encoding
-        .values()
-        .filter(|enc| matches!(enc, ConstChoiceEncoding::AddImm))
-        .count();
-    let const_alu_derive = const_choice_encoding
-        .values()
-        .filter(|enc| matches!(enc, ConstChoiceEncoding::AluDerive(_)))
-        .count();
-    let const_load = const_choice_encoding
-        .values()
-        .filter(|enc| matches!(enc, ConstChoiceEncoding::Load))
-        .count();
+    let const_add_imm = const_choice_encoding.values().filter(|enc| matches!(enc, ConstChoiceEncoding::AddImm)).count();
+    let const_alu_derive =
+        const_choice_encoding.values().filter(|enc| matches!(enc, ConstChoiceEncoding::AluDerive(_))).count();
+    let const_load = const_choice_encoding.values().filter(|enc| matches!(enc, ConstChoiceEncoding::Load)).count();
 
-    let select_total = ops
-        .iter()
-        .filter(|o| o.opcode == Opcode::SelectChoice)
-        .count();
-    let select_fma = select_choice_encoding
-        .values()
-        .filter(|e| matches!(e, SelectChoiceEncoding::Fma))
-        .count();
+    let select_total = ops.iter().filter(|o| o.opcode == Opcode::SelectChoice).count();
+    let select_fma = select_choice_encoding.values().filter(|e| matches!(e, SelectChoiceEncoding::Fma)).count();
     let select_vselect = select_total.saturating_sub(select_fma);
 
     SsaSolutionSummary {
@@ -333,8 +297,7 @@ pub(crate) fn validate_ssa_slot_limits(
     let mut store_per_cycle: Vec<i32> = vec![0; makespan as usize];
     let mut flow_per_cycle: Vec<i32> = vec![0; makespan as usize];
     // For Flow violations: which ops contribute Flow at each cycle (for diagnostics).
-    let mut flow_contributors_per_cycle: Vec<Vec<(usize, String)>> =
-        vec![Vec::new(); makespan as usize];
+    let mut flow_contributors_per_cycle: Vec<Vec<(usize, String)>> = vec![Vec::new(); makespan as usize];
 
     for (idx, op) in ops.iter().enumerate() {
         let cycle = cycle_assignments.get(idx).copied().unwrap_or(0) as usize;
@@ -350,8 +313,7 @@ pub(crate) fn validate_ssa_slot_limits(
                 Some(ConstChoiceEncoding::AddImm) => {
                     flow_per_cycle[cycle] += 1;
                     if cycle < flow_contributors_per_cycle.len() {
-                        flow_contributors_per_cycle[cycle]
-                            .push((idx, format!("op{} ConstChoice→AddImm", op.id)));
+                        flow_contributors_per_cycle[cycle].push((idx, format!("op{} ConstChoice→AddImm", op.id)));
                     }
                 }
                 Some(ConstChoiceEncoding::Load) | None => {
@@ -385,8 +347,7 @@ pub(crate) fn validate_ssa_slot_limits(
             } else {
                 flow_per_cycle[cycle] += 1;
                 if cycle < flow_contributors_per_cycle.len() {
-                    flow_contributors_per_cycle[cycle]
-                        .push((idx, format!("op{} SelectChoice→vselect", op.id)));
+                    flow_contributors_per_cycle[cycle].push((idx, format!("op{} SelectChoice→vselect", op.id)));
                 }
             }
             continue;
@@ -421,8 +382,7 @@ pub(crate) fn validate_ssa_slot_limits(
             Engine::Flow => {
                 flow_per_cycle[cycle] += 1;
                 if cycle < flow_contributors_per_cycle.len() {
-                    flow_contributors_per_cycle[cycle]
-                        .push((idx, format!("op{} Flow({:?})", op.id, op.opcode)));
+                    flow_contributors_per_cycle[cycle].push((idx, format!("op{} Flow({:?})", op.id, op.opcode)));
                 }
             }
             _ => {}
@@ -446,13 +406,7 @@ pub(crate) fn validate_ssa_slot_limits(
         (machine.slot_limit(Engine::Store), "Store"),
         (machine.slot_limit(Engine::Flow), "Flow"),
     ];
-    let counts = [
-        &alu_per_cycle,
-        &valu_per_cycle,
-        &load_per_cycle,
-        &store_per_cycle,
-        &flow_per_cycle,
-    ];
+    let counts = [&alu_per_cycle, &valu_per_cycle, &load_per_cycle, &store_per_cycle, &flow_per_cycle];
     for (cycle, _) in alu_per_cycle.iter().enumerate() {
         for (limit_idx, (limit, name)) in limits.iter().enumerate() {
             let count = counts[limit_idx][cycle];
@@ -463,12 +417,8 @@ pub(crate) fn validate_ssa_slot_limits(
                         .map(|(i, desc)| format!("idx={} {}", i, desc))
                         .collect();
                     let breadcrumbs = {
-                        let (flow_rows, _, _) = build_flow_audit(
-                            ops,
-                            cycle_assignments,
-                            const_choice_encoding,
-                            select_choice_encoding,
-                        );
+                        let (flow_rows, _, _) =
+                            build_flow_audit(ops, cycle_assignments, const_choice_encoding, select_choice_encoding);
                         format_flow_violation_breadcrumbs(
                             cycle,
                             count,
@@ -480,10 +430,7 @@ pub(crate) fn validate_ssa_slot_limits(
                             cycle_assignments,
                         )
                     };
-                    format!(
-                        " contributors at cycle {}: {:?}.{}",
-                        cycle, contribs, breadcrumbs
-                    )
+                    format!(" contributors at cycle {}: {:?}.{}", cycle, contribs, breadcrumbs)
                 } else if *name == "VALU" {
                     // List ops contributing to VALU at this cycle for debugging
                     let contribs: Vec<String> = ops
@@ -503,8 +450,7 @@ pub(crate) fn validate_ssa_slot_limits(
                                 } else if op.opcode == Opcode::SelectChoice
                                     && matches!(select_choice_encoding.get(&op.id), Some(SelectChoiceEncoding::Fma))
                                 {
-                                    c as usize == target
-                                        || (op.delta_vreg.is_none() && c as usize + 1 == target)
+                                    c as usize == target || (op.delta_vreg.is_none() && c as usize + 1 == target)
                                 } else {
                                     false
                                 }
@@ -631,21 +577,12 @@ pub(crate) fn try_validate_ssa_slot_limits(
         (machine.slot_limit(Engine::Store), "Store"),
         (machine.slot_limit(Engine::Flow), "Flow"),
     ];
-    let counts = [
-        &alu_per_cycle,
-        &valu_per_cycle,
-        &load_per_cycle,
-        &store_per_cycle,
-        &flow_per_cycle,
-    ];
+    let counts = [&alu_per_cycle, &valu_per_cycle, &load_per_cycle, &store_per_cycle, &flow_per_cycle];
     for (cycle, _) in alu_per_cycle.iter().enumerate() {
         for (limit_idx, (limit, name)) in limits.iter().enumerate() {
             let count = counts[limit_idx][cycle];
             if count > *limit as i32 {
-                return Err(format!(
-                    "{} slot limit at cycle {}: {} > {}",
-                    name, cycle, count, limit
-                ));
+                return Err(format!("{} slot limit at cycle {}: {} > {}", name, cycle, count, limit));
             }
         }
     }
@@ -669,11 +606,7 @@ pub(crate) fn verify_all_raw_precedence(
     select_choice_encoding: &HashMap<usize, SelectChoiceEncoding>,
 ) {
     let times = ScheduledTimes::new(ops, cycle_assignments, shifted_ops, shifted_alu_cycles, select_choice_encoding);
-    let id_to_idx: HashMap<usize, usize> = ops
-        .iter()
-        .enumerate()
-        .map(|(idx, op)| (op.id, idx))
-        .collect();
+    let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(idx, op)| (op.id, idx)).collect();
     for (consumer_idx, op) in ops.iter().enumerate() {
         let consumer_cycle = times.cycle(consumer_idx);
         for &dep_id in &op.dep_ids {
@@ -718,11 +651,7 @@ pub(crate) fn verify_memory_precedence(ops: &[SsaOp], cycle_assignments: &[i32])
     let no_lanes = HashMap::new();
     let no_selects = HashMap::new();
     let times = ScheduledTimes::new(ops, cycle_assignments, &no_shifts, &no_lanes, &no_selects);
-    let id_to_idx: HashMap<usize, usize> = ops
-        .iter()
-        .enumerate()
-        .map(|(idx, op)| (op.id, idx))
-        .collect();
+    let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(idx, op)| (op.id, idx)).collect();
     for (target_idx, op) in ops.iter().enumerate() {
         for &(src_id, kind) in &op.mem_deps {
             let Some(&src_idx) = id_to_idx.get(&src_id) else {
@@ -865,11 +794,7 @@ pub(crate) fn verify_select_choice_fma_consumer_precedence(
     let no_shifts = HashSet::new();
     let no_lanes = HashMap::new();
     let times = ScheduledTimes::new(ops, cycle_assignments, &no_shifts, &no_lanes, select_choice_encoding);
-    let id_to_idx: HashMap<usize, usize> = ops
-        .iter()
-        .enumerate()
-        .map(|(idx, op)| (op.id, idx))
-        .collect();
+    let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(idx, op)| (op.id, idx)).collect();
     for (consumer_idx, op) in ops.iter().enumerate() {
         let consumer_cycle = times.cycle(consumer_idx);
         for &dep_id in &op.dep_ids {
@@ -892,4 +817,3 @@ pub(crate) fn verify_select_choice_fma_consumer_precedence(
         }
     }
 }
-
