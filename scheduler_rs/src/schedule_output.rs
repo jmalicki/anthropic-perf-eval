@@ -209,6 +209,9 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                     .then(|| const_alu_derivable(op, &produced)),
                 const_encodings: (op.opcode == crate::types::Opcode::ConstChoice)
                     .then(|| const_encodings_json(op, &produced, &producer)),
+                literal_splat_lanes: op.vector_literal_splat.as_ref().map(|splat| {
+                    splat.lanes.iter().map(|&(engine, cycle)| (engine.as_str(), cycle)).collect()
+                }),
                 vector_const_alternatives: op.vector_const_alternatives.as_ref().map(|alts| {
                     alts.iter()
                         .map(|a| match a {
@@ -337,6 +340,8 @@ struct SsaOpDebugOut {
     /// `{"enc": "broadcast" | "ones" | "derive", "opcode"?: ..., "operands"?: [values]}`.
     #[serde(skip_serializing_if = "Option::is_none")]
     vector_const_alternatives: Option<Vec<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    literal_splat_lanes: Option<Vec<(&'static str, i32)>>,
     /// Emitter region tag (`SsaOp::region`): a hint about which region the op was emitted
     /// for, never its semantics. Written only for tagged ops.
     #[serde(skip_serializing_if = "Option::is_none")]

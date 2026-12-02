@@ -122,6 +122,10 @@ def ops_with_alternatives(d, fma_latency=False, legacy_fma_field=False):
     if any(op.get("vector_const_alternatives") for op in ssa.values()):
         raise ValueError("the time-indexed model does not represent vector-constant alternatives")
     opts = d.get("run_options") or {}
+    if (opts.get("cpsat_tuning") or {}).get("vector_literal_splats") or any(
+        op.get("literal_splat_lanes") for op in ssa.values()
+    ):
+        raise ValueError("the time-indexed model does not represent per-lane vector literal splats")
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
     shiftable = {i for i, o in ssa.items() if shift_on and o["engine"] == "valu" and o["opcode"] in SHIFTABLE_OPCODES}
     elim_on = shift_on and opts.get("enable_vbroadcast_elimination", True)

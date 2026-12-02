@@ -36,6 +36,20 @@ pub(crate) fn build_flow_audit(
             continue;
         }
 
+        if let Some(splat) = &op.vector_literal_splat {
+            for (lane, &(engine, issue)) in splat.lanes.iter().enumerate() {
+                let issue = issue as usize;
+                if engine != Engine::Flow || issue >= flow_per_cycle.len() {
+                    continue;
+                }
+                let reason = format!("literal splat op{} lane {lane}", op.id);
+                flow_per_cycle[issue] += 1;
+                flow_contributors_per_cycle[issue].push((idx, reason.clone()));
+                all_flow_rows.push(FlowAuditRow { idx, op_id: op.id, opcode: op.opcode, cycle: issue, reason });
+            }
+            continue;
+        }
+
         if op.opcode == Opcode::ConstChoice {
             if matches!(const_choice_encoding.get(&op.id), Some(ConstChoiceEncoding::AddImm)) {
                 let reason = format!("ConstChoice→AddImm (op.id={})", op.id);
@@ -163,6 +177,11 @@ pub(crate) fn summarise_ssa_solution_engines_and_choices(
         }
         let _cycle = cycle as usize;
 
+        if let Some(splat) = &op.vector_literal_splat {
+            load_total += splat.lanes.iter().filter(|&&(engine, _)| engine == Engine::Load).count();
+            flow_total += splat.lanes.iter().filter(|&&(engine, _)| engine == Engine::Flow).count();
+            continue;
+        }
         if op.opcode == Opcode::ConstChoice {
             match const_choice_encoding.get(&op.id) {
                 Some(ConstChoiceEncoding::AluDerive(_)) => alu_total += 1,
@@ -264,6 +283,24 @@ pub(crate) fn validate_shifted_alu_cycles(
     }
 }
 
+#[cfg(feature = "cpsat")]
+fn add_literal_splat_slots(op: &SsaOp, completion: i32, loads: &mut [i32], flows: &mut [i32]) -> Result<bool, String> {
+    let Some(splat) = &op.vector_literal_splat else { return Ok(false) };
+    if splat.lanes.len() != VLEN || splat.lanes.iter().map(|&(_, c)| c).max() != Some(completion) {
+        return Err(format!("op {}: malformed literal splat completion", op.id));
+    }
+    for &(engine, issue) in &splat.lanes {
+        let counts = match engine {
+            Engine::Load => &mut *loads,
+            Engine::Flow => &mut *flows,
+            _ => return Err(format!("op {}: invalid literal splat engine", op.id)),
+        };
+        let count = counts.get_mut(issue as usize).ok_or_else(|| format!("op {}: invalid splat lane cycle", op.id))?;
+        *count += 1;
+    }
+    Ok(true)
+}
+
 /// Validate that a CP-SAT solution respects engine slot limits per cycle.
 /// Returns `Err(msg)` if any cycle exceeds limits (indicates a model bug).
 /// Eliminated vbroadcast ops (when vb elimination is used) do not consume VALU slots and are not counted.
@@ -305,21 +342,7 @@ pub(crate) fn validate_ssa_slot_limits(
             continue;
         }
 
-        if let Some(splat) = &op.vector_literal_splat {
-            if splat.lanes.len() != VLEN
-                || splat.lanes.iter().map(|&(_, c)| c).max() != Some(cycle as i32)
-            {
-                return Err(format!("op {}: malformed literal splat completion", op.id));
-            }
-            for &(engine, issue) in &splat.lanes {
-                let counts = match engine {
-                    Engine::Load => &mut load_per_cycle,
-                    Engine::Flow => &mut flow_per_cycle,
-                    _ => return Err(format!("op {}: invalid literal splat engine", op.id)),
-                };
-                let count = counts.get_mut(issue as usize).ok_or_else(|| format!("op {}: invalid splat lane cycle", op.id))?;
-                *count += 1;
-            }
+        if add_literal_splat_slots(op, cycle as i32, &mut load_per_cycle, &mut flow_per_cycle)? {
             continue;
         }
         if op.opcode == Opcode::ConstChoice {
@@ -519,21 +542,7 @@ pub(crate) fn try_validate_ssa_slot_limits(
         if cycle >= alu_per_cycle.len() {
             continue;
         }
-        if let Some(splat) = &op.vector_literal_splat {
-            if splat.lanes.len() != VLEN
-                || splat.lanes.iter().map(|&(_, c)| c).max() != Some(cycle as i32)
-            {
-                return Err(format!("op {}: malformed literal splat completion", op.id));
-            }
-            for &(engine, issue) in &splat.lanes {
-                let counts = match engine {
-                    Engine::Load => &mut load_per_cycle,
-                    Engine::Flow => &mut flow_per_cycle,
-                    _ => return Err(format!("op {}: invalid literal splat engine", op.id)),
-                };
-                let count = counts.get_mut(issue as usize).ok_or_else(|| format!("op {}: invalid splat lane cycle", op.id))?;
-                *count += 1;
-            }
+        if add_literal_splat_slots(op, cycle as i32, &mut load_per_cycle, &mut flow_per_cycle)? {
             continue;
         }
         if op.opcode == Opcode::ConstChoice {

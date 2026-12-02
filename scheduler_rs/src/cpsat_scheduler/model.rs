@@ -5834,7 +5834,7 @@ pub fn schedule_ssa_cpsat(
             // Solution breadcrumbs: log Flow audit when verbose (before validation)
             if verbose {
                 let (flow_rows, flow_per_cycle, _) =
-                    build_flow_audit(ops, &cycle_assignments, &const_choice_encoding, &select_choice_encoding);
+                    build_flow_audit(check_ops, check_cycles, &const_choice_encoding, &select_choice_encoding);
                 eprintln!(
                     "[Flow solution breadcrumbs] Total Flow-contributing ops: {}",
                     flow_rows.len()
