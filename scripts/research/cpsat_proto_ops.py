@@ -265,6 +265,12 @@ def select_fma_literals(model) -> dict[int, int]:
     for c in model.constraints:
         if c.name.startswith("makespan_ge_select_fma_") and len(c.enforcement_literal) == 1:
             out[int(c.name.rsplit("_", 1)[1])] = c.enforcement_literal[0]
+    # selects whose literal is a named Boolean `select_choice_{idx}` (e.g. one-op selects with a
+    # precomputed delta, which have no makespan_ge_select_fma row)
+    for vi, v in enumerate(model.variables):
+        if v.name.startswith("select_choice_") and v.name[len("select_choice_"):].isdigit():
+            idx = int(v.name[len("select_choice_"):])
+            out.setdefault(idx, vi)
     return out
 
 
