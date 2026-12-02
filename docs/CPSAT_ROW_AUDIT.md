@@ -38,9 +38,11 @@ lists what it charges per op kind and alternative.
 | floor ALU / flow / store terms | as the rows above | match or undercount |
 | `conditional_makespan` | `M >= finish + 1` per op | duplicates `lin_max`: exact |
 | `flow_cumulative` | capacity-1 cumulative over the FLOW intervals | duplicates `no_overlap_flow`: exact |
-| makespan rows (`--cpsat-makespan-rows`, `makespan_rows.rs`) | constant row: cheapest encoding (selects, constants 0); literal rows: select FLOW `not fma`, ConstChoice per encoding literal, shift literals; eliminable vbroadcast 0 | match or undercount (Z3 MR1 to MR3). With study/cpsat-bounds `df3d7652`: select `fma` 1 VALU and 8 joint lanes (never above the actual 1 or 2), ALU-derived constants 1 joint lane (MR1 to MR3 still UNSAT, MR4 negative check SAT) |
+| makespan rows (`--cpsat-makespan-rows`, `makespan_rows.rs`) | constant row: cheapest encoding (selects, constants 0); literal rows: select FLOW `not fma`, ConstChoice per encoding literal, shift literals; eliminable vbroadcast 0 | match or undercount (Z3 MR1 to MR3). With a pending change to `makespan_rows.rs` (not in this PR): select `fma` 1 VALU and 8 joint lanes (never above the actual 1 or 2), ALU-derived constants 1 joint lane (MR1 to MR3 still UNSAT, MR4 negative check SAT) |
 | declared symmetry rows (`sym_ord`, `sym_lex`, default) | ordering between groups | **not justified by a proven symmetry** (BUGS.md); an H restriction. `checked` (proved) or `none` for valid models |
 | greedy ALAP cap (`greedy cycle + 15`, default) | domain restriction | H restriction, not a row |
+
+Follow-ups (non-blocking): `capacity_valu` and `capacity_alu` hard-code 6 and 12 instead of `valu_cap` / `alu_cap` (right for this machine, wrong if the capacities change); the verbose binding diagnostic (`model.rs`, "Direct VALU") omits the vbroadcast-elimination term, so it can report a binding row that is not.
 
 ## Could the overcount have cut schedules in past whole-program CP-SAT runs?
 
@@ -57,7 +59,8 @@ delta (the r4b64 benchmark model: 32 selects, all two-op).
 ## Standing guard
 
 `tests/test_cpsat_hint_complete.py` gains deep cases with delta selects on the multiply-add path
-(`--greedy-select-overflow valu`), split shifts and ALU-derived constants, every redundant group enabled:
-the hint must be reported feasible. The exported benchmark models
+(`--greedy-select-overflow valu`) and split shifts, every redundant group enabled: the hint must be reported
+feasible. ALU-derived constants are not covered: `--greedy-const-policy` is greedy-only and the CP-SAT hint
+cannot name an ALU derivation, so no hint exercises the rows' ALU-derived terms (open). The exported benchmark models
 (`~/.cache/anthropic-perf-eval/frontier/cpsat-bench`) and known-valid schedules (the 897 on CHAINC v2)
 are checked with `scripts/check_cpsat_hint.py` (all variables fixed to the hint).
