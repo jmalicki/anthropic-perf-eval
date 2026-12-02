@@ -202,6 +202,10 @@ pub struct PacketRecord {
     pub continue_pointer_flow: bool,
     /// Place records relative to the grandparent record table instead of by stride (part C).
     pub bilinear: Option<BilinearPlacement>,
+    /// Store the whole table in the extra room at this word offset (`offset` must be 0). It
+    /// writes no tree, header or input word, so any memory contract and any user subset is
+    /// fine (the chain beside the packet family; docs/research/chain-layout-plan.md, H3).
+    pub extra_resident: Option<usize>,
     /// Move a single anchor into a vector through one of this many 8-word banks (the
     /// first value blocks; group g uses bank g mod count): eight scalar stores right after the
     /// record loads, then one vload, instead of an 8-lane ALU transpose (the 864 form). The
@@ -226,10 +230,11 @@ impl PacketRecord {
     pub(super) fn table(&self, batch_size: usize) -> PacketTable {
         PacketTable {
             depth: self.depth, levels: if self.shared.is_some() { 3 } else { 2 },
-            offset: self.tree_resident.unwrap_or(self.offset), aligned: false,
+            offset: self.tree_resident.or(self.extra_resident).unwrap_or(self.offset), aligned: false,
             fields: self.fields, anchor: self.anchor, shared: self.shared, lookbehind: self.lookbehind,
             region: match (self.tree_resident, self.lease_values) {
                 (Some(_), _) => MemRegion::Tree,
+                (None, _) if self.extra_resident.is_some() => MemRegion::ExtraRoom,
                 (None, true) => MemRegion::InputStorage { batch_size },
                 (None, false) => MemRegion::Indices,
             },
@@ -469,16 +474,32 @@ impl SsaTickTockKernelBuilder {
     }
 
     fn packet_storage_base(&self, region: MemRegion) -> VReg {
-        if region == MemRegion::Tree {
-            self.ctx.forest_p.unwrap()
-        } else {
-            self.ctx.idx_p.unwrap()
+        match region {
+            MemRegion::Tree => self.ctx.forest_p.unwrap(),
+            MemRegion::ExtraRoom => self.ctx.extra_base.expect("extra_base is emitted before extra-room setup"),
+            _ => self.ctx.idx_p.unwrap(),
         }
+    }
+
+    /// `val_p + batch_size`: the extra room's base on both header layouts.
+    pub(super) fn ensure_extra_base(&mut self) -> VReg {
+        if let Some(base) = self.ctx.extra_base {
+            return base;
+        }
+        let batch = self.emit.emit_const_choice(self.config.spec.batch_size as i64);
+        let base = self.emit.emit_alu(Opcode::Add, self.ctx.val_p.unwrap(), batch);
+        self.ctx.extra_base = Some(base);
+        base
     }
 
     /// Emit after the input index loads. Fixed index-region stores acquire the
     /// necessary WAR/RAW/WAW edges against input reads, packet reads and final stores.
     pub(super) fn emit_packet_setup(&mut self, table: PacketTable) -> Vec<(usize, VReg, VReg)> {
+        let target_in_extra = table.anchor.and_then(|anchor| self.config.spec.packet_record_at(anchor.target_depth))
+            .is_some_and(|target| target.region == MemRegion::ExtraRoom);
+        if table.region == MemRegion::ExtraRoom || target_in_extra {
+            self.ensure_extra_base();
+        }
         let parents = table.parents();
         let words = table.record_words() * parents;
         let forest = self.ctx.forest_p.unwrap();

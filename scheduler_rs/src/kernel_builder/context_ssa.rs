@@ -132,6 +132,8 @@ pub struct SsaScratchContext {
     pub single_anchor_banks: std::collections::BTreeMap<usize, Vec<VReg>>,
     /// Shared (true value, delta, base) vectors of constant-arm SelectChoices, by (true, false).
     pub constant_select_pairs: std::collections::BTreeMap<(i64, i64), (VReg, VReg, VReg)>,
+    /// Base of the extra room, `val_p + batch_size` (no header pointer on the 7-word layout).
+    pub extra_base: Option<VReg>,
     /// The producer has already mixed its node into the round input.
     pub packet_mixed: Vec<bool>,
     pub all_val: Vec<Option<VReg>>,   // [n_groups] - val vectors
@@ -265,6 +267,7 @@ impl SsaScratchContext {
             packet_anchor_bank_setup: Default::default(),
             single_anchor_banks: Default::default(),
             constant_select_pairs: Default::default(),
+            extra_base: None,
             packet_mixed: vec![false; n_groups],
             all_val: vec![None; n_groups],
             path_bits: vec![Vec::new(); n_groups],
