@@ -1472,6 +1472,32 @@ def check_chain_grandchild_address_needs_stride_four(ctx=None) -> tuple[str, str
     return ("R39-chain-grandchild-address-needs-stride-four", str(solver.check()), 0.0, _stats(solver))
 
 
+# =============================================================================
+# R40: a delta SelectChoice's multiply-add form needs no read of its true arm
+# =============================================================================
+
+
+def check_delta_select_fma_form(ctx=None) -> tuple[str, str, float, dict]:
+    """R40 (class: every SelectChoice with a precomputed delta, all 32-bit words): the emitter
+    defines the true arm as t = f + delta (`emit_select_choice_shared_delta` asserts it), so for
+    a 0/1 condition c the multiply-add form c * delta + f equals select(c, t, f). The form's value
+    is a function of (c, delta, f) only: it never needs t, so its dependencies and reads are the
+    delta's and the false arm's, not the true arm's (the scheduler's per-form edges,
+    `SsaOp::vselect_only_deps` / `fma_only_deps`)."""
+    c, f, delta = _bv("c"), _bv("f"), _bv("delta")
+    t = f + delta
+    boolean = Or(c == _const(0), c == _const(1))
+    return _refute("R40-delta-select-fma-form", And(boolean, c * delta + f != If(c == _const(1), t, f)), ctx=ctx)
+
+
+def check_delta_select_fma_form_needs_boolean(ctx=None) -> tuple[str, str, float, dict]:
+    """Negative: with a condition that is not 0/1 the forms differ (SAT)."""
+    c, f, delta = _bv("c"), _bv("f"), _bv("delta")
+    solver = Solver(ctx=ctx)
+    solver.add(c * delta + f != If(c == _const(1), f + delta, f))
+    return ("R40-delta-select-fma-form-needs-boolean", str(solver.check()), 0.0, _stats(solver))
+
+
 REWRITE_CHECKS = [
     ("R1-hash-fma-fusion", "Hash stages 0/2/4 equal one multiply_add", check_hash_fma_fusion),
     ("R2-stage5-xor-deferral", "Stage-5 constant deferred into the next round's node XOR", check_stage5_xor_deferral),
@@ -1521,9 +1547,11 @@ REWRITE_CHECKS = [
     ("R29-bilinear-two-bit-step-needs-distinct-strides", "With s1 = 2*s0 two records collide (SAT)", check_bilinear_two_bit_step_needs_distinct_strides),
     ("R34-bilinear-table-non-overlap", "The 864 shared D3/D5 record table: 40 records pairwise disjoint", check_bilinear_table_non_overlap),
     ("R34-bilinear-table-needs-spacing", "With D5 strides (4, 8) records collide (SAT)", check_bilinear_table_needs_spacing),
+    ("R40-delta-select-fma-form", "Delta select: c * delta + f = select(c, f + delta, f) for 0/1 c (the FMA form needs no true arm)", check_delta_select_fma_form),
     ("R39-chain-grandchild-address", "Heap-ordered 4-word records: p - 2b - b' + (6 - h + 4F - lane) = forest_p + grandchild - lane", check_chain_grandchild_address),
     ("R39-chain-table-below-d9", "Tree-resident D7 records at heap 0 write below 511 except the written-back pad 511", check_chain_table_below_d9),
     ("R39-chain-grandchild-address-needs-stride-four", "At a 3-word stride the offset depends on the node (SAT)", check_chain_grandchild_address_needs_stride_four),
+    ("R40-delta-select-fma-form-needs-boolean", "A condition that is not 0/1 separates the forms (SAT)", check_delta_select_fma_form_needs_boolean),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
     ("R27-xor-pair-cancel", "(x ^ k) ^ (y ^ k) = x ^ y, also through a broadcast of a scalar XOR", check_xor_pair_cancel),
@@ -1568,6 +1596,7 @@ EXPECT_SAT = {
     "R33-precondition-satisfiable",
     "R37-stored-pointer-needs-covering-store",
     "R39-chain-grandchild-address-needs-stride-four",
+    "R40-delta-select-fma-form-needs-boolean",
 }
 
 
