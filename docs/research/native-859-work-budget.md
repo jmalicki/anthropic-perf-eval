@@ -24,7 +24,7 @@ Count the full kernel first, then compare simulator cycles across matched greedy
 
 ## First full-kernel result from the routing experiment
 
-A native emission for groups 1 and 2 shares the first-predicate routing addresses between the round-6 child and round-7 grandchild. Under the same plan settings it passes strict frozen grading at **889 cycles** and preserves the frozen frame. Both-layout simulation and symbolic dataflow also pass. The full lane tracer measured 53,070 arithmetic lanes on seeds 123 and 9241. All 16 retired lanes were in round-6 child routing, which fell from 256 to 240. Total FLOW fell from 860 to 858. LOAD rose from 1,659 to 1,661 and STORE from 1,087 to 1,119. Peak live scratch fell from 1,504 to 1,483 words.
+A native emission for groups 1 and 2 shares the first-predicate routing addresses between the round-6 child and round-7 grandchild. Under the same plan settings it passes strict frozen grading at **889 cycles** and preserves the frozen frame. Both-layout simulation and symbolic dataflow also pass. The full lane tracer measured 53,070 arithmetic lanes on seeds 123 and 9241. All 16 retired lanes were in round-6 child routing, which fell from 256 to 240. Total FLOW fell from 860 to 858. LOAD rose from 1,659 to 1,661 and STORE from 1,087 to 1,119. Peak live scratch fell from 1,504 to 1,483 words. [Native lowering and 889 recipe](https://github.com/jmalicki/anthropic-perf-eval/pull/351)
 
 That leaves **1,530 arithmetic lanes** to remove or transfer before an 859-cycle execution can fit, even with ideal packing. Groups 1 and 2 are a measured schedule choice. The result does not project savings to the other 30 groups.
 
