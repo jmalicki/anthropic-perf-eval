@@ -44,7 +44,7 @@ use crate::kernel_builder::transform::fused_load_window::apply_fused_load_window
 use crate::kernel_builder::transform::pack_xor::{apply_pack_xor, apply_pack_xor_banks};
 use crate::kernel_builder::transform::packet_grandchild_bank;
 use crate::kernel_builder::transform::pure_cse::apply_pure_cse;
-use crate::kernel_builder::transform::vector_constants::apply_vector_constants;
+use crate::kernel_builder::transform::vector_constants::{apply_vector_constant_offers, apply_vector_constants};
 use crate::kernel_builder::SsaProgram;
 
 /// What one transform did.
@@ -116,6 +116,7 @@ pub fn apply_transform_with(
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
+        TransformKind::VectorConstantsChoice => rule_outcome(apply_vector_constant_offers(program)?),
         TransformKind::PureCse => {
             let (p, report, _) = apply_pure_cse(program, None, None)?;
             rule_outcome((p, report))
@@ -418,6 +419,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
                         (None, TransformKind::SharedRoute) => String::new(),
                         (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
+                        (None, TransformKind::VectorConstantsChoice) => " (no live broadcast of a derivable constant)".into(),
                         (None, TransformKind::PureCse) => " (no eligible duplicate pure expressions)".into(),
                         (None, TransformKind::HashTailFold) => {
                             " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
@@ -477,13 +479,13 @@ impl Pass for TransformPass {
             let (program, summary, applied) = crate::kernel_builder::transform::address_forms::apply_address_forms(
                 program, layout, &ctx.config.compiler.address_forms)?;
             // Every requested non-baseline form must have been applied: never build silently
-            // without part of the plan (the map is keyed by SSA VReg ids, which earlier
-            // transforms can renumber or hide).
+            // without part of the plan (legacy keys are SSA VReg ids, which emission changes and
+            // earlier transforms can renumber or hide; site keys are not).
             let requested = ctx.config.compiler.address_forms.values().filter(|&&c| c != 'a').count();
             if applied != requested {
                 return Err(format!(
                     "address_forms: {requested} non-baseline forms requested, {applied} applied; the map's \
-                     VReg-id keys do not match this program's address sites"
+                     keys do not match this program's address sites"
                 ));
             }
             ctx.ops = program.ops;

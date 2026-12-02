@@ -6,7 +6,7 @@ import multiprocessing
 from pathlib import Path
 
 from generate_ssa_kernel import save_kernel_to_json
-from kernel_build_args import args_to_build_kwargs, build_kernel_with_args
+from kernel_build_args import args_to_build_kwargs, build_kernel_with_args, address_form_key
 from scripts.address_forms_producer import implements, rematch_packet_addresses
 from solver.count_bounds.replay import ReplayFailure, replay
 from solver.emission_plan import expand_plan
@@ -31,7 +31,7 @@ def search(rows, options, depth, work, forest_height, budget=2):
     rounds = len(rows)
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
-    forms = {int(k): v for k, v in (options.get("address_forms") or {}).items()}
+    forms = {address_form_key(k): v for k, v in (options.get("address_forms") or {}).items()}
     original = {}
     seed_ssa = None
     results = []

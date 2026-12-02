@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 
 from generate_ssa_kernel import cycle_counts, save_kernel_to_json
-from kernel_build_args import build_kernel_with_args
+from kernel_build_args import build_kernel_with_args, address_form_key
 from scripts.address_forms_producer import implements, rematch_packet_addresses
 from scripts.emission_encoded_gather_choices import unplaced_graph
 from scripts.kernel_lift import check_schedule, lift
@@ -109,7 +109,7 @@ def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=Fals
         raise ValueError("R7 search requires the seed's packet address recipes")
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    seed_forms = {int(k): v for k, v in options["address_forms"].items()}
+    seed_forms = {address_form_key(k): v for k, v in options["address_forms"].items()}
     bank, winner, semantic, seed = build(rows, options, out, "incumbent", {}, seed_forms)
     scratch, scratch_options, _, control = build(rows, options | {LIMIT: None, SITES: []}, out, "scratch", semantic)
     model, forms = project(bank, scratch)
@@ -221,7 +221,7 @@ def main():
         out = args.out.resolve()
         out.mkdir(parents=True, exist_ok=True)
         options = plan["build_options"]
-        seed_forms = {int(k): v for k, v in options["address_forms"].items()}
+        seed_forms = {address_form_key(k): v for k, v in options["address_forms"].items()}
         try:
             _, _, _, result = build(rows, options, out, "incumbent", {}, seed_forms)
         except ValueError as err:

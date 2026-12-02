@@ -98,3 +98,70 @@ def test_merge_reports_requires_one_reference():
     assert merged["rolling_final"] == [[50, 98]]
     with pytest.raises(ValueError):
         merge_reports([a, {**b, "base_makespan": 99}])
+
+
+@pytest.mark.parametrize(
+    "status, stop",
+    [
+        ("feasible", "deterministic budget"),
+        ("feasible", "wall-clock backstop"),
+        ("no solution", "deterministic budget"),
+        (None, None),
+    ],
+)
+def test_tail_probe_scopes_environment_and_reports_incomplete_runs(tmp_path, monkeypatch, status, stop):
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    import kernel_build_args
+    from scripts.research import greedy_neighbourhood, tail_window_probe
+
+    out = tmp_path / "baseline-in-the-parent-name"
+    out.mkdir()
+    (out / "window_report.json").write_text('{"stale": true}')
+    plan = tmp_path / "input.json"
+    plan.write_text("{}")
+    monkeypatch.setenv("CPSAT_WINDOW_PROBE", "inherited")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["tail_window_probe", "--start", "700", "--options", str(plan), "--plan", str(plan), "--out", str(out)],
+    )
+
+    def build_kernel_with_args(*, output_json):
+        env = os.environ.get("CPSAT_WINDOW_PROBE")
+        if output_json.endswith(".baseline.ssa.json"):
+            assert env is None
+            return
+        assert env is not None and env != "inherited"
+        if stop is not None:
+            spec = json.loads(Path(env).read_text())
+            row = {
+                "status": status,
+                "makespan": 905 if status == "feasible" else None,
+                "solve": {"stop": stop, "deterministic_time": 6},
+            }
+            Path(spec["output"]).write_text(json.dumps({"spec": spec, "entries": [row]}))
+
+    def build_one(plan, options, rounds, out, tag, encoding):
+        for suffix in (".baseline.ssa.json", ".ssa.json"):
+            kernel_build_args.build_kernel_with_args(output_json=str(out / (tag + suffix)))
+        return {"proved": True, "passed": True}
+
+    monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build_kernel_with_args)
+    monkeypatch.setattr(greedy_neighbourhood, "build_one", build_one)
+    assert tail_window_probe.main() == int((status, stop) != ("feasible", "deterministic budget"))
+    assert os.environ["CPSAT_WINDOW_PROBE"] == "inherited"
+    assert kernel_build_args.build_kernel_with_args is build_kernel_with_args
+    result = json.loads((out / "result.json").read_text())
+    if stop is None:
+        assert result["error"] == "the window solve did not produce a result"
+        assert not (out / "window_report.json").exists()
+    elif stop == "wall-clock backstop":
+        assert "6.000 deterministic time" in result["error"]
+    elif status == "no solution":
+        assert result["error"] == "window solve has no incumbent: no solution"
+    else:
+        assert "error" not in result
