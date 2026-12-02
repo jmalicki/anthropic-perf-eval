@@ -232,9 +232,7 @@ impl LivenessDef for OpLiveness<'_> {
         let (first, last) = if let Some(splat) = &op.vector_literal_splat {
             let first = splat.lanes.iter().map(|&(_, cycle)| cycle).min().unwrap_or(op.cycle);
             (first, op.cycle)
-        } else if op.opcode == Opcode::SelectChoice
-            && ctx.select_fma_ops.contains(&op.id)
-            && op.sub_temp_vreg.is_some()
+        } else if op.opcode == Opcode::SelectChoice && ctx.select_fma_ops.contains(&op.id) && op.sub_temp_vreg.is_some()
         {
             (op.cycle + 1, op.cycle + 1)
         } else if let Some(cycles) = ctx.shifted_alu_cycles.get(&op.id) {
