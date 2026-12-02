@@ -8015,6 +8015,37 @@ mod memory_edge_tests {
     use crate::kernel_builder::memory_deps::{compute_memory_dependencies, test_programs::store_load_same_word};
 
     #[test]
+    fn real_cpsat_coissues_dead_sink_stores_but_keeps_the_restore_later() {
+        use crate::kernel_builder::memory_deps::{compute_memory_dependencies_with_sinks, test_programs::sink_stores};
+        for (relax, optimal) in [(false, 3), (true, 2)] {
+            let mut ops = sink_stores();
+            let stats = compute_memory_dependencies_with_sinks(&mut ops, relax.then_some((2047,256))).unwrap();
+            assert_eq!(stats.dead_sink_waw, usize::from(relax));
+            let result = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig {
+                    deterministic_time_limit: Some(1.0),
+                    time_limit_secs: 60.0,
+                    verbose: false,
+                    stop_after_first_solution: false,
+                    enable_valu_shift: false,
+                    tuning: CpsatTuning { workers: 1, ..Default::default() },
+                    ..Default::default()
+                },
+                SsaCpsatHints::default(),
+                None,
+            ).unwrap().expect("an unrestricted solution for the three stores");
+            assert_eq!(result.status, CpsatStatus::Optimal);
+            assert_eq!(result.makespan, optimal);
+            assert!(result.cycle_assignments[2] > result.cycle_assignments[0]);
+            assert!(result.cycle_assignments[2] > result.cycle_assignments[1]);
+            if relax {
+                assert_eq!(result.cycle_assignments[0], result.cycle_assignments[1]);
+            }
+        }
+    }
+
+    #[test]
     fn test_cpsat_respects_memory_edges_war_same_cycle() {
         let (mut ops, ix) = store_load_same_word();
         assert_eq!(compute_memory_dependencies(&mut ops).unwrap().kept, 3);

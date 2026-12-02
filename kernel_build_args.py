@@ -312,6 +312,8 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_bank_sites": None,
     "packet_grandchild_shared_sink": False,
     "packet_child_shared_bank_sites": None,
+    "packet_child_dedicated_bank": False,
+    "relax_dead_sink_waw": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -565,6 +567,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-child-dedicated-bank", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Give selected packet children a reload bank separate from the grandchild banks.")
+    group.add_argument("--relax-dead-sink-waw", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Relax sink-only output dependencies before a proven unobserved restore.")
     group.add_argument("--packet-child-shared-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
                        help="Child selectors that borrow their grandchild bank, as [round, group] pairs.")
     group.add_argument("--packet-grandchild-shared-sink", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
@@ -732,6 +738,15 @@ def emission_options(get) -> dict:
         if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
         options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
+    for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+        value = get(name, None)
+        if value is None and isinstance(plan, dict):
+            value = plan.get(name, plan.get("build_options", {}).get(name))
+        if value is not None and type(value) is not bool:
+            raise ValueError(f"{name} must be a boolean")
+        options[name] = bool(value)
+    if options["packet_child_dedicated_bank"] and not child_sites:
+        raise ValueError("packet_child_dedicated_bank requires selected child sites")
     share_sink = get("packet_grandchild_shared_sink", None)
     if share_sink is None and isinstance(plan, dict):
         share_sink = plan.get("packet_grandchild_shared_sink", plan.get("build_options", {}).get("packet_grandchild_shared_sink"))
