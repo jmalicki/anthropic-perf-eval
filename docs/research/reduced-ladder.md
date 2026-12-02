@@ -43,7 +43,7 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 | `nwa-loaded/1site/bg2/native-today-vs-864-form` | W8 | HAND-WRITTEN LOSE by 2 (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
 | `nwa-loaded/2site/bg0/native-today-vs-864-form` | W8 | HAND-WRITTEN LOSE by 2 (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
 | `nwa-loaded/2site/bg0/native-route6-vs-864-form` | W8 | HAND-WRITTEN LOSE by 1 (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r6-g0/rewrite-vs-880/full` | W8 | HAND-WRITTEN LOSE by 1 (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
+| `nwa/r6-g0/rewrite-vs-880/full` | W8 | HAND-WRITTEN LOSE by 1 (native is hand-emitter, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
 | `861-d5-d6-group0` | W5 | NO-NATIVE | native lowering on the exported 861 boundary | not started |
 | `861-d5-d6-group1-tail` | W5 | NO-NATIVE | native lowering on the exported 861 boundary | not started |
 | `kiet865-d5d6-group0` | W5 | NO-NATIVE | 4-word record D5/D6 lowering | not started |
@@ -104,23 +104,23 @@ Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-
 | `nwa-loaded/2site/bg3/native-today-vs-864-form` | W8 | HAND-WRITTEN BEAT by 2 (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
 | `nwa-loaded/2site/bg3/rewrite-route6-vs-864-form` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
 | `nwa-loaded/2site/bg3s12/native-today-vs-864-form` | W8 | HAND-WRITTEN BEAT by 2 (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r15-g1/rewrite-vs-880/full` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r15-g1/rewrite-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r15-g1/today-vs-864/full` | W8 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r15-g1/today-vs-864/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r15-g1/today-vs-880/full` | W8 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r15-g1/today-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r4-g0/rewrite-vs-880/full` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r4-g0/rewrite-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r4-g0/today-vs-864/full` | W8 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r4-g0/today-vs-864/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r4-g0/today-vs-880/full` | W8 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r4-g0/today-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r6-g0/rewrite-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r6-g0/today-vs-864/full` | W8 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r6-g0/today-vs-864/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r6-g0/today-vs-880/full` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
-| `nwa/r6-g0/today-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | R29 bilinear address, R31 signed offset, R33 | not started |
+| `nwa/r15-g1/rewrite-vs-880/full` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r15-g1/rewrite-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r15-g1/today-vs-864/full` | W8 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r15-g1/today-vs-864/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r15-g1/today-vs-880/full` | W8 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r15-g1/today-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r4-g0/rewrite-vs-880/full` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r4-g0/rewrite-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r4-g0/today-vs-864/full` | W8 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r4-g0/today-vs-864/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r4-g0/today-vs-880/full` | W8 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r4-g0/today-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r6-g0/rewrite-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is hand-emitter, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r6-g0/today-vs-864/full` | W8 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r6-g0/today-vs-864/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r6-g0/today-vs-880/full` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
+| `nwa/r6-g0/today-vs-880/half` | W8 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287) | not started |
 | `spec-packet/full` | W1 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | move spec packet inference (spec_packet_choice) into the compiler's emission choices | hand-written match |
 | `spec-packet/half` | W1 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | move spec packet inference (spec_packet_choice) into the compiler's emission choices | hand-written match |
 | `warm-packet/full` | W1 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | emit the packet lowering from the compiler (spec-packet inference is the route) | hand-written match |
