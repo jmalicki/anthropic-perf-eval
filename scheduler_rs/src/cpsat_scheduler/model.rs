@@ -23,7 +23,9 @@ use super::config::{
     OptionalConstraintGroup, ScratchTime, SelectChoiceMode, SymmetryRows, ValuShiftMode,
 };
 #[cfg(feature = "cpsat")]
-use super::makespan_rows::{add_makespan_rows, static_paths, OpClasses, RowCaps, WorkContext};
+use super::makespan_rows::{
+    add_makespan_rows, projected_bound, projected_paths, static_paths, OpClasses, RowCaps, WorkContext,
+};
 #[cfg(feature = "cpsat")]
 use super::validation::{
     build_flow_audit, summarise_ssa_solution_engines_and_choices,
@@ -644,8 +646,8 @@ pub fn schedule_ssa_cpsat(
         }
         None => ops,
     };
-    if alt_exp.is_some() && tuning.makespan_rows != MakespanRows::None {
-        return Err("alternative groups: --cpsat-makespan-rows does not model optional ops yet".to_string());
+    if alt_exp.is_some() && matches!(tuning.makespan_rows, MakespanRows::Static | MakespanRows::Bucketed) {
+        return Err("alternative groups: use --cpsat-makespan-rows floor".to_string());
     }
     let n = ops.len();
 
@@ -4682,7 +4684,22 @@ pub fn schedule_ssa_cpsat(
     // 11b. Makespan rows (tuning.makespan_rows, makespan_rows.rs): head/tail rows from static
     // longest-path heads and tails, and with Bucketed prefix/suffix variables that follow the
     // solution. Added after the hints so their auxiliaries are hinted from them.
-    if tuning.makespan_rows != MakespanRows::None {
+    if tuning.makespan_rows == MakespanRows::Floor && alt_exp.is_some() {
+        let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
+        let caps = RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap };
+        let classes = OpClasses { shiftable: &shiftable_set, eliminable_vbs: &eliminable_set };
+        let omitted = HashSet::new();
+        if let Some(sb) = projected_paths(ops, alt_exp.as_ref(), &omitted, &eliminable_set)
+            .and_then(|paths| projected_bound(ops, &paths, &classes, &caps, alt_exp.as_ref(), &omitted))
+        {
+            let row = model.add_ge(makespan, sb.bound);
+            model.set_constraint_name(row, "makespan_ge_projected_headtail");
+            eprintln!(
+                "  Projected head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {})",
+                sb.bound, sb.engine.name(), sb.t, sb.q, capacity_lower_bound
+            );
+        }
+    } else if tuning.makespan_rows != MakespanRows::None {
         let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
         let paths = static_paths(ops, &eliminable_set);
         let hint_map: HashMap<i32, i64> = model
