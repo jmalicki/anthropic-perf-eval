@@ -327,7 +327,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
                    "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
-                   "vector-constants", "hash-tail-fold"]
+                   "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
 _SITE_KEY = re.compile(r"r([0-9]+)\.g([0-9]+)")

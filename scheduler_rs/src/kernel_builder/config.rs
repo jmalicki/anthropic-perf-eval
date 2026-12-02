@@ -1979,6 +1979,9 @@ pub enum TransformKind {
     /// Small lane-uniform constant vectors derived from a dependency-free ones vector
     /// (`z == z`) instead of broadcast from scalar constants.
     VectorConstants,
+    /// Offer the `vector-constants` derivations as per-constant alternatives (the scheduler
+    /// chooses) instead of applying them.
+    VectorConstantsChoice,
 }
 
 /// Height of the full tree used to choose first-pass rounds for select XOR pushdown.
@@ -1990,7 +1993,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 30] = [
+    pub const ALL: [TransformKind; 31] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2020,6 +2023,7 @@ impl TransformKind {
         TransformKind::HeaderRead,
         TransformKind::PointerIncrements,
         TransformKind::VectorConstants,
+        TransformKind::VectorConstantsChoice,
         TransformKind::HashTailFold,
     ];
 
@@ -2070,6 +2074,7 @@ impl TransformKind {
             TransformKind::HeaderRead => "header-read",
             TransformKind::PointerIncrements => "pointer-increments",
             TransformKind::VectorConstants => "vector-constants",
+            TransformKind::VectorConstantsChoice => "vector-constants-choice",
             TransformKind::HashTailFold => "hash-tail-fold",
         }
     }
