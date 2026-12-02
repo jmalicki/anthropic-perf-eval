@@ -297,7 +297,7 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 /// it to choose the first candidate. Candidate ordinals are relative to the pre-route SSA.
 #[pyfunction]
 #[pyo3(signature = (forest_height, n_nodes, batch_size, rounds, enable_valu_shift=true, verbose=true, use_cpsat=false, cpsat_time_limit=600.0, per_section_optimize_secs=None, output_json=None, tree_reduce_max_depth=3, const_choice="optimize", select_choice="optimize", valu_shift="optimize", *,
-    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_records=None, emit_only=false, packet_third_level_groups=None, packet_layout="packed", packet_strided_select=None, packet_strided_selects=None, raw_root_groups=0, shallow_packet_groups=None, packet_family_exclude=None, _shallow_scratch_groups=None, _shallow_scratch_fma_leaves=0, transform=None, transform_plan=None, early_branch_bit_groups=None, affine_packet_limit=None, two_bit_path_prefix=None, route_lane_site=None, pack_xor_prefix=None, packet_grandchild_bank_limit=None, packet_grandchild_bank_sites=None, shared_route=None, deep_pointer_mode="off", deep_pointer_prefix=None, deep_pointer_scalar_payload=None, packet_address_reuse_prefix=None, packet_address_flow_bias=false, packet_address_full_bias_sites=None, _deep_pointer_research_header=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, cached_pair_high="sum", index_early_terms="none", select_xor_pushdown="none",
+    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_records=None, emit_only=false, packet_third_level_groups=None, packet_layout="packed", packet_strided_select=None, packet_strided_selects=None, raw_root_groups=0, shallow_packet_groups=None, packet_family_exclude=None, _shallow_scratch_groups=None, _shallow_scratch_fma_leaves=0, transform=None, transform_plan=None, early_branch_bit_groups=None, affine_packet_limit=None, two_bit_path_prefix=None, route_lane_site=None, pack_xor_prefix=None, packet_grandchild_bank_limit=None, packet_grandchild_bank_sites=None, packet_grandchild_shared_sink=false, shared_route=None, deep_pointer_mode="off", deep_pointer_prefix=None, deep_pointer_scalar_payload=None, packet_address_reuse_prefix=None, packet_address_flow_bias=false, packet_address_full_bias_sites=None, _deep_pointer_research_header=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, cached_pair_high="sum", index_early_terms="none", select_xor_pushdown="none",
     cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None, route_lane_sites=None, address_forms=None, emit_pauses=true, execution_contract=None, memory_contract=None, encoded_gather_depth=None, encoded_gather_in_place=false, child_arm_banks=None, greedy_store_fanout_first=false))]
 pub fn build_tick_tock_kernel_ssa<'py>(
     py: Python<'py>,
@@ -346,6 +346,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     pack_xor_prefix: Option<Vec<usize>>,
     packet_grandchild_bank_limit: Option<usize>,
     packet_grandchild_bank_sites: Option<Vec<(usize, usize)>>,
+    packet_grandchild_shared_sink: bool,
     shared_route: Option<[usize; 3]>,
     deep_pointer_mode: &str,
     deep_pointer_prefix: Option<Vec<usize>>,
@@ -727,6 +728,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             child_arm_banks: child_arm_banks.unwrap_or_default(),
             packet_grandchild_bank_limit,
             packet_grandchild_bank_sites,
+            packet_grandchild_shared_sink,
             shared_route,
             route_lane_sites,
             pure_cse_classes,
@@ -799,9 +801,12 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 "valu" => crate::kernel_builder::ssa_greedy::SelectOverflow::Valu {
                     limit: greedy_select_overflow_limit,
                 },
+                "valu2" => crate::kernel_builder::ssa_greedy::SelectOverflow::Valu2 {
+                    limit: greedy_select_overflow_limit,
+                },
                 other => {
                     return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                        "Invalid greedy_select_overflow '{}': must be 'never' or 'valu'",
+                        "Invalid greedy_select_overflow '{}': must be 'never', 'valu' or 'valu2'",
                         other
                     )))
                 }

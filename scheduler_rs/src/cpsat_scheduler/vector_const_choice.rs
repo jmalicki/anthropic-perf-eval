@@ -661,7 +661,7 @@ pub fn apply_resolution(
     }
     let resolved = resolve_program(ops, resolution, zero)?;
     if !resolution.absent_roots.is_empty() {
-        project_indexed_results(ops, &resolved, cse_groups, constraints);
+        project_indexed_results(ops, &resolved, cse_groups, constraints)?;
         for op in ops.iter().filter(|op| resolution.absent_roots.contains(&op.id)) {
             if let Some(dest) = op.dest {
                 vreg_def.remove(&dest);
@@ -688,7 +688,22 @@ pub(crate) fn apply_solver_result(
     let Some(group_result) = &result.alt_resolution else {
         return apply_resolution(ops, vreg_def, vc, zero, cse_groups, &mut result.schedule_constraints);
     };
-    use super::alt_groups::{Expansion, Optional};
+    use super::alt_groups::{self, Expansion, Optional};
+    let has_offers = ops
+        .iter()
+        .chain(groups.iter().flat_map(|g| g.implementations.iter().flat_map(|implementation| &implementation.ops)))
+        .any(|op| op.vector_const_alternatives.is_some());
+    if !has_offers && vc.is_empty() {
+        return alt_groups::apply_resolution(
+            ops,
+            vreg_def,
+            groups,
+            Some(lanes),
+            &result.cycle_assignments,
+            Some(group_result),
+            &mut result.schedule_constraints,
+        );
+    }
     let roots = |op: &SsaOp| matches!(op.engine, crate::types::Engine::Store) || op.trace_id.is_some();
     let mut expanded = Expansion::build(ops, groups, &roots, Some(lanes))?;
     let absent: HashSet<_> = expanded
@@ -705,20 +720,18 @@ pub(crate) fn apply_solver_result(
             is_absent.then_some(op.id)
         })
         .collect();
-    if !vc.is_empty() {
-        let rewritten = resolve_in_place_with_absent(&expanded.ops, vc, zero, &absent)?;
-        if zero.is_none()
-            && rewritten
-                .iter()
-                .any(|op| vc.alternative_taken.contains(&op.id) && op.opcode == Opcode::Eq && op.srcs.is_empty())
-        {
-            return Err("a Ones alternative was taken but the program has no zero VReg".into());
-        }
-        expanded.ops = rewritten;
+    let rewritten = resolve_in_place_with_absent(&expanded.ops, vc, zero, &absent)?;
+    if zero.is_none()
+        && rewritten
+            .iter()
+            .any(|op| vc.alternative_taken.contains(&op.id) && op.opcode == Opcode::Eq && op.srcs.is_empty())
+    {
+        return Err("a Ones alternative was taken but the program has no zero VReg".into());
     }
-    let mut resolved = super::alt_groups::resolve(&expanded, &result.cycle_assignments, group_result)?;
+    expanded.ops = rewritten;
+    let mut resolved = alt_groups::resolve(&expanded, &result.cycle_assignments, group_result)?;
     resolved.retain(|op| !vc.absent_roots.contains(&op.id));
-    project_indexed_results(&expanded.ops, &resolved, cse_groups, &mut result.schedule_constraints);
+    project_indexed_results(&expanded.ops, &resolved, cse_groups, &mut result.schedule_constraints)?;
     let present: HashSet<_> = resolved.iter().map(|op| op.id).collect();
     vreg_def.retain(|_, id| present.contains(id));
     for op in &resolved {
@@ -735,8 +748,8 @@ fn project_indexed_results(
     after: &[SsaOp],
     cse_groups: &mut [super::cse_groups::CseGroup],
     constraints: &mut Vec<crate::schedule_constraints::ScheduleConstraint>,
-) {
-    use crate::schedule_constraints::ScheduleConstraint;
+) -> Result<(), String> {
+    let rows = crate::schedule_constraints::remap_resolved_constraints(constraints, before, after)?;
 
     let by_id: HashMap<_, _> = after.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
     let remap = |old: usize| before.get(old).and_then(|op| by_id.get(&op.id).copied());
@@ -747,23 +760,8 @@ fn project_indexed_results(
         group.producer_true_idx = group.producer_true_idx.and_then(remap);
         group.producer_false_idx = group.producer_false_idx.and_then(remap);
     }
-    constraints.retain_mut(|constraint| match constraint {
-        ScheduleConstraint::Precedence { consumer_idx, dep_idx, .. } => {
-            let (Some(consumer), Some(dep)) = (remap(*consumer_idx), remap(*dep_idx)) else { return false };
-            (*consumer_idx, *dep_idx) = (consumer, dep);
-            true
-        }
-        ScheduleConstraint::Ordering { before_idx, after_idx } => {
-            let (Some(before), Some(after)) = (remap(*before_idx), remap(*after_idx)) else { return false };
-            (*before_idx, *after_idx) = (before, after);
-            true
-        }
-        ScheduleConstraint::Domain { idx, .. } => {
-            let Some(new) = remap(*idx) else { return false };
-            *idx = new;
-            true
-        }
-    });
+    *constraints = rows;
+    Ok(())
 }
 
 /// [`resolve`] without removing the absent roots, so op indices stay those of the model (the

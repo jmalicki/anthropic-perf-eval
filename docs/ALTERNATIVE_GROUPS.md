@@ -34,6 +34,11 @@ and one output (the vector).
 | Hint | every site on Broadcast, every root present | the implementation the greedy built (k_0), all its ops at their greedy cycles; other implementations' ops get any cycle in their domain (absent intervals) |
 | After the solve | `resolve()`: rewrite sites, drop absent roots; post-solve checks on the resolved view | `resolve()`: replace G's ops by the chosen implementation's ops (new op ids, VRegs from a reserved pool), drop absent producers; checks on the resolved view |
 
+The solver indexes schedule constraints by the expanded program, which includes absent ops and
+appends templates. When a builder resolves the chosen implementations, it translates precedence,
+ordering and domain rows through the stable SSA op IDs. Rows referring to absent ops are dropped.
+The exported rows, cycle assignments and bulk-move op list then use the same resolved order.
+
 ## Open points (W3 / cpsat-search)
 
 1. **Where implementations come from.** The emitter or a transform attaches them, as `vector_const_alternatives`

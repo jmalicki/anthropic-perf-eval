@@ -24,6 +24,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::kernel_builder::round_budget::ScratchAliases;
+use crate::schedule_constraints::{remap_resolved_constraints, ScheduleConstraint};
 use crate::types::{SsaOp, VReg};
 
 /// One implementation of a group.
@@ -574,7 +575,8 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
 
 /// Apply a whole-kernel solve's alternative-group choice to the builder's program: rebuild the
 /// expansion the solve used, resolve it with the solve's cycles (program ops then template ops)
-/// and rebuild `vreg_def`. A no-op without groups.
+/// and rebuild `vreg_def`. Move the exported constraint rows to the same index space as
+/// the resolved operations and their cycles. A no-op without groups.
 pub fn apply_resolution(
     ops: &mut Vec<SsaOp>,
     vreg_def: &mut HashMap<VReg, usize>,
@@ -582,6 +584,7 @@ pub fn apply_resolution(
     vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     cycles: &[i32],
     resolution: Option<&AltResolution>,
+    schedule_constraints: &mut Vec<ScheduleConstraint>,
 ) -> Result<(), String> {
     let Some(res) = resolution else { return Ok(()) };
     if groups.is_empty() {
@@ -596,7 +599,9 @@ pub fn apply_resolution(
         groups.len(),
         res.absent_producers.len()
     );
-    *ops = resolve(&exp, cycles, res)?;
+    let resolved = resolve(&exp, cycles, res)?;
+    *schedule_constraints = remap_resolved_constraints(schedule_constraints, &exp.ops, &resolved)?;
+    *ops = resolved;
     // Definers follow the choice; entries of absent ops go (vector-group aliases of present
     // definers stay).
     for op in ops.iter() {
@@ -801,6 +806,53 @@ mod tests {
         assert!(Expansion::build(&ops, &[group], &is_store, Some(&aliases))
             .unwrap_err()
             .contains("unsupported vector-group alias"));
+    }
+
+    #[test]
+    fn schedule_rows_follow_resolved_ops_after_removal_and_template_insertion() {
+        use crate::schedule_constraints::{check_schedule_constraints, ScheduleConstraint::*};
+
+        let (mut ops, group) = program();
+        let v = VReg::vector;
+        // This producer is only used by the inline op. Both are absent on implementation 1.
+        ops[3].srcs[1] = Operand::VReg(v(7));
+        ops[3].dep_ids.remove(&2);
+        ops[3].dep_ids.insert(7);
+        ops.insert(0, op(7, Engine::Load, Opcode::Vload, Some(v(7)), &[], &[]));
+        let mut vreg_def = ops.iter().filter_map(|op| op.dest.map(|d| (d, op.id))).collect();
+        let resolution = AltResolution { chosen: vec![1], absent_producers: BTreeSet::from([0]) };
+        // Expanded IDs: [7, 1, 2, 3, 4, 5, 101, 102].
+        let cycles = [0, 0, 0, 0, 1, 3, 1, 2];
+        let mut rows = vec![
+            Domain { idx: 0, lb: 0, ub: 1 },
+            Domain { idx: 4, lb: 1, ub: 4 },
+            Domain { idx: 6, lb: 1, ub: 2 },
+            Precedence { consumer_idx: 4, dep_idx: 1, result_offset: 1, dep_is_shifted: false },
+            Precedence { consumer_idx: 5, dep_idx: 4, result_offset: 1, dep_is_shifted: false },
+            Precedence { consumer_idx: 5, dep_idx: 7, result_offset: 1, dep_is_shifted: false },
+            Precedence { consumer_idx: 7, dep_idx: 1, result_offset: 0, dep_is_shifted: true },
+            Ordering { before_idx: 0, after_idx: 5 },
+            Ordering { before_idx: 1, after_idx: 4 },
+            Ordering { before_idx: 1, after_idx: 7 },
+        ];
+
+        apply_resolution(&mut ops, &mut vreg_def, &[group], None, &cycles, Some(&resolution), &mut rows).unwrap();
+
+        assert_eq!(ops.iter().map(|op| op.id).collect::<Vec<_>>(), [1, 2, 3, 101, 102, 5]);
+        assert_eq!(
+            rows,
+            [
+                Domain { idx: 3, lb: 1, ub: 2 },
+                Precedence { consumer_idx: 5, dep_idx: 4, result_offset: 1, dep_is_shifted: false },
+                Precedence { consumer_idx: 4, dep_idx: 0, result_offset: 0, dep_is_shifted: true },
+                Ordering { before_idx: 0, after_idx: 4 },
+            ]
+        );
+        let mut resolved_cycles: Vec<_> = ops.iter().map(|op| op.cycle).collect();
+        assert!(check_schedule_constraints(&ops, &resolved_cycles, &HashMap::new(), &rows).is_ok());
+        resolved_cycles[5] -= 1;
+        let violation = check_schedule_constraints(&ops, &resolved_cycles, &HashMap::new(), &rows).unwrap_err();
+        assert_eq!(violation.constraint, rows[1]);
     }
 }
 

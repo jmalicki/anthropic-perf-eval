@@ -308,6 +308,7 @@ EMISSION_DEFAULTS = {
     "child_arm_banks": None,
     "packet_grandchild_bank_limit": None,
     "packet_grandchild_bank_sites": None,
+    "packet_grandchild_shared_sink": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -556,6 +557,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-grandchild-shared-sink", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Share a leased discard window across grandchild banks.")
     group.add_argument("--packet-grandchild-bank-sites", type=json.loads, metavar="JSON",
                        help="Explicit grandchild bank sites as an array of [round, group] pairs")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
@@ -707,6 +710,14 @@ def emission_options(get) -> dict:
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
         options["pack_xor_prefix"] = plan.get("pack_xor_prefix")
+    share_sink = get("packet_grandchild_shared_sink", None)
+    if share_sink is None and isinstance(plan, dict):
+        share_sink = plan.get("packet_grandchild_shared_sink", plan.get("build_options", {}).get("packet_grandchild_shared_sink"))
+    if share_sink is not None and type(share_sink) is not bool:
+        raise ValueError("packet_grandchild_shared_sink must be a boolean")
+    if share_sink and "packet-grandchild-bank" not in (options["transform"] or []):
+        raise ValueError("packet_grandchild_shared_sink requires packet-grandchild-bank")
+    options["packet_grandchild_shared_sink"] = bool(share_sink)
     bank_limit = options["packet_grandchild_bank_limit"]
     if bank_limit is None and isinstance(plan, dict):
         bank_limit = plan.get("packet_grandchild_bank_limit")
@@ -1078,10 +1089,14 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "wavefront key; 'feeds-load-first' flow ops that a non-final load depends on (the "
                             "selects before the mid-kernel gathers) before the others "
                             "(docs/GREEDY_SHAPE_ABLATION.md section 12); 'chain-first' flow ops by group (chain) rank, then key")
-    group.add_argument("--greedy-select-overflow", choices=["never", "valu"], default="never",
-                       help="Where a SelectChoice with a one-op multiply_add form runs: 'never' (default) always "
-                            "a flow vselect; 'valu' the multiply_add on the vector ALU when the flow slot is taken "
-                            "in that cycle and a vector slot is free (docs/GREEDY_SHAPE_ABLATION.md section 12)")
+    group.add_argument("--greedy-select-overflow", choices=["never", "valu", "valu2"], default="never",
+                       help="Where a SelectChoice runs when the flow slot is taken: 'never' (default) always "
+                            "a flow vselect; 'valu' the one-op multiply_add form (selects with a precomputed "
+                            "delta) on the vector ALU when a vector slot is free (docs/GREEDY_SHAPE_ABLATION.md "
+                            "section 12); 'valu2' also the two-op form of selects without a delta (subtract, "
+                            "then multiply_add one cycle later, result one cycle later) when a vector slot is "
+                            "free now and next cycle. An ablation switch and a CP-SAT warm-start generator, "
+                            "not a tuned option")
     group.add_argument("--greedy-budget-force", choices=["same-cycle", "stall"], default="same-cycle",
                        help="Scratch model words: when an op the greedy's budget check deferred is forced past "
                             "the budget. 'same-cycle' (default) forces one deferred op per cycle whenever it has "
@@ -1187,16 +1202,16 @@ def check_greedy_shape_combinations(get) -> None:
     `config::check_greedy_shape_combinations`, which guards direct binding calls).
 
     Raises:
-        ValueError: --greedy-select-overflow-limit without --greedy-select-overflow valu;
+        ValueError: --greedy-select-overflow-limit without --greedy-select-overflow valu or valu2;
             --greedy-load-priority or --greedy-flow-priority other than key without
             --greedy-priority wavefront;
-            --greedy-select-overflow valu when a fixed select encoding (--select-choice fma or
+            --greedy-select-overflow valu or valu2 when a fixed select encoding (--select-choice fma or
             vselect), the select-choice hint pass (--select-choice-hint-pass, --hint-passes) or
             --schedule-with-fixed-choices owns the select encoding.
     """
     overflow = get("greedy_select_overflow", "never")
-    if get("greedy_select_overflow_limit") is not None and overflow != "valu":
-        raise ValueError("--greedy-select-overflow-limit needs --greedy-select-overflow valu; otherwise it is ignored")
+    if get("greedy_select_overflow_limit") is not None and overflow not in ("valu", "valu2"):
+        raise ValueError("--greedy-select-overflow-limit needs --greedy-select-overflow valu or valu2; otherwise it is ignored")
     load_priority = get("greedy_load_priority", "key")
     if load_priority != "key" and get("greedy_priority", "fifo") != "wavefront":
         raise ValueError(f"--greedy-load-priority {load_priority} orders the wavefront priority only; "
@@ -1209,7 +1224,7 @@ def check_greedy_shape_combinations(get) -> None:
     if alu_priority != "key" and get("greedy_priority", "fifo") != "wavefront":
         raise ValueError(f"--greedy-alu-priority {alu_priority} orders the wavefront priority only; "
                          "it needs --greedy-priority wavefront")
-    if overflow == "valu":
+    if overflow in ("valu", "valu2"):
         select_choice = get("select_choice", "optimize")
         if select_choice != "optimize":
             owner = f"--select-choice {select_choice}"
@@ -1220,7 +1235,7 @@ def check_greedy_shape_combinations(get) -> None:
         else:
             owner = None
         if owner:
-            raise ValueError(f"--greedy-select-overflow valu is ignored when {owner} owns the select encoding")
+            raise ValueError(f"--greedy-select-overflow {overflow} is ignored when {owner} owns the select encoding")
 
 
 def check_encoding_option_combinations(get) -> None:

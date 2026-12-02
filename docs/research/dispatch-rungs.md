@@ -55,6 +55,7 @@ Cycles (worst path). G4 is four groups, which is the 861's 16-stage cohort, item
 | Program | G1 unloaded | G4 unloaded | G4, 895 mix | G4, LOAD-bound | G4, FLOW-bound |
 |---|---:|---:|---:|---:|---:|
 | `861-dispatch-store` (reference) | 13 | 37 | 57 | **43** | 57 |
+| `native-chain` (W10, [native-dispatch-w10.md](native-dispatch-w10.md)) | **9** | **21** | 57 | **43** | 57 |
 | `861-dispatch` (children copied) | 13 | 37 | 57 | 49 | 57 |
 | `native-gather` (895) | **11** | **23** | **56** | 56 | **52** |
 | `native-dispatch` (prototype) | 19 | 66 | 66 | 66 | 66 |
