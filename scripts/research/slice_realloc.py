@@ -92,6 +92,7 @@ def reallocate(lifted: LiftedKernel, *, scratch_size: int = SCRATCH_SIZE) -> dic
     for op in ops:
         by_cycle[op.cycle].append(op)
     readers = collections.defaultdict(list)
+    reserved = set()  # Initial words stay at their physical addresses.
     for cycle in sorted(by_cycle):
         group = by_cycle[cycle]
         for op in group:
@@ -99,9 +100,13 @@ def reallocate(lifted: LiftedKernel, *, scratch_size: int = SCRATCH_SIZE) -> dic
             per = []
             for _, first, width, _ in reads:
                 values = [last.get(first + k) for k in range(width)]
-                for value in values:
+                for word, value in enumerate(values, first):
                     if value is not None:
                         readers[value].append(op.index)
+                    elif 0 <= word < scratch_size:
+                        reserved.add(word)
+                    else:
+                        raise AllocationError(f"op {op.index}: initial scratch word {word} outside [0, {scratch_size})")
                 per.append(values)
             producers.append((op.index, per))
         for op in group:
@@ -118,14 +123,6 @@ def reallocate(lifted: LiftedKernel, *, scratch_size: int = SCRATCH_SIZE) -> dic
             for k in range(width)
         }
     )
-    # Words read before any write (initial machine state): reserved at their own address.
-    reserved = set()
-    for op in ops:
-        for (_, first, width, _), vals in zip(operands(op.engine, op.slot)[1], producers[op.index]):
-            for k, value in enumerate(vals):
-                if value is None:
-                    reserved.add(first + k)
-
     blocks = _Union()
     pinned_values = set()
     for op in ops:
@@ -228,5 +225,5 @@ def reallocate(lifted: LiftedKernel, *, scratch_size: int = SCRATCH_SIZE) -> dic
             slot[pos] = base - adjust
         out[start[op.index]][op.engine].append(slot)
     program = [dict(b) for b in out if b]
-    used = max(placed.values(), default=-1) + 1
+    used = max(max(placed.values(), default=-1), max(reserved, default=-1)) + 1
     return {"bundles": program, "words_used": used, "kept_orderings": added}

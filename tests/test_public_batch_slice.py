@@ -53,3 +53,19 @@ def test_reallocation_keeps_vector_live_in_lanes_at_original_addresses():
     fresh = reallocate(lift(code))["bundles"]
     assert fresh[0]["load"][0][1] == 50
     assert fresh[1]["valu"][0][2:] == [50, 50]
+
+
+def test_reallocation_counts_and_bounds_initial_words_even_without_any_write():
+    import pytest
+
+    from scripts.kernel_lift import lift
+    from scripts.research.slice_realloc import AllocationError, reallocate
+
+    # A vector store reads eight initial words. The last word exactly fits in
+    # 100 words of scratch, and crossing that boundary by one word must fail.
+    source = lift([{"store": [("vstore", 0, 92)]}])
+    result = reallocate(source, scratch_size=100)
+    assert result["words_used"] == 100
+    assert result["bundles"] == [{"store": [["vstore", 0, 92]]}]
+    with pytest.raises(AllocationError, match=r"initial scratch word 99 outside"):
+        reallocate(source, scratch_size=99)
