@@ -540,8 +540,8 @@ pub struct WindowSolveStats {
     pub wall_secs: f64,
     pub deterministic_time: f64,
     /// Why the solve ended: "proved" (optimal or infeasible), "deterministic budget",
-    /// "wall-clock backstop" (the wall limit fired before the deterministic budget: the
-    /// result depends on machine load) or "other".
+    /// "wall-clock backstop" (an incomplete run, including when a worker batch exceeds
+    /// both limits), "invalid model", or "other".
     pub stop: String,
 }
 
