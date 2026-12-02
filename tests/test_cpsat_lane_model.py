@@ -59,12 +59,15 @@ def _export(tmp_path, tag, extra):
     ]
     result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=500)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
-    model = diff_cpsat_models.load(str(model_path))
-    schedule = json.loads(schedule_path.read_text())
+    return diff_cpsat_models.load(str(model_path))
+
+
+def _exported_ssa_ops(tmp_path, tag):
+    schedule = json.loads((tmp_path / f"sched_{tag}.json").read_text())
     # The bulk-move list records the model index order. Use the full SSA records for
     # dependencies because the bulk-move edges may describe the selected encoding only.
     ssa_by_id = {op["id"]: op for op in schedule["ssa_ops"]}
-    return model, [ssa_by_id[op["id"]] for op in schedule["ssa_ops_bulk_move"]]
+    return [ssa_by_id[op["id"]] for op in schedule["ssa_ops_bulk_move"]]
 
 
 def _vars_in(message) -> set:
@@ -359,7 +362,7 @@ CASES += [
 @pytest.mark.timeout(600)
 @pytest.mark.parametrize("cfg,lane_model", CASES, ids=[f"{c}-{m}" for c, m in CASES])
 def test_every_lane_row_has_a_proved_shape(tmp_path, cfg, lane_model):
-    model, ops = _export(tmp_path, "m", [*CONFIGS[cfg], "--cpsat-lane-model", lane_model])
+    model = _export(tmp_path, "m", [*CONFIGS[cfg], "--cpsat-lane-model", lane_model])
     rows = LaneRows(model)
     assert rows.ops, "no shiftable op: the test checks nothing"
     assert not rows.unverified, "\n".join(rows.unverified[:20])
@@ -369,7 +372,7 @@ def test_every_lane_row_has_a_proved_shape(tmp_path, cfg, lane_model):
     n_on_off = sum(bool(re.match(r"shift_alu_prec_\d+_\d+_dep_\d+_(on|off)$", name)) for name in names)
     n_single = sum(bool(re.match(r"shift_alu_prec_\d+_\d+_dep_\d+$", name)) for name in names)
     sorted_, pinned = "sorted" in lane_model, "pinned" in lane_model
-    gaps = rows.resource_bound_edge_gaps(ops, pinned)
+    gaps = rows.resource_bound_edge_gaps(_exported_ssa_ops(tmp_path, "m"), pinned)
     assert not gaps, gaps[:20]
     assert n_order == (LANES - 1) * len(rows.ops) * sorted_
     assert sum(len(v) for v in rows.order.values()) == n_order
@@ -391,8 +394,8 @@ def test_every_lane_row_has_a_proved_shape(tmp_path, cfg, lane_model):
 @pytest.mark.deep
 @pytest.mark.timeout(600)
 def test_free_is_the_default_model(tmp_path):
-    default, _ = _export(tmp_path, "default", ["--rounds", "3"])
-    explicit, _ = _export(tmp_path, "free", ["--rounds", "3", "--cpsat-lane-model", "free"])
+    default = _export(tmp_path, "default", ["--rounds", "3"])
+    explicit = _export(tmp_path, "free", ["--rounds", "3", "--cpsat-lane-model", "free"])
     assert not diff_cpsat_models.compare(default, explicit)
 
 
