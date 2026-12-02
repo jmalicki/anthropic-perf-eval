@@ -405,11 +405,11 @@ compilers use these as components rather than developing their own algorithms".*
   14,031 constraints; it still beats the 880 slice at 83 and the 864 at 66); 8 x 4 73 / 65;
   16 x 3 94 / 83; 16 x 4 193 / 124; 32 x 3 233 / 162; 32 x 4 470 / 244 (incumbent / bound).
 - **OBSERVATION (the solver as certifier, already winning).** The strongest lower bounds we have
-  are relaxations solved by an LP code, not classical bounds: time-indexed LP 53 / 71 at r3b64 /
-  r4b64 against capacity floors 46 / 65 and static head-tail rows 49 / 68 (docs/research/cpsat-bound-stage.md
-  on main: infeasibility below the bound checked exactly by a Farkas certificate; that every model
-  schedule is a point of the relaxation is argued and checked on each instance's own schedule, not
-  machine-proved). At 16 rounds the bucketed GLOP value is 887 against static rows 881, but that
+  are relaxations solved by an LP code, not classical bounds: time-indexed LP bound 53 at r3b64
+  (certified: infeasibility below it checked exactly by a Farkas certificate,
+  docs/research/cpsat-bound-stage.md on main) and LP bound 71 at r4b64 (not certified), against
+  capacity floors 46 / 65 and static head-tail rows 49 / 68. That every model schedule is a point of
+  the relaxation is argued and checked on each instance's own schedule, not machine-proved. At 16 rounds the bucketed GLOP value is 887 against static rows 881, but that
   value is **not certified** (cpsat-bound-stage.md).
 
 So the answer today is a crossover, not a verdict: the solver wins below a few hundred ops and as a
