@@ -1016,7 +1016,14 @@ impl ProblemSpec {
                             table.depth == source.depth + 2
                         })
                 });
-            if !eligible {
+            let joint_suffix = self.packet_address_reuse_prefix.as_ref()
+                .and_then(|prefix| prefix.get(round)).is_some_and(|&n| group < n)
+                && self.carry_visit(round).is_none()
+                && self.packet_address_reuse_source(round).is_some_and(|(_, old)| {
+                    old.depth + 4 == self.round_depth(round)
+                        && old.shared.is_some_and(|layout| layout.joint_digit_stride.is_some())
+                });
+            if !eligible && !joint_suffix {
                 return Err(format!("packet address full bias needs a two-bit index-backed carry at {round}/{group}"));
             }
         }
