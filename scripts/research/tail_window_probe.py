@@ -139,6 +139,8 @@ def main() -> int:
             row.setdefault(
                 "error", f"window solve incomplete after {solve['deterministic_time']:.3f} deterministic time"
             )
+        elif entry.get("makespan") is None:
+            row.setdefault("error", f"window solve has no incumbent: {entry['status']}")
     (args.out / "result.json").write_text(json.dumps(row, indent=1, default=str))
     print(json.dumps({k: row.get(k) for k in ("cycles", "proved", "passed", "invalid", "error", "seconds")}))
     print(json.dumps(row["window"], default=str)[:2000])

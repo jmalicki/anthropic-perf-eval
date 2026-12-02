@@ -100,8 +100,16 @@ def test_merge_reports_requires_one_reference():
         merge_reports([a, {**b, "base_makespan": 99}])
 
 
-@pytest.mark.parametrize("stop", ["deterministic budget", "wall-clock backstop", None])
-def test_tail_probe_scopes_environment_and_reports_incomplete_runs(tmp_path, monkeypatch, stop):
+@pytest.mark.parametrize(
+    "status, stop",
+    [
+        ("feasible", "deterministic budget"),
+        ("feasible", "wall-clock backstop"),
+        ("no solution", "deterministic budget"),
+        (None, None),
+    ],
+)
+def test_tail_probe_scopes_environment_and_reports_incomplete_runs(tmp_path, monkeypatch, status, stop):
     import json
     import os
     import sys
@@ -130,7 +138,11 @@ def test_tail_probe_scopes_environment_and_reports_incomplete_runs(tmp_path, mon
         assert env is not None and env != "inherited"
         if stop is not None:
             spec = json.loads(Path(env).read_text())
-            row = {"status": "feasible", "solve": {"stop": stop, "deterministic_time": 6}}
+            row = {
+                "status": status,
+                "makespan": 905 if status == "feasible" else None,
+                "solve": {"stop": stop, "deterministic_time": 6},
+            }
             Path(spec["output"]).write_text(json.dumps({"spec": spec, "entries": [row]}))
 
     def build_one(plan, options, rounds, out, tag, encoding):
@@ -140,7 +152,7 @@ def test_tail_probe_scopes_environment_and_reports_incomplete_runs(tmp_path, mon
 
     monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", build_kernel_with_args)
     monkeypatch.setattr(greedy_neighbourhood, "build_one", build_one)
-    assert tail_window_probe.main() == int(stop != "deterministic budget")
+    assert tail_window_probe.main() == int((status, stop) != ("feasible", "deterministic budget"))
     assert os.environ["CPSAT_WINDOW_PROBE"] == "inherited"
     assert kernel_build_args.build_kernel_with_args is build_kernel_with_args
     result = json.loads((out / "result.json").read_text())
@@ -149,5 +161,7 @@ def test_tail_probe_scopes_environment_and_reports_incomplete_runs(tmp_path, mon
         assert not (out / "window_report.json").exists()
     elif stop == "wall-clock backstop":
         assert "6.000 deterministic time" in result["error"]
+    elif status == "no solution":
+        assert result["error"] == "window solve has no incumbent: no solution"
     else:
         assert "error" not in result
