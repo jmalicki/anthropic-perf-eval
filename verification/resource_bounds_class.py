@@ -97,8 +97,10 @@ ledger):
   precedence compaction preserves the inequalities by implication.
 * A2. Every slot the model creates is in its engine's cumulative (section 8, model.rs:1872).
   Window probes omit some intervals (``CpsatWindow::pruned_ops``). The model still runs
-  energetic tightening when its mode is enabled for a probe. This proof covers the
-  whole-program and section models.
+  energetic tightening when its mode is enabled for a probe. Alternative-group expansion
+  removes every dependency touching an optional op from the bounds graph. Those optional
+  ops then contribute no work to an ancestor or descendant window. The proof here covers
+  the whole-program and section models with mandatory ops.
 * A3. Every issue, lane and completion variable has a domain inside ``[0, horizon - 1]``
   (op_times.rs:251-264), with the same ``horizon`` passed to the rule (model.rs:738).
 * A4. The rule gets the model's shiftable set (model.rs:553 and model.rs:744 use the same
