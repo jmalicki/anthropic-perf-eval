@@ -255,7 +255,7 @@ Verdict: **LOSE by 1 → MATCH**. The cycles to ready are CP-SAT OPTIMAL for eac
 
 The old-emitter row (10 cycles) is a different op list from the `native` row of the alone table in section 3 (8 cycles). This row is the cone of a reduced r4/b64 build, which loads its tree nodes and builds addresses differently. The section 3 row is the 895's own cone. The two are not comparable.
 
-All builds in this section were measured on the #257 tree, before #257 merged; `--cached-pair-high` is now on main. The rung raises MissingInput only on a tree without that option. The rung's own build, as checked in (`--cached-pair-high broadcast`), was run in slot A from that tree: **MATCH**, 20 against 20 cycles, ALU/VALU/LOAD/STORE/FLOW 235/120/3/0/1 on both sides.
+All builds in this section were measured on the #257 tree, before #257 merged; `--cached-pair-high` is now on main. The rung raises MissingInput only on a tree without that option. The rung's own build, as checked in (`--cached-pair-high broadcast`), was first run from that tree and re-run on the merged branch at 353559a8 (the ladder row's revision), with the same result both times: **MATCH** (research-synth native), 20 against 20 cycles, ALU/VALU/LOAD/STORE/FLOW 235/120/3/0/1 on both sides.
 
 **Reduced builds.** r2/b16, r3/b64, r4/b64 and r4/b256 all change by −9, −27, −27 and −27 lanes, with no change in cycles or peak scratch. Each is PROVED, PASSED and SSA-equivalent to the old form.
 
