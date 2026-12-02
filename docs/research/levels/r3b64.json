@@ -125,6 +125,11 @@
   ]
  },
  {
+  "level": 5,
+  "step": "7w. model fix: delta select's true-arm edge only on the vselect form (pending W3's PR)",
+  "pending": "not applicable on r3b64: 0 of its 8 selects have a precomputed delta (all are two-op selects at depth 2), so the fix leaves this model unchanged"
+ },
+ {
   "level": 4,
   "step": "8a. Stage 1 control: packet-free 902 base reduced to r3b64 (stage1_base; a different program from rows 0-7)",
   "pending": "W2's r3-b64 session running; base.cpsat.pb + base.greedy.ssa.json to come",

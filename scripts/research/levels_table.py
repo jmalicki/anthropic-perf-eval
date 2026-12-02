@@ -120,7 +120,7 @@ def hint_makespan(m):
     return coeff * hint[var] + off
 
 
-def solve(m, dtime, workers, wall):
+def solve(m, dtime, workers, wall, seed=0):
     from google.protobuf import text_format
     from ortools.sat.python import cp_model
 
@@ -133,6 +133,7 @@ def solve(m, dtime, workers, wall):
     p.max_time_in_seconds = wall
     p.num_workers = workers
     p.interleave_search = workers > 1
+    p.random_seed = seed
     traj = []
     t0 = time.time()
 
@@ -173,9 +174,11 @@ def solve(m, dtime, workers, wall):
     }
 
 
-def run(spec, dtime, workers, wall, info_only):
+def run(spec, dtime, workers, wall, info_only, seeds=1, only=None):
     rows = []
     for step in spec:
+        if only and not any(step["step"].startswith(f"{k}.") for k in only):
+            continue
         row = {k: step.get(k) for k in ("level", "step", "restrictions", "note", "lb", "lb_source")}
         if step.get("pending"):
             row["pending"] = step["pending"]
@@ -187,7 +190,22 @@ def run(spec, dtime, workers, wall, info_only):
         row["pb"] = path
         row.update(model_size(m))
         if not info_only:
-            row.update(solve(m, max(dtime, MIN_BUDGET), workers, wall))
+            runs = [solve(m, max(dtime, MIN_BUDGET), workers, wall, seed) for seed in range(seeds)]
+            row.update(runs[0])
+            if seeds > 1:
+                bests = sorted(r["best"] for r in runs if r["best"] is not None)
+                bounds = sorted(r["bound"] for r in runs)
+                to_best = sorted(r["dtime_to_best"] for r in runs if r["dtime_to_best"] is not None)
+                row["seeds"] = {
+                    "n": seeds,
+                    "best_min": bests[0] if bests else None,
+                    "best_median": bests[len(bests) // 2] if bests else None,
+                    "bests": bests,
+                    "bound_max": bounds[-1],
+                    "optimal": sum(r["status"] == "OPTIMAL" for r in runs),
+                    "dtime_to_best_median": to_best[len(to_best) // 2] if to_best else None,
+                    "runs": runs,
+                }
         rows.append(row)
         print(
             f"[{step.get('level')}] {step['step']}: "
@@ -228,6 +246,14 @@ def markdown(rows):
         def f(x):
             return "" if x is None else (f"{x:g}" if isinstance(x, float) else str(x))
 
+        sd = r.get("seeds")
+        if sd:
+            r = {
+                **r,
+                "best": f"min {sd['best_min']:g} / med {sd['best_median']:g} ({sd['n']} seeds)",
+                "bound": sd["bound_max"],
+                "dtime_to_best": sd["dtime_to_best_median"],
+            }
         out.append(
             f"| {r['level']} | {r['step']} | {r['variables']} | {r['domain_width']} | {r['constraints']} | {r['intervals']} | {ch} | "
             f"{f(r.get('status'))} | {f(r.get('best'))} | {f(r.get('bound'))} | {f(r.get('dtime_used'))} | "
@@ -245,9 +271,13 @@ def main(argv=None):
     ap.add_argument("--info-only", action="store_true", help="model sizes only, no solve")
     ap.add_argument("--out")
     ap.add_argument("--md")
+    ap.add_argument(
+        "--seeds", type=int, default=1, help="solves per step with random_seed 0..N-1 (min/median reported)"
+    )
+    ap.add_argument("--only", help="comma-separated step numbers to run (e.g. 3,6,7)")
     a = ap.parse_args(argv)
     spec = json.loads(Path(a.spec).read_text())
-    rows = run(spec, a.dtime, a.workers, a.wall, a.info_only)
+    rows = run(spec, a.dtime, a.workers, a.wall, a.info_only, a.seeds, a.only.split(",") if a.only else None)
     md = markdown(rows)
     print(md)
     if a.out:
