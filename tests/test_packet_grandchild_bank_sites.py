@@ -76,10 +76,20 @@ def test_shared_sink_survives_seed_and_run_options(nested):
 
 def test_child_and_grandchild_bank_choice_is_structural(tmp_path):
     options = dict(
-        forest_height=7, batch_size=256, rounds=8, use_greedy=True, index_form="mirrored",
-        select_bit_source="path", values_only=True, packet_groups=4, packet_levels=3,
-        transform=["pack-xor", "packet-grandchild-bank"], packet_grandchild_shared_sink=True,
-        packet_child_shared_bank_sites=[[6, 1], [6, 2]], use_git_sha=False, verbose=False,
+        forest_height=7,
+        batch_size=256,
+        rounds=8,
+        use_greedy=True,
+        index_form="mirrored",
+        select_bit_source="path",
+        values_only=True,
+        packet_groups=4,
+        packet_levels=3,
+        transform=["pack-xor", "packet-grandchild-bank"],
+        packet_grandchild_shared_sink=True,
+        packet_child_shared_bank_sites=[[6, 1], [6, 2]],
+        use_git_sha=False,
+        verbose=False,
     )
     graph = unplaced_graph(options, tmp_path / "joint.ssa.json")
     child_stores = [
