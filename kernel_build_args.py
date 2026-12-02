@@ -1009,10 +1009,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "LP relaxations and cuts of cumulatives; see docs/CPSAT_CONFIG_ABLATION.md.")
     group.add_argument("--cpsat-probing-level", type=int, choices=[0, 1, 2, 3], default=None,
                        help="CP-SAT cp_model_probing_level (default: 2)")
-    group.add_argument("--cpsat-makespan-rows", choices=["none", "static", "bucketed"], default=None,
+    group.add_argument("--cpsat-makespan-rows", choices=["none", "static", "bucketed", "projected_floor"], default=None,
                        help="Extra makespan lower-bound rows (default: none). static: per-engine head/tail "
                             "energy rows from static longest-path heads and tails. bucketed: static plus "
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
+                            "projected_floor: one constant row supporting alternative implementation groups. "
                             "See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
     group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",
                        help="Certified makespan lower bound for the full-kernel CP-SAT model: a certificate JSON from "

@@ -258,6 +258,8 @@ pub enum MakespanRows {
     /// work of the ops that cannot start before cycle t (or must be followed by q cycles)
     /// fits in [t, makespan - q).
     Static,
+    /// A constant head/tail floor that projects alternative implementation groups.
+    ProjectedFloor,
     /// `Static`, plus prefix/suffix variables per bucket of static heads that follow the
     /// solution: the ops of the first k buckets end by `prefix_end_k`, the ops of the last
     /// buckets start no earlier than `suffix_start_k`, and each set's work fits in its span.
