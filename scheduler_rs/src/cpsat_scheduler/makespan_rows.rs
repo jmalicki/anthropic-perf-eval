@@ -140,8 +140,9 @@ pub(crate) fn static_paths(ops: &[SsaOp], zero_latency_out: &HashSet<usize>) -> 
     let mut succs: Vec<Vec<(usize, i64)>> = vec![Vec::new(); n];
     let latency = |from: usize| -> i64 { if zero_latency_out.contains(&from) { 0 } else { 1 } };
     for (i, op) in ops.iter().enumerate() {
-        for dep in &op.dep_ids {
-            if let Some(&d) = id_to_idx.get(dep) {
+        // Hard edges only (`SsaOp::hard_deps`): a one-form edge bounds no path.
+        for dep in op.hard_deps() {
+            if let Some(&d) = id_to_idx.get(&dep) {
                 if d != i {
                     preds[i].push((d, latency(d)));
                     succs[d].push((i, latency(d)));

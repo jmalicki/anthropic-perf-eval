@@ -1133,7 +1133,15 @@ fn release_read_values(
         // condition is the delta) or through a lane alias, which the vselect does read at
         // this cycle.
         let delta_only = delta_read && !fma && op.delta_vreg == Some(*vreg) && !real_reads.contains(vreg);
-        if !delta_only {
+        // Likewise a delta select's multiply_add form does not read its true arm
+        // (`SsaOp::true_arm_read_only_by_vselect`); with no other reader the allocator holds it
+        // as a dead value, to its write cycle + 1.
+        let true_arm_only = fma && op.true_arm_read_only_by_vselect() == Some(*vreg);
+        if true_arm_only {
+            if let Some(&(start, _)) = trace.spans.get(vreg) {
+                trace.read_end.entry(*vreg).or_insert(start + 1);
+            }
+        } else if !delta_only {
             let end = cycle as i32 + i32::from(fma && fma_reads.contains(vreg));
             let e = trace.read_end.entry(*vreg).or_insert(end);
             *e = (*e).max(end);
@@ -1184,9 +1192,11 @@ fn release_read_values(
 /// What a select in the multiply_add form reads at cycle + 1: its operands, its delta and their
 /// vector-group aliases. Its `keep_live` values are not among them (held through its own cycle).
 fn multiply_add_reads(op: &SsaOp, liveness_aliases: &HashMap<VReg, Vec<VReg>>) -> HashSet<VReg> {
+    let unread = op.true_arm_read_only_by_vselect();
     op.srcs
         .iter()
         .filter_map(|s| s.as_vreg())
+        .filter(|v| Some(*v) != unread)
         .chain(op.delta_vreg)
         .flat_map(|v| std::iter::once(v).chain(liveness_aliases.get(&v).into_iter().flatten().copied()))
         .collect()

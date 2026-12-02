@@ -101,8 +101,10 @@ impl Graph {
         let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
         let mut succs: Vec<Vec<usize>> = vec![Vec::new(); n];
         for (i, op) in ops.iter().enumerate() {
-            for dep in &op.dep_ids {
-                if let Some(&d) = id_to_idx.get(dep) {
+            // Hard edges only: a delta select's one-form edges hold on one encoding, so they
+            // prove no ancestor (`SsaOp::hard_deps`).
+            for dep in op.hard_deps() {
+                if let Some(&d) = id_to_idx.get(&dep) {
                     if d != i {
                         preds[i].push(d);
                         succs[d].push(i);

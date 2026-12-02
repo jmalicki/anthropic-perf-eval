@@ -234,9 +234,13 @@ impl Expansion {
                     format!("group {}: op {} reads {:?}, which is not a declared output", g, out[r].id, v)
                 })?;
                 let inline_def_id = out[d].id;
+                let vselect_only = out[r].vselect_only_deps.contains(&inline_def_id);
                 out[r].dep_ids.insert(inline_def_id);
                 for &(tv, def_id) in outputs {
                     out[r].dep_ids.insert(def_id);
+                    if vselect_only {
+                        out[r].vselect_only_deps.insert(def_id);
+                    }
                     output_reads.push((tv, r));
                 }
             }
@@ -244,7 +248,7 @@ impl Expansion {
         // Optional producers, transitively: an op none of whose readers is mandatory.
         let idx_of: HashMap<usize, usize> = out.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
         for (i, op) in out.iter().enumerate() {
-            for d in &op.dep_ids {
+            for d in op.dep_ids.iter().chain(&op.fma_only_deps) {
                 if let Some(&p) = idx_of.get(d) {
                     readers[p].push(i);
                 }
@@ -303,8 +307,12 @@ impl Expansion {
         for (i, op) in out.iter_mut().enumerate() {
             if self.optional[i].is_some() {
                 op.dep_ids.clear();
+                op.vselect_only_deps.clear();
+                op.fma_only_deps.clear();
             } else {
                 op.dep_ids.retain(|d| !opt_ids.contains(d));
+                op.vselect_only_deps.retain(|d| !opt_ids.contains(d));
+                op.fma_only_deps.retain(|d| !opt_ids.contains(d));
             }
         }
         out
@@ -530,7 +538,10 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
             }
         }
         // Keep only dep edges to present definers; reads of a group output follow the choice.
-        op.dep_ids.retain(|d| idx_of.get(d).is_some_and(|&p| present[p]));
+        let is_present = |d: &usize| idx_of.get(d).is_some_and(|&p| present[p]);
+        op.dep_ids.retain(is_present);
+        op.vselect_only_deps.retain(is_present);
+        op.fma_only_deps.retain(is_present);
         for v in op.reads().collect::<Vec<_>>() {
             if let Some(&id) = def_of_output.get(&v) {
                 op.dep_ids.insert(id);
@@ -684,6 +695,34 @@ mod tests {
         let keep = resolve(&exp, &cycles, &AltResolution { chosen: vec![0], ..Default::default() }).unwrap();
         assert_eq!(keep.iter().map(|o| o.id).collect::<Vec<_>>(), vec![1, 2, 3, 4, 5]);
         assert_eq!(keep[4].dep_ids.iter().copied().collect::<Vec<_>>(), vec![4]);
+    }
+
+    #[test]
+    fn a_selects_true_arm_stays_conditional_through_alternative_outputs() {
+        let (mut ops, group) = program();
+        let v = VReg::vector;
+        let mut select = op(6, Engine::Flow, Opcode::SelectChoice, Some(v(6)), &[v(1), v(4), v(3)], &[1, 4, 3]);
+        select.delta_vreg = Some(v(2));
+        select.vselect_only_deps.insert(4);
+        select.fma_only_deps.insert(2);
+        ops[4].srcs[0] = Operand::VReg(v(6));
+        ops[4].dep_ids = BTreeSet::from([6]);
+        ops.insert(4, select);
+
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
+        assert_eq!(exp.ops[4].vselect_only_deps, BTreeSet::from([4, 102]));
+        assert_eq!(exp.output_reads, vec![(v(102), 4)]);
+        assert!(exp.relaxed_ops()[4].vselect_only_deps.is_empty());
+
+        let cycles = vec![0; exp.ops.len()];
+        for (implementation, true_arm) in [(0, 4), (1, 102)] {
+            let out =
+                resolve(&exp, &cycles, &AltResolution { chosen: vec![implementation], ..Default::default() }).unwrap();
+            let select = out.iter().find(|op| op.id == 6).unwrap();
+            assert_eq!(select.vselect_only_deps, BTreeSet::from([true_arm]));
+            assert_eq!(select.deps_of_chosen_form(false).collect::<BTreeSet<_>>(), BTreeSet::from([1, 3, true_arm]));
+            assert_eq!(select.deps_of_chosen_form(true).collect::<BTreeSet<_>>(), BTreeSet::from([1, 2, 3]));
+        }
     }
 
     #[test]

@@ -61,7 +61,7 @@ pub fn build_ssa_schedule_constraints(
 
     // 5. Precedence: normal deps (skip shiftable and SelectChoice FMA-delay; those added below)
     for (idx, op) in ops.iter().enumerate() {
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.deps_of_chosen_form(select_fma_ops.contains(&op.id)) {
             let Some(&dep_idx) = op_id_to_idx.get(&dep_id) else {
                 continue;
             };
@@ -82,7 +82,7 @@ pub fn build_ssa_schedule_constraints(
 
     // 5c. Precedence: consumers of shifted VALU (use completion_cycle)
     for (idx, op) in ops.iter().enumerate() {
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.deps_of_chosen_form(select_fma_ops.contains(&op.id)) {
             let Some(&dep_idx) = op_id_to_idx.get(&dep_id) else {
                 continue;
             };
@@ -100,7 +100,7 @@ pub fn build_ssa_schedule_constraints(
 
     // 5d. Precedence: consumers of SelectChoice FMA (no delta): result at cycle+2
     for (idx, op) in ops.iter().enumerate() {
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.deps_of_chosen_form(select_fma_ops.contains(&op.id)) {
             let Some(&dep_idx) = op_id_to_idx.get(&dep_id) else {
                 continue;
             };
