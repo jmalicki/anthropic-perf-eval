@@ -647,6 +647,12 @@ impl SsaTickTockKernelBuilder {
             // Group 0's block starts at the pointer itself: `p + 0` would be an ALU copy of
             // `p`, dominated by reading `p` (same value, visible no later, no slot, no word).
             let (idx_addr, val_addr) = if offset == 0 {
+                // Keep VReg numbering as it was with the copies: saved address-form maps
+                // (incumbent recipes, `address_forms`) are keyed by VReg id.
+                if load_idx {
+                    self.emit.fresh_scalar();
+                }
+                self.emit.fresh_scalar();
                 (load_idx.then_some(idx_p), val_p)
             } else {
                 self.emit.set_next_var_type(VarType::Constant);
@@ -702,6 +708,11 @@ impl SsaTickTockKernelBuilder {
             let offset = (g * VLEN) as i64;
             // As in emit_load_data: group 0 stores through the pointer itself.
             let (idx_addr, val_addr) = if offset == 0 {
+                // VReg numbering kept, as in emit_load_data.
+                if store_data_idxs.is_some() {
+                    self.emit.fresh_scalar();
+                }
+                self.emit.fresh_scalar();
                 (store_data_idxs.map(|_| idx_p), val_p)
             } else {
                 self.emit.set_next_var_type(VarType::Constant);
