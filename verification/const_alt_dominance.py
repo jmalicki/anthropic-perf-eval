@@ -53,12 +53,12 @@ tie-breaker (a sum of cycles) are unchanged.
   with the zero word reserved, value -3. As written the filter keeps only Sub{0, 3}, which the
   model switches off; the corrected filter keeps Add{-6, 3} too. On three loads and one flow
   op beside the three constants, the optimum is 2 cycles with Add{-6, 3} and 3 without it.
-* CA4-capacity-bound-ignores-alu (expected SAT, an instance): not about the filter. The
-  makespan domain's lower bound ``compute_capacity_lower_bound_global`` (cpsat_scheduler/
-  bounds.rs) counts every ConstChoice on Load or Flow; with an ALU alternative the same
-  instance has a 2-cycle schedule while the ported bound is 3, so the model's ``makespan``
-  domain ``[capacity_lower_bound, horizon]`` excludes the optimum whenever a ConstChoice has an
-  enabled ALU alternative and the constants decide the bound.
+* CA4-capacity-floor-instance (expected UNSAT, an instance; regression check): not about the
+  filter. The makespan domain's lower bound ``compute_capacity_lower_bound_global`` is called
+  with ``load_count - n_nway`` since #297 (9e767965; class proof T14-capacity-floor-nway in
+  theorems.py). On the same instance (one N-way ConstChoice) the ported floor is 2 and no
+  schedule is shorter. Before #297 it counted every ConstChoice on Load or Flow: floor 3,
+  above the 2-cycle schedule (``port_capacity_lower_bound(n_nway=0)`` reproduces that).
 
 Run:
     uv run python -m verification.const_alt_dominance
@@ -253,20 +253,26 @@ def check_instance_optimum(ctx=None):
     )
 
 
-def port_capacity_lower_bound(load_count: int, flow_base: int, const_choice_count: int) -> int:
+def port_capacity_lower_bound(load_count: int, flow_base: int, const_choice_count: int, n_nway: int) -> int:
     """``compute_capacity_lower_bound_global`` (bounds.rs) with no VALU, ALU, store, shiftable
-    or select ops: every ConstChoice counts as a Load (it is ``Engine::Load`` when emitted) and
-    y of them move to Flow."""
-    return min(max(-(-(load_count - y) // LOAD_CAP), flow_base + y) for y in range(const_choice_count + 1))
+    or select ops, called as model.rs does since #297: every ConstChoice is on the Load engine in
+    ``load_count``, the N-way ones (``n_nway``, those with ALU alternatives) are passed as
+    neither (``load_count - n_nway``), and y of them move to Flow. ``n_nway=0`` is the call
+    before #297."""
+    loads = max(load_count - n_nway, 0)
+    return min(max(-(-max(loads - y, 0) // LOAD_CAP), flow_base + y) for y in range(const_choice_count + 1))
 
 
-def check_capacity_bound_ignores_alu(ctx=None):
-    """SAT when the instance has a schedule shorter than the model's capacity lower bound."""
-    bound = port_capacity_lower_bound(load_count=3 + 3, flow_base=1, const_choice_count=3)
+def check_capacity_floor_instance(ctx=None):
+    """UNSAT when no schedule of the instance is shorter than the floor model.rs uses (#297);
+    also requires the pre-#297 floor (3) to be above the 2-cycle schedule it once cut."""
+    before = port_capacity_lower_bound(load_count=3 + 3, flow_base=1, const_choice_count=3, n_nway=0)
+    floor = port_capacity_lower_bound(load_count=3 + 3, flow_base=1, const_choice_count=3, n_nway=1)
+    if (before, floor) != (3, 2):
+        return ("CA4-capacity-floor-instance", f"floors {before}/{floor}", 0.0, {})
     s = Solver(ctx=ctx)
-    _instance_schedule(s, bound - 1, alu_offered=True, ctx=ctx)
-    r = str(s.check())
-    return ("CA4-capacity-bound-ignores-alu", r if bound == 3 else f"bound {bound}", 0.0, {})
+    _instance_schedule(s, floor - 1, alu_offered=True, ctx=ctx)
+    return ("CA4-capacity-floor-instance", str(s.check()), 0.0, {})
 
 
 CONST_ALT_CHECKS = [
@@ -291,13 +297,13 @@ CONST_ALT_CHECKS = [
         check_instance_optimum,
     ),
     (
-        "CA4-capacity-bound-ignores-alu",
-        "Instance: capacity lower bound counts ALU-derivable constants on Load/Flow (SAT = bound exceeds a schedule)",
-        check_capacity_bound_ignores_alu,
+        "CA4-capacity-floor-instance",
+        "Instance: capacity floor (#297) is not above the shortest schedule (pre-#297 floor was)",
+        check_capacity_floor_instance,
     ),
 ]
 
-EXPECT_SAT = {"CA1-zero-excluded", "CA3-instance-optimum", "CA4-capacity-bound-ignores-alu"}
+EXPECT_SAT = {"CA1-zero-excluded", "CA3-instance-optimum"}
 
 
 def main() -> int:

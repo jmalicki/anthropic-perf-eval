@@ -1,404 +1,516 @@
-# Dominance pruning: removing choices from the CP-SAT model only when they are dominated
+# Dominance pruning: proving once which choices the CP-SAT model never needs
 
-This is the canonical document for one rule of the project: **optimisation choices belong to
-CP-SAT, and a choice may be left out of the model only if it is dominated**. Here "dominated"
-means some optimal solution never needs the choice. The rule applies to encoding alternatives,
-part of a variable's domain, and orders between ops. Where possible the dominance is proved
-once, for a whole class of problems, so the pruning applies to every instance of the class
-without re-solving. This document defines the terms, gives the proof pattern, keeps the ledger
-of every pruning and restriction in the model and in Stage 1, works through one example (the
-ConstChoice ALU-alternative subset filter) and lists the open candidates.
+This is the canonical document for one project rule. **Optimisation choices belong to CP-SAT. A
+choice may be left out of the model only if it is dominated**, meaning some optimal solution never
+needs it. The dominance should be proved **once, for a class of problems**, not rediscovered by
+solving each instance.
 
-Machine-checked part: `verification/const_alt_dominance.py` (`./scripts/test.sh proofs`, checks
-`CA1` to `CA4`). Code references are to `origin/main` at 476e8cbe unless a branch or commit is
-named.
+What the document covers:
+
+- why this pays (section 0);
+- the levels at which such facts act (section 1);
+- the definitions and the proof pattern (sections 2 and 3);
+- a ledger of every pruning and restriction in the model and Stage 1 (section 4);
+- a worked example whose first version was wrong (section 5);
+- how binary dominance generalises to the Pareto fronts of the Stage 1 notes (section 6);
+- open candidates, how to add a fact, and prior art (sections 7 to 9).
+
+The machine-checked part is `verification/const_alt_dominance.py`, run by
+`./scripts/test.sh proofs` (checks `CA1` to `CA4`). Code references are to `origin/main` at
+476e8cbe unless a branch or commit is named.
 
 ## Contents
 
-1. [Definitions](#1-definitions)
-2. [The proof pattern](#2-the-proof-pattern)
-3. [Ledger](#3-ledger)
-4. [Worked example: the ConstChoice subset filter](#4-worked-example-the-constchoice-subset-filter)
-5. [Open candidates](#5-open-candidates)
-6. [How to add a dominance fact](#6-how-to-add-a-dominance-fact)
-7. [Prior art, and what may be distinctive here](#7-prior-art-and-what-may-be-distinctive-here)
+0. [Why: patterns recur, so a proof once is preprocessing forever](#0-why-patterns-recur-so-a-proof-once-is-preprocessing-forever)
+1. [Levels, by how often their cost is paid](#1-levels-by-how-often-their-cost-is-paid)
+2. [Definitions](#2-definitions)
+3. [The proof pattern](#3-the-proof-pattern)
+4. [Ledger](#4-ledger)
+5. [Worked example: the ConstChoice subset filter](#5-worked-example-the-constchoice-subset-filter)
+6. [From dominance to Pareto fronts](#6-from-dominance-to-pareto-fronts)
+7. [Open candidates](#7-open-candidates)
+8. [How to add a dominance fact](#8-how-to-add-a-dominance-fact)
+9. [Prior art, and what may be distinctive here](#9-prior-art-and-what-may-be-distinctive-here)
 
-## 1. Definitions
+## 0. Why: patterns recur, so a proof once is preprocessing forever
+
+A general solver must rediscover a dominance on every instance and every solve. CP-SAT does have
+dominance reasoning. Its presolve detects variable dominance: X dominates Y if, from any feasible
+solution, "X++ and Y--" stays feasible and is no worse (`ortools/sat/var_domination.h`, OR-Tools
+9.15). That detection is syntactic, works over the linear constraints of one model, is paid for
+on every solve, and cannot know what an op computes.
+
+A compiler does not emit arbitrary models. It emits a small vocabulary of **encoding patterns**
+that recur across kernels, not only in this benchmark:
+
+- a constant materialised by load, by flow `add_imm`, or by one ALU op from other constants;
+- a select on the flow engine (vselect) or on the vector ALU (multiply_add);
+- a vector op, or 8 scalar lanes;
+- a tree level read by gather, or by a select over cached nodes;
+- identical groups of ops;
+- alternative implementations of a fragment (alternative groups, draft #327).
+
+A dominance proved once for a **pattern class** becomes **preprocessing**. The dominated
+alternative is never offered, so no solve pays for it. The proof is paid once at development
+time, and it holds for every kernel whose instances meet the class's conditions.
+
+**Positioning against CP-SAT.** Each fact here could in principle be a presolve rule inside the
+solver. We encode them on our side because they depend on semantics the solver never sees:
+
+- what an op computes (two derivations produce the same constant);
+- the liveness rules of our scratch model and of address assignment;
+- our lowering (which register an `AluDerive` reads, the reserved zero word);
+- which alternatives exist before the model is built.
+
+At the compiler level they are far easier to state and prove than to generalise and send
+upstream. **These are domain-specific presolve rules with proofs, applied ahead of the general
+solver.** This is not a claim that CP-SAT could not do them; they complement its presolve rather
+than replace it.
+
+## 1. Levels, by how often their cost is paid
+
+The same proof machinery can act at several points in the pipeline, ordered by how often the
+cost is paid:
+
+| Level | Paid | What happens | Status |
+|---|---|---|---|
+| **1. Class proofs** | Once, at development time | Z3 proves dominance, symmetry, rewrite identities and bound soundness for a class (`verification/`) | In use |
+| **2. Pattern libraries** | Once per encoding pattern, reused across kernels | Alternative generation per pattern, each with its pruned alternative set or its Pareto front of COUNTED cost vectors (section 6). Candidate generators: equality saturation, tree DP | **Proposed** as a level. Today generation lives in the emitter (`compute_const_*`, `emit_*`) and in the alternative groups (#327) |
+| **3. Instance preprocessing** | Every build, polynomial | Apply level-1 rules: drop dominated alternatives, detect symmetry (`group_symmetry.rs`), tighten domains (ASAP/ALAP, `resource_bounds.rs`), capacity floor, LP-style bounds | In use |
+| **4. Coarse solve** | Every plan search | Stage 1: encoding per group and round over op counts (`scripts/research/stage1_features.py`, `scripts/emission_structure.py`) | **Proposed** as a level in this frame. The tools exist |
+| **5. Final CP-SAT schedule** | Every build | The full model, with staged solves as sub-levels (no-scratch then repair, windows). A stage may fix an earlier stage's decision only if that is proved D; otherwise the fix is an H restriction (section 2) | In use |
+| **6. Check and learn** | Every result | Dataflow proof (`verification/kernel_dataflow.py`), validation, strict upstream. Ladder feedback: a class A miss (missing choice) goes to level 2; a class B miss (missing row or dominance) goes to levels 1 and 3 | **Proposed** as a level. The checks exist; the routing is practice, not code |
+
+**Cross-cutting: bounds.** A lower bound from any level prunes everything that cannot beat it.
+A validated schedule is the upper bound. When a family's lower bound exceeds the incumbent, the
+family is excluded and every optimum is kept (section 6.1). Each ledger row (section 4) names
+the level it acts at.
+
+## 2. Definitions
 
 **Model.** `M` is the CP-SAT model of one emitted SSA program (`scheduler_rs/src/cpsat_scheduler/`).
-Its solutions are schedules `S`. Each schedule fixes an issue cycle for every op, the
-encoding literals (ConstChoice, SelectChoice, VALU shift, vbroadcast elimination) and lane
-cycles, and it satisfies every row. Its objective is `f(S)`: the makespan, plus the
-tie-breaker by default.
+Its solutions are schedules `S`. A schedule fixes an issue cycle for every op, the encoding
+literals (ConstChoice, SelectChoice, VALU shift, vbroadcast elimination) and the lane cycles,
+and satisfies every row. Its objective is `f(S)`: the makespan, plus the tie-breaker by default.
 
-**Restriction.** A restriction `R` is anything that makes the feasible set smaller: an
-alternative left out, a domain narrowed, an ordering row added, a literal fixed. `M ∧ R` is the
-restricted model.
+**Restriction.** Anything that makes the feasible set smaller: an alternative left out, a domain
+narrowed, an ordering row added, a literal fixed. `M ∧ R` is the restricted model.
 
-**Dominated restriction.** `R` is *dominated* (label **D**) if `min f(M ∧ R) = min f(M)`: some
-optimal schedule of `M` satisfies `R`. A *dominance argument* proves this with a map
-`φ : feasible(M) → feasible(M ∧ R)` such that `f(φ(S)) <= f(S)`. The map is the schedule
-transformation (exchange, swap, sort). It must be total: defined on every feasible schedule,
-not only on the optimal ones a solver happens to return.
+**Dominated restriction** (label **D**). `R` is dominated if `min f(M ∧ R) = min f(M)`, that is,
+some optimal schedule of `M` satisfies `R`. A dominance argument proves this with a map
+`φ : feasible(M) → feasible(M ∧ R)` such that `f(φ(S)) <= f(S)`. `φ` is the schedule
+transformation: an exchange, a swap or a sort. It must be total, defined on every feasible
+schedule and not only on the optimal ones a solver happens to return.
 
-**Dominated alternative.** An alternative X of a choice is dominated by an alternative Y when
-the map "use Y instead of X, change nothing else" is such a `φ`. Removing X is then a
-dominated restriction, provided Y stays in the model (see the superset rule below and CA2).
+**Dominated alternative.** Alternative X of a choice is dominated by alternative Y when "use Y
+instead of X, change nothing else" is such a `φ`. Removing X is then D, provided a dominating
+alternative stays in the model (CA2, section 5). This is the per-op case of the **placement-wise
+substitution theorem** of the Stage 1 notes (stage1_pareto_frontiers.md section 3). For every
+local placement of X there is a placement of Y that, in every cycle:
 
-**Heuristic restriction** (label **H**). Any restriction without a dominance argument. Under an
-H restriction, CP-SAT's "OPTIMAL" means optimal for the restricted model and never for the
-problem. Every result names the H restrictions in force. They are debts: each one is either
-removed or proved D.
+- uses no more slots;
+- reads its inputs no earlier;
+- keeps its inputs live no longer;
+- makes its output visible no later;
+- occupies no more words.
 
-**Class.** A class is the set of instances a proof quantifies over. It states its parameters:
-the number of ops, groups, constants and rounds, the operand values, the producer maps and the
-cycles. It also states the rows it assumes the model has. Three kinds of evidence differ in
-strength:
+**Heuristic restriction** (label **H**). Any restriction without a dominance argument. Under an H
+restriction, CP-SAT's "OPTIMAL" means optimal for the restricted model, never for the problem.
+Every result names the H restrictions in force. They are debts, each to be removed or proved D.
 
-| Kind | What it shows | Example |
+**Class.** The set of instances a proof quantifies over. It states its parameters (numbers of
+ops, groups, constants and rounds; operand values; producer maps; cycles) and the rows it
+assumes the model has. The ledger statuses (section 4) correspond to the labels of the Stage 1
+notes:
+
+| Ledger status | Evidence | Stage 1 note label |
 |---|---|---|
-| **Class proof** (PROVED-CLASS) | A solver (Z3) shows that no instance of the stated class violates the claim. The free symbols are unbounded integers or uninterpreted functions, never sampled. | `CA1-subset-swap`, `LANE-sort-dag` |
-| **Instance check** (CHECKED-INSTANCE) | The claim holds on the instances that were built. These may be random graphs, many of them; the result is still a test. | `RB1-bounds-sound` (random graphs), `GS1-anchor-chain` (80 random instances) |
-| **Prose argument** (ARGUED) | A human-readable exchange argument. Nothing checks it, and it can be wrong. | The c3a4edaf doc comment, which turned out to be wrong (section 4) |
+| PROVED-CLASS | Z3: no instance of the stated class violates the claim. Free symbols are unbounded integers or uninterpreted functions, never sampled | THEOREM, or SCOPED GUARANTEE when the class is a stated scope |
+| CHECKED-INSTANCE | Holds on the instances built, possibly many random graphs. Still a test | OBSERVATION |
+| ARGUED | A prose exchange argument. Unchecked, and can be wrong (section 5) | CONJECTURE until checked |
+| HEURISTIC | No argument: a debt | — |
+| UNSOUND-REMOVED | Shown to cut an optimum; removed or kept out | Refuted claim, with its counterexample |
 
-Z3's role (user ruling, 2026-12-01): Z3 is not a stronger solver than CP-SAT and does not
-solve instances. It proves dominance for a whole class once, so the pruning applies without
+**Role of Z3** (user, 2026-12-01). Z3 is not a stronger solver than CP-SAT and does not solve
+instances. It proves dominance for a whole class once, so the pruning applies without
 re-solving. A Z3 run on one instance is a test.
 
-**Superset rule** (user, 2026-12-01). A feature that only *adds* alternatives gives a model
-whose feasible set contains the old one, so its optimum is at most the old optimum. If CP-SAT
-does worse with the feature, then exactly one of these holds:
+**Superset rule** (user, 2026-12-01). A feature that only *adds* alternatives gives a model whose
+feasible set contains the old one, so its optimum is no worse. If CP-SAT does worse with it, one
+of three things happened:
 
-- (a) one of the solves did not reach OPTIMAL;
-- (b) the new model is not a superset, because the feature also removed or changed options;
+- (a) a solve did not reach OPTIMAL;
+- (b) the model is not a superset;
 - (c) there is a bug.
 
-Dominance pruning is the one admissible way to make a model smaller without giving up this
-guarantee. A pruned model is not a superset, but its optimum equals the unpruned one. The
-superset test still applies: fix the control's solution in the feature model (the window
-probe's all-fixed check). If that solution is infeasible only because of the pruning, the
-pruning must be D.
+Dominance pruning is the one admissible way to shrink a model without losing this guarantee.
+The pruned model is not a superset, but its optimum equals the unpruned one. The superset test
+still applies: fix the control's solution in the feature model. If it is infeasible only because
+of pruning, that pruning must be D.
 
-**Weak versus strict.** A dominance keeps *one* optimum, not all of them (ties can be cut). That
-is what CP-SAT needs. Two dominance rules can each keep an optimum while their conjunction
-keeps none, because each may cut the optimum the other kept. So every combination of D rules
-used together needs its own argument. The standard condition is compatibility (Chu and Stuckey,
-section 7): one map `φ` that serves all the rules together, or rules whose maps commute.
+**One optimum, not all; compatibility.** A dominance keeps one optimum. Ties can be cut, and
+that is all CP-SAT needs. Two D rules can each keep an optimum while their conjunction keeps
+none. Combining them needs one map `φ` serving both, or maps that commute (Chu and Stuckey's
+compatibility). Keeping *every* optimum is the stronger `Q_le` criterion (section 6.1).
 
-## 2. The proof pattern
+## 3. The proof pattern
 
-A dominance proof is an exchange argument written as a schedule transformation `φ`. The proof
-has three steps:
+A dominance proof is an exchange argument written as a schedule transformation `φ`, in three
+steps:
 
-1. **State `φ`.** Say what it changes (an encoding literal, cycles, a permutation of groups) and
-   what it keeps.
-2. **Show `φ(S)` is feasible for every constraint family of the model.** Do this for every
-   feasible `S`, not only the optimal ones.
-3. **Show `f(φ(S)) <= f(S)`.** This covers the makespan and the tie-breaker. If the proof covers
-   the makespan only, the restriction is valid only under `--cpsat-objective makespan`, and the
-   proof must say so.
+1. Say what `φ` changes (an encoding literal, cycles, a permutation of groups) and what it keeps.
+2. Show `φ(S)` is feasible for every constraint family below, for every feasible `S`.
+3. Show `f(φ(S)) <= f(S)` for both the makespan and the tie-breaker. A proof for the makespan
+   alone holds only under `--cpsat-objective makespan` and must say so.
 
-For composition, prove that one application of `φ` works from *any* feasible schedule; induction
-then covers any number of applications. This is how `LANE-sort-dag` (one compare-exchange step)
-and `CA1` (one swap) cover a whole model.
+To compose, prove one application of `φ` from **any** feasible schedule; induction then covers
+any number of applications. `LANE-sort-dag` (one compare-exchange step) and `CA1` (one swap)
+work this way.
 
-### Checklist: constraint families a dominance proof must address
+### Checklist of constraint families
 
-The rows are those of `model.rs` and `op_times.rs`. For each family, the proof states that `φ`
-preserves it, or that the family cannot be affected (with the reason).
+These are the rows of `model.rs` and `op_times.rs`. For each family a proof says one of three
+things: `φ` preserves it; it cannot be affected, and why; or it is not covered, in which case
+the claim is conditional on it.
 
 | # | Family | Where | What typically breaks |
 |---|---|---|---|
-| 1 | Slots per engine (ALU 12, VALU 6, Load 2, Store 2, Flow 1), optional intervals per encoding | model.rs section 8 | An alternative that moves work between engines; a split shift's two cycles |
-| 2 | Precedence with **encoding-dependent latency** (`visible`, `last_read_end`, the multiply-add path of a select: 2 against 1 for vselect) | op_times.rs, model.rs section 5 | Sorting or exchanging ops whose latencies depend on their encodings |
-| 3 | Conditional precedences of alternatives (`const_choice_prec_*`, select paths, eliminated vbroadcast readers) | model.rs section 6 | An alternative that waits on producers the other does not |
-| 4 | **Enabledness** of an alternative (switched off when an operand has no producer: reserved zero word, earlier section) | model.rs:1514-1531 | Removing X in favour of Y when Y is switched off and X is not (section 4) |
-| 5 | Memory edges (`SsaOp::mem_deps`: RAW latency 1, WAR 0, WAW 1) | memory_deps.rs | Reordering loads and stores; empty in today's kernels, but a proof must say so |
-| 6 | **Scratch liveness**: the CP-SAT cumulative (`[def, last_read)` on the phase timeline) and address assignment's rule (which also extends AluDerive operand lifetimes and the multiply-add hold) | model.rs section 8 scratch, address_assign.rs | Any change of reader set or read cycle; scratch is where makespan-only dominances fail (Shobaki et al.: 50.2 % of makespan-safe edges were pressure-safe) |
-| 7 | **Lanes of shifted ops** (per-lane cycles, completion, lane-wise precedence) | model.rs section 6, `verification/lane_model.py` | Sorting ops when lanes wait lane by lane (LANE-sort-lane-specific-producers) |
-| 8 | Domains: ASAP/ALAP, the greedy cap, the horizon, the resource-aware bounds, the makespan domain | bounds.rs, resource_bounds.rs | `φ(S)` moves an op outside a tightened domain. A sound tightening excludes no schedule of the model, so this holds automatically only for tightenings proved for the model as pruned |
-| 9 | Other rows: symmetry rows, makespan rows, window pins, section boundaries (live-in / live-out) | model.rs, makespan_rows.rs, window.rs | Composition with another restriction (compatibility) |
-| 10 | Objective: makespan, tie-breaker (sum of completion cycles) | model.rs section 10 | `φ` that moves an op later but keeps the makespan (valid for `--cpsat-objective makespan` only) |
+| 1 | Slots per engine (ALU 12, VALU 6, Load 2, Store 2, Flow 1); optional intervals per encoding | model.rs section 8 | Alternatives that move work between engines; a split shift's two cycles |
+| 2 | Precedence with **encoding-dependent latency** (`visible`, `last_read_end`; the multiply-add select path takes 2 cycles, vselect 1) | op_times.rs, model.rs section 5 | Sorting or exchanging ops whose latency depends on their encoding |
+| 3 | Conditional precedences of alternatives (`const_choice_prec_*`, select paths, readers of eliminated vbroadcasts) | model.rs section 6 | An alternative that waits on producers the other does not |
+| 4 | **Enabledness** of an alternative: switched off when an operand has no producer (reserved zero word, earlier section) | model.rs:1514-1531 | Removing X for a Y that is off when X is on (section 5) |
+| 5 | Memory edges (`SsaOp::mem_deps`: RAW 1, WAR 0, WAW 1) | memory_deps.rs | Reordering loads and stores. Empty in today's kernels; a proof must say so |
+| 6 | **Scratch liveness**: the CP-SAT cumulative (`[def, last_read)`, phase timeline) and address assignment's rule (AluDerive operand extension, the multiply-add hold) | model.rs section 8, address_assign.rs | Any change of reader set or read cycle. Shobaki et al.: 50.2 % of makespan-safe dominance edges were pressure-safe |
+| 7 | **Lanes of shifted ops** (per-lane cycles, completion, lane-wise precedence) | model.rs section 6, `verification/lane_model.py` | Sorting when lanes wait lane by lane (LANE-sort-lane-specific-producers) |
+| 8 | Domains: ASAP/ALAP, the greedy cap, the horizon, resource-aware bounds, the makespan domain | bounds.rs, resource_bounds.rs | `φ(S)` leaves a tightened domain. This is safe only when every tightening is proved for the pruned model |
+| 9 | Other rows: symmetry, makespan rows, window pins, section live-ins and live-outs | model.rs, makespan_rows.rs, window.rs | Composition with another restriction (compatibility) |
+| 10 | Objective: makespan and the tie-breaker (sum of completion cycles) | model.rs section 10 | Moving an op later at the same makespan is valid only for `--cpsat-objective makespan` |
 
-## 3. Ledger
+## 4. Ledger
 
-The status of each row is exactly one of:
+Each row has exactly one **Status**: PROVED-CLASS, CHECKED-INSTANCE, ARGUED, HEURISTIC or
+UNSOUND-REMOVED (section 2). The other columns:
 
-- **PROVED-CLASS**: Z3, with the check name.
-- **CHECKED-INSTANCE**: tests or instance checks only.
-- **ARGUED**: prose only.
-- **HEURISTIC**: a debt; it must be listed with results.
-- **UNSOUND-REMOVED**: shown to exclude an optimum, and removed or kept out.
+- **Level**: where the restriction acts (section 1).
+- **Scope**: **kernel-specific**, **instance**, or **pattern-class**. A pattern-class row also
+  gives the reuse condition: what another kernel must satisfy to reuse the fact.
+- **Default**: whether it is in force in a default build.
 
-"Default" says whether the restriction is in force in a default build.
-
-| # | Restriction | Where | What it removes | Class covered | Default | Status | Evidence |
-|---|---|---|---|---|---|---|---|
-| 1 | Sorted lanes (`--cpsat-lane-model sorted`) | model.rs section 6, `CpsatLaneModel` | 8! lane permutations per shiftable op | Every row shape in the DAG, unbounded integers; composition per row checked by test | off | PROVED-CLASS | `LANE-sort-dag`, `LANE-network-sorts`; tests/test_cpsat_lane_model.py; docs/CPSAT_LANE_MODEL.md |
-| 2 | Pinned lanes of unshifted ops (`pinned`) | same | Free lane variables of unshifted ops | Same | off | PROVED-CLASS | `LANE-pin-dag`, `LANE-pin-unconditional-precedence` |
-| 3 | Sorted and pinned together | same | Both | Same | off | PROVED-CLASS | `LANE-sorted-pinned-dag` |
-| 4 | Checked group symmetry: one anchor per identical group, in a chain (`--cpsat-symmetry-rows checked`) | cpsat_scheduler/group_symmetry.rs | Group permutations | 80 random small instances (2 to 4 template ops, 2 to 3 groups); sorting argument in the docstring | off | CHECKED-INSTANCE | `GS1-anchor-chain` (verification/group_symmetry.py) |
-| 5 | Declared symmetry rows `sym_ord_*`, `sym_lex_*` | model.rs:1098, 1167 | Orders inside an ordering group, and one anchor per round | None. GS2 and GS3 show both patterns can raise the optimum | **on** (`declared`) | HEURISTIC | BUGS.md "Emission-declared symmetry rows are not justified"; `GS2-two-anchors`, `GS3-within-group` (SAT) |
-| 6 | Symmetry-aware ASAP tightening from the declared ordering | bounds.rs:999 | Early cycles of ordered ops | Valid only with row 5 | **on** (`energetic`) | HEURISTIC | CLAUDE.md `--asap-alap-tightening`; inherits row 5 |
-| 7 | Resource-aware issue-cycle bounds (`energetic`) | resource_bounds.rs | Early and late cycles | Random small graphs with every op kind (ConstChoice counts no slot, so the ALU alternatives are covered as a relaxation) | **on** | CHECKED-INSTANCE | `RB1-bounds-sound` (verification/resource_bounds.py); docs/ENERGETIC_REASONING_FOR_UNIT_TASKS.md |
-| 8 | Makespan rows (`--cpsat-makespan-rows static/bucketed`) | makespan_rows.rs | Makespans below static head/tail bounds | Random small graphs | off | CHECKED-INSTANCE | `MR1-rows-sound`, `MR2-rows-sound-bucket-1` |
-| 9 | Old per-group counting rule (`tighten_asap_alap_by_slots`) | removed | Earliest cycles raised by counting | (counterexample) | removed | UNSOUND-REMOVED | `RB-old-counting-rule` (SAT); ENERGETIC_REASONING doc |
-| 10 | R_precedence_demand slot tightening | never shipped | Demand-window exclusions | (counterexample: 3-op chain) | removed | UNSOUND-REMOVED | docs/ASAP_ALAP_SLOT_TIGHTENING.md "Rules tried and proved unsafe" |
-| 11 | T7 slot tightening ("some feasible schedule remains") | replaced by R_precedence_only | Slot exclusions | (counterexample 2r/16b: 368 against 36) | removed | UNSOUND-REMOVED | docs/SLOT_TIGHTENING_T7_COUNTEREXAMPLE.md; `T7-*` checks |
-| 12 | Greedy ALAP cap: latest cycle at most greedy cycle + 15 (`--cpsat-greedy-alap-slack`) | model.rs:657 | Everything later than the cap | None | **on** | HEURISTIC | CLAUDE.md; config.rs:347 |
-| 13 | Horizon `greedy makespan + 20`, raised to the max-latency path and to the number of ops | model.rs (horizon), config.rs:349-360 | Schedules longer than the horizon | The two raises are meant to make it hold for every optimum; no proof that an optimum fits | **on** | ARGUED | CLAUDE.md `--cpsat-horizon-*`. Without the raises (`--no-…`): HEURISTIC |
-| 14 | Capacity lower bound as the lower end of the `makespan` domain (`compute_capacity_lower_bound_global`) | bounds.rs:389, model.rs:3555 | Makespans below the bound | **Not valid when a ConstChoice has an enabled ALU alternative**: it counts every constant on Load or Flow | **on** | HEURISTIC (a bound that is not a relaxation; open bug) | `CA4-capacity-bound-ignores-alu` (SAT: bound 3, schedule of 2); BUGS.md |
-| 15 | ConstChoice ALU alternatives: at most 2 per constant (`take(2)`) and derivation depth 4 (values up to 15) | types.rs:812, emit_ssa.rs:787 | Every other one-op derivation | None | **on** | HEURISTIC | WORKER_RULES "Only dominated options may be removed"; replaced by row 16 on its branch |
-| 16 | ConstChoice subset filter: remove X if another alternative reads a subset of X's operand values, **zero included** | branch feat/const-alt-dominance (c3a4edaf), to be corrected | Dominated derivations | Any operand values, any producer map (whole kernel and section solves), any schedule, both scratch timelines | branch only | PROVED-CLASS | `CA1-subset-swap`, `CA2-filter-order` |
-| 17 | The same filter **as written in c3a4edaf** (0 left out of operand sets) | c3a4edaf `const_alu_operand_set` | Also removes alternatives that only a switched-off or later-waiting zero-reading alternative "dominates" | (counterexample) | branch only; must not land as written | UNSOUND-REMOVED | `CA1-zero-excluded` (SAT); `CA3-instance-optimum` (optimum 2 to 3) |
-| 18 | ALU alternatives reading the reserved zero word are switched off (`const_choice_off_*`) | model.rs:1520-1531 | Sub{0, b} and similar | None (the model cannot name a producer for the zero word) | **on** | HEURISTIC | model.rs comment; fix: an operand slot without a precedence |
-| 19 | Section solves switch off ALU alternatives whose operand comes from an earlier section | model.rs:1514-1531 | Cross-section derivations | None | on in per-section repair | HEURISTIC | model.rs comment |
-| 20 | DCE drops ConstChoice alternatives naming a removed constant (`drop_alternatives_without_producer`) | emit_ssa.rs:1382 | Derivations from dead constants | Argument: instead of producing a dead c and deriving v from it, produce v with c's encoding in c's slot. v is visible earlier and no more words are live, since c's word is gone | **on** | ARGUED | BUGS.md (fixed entry, DCE left ConstChoice ALU alternatives) |
-| 21 | Fixed emission (flags, `--emission-plan`) chosen before CP-SAT | generate_ssa_kernel.py, Stage 1 | Every other encoding of the tree access, rewrite and plan | None | **on** | HEURISTIC | WORKER_RULES "Options are for ablation"; Stage 1 is the replacement |
-| 22 | Per-section feasibility solves (sections fixed, choices fixed outside) | tick_tock_ssa/mod.rs | Cross-section moves | None | when greedy exceeds budget | HEURISTIC | CLAUDE.md "Three-phase" |
-| 23 | Window probe: everything outside the window pinned | window.rs | All moves outside the window | None (analysis only) | off | HEURISTIC | docs/WINDOW_OPTIMALITY_PROBE.md |
-| 24 | `--scratch-model pools` (8 N_v + N_s <= budget) | model.rs scratch | Schedules that fit by words but not by pools | None (a sufficient condition) | off | HEURISTIC | docs/ALLOCATION_CONJECTURES.md |
-| 25 | `--cpsat-scratch-time cycle` | model.rs scratch | Schedules that fit with same-cycle reuse | None (overcounts by 46 to 80 words) | off | HEURISTIC | CLAUDE.md; `scripts/scratch_time_overcount.py` |
-| 26 | Stage 1: record d3 / d5 literals fixed off | scripts/research/stage1_features.py:94-95 | Record encodings | None | on in Stage 1 | HEURISTIC | `RESTRICTIONS` |
-| 27 | Stage 1: grandchild banks fixed on | stage1_features.py:96 | Bank-off plans | None | on in Stage 1 | HEURISTIC | same |
-| 28 | Stage 1: in-place CHAIN all or nothing, graded memory contract only | stage1_features.py:97 | Partial chains | None | on in Stage 1 | HEURISTIC | same |
-| 29 | Stage 1: offers assumed additive | stage1_features.py:101 | Interaction terms | None | on in Stage 1 | HEURISTIC | same; general_decomposition_method.md C3 (aggregate dominance REFUTED) |
-| 30 | Stage 1: record exclusions (placeholders) | stage1_features.py:102 | Overlap sites, banks | None | inert while records are off | HEURISTIC | same |
-| 31 | Alternative groups H-shift: no shifting inside a group implementation | draft #327 | Shifted implementations | None | branch | HEURISTIC | #327 body; ~/.cache/…/alternative_groups.md |
-| 32 | Alternative groups H-sym: checked symmetry ignores groups | draft #327 | Symmetry rows over offering ops | None | branch | HEURISTIC | same |
-| 33 | Alternative groups H-window: window and section solves offer no groups | draft #327 | Group choices in windows | None | branch | HEURISTIC | same |
-| 34 | Alternative groups H-choice: ConstChoice and SelectChoice never in a group | draft #327 | Mixed groups | None | branch | HEURISTIC | same |
-| 35 | H1 (#276): at most two new header-lane derivations per constant | #276 | Further derivations | None | branch | HEURISTIC | alternative_groups.md |
-| 36 | H5: the bidirectional shift applies only to true lane maps | alternative groups | Other maps | None | branch | HEURISTIC | same |
+| # | Restriction | Level | Where | Removes | Scope (reuse condition) | Default | Status | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Sorted lanes (`--cpsat-lane-model sorted`) | 5 | model.rs section 6, `CpsatLaneModel` | 8! lane permutations per shiftable op | Pattern: any vector op run as scalar lanes, with no row tying lane i to a lane-specific producer | off | PROVED-CLASS | `LANE-sort-dag`, `LANE-network-sorts`; tests/test_cpsat_lane_model.py; docs/CPSAT_LANE_MODEL.md |
+| 2 | Pinned lanes of unshifted ops | 5 | same | Free lanes of unshifted ops | Pattern: same | off | PROVED-CLASS | `LANE-pin-dag`, `LANE-pin-unconditional-precedence` |
+| 3 | Sorted and pinned | 5 | same | Both | Pattern: same | off | PROVED-CLASS | `LANE-sorted-pinned-dag` |
+| 4 | Checked group symmetry: one anchor per identical group, in a chain | 3 (detect), 5 (rows) | cpsat_scheduler/group_symmetry.rs | Group permutations | Pattern: groups isomorphic including encodings and latencies (checked mechanically per instance) | off | CHECKED-INSTANCE | `GS1-anchor-chain` (80 random small instances); sorting argument in the docstring |
+| 5 | Declared symmetry rows `sym_ord_*`, `sym_lex_*` | 5 | model.rs:1098, 1167 | Orders inside ordering groups; one anchor per round | Kernel-specific (emission-declared groups) | **on** | HEURISTIC | BUGS.md "Emission-declared symmetry rows are not justified"; `GS2`, `GS3` (SAT) |
+| 6 | Symmetry-aware ASAP tightening from the declared ordering | 3 | bounds.rs:999 | Early cycles | Kernel-specific; inherits row 5 | **on** | HEURISTIC | CLAUDE.md `--asap-alap-tightening` |
+| 7 | Resource-aware issue-cycle bounds (`energetic`) | 3 | resource_bounds.rs | Early and late cycles | Pattern: unit-task DAGs with these op kinds. Constants count no slot, which covers ALU alternatives as a relaxation | **on** | CHECKED-INSTANCE | `RB1-bounds-sound` (random graphs) |
+| 8 | Makespan rows (`static`, `bucketed`) | 3 | makespan_rows.rs | Makespans below head/tail bounds | Pattern: same | off | CHECKED-INSTANCE | `MR1-rows-sound`, `MR2-rows-sound-bucket-1` |
+| 9 | Old per-group counting rule | 3 | removed | Earliest cycles raised by counting | (counterexample) | removed | UNSOUND-REMOVED | `RB-old-counting-rule` (SAT); docs/ENERGETIC_REASONING_FOR_UNIT_TASKS.md |
+| 10 | R_precedence_demand | 3 | never shipped | Demand-window exclusions | (counterexample: 3-op chain) | removed | UNSOUND-REMOVED | docs/ASAP_ALAP_SLOT_TIGHTENING.md |
+| 11 | T7 slot tightening | 3 | replaced | Slot exclusions | (counterexample, 2r/16b: 368 against 36) | removed | UNSOUND-REMOVED | docs/SLOT_TIGHTENING_T7_COUNTEREXAMPLE.md; `T7-*` |
+| 12 | Greedy ALAP cap: greedy cycle + 15 | 3 | model.rs:657 | Later cycles | Instance (depends on the greedy) | **on** | HEURISTIC | config.rs:347 |
+| 13 | Horizon: greedy + 20, raised to the max-latency path and to the op count | 3 | config.rs:349-360 | Longer schedules | Pattern, argued: with the raises an optimum fits | **on** | ARGUED | CLAUDE.md `--cpsat-horizon-*`. Without the raises: HEURISTIC |
+| 14 | Capacity floor as the lower end of the `makespan` domain; N-way ConstChoices count as neither Load nor Flow (#297) | 3 | bounds.rs:389; model.rs (called with `load_count - n_nway`) | Makespans below the floor | Pattern: any op mix with binary and N-way ConstChoices | **on** | PROVED-CLASS | `T14-capacity-floor-nway`, `T15-load-row-nway` (verification/theorems.py); regression instance `CA4-capacity-floor-instance` (UNSAT). Before #297 the floor counted every ConstChoice on Load or Flow and cut a 2-cycle optimum (floor 3) |
+| 15 | ConstChoice ALU alternatives capped at 2 per constant (`take(2)`) and depth 4 (values up to 15) | 2 | types.rs:812, emit_ssa.rs:787 | Every other one-op derivation | Pattern (constant derivations) | **on** | HEURISTIC | WORKER_RULES "Only dominated options may be removed"; replaced by row 16 on its branch |
+| 16 | ConstChoice subset filter: remove X if another alternative reads a subset of X's operand values, **zero included** | 2 | feat/const-alt-dominance (7e5bf560 after the fix) | Dominated derivations | Pattern: any choice whose alternatives are single ops with the same engine, slot count and latency, reading registers whose producers are named per value, with enabledness antitone in the operand set | branch | PROVED-CLASS | `CA1-subset-swap`, `CA2-filter-order` |
+| 17 | The same filter as first written (c3a4edaf: 0 dropped from operand sets) | 2 | c3a4edaf | Also alternatives "dominated" by a switched-off or later-waiting zero reader | (counterexample) | fixed on the branch | UNSOUND-REMOVED | `CA1-zero-excluded` (SAT); `CA3-instance-optimum` (optimum 2 to 3) |
+| 18 | ALU alternatives reading the reserved zero word switched off | 5 | model.rs:1520-1531 | Sub{0, b} and the like | Pattern (a model limitation) | **on** | HEURISTIC | model.rs comment |
+| 19 | Section solves switch off alternatives with an operand from an earlier section | 5 | model.rs:1514-1531 | Cross-section derivations | Pattern | in repair | HEURISTIC | model.rs comment |
+| 20 | DCE drops ConstChoice alternatives naming a removed constant | 3 | emit_ssa.rs:1382 | Derivations from dead constants | Pattern. Argument: produce v with c's encoding in c's slot; v is visible earlier and no more words are live, since c's word is gone | **on** | ARGUED | BUGS.md (fixed DCE entry) |
+| 21 | Fixed emission (flags, `--emission-plan`) chosen before CP-SAT | 4 | generate_ssa_kernel.py, Stage 1 | Every other encoding, rewrite and plan | Kernel-specific | **on** | HEURISTIC | WORKER_RULES "Options are for ablation" |
+| 22 | Per-section feasibility solves | 5 | tick_tock_ssa/mod.rs | Cross-section moves | Instance | when over budget | HEURISTIC | CLAUDE.md "Three-phase" |
+| 23 | Window probe pins everything outside the window | 5 | window.rs | Moves outside the window | Instance (analysis) | off | HEURISTIC | docs/WINDOW_OPTIMALITY_PROBE.md |
+| 24 | `--scratch-model pools` | 5 | model.rs scratch | Schedules that fit in words but not in pools | Pattern (a sufficient condition) | off | HEURISTIC | docs/ALLOCATION_CONJECTURES.md |
+| 25 | `--cpsat-scratch-time cycle` | 5 | model.rs scratch | Schedules relying on same-cycle reuse | Pattern (overcounts by 46 to 80 words) | off | HEURISTIC | `scripts/scratch_time_overcount.py` |
+| 26 | Stage 1: record d3/d5 literals fixed off | 4 | stage1_features.py:94-95 | Record encodings | Kernel-specific | Stage 1 | HEURISTIC | `RESTRICTIONS` |
+| 27 | Stage 1: grandchild banks fixed on | 4 | stage1_features.py:96 | Bank-off plans | Kernel-specific | Stage 1 | HEURISTIC | same |
+| 28 | Stage 1: CHAIN all or nothing, graded memory contract only | 4 | stage1_features.py:97 | Partial chains | Kernel-specific | Stage 1 | HEURISTIC | same |
+| 29 | Stage 1: offers assumed additive | 4 | stage1_features.py:101 | Interaction terms | Pattern (aggregate composition) | Stage 1 | HEURISTIC | general_decomposition_method.md C3 (REFUTED in general) |
+| 30 | Stage 1: record exclusions (placeholders) | 4 | stage1_features.py:102 | Overlap sites, banks | Kernel-specific | inert | HEURISTIC | same |
+| 31 | Alternative groups H-shift: no shift inside a group implementation | 2/5 | draft #327 | Shifted implementations | Pattern | branch | HEURISTIC | #327; alternative_groups.md |
+| 32 | H-sym: checked symmetry ignores groups | 5 | draft #327 | Symmetry over offering ops | Pattern | branch | HEURISTIC | same |
+| 33 | H-window: window and section solves offer no groups | 5 | draft #327 | Group choices in windows | Pattern | branch | HEURISTIC | same |
+| 34 | H-choice: ConstChoice and SelectChoice never in a group | 2 | draft #327 | Mixed groups | Pattern | branch | HEURISTIC | same |
+| 35 | H1 (#276): at most two new header-lane derivations per constant | 2 | #276 | Further derivations | Kernel-specific (header lanes) | branch | HEURISTIC | alternative_groups.md |
+| 36 | H5: bidirectional shift only for true lane maps | 2 | alternative groups | Other maps | Pattern | branch | HEURISTIC | same |
 
 **Counts by status** (36 rows):
 
 | Status | Rows | Count |
 |---|---|---|
-| PROVED-CLASS | 1, 2, 3, 16 | 4 |
+| PROVED-CLASS | 1, 2, 3, 14, 16 | 5 |
 | CHECKED-INSTANCE | 4, 7, 8 | 3 |
 | ARGUED | 13, 20 | 2 |
-| HEURISTIC | 5, 6, 12, 14, 15, 18, 19, 21-36 | 23 |
+| HEURISTIC | 5, 6, 12, 15, 18, 19, 21-36 | 22 |
 | UNSOUND-REMOVED | 9, 10, 11, 17 | 4 |
 
-Default build: rows 5, 6, 12, 14, 15 and 18 are HEURISTIC and in force. So a default CP-SAT
-"OPTIMAL" is optimal for a model restricted by all six. Rows 7 and 13 are in force with only
-instance or prose support. Row 14 can exclude the optimum outright whenever an ALU-derived
-constant decides the bound (CA4). It is filed in BUGS.md.
+**Counts by scope:**
 
-Not in the ledger, because they are equivalences, not restrictions: the emission rewrites
-R8 to R39 (`verification/rewrites.py`), which prove that two programs write the same memory,
-and the phase scratch timeline (A8, `verification/allocation_conjectures.py`), which is model
-fidelity.
+- pattern-class: 25 rows (1-4, 7-11, 13-20, 24, 25, 29, 31-34, 36);
+- kernel-specific: 8 rows (5, 6, 21, 26-28, 30, 35);
+- instance: 3 rows (12, 22, 23).
 
-## 4. Worked example: the ConstChoice subset filter
+Most of the debt is pattern-class, so a proof would be reused by every kernel that meets the
+row's reuse condition.
 
-### 4.1 The claim
+**In force in a default build:**
 
-A ConstChoice op `C` materialises one constant value. Its alternatives are Load, AddImm (flow)
-and one-op ALU derivations `Add{a,b}`, `Sub{a,b}`, `Mul{a,b}`, `Shift{base,s}`. Each derivation
-is one scalar ALU op that reads two constant registers; the shift amount is a register too
-(`ConstEncoding::dependencies`, types.rs:492).
+- HEURISTIC rows 5, 6, 12, 15 and 18. A default CP-SAT "OPTIMAL" is optimal for the model
+  restricted by all five.
+- Rows 7 and 13, which have only instance or prose support.
 
-Commit c3a4edaf on `feat/const-alt-dominance` makes two changes:
+**Not restrictions, so not in the ledger:**
 
-- It replaces the two caps of row 15 with every one-op derivation (`compute_const_alu_alternatives`).
-- It removes X when another alternative Y has an operand set that is a strict subset of X's, or
-  an equal set and an earlier position in the list.
+- the emission rewrites R8 and later (`verification/rewrites.py`), which are equivalences;
+- the phase scratch timeline (A8, `verification/allocation_conjectures.py`), which is about
+  model fidelity.
 
-Its argument, a doc comment that is neither compiled nor checked:
+## 5. Worked example: the ConstChoice subset filter
+
+### 5.1 The claim
+
+A ConstChoice op `C` materialises one constant value. Its alternatives are:
+
+- Load;
+- AddImm (flow);
+- a one-op ALU derivation: `Add{a,b}`, `Sub{a,b}`, `Mul{a,b}` or `Shift{base,s}`.
+
+Each derivation is one scalar ALU op reading two constant registers. The shift amount is also a
+register (`ConstEncoding::dependencies`, types.rs:492).
+
+Commit c3a4edaf (branch `feat/const-alt-dominance`) replaces the two caps of row 15. It offers
+every one-op derivation, then removes X when another alternative Y reads either a strict subset
+of X's operand values, or an equal set and comes earlier in the list. Its argument is a doc
+comment, uncompiled and unchecked:
 
 > Y waits on a subset of X's producers and extends the lifetime of a subset of the values X
 > reads, at the same cycle, on the same engine; so any schedule using X stays feasible, with
 > the same makespan and no more scratch, using Y.
 
-The operand set is `const_alu_operand_set`, which **drops 0** ("the reserved zero word: no
-producer, never freed").
+The operand set there was `const_alu_operand_set`, which **dropped 0** ("the reserved zero word:
+no producer, never freed").
 
-### 4.2 Checking the argument family by family
+### 5.2 Family by family
 
-The map `φ` is: same cycle `t` for every op, and `C` switches from X to Y.
+`φ` keeps every op at its cycle and switches `C` from X to Y at its cycle `t`.
 
 | Family | Holds? | Why |
 |---|---|---|
-| 1 Slots | yes | Both alternatives are one ALU interval of size 1 at `t` (model.rs section 6b) |
-| 2 Latency | yes | Every encoding is issued at `t` and visible at `t + 1`. Consumers and the makespan cannot tell the alternatives apart |
-| 3 Conditional precedence | **only if the set includes every operand** | `const_choice_prec_*`: chosen ⇒ `t >= visible(producer(v))` for both operands. When 0 has a producer (`emit_const_choice(0)` at emit_ssa.rs:2165 puts 0 in `const_cache`), Y = Sub{0,b} waits on it and X may not |
-| 4 Enabledness | **only if the set includes every operand** | model.rs:1514-1531 switches an alternative off unless both operands have a producer. With the zero word reserved and no producer for 0, Sub{0,b} is always off; it "dominates" X, X is removed, and nothing is left. Section solves switch off alternatives with operands from earlier sections, which is the same shape |
+| 1 Slots | yes | Both are one ALU interval of size 1 at `t` (model.rs section 6b) |
+| 2 Latency | yes | Every encoding is issued at `t` and visible at `t + 1`, so consumers and the makespan cannot tell them apart |
+| 3 Conditional precedence | **only with every operand in the set** | `const_choice_prec_*`: chosen ⇒ `t >= visible(producer(v))`. When 0 has a producer (`emit_const_choice(0)`, emit_ssa.rs:2165), Sub{0,b} waits on it and X may not |
+| 4 Enabledness | **only with every operand in the set** | model.rs:1514-1531 switches an alternative off unless both operands have a producer. With the zero word reserved and unproduced, Sub{0,b} is always off. It still "dominates" X, so X is removed and no ALU alternative remains. Section solves switch off cross-section operands the same way |
 | 5 Memory | n/a | ConstChoice has no memory location |
-| 6 Scratch | yes (pointwise) | A read of v at `t` extends v's word to at least `t + δ` (address assignment, address_assign.rs:424; δ = 0 phase, 1 cycle). A subset of readers gives an end that is no later for every value, so no more words are live in any cycle. The CP-SAT cumulative has no term for these reads (`scratch_readers_by_vreg` sees `Operand::Imm` only), so the model's own scratch rows do not change. That gap between model and allocator is separate from this filter |
+| 6 Scratch | yes, value by value | Address assignment extends each operand's word to at least `t + δ` (address_assign.rs:424; δ = 0 on the phase timeline, 1 on the cycle timeline). Fewer readers give an end no later for every value. The CP-SAT cumulative has no term for these reads (`scratch_readers_by_vreg` sees only `Operand::Imm`); that is a separate gap between model and allocator |
 | 7 Lanes | n/a | ConstChoice is not shiftable |
-| 8 Domains | yes, with a caveat | ConstChoice's ASAP/ALAP do not depend on the alternative list. The resource-aware bounds count no slot for constants (a relaxation). But the capacity lower bound (row 14) ignores ALU alternatives entirely, so it is not valid with or without this filter (CA4) |
-| 9 Other rows | yes | `group_symmetry.rs` compares alternatives' producers. It is proved for whatever model it is given, so it stays sound on the pruned model. The window probe's hint falls back to Load when the reference used a removed X (a hint, not a row) |
-| 10 Objective | yes | Every cycle is unchanged, so the makespan and tie-breaker are unchanged |
+| 8 Domains | yes | ConstChoice's ASAP/ALAP do not depend on the alternative list. Resource bounds count no slot for constants. The capacity floor counts N-way ConstChoices as neither Load nor Flow since #297 (row 14) |
+| 9 Other rows | yes | `group_symmetry.rs` is checked on whatever model it is given. The window probe's hint falls back to Load when the reference used a removed X; that is a hint, not a row |
+| 10 Objective | yes | Every cycle is unchanged |
 
-The other adversarial questions:
+Adversarial cases:
 
-- **Different op kinds on one engine.** Add, Sub, Mul and Shift are all one ALU slot with
-  latency 1, so equal sets of different kinds are interchangeable. The tie-break by position
-  keeps one of them.
-- **AluDerive lifetime extension of producer registers.** Covered by family 6. A subset reads
-  fewer registers, so it extends fewer lifetimes.
-- **Operands with different last-use times.** Family 6 again: each value's end is
-  `max(other readers, t + δ)` and can only move earlier. The comparison is per value, so
-  different last-use times do not matter.
-- **A dominating operand kept alive only by this use.** If Y's operand v were kept alive only by
-  Y, then X reads v too (subset), so X keeps it alive as well. Under DCE, a constant whose only
-  "use" is an alternative is dropped together with every alternative that names it (row 20),
-  and that happens before the filter's choice matters.
-- **Self-reference and cycles.** If Y reads `C`'s own value (or a value derived from it), then
-  X reads it too, so X is just as infeasible. The proof's uninterpreted `vis` covers this,
-  including `vis(v) = t + 1`.
-- **Ties and the reserved zero word.** These are the gap (families 3 and 4).
-- **Transitivity.** Removal is safe only if every removed alternative has a *kept* dominator.
-  CA2 proves the removal relation is a strict partial order for sets of any size, and a finite
-  strict partial order has minimal elements below every element.
+- **Different op kinds on one engine.** All are one ALU slot with latency 1. The tie-break keeps
+  one alternative per equal set.
+- **AluDerive lifetime extension.** Family 6.
+- **Different last-use times.** Each end is `max(other readers, t + δ)`, compared per value.
+- **The dominating operand is kept alive only by this use.** X reads it too, so X keeps it alive
+  as well. A constant whose only "use" is an alternative is removed by DCE together with every
+  alternative that names it (row 20).
+- **Self-reference.** If Y reads `C`'s own value, so does X. The uninterpreted `vis` covers
+  `vis(v) = t + 1`.
+- **Transitivity.** Each removed alternative needs a dominator that is kept. CA2 shows the
+  removal relation is a strict partial order, and a finite one has a minimal element below each
+  element.
+- **Ties and the zero word.** This is where the argument fails: families 3 and 4.
 
-### 4.3 What Z3 says
-
-`verification/const_alt_dominance.py`:
+### 5.3 What Z3 says
 
 | Check | Expected | Result | Meaning |
 |---|---|---|---|
-| `CA1-subset-swap` | UNSAT | UNSAT | **Class proof.** With 0 included in operand sets, no feasible schedule using X becomes infeasible by using Y. The class: unbounded integer operand values (any sign, equal operands, zero); uninterpreted producer existence, visibility, definition and other-reader end (whole kernel and section solves); any cycle, other ALU load, consumer and makespan; both scratch timelines |
-| `CA1-zero-excluded` | SAT | SAT | **Counterexample** to the filter as written: X = {3, 4} enabled; Y = Sub-like {3, 0} passes the test with 0 left out, and Y breaks a row (switched off, or waiting on 0's producer) |
-| `CA2-filter-order` | UNSAT | UNSAT | **Class proof.** The removal relation is irreflexive and transitive for all sets (Z3 arrays) and all list positions |
-| `CA3-instance-optimum` | SAT | SAT | **Instance.** Value -3, available {0, 3, -6}, zero reserved. The ported filter as written keeps only Sub{0, 3} (off in the model); corrected, it also keeps Add{-6, 3}. With three loads and one flow op beside the constants, a 2-cycle schedule exists with Add{-6, 3} and none without it: the optimum goes from 2 to 3 |
-| `CA4-capacity-bound-ignores-alu` | SAT | SAT | **Instance**, a separate finding: the ported capacity bound for the same instance is 3, and Z3 finds a 2-cycle schedule |
+| `CA1-subset-swap` | UNSAT | UNSAT | **Class proof, with 0 in the set.** No feasible schedule that uses X becomes infeasible when it uses Y. The class covers unbounded integer operands (any sign, equal operands, zero); uninterpreted producer existence, visibility, definition and other-reader end (so whole-kernel and section solves both); any cycle, other ALU load, consumer and makespan; and both scratch timelines |
+| `CA1-zero-excluded` | SAT | SAT | **Counterexample** to the filter as first written. Witness: X reads {3, 4}, Y reads {3, 0}, and Y is switched off or waits on 0's producer |
+| `CA2-filter-order` | UNSAT | UNSAT | **Class proof.** The removal relation is irreflexive and transitive for sets of any size (Z3 arrays) |
+| `CA3-instance-optimum` | SAT | SAT | **Instance** (OBSERVATION). Value -3, available {0, 3, -6}, zero word reserved. The ported filter as first written keeps only Sub{0, 3}, which is switched off; corrected, it also keeps Add{-6, 3}. Next to three loads and one flow op, the optimum is 2 with Add{-6, 3} and 3 without it |
+| `CA4-capacity-floor-instance` | UNSAT | UNSAT | **Regression instance** for row 14. The floor as called since #297 is 2, and no schedule is shorter. Before #297 the floor on the same instance was 3 |
 
-Assumptions that are taken, not derived (all stated in the module docstring):
+Taken as given, not derived (also stated in the module docstring):
 
-- The rows naming an ALU alternative are only those listed. They were read from model.rs; no
-  test pins this.
-- Every ALU alternative is one ALU slot with latency 1.
-- Each alternative computes the value. This is an exact integer identity, tested in Rust on the
-  branch.
+- the rows that name an ALU alternative are only those listed (read from model.rs; no test pins
+  this);
+- every ALU alternative is one ALU slot with latency 1;
+- each alternative computes the value (an exact integer identity, tested in Rust on the branch).
 
-### 4.4 Correction
+### 5.4 Correction (landed on the branch)
 
-Define the operand set as every value read, zero included:
+The operand set is every value read, zero included: `enc.dependencies().into_iter().collect()`.
+The proof needs exactly three properties of this set:
 
-```rust
-pub fn const_alu_operand_set(enc: &ConstEncoding) -> BTreeSet<i64> {
-    enc.dependencies().into_iter().collect()   // Load / AddImm: empty
-}
-```
+- enabledness is **antitone** in it: if Y is off, some operand of Y has no producer, that
+  operand is also X's, so X is off too;
+- precedence is monotone in it;
+- scratch is monotone in it.
 
-The proof needs exactly this: enabledness is *antitone* in the operand set (if Y is off, some
-operand of Y has no producer, that operand is also X's, so X is off too), and precedence and
-scratch are monotone in it. With zero included, Sub{0, b} can only remove alternatives that also
-read 0, which are switched off in the same models.
+nwb-broadcasts applied the fix at 7e5bf560, with a test that `alts(-3, {0, 3, -6})` keeps both
+Add{-6, 3} and Sub{0, 3}. The branch cites CA1 and CA2 as its class proof.
 
-A Rust test should pin the corrected form against the proof:
+## 6. From dominance to Pareto fronts
 
-- `alts(-3, {0, 3, -6})` contains `Add{-6, 3}`;
-- for random small available sets, no kept alternative's full dependency set contains another
-  kept one's.
+This section connects the rule to three Stage 1 notes, keeping their labels (THEOREM, SCOPED
+GUARANTEE, CONJECTURE, OBSERVATION):
 
-nwb-broadcasts (the branch's author) was told on 2026-12-01.
+- [stage1_pareto_frontiers.md](research/stage1_pareto_frontiers.md)
+- [pareto_bound_sets.md](research/pareto_bound_sets.md)
+- [macro_micro_uncertainty.md](research/macro_micro_uncertainty.md)
 
-## 5. Open candidates
+**Binary dominance is a front with one point.** "X is never needed" is the special case of a
+Pareto front where only one point survives. Most alternatives trade off across coordinates:
+
+- slots on the vector ALU, scalar ALU, load and flow engines;
+- the latency from each input to each output;
+- scratch words over time.
+
+Two examples. A select on flow costs one flow slot and 1 cycle; on the vector ALU it costs vector
+slots and 2 cycles. A vector op costs one VALU slot or eight ALU slots. Neither alternative
+dominates in either case. The preprocessed object is then a **front**: the non-dominated cost
+vectors per pattern, site or region, with the choice among them left to the solver.
+
+### 6.1 The caution, carried over
+
+These points are taken from stage1_pareto_frontiers.md sections 2, 3 and 11.1.
+
+- **THEOREM** (section 2.1 there). Exact dominance in aggregate coordinates does not imply fewer
+  simulator cycles in every context. Witness (b) there has `d(A) < d(B)` in every aggregate,
+  and `B` is strictly better in one context. Aggregates forget *when* the demand falls.
+- **Pareto-only exclusion, applied in every context, carries no general all-optima guarantee**
+  (mechanism (a), section 11.1 there). It keeps the optimal value and one witness only where
+  cycles are weakly monotone in the coordinates, or under the placement-wise substitution order
+  (section 3 there). The ConstChoice filter is that second case: CA1 checks the substitution
+  conditions cycle by cycle, not in aggregate.
+- **THEOREM (all optima).** What certifies an exclusion that keeps *every* optimum is the query
+  `Q_le(R, U)`. It asks whether some schedule outside the retained set `R` has at most `U`
+  cycles, for a validated `U`. If `Q_le` is UNSAT, every optimum lies in `R`. When `U = OPT`
+  the condition is exact. The strict query `Q_lt` keeps only the optimal value.
+- **THEOREM (exclusion by two-sided bounds).** If `U(A) < L(B)`, excluding family `B` keeps every
+  optimum. With equality, `B` must be kept, since it may hold tied optima. `L` comes from a
+  proved relaxation, `U` from a validated completion inside `A`. Resource lower-bound sets
+  exclude nothing about cycles until they are turned into a certified cycle floor. Each
+  upper-bound vector must be attained by a single witness: witnesses at `(8,5)` and `(12,2)` do
+  not certify `(8,2)`.
+
+So this document's D label (a dominance proof that keeps one optimum) is mechanism (a), made
+sound through substitution. `Q_le` and two-sided bounds are mechanism (b). Proved symmetry with
+regeneration is mechanism (c). Their guarantees differ, so they are reported separately.
+
+### 6.2 Levels at which fronts and bounds can feed the pipeline
+
+| Level | Object handed on | What is proved | What is conjectured or missing |
+|---|---|---|---|
+| Per-op alternatives (levels 2 and 3) | The pruned alternative list of one choice | **THEOREM** for the ConstChoice filter (CA1, CA2): the substitution conditions hold per cycle for the class | SelectChoice and VALU shift: no alternative dominates, so the front is the full set and the solver chooses. Nothing is pruned there today, which is correct |
+| Per-pattern and alternative-group fronts (level 2; draft #327) | Implementations of a fragment, each with a counted cost vector, offered as optional ops | Each implementation's equivalence (`verification/ssa_equivalence.py`). Removing one is **D only under placement-wise substitution**; otherwise every implementation stays | **CONJECTURE** (section 3 there): between structurally different fragments, substitution rarely holds, so exact context-free pruning removes almost nothing. Fronts must be scoped (to a context class or a pinned boundary) and carry their scope. Rows 31-34 are the current debts |
+| Per-site and per-region fronts, from Stage 1 to Stage 2 (levels 4 to 5) | Per site: the interface, a certified envelope per coordinate including the input-to-output latency matrix, setup charges, a witness, and every choice per vector or a ledger box (section 7 there) | **SCOPED GUARANTEE**: if every entry's equivalence proof holds and Stage 2 validates the stitched kernel, the returned kernel is correct and its cycle count is an upper bound. **OBSERVATION**: certified bounds cut Stage 2 from 81 encoding plans to 27, and to 6, on two 4-site slices (section 11.5 there), with every optimal plan kept | **CONJECTURE** (section 6.3 there): whether compact per-site fronts suffice at whole-kernel scale. Composite fronts explode, so publish them per site or per small region |
+| Bounds (cross-cutting) | `L(B) <= C*(B) <= U(B)` per family | **THEOREM**: two-sided exclusion, as above. The capacity floor (row 14) is a proved `L` for one emission | See the proposal below |
+
+**Proposal: max-min and min-max bounds (nothing implements this).** Two quantities arise when a
+fragment with alternatives is placed into a class of contexts `K` (pinned neighbours, a boundary
+interface):
+
+- **Robust upper bound: min over alternatives of max over contexts.**
+  `U_robust(site) = min_a max_{ctx ∈ K} cost(a, ctx)`. It is the cost that the best single
+  alternative, fixed in advance, guarantees against the worst context in `K`. Its use is fixing
+  an alternative before Stage 2 when that fix must be safe in every context of `K`.
+- **Optimistic lower bound: min over contexts and alternatives.**
+  `L_site = min_ctx min_a cost(a, ctx)`. It is a relaxation-valid lower bound over everything
+  Stage 2 could choose. Summing or taking the maximum per engine gives a family floor `L(B)`.
+
+An exclusion still needs `U(A) < L(B)` (THEOREM above). Comparing `U_robust` of one alternative
+with `L_site` of another is the context-independent form of that test. It succeeds only when the
+worst context for one alternative still beats the best context for the other, which we expect to
+be rare. It also needs certified `cost` endpoints (envelopes), not costs read off sampled
+schedules.
+
+## 7. Open candidates
 
 | Candidate | Claim | What a proof needs |
 |---|---|---|
-| **FIFO among isomorphic groups** (study/cpsat-bounds, docs/research/cpsat-bound-diagnosis.md "Dominance", at 8b4fbb84) | Some optimal schedule issues the k-th op of every group in group order, on every corresponding op pair (not one anchor per group) | A class proof over G groups of one template, with shared producers and readers. The argument: relabel by issue order per op. Edges hold because sorting keeps `a_j >= b_j + l`, and resource use is unchanged. The claim that live words never increase relies on `#groups with all readers done >= min_r N[r,t]` becoming an equality, and that needs Z3 with scratch modelled. It breaks, by its author's account, under encoding-dependent latency (multiply-add select 2 against vselect 1), split lanes of shifted ops (cf. LANE-sort-lane-specific-producers) and groups that differ in address ops. A proof must either cover these or restrict the rows to op pairs with fixed latency, no shift and identical structure (checked as `group_symmetry.rs` does) |
-| **Promote GS1, RB1 and MR1 to class proofs** | Rows 4, 7 and 8 are sound for every graph, not just the sampled ones | RB and MR are per-op inequalities over heads and tails. A symbolic-graph proof (induction over a topological order with uninterpreted work counts) is plausible. GS1 is the classic sorting argument plus scratch, the same obligation as the FIFO candidate |
-| **Zero-word operands in the model** (row 18) | Lifting the switch-off adds alternatives (superset) | A model change, not a proof: an operand slot with no precedence and no lifetime. Then CA1 applies unchanged, with `has(0)` true |
-| **Inactive-variable pinning** (Unison style; literature doc, item 5 of its table) | The variables of an unselected alternative can be fixed to a function of the selected one | A don't-care argument: no row reads them when the literal is off. This could be mechanically checked by scanning the exported proto for unconditional rows over them |
-| **Inefficient-mode dominance for SelectChoice and VALU shift** | One encoding is never better in some contexts, e.g. a shift when VALU has a free slot | It must face family 6 (lanes) and the fact that the counts do not determine cycles (general_decomposition_method.md C3, REFUTED for aggregates). Expect conditional dominance only |
-| **Greedy ALAP cap** (row 12) | Some optimum lies within greedy + K | Unlikely to be provable in general. The route is to remove it (window probes, staged solves), not to prove it |
-| **Capacity bound** (row 14) | Make it a relaxation | Add an ALU option for constants that have an enabled ALU alternative: `y` on Flow, `w` on ALU (with `alu_ops + w`), the rest on Load. Then rerun CA4 expecting UNSAT on the instance, and add a class proof that the bound is at most every schedule's makespan |
+| **FIFO among isomorphic groups** (study/cpsat-bounds, docs/research/cpsat-bound-diagnosis.md "Dominance", 8b4fbb84) | Some optimal schedule issues the k-th op of every group in group order, on every corresponding op pair | A class proof over G groups of one template, with shared producers and readers. The argument relabels ops by issue order per op: edges hold because sorting keeps `a_j >= b_j + l`, resource use is unchanged, and live words do not increase. The scratch step needs Z3 with scratch modelled. By its author's account it breaks under encoding-dependent latency, split lanes, and differing address ops. A proof must cover those cases or restrict to fixed-latency, unshifted, structurally identical pairs. It is pattern-class if proved |
+| **Promote rows 4, 7 and 8 to class proofs** | Sound for every graph, not only the sampled ones | RB and MR are per-op inequalities over heads and tails, so induction over a topological order with uninterpreted work counts is plausible. GS1 is the sorting argument plus scratch, the same obligation as FIFO |
+| **Zero-word operands in the model** (row 18) | Remove the switch-off; this adds alternatives, so the model is a superset | A model change: an operand slot with no precedence and no lifetime. CA1 then applies unchanged, with `has(0)` true |
+| **Inactive-variable pinning** (Unison style; literature doc item 5) | Fix the variables of an unselected alternative | A don't-care argument: no row reads them while the literal is off. Checkable by scanning an exported proto |
+| **Inefficient-mode dominance for SelectChoice and VALU shift** | One encoding never wins in some contexts | Must handle families 2 and 7. Counts do not decide cycles (general_decomposition_method.md C3). Expect fronts (section 6), not binary dominance |
+| **Greedy ALAP cap** (row 12) | Some optimum lies within greedy + K | Unlikely to be provable. Remove the cap instead (windows, staged solves) |
 
-## 6. How to add a dominance fact
+## 8. How to add a dominance fact
 
-1. **Write the claim and the class.** Name the restriction, the map `φ`, the parameters the
-   proof quantifies over, and the rows it assumes. Go through the checklist in section 2 and
-   say, for each family, preserved, not affected (why) or not covered (then the claim is
-   conditional on that).
-2. **Write the proof file** `verification/<topic>.py` in the style of
+1. **State the claim and its class.** Name the restriction, the map `φ`, the parameters and the
+   assumed rows. Go through the checklist (section 3). Give the reuse condition for a
+   pattern-class fact, or say the fact is kernel-specific.
+2. **Write the proof file**, `verification/<topic>.py`, in the style of
    `verification/lane_model.py` and `verification/const_alt_dominance.py`:
-   - The module docstring has the rows encoded, the class, and the assumptions taken.
-   - Each check returns `(name, "sat"|"unsat"|..., seconds, stats)`.
-   - Use unbounded `Int`s and uninterpreted functions for everything the class quantifies over.
-     Random instances are allowed, but they are labelled CHECKED-INSTANCE.
-   - Include at least one expected-SAT check (the wrong variant, or a case the rule must
-     exclude), so the encoding can be seen to tell right from wrong.
-   - Check that the premises alone are satisfiable, so the UNSAT is not vacuous.
-3. **Register it.** Add the file's `*_CHECKS` to `THEOREM_CHECKS` and its `EXPECT_SAT` to the
-   expected set in `verification/verify.py`, then run `./scripts/test.sh proofs` (Z3, seconds,
-   shallow tier).
-4. **Add a ledger row** in section 3 with the check names, and update the counts.
-5. **Pin the implementation to the proved form.** Add a Rust or Python test that fails if the
-   code's rule drifts from the encoded rule. Examples:
-   - tests/test_cpsat_lane_model.py checks every row shape of an exported model;
-   - for the subset filter, a unit test on `const_alu_operand_set` including 0.
-
-   If the proof assumes the model has no rows of some shape, the test should scan an exported
-   model for that shape.
-6. **Check compatibility.** If the new rule is used together with other D rules, show one map
-   serving all of them, or say which combinations are not covered.
-7. **Report.** Results quote the H rows in force (section 3) and never call a restricted optimum
+   - the docstring gives the rows encoded, the class, and the assumptions taken;
+   - each check returns `(name, result, seconds, stats)`;
+   - use unbounded `Int`s and uninterpreted functions, never sampled values (random instances
+     count as CHECKED-INSTANCE);
+   - add an expected-SAT check for the wrong variant;
+   - confirm the premises alone are satisfiable.
+3. **Register it** in `verification/verify.py` (`THEOREM_CHECKS` and the expected-SAT set), then
+   run `./scripts/test.sh proofs` (seconds, shallow tier).
+4. **Add a ledger row** (section 4) with level, scope, status and check names, and update the
+   counts.
+5. **Pin the implementation to the proved form**, with a test that fails if the code drifts.
+   Examples: tests/test_cpsat_lane_model.py scans exported row shapes; the filter's Rust test
+   checks that 0 is in the operand set. If the proof assumes some row shape is absent, scan an
+   exported model for that shape.
+6. **Check compatibility.** If the fact is used together with other D rules, give one `φ` for all
+   of them, or say which combinations are not covered.
+7. **Report honestly.** Results quote the H rows in force. A restricted optimum is never called
    an optimum of the problem.
 
-## 7. Prior art, and what may be distinctive here
+## 9. Prior art, and what may be distinctive here
 
 **Standard, with precedents:**
 
-- **Dominance rules and dominance-breaking constraints.** In CP generally:
-  - Chu and Stuckey, "A generic method for identifying and exploiting dominance relations"
-    (CP 2012), https://people.eng.unimelb.edu.au/pstuckey/papers/dominance.pdf;
-  - Chu and Stuckey, *Constraints* 20 (2015), doi:10.1007/s10601-014-9173-7. The latter is a
-    generic correctness and compatibility argument for symmetry, conditional symmetry and
-    dominance breaking constraints.
-
-  The recent OR survey (docs/research/recent_or_survey.md section 4.4) records their warning:
-  static left-shift dominance rows slowed Chuffed 8x on PSPLIB J60.
-- **Automatic detection of dominance.** Lee and Zhong, IJCAI 2020
-  (https://www.ijcai.org/proceedings/2020/0166.pdf), and the AIJ 2023 follow-up: they derive
-  dominance-breaking nogoods automatically from a MiniZinc model, as a constraint problem. This
-  is the closest precedent for "prove a dominance once from the model, not per solve", but it
-  works on nogoods over variable assignments rather than on alternatives of a compiler's
-  instruction selection.
-- **Certified dominance.** VeriPB proof logging with dominance rules (Bogaerts, Gocht, McCreesh,
-  Nordström, https://arxiv.org/pdf/2203.12275) certifies the reasoning of each *run*: these are
-  instance certificates, not class proofs.
-- **Scheduling.** Exchange arguments are textbook. Specific precedents:
-  - Sprecher, Hartmann and Drexl 1997: inefficient-mode dominance in multi-mode RCPSP;
-  - Stürck 2017: mode deletion;
-  - general_decomposition_method.md section 6.2.
-- **Optimal instruction scheduling.** Dominance and safe pruning appear in:
-  - Malik, McInnes and van Beek;
-  - Heffernan and Wilken's superior subgraphs;
-  - Shobaki et al.'s register-pressure-aware dominance (only 50.2 % of makespan-safe edges were
-    also pressure-safe, which is why family 6 is on the checklist).
-
-  See docs/research/optimal_instruction_scheduling_literature.md sections 1.4, 1.5 and 9.
+- **Dominance relations and dominance-breaking constraints in CP.**
+  - Chu and Stuckey, CP 2012, https://people.eng.unimelb.edu.au/pstuckey/papers/dominance.pdf.
+  - Chu and Stuckey, *Constraints* 20 (2015), doi:10.1007/s10601-014-9173-7: correctness and
+    compatibility of symmetry, conditional symmetry and dominance breaking.
+  - The OR survey (docs/research/recent_or_survey.md section 4.4) records their warning: static
+    left-shift dominance rows slowed Chuffed 8x.
+- **Automatic dominance detection.**
+  - Lee and Zhong, IJCAI 2020, https://www.ijcai.org/proceedings/2020/0166.pdf, and the AIJ 2023
+    follow-up. They derive dominance-breaking nogoods from a MiniZinc model automatically. This
+    is the closest precedent for proving a dominance from the model once, though it works over
+    variable assignments rather than a compiler's encoding alternatives.
+  - CP-SAT's `VarDomination` presolve (section 0), which works per instance and syntactically.
+- **Certified dominance per run.** VeriPB with dominance rules (Bogaerts, Gocht, McCreesh,
+  Nordström, https://arxiv.org/pdf/2203.12275). These are instance certificates, not class
+  proofs.
+- **Scheduling.** Exchange arguments; inefficient-mode dominance (Sprecher, Hartmann and Drexl
+  1997); mode deletion (Stürck 2017). See general_decomposition_method.md section 6.2.
+- **Optimal instruction scheduling.** Malik, McInnes and van Beek; Heffernan and Wilken's
+  superior subgraphs; Shobaki et al.'s register-pressure-aware dominance
+  (docs/research/optimal_instruction_scheduling_literature.md sections 1.4, 1.5 and 9).
 - **Instruction selection.** Unison (TOPLAS 2019, arXiv:1804.02452) and Hjort Blindell's CP
-  instruction selection keep one optimum through dominance and value-precedence breaking.
-  Unison pins variables of inactive operations.
-- **Superoptimisation-style equivalence.** Proving two programs equivalent with an SMT solver
-  is the basis of the rewrites (R*), not of pruning.
+  selection keep one optimum by dominance breaking. Unison pins inactive variables.
+- **Pareto and two-sided bounds.** Gadegaard, Nielsen and Ehrgott; Parragh and Tricoire; Hooker's
+  logic-based Benders (pareto_bound_sets.md).
 
 **What may be distinctive (low confidence).** We have not found a published case that combines
-all of the following:
+all three of the following:
 
-1. Dominance among *encoding alternatives* produced by a compiler's instruction selection
-   (constant materialisations, select paths, VALU-to-ALU shifts), where the alternatives feed
-   one CP-SAT scheduling model with scratch liveness.
-2. A dominance proved by SMT once per *class*: unbounded operand values and uninterpreted
-   producer maps and cycles, against the model's actual row shapes.
-3. A ledger that labels every restriction of the model D or H, so that "OPTIMAL" is always
-   qualified by the H debts in force.
+1. dominance among the *encoding alternatives* of a compiler's instruction selection, feeding
+   one CP-SAT scheduling model with scratch liveness;
+2. that dominance proved by SMT once per **pattern class** (unbounded operand values,
+   uninterpreted producer maps and cycles, checked against the model's actual row shapes), so
+   that it acts as domain-specific presolve ahead of the general solver;
+3. a ledger that labels every restriction D or H with its scope, so that "OPTIMAL" is always
+   qualified by the debts in force.
 
-Searched:
+What we searched: the two research documents above and their sources; web searches for automated
+or SMT-verified dominance rules in scheduling and CP; web searches for dominance pruning of
+instruction-selection alternatives in integrated scheduling (Unison, Hjort Blindell, van Beek).
 
-- the two research documents above and their source lists;
-- web searches for automated or SMT-verified dominance rules in scheduling and CP;
-- web searches for dominance pruning of instruction-selection alternatives in integrated
-  scheduling (Unison, Hjort Blindell, van Beek).
-
-Lee and Zhong is the nearest. Each of the three items above has a precedent on its own. The
-combination may be an application rather than a new technique, and we claim no more than that.
-One honest result of doing it this way: the first prose dominance argument written for this
-project's model (c3a4edaf) was wrong in a way a reviewer could easily miss (the zero word), and
-the class proof found it in under a second.
+Each of the three items has precedents on its own, and the combination may be an application
+rather than a new technique. We claim no more. One point in its favour: the first prose dominance
+argument written for this model (c3a4edaf) was wrong in a way review could miss (the zero word),
+and the class proof found that in under a second.
