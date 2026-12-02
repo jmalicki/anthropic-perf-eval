@@ -1,35 +1,142 @@
 [
- {"level": 5, "step": "0. open, pre-fix rows (export 7259e57b; old capacity_valu / capacity_load)",
+ {
+  "level": 5,
+  "step": "0. open, pre-fix rows (export 7259e57b; old capacity_valu / capacity_load)",
   "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/r3b64/open.pb",
-  "restrictions": [{"name": "capacity_valu / capacity_load overcount", "class": "bug", "why": "cut valid schedules (#297, #317)"},
-                   {"name": "energetic ASAP/ALAP", "class": "D", "why": "RB* (Z3)"}]},
- {"level": 5, "step": "1. open, rows fixed (#297, #317), no ASAP/ALAP tightening",
-  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-notight.pb", "restrictions": []},
- {"level": 1, "step": "2. + resource-aware ASAP/ALAP (energetic)",
+  "restrictions": [
+   {
+    "name": "capacity_valu / capacity_load overcount",
+    "class": "bug",
+    "why": "cut valid schedules (#297, #317)"
+   },
+   {
+    "name": "energetic ASAP/ALAP",
+    "class": "D",
+    "why": "RB* (Z3)"
+   }
+  ]
+ },
+ {
+  "level": 5,
+  "step": "1. open, rows fixed (#297, #317), no ASAP/ALAP tightening",
+  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-notight.pb",
+  "restrictions": []
+ },
+ {
+  "level": 1,
+  "step": "2. + resource-aware ASAP/ALAP (energetic)",
   "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open.pb",
-  "restrictions": [{"name": "energetic ASAP/ALAP", "class": "D", "why": "RB* (Z3, verification/resource_bounds.py)"}]},
- {"level": 1, "step": "3. + sorted/pinned lanes",
+  "restrictions": [
+   {
+    "name": "energetic ASAP/ALAP",
+    "class": "D",
+    "why": "RB* (Z3, verification/resource_bounds.py)"
+   }
+  ]
+ },
+ {
+  "level": 1,
+  "step": "3. + sorted/pinned lanes",
   "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-lanes.pb",
-  "restrictions": [{"name": "energetic ASAP/ALAP", "class": "D", "why": "RB*"},
-                   {"name": "sorted-pinned lanes", "class": "D", "why": "verification/lane_model.py"}]},
- {"level": 1, "step": "4. + checked group symmetry",
+  "restrictions": [
+   {
+    "name": "energetic ASAP/ALAP",
+    "class": "D",
+    "why": "RB*"
+   },
+   {
+    "name": "sorted-pinned lanes",
+    "class": "D",
+    "why": "verification/lane_model.py"
+   }
+  ]
+ },
+ {
+  "level": 1,
+  "step": "4. + checked group symmetry",
   "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-dom.pb",
-  "restrictions": [{"name": "energetic ASAP/ALAP", "class": "D", "why": "RB*"},
-                   {"name": "sorted-pinned lanes", "class": "D", "why": "lane_model.py"},
-                   {"name": "checked symmetry anchors", "class": "D", "why": "verification/group_symmetry.py"}]},
- {"level": 1, "step": "5. + const-alternative dominance filter",
-  "pending": "nwb-broadcasts compiling it; no exact proto emulation yet"},
- {"level": 3, "step": "6. + bucketed makespan rows",
+  "restrictions": [
+   {
+    "name": "energetic ASAP/ALAP",
+    "class": "D",
+    "why": "RB*"
+   },
+   {
+    "name": "sorted-pinned lanes",
+    "class": "D",
+    "why": "lane_model.py"
+   },
+   {
+    "name": "checked symmetry anchors",
+    "class": "D",
+    "why": "verification/group_symmetry.py"
+   }
+  ]
+ },
+ {
+  "level": 1,
+  "step": "5. + const-alternative dominance filter",
+  "pending": "nwb-broadcasts compiling it; no exact proto emulation yet"
+ },
+ {
+  "level": 3,
+  "step": "6. + bucketed makespan rows",
   "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-all.pb",
-  "restrictions": [{"name": "energetic ASAP/ALAP", "class": "D", "why": "RB*"},
-                   {"name": "sorted-pinned lanes", "class": "D", "why": "lane_model.py"},
-                   {"name": "checked symmetry anchors", "class": "D", "why": "group_symmetry.py"},
-                   {"name": "makespan rows", "class": "D", "why": "valid rows, verification/makespan_rows.py"}]},
- {"level": 3, "step": "7. + certified LP floor (#319)",
-  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-all.pb", "lb": 53,
+  "restrictions": [
+   {
+    "name": "energetic ASAP/ALAP",
+    "class": "D",
+    "why": "RB*"
+   },
+   {
+    "name": "sorted-pinned lanes",
+    "class": "D",
+    "why": "lane_model.py"
+   },
+   {
+    "name": "checked symmetry anchors",
+    "class": "D",
+    "why": "group_symmetry.py"
+   },
+   {
+    "name": "makespan rows",
+    "class": "D",
+    "why": "valid rows, verification/makespan_rows.py"
+   }
+  ]
+ },
+ {
+  "level": 3,
+  "step": "7. + certified LP floor (#319)",
+  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-all.pb",
+  "lb": 53,
   "lb_source": "time-indexed LP infeasible at 52, exact Farkas certificate (cpsat-bench/r3b64/ti_lp.json)",
-  "restrictions": [{"name": "D rows of step 6", "class": "D", "why": "as above"},
-                   {"name": "makespan >= 53", "class": "D", "why": "LP certificate; relaxation validity argued, not machine-proved"}]},
- {"level": 4, "step": "8. Stage 1 plan fixed (vs open)", "pending": "w2-endpoints (#320)"},
- {"level": 6, "step": "9. replay / validate the best schedule", "pending": "needs the generator (build slot) to lower the solution"}
+  "restrictions": [
+   {
+    "name": "D rows of step 6",
+    "class": "D",
+    "why": "as above"
+   },
+   {
+    "name": "makespan >= 53",
+    "class": "D",
+    "why": "LP certificate; relaxation validity argued, not machine-proved"
+   }
+  ]
+ },
+ {
+  "level": 4,
+  "step": "8a. Stage 1 control: the 902 base plan reduced to r3b64 (a different program from rows 0-7), open-all",
+  "pending": "w2-endpoints #320 run: base_plan.json + build_options; LP floor recomputed for this program"
+ },
+ {
+  "level": 4,
+  "step": "8b. Stage 1 pick on the same base, open-all, same settings as 8a",
+  "pending": "w2-endpoints #320 run: pick_plan.json"
+ },
+ {
+  "level": 6,
+  "step": "9. replay / validate the best schedule",
+  "pending": "needs the generator (build slot) to lower the solution"
+ }
 ]
