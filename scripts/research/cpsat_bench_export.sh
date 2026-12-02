@@ -48,6 +48,11 @@ export_instance() {
       # open + proved dominance/symmetry: sorted+pinned lanes (verification/lane_model.py) and
       # checked group symmetry (verification/group_symmetry.py) instead of none
       open-dom) extra=(--cpsat-greedy-alap-slack none --cpsat-symmetry-rows checked --cpsat-lane-model sorted-pinned) ;;
+      # Six-level steps (scripts/research/levels_table.py): open without the resource-aware
+      # ASAP/ALAP pass, then the proved prunings one at a time.
+      open-notight) extra=("${OPEN[@]}" --asap-alap-tightening none) ;;
+      open-lanes) extra=("${OPEN[@]}" --cpsat-lane-model sorted-pinned) ;;
+      open-sym) extra=(--cpsat-greedy-alap-slack none --cpsat-symmetry-rows checked) ;;
       open-all) extra=(--cpsat-greedy-alap-slack none --cpsat-symmetry-rows checked --cpsat-lane-model sorted-pinned
                        --cpsat-makespan-rows bucketed) ;;
       *) echo "unknown variant $variant"; continue ;;
