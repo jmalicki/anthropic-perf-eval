@@ -63,6 +63,8 @@ REQUIRED = {
 DEEP = {"Rust deep": "Rust tests, deep (scheduler_rs)", "Python deep": "Python tests, deep"}
 DEEP_LABEL = "deep-ci"
 DEEP_MIN_SECONDS = 120
+CI_APP = "github-actions"
+PR_FIELDS = "number,title,body,isDraft,baseRefName,headRefName,headRefOid,labels,state,files"
 MARKER_RE = re.compile(r"do[\s_-]*not[\s_-]*merge|don'?t[\s_-]*merge|\bDNM\b|\bWIP\b", re.IGNORECASE)
 MARKER_LABELS = {"do-not-merge", "do not merge", "wip", "blocked"}
 DEPENDS_RE = re.compile(r"(?:depends on|stacked on|on top of|after|requires)\s+#(\d+)", re.IGNORECASE)
@@ -97,7 +99,9 @@ class Shell:
 def _seconds(start: str | None, end: str | None) -> float | None:
     if not start or not end:
         return None
-    return (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+    started = datetime.fromisoformat(start.replace("Z", "+00:00"))
+    completed = datetime.fromisoformat(end.replace("Z", "+00:00"))
+    return (completed - started).total_seconds()
 
 
 def _dur(seconds: float | None) -> str:
@@ -107,9 +111,11 @@ def _dur(seconds: float | None) -> str:
 
 
 def latest_runs(check_runs: list[dict]) -> dict[str, dict]:
-    """The latest check run per name (re-runs get a larger id)."""
+    """The latest GitHub Actions check run per name (re-runs get a larger id)."""
     out: dict[str, dict] = {}
     for c in check_runs:
+        if (c.get("app") or {}).get("slug") != CI_APP:
+            continue
         if c["name"] not in out or c["id"] > out[c["name"]]["id"]:
             out[c["name"]] = c
     return out
@@ -236,6 +242,7 @@ class Report:
     draft: bool
     merge_commit: bool
     rebase_pure: bool | None
+    pr_snapshot: dict
 
     def text(self) -> str:
         last = "GATE PASS" if self.verdict == "PASS" else f"GATE {self.verdict}: " + "; ".join(self.reasons)
@@ -248,11 +255,7 @@ def gate(sh: Shell, number: int, reviewed_head: str | None = None) -> Report:
     code, origin = sh.run(["git", "remote", "get-url", "origin"])
     if code != 0 or origin.strip().removesuffix(".git") not in ORIGIN_URLS:
         raise RuntimeError(f"origin must fetch from {GH_REPO}")
-    pr = sh.json(
-        sh.pr_command(
-            "view", number, "--json", "number,title,body,isDraft,baseRefName,headRefName,headRefOid,labels,state,files"
-        )
-    )
+    pr = sh.json(sh.pr_command("view", number, "--json", PR_FIELDS))
     head = pr["headRefOid"]
     labels = [lb["name"] for lb in pr.get("labels", [])]
     files = [f["path"] for f in pr.get("files", [])]
@@ -320,7 +323,7 @@ def gate(sh: Shell, number: int, reviewed_head: str | None = None) -> Report:
         line, pure = review_delta(sh, reviewed_head, head)
         lines.append(line)
     verdict = "FAIL" if fail else ("WAIT" if wait else "PASS")
-    return Report(lines, verdict, fail or wait, head, pr["isDraft"], merge_commit, pure)
+    return Report(lines, verdict, fail or wait, head, pr["isDraft"], merge_commit, pure, pr)
 
 
 def do_merge(sh: Shell, number: int, report: Report, verdict_for: str) -> tuple[int, str]:
@@ -329,6 +332,12 @@ def do_merge(sh: Shell, number: int, report: Report, verdict_for: str) -> tuple[
         return 1, "NOT MERGED: the gate did not pass"
     if verdict_for != report.head:
         return 1, f"NOT MERGED: reviewer verdict is for {verdict_for[:8]}, head {report.head[:8]}"
+    try:
+        current = sh.json(sh.pr_command("view", number, "--json", PR_FIELDS))
+    except (RuntimeError, ValueError) as e:
+        return 1, f"NOT MERGED: could not refresh the PR: {e}"
+    if current != report.pr_snapshot:
+        return 1, "NOT MERGED: PR metadata changed while checking the gate"
     if report.draft:
         code, out = sh.run(sh.pr_command("ready", number))
         if code != 0:

@@ -275,3 +275,21 @@ def test_wrong_origin_fails_before_github_calls(tmp_path):
     sh = pg.Shell(str(Repo(tmp_path).clone))
     with pytest.raises(RuntimeError, match="origin must fetch"):
         pg.gate(sh, 7)
+
+
+def test_non_actions_check_cannot_supply_required_ci():
+    runs = _fixture("check_runs_deep_success.json")["check_runs"]
+    lint = next(run for run in runs if run["name"] == pg.REQUIRED["Lint"])
+    lint["app"] = {"slug": "third-party"}
+    ci = pg.evaluate_ci(runs, deep=False)
+    assert ci.pending == ["Lint (not started)"]
+
+
+def test_merge_refuses_changed_metadata(tmp_path):
+    repo = Repo(tmp_path)
+    sh = FakeShell(repo.clone, repo.reviewed)
+    report = pg.gate(sh, 7)
+    sh.pr["labels"].append({"name": "do-not-merge"})
+    code, message = pg.do_merge(sh, 7, report, repo.reviewed)
+    assert code == 1 and "metadata changed" in message
+    assert not any(call[2] == "ready" for call in sh.gh_calls if call[1] == "pr")
