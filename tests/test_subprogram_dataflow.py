@@ -117,3 +117,29 @@ def test_shared_delta_select_fma_normalises_to_the_select():
     assert t.fma(cond, t.const(-1 % 2**32), t.const(0x1F9)) == t.select(cond, t.const(0x1F8), t.const(0x1F9))
     # A multiplier that is not provably 0/1 stays a multiply-add.
     assert t.defs[t.fma(x, t.const(3), t.const(5))][0] == "fma"
+
+
+def test_cli_reports_incumbent_at_wall_limit_as_incomplete(tmp_path, monkeypatch, capsys):
+    import json
+    from argparse import Namespace
+
+    from scripts.subprogram import cmd_schedule
+
+    cut = tmp_path / "cut.json"
+    cut.write_text('{"ops": [1]}')
+    monkeypatch.setattr(
+        "solver.subprogram.schedule_ssa_subprogram",
+        lambda *args, **kwargs: (
+            [],
+            {"cycles": 8, "lb_cycles": 7, "cpsat_status": "Feasible",
+             "cpsat_stop": "wall-clock backstop", "cpsat_deterministic_time": 0.125},
+        ),
+    )
+    args = Namespace(
+        options=None, plan=None, cut=cut, scratch_budget=None, workers=1, cpsat_deterministic_time=1.0,
+        cpsat_time_limit=5.0, out_json=None, verbose=False, save_kernel=None, context=None,
+    )
+    assert cmd_schedule(args) == 2
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["status"] == "INCOMPLETE (wall-clock backstop)"
+    assert summary["cycles"] == 8 and summary["dtime"] == 0.125

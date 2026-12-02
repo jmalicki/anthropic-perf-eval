@@ -771,6 +771,54 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "cpsat")]
+    #[test]
+    #[cfg_attr(not(feature = "deep-tests"), ignore = "deep tier (CP-SAT solves): --features deep-tests")]
+    fn test_fixed_subprogram_reference_cannot_widen_a_live_in_release() {
+        use crate::cpsat_scheduler::window::{CpsatWindow, WindowReference, LAST_SOLVE};
+        use crate::cpsat_scheduler::{schedule_ssa_cpsat, CpsatStatus, SsaCpsatConfig, SsaCpsatHints};
+
+        let spec = SubprogramSpec {
+            ops: vec![1, 2],
+            live_ins: [("v10_v".to_string(), LiveInSpec { ready: 3, addr: None })].into_iter().collect(),
+            ..Default::default()
+        };
+        let cut = cut_program(&program(), None, &HashMap::new(), &spec, 1536).unwrap();
+        let (initial_live, live_out) = cut.boundary.segment_inputs(&cut.ops, &HashMap::new());
+        let solve = |cycles| {
+            let window = CpsatWindow {
+                reference: WindowReference { cycles, ..Default::default() },
+                fix_window_encodings: true,
+                ..Default::default()
+            };
+            let mut config = SsaCpsatConfig {
+                time_limit_secs: 30.0,
+                deterministic_time_limit: Some(1.0),
+                force_zero_gap: true,
+                verbose: false,
+                ..Default::default()
+            };
+            config.tuning.workers = 1;
+            schedule_ssa_cpsat(
+                &cut.ops,
+                config,
+                SsaCpsatHints {
+                    initial_live: Some(&initial_live),
+                    live_out_vregs: Some(&live_out),
+                    window: Some(&window),
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap()
+        };
+        assert!(solve(vec![3, 4]).is_some());
+        assert!(solve(vec![2, 4]).is_none());
+        let (stats, status) = LAST_SOLVE.take().unwrap();
+        assert_eq!(status, CpsatStatus::Infeasible);
+        assert_eq!(stats.stop, "proved");
+    }
+
     #[test]
     fn test_vreg_names_round_trip() {
         for v in [VReg::scalar(7), VReg::vector(1234)] {
