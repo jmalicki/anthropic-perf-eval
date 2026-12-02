@@ -23,7 +23,7 @@ HINT one the model was built from and the TARGET:
 
 Usage:
   uv run python scripts/research/cpsat_fix_check.py MODEL.pb HINT.ssa.json TARGET.ssa.json \
-      [--solve --target-model TARGET.pb --dtime 60 --widen --drop-prefix sym_ord,sym_lex]
+      [--solve --target-model TARGET.pb --expected-makespan N --dtime 60 --widen --drop-prefix sym_ord,sym_lex]
 """
 
 from __future__ import annotations
@@ -58,6 +58,23 @@ def const_choices(model):
     return {v.name for v in model.variables if pattern.fullmatch(v.name)}
 
 
+def widenable_time(name):
+    return name.startswith(
+        (
+            "completion_c",
+            "live_",
+            "delta_read_end_",
+            "select_fma_end_",
+            "init_live_",
+            "segment_end",
+            "pool_group_",
+            "max_cycle",
+            "makespan",
+            "alu_c",
+        )
+    )
+
+
 def transfer_selects(model, target_model, thint, assign):
     source_selects, target_selects = select_fma_literals(model), select_fma_literals(target_model)
     for idx, lit in source_selects.items():
@@ -75,6 +92,8 @@ def validate_solve_inputs(model, ops, hint, hssa, tssa, target_model, assign):
     """Reject incomplete or ambiguous assignments before calling the solver."""
     if target_model is None:
         raise ValueError("--solve requires --target-model: JSON omits whole shifted ops")
+    if any(v.name.startswith("cse_sub_") for m in (model, target_model) for v in m.variables):
+        raise ValueError("CSE shared-SUB timing is unsupported: group identity and cycle are not fixed")
     if len(hssa) != len(tssa) or set(ops) != set(range(len(hssa))):
         raise ValueError("model and schedules have different op counts or indices")
     for label, ssa in (("hint", hssa), ("target", tssa)):
@@ -174,7 +193,8 @@ def main() -> int:
         help="take the target's primary values from this model's hint "
         "(exact; shifted_alu_cycles in a scheduler JSON omits whole shifts)",
     )
-    ap.add_argument("--widen", action="store_true", help="widen domains to admit the target (cap lifted)")
+    ap.add_argument("--widen", action="store_true", help="experimentally widen domains (changes the model)")
+    ap.add_argument("--expected-makespan", type=int, help="reject a target hint with a different makespan")
     ap.add_argument("--drop-prefix", default="", help="comma list of constraint-name prefixes to drop")
     ap.add_argument("--dtime", type=float, default=60.0)
     ap.add_argument("--workers", type=int, default=1)
@@ -282,6 +302,13 @@ def main() -> int:
     except ValueError as exc:
         print(f"cannot solve fixed target: {exc}", file=sys.stderr)
         return 1
+    if a.expected_makespan is not None and assign[names["makespan"]] != a.expected_makespan:
+        print(
+            f"cannot solve fixed target: target makespan {assign[names['makespan']]} "
+            f"does not match expected {a.expected_makespan}",
+            file=sys.stderr,
+        )
+        return 1
     if out_of_domain and not a.widen:
         print("cannot solve fixed target: target values outside domains; use an open model or --widen", file=sys.stderr)
         return 1
@@ -298,29 +325,10 @@ def main() -> int:
     if a.widen:
         # auxiliary integer vars (completion, live ends, makespan) may also carry capped domains
         # (time variables only, by name; capacity variables such as scratch_pool_* are untouched)
-        time_prefixes = (
-            "completion_c",
-            "live_",
-            "delta_read_end_",
-            "select_fma_end_",
-            "init_live_",
-            "segment_end",
-            "pool_group_",
-            "max_cycle",
-            "makespan",
-            "alu_c",
-            "c",
-        )
         horizon = max(assign.values()) + 3
         for i, var in enumerate(m.variables):
             d = var.domain
-            if (
-                i not in assign
-                and len(d) == 2
-                and d[1] < horizon + 2
-                and var.name.startswith(time_prefixes)
-                and not var.name.startswith("const")
-            ):
+            if i not in assign and len(d) == 2 and d[1] < horizon + 2 and widenable_time(var.name):
                 d[1] = horizon + 2
     del m.solution_hint.vars[:]
     del m.solution_hint.values[:]

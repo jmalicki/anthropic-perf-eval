@@ -81,6 +81,20 @@ def test_select_literal_transfer_preserves_polarity():
     assert assign == {2: 1}
 
 
+@pytest.mark.parametrize("which,name", [("source", "cse_sub_active_0"), ("target", "cse_sub_cycle_0")])
+def test_cse_models_fail_closed(which, name):
+    source, target = model(), model(2)
+    getattr(locals()[which], "variables").append(SimpleNamespace(name=name, domain=[0, 1]))
+    with pytest.raises(ValueError, match="CSE shared-SUB timing is unsupported"):
+        validate(source, target, schedule(), schedule(2), {0: 2, 1: 2})
+
+
+def test_widening_does_not_match_unrelated_c_variables():
+    assert not check.widenable_time("cse_sub_active_0")
+    assert not check.widenable_time("const_choice_0")
+    assert check.widenable_time("completion_c0")
+
+
 @pytest.mark.parametrize("name", ["const_choice_0", "const_choice_enc_0_0"])
 def test_const_choice_and_optional_metadata_are_required(name):
     source, target = model(), model(2)
@@ -112,3 +126,29 @@ def test_out_of_domain_value_never_reaches_solver(tmp_path, monkeypatch, capsys)
     )
     assert check.main() == 1
     assert "outside domains" in capsys.readouterr().err
+
+
+def test_wrong_expected_makespan_never_reaches_solver(tmp_path, monkeypatch, capsys):
+    source, target = model(), model(2)
+    hint_file, target_file = tmp_path / "hint.json", tmp_path / "target.json"
+    hint_file.write_text(json.dumps({"ssa_ops": schedule()}))
+    target_file.write_text(json.dumps({"ssa_ops": schedule(2)}))
+    monkeypatch.setattr(check, "load_model", lambda path: source if path == "source.pb" else target)
+    monkeypatch.setattr(check, "solve", lambda *args, **kwargs: pytest.fail("solver must not run"))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "check",
+            "source.pb",
+            str(hint_file),
+            str(target_file),
+            "--target-model",
+            "target.pb",
+            "--solve",
+            "--expected-makespan",
+            "891",
+        ],
+    )
+    assert check.main() == 1
+    assert "target makespan 2 does not match expected 891" in capsys.readouterr().err
