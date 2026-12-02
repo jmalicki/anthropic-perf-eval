@@ -116,6 +116,8 @@ interleaved, makespan domain raised to the certified LP bound (`--lb`):
 | r2b16 | open, open-all | 5 | 0.0 | OPTIMAL | 28 | 28 |
 | r3b64 | open | 30 | 30.1 | FEASIBLE | 54 | 53 |
 | r3b64 | open-dom / open-rows / open-all | 30 | 30.2-31.0 | FEASIBLE | 55 | 53 |
+| r3b64 | open-all | 100 | 101.0 | FEASIBLE | 54 | 53 |
+| r4b64 | open-all | 100 | 102.4 | FEASIBLE | 76 | 71 |
 
 cpsat-search's rows (same exports, production portfolio, 4 workers). Sizes (open-dom): r3b64 3,307 variables,
 17,785 constraints, 2,506 intervals; r4b64 4,676 / 24,578 / 3,482; r6b64 7,311 / 39,873 / 5,546.
@@ -153,6 +155,9 @@ lower bounds) and has no group symmetry.
 |---|---|---:|---|
 | r3b64 | 116 (431) | 53 | min latency: **feasible at 53** (2.6 dtime); FMA latency 2: UNKNOWN |
 | r4b64 | 179 (627) | 71 | min latency: UNKNOWN |
+
+With 4 workers and budget 60 (FMA latency 2): r3b64 H=53 UNKNOWN (61.9 consumed); r4b64 H=71 and H=72 UNKNOWN
+(62.6, 63.4). Removing the group symmetry is not enough to decide the relaxation either.
 
 So with minimum latencies the relaxation itself reaches 53 at r3b64: proving 54 needs what the relaxation drops
 (the multiply-add path's latency 2, scratch, CSE-shared subtracts), not a stronger LP of the same rows. The FMA
