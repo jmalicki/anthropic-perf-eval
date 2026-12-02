@@ -1195,7 +1195,8 @@ fn is_two_op_select(op: &SsaOp) -> bool {
 /// Bookkeeping for a select placed in the two-op form at `cycle` (`SelectOverflow::Valu2`):
 /// reserve the next cycle's vector slot, delay its readers by one cycle, hold its operands to
 /// cycle + 1 (as `select_fma_ops` does in address assignment) and count `sub_temp`, which
-/// address assignment keeps over `[cycle, cycle + 1]`.
+/// address assignment keeps over `[cycle, cycle + 1)`. Its result is written at cycle + 1:
+/// see [`defer_two_op_dest`].
 #[allow(clippy::too_many_arguments)]
 fn two_op_placed(
     op: &SsaOp,
@@ -1215,8 +1216,24 @@ fn two_op_placed(
     if live_vregs.insert(sub) {
         live.add(sub);
         trace.spans.insert(sub, (cycle as i32, None));
-        vreg_expiry_heap.push(Reverse(((cycle + 2) as i32, sub)));
+        vreg_expiry_heap.push(Reverse(((cycle + 1) as i32, sub)));
     }
+}
+
+/// The two-op form writes its result at cycle + 1 (address assignment's def cycle), so the
+/// counter holds the destination from the next cycle on, not from this one.
+fn defer_two_op_dest(
+    dest: VReg,
+    cycle: usize,
+    live: &mut LiveCount,
+    trace: &mut CounterTrace,
+    deferred_live: &mut Vec<(usize, VReg)>,
+) {
+    live.remove(&dest);
+    if let Some(span) = trace.spans.get_mut(&dest) {
+        span.0 = (cycle + 1) as i32;
+    }
+    deferred_live.push((cycle + 1, dest));
 }
 
 fn liveness_read_vregs(op: &SsaOp, delta_read: bool) -> impl Iterator<Item = VReg> + '_ {
@@ -2596,6 +2613,8 @@ fn schedule_ssa_greedy_core(
     // multiply-add path in this cycle (see fma_extra_latency): the subtract runs at the
     // select's cycle, the multiply_add one cycle later, one vector slot each.
     let mut fma_carry: usize = 0;
+    // Destinations of two-op selects, counted from the cycle after they were placed.
+    let mut deferred_live: Vec<(usize, VReg)> = Vec::new();
     // SelectChoice ops this run placed on the vector ALU in their one-op multiply_add form
     // (`SelectOverflow::Valu`); reported with the other multiply-add selects at the end.
     let mut overflow_select_fma: HashSet<usize> = HashSet::new();
@@ -2622,6 +2641,14 @@ fn schedule_ssa_greedy_core(
         // Note: scheduled includes dead stores (pre-marked), so we check against ops.len()
         // Free expired VRegs (O(log n) per VReg)
         // VRegs expire at the cycle AFTER their last use
+        deferred_live.retain(|&(at, vreg)| {
+            if at <= cycle && live_vregs.contains(&vreg) {
+                live.add(vreg);
+                false
+            } else {
+                at > cycle
+            }
+        });
         while let Some(&Reverse((expiry_cycle, vreg))) = vreg_expiry_heap.peek() {
             if expiry_cycle <= cycle as i32 {
                 vreg_expiry_heap.pop();
@@ -3415,7 +3442,7 @@ fn schedule_ssa_greedy_core(
                         {
                             two_op_placed(
                                 &ops[idx], idx, cycle, &mut fma_carry, &overflow_two_op,
-                                &mut live_vregs, &mut live, &mut vreg_expiry_heap, &mut trace,
+                                &mut live_vregs, &mut live, &mut vreg_expiry_heap, trace,
                             );
                         }
                         // Record ConstChoice scheduled as add_imm for lowering (skip when hint pass or fixed encoding owns)
@@ -3480,6 +3507,10 @@ fn schedule_ssa_greedy_core(
                         &mut vreg_expiry_heap,
                         trace,
                     );
+                    if overflow_two_op.borrow().contains(&idx) {
+                        let counted = write_groups.counted(d);
+                        defer_two_op_dest(counted, cycle, &mut live, trace, &mut deferred_live);
+                    }
                     // Track when this VReg was defined
                     vreg_def_cycle.insert(d, cycle as i32);
                 }
@@ -3713,7 +3744,7 @@ fn schedule_ssa_greedy_core(
                             overflow_select_fma.insert(op_id);
                             two_op_placed(
                                 &ops[force_idx], force_idx, cycle, &mut fma_carry, &overflow_two_op,
-                                &mut live_vregs, &mut live, &mut vreg_expiry_heap, &mut trace,
+                                &mut live_vregs, &mut live, &mut vreg_expiry_heap, trace,
                             );
                         }
                     }
@@ -3763,6 +3794,10 @@ fn schedule_ssa_greedy_core(
                         &mut vreg_expiry_heap,
                         trace,
                     );
+                    if overflow_two_op.borrow().contains(&force_idx) {
+                        let counted = write_groups.counted(dest_vreg);
+                        defer_two_op_dest(counted, cycle, &mut live, trace, &mut deferred_live);
+                    }
                     vreg_def_cycle.insert(dest_vreg, force_cycle);
                 }
 
