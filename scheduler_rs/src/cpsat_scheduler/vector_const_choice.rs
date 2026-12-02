@@ -1115,7 +1115,7 @@ mod cpsat_tests {
         use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
         use crate::kernel_builder::ssa_program::SsaProgram;
         use crate::kernel_builder::transform::interp;
-        use crate::types::{Engine, SlotVal};
+        use crate::types::{Engine, MemLocation, MemRegion, SlotVal};
 
         let mut emit = SsaEmitContext::new();
         emit.reserve_zero_vreg();
@@ -1125,6 +1125,7 @@ mod cpsat_tests {
         let b = emit.emit_valu(Opcode::Add, a, a);
         let c = emit.emit_valu(Opcode::Or, b, b);
         let address = emit.emit_const_choice(16);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
         emit.emit_vstore(address, c);
         let root_id = emit.ops[emit.vreg_def[&root]].id;
         let vector_index = emit.vreg_def[&vector];
