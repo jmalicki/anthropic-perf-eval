@@ -141,6 +141,46 @@ pub(crate) fn makespan_lower_bound(best_objective_bound: f64, objective_scale: O
     ((objective_at_least as i64).div_euclid(scale)) as usize
 }
 
+#[cfg(feature = "cpsat")]
+const WALL_BACKSTOP: &str = "wall-clock backstop";
+#[cfg(feature = "cpsat")]
+const EARLY_STOP: &str = "early stop";
+
+#[cfg(feature = "cpsat")]
+fn solve_stop(status: CpsatStatus, used: f64, budget: Option<f64>, elapsed: f64, backstop: f64) -> &'static str {
+    match status {
+        CpsatStatus::Optimal | CpsatStatus::Infeasible => "proved",
+        CpsatStatus::ModelInvalid => "invalid model",
+        // Interleaved search can account for a whole batch past both limits. In that
+        // case the response cannot establish a completed deterministic-budget run.
+        _ if elapsed >= backstop => WALL_BACKSTOP,
+        _ if budget.is_some_and(|budget| used >= budget) => "deterministic budget",
+        // The solver can stop below the configured wall limit. Without an explicit
+        // stop reason, an unexplained unproved response is still incomplete.
+        _ => EARLY_STOP,
+    }
+}
+
+#[cfg(all(test, feature = "cpsat"))]
+mod stop_tests {
+    use super::{solve_stop, CpsatStatus, EARLY_STOP, WALL_BACKSTOP};
+
+    #[test]
+    fn simultaneous_batch_overshoot_is_an_incomplete_wall_stop() {
+        let classify = |status, elapsed, used| solve_stop(status, used, Some(20.0), elapsed, 900.0);
+        assert_eq!(classify(CpsatStatus::Feasible, 950.59, 99.7733), WALL_BACKSTOP);
+        assert_eq!(classify(CpsatStatus::Unknown, 900.0, 19.0), WALL_BACKSTOP);
+        assert_eq!(classify(CpsatStatus::Feasible, 899.9, 21.0), "deterministic budget");
+        assert_eq!(classify(CpsatStatus::Unknown, 899.9, 19.0), EARLY_STOP);
+        assert_eq!(
+            solve_stop(CpsatStatus::Unknown, 0.143989887, Some(100.0), 0.098901, 0.1),
+            EARLY_STOP
+        );
+        assert_eq!(solve_stop(CpsatStatus::Feasible, 1.0, None, 0.09, 0.1), EARLY_STOP);
+        assert_eq!(classify(CpsatStatus::Infeasible, 950.59, 99.7733), "proved");
+    }
+}
+
 /// Solver parameters for one CP-SAT solve.
 ///
 /// # Arguments
@@ -4938,7 +4978,8 @@ pub fn schedule_ssa_cpsat(
         );
     }
     let (num_variables, num_constraints) = (model.proto().variables.len(), model.proto().constraints.len());
-    let response = if let Some(path) = std::env::var_os("CPSAT_REPLAY_DIR") {
+    let replay_dir = std::env::var_os("CPSAT_REPLAY_DIR");
+    let response = if let Some(path) = replay_dir.as_ref() {
         let path = std::path::Path::new(&path);
         let exported = std::fs::read(path.join("model.pb")).map_err(|e| format!("CP-SAT replay model: {e}"))?;
         if exported != prost::Message::encode_to_vec(model.proto()) {
@@ -4977,24 +5018,23 @@ pub fn schedule_ssa_cpsat(
     } else {
         model.solve_with_parameters(&params)
     };
+    let status: CpsatStatus = response.status().into();
+    let reported_stop = solve_stop(
+        status,
+        response.deterministic_time,
+        deterministic_budget,
+        response.wall_time,
+        time_limit_secs,
+    );
+    let stop = if replay_dir.is_some() {
+        "fixed replay"
+    } else if reported_stop == EARLY_STOP && stop_after_first_solution && status == CpsatStatus::Feasible {
+        "first solution"
+    } else {
+        reported_stop
+    };
     if window.is_some() {
-        eprintln!(
-            "[window probe]   solve: {:.1}s wall, {:.1} deterministic time",
-            response.wall_time, response.deterministic_time
-        );
-        let optimal = response.status() == cp_sat::proto::CpSolverStatus::Optimal
-            || response.status() == cp_sat::proto::CpSolverStatus::Infeasible;
-        let stop = if optimal {
-            "proved"
-        } else if response.wall_time >= time_limit_secs * 0.999
-            && deterministic_budget.map_or(true, |d| response.deterministic_time < d)
-        {
-            "wall-clock backstop"
-        } else if deterministic_budget.is_some_and(|d| response.deterministic_time >= d) {
-            "deterministic budget"
-        } else {
-            "other"
-        };
+        eprintln!("[window probe]   solve: {} at {} deterministic time", stop, response.deterministic_time);
         *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(super::window::WindowSolveStats {
             num_variables,
             num_constraints,
@@ -5004,20 +5044,12 @@ pub fn schedule_ssa_cpsat(
         });
     }
     let solve_time = start_time.elapsed().as_secs_f64();
-    // A deterministic budget only makes the run reproducible if the solve ended on it (or on
-    // optimality). If the wall-clock backstop fired first, how far the search got depended on
-    // machine load, so say so.
-    if let Some(dtime) = deterministic_budget {
-        if response.wall_time >= time_limit_secs * 0.999 && response.deterministic_time < dtime {
-            eprintln!(
-                "  WARNING: CP-SAT stopped on the wall-clock limit ({:.0}s) after {:.1} of {} deterministic time; \
-                 this result is not reproducible. Raise --cpsat-time-limit.",
-                time_limit_secs, response.deterministic_time, dtime
-            );
-        }
+    if matches!(stop, WALL_BACKSTOP | EARLY_STOP) {
+        eprintln!(
+            "  WARNING: CP-SAT {status}, incomplete at {} deterministic time ({stop}).",
+            response.deterministic_time
+        );
     }
-
-    let status: CpsatStatus = response.status().into();
 
     match status {
         CpsatStatus::Optimal | CpsatStatus::Feasible => {

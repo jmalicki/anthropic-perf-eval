@@ -25,6 +25,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 from cpsat_proto_ops import drop_named_constraints, index_ops, load_model, to_solver_model  # noqa: E402
+from solver_budget import budget_stop  # noqa: E402
 
 LP_WORKERS = ["default_lp", "fixed", "max_lp", "max_lp_sym", "pseudo_costs", "quick_restart", "reduced_costs"]
 FULL_WORKERS = LP_WORKERS + ["core", "no_lp", "quick_restart_no_lp"]
@@ -123,6 +124,7 @@ def main() -> int:
     r = s.response_proto
     name = s.status_name(st)
     ms = r.solution[names["makespan"]] if name in ("OPTIMAL", "FEASIBLE") else None
+    stop = budget_stop(name, r.deterministic_time, a.dtime, r.wall_time, a.wall)
     out = dict(
         model=a.model,
         preset=a.preset,
@@ -136,15 +138,10 @@ def main() -> int:
         status=name,
         makespan=ms,
         bound=r.best_objective_bound,
-        dtime=round(r.deterministic_time, 2),
+        dtime=r.deterministic_time,
         wall=round(r.wall_time, 1),
-        stopped_on=(
-            "optimal"
-            if name in ("OPTIMAL", "INFEASIBLE")
-            else "dtime"
-            if r.deterministic_time >= a.dtime * 0.98
-            else "wall-clock (not reproducible)"
-        ),
+        stopped_on="optimal" if stop == "proof" else stop,
+        complete=stop in ("proof", "dtime"),
         trajectory=traj,
     )
     print(json.dumps({k: v for k, v in out.items() if k != "trajectory"}))
