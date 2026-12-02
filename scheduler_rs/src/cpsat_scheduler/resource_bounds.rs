@@ -44,10 +44,12 @@
 //!     producer instead) only descendants that cannot be shifted are certain to run after
 //!     its completion, so only those are counted in its tail.
 //!
-//! Soundness of exactly this computation, against an encoding of the model's rows, is checked
-//! in `verification/resource_bounds.py` (`./scripts/test.sh proofs`), together with the
-//! variants that are not sound (full tails for shiftable ops, issue bounds for shifted
-//! ancestors).
+//! Soundness for every graph is proved by local lemmas in `verification/resource_bounds_class.py`
+//! (RBC1 to RBC8, Z3 with every size symbolic; the induction over the topological order that
+//! composes them is argued there). `verification/resource_bounds.py` tests the same
+//! computation on small random and crafted graphs against an encoding of the model's rows,
+//! together with the variants that are not sound (full tails for shiftable ops, issue bounds
+//! for shifted ancestors). Both run in `./scripts/test.sh proofs`.
 //!
 //! # Cost
 //!
@@ -230,6 +232,12 @@ pub(crate) fn resource_bounds(
     caps: &RowCaps,
 ) -> ResourceBounds {
     let n = ops.len();
+    // The lane bound of an optional vbroadcast below assumes it is never shifted itself
+    // (verification/resource_bounds_class.py, assumption A7 and RBC5-shiftable-vbroadcast).
+    debug_assert!(
+        shiftable.iter().all(|&i| ops[i].opcode != Opcode::Vbroadcast),
+        "resource_bounds: a vbroadcast is shiftable"
+    );
     let graph = Graph::new(ops);
     // A vbroadcast may be eliminated when its readers are shifted. Which ones qualify is
     // decided when the model is built; treating every vbroadcast as a candidate only weakens
