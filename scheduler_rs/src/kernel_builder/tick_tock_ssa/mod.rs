@@ -5,17 +5,18 @@
 //!
 //! ## Flow
 //!
-//! 1. `build()` - Emit SsaOps using VRegs (no concrete addresses)
-//! 2. `compute_ssa_dependencies()` - Only RAW dependencies (true data flow)
-//! 3. `schedule_ssa_greedy()` - Schedule with VALU→ALU shifting
-//! 4. `assign_addresses()` - Linear scan allocation based on live ranges
-//! 5. `lower_ssa_ops()` - Convert to concrete Ops (expanding shifted VALU ops)
+//! `build()` emits the SSA program (VRegs, no concrete addresses).
+//! `build_and_schedule_greedy()` and `build_and_schedule_cpsat()` run it through the pass
+//! pipeline in `kernel_builder/pipeline/` (the pass order is in that module's doc):
+//! dependencies (RAW data edges plus memory edges), DCE, scheduling (greedy, then for CP-SAT
+//! the per-section and whole-program solves), address assignment (`assign_addresses`), and
+//! lowering to concrete Ops (`lower_ssa_ops_with_shift`, which expands shifted VALU ops).
 
 use std::collections::{HashMap, HashSet};
 
 use crate::address_assign::AddressAssignmentResult;
 use crate::cpsat_scheduler::OptionalConstraintGroup;
-use crate::types::{Engine, MachineConfig, Op, Opcode, Operand, SsaId, SsaOp, UsageAccounting, VReg, VarType};
+use crate::types::{Engine, MachineConfig, Op, Opcode, Operand, SsaId, SsaOp, UsageAccounting, VReg};
 use crate::types::SlotVal;
 
 use super::config::{fma_multiplier, AccessEncoding, KernelConfig};
@@ -74,8 +75,8 @@ pub struct SsaScheduleResult {
     pub budget_exceeded: bool,
     /// Usage accounting: breakdown by round and var_type
     pub usage_accounting: UsageAccounting,
-    /// VReg metadata for liveness debugging: (var_type, phase, round)
-    pub vreg_metadata: HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)>,
+    /// VReg metadata for liveness debugging (see [`crate::address_assign::VRegMeta`])
+    pub vreg_metadata: HashMap<VReg, crate::address_assign::VRegMeta>,
     /// Individual ALU cycle assignments for shifted VALU ops (from CP-SAT)
     /// Maps op_id -> [cycle0, cycle1, ..., cycle7] (8 cycles, one per ALU op)
     pub shifted_alu_cycles: HashMap<usize, Vec<i32>>,
@@ -859,6 +860,19 @@ impl SsaTickTockKernelBuilder {
         self.instantiation.take().map(|inst| (self.config.spec.clone(), inst))
     }
 
+    /// What `ComputeDependenciesPass` checks stores against (`PipelineContext::memory_contract`):
+    /// the spec's contract and this benchmark's region map for the problem size.
+    pub fn store_contract(&self) -> crate::kernel_builder::pipeline::StoreContract {
+        let spec = &self.config.spec;
+        crate::kernel_builder::pipeline::StoreContract {
+            contract: spec.memory_contract.clone(),
+            regions: std::sync::Arc::new(crate::kernel_builder::memory_contract::benchmark::BenchmarkRegions {
+                n_nodes: spec.n_nodes,
+                batch_size: spec.batch_size,
+            }),
+        }
+    }
+
     /// Build the kernel, returning just the ops (convenience for tests).
     pub fn build_ops(&mut self) -> Vec<SsaOp> {
         self.build().ops
@@ -941,6 +955,7 @@ impl SsaTickTockKernelBuilder {
 
         let mut ctx = PipelineContext::new(program, config);
         ctx.tree_access = self.take_tree_access_transform_input();
+        ctx.memory_contract = Some(self.store_contract());
         ctx.run_greedy_pipeline(self.config.compiler.enable_ssa_dce).map_err(|e| {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);
@@ -1104,6 +1119,7 @@ impl SsaTickTockKernelBuilder {
         };
         let mut ctx = PipelineContext::new(program, config);
         ctx.tree_access = self.take_tree_access_transform_input();
+        ctx.memory_contract = Some(self.store_contract());
 
         // Phase 1: [Transforms] + Dependencies + DCE + Bounds + Greedy (via pipeline passes)
         if ctx.config.compiler.has_transforms() {

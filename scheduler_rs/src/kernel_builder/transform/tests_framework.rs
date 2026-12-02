@@ -129,15 +129,21 @@ fn test_index_transforms_keep_outputs_with_the_tree_extent_known() {
     // tests_interp runs without it. Same check with it.
     for rounds in [2, 12, 16] {
         for (label, spec) in super::tests_index::configs(rounds) {
-            for ts in [vec![TransformKind::PruneIndex], vec![TransformKind::ValuesOnly], vec![TransformKind::PruneIndex, TransformKind::ValuesOnly]] {
+            for ts in [
+                vec![TransformKind::PruneIndex],
+                vec![TransformKind::ValuesOnly],
+                vec![TransformKind::PruneIndex, TransformKind::ValuesOnly],
+            ] {
                 let p = raw_program(&spec);
                 let mut q = clone_program(&p);
                 for &t in &ts {
-                    let (next, outcome) = apply_transform_with(q, t, Some(spec.batch_size), Some(spec.n_nodes)).unwrap();
+                    let (next, outcome) =
+                        apply_transform_with(q, t, Some(spec.batch_size), Some(spec.n_nodes)).unwrap();
                     assert!(outcome.refused.is_none(), "{} {:?}: refused: {:?}", label, t, outcome.refused);
                     // values-only always has index stores to drop; prune-index has nothing to
                     // prune on a mirrored index.
-                    let expect_sites = t == TransformKind::ValuesOnly || spec.index_form != crate::kernel_builder::config::IndexForm::Mirrored;
+                    let expect_sites = t == TransformKind::ValuesOnly
+                        || spec.index_form != crate::kernel_builder::config::IndexForm::Mirrored;
                     assert_eq!(outcome.sites > 0, expect_sites, "{} {:?}: {}", label, t, outcome.summary);
                     q = next;
                 }
@@ -147,7 +153,12 @@ fn test_index_transforms_keep_outputs_with_the_tree_extent_known() {
                     assert_eq!(ao.1, bo.1, "{} {:?}: values", label, ts);
                     if ts.contains(&TransformKind::ValuesOnly) {
                         // The index stores are gone: the index memory keeps its initial zeros.
-                        assert!(ao.0.iter().all(|&i| i == 0), "{} {:?}: values-only must leave the index memory untouched", label, ts);
+                        assert!(
+                            ao.0.iter().all(|&i| i == 0),
+                            "{} {:?}: values-only must leave the index memory untouched",
+                            label,
+                            ts
+                        );
                     } else {
                         assert_eq!(ao.0, bo.0, "{} {:?}: indices", label, ts);
                     }
@@ -161,7 +172,14 @@ fn test_index_transforms_keep_outputs_with_the_tree_extent_known() {
 
 fn tiny(ops: Vec<SsaOp>, n: u32) -> SsaProgram {
     let vreg_def = ops.iter().filter_map(|o| o.dest.map(|d| (d, o.id))).collect();
-    SsaProgram { ops, vreg_def, vreg_count: n, const_alternatives: Vec::new(), zero_vreg: None, vector_group_lanes: Default::default() }
+    SsaProgram {
+        ops,
+        vreg_def,
+        vreg_count: n,
+        const_alternatives: Vec::new(),
+        zero_vreg: None,
+        vector_group_lanes: Default::default(),
+    }
 }
 
 fn konst(id: usize, d: VReg, k: i64) -> SsaOp {
@@ -173,11 +191,14 @@ fn konst(id: usize, d: VReg, k: i64) -> SsaOp {
 #[test]
 fn test_interp_refuses_a_scalar_operand_of_a_vector_op() {
     let (s, v, w) = (VReg::scalar(0), VReg::vector(1), VReg::vector(2));
-    let p = tiny(vec![
-        konst(0, s, 3),
-        SsaOp::new(1, Engine::Valu, Opcode::Vbroadcast, Some(v), vec![Operand::VReg(s)]),
-        SsaOp::new(2, Engine::Valu, Opcode::Add, Some(w), vec![Operand::VReg(v), Operand::VReg(s)]),
-    ], 3);
+    let p = tiny(
+        vec![
+            konst(0, s, 3),
+            SsaOp::new(1, Engine::Valu, Opcode::Vbroadcast, Some(v), vec![Operand::VReg(s)]),
+            SsaOp::new(2, Engine::Valu, Opcode::Add, Some(w), vec![Operand::VReg(v), Operand::VReg(s)]),
+        ],
+        3,
+    );
     let err = interp::run(&p, &mut vec![0; 16]).unwrap_err();
     assert!(err.contains("mixes widths"), "{}", err);
 }
@@ -193,13 +214,26 @@ fn test_interp_refuses_an_immediate_address() {
 #[test]
 fn test_interp_checks_both_select_lowerings() {
     // cond = 2 (not 0/1): vselect gives t, the multiply_add form 2*(t - f) + f; they disagree.
-    let (c, t, f, cv, tv, fv, out) =
-        (VReg::scalar(0), VReg::scalar(1), VReg::scalar(2), VReg::vector(3), VReg::vector(4), VReg::vector(5), VReg::vector(6));
+    let (c, t, f, cv, tv, fv, out) = (
+        VReg::scalar(0),
+        VReg::scalar(1),
+        VReg::scalar(2),
+        VReg::vector(3),
+        VReg::vector(4),
+        VReg::vector(5),
+        VReg::vector(6),
+    );
     let mut ops = vec![konst(0, c, 2), konst(1, t, 10), konst(2, f, 3)];
     for (i, (s, v)) in [(c, cv), (t, tv), (f, fv)].into_iter().enumerate() {
         ops.push(SsaOp::new(3 + i, Engine::Valu, Opcode::Vbroadcast, Some(v), vec![Operand::VReg(s)]));
     }
-    ops.push(SsaOp::new(6, Engine::Valu, Opcode::SelectChoice, Some(out), vec![Operand::VReg(cv), Operand::VReg(tv), Operand::VReg(fv)]));
+    ops.push(SsaOp::new(
+        6,
+        Engine::Valu,
+        Opcode::SelectChoice,
+        Some(out),
+        vec![Operand::VReg(cv), Operand::VReg(tv), Operand::VReg(fv)],
+    ));
     let err = interp::run(&tiny(ops.clone(), 7), &mut vec![0; 16]).unwrap_err();
     assert!(err.contains("lowerings disagree"), "{}", err);
     // cond = 1 with a delta that is t - f: they agree.

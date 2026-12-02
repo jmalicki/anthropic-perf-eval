@@ -9,6 +9,7 @@ import random
 from scripts.capture_public_kernel import check_bundles
 from upstream.tests import frozen_problem as frozen
 
+
 class CensusMachine(frozen.Machine):
     def __init__(self, *args):
         super().__init__(*args, n_cores=1)
@@ -47,7 +48,7 @@ def census(path, seed):
     machine.run()
     expected = list(frozen.reference_kernel2(mem.copy()))[-1]
     values_end = mem[6] + 256
-    if machine.mem[mem[6]:values_end] != expected[mem[6]:values_end]:
+    if machine.mem[mem[6] : values_end] != expected[mem[6] : values_end]:
         raise ValueError(f"frozen output mismatch at seed {seed}")
     counts = {
         engine: {op: count for (e, op), count in sorted(machine.slots.items()) if e == engine}
@@ -66,11 +67,11 @@ def census(path, seed):
         "engine_slots": {engine: sum(ops.values()) for engine, ops in counts.items()},
         "opcode_slots": counts,
         "arithmetic_idle": {
-            "first": machine.idle[0], "middle": sum(machine.idle[1:-3]), "last_three": machine.idle[-3:],
+            "first": machine.idle[0],
+            "middle": sum(machine.idle[1:-3]),
+            "last_three": machine.idle[-3:],
         },
-        "word_writes": {
-            region: sum(machine.words_written[i] for i in range(lo, hi)) for region, lo, hi in ranges
-        },
+        "word_writes": {region: sum(machine.words_written[i] for i in range(lo, hi)) for region, lo, hi in ranges},
     }
 
 

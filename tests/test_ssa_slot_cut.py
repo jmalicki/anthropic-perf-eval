@@ -29,8 +29,10 @@ def test_issued_graph_reads_prebundle_scratch_and_tracks_memory_version():
     lowered = [
         {"id": i, "cycle": tick, "engine": engine, "opcode": slot[0], "slot": slot}
         for i, (tick, engine, slot) in enumerate(
-            (tick, engine, slot) for tick, bundle in enumerate(bundles)
-            for engine, slots in bundle.items() for slot in slots
+            (tick, engine, slot)
+            for tick, bundle in enumerate(bundles)
+            for engine, slots in bundle.items()
+            for slot in slots
         )
     ]
     ssa = [{"id": row["id"], "engine": row["engine"], "opcode": row["opcode"]} for row in lowered]

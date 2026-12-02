@@ -16,6 +16,7 @@ optima, which were computed by a different program.
 Status handling: only OPTIMAL and INFEASIBLE count. Anything else raises: nothing is concluded from
 a timeout.
 """
+
 from __future__ import annotations
 
 import collections
@@ -161,10 +162,14 @@ def solve_assignment(inst, enc, upper=None, time_limit=60.0, det_time=60.0):
         return name, None, None
     if name != "OPTIMAL":
         raise Unproved(f"assignment {enc}: {name}")
-    sched = dict(encoding=dict(enc),
-                 ops={n: dict(cycle=sum(t for t, b in x[n].items() if s.Value(b)), shifted=bool(n in sh and s.Value(sh[n])))
-                      for n in need},
-                 addrs={k: (v if isinstance(v, int) else s.Value(v)) for k, v in addr.items()})
+    sched = dict(
+        encoding=dict(enc),
+        ops={
+            n: dict(cycle=sum(t for t, b in x[n].items() if s.Value(b)), shifted=bool(n in sh and s.Value(sh[n])))
+            for n in need
+        },
+        addrs={k: (v if isinstance(v, int) else s.Value(v)) for k, v in addr.items()},
+    )
     return name, s.Value(mk), sched
 
 

@@ -75,8 +75,7 @@ def test_public_861_successor_owner_boundary():
             assignment = {axis: (mask >> lane) & 1 for lane, axis in enumerate(route.axes)}
             frame = spec.resolve(layout, entry, assignment=assignment)
             direct = expected_effects(entry, layout, [payload] * 8, mask, payload, route=False)
-            frame.check(entry, direct, {"following-owner": payload},
-                        store_addresses=frame.writes["following-owner"])
+            frame.check(entry, direct, {"following-owner": payload}, store_addresses=frame.writes["following-owner"])
             assert frame.writes["following-owner"].start == layout.bases["bank"] - (1 - (mask & 1))
 
 

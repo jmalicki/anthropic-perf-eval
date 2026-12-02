@@ -26,6 +26,9 @@ dev = [
     "pytest-timeout>=2.0.0",
     "z3-solver>=4.12.0",
     "maturin>=1.0,<2.0",
+    # Lint, format, type check (pinned: a new version can change findings; bump on purpose).
+    "ruff==0.17.6",
+    "ty==1.0.0",
 ]
 
 [tool.pytest.ini_options]
@@ -46,3 +49,122 @@ packages = ["solver", "verification", "problem.py", "perf_takehome.py"]
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+# ---------------------------------------------------------------------------
+# Lint, format and type check (pre-commit: .pre-commit-config.yaml; local: ./scripts/test.sh lint;
+# CI: the lint job added by #249)
+# ---------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+# Vendored upstream harness: never edited (checksummed in upstream/SHA256SUMS).
+extend-exclude = [
+    "upstream",
+    # Agent worktrees are untracked checkouts of this repository inside it.
+    ".claude/worktrees",
+]
+# Apply the excludes to paths given on the command line too (pre-commit passes file names).
+force-exclude = true
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+# Baseline: style families the tree does not pass yet. Each is removed here by the PR that
+# fixes it (one PR per family), so the list only shrinks.
+extend-ignore = [
+    "E402",  # module-import-not-at-top-of-file (scripts that set sys.path first)
+    "E701",  # multiple-statements-on-one-line-colon
+    "E702",  # multiple-statements-on-one-line-semicolon
+    "E731",  # lambda-assignment
+    "E741",  # ambiguous-variable-name
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Upstream-mirror files are kept textually close to upstream (re-export shims included).
+"frozen_problem.py" = ["F401"]
+"perf_takehome.py" = ["F401"]
+"tests/submission_tests.py" = ["E401", "F401", "F841"]
+# Research areas are owned by the study workers; linted, but not held to the baseline yet.
+"scripts/research/**" = ["E401", "F401", "F841"]
+"docs/research/**" = ["E401", "F401", "F841"]
+# Re-export kept on purpose (see the import's comment).
+"scripts/emission_group_record_choices.py" = ["F401"]
+# Unused locals whose right-hand side can raise: removing them changes which inputs fail
+# (cleanup audit, RISKY-NOT-NOW). Decide per site, then drop the entry.
+"scripts/check_broadcast_overwrites.py" = ["F841"]
+"scripts/compare_depth3_tree_value.py" = ["F841"]
+"scripts/critical_chain.py" = ["F841"]
+"scripts/debug_validation_trace.py" = ["F841"]
+"scripts/extract_convergence_milestones.py" = ["F841"]
+"scripts/quantify_schedule_hypotheses.py" = ["F841"]
+"scripts/trace_scratch_addresses.py" = ["F841"]
+"solver/control_dispatch/paths.py" = ["F841"]
+"verification/makespan_rows.py" = ["F841"]
+# Dead module awaiting the user's decision (closed PR #237).
+"solver/shift_analysis.py" = ["F401", "F841"]
+"verification/precedence_fixpoint.py" = ["E722"]
+
+[tool.ruff.format]
+# Not enforced until the one-off reformat PR lands (its SHA goes in .git-blame-ignore-revs).
+quote-style = "double"
+# Python code blocks in Markdown docs are left as written. The upstream-mirror files stay
+# textually close to upstream.
+exclude = ["*.md", "problem.py", "perf_takehome.py", "frozen_problem.py", "tests/submission_tests.py"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.terminal]
+# The baseline below turns today's errors into warnings; they must not fail the run.
+error-on-warning = false
+
+[tool.ty.src]
+# Gradual: directories join this list once they pass.
+include = ["solver", "verification", "kernel_build_args.py", "generate_ssa_kernel.py", "scripts/reduced_ladder.py"]
+
+[tool.ty.analysis]
+# scheduler_rs is a PyO3 extension without stubs. ortools' typing covers only the snake_case
+# CP-SAT API; our models use the CamelCase aliases (Add, NewIntVar, ...), which work at runtime.
+# Drop "ortools.**" once those call sites use the snake_case names.
+replace-imports-with-any = ["scheduler_rs", "scheduler_rs.**", "ortools.**"]
+
+# Baseline: files with type errors today report them as warnings (exit 0). A file leaves this
+# list in the PR that fixes it; files not listed are checked at full severity.
+[[tool.ty.overrides]]
+include = [
+    "kernel_build_args.py",
+    "solver/control_dispatch/joint.py",
+    "solver/control_dispatch/switch.py",
+    "solver/count_bounds/acceptance.py",
+    "solver/count_bounds/affine_constant_views.py",
+    "solver/count_bounds/bounds.py",
+    "solver/count_bounds/from_ssa.py",
+    "solver/count_bounds/packet_half_select.py",
+    "solver/count_bounds/providers.py",
+    "solver/count_bounds/replay.py",
+    "solver/count_bounds/stage1.py",
+    "solver/count_bounds/stage2.py",
+    "solver/count_bounds/validate.py",
+    "solver/witnessed_region.py",
+    "verification/instruction_ledger.py",
+    "verification/kernel_dataflow.py",
+    "verification/memory_alias.py",
+    "verification/packet_layout_frame.py",
+    "verification/rewrites.py",
+    "verification/ssa_equivalence.py",
+    "verification/verify.py",
+    "verification/window_rows_proof.py",
+]
+
+[tool.ty.overrides.rules]
+invalid-argument-type = "warn"
+invalid-assignment = "warn"
+invalid-explicit-return = "warn"
+lost-keyword-for-regular-parameter = "warn"
+missing-attribute = "warn"
+missing-union-attribute = "warn"
+no-matching-overload = "warn"
+not-iterable = "warn"
+not-subscriptable = "warn"
+unresolved-reference = "warn"
+unsupported-operator = "warn"

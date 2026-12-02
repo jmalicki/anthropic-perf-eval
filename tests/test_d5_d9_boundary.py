@@ -53,14 +53,20 @@ def test_new_payload_lane_must_reach_the_consumer_before_the_bundle():
 
 
 def test_c5_is_priced_only_for_the_replaced_restoration():
-    native = {"header": 7, "tails": [
-        {"round": 8, "item": 0, "encoding": HashEncoding.LAZY, "restore": [{"owner": "replaced"}]},
-        {"round": 9, "item": 0, "encoding": HashEncoding.LAZY, "restore": [{"owner": "retained"}]},
-    ]}
+    native = {
+        "header": 7,
+        "tails": [
+            {"round": 8, "item": 0, "encoding": HashEncoding.LAZY, "restore": [{"owner": "replaced"}]},
+            {"round": 9, "item": 0, "encoding": HashEncoding.LAZY, "restore": [{"owner": "retained"}]},
+        ],
+    }
     rows = [{"round": rnd, "item": 0, "kind": "tail true from e^C5"} for rnd in (8, 9)]
     donor = {"boundary": {"tails": rows}}
     assert port_state_cost(native, donor) == {
-        "added_lanes": 1, "added_d8_lanes": 1, "retained_lanes": 1, "retained_d9_lanes": 1,
+        "added_lanes": 1,
+        "added_d8_lanes": 1,
+        "retained_lanes": 1,
+        "retained_d9_lanes": 1,
     }
     with pytest.raises(ValueError, match="coverage"):
         port_state_cost(native, {"boundary": {"tails": rows[:1]}})
@@ -73,6 +79,8 @@ def test_c5_is_priced_only_for_the_replaced_restoration():
 
 def test_c5_cannot_fold_into_an_affine_retune_of_the_last_fma():
     assert tail_fma_obstruction() == {
-        "constraint_words": (0, 1, 4), "affine": 0xB55AFA4F, "required": 0xB55AFA57,
+        "constraint_words": (0, 1, 4),
+        "affine": 0xB55AFA4F,
+        "required": 0xB55AFA57,
     }
     assert tail_fma_obstruction(0) is None

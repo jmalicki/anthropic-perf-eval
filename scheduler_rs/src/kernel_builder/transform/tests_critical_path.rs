@@ -6,8 +6,8 @@
 //! rejected with named reasons.
 
 use super::critical_path::{
-    apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
-    SelectXorRule,
+    apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites,
+    SelectXorRounds, SelectXorRule,
 };
 use super::graph::SsaGraph;
 use super::rule::Rule;
@@ -15,7 +15,8 @@ use super::tests::{canonical_ops, clone_program, first_difference, flow90_plan, 
 use super::tests_index::{dce, stale_alternatives, with_flags};
 use super::tests_interp::outputs;
 use crate::kernel_builder::config::{
-    AccessEncoding, CachedSelect, IndexEarlyTerms, IndexForm, ProblemSpec, SelectBitSource, SelectXorPushdown, TransformKind,
+    AccessEncoding, CachedSelect, IndexEarlyTerms, IndexForm, ProblemSpec, SelectBitSource, SelectXorPushdown,
+    TransformKind,
 };
 use crate::kernel_builder::pipeline::passes::transform::apply_transform_with;
 use crate::kernel_builder::SsaProgram;
@@ -42,9 +43,12 @@ fn path_flow90_plan(spec: &ProblemSpec) -> Vec<Vec<AccessEncoding>> {
         .map(|(r, entry)| match entry {
             serde_json::Value::String(s) => vec![named(s); spec.n_groups()],
             serde_json::Value::Object(m) => {
-                let counts = (r, m.len(), m.get("gather").and_then(|v| v.as_u64()), m.get("bits").and_then(|v| v.as_u64()));
+                let counts =
+                    (r, m.len(), m.get("gather").and_then(|v| v.as_u64()), m.get("bits").and_then(|v| v.as_u64()));
                 assert_eq!(counts, (4, 2, Some(12), Some(20)));
-                (0..spec.n_groups()).map(|g| if g < 12 { AccessEncoding::Gather } else { AccessEncoding::Bits }).collect()
+                (0..spec.n_groups())
+                    .map(|g| if g < 12 { AccessEncoding::Gather } else { AccessEncoding::Bits })
+                    .collect()
             }
             other => panic!("unexpected plan entry {:?}", other),
         })
@@ -54,7 +58,13 @@ fn path_flow90_plan(spec: &ProblemSpec) -> Vec<Vec<AccessEncoding>> {
 /// The emission of the best kernels without the three rewrites: merged hash, mirrored index,
 /// the index-bit plan (`flow90.json`) or the path-bit plan with path bits.
 fn best(path: bool) -> ProblemSpec {
-    let m = ProblemSpec { rounds: 16, index_form: IndexForm::Mirrored, merge_hash_stages: true, values_only: false, ..Default::default() };
+    let m = ProblemSpec {
+        rounds: 16,
+        index_form: IndexForm::Mirrored,
+        merge_hash_stages: true,
+        values_only: false,
+        ..Default::default()
+    };
     if path {
         ProblemSpec { access_plan: Some(path_flow90_plan(&m)), select_bit_source: SelectBitSource::Path, ..m }
     } else {
@@ -63,7 +73,14 @@ fn best(path: bool) -> ProblemSpec {
 }
 
 fn mirrored(rounds: usize, cached: CachedSelect, depth: u32) -> ProblemSpec {
-    ProblemSpec { rounds, index_form: IndexForm::Mirrored, cached_select: cached, tree_reduce_max_depth: depth, values_only: false, ..Default::default() }
+    ProblemSpec {
+        rounds,
+        index_form: IndexForm::Mirrored,
+        cached_select: cached,
+        tree_reduce_max_depth: depth,
+        values_only: false,
+        ..Default::default()
+    }
 }
 
 fn encoding(spec: &ProblemSpec, r: usize, g: usize) -> AccessEncoding {
@@ -73,7 +90,9 @@ fn encoding(spec: &ProblemSpec, r: usize, g: usize) -> AccessEncoding {
 /// Sites the emitter rewrites for `t` in `spec`, counted from the plan.
 fn expected_sites(spec: &ProblemSpec, t: TransformKind) -> usize {
     let groups = spec.n_groups();
-    let pairs = |pred: &dyn Fn(usize, usize) -> bool| (0..spec.rounds).map(|r| (0..groups).filter(|&g| pred(r, g)).count()).sum::<usize>();
+    let pairs = |pred: &dyn Fn(usize, usize) -> bool| {
+        (0..spec.rounds).map(|r| (0..groups).filter(|&g| pred(r, g)).count()).sum::<usize>()
+    };
     // An update n' = multiply_add(n, 2, bit) of a known index (mirrored form).
     let madd_update = |r: usize| {
         let d = spec.round_depth(r);
@@ -82,7 +101,11 @@ fn expected_sites(spec: &ProblemSpec, t: TransformKind) -> usize {
     let final_sites = if !spec.values_only && madd_update(spec.rounds - 1) { groups } else { 0 };
     let pushdown = |mode: SelectXorPushdown| {
         let s = ProblemSpec { select_xor_pushdown: mode, ..spec.clone() };
-        pairs(&|r, g| encoding(&s, r, g).cached_select().map_or(false, |m| s.select_xor_pushdown_applies(Some(r), s.round_depth(r), m)))
+        pairs(&|r, g| {
+            encoding(&s, r, g)
+                .cached_select()
+                .map_or(false, |m| s.select_xor_pushdown_applies(Some(r), s.round_depth(r), m))
+        })
     };
     match t {
         ReassociateGatherXor => pairs(&|r, g| encoding(spec, r, g) == AccessEncoding::Gather),
@@ -162,7 +185,11 @@ fn check(spec: &ProblemSpec, transforms: &[TransformKind], label: &str) -> Parit
         label,
         transforms.iter().map(|t| t.as_str()).collect::<Vec<_>>(),
         a.ops.len(),
-        if raw_diff.is_none() { "identical".to_string() } else { format!("differs: {}", raw_diff.as_deref().unwrap_or("")) },
+        if raw_diff.is_none() {
+            "identical".to_string()
+        } else {
+            format!("differs: {}", raw_diff.as_deref().unwrap_or(""))
+        },
         stale,
         summaries.join("\n  ")
     );
@@ -204,7 +231,11 @@ fn test_gather_xor_parity() {
     for rounds in [6, 16] {
         let d = ProblemSpec { rounds, values_only: false, ..Default::default() };
         check(&d, &[ReassociateGatherXor], &format!("{}r default", rounds));
-        check(&ProblemSpec { merge_hash_stages: true, ..d.clone() }, &[ReassociateGatherXor], &format!("{}r merged", rounds));
+        check(
+            &ProblemSpec { merge_hash_stages: true, ..d.clone() },
+            &[ReassociateGatherXor],
+            &format!("{}r merged", rounds),
+        );
         check(&mirrored(rounds, CachedSelect::Standard, 3), &[ReassociateGatherXor], &format!("{}r mirrored", rounds));
         check(&mirrored(rounds, CachedSelect::Bits, 3), &[ReassociateGatherXor], &format!("{}r mirrored bits", rounds));
     }
@@ -217,7 +248,11 @@ fn test_gather_xor_parity() {
 #[test]
 fn test_gather_xor_parity_is_exact_before_dce() {
     // Nothing dies and no constant is created: the raw programs are equal too.
-    let p = check(&ProblemSpec { rounds: 6, values_only: false, ..Default::default() }, &[ReassociateGatherXor], "6r default");
+    let p = check(
+        &ProblemSpec { rounds: 6, values_only: false, ..Default::default() },
+        &[ReassociateGatherXor],
+        "6r default",
+    );
     assert!(p.raw_exact);
 }
 
@@ -227,14 +262,22 @@ fn test_index_early_parity() {
         // 6 rounds end at depth 5 after gathering at 4 and 5; 16 rounds end at depth 4 after
         // the wrap; 4 rounds end at a cached depth (no gather at all with depth 4 cached).
         for rounds in [4, 6, 16] {
-            for (mode, name) in [(CachedSelect::Standard, "standard"), (CachedSelect::Bits, "bits"), (CachedSelect::BitsFlow, "bits-flow")] {
+            for (mode, name) in [
+                (CachedSelect::Standard, "standard"),
+                (CachedSelect::Bits, "bits"),
+                (CachedSelect::BitsFlow, "bits-flow"),
+            ] {
                 for depth in [3, 4] {
                     let spec = mirrored(rounds, mode, depth);
                     check(&spec, &[t], &format!("{}r mirrored {} d{}", rounds, name, depth));
                 }
             }
         }
-        check(&ProblemSpec { merge_hash_stages: true, ..mirrored(16, CachedSelect::Bits, 3) }, &[t], "16r mirrored bits merged");
+        check(
+            &ProblemSpec { merge_hash_stages: true, ..mirrored(16, CachedSelect::Bits, 3) },
+            &[t],
+            "16r mirrored bits merged",
+        );
     }
 }
 
@@ -271,7 +314,13 @@ fn test_first_pass_and_all_differ_only_after_the_wrap() {
 fn test_best_kernel_configurations_each_rule() {
     for (path, name) in [(false, "flow90 index"), (true, "path_flow90 path")] {
         let spec = best(path);
-        for t in [ReassociateGatherXor, IndexEarlyFinal, IndexEarlyFirstGather, SelectXorPushdownFirstPass, SelectXorPushdownAll] {
+        for t in [
+            ReassociateGatherXor,
+            IndexEarlyFinal,
+            IndexEarlyFirstGather,
+            SelectXorPushdownFirstPass,
+            SelectXorPushdownAll,
+        ] {
             check(&spec, &[t], name);
         }
     }
@@ -300,7 +349,8 @@ fn test_second_settings_together_in_any_order() {
 #[test]
 fn test_rules_find_nothing_where_the_flags_are_errors() {
     // No mirrored index: no update n' = 2n + bit under a SUB.
-    let zero_based = ProblemSpec { rounds: 16, cached_select: CachedSelect::Bits, values_only: false, ..Default::default() };
+    let zero_based =
+        ProblemSpec { rounds: 16, cached_select: CachedSelect::Bits, values_only: false, ..Default::default() };
     for t in [IndexEarlyFinal, IndexEarlyFirstGather] {
         assert_eq!(apply(raw_program(&zero_based), &zero_based, t).1, 0);
     }
@@ -341,7 +391,13 @@ fn assert_same_outputs(before: &SsaProgram, after: &SsaProgram, spec: &ProblemSp
 
 #[test]
 fn test_rules_preserve_outputs() {
-    let all = [ReassociateGatherXor, IndexEarlyFinal, IndexEarlyFirstGather, SelectXorPushdownFirstPass, SelectXorPushdownAll];
+    let all = [
+        ReassociateGatherXor,
+        IndexEarlyFinal,
+        IndexEarlyFirstGather,
+        SelectXorPushdownFirstPass,
+        SelectXorPushdownAll,
+    ];
     // 13 rounds: past the wrap (height 10), so `all` and `first-pass` differ, and the last
     // round is at depth 1 (a final site); batch 32 keeps the interpreter fast.
     let small = |mode| ProblemSpec { batch_size: 32, ..mirrored(13, mode, 3) };
@@ -364,7 +420,9 @@ fn test_select_xor_leaves_standard_selection_alone() {
     // round XOR reads that. `sel ^ K` is an XOR of a SelectChoice only it reads, but its other
     // operand is a broadcast, not the round value: not a site (the flag is an error here).
     let spec = ProblemSpec { rounds: 13, batch_size: 32, values_only: false, ..Default::default() };
-    assert!(ProblemSpec { select_xor_pushdown: SelectXorPushdown::All, ..spec.clone() }.check_critical_path_options().is_err());
+    assert!(ProblemSpec { select_xor_pushdown: SelectXorPushdown::All, ..spec.clone() }
+        .check_critical_path_options()
+        .is_err());
     let p = raw_program(&spec);
     let (found, rejected) = sites(&SelectXorRule { rounds: SelectXorRounds::All }, &p);
     assert!(found.is_empty());
@@ -379,9 +437,17 @@ fn test_select_xor_leaves_standard_selection_alone() {
 
 #[test]
 fn test_every_rule_applied_twice_finds_no_site_the_second_time() {
-    let all = [ReassociateGatherXor, IndexEarlyFinal, IndexEarlyFirstGather, SelectXorPushdownFirstPass, SelectXorPushdownAll];
+    let all = [
+        ReassociateGatherXor,
+        IndexEarlyFinal,
+        IndexEarlyFirstGather,
+        SelectXorPushdownFirstPass,
+        SelectXorPushdownAll,
+    ];
     // 13 rounds: select rounds before and after the wrap, gathers, a final site.
-    for (label, mode) in [("standard", CachedSelect::Standard), ("bits", CachedSelect::Bits), ("bits-flow", CachedSelect::BitsFlow)] {
+    for (label, mode) in
+        [("standard", CachedSelect::Standard), ("bits", CachedSelect::Bits), ("bits-flow", CachedSelect::BitsFlow)]
+    {
         let spec = ProblemSpec { batch_size: 32, ..mirrored(13, mode, 3) };
         for t in all {
             let (once, first, _) = apply(raw_program(&spec), &spec, t);
@@ -408,8 +474,16 @@ fn test_older_rules_after_these_give_the_same_program() {
     // R16 and R18 do not depend on the index form, so they can run before or after the rules
     // that change it; either order must give one program, with the outputs kept.
     let mine = [ReassociateGatherXor, SelectXorPushdownAll];
-    let base = ProblemSpec { rounds: 6, batch_size: 32, cached_select: CachedSelect::Bits, values_only: false, ..Default::default() };
-    for older in [vec![HashMerge, MirrorIndex, SelectBitsPath], vec![PruneIndex, HashMerge], vec![SelectBitsPath, MirrorIndex]] {
+    let base = ProblemSpec {
+        rounds: 6,
+        batch_size: 32,
+        cached_select: CachedSelect::Bits,
+        values_only: false,
+        ..Default::default()
+    };
+    for older in
+        [vec![HashMerge, MirrorIndex, SelectBitsPath], vec![PruneIndex, HashMerge], vec![SelectBitsPath, MirrorIndex]]
+    {
         let run = |order: Vec<TransformKind>| {
             let mut p = raw_program(&base);
             for t in order {
@@ -549,7 +623,8 @@ fn test_index_early_needs_the_multiplier_two() {
     let g = graph(&p);
     let one = p.ops.iter().filter_map(|o| o.dest).find(|&d| d.is_vector() && g.broadcast_const(d) == Some(1)).unwrap();
     let update = found[0].update;
-    let two = p.ops[update].srcs.iter().position(|s| s.as_vreg().map_or(false, |v| g.broadcast_const(v) == Some(2))).unwrap();
+    let two =
+        p.ops[update].srcs.iter().position(|s| s.as_vreg().map_or(false, |v| g.broadcast_const(v) == Some(2))).unwrap();
     drop(g);
     p.ops[update].srcs[two] = Operand::VReg(one);
     let (after, rejected) = sites(&rule, &p);
@@ -578,8 +653,10 @@ fn test_index_early_site_kinds_are_read_from_the_ops() {
         op.region = None;
         op.source_info = None;
     }
-    let tagged: Vec<usize> = sites(&IndexEarlyRule { sites: IndexEarlySites::FirstGather }, &p).0.iter().map(|s| s.sub).collect();
-    let untagged: Vec<usize> = sites(&IndexEarlyRule { sites: IndexEarlySites::FirstGather }, &bare).0.iter().map(|s| s.sub).collect();
+    let tagged: Vec<usize> =
+        sites(&IndexEarlyRule { sites: IndexEarlySites::FirstGather }, &p).0.iter().map(|s| s.sub).collect();
+    let untagged: Vec<usize> =
+        sites(&IndexEarlyRule { sites: IndexEarlySites::FirstGather }, &bare).0.iter().map(|s| s.sub).collect();
     assert_eq!(tagged, untagged);
 }
 
@@ -796,9 +873,15 @@ fn test_rules_refuse_non_ssa_input() {
     let dup = p.ops.iter().find(|o| o.engine == Engine::Valu && o.dest.is_some()).unwrap().clone();
     p.ops.push(SsaOp { id: p.ops.len(), ..dup });
     for t in [ReassociateGatherXor, IndexEarlyFirstGather, SelectXorPushdownAll] {
-        let (q, outcome) = apply_transform_with(clone_program(&p), t, Some(spec.batch_size), Some(spec.n_nodes)).unwrap();
+        let (q, outcome) =
+            apply_transform_with(clone_program(&p), t, Some(spec.batch_size), Some(spec.n_nodes)).unwrap();
         assert_eq!(outcome.sites, 0, "{:?}", t);
-        assert!(outcome.refused.as_deref().map_or(false, |r| r.contains("more than once")), "{:?}: {:?}", t, outcome.refused);
+        assert!(
+            outcome.refused.as_deref().map_or(false, |r| r.contains("more than once")),
+            "{:?}: {:?}",
+            t,
+            outcome.refused
+        );
         assert!(canonical_ops(&q) == canonical_ops(&p));
     }
 }
@@ -806,11 +889,18 @@ fn test_rules_refuse_non_ssa_input() {
 #[test]
 fn test_first_pass_needs_the_tree_size() {
     let spec = small();
-    let err = apply_transform_with(raw_program(&spec), SelectXorPushdownFirstPass, Some(spec.batch_size), None).err().unwrap();
+    let err = apply_transform_with(raw_program(&spec), SelectXorPushdownFirstPass, Some(spec.batch_size), None)
+        .err()
+        .unwrap();
     assert!(err.contains("tree size"), "{}", err);
-    let err = apply_transform_with(raw_program(&spec), SelectXorPushdownFirstPass, Some(spec.batch_size), Some(usize::MAX)).err().unwrap();
+    let err =
+        apply_transform_with(raw_program(&spec), SelectXorPushdownFirstPass, Some(spec.batch_size), Some(usize::MAX))
+            .err()
+            .unwrap();
     assert!(err.contains("representable size"), "{}", err);
-    let err = apply_transform_with(raw_program(&spec), SelectXorPushdownFirstPass, Some(spec.batch_size), Some(10)).err().unwrap();
+    let err = apply_transform_with(raw_program(&spec), SelectXorPushdownFirstPass, Some(spec.batch_size), Some(10))
+        .err()
+        .unwrap();
     assert!(err.contains("not a full binary tree"), "{}", err);
 }
 
@@ -850,17 +940,84 @@ fn test_early_branch_bit_matches_the_hash_tail_without_tags() {
     assert_eq!(second.n_sites(), 0);
 
     let graph = graph(&baseline);
-    let candidate = EarlyBranchBitRule.propose(&graph).into_iter()
-        .find(|p| EarlyBranchBitRule.match_site(&graph, p).is_ok()).unwrap();
+    let candidate = EarlyBranchBitRule
+        .propose(&graph)
+        .into_iter()
+        .find(|p| EarlyBranchBitRule.match_site(&graph, p).is_ok())
+        .unwrap();
     let (shift, mask) = {
         let bit = &graph.ops[candidate.ops[0]];
         let hash = graph.def_op(bit.srcs[0].as_vreg().unwrap()).unwrap();
-        let shift = hash.srcs.iter().filter_map(|s| graph.def_index(s.as_vreg()?))
-            .find(|&i| graph.ops[i].opcode == Opcode::Shr).unwrap();
+        let shift = hash
+            .srcs
+            .iter()
+            .filter_map(|s| graph.def_index(s.as_vreg()?))
+            .find(|&i| graph.ops[i].opcode == Opcode::Shr)
+            .unwrap();
         (shift, bit.srcs[1].clone())
     };
     drop(graph);
     baseline.ops[shift].srcs[1] = mask;
     let graph = self::graph(&baseline);
     assert!(EarlyBranchBitRule.match_site(&graph, &candidate).is_err());
+}
+
+// ----------------------------------------------------------------------------
+// R28: hash-tail-fold
+// ----------------------------------------------------------------------------
+
+use super::critical_path::{apply_hash_tail_fold, HashTailFoldRule};
+use crate::kernel_builder::config::STAGE5_XOR_CONST;
+
+/// Values-only programs: the output values agree with the reference and between the programs.
+fn assert_same_values(before: &SsaProgram, after: &SsaProgram, spec: &ProblemSpec, label: &str) {
+    let seeds = [1u64, 7, 12345];
+    let (b, a) = (outputs(before, spec, &seeds), outputs(after, spec, &seeds));
+    for (k, ((b_out, expected), (a_out, _))) in b.iter().zip(&a).enumerate() {
+        assert_eq!(
+            b_out.1, expected.1,
+            "{}: the input program disagrees with the reference (seed {})",
+            label, seeds[k]
+        );
+        assert_eq!(a_out.1, b_out.1, "{}: values differ (seed {})", label, seeds[k]);
+    }
+}
+
+/// Values-only output contract: the last round's lazy hash word is read by the final restore
+/// only (its branch bit is emitted but dead), so every group has one site; nothing else in the
+/// program has the shape. The raw program (before dead code elimination) is what the pipeline
+/// hands the rule.
+#[test]
+fn test_hash_tail_fold_sites_are_the_final_restores() {
+    let spec = ProblemSpec { values_only: true, ..small() };
+    let p = raw_program(&spec);
+    let (found, rejected) = sites(&HashTailFoldRule, &p);
+    assert_eq!(found.len(), spec.n_groups(), "rejections: {:?}", rejected);
+    let k = STAGE5_XOR_CONST;
+    for s in &found {
+        assert_eq!(graph(&p).broadcast_const(s.k), Some(k));
+        let late = graph(&p).def_op(s.late).unwrap();
+        assert_eq!(late.opcode, Opcode::Shr);
+    }
+    let (q, report) = apply_hash_tail_fold(clone_program(&p), &HashTailFoldRule, |_| true).unwrap();
+    assert!(report.refused.is_none(), "{:?}", report.refused);
+    assert_eq!(report.n_sites(), spec.n_groups());
+    // Same live op count; the dead branch bits that read the removed lazy words are dropped.
+    assert_eq!(dce(&q).ops.len(), dce(&p).ops.len(), "same op count after dead code elimination");
+    assert_same_values(&p, &q, &spec, "hash-tail-fold");
+    // Applied twice: the folded form has no lazy word left to fold.
+    let (again, _) = sites(&HashTailFoldRule, &q);
+    assert!(again.is_empty());
+}
+
+/// Full output: the final index needs the last branch bit, so the lazy word has two readers
+/// and the rule rewrites nothing.
+#[test]
+fn test_hash_tail_fold_respects_the_sole_reader_guard() {
+    let spec = small();
+    assert!(!spec.values_only);
+    let p = dce(&raw_program(&spec));
+    let (found, rejected) = sites(&HashTailFoldRule, &p);
+    assert!(found.is_empty(), "{} sites", found.len());
+    assert!(rejected.iter().any(|r| r.contains("sole-reader guard")));
 }

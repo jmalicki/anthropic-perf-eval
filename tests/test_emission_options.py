@@ -460,3 +460,108 @@ def test_stats_report_transform_sites(tmp_path):
     # 2 rounds: no wrap round, so prune-index has one site per group (round 0's update).
     rep, _ = build(tmp_path, 2, transform=["prune-index", "values-only"])
     assert rep["transform_sites"] == [("prune-index", BATCH // 8), ("values-only", BATCH // 8)]
+
+
+def test_bits_flow_pairs_broadcast_high_and_emit_no_delta(tmp_path):
+    """`cached_pair_high="broadcast"`: a bits-flow level's leaf pair is two broadcasts (base, high): no delta broadcast, no
+    scalar subtraction and no `base + delta` add, and its leaf selects are plain SelectChoices
+    (their FMA form shares `high - base` per pair as a CP-SAT CSE group). 3 rounds select at
+    depths 1 and 2 (3 pairs): 3 x 9 = 27 lanes fewer than the delta form."""
+    _, sched = build(tmp_path, 3, cached_select="bits-flow", tree_reduce_max_depth=2, cached_pair_high="broadcast")
+    _, default = build(tmp_path, 3, cached_select="bits-flow", tree_reduce_max_depth=2)
+    # The default (sum) form is unchanged: one `base + delta` add and one delta subtraction per pair.
+    default_setup = [o for o in default["ssa_ops"] if (o.get("region") or {}).get("kind") == "cached_level_setup"]
+    assert sum(o["opcode"] == "+" and o["dest"].endswith("_v") for o in default_setup) == 3
+    setup = [o for o in sched["ssa_ops"] if (o.get("region") or {}).get("kind") == "cached_level_setup"]
+    assert sum(o["opcode"] == "vbroadcast" for o in setup) == 1 + 2 * 3  # root + (base, high) x 3
+    assert not any(o["opcode"] in ("+", "-") and o["engine"] in ("alu", "valu") and o["dest"].endswith("_v")
+                   for o in setup)
+    assert not any(o["opcode"] == "-" for o in setup)
+    assert any(o["opcode"] == "select_choice" for o in sched["ssa_ops"])
+
+
+@pytest.mark.parametrize("rounds", [3, 6])
+def test_default_pair_form_is_the_broadcast_form_plus_exactly_the_delta_ops(tmp_path, rounds):
+    """Default (`sum`) op list, exactly and in order: it is the `broadcast` op list with, per
+    leaf pair, the delta's scalar subtraction and the `base + delta` add in place of the
+    `vbroadcast(t1)` of `high`, and the leaf selects reading the shared delta (one-op FMA form).
+    Nothing else differs, so the default emission is the pre-#257 one (also checked byte for
+    byte against pre-change builds at r2/b16, r3/b64, r4/b64, r4/b256 when the PR was made)."""
+    opts = dict(cached_select="bits-flow", tree_reduce_max_depth=2, merge_hash_stages=True,
+                index_form="mirrored", select_bit_source="path")
+    _, default = build(tmp_path, rounds, **opts)
+    _, bcast = build(tmp_path, rounds, cached_pair_high="broadcast", **opts)
+
+    def setup(o):
+        return (o.get("region") or {}).get("kind") == "cached_level_setup"
+
+    def key(o):
+        return (o["opcode"], o["engine"], (o.get("region") or {}).get("kind"), o.get("var_type"),
+                (o.get("source_info") or {}).get("phase"), (o.get("source_info") or {}).get("round"))
+
+    # Default: drop each pair's `t1 - t0` (scalar ALU) and turn `base + delta` (VALU add) into
+    # the high broadcast it equals; drop the delta broadcast (the vbroadcast right before it).
+    seq = []
+    pairs = 0
+    for o in default["ssa_ops"]:
+        if setup(o) and o["opcode"] == "-" and o["engine"] == "alu":
+            pairs += 1
+            continue
+        if setup(o) and o["opcode"] == "+" and o["dest"].endswith("_v"):
+            assert seq[-1][0] == "vbroadcast"  # the delta broadcast
+            seq[-1] = ("vbroadcast",) + seq[-1][1:]
+            continue
+        seq.append(key(o))
+    assert pairs == 3
+    assert seq == [key(o) for o in bcast["ssa_ops"]]
+    # Leaf selects: shared-delta (one-op FMA form) by default, plain (two-op) with broadcast.
+    fma_ops = lambda s: sorted(o["select_fma_vector_ops"] for o in s["ssa_ops"] if o["opcode"] == "select_choice")
+    assert fma_ops(default).count(1) - fma_ops(bcast).count(1) == fma_ops(bcast).count(2) - fma_ops(default).count(2)
+
+
+@pytest.mark.parametrize("rounds", [3, 6])
+def test_vector_constants_transform_replaces_small_constant_broadcasts(tmp_path, rounds):
+    _vector_constants_build(tmp_path, rounds)
+
+
+def test_vector_constants_read_overlaps_a_live_value(tmp_path):
+    """At 6 rounds some value lives in scratch words 1..7 at the ones op's cycle and the
+    kernel is still PROVED and PASSED: the `z == z` read does not depend on those words."""
+    foreign = _vector_constants_build(tmp_path, 6)
+    assert foreign, "no live value at words 1..7 when the ones op reads them: the case is not exercised"
+
+
+def _vector_constants_build(tmp_path, rounds):
+    """`--transform vector-constants`: the broadcasts of 1, 2, 3, 9, 16, 19, 33, -3, -7 become
+    VALU ops rooted at one `z == z` (no LOAD or FLOW root); PROVED and PASSED (`build`)."""
+    small = {1, 2, 3, 9, 16, 19, 33, 2**32 - 3, 2**32 - 7}
+    _, base = build(tmp_path, rounds, merge_hash_stages=True)
+    _, sched = build(tmp_path, rounds, merge_hash_stages=True, transform=["vector-constants"])
+
+    def broadcast_values(s):
+        value = {o["dest"]: o["srcs"][0]["Imm"] % 2**32 for o in s["ssa_ops"]
+                 if o["opcode"] == "const_choice"}
+        out = []
+        for o in s["ssa_ops"]:
+            if o["opcode"] == "vbroadcast" and "VReg" in o["srcs"][0]:
+                v = value.get(f"v{o['srcs'][0]['VReg']['id']}_s")
+                if v is not None:
+                    out.append(v)
+        return out
+
+    assert small & set(broadcast_values(base))
+    assert not small & set(broadcast_values(sched))
+    ones = [o for o in sched["ssa_ops"] if o["opcode"] == "==" and o["engine"] in ("valu", "alu")
+            and not o["dep_ids"]]
+    assert len(ones) == 1
+    # The ones op reads scratch words 0..8, but only the zero VReg (word 0) is its operand:
+    # words 1..7 are ordinary allocations, not reserved and not kept live by it. PROVED above
+    # (`build`) is the check that matters when another value is live there at the read.
+    read_at = ones[0]["cycle"]
+    foreign = [v for v in sched["vregs"] if v["id"] != 0 and not v["is_dead"]
+               and v["address"] is not None and v["address"] < 8 and v["address"] + v["size_words"] > 1
+               and v["interval_start"] <= read_at <= v["interval_end"]]
+    occupied_after = [v for v in sched["vregs"] if v["id"] != 0 and v["address"] is not None
+                      and 1 <= v["address"] < 8]
+    assert occupied_after, "words 1..7 are allocated to other values (not reserved for the ones read)"
+    return foreign

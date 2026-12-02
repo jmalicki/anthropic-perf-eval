@@ -125,7 +125,7 @@ def trace_dependencies(tape: dict, seed: int, outputs: range):
         for target, node in written:  # slot order: a later slot's write wins
             last[target] = node
     values = memory[6]
-    if machine.mem[values:values + tape["batch_size"]] != expected[values:values + tape["batch_size"]]:
+    if machine.mem[values : values + tape["batch_size"]] != expected[values : values + tape["batch_size"]]:
         raise ValueError(f"seed {seed}: the full tape differs from the frozen reference")
     roots = {last[("memory", values + i)] for i in outputs}
     return producers, roots
@@ -178,11 +178,13 @@ def check(tape: dict, bundles: list[dict], groups: int, seeds) -> int:
         machine.run()
         values = memory[6]
         n = groups * VLEN
-        if machine.mem[values:values + n] != expected[values:values + n]:
+        if machine.mem[values : values + n] != expected[values : values + n]:
             raise ValueError(f"seed {seed}: sliced program values differ from the reference")
         if cycles is not None and machine.cycle != cycles:
             raise ValueError("straight-line program changed length between inputs")
         cycles = machine.cycle
+    if cycles is None:
+        raise ValueError("checking a slice requires at least one replay seed")
     return cycles
 
 
@@ -198,11 +200,21 @@ def conservative_graph(bundles: list[dict]):
         for engine in ENGINES:
             for slot in bundle.get(engine, ()):
                 writes, reads = slot_effects(engine, slot)
-                ops.append(KOp(len(ops), b, engine, list(slot),
-                               [a + i for a, w in reads for i in range(w)],
-                               [a + i for a, w in writes for i in range(w)],
-                               mem="load" if engine == "load" and slot[0] != "const" else
-                               "store" if engine == "store" else None))
+                ops.append(
+                    KOp(
+                        len(ops),
+                        b,
+                        engine,
+                        list(slot),
+                        [a + i for a, w in reads for i in range(w)],
+                        [a + i for a, w in writes for i in range(w)],
+                        mem="load"
+                        if engine == "load" and slot[0] != "const"
+                        else "store"
+                        if engine == "store"
+                        else None,
+                    )
+                )
     edges, raw = scratch_edges(ops)
     memory = {}
     mem_ops = [op for op in ops if op.mem]
@@ -237,7 +249,14 @@ def counts(bundles) -> dict:
 MEMORY_ORDERS = ("alias", "program")
 
 
-def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128)), memory: str = "alias") -> dict:
+def measure(
+    tape: dict,
+    groups: int,
+    *,
+    check_seeds=tuple(range(10_000, 10_128)),
+    memory: str = "alias",
+    try_reallocation: bool = False,
+) -> dict:
     """memory="alias": scratch and memory edges from scripts.kernel_lift.lift on the thinned
     program (memory edges only where Z3 finds the addresses can be equal, Assumption A).
     memory="program": exact scratch edges, memory ops in program order wherever a store is
@@ -246,6 +265,8 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
     from scripts.reschedule_kernel import emit, greedy
     from verification.memory_alias import MemLayout
 
+    if try_reallocation and memory != "alias":
+        raise ValueError("scratch reallocation requires alias-based memory dependencies")
     kept, traced = slice_tape(tape, groups)
     thinned = thinned_program(tape, kept)
     thinned_cycles = check(tape, thinned, groups, check_seeds)
@@ -259,18 +280,25 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
     rescheduled = emit(graph, start)
     rescheduled_cycles = check(tape, rescheduled, groups, check_seeds)
     reallocated = None
-    if memory == "alias":
+    if try_reallocation:
         from scripts.research.slice_realloc import AllocationError, reallocate
 
         try:
-            fresh = reallocate(thinned, MemLayout.from_metadata(tape))
-            reallocated = {"cycles": check(tape, fresh["bundles"], groups, check_seeds),
-                           "issues": counts(fresh["bundles"]), "words_used": fresh["words_used"],
-                           "kept_orderings": fresh["kept_orderings"]}
-        except (AllocationError, ValueError, IndexError) as exc:  # best effort: inherited stays checked
+            fresh = reallocate(graph)
+            bundles = fresh["bundles"]
+            reallocated = {
+                "cycles": check(tape, bundles, groups, check_seeds),
+                "issues": counts(bundles),
+                "words_used": fresh["words_used"],
+                "kept_orderings": fresh["kept_orderings"],
+            }
+        except (AllocationError, ValueError, IndexError) as exc:
             reallocated = {"error": f"{type(exc).__name__}: {exc}"}
     return {
-        "groups": groups, "kept_slots": len(kept), "traced_inputs": traced, "memory_order": memory,
+        "groups": groups,
+        "kept_slots": len(kept),
+        "traced_inputs": traced,
+        "memory_order": memory,
         "check_seeds": [check_seeds[0], check_seeds[-1], len(check_seeds)],
         "thinned": {"cycles": thinned_cycles, "issues": counts(thinned)},
         "rescheduled": {"cycles": rescheduled_cycles, "issues": counts(rescheduled)},
@@ -281,8 +309,9 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
         # write-after-read/write ordering that the inherited scratch addresses impose, so it
         # bounds every re-allocation of the same ops (the scratch limit is not enforced).
         "value_critical_path": max(asap(value_dependency_graph(graph))) + 1,
-        "reallocated": reallocated,
         "rescheduled_bundles": rescheduled,
+        "thinned_bundles": thinned,
+        **({"reallocated": reallocated} if try_reallocation else {}),
     }
 
 
@@ -292,21 +321,32 @@ def main(argv=None) -> int:
     parser.add_argument("--groups", type=int, nargs="+", default=[4])
     parser.add_argument("--memory", choices=MEMORY_ORDERS, default="alias")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--reallocate", action="store_true", help="also try a new scratch allocation and replay it")
     args = parser.parse_args(argv)
+    if args.reallocate and args.memory != "alias":
+        parser.error("--reallocate requires --memory alias")
     tape = json.loads(args.tape.read_text())
     rows = []
     for g in args.groups:
         if not 1 <= g <= tape["batch_size"] // VLEN:
             parser.error("--groups must be between 1 and batch_size/8")
-        row = measure(tape, g, memory=args.memory)
+        row = measure(tape, g, memory=args.memory, try_reallocation=args.reallocate)
         bundles = row.pop("rescheduled_bundles")
+        row.pop("thinned_bundles")
         rows.append(row)
         print(json.dumps(row), flush=True)
         if args.out:
             args.out.mkdir(parents=True, exist_ok=True)
-            (args.out / f"{args.tape.stem}.g{g}.kernel.json").write_text(json.dumps(
-                {"forest_height": tape["forest_height"], "batch_size": tape["batch_size"],
-                 "rounds": tape["rounds"], "instrs": bundles}))
+            (args.out / f"{args.tape.stem}.g{g}.kernel.json").write_text(
+                json.dumps(
+                    {
+                        "forest_height": tape["forest_height"],
+                        "batch_size": tape["batch_size"],
+                        "rounds": tape["rounds"],
+                        "instrs": bundles,
+                    }
+                )
+            )
     return 0
 
 

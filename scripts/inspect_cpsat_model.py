@@ -19,15 +19,14 @@ import sys
 
 # Ensure project root is on path
 import os
+
 _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _root not in sys.path:
     sys.path.insert(0, _root)
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Inspect a CP-SAT model exported on INFEASIBLE (.pb binary)"
-    )
+    parser = argparse.ArgumentParser(description="Inspect a CP-SAT model exported on INFEASIBLE (.pb binary)")
     parser.add_argument(
         "model_pb",
         help="Path to exported model file (e.g. cpsat_infeasible_model.pb)",

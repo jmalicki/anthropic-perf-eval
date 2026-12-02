@@ -79,7 +79,12 @@ pub fn apply_tree_access_selection(
         // At the root every bit-driven encoding is the one shared root vector.
         let root_alias = spec.round_depth(r) == 0 && plan[r].iter().all(|e| e.cached_select().is_some());
         if !choice(r) && plan[r] != canonical[r] && !root_alias {
-            return Err(format!("round {} (depth {}) has no choice: it must be {:?}", r, spec.round_depth(r), canonical[r][0]));
+            return Err(format!(
+                "round {} (depth {}) has no choice: it must be {:?}",
+                r,
+                spec.round_depth(r),
+                canonical[r][0]
+            ));
         }
     }
     if let Some((p, e)) = inst.rejections.first() {
@@ -224,7 +229,9 @@ pub fn apply_tree_access_selection(
                 .filter(|&i| {
                     live[i]
                         && ops[i].opcode == Opcode::Vbroadcast
-                        && ops[i].region.map_or(false, |t| t.kind == RegionKind::CachedLevelSetup && t.depth == Some(d as u32))
+                        && ops[i]
+                            .region
+                            .map_or(false, |t| t.kind == RegionKind::CachedLevelSetup && t.depth == Some(d as u32))
                 })
                 .collect();
             if let [first, next, ..] = broadcasts.as_slice() {
@@ -284,13 +291,8 @@ pub fn apply_tree_access_selection(
             vreg_def.entry(d).or_insert(i);
         }
     }
-    let (ops, vreg_def, const_alternatives) = eliminate_ssa_dead_code(
-        ops,
-        &mut vreg_def,
-        &mut program.const_alternatives,
-        program.zero_vreg,
-        Some(&lanes),
-    );
+    let (ops, vreg_def, const_alternatives) =
+        eliminate_ssa_dead_code(ops, &mut vreg_def, &mut program.const_alternatives, program.zero_vreg, Some(&lanes));
     // 5. Vector groups of removed ops: keep a group only if its key (a decomposed vector) or
     // one of its lanes (an assembled group) is still defined. Address assignment gives every
     // entry of the map an interval, so a dead group would reserve 8 words.

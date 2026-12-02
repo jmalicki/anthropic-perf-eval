@@ -127,6 +127,7 @@ def _encode(ops, horizon):
             for j in range(LANES):
                 s.add(Implies(Not(shift[i]), lane[i][j] == c[i]))
             s.add(Implies(shift[i], c[i] == lane[i][0]))
+
     # Result ready times.
     def ready(p):
         kind = ops[p][0]
@@ -163,8 +164,10 @@ def _encode(ops, horizon):
     occupy = {e: [[] for _ in range(horizon + 1)] for e in CAPS}
     for i, (kind, _) in enumerate(ops):
         for t in range(horizon + 1):
+
             def at(x):
                 return If(x == t, 1, 0)
+
             if kind == "valu":
                 occupy["valu"][t].append(at(c[i]))
             elif kind == "valu_shift":
@@ -248,6 +251,7 @@ def _row_violations(ops, M, terms, tail_counts_own_cycle=False, bucket=2, vb_lat
     lane_max = terms["lane_max"]
     buckets = max(head) // bucket + 1
     if buckets >= 2:
+
         def finish_terms(i):
             kind = ops[i][0]
             out = [(c[i], 0)]
@@ -315,8 +319,12 @@ def _check(name, seeds, with_vb, tail_counts_own_cycle=False, bucket=2, vb_laten
             break
         if outcome != unsat:
             # A timeout proves nothing: report it, and the runner fails the check.
-            return name, "unknown", time.time() - start, {"graphs": len(seeds), "unresolved_seed": seed,
-                                                           "reason": s.reason_unknown()}
+            return (
+                name,
+                "unknown",
+                time.time() - start,
+                {"graphs": len(seeds), "unresolved_seed": seed, "reason": s.reason_unknown()},
+            )
     result = "sat" if found else "unsat"
     return name, result, time.time() - start, {"graphs": len(seeds), "counterexample": found}
 
@@ -350,9 +358,21 @@ def check_vbroadcast_latency_one_unsound(ctx=None):
 MAKESPAN_ROW_CHECKS = [
     ("MR1-rows-sound", "Makespan rows (constant, literal, bucketed) hold in every schedule", check_rows_sound),
     ("MR2-rows-sound-bucket-1", "Makespan rows hold with one-cycle buckets", check_rows_sound_bucket_1),
-    ("MR3-rows-sound-with-vbroadcast", "Makespan rows hold with an eliminable vbroadcast", check_rows_sound_with_vbroadcast),
-    ("MR1-old-tail-definition", "A tail that counts the op's own cycle gives an unsound row (SAT)", check_old_tail_definition_unsound),
-    ("MR3-vbroadcast-latency-1", "Latency 1 out of an eliminable vbroadcast gives an unsound row (SAT)", check_vbroadcast_latency_one_unsound),
+    (
+        "MR3-rows-sound-with-vbroadcast",
+        "Makespan rows hold with an eliminable vbroadcast",
+        check_rows_sound_with_vbroadcast,
+    ),
+    (
+        "MR1-old-tail-definition",
+        "A tail that counts the op's own cycle gives an unsound row (SAT)",
+        check_old_tail_definition_unsound,
+    ),
+    (
+        "MR3-vbroadcast-latency-1",
+        "Latency 1 out of an eliminable vbroadcast gives an unsound row (SAT)",
+        check_vbroadcast_latency_one_unsound,
+    ),
 ]
 
 EXPECT_SAT = {"MR1-old-tail-definition", "MR3-vbroadcast-latency-1"}
@@ -366,5 +386,7 @@ if __name__ == "__main__":
         _, result, secs, stats = fn()
         want = "sat" if name in EXPECT_SAT else "unsat"
         failed += result != want
-        print(f"{'PASS' if result == want else 'FAIL'} [{name}] {desc}: {result} ({secs:.1f}s) {stats.get('counterexample') or ''}")
+        print(
+            f"{'PASS' if result == want else 'FAIL'} [{name}] {desc}: {result} ({secs:.1f}s) {stats.get('counterexample') or ''}"
+        )
     sys.exit(1 if failed else 0)

@@ -51,9 +51,7 @@ impl Pass for ConstChoiceHintPass {
             let flow_used = *cycle_flow.get(&c).unwrap_or(&0);
             // Flow has slack and Load is tight → use AddImm (Flow). At most one per cycle (Flow limit 1).
             if flow_used < flow_limit && load_used >= load_limit {
-                ctx.greedy_decisions
-                    .const_choice_encoding
-                    .insert(op.id, ConstChoiceEncoding::AddImm);
+                ctx.greedy_decisions.const_choice_encoding.insert(op.id, ConstChoiceEncoding::AddImm);
                 flipped += 1;
                 if let Some(v) = cycle_load.get_mut(&c) {
                     *v = v.saturating_sub(1);
@@ -124,9 +122,7 @@ impl Pass for SelectChoiceHintPass {
             let valu_used = *cycle_valu.get(&c).unwrap_or(&0);
             let flow_used = *cycle_flow.get(&c).unwrap_or(&0);
             if valu_used >= valu_limit && flow_used < flow_limit {
-                ctx.greedy_decisions
-                    .select_choice_encoding
-                    .insert(op.id, SelectChoiceEncoding::Fma);
+                ctx.greedy_decisions.select_choice_encoding.insert(op.id, SelectChoiceEncoding::Fma);
                 flipped += 1;
                 if let Some(v) = cycle_valu.get_mut(&c) {
                     *v = v.saturating_sub(1);
@@ -248,22 +244,12 @@ impl Pass for ScheduleWithFixedChoicesPass {
             || ctx.config.bounds.greedy_use_full_bounds;
 
         let bounds_usage = match ctx.bounds.as_ref() {
-            Some(b) if use_full_bounds => GreedyBoundsUsage::Full {
-                asap: &b.asap,
-                alap: &b.alap,
-            },
-            Some(b) => GreedyBoundsUsage::PolicyOnly {
-                asap: &b.asap,
-                alap: &b.alap,
-            },
+            Some(b) if use_full_bounds => GreedyBoundsUsage::Full { asap: &b.asap, alap: &b.alap },
+            Some(b) => GreedyBoundsUsage::PolicyOnly { asap: &b.asap, alap: &b.alap },
             None => GreedyBoundsUsage::None,
         };
 
-        let vgl = if ctx.vector_group_lanes.is_empty() {
-            None
-        } else {
-            Some(&ctx.vector_group_lanes)
-        };
+        let vgl = if ctx.vector_group_lanes.is_empty() { None } else { Some(&ctx.vector_group_lanes) };
         let enable_capacity_deferral = ctx.config.bounds.enable_capacity_deferral;
 
         // Clone so we can pass refs while scheduler may read; scheduler must not overwrite greedy_decisions
@@ -281,26 +267,31 @@ impl Pass for ScheduleWithFixedChoicesPass {
         let shape = ctx.config.compiler.greedy_shape();
         let mut shifted_lane_cycles = std::collections::HashMap::new();
         let greedy_budget = ctx.greedy_budget();
-        let ((cycles, budget_exceeded, peak_live), _agreement) =
+        let (ssa_greedy::GreedyOutcome { cycles, budget_exceeded, peak_live }, _agreement) =
             ssa_greedy::schedule_ssa_greedy_shaped(
                 &mut ctx.ops,
-                enable_valu_shift,
-                &mut dummy_shifted,
-                greedy_budget,
-                Some(&mut dummy_select_fma),
-                Some(&mut ctx.greedy_decisions.select_sub_cycles),
-                Some(&mut ctx.greedy_decisions.select_fma_cycles),
-                Some(&mut dummy_add_imm),
-                &bounds_usage,
-                &*strategy,
-                vgl,
-                enable_capacity_deferral,
-                false, // not fixed to load; we use the encoding map
-                false,
-                false,
-                Some(&fixed_const),
-                Some(&fixed_shifted),
-                Some(&fixed_select),
+                ssa_greedy::GreedyRunConfig {
+                    enable_valu_shift,
+                    scratch_budget: greedy_budget,
+                    bounds_usage: &bounds_usage,
+                    strategy: &*strategy,
+                    vector_group_lanes: vgl,
+                    enable_capacity_deferral,
+                },
+                ssa_greedy::GreedyRecords {
+                    shifted_ops: &mut dummy_shifted,
+                    select_choice_fma_ops: Some(&mut dummy_select_fma),
+                    select_sub_cycles: Some(&mut ctx.greedy_decisions.select_sub_cycles),
+                    select_fma_cycles: Some(&mut ctx.greedy_decisions.select_fma_cycles),
+                    const_add_imm_ops: Some(&mut dummy_add_imm),
+                },
+                // The three flags stay false: the encoding maps fix every choice.
+                ssa_greedy::GreedyFixedChoices {
+                    fixed_const_choice_encoding: Some(&fixed_const),
+                    fixed_shifted_ops: Some(&fixed_shifted),
+                    fixed_select_choice_encoding: Some(&fixed_select),
+                    ..Default::default()
+                },
                 &mut diagnostics,
                 &shape,
                 &mut shifted_lane_cycles,

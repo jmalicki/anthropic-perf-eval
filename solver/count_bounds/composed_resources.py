@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 
-from .providers import Port, Problem, Provider, Setup, Work, _by_id, _check_work
+from .providers import Port, Problem, Provider, Work, _by_id, _check_work
 
 
 _CAPACITY = (60, 2, 2, 1)
@@ -43,15 +43,24 @@ def _sum(work):
 def _check(atoms, alternatives, setups):
     alternatives = _by_id(alternatives)
     setups = _by_id(setups)
-    for value in (*atoms.values(), *(row.work for row in alternatives.values()),
-                  *(row.work for row in setups.values())):
+    for value in (
+        *atoms.values(),
+        *(row.work for row in alternatives.values()),
+        *(row.work for row in setups.values()),
+    ):
         _check_work(value)
     for row in alternatives.values():
-        if (not row.family or not row.owns or len(set(row.owns)) != len(row.owns)
-                or set(row.owns) - atoms.keys() or len(set(row.setup)) != len(row.setup)
-                or set(row.setup) - setups.keys() or row.id in row.conflicts
-                or len(set(row.conflicts)) != len(row.conflicts)
-                or set(row.conflicts) - alternatives.keys()):
+        if (
+            not row.family
+            or not row.owns
+            or len(set(row.owns)) != len(row.owns)
+            or set(row.owns) - atoms.keys()
+            or len(set(row.setup)) != len(row.setup)
+            or set(row.setup) - setups.keys()
+            or row.id in row.conflicts
+            or len(set(row.conflicts)) != len(row.conflicts)
+            or set(row.conflicts) - alternatives.keys()
+        ):
             raise ValueError(f"invalid ownership or dependency for {row.id!r}")
     return alternatives, setups
 
@@ -62,18 +71,28 @@ def cover_problem(atoms, alternatives, setups=()):
     owned = {atom for row in alternatives for atom in row.owns}
     ports = {atom: Port(f"issue:{atom}", "physical-resource-ownership") for atom in sorted(owned)}
     baseline = tuple(f"keep:{atom}" for atom in ports)
-    direct = tuple(Provider(f"keep:{atom}", (), (port,), atoms[atom])
-                   for atom, port in ports.items())
+    direct = tuple(Provider(f"keep:{atom}", (), (port,), atoms[atom]) for atom, port in ports.items())
     pairs = {tuple(sorted((row.id, other))) for row in alternatives for other in row.conflicts}
-    exclusions = {pair: Port(f"exclusive:{pair}", "mutually-exclusive-rewrites")
-                  for pair in sorted(pairs)}
+    exclusions = {pair: Port(f"exclusive:{pair}", "mutually-exclusive-rewrites") for pair in sorted(pairs)}
     replacements = tuple(
-        Provider(f"replace:{row.id}", (), tuple(ports[atom] for atom in row.owns)
-                 + tuple(port for pair, port in exclusions.items() if row.id in pair), row.work, row.setup)
+        Provider(
+            f"replace:{row.id}",
+            (),
+            tuple(ports[atom] for atom in row.owns)
+            + tuple(port for pair, port in exclusions.items() if row.id in pair),
+            row.work,
+            row.setup,
+        )
         for row in choices.values()
     )
-    return Problem((), tuple(ports.values()), direct + replacements, baseline, tuple(setups),
-                   _sum([work for atom, work in atoms.items() if atom not in owned]))
+    return Problem(
+        (),
+        tuple(ports.values()),
+        direct + replacements,
+        baseline,
+        tuple(setups),
+        _sum([work for atom, work in atoms.items() if atom not in owned]),
+    )
 
 
 def _price(work, price):
@@ -81,9 +100,11 @@ def _price(work, price):
 
 
 def _digest(atoms, alternatives, setups):
-    data = (sorted((a, w.resources()) for a, w in atoms.items()),
-            sorted((a.id, a.family, a.owns, a.work.resources(), a.setup, a.conflicts) for a in alternatives),
-            sorted((s.id, s.work.resources()) for s in setups))
+    data = (
+        sorted((a, w.resources()) for a, w in atoms.items()),
+        sorted((a.id, a.family, a.owns, a.work.resources(), a.setup, a.conflicts) for a in alternatives),
+        sorted((s.id, s.work.resources()) for s in setups),
+    )
     return hashlib.sha256(json.dumps(data, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -115,14 +136,23 @@ def verify_credit(atoms, alternatives, setups, certificate, *, horizon):
         used_setups[setup] += amount
     conflicts = set()
     for a, b, amount in certificate["conflict_prices"]:
-        if (a not in choices or b not in choices or a >= b or (a, b) in conflicts
-                or b not in choices[a].conflicts and a not in choices[b].conflicts):
+        if (
+            a not in choices
+            or b not in choices
+            or a >= b
+            or (a, b) in conflicts
+            or b not in choices[a].conflicts
+            and a not in choices[b].conflicts
+        ):
             raise ValueError("invalid conflict price")
         conflicts.add((a, b))
         credits[a] += amount
         credits[b] += amount
-    all_amounts = (*weights.values(), *(row[-1] for row in certificate["allowances"]),
-                   *(row[-1] for row in certificate["conflict_prices"]))
+    all_amounts = (
+        *weights.values(),
+        *(row[-1] for row in certificate["allowances"]),
+        *(row[-1] for row in certificate["conflict_prices"]),
+    )
     if any(type(x) is not int or x < 0 for x in all_amounts):
         raise ValueError("prices and allowances must be nonnegative integers")
     for setup, amount in used_setups.items():
@@ -135,8 +165,13 @@ def verify_credit(atoms, alternatives, setups, certificate, *, horizon):
     upper = sum(weights.values()) + sum(row[-1] for row in certificate["conflict_prices"])
     work = _price(_sum(list(atoms.values())), price)
     capacity = sum(a * b for a, b in zip(_CAPACITY, price))
-    return {"base_work": work, "capacity_per_cycle": capacity, "credit_upper": upper,
-            "min_remaining_work": work - upper, "uncovered_at_horizon": max(0, work - upper - capacity * horizon)}
+    return {
+        "base_work": work,
+        "capacity_per_cycle": capacity,
+        "credit_upper": upper,
+        "min_remaining_work": work - upper,
+        "uncovered_at_horizon": max(0, work - upper - capacity * horizon),
+    }
 
 
 def derive_credit(atoms, alternatives, setups=(), *, price=(1, 0, 0, 0)):
@@ -147,21 +182,25 @@ def derive_credit(atoms, alternatives, setups=(), *, price=(1, 0, 0, 0)):
     if len(price) != 4 or not any(price) or any(type(x) is not int or x < 0 for x in price):
         raise ValueError("resource price must be nonzero and nonnegative")
     model = cp_model.CpModel()
-    max_price = max((_price(_sum([atoms[a] for a in row.owns]), price)
-                     for row in alternatives), default=0)
-    priced = {a: model.new_int_var(0, max_price, a)
-              for a in sorted({a for row in alternatives for a in row.owns})}
+    max_price = max((_price(_sum([atoms[a] for a in row.owns]), price) for row in alternatives), default=0)
+    priced = {a: model.new_int_var(0, max_price, a) for a in sorted({a for row in alternatives for a in row.owns})}
     pairs = sorted({tuple(sorted((row.id, other))) for row in alternatives for other in row.conflicts})
     conflicts = {pair: model.new_int_var(0, max_price, f"conflict:{pair}") for pair in pairs}
-    allowances = {(row.id, name): model.new_int_var(0, _price(setup_by_id[name].work, price), f"{row.id}:{name}")
-                  for row in alternatives for name in row.setup}
+    allowances = {
+        (row.id, name): model.new_int_var(0, _price(setup_by_id[name].work, price), f"{row.id}:{name}")
+        for row in alternatives
+        for name in row.setup
+    }
     for name, spec in setup_by_id.items():
         model.add(sum(var for (_, setup), var in allowances.items() if setup == name) <= _price(spec.work, price))
     for row in alternatives:
         gross = sum(_price(atoms[a], price) for a in row.owns) - _price(row.work, price)
-        model.add(sum(priced[a] for a in row.owns)
-                  + sum(var for pair, var in conflicts.items() if row.id in pair)
-                  + sum(allowances[row.id, name] for name in row.setup) >= gross)
+        model.add(
+            sum(priced[a] for a in row.owns)
+            + sum(var for pair, var in conflicts.items() if row.id in pair)
+            + sum(allowances[row.id, name] for name in row.setup)
+            >= gross
+        )
     model.minimize(sum(priced.values()) + sum(conflicts.values()))
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1

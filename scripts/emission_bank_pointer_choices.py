@@ -14,15 +14,28 @@ CALIBRATION = Path(__file__).resolve().parents[1] / "docs/studies/stage1-bank-po
 COVERAGE_CALIBRATION = CALIBRATION.with_name("stage1-packet-coverage-calibration.json")
 MODES = ("off", "scalar", "window", "window-flow")
 PROFILE_OPTIONS = ("raw_root_groups", "shallow_packet_groups", "pack_xor_prefix", "affine_packet_limit")
-VARIED_OPTIONS = frozenset((
-    "packet_levels", "packet_third_level_groups", "packet_grandchild_bank_limit",
-    "deep_pointer_mode", "deep_pointer_prefix", "pure_cse_classes", "pure_cse_signature", "transform",
-))
+VARIED_OPTIONS = frozenset(
+    (
+        "packet_levels",
+        "packet_third_level_groups",
+        "packet_grandchild_bank_limit",
+        "deep_pointer_mode",
+        "deep_pointer_prefix",
+        "pure_cse_classes",
+        "pure_cse_signature",
+        "transform",
+    )
+)
 
 
 def point(trial):
-    return (trial.third_level_groups, trial.bank_limit, MODES.index(trial.pointer_mode),
-            -1 if trial.pointer_start is None else trial.pointer_start, trial.pointer_limit)
+    return (
+        trial.third_level_groups,
+        trial.bank_limit,
+        MODES.index(trial.pointer_mode),
+        -1 if trial.pointer_start is None else trial.pointer_start,
+        trial.pointer_limit,
+    )
 
 
 def calibration_tables(rows, packet_groups):
@@ -42,9 +55,11 @@ def calibration_tables(rows, packet_groups):
             banks[shape, bank] = score
         elif mode and not bank and row.get("pointer_selected"):
             pointers[shape, mode, start, quota] = score
-    return [(k, *v) for k, v in controls.items()], [(*k, *v) for k, v in banks.items()], [
-        (*k, *v) for k, v in pointers.items()
-    ]
+    return (
+        [(k, *v) for k, v in controls.items()],
+        [(*k, *v) for k, v in banks.items()],
+        [(*k, *v) for k, v in pointers.items()],
+    )
 
 
 def propose(tables, seen, require_both=False, profile_count=0):
@@ -60,8 +75,9 @@ def propose(tables, seen, require_both=False, profile_count=0):
     profile = [model.NewIntVar(0, profile_count - 1, "coverage_profile")] if profile_count else []
     knobs = [*profile, shape, bank, mode, start, quota]
     scores = []
-    for axes, rows, name in zip(([shape], [shape, bank], [shape, mode, start, quota]),
-                                tables, ("control", "bank", "pointer")):
+    for axes, rows, name in zip(
+        ([shape], [shape, bank], [shape, mode, start, quota]), tables, ("control", "bank", "pointer")
+    ):
         cycles = model.NewIntVar(0, max(row[-2] for row in rows), f"{name}_cycles")
         peak = model.NewIntVar(0, max(row[-1] for row in rows), f"{name}_peak")
         model.AddAllowedAssignments([*profile, *axes, cycles, peak], rows)
@@ -83,18 +99,20 @@ def propose(tables, seen, require_both=False, profile_count=0):
         return None
     if status != cp_model.OPTIMAL:
         raise RuntimeError(f"bank/pointer choice solver: {solver.StatusName(status)}")
-    return dict(point=tuple(solver.Value(var) for var in knobs),
-                predicted_cycles=solver.Value(cycles), predicted_peak=solver.Value(peak),
-                solver_status=solver.StatusName(status))
+    return dict(
+        point=tuple(solver.Value(var) for var in knobs),
+        predicted_cycles=solver.Value(cycles),
+        predicted_peak=solver.Value(peak),
+        solver_status=solver.StatusName(status),
+    )
 
 
 def seed_point(options):
     groups = options.get("packet_groups", 0)
-    shape = (options.get("packet_third_level_groups") if options.get("packet_levels") == 3 else 0)
+    shape = options.get("packet_third_level_groups") if options.get("packet_levels") == 3 else 0
     shape = groups if shape is None else shape
-    bank = (options.get("packet_grandchild_bank_limit")
-            if BANK in (options.get("transform") or ()) else 0)
-    mode = (options.get("deep_pointer_mode") or "off")
+    bank = options.get("packet_grandchild_bank_limit") if BANK in (options.get("transform") or ()) else 0
+    mode = options.get("deep_pointer_mode") or "off"
     prefix = options.get("deep_pointer_prefix")
     if mode == "off":
         start, quota = -1, 0
@@ -112,11 +130,13 @@ def calibration_matches(rows, options):
     anchor = json.loads(CALIBRATION.with_name("stage1-packet-935-plan.json").read_text())
     fixed = anchor["build_options"]
     transforms = [rule for rule in options.get("transform") or () if rule != BANK]
-    return (rows == expand_plan(anchor, 16, 32, 10)
-            and transforms == fixed["transform"]
-            and not any(options.get("packet_address_reuse_prefix") or ())
-            and not options.get("packet_address_flow_bias")
-            and all(options.get(key) == value for key, value in fixed.items() if key not in VARIED_OPTIONS))
+    return (
+        rows == expand_plan(anchor, 16, 32, 10)
+        and transforms == fixed["transform"]
+        and not any(options.get("packet_address_reuse_prefix") or ())
+        and not options.get("packet_address_flow_bias")
+        and all(options.get(key) == value for key, value in fixed.items() if key not in VARIED_OPTIONS)
+    )
 
 
 def coverage_tables(rows, options):
@@ -153,8 +173,14 @@ def search(rows, options, budget):
         raise ValueError("bank/pointer calibration must include matched controls and both choice tables")
     initial_point = seed_point(options)
     if initial_point is not None and profiles:
-        profile_id = next((i for i, profile in enumerate(profiles)
-                           if all(options.get(k) == v for k, v in profile["options"].items())), None)
+        profile_id = next(
+            (
+                i
+                for i, profile in enumerate(profiles)
+                if all(options.get(k) == v for k, v in profile["options"].items())
+            ),
+            None,
+        )
         initial_point = (profile_id, *initial_point)
     seen = [initial_point] if initial_point is not None and None not in initial_point else []
     history = []
@@ -197,16 +223,30 @@ def search(rows, options, budget):
                     opts["address_forms"] = None  # Re-discover on this proposed graph.
                 actual = score(tmp, opts)
                 applied = actual.get("applied", {})
-                if "cycles" in actual and ((bank > 0 and not applied.get(BANK))
-                                           or (mode > 0 and not actual.get("pointer_selected"))):
+                if "cycles" in actual and (
+                    (bank > 0 and not applied.get(BANK)) or (mode > 0 and not actual.get("pointer_selected"))
+                ):
                     actual["refused"] = "a selected representation found no legal sites"
-                history.append(dict(result, selection=asdict(trial), requested_joint=require_both, plan=plan_document(
-                    rows, 10, build_options=opts), measured=actual))
-                if ("cycles" in actual and "refused" not in actual
-                        and measured_rank(actual, seed) < measured_rank(best, seed)):
+                history.append(
+                    dict(
+                        result,
+                        selection=asdict(trial),
+                        requested_joint=require_both,
+                        plan=plan_document(rows, 10, build_options=opts),
+                        measured=actual,
+                    )
+                )
+                if (
+                    "cycles" in actual
+                    and "refused" not in actual
+                    and measured_rank(actual, seed) < measured_rank(best, seed)
+                ):
                     best, winner = actual, opts
-    return winner, {"seed_cycles": seed["cycles"], "best_cycles": best["cycles"],
-                    "calibration": (COVERAGE_CALIBRATION if profiles else CALIBRATION).name,
-                    "calibration_sha256": hashlib.sha256(calibration).hexdigest(),
-                    "calibration_matches": bool(profiles) or calibration_matches(rows, options),
-                    "proposals": history}
+    return winner, {
+        "seed_cycles": seed["cycles"],
+        "best_cycles": best["cycles"],
+        "calibration": (COVERAGE_CALIBRATION if profiles else CALIBRATION).name,
+        "calibration_sha256": hashlib.sha256(calibration).hexdigest(),
+        "calibration_matches": bool(profiles) or calibration_matches(rows, options),
+        "proposals": history,
+    }

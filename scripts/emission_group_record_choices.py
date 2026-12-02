@@ -6,16 +6,27 @@ from tempfile import TemporaryDirectory
 
 from scripts.emission_record_choices import control as without_records, verify  # re-use native materialization checks
 from solver.count_bounds.providers import Port, Problem, Provider, Setup, Work
-from solver.count_bounds.record_layouts import ENGINES, _work, check_options, discover as depths, plans, unplaced_schedule
+from solver.count_bounds.record_layouts import (
+    ENGINES,
+    _work,
+    check_options,
+    discover as depths,
+    plans,
+    unplaced_schedule,
+)
 
 
 def control(options):
     # Release the index array in a parallel graph. The caller keeps the exact
     # seed as its incumbent while measuring this candidate family.
     return without_records(options) | {
-        "packet_groups": 0, "packet_levels": 2, "packet_third_level_groups": None,
-        "shallow_packet_groups": [], "raw_root_groups": 0,
-        "deep_pointer_prefix": None, "deep_pointer_mode": "off",
+        "packet_groups": 0,
+        "packet_levels": 2,
+        "packet_third_level_groups": None,
+        "shallow_packet_groups": [],
+        "raw_root_groups": 0,
+        "deep_pointer_prefix": None,
+        "deep_pointer_mode": "off",
     }
 
 
@@ -53,11 +64,16 @@ def discover(schedule, *, rows, options):
     exported_anchor = Port(f"record-tables:{depth}", "address-per-item")
     layout = Provider("record-tables", (), (ready, exported_anchor), Work(), ("record-setup",))
     overhead = work["native"].get(None, Work())
-    extra_setup = Work(**{
-        engine: max(0, max(getattr(work[mode].get(None, Work()), engine) for mode in ("mirrored", "anchor"))
-                    - getattr(overhead, engine))
-        for engine in ENGINES
-    })
+    extra_setup = Work(
+        **{
+            engine: max(
+                0,
+                max(getattr(work[mode].get(None, Work()), engine) for mode in ("mirrored", "anchor"))
+                - getattr(overhead, engine),
+            )
+            for engine in ENGINES
+        }
+    )
     outputs = tuple(Port(f"hash-input:{group}", "deferred-c5-record-consumer") for group in range(groups))
     choices, baseline, recipes = [layout], [], {}
     inputs = {"native": (), "mirrored": (ready,), "anchor": (ready, exported_anchor)}
@@ -69,8 +85,12 @@ def discover(schedule, *, rows, options):
             if lookup == "native":
                 baseline.append(key)
     problem = Problem((), outputs, tuple(choices), tuple(baseline), (Setup("record-setup", extra_setup),), overhead)
-    scope = {"record_depth": depth, "uncompared_depths": sorted(feasible.keys() - {depth}),
-             "ranking_scope": "group costs estimated from homogeneous native graphs", "groups": groups}
+    scope = {
+        "record_depth": depth,
+        "uncompared_depths": sorted(feasible.keys() - {depth}),
+        "ranking_scope": "group costs estimated from homogeneous native graphs",
+        "groups": groups,
+    }
     return problem, (records, recipes), scope
 
 

@@ -8,12 +8,18 @@ Rust rejects unknown kwargs via PyO3. Both generate_ssa_kernel.py and bisection 
 """
 
 import argparse
+import dataclasses
 import json
 import math
 import os
 import subprocess
 import sys
 from typing import Any, Optional
+
+# Pause observability a kernel must provide (--execution-contract). The binding also accepts
+# BINDING_ONLY_EXECUTION_CONTRACTS (a legacy fallback), which the CLI does not offer.
+EXECUTION_CONTRACTS = ("per-yield-wrapped", "per-yield", "graded")
+BINDING_ONLY_EXECUTION_CONTRACTS = ("per-yield-postpass",)
 
 DEFAULT_SCHEDULER_JSON = "scheduler_output.json"
 RELAXED_SCHEDULER_JSON = "scheduler_output_relaxed_scratch.json"
@@ -142,6 +148,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_symmetry_rows", "symmetry_rows"),
     ("cpsat_random_seed", "random_seed"),
     ("choice_restrictions", "choice_restrictions"),
+    ("cpsat_makespan_lower_bound", "makespan_lower_bound"),
 ]
 
 # Tuning keys whose value "none" is an enum variant, not "switched off" (JSON null).
@@ -169,6 +176,27 @@ def _choice_restrictions_file(path: str) -> dict:
     if unknown:
         raise argparse.ArgumentTypeError(f"{path}: unknown keys {sorted(unknown)}")
     return {**data, "scope": "manual forcing (not certified)"}
+
+
+def certified_lower_bound(path: str) -> dict:
+    """Read a time-indexed bound certificate (scripts/research/time_indexed_bound.py --certify
+    --json PATH) into CpsatTuning's makespan_lower_bound. Only a certificate whose exact check
+    passed (infeasibility at bound - 1 shown with integer Farkas multipliers) is accepted; the
+    LP's own float solve is never trusted for the value."""
+    import hashlib
+
+    try:
+        raw = open(path, "rb").read()
+        data = json.loads(raw)
+    except (OSError, ValueError) as e:
+        raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
+    cert = data.get("certificate") or {}
+    bound, at = data.get("lp_bound"), data.get("certificate_at")
+    if not (cert.get("valid") is True and isinstance(bound, int) and at == bound - 1 and data.get("ssa_sha256")):
+        raise argparse.ArgumentTypeError(
+            f"{path}: not a checked certificate (need lp_bound, certificate_at = lp_bound - 1, a valid "
+            "certificate and ssa_sha256; run time_indexed_bound.py with --certify)")
+    return {"value": bound, "certificate_sha256": hashlib.sha256(raw).hexdigest(), "ssa_sha256": data["ssa_sha256"]}
 
 
 def _propagator_list(text: str) -> list:
@@ -249,6 +277,7 @@ EMISSION_DEFAULTS = {
     "packet_strided_selects": None,
     "raw_root_groups": 0,
     "shallow_packet_groups": [],
+    "packet_family_exclude": [],
     "early_branch_bit_groups": None,
     "affine_packet_limit": None,
     "two_bit_path_prefix": None,
@@ -256,6 +285,7 @@ EMISSION_DEFAULTS = {
     # VReg id (scheduler_rs transform/address_forms.rs): "a" (emitted), "b" or "c". None/{} = off.
     "address_forms": None,
     "reassociate_gather_xor": False,
+    "cached_pair_high": "sum",
     "index_early_terms": "none",
     "select_xor_pushdown": "none",
     # Rewrite rules applied to the finished SSA program before scheduling (list of names, in
@@ -290,7 +320,8 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
+                   "vector-constants", "hash-tail-fold"]
 
 
 def _address_forms_arg(text):
@@ -325,7 +356,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "R12-index-update-from-root). No effect with --index-form mirrored, which has none "
                             "of this work")
     group.add_argument("--execution-contract", dest="execution_contract", default="per-yield-wrapped",
-                       choices=["per-yield-wrapped", "per-yield", "graded"],
+                       choices=list(EXECUTION_CONTRACTS),
                        help="Which pause observability the kernel must provide (an input). per-yield-wrapped "
                             "(default): the schedule between a leading and a trailing standalone `pause` bundle "
                             "(2 cycles). graded: no pause (the upstream tests run enable_pause=False and compare only "
@@ -336,6 +367,14 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "pause after scheduling or adds a leading standalone bundle")
     group.add_argument("--no-pause", dest="execution_contract", action="store_const", const="graded",
                        help="Alias of --execution-contract graded")
+    group.add_argument("--memory-contract", dest="memory_contract", default=None, metavar="SPEC",
+                       help="Which input memory the kernel may leave overwritten (docs/EXECUTION_CONTRACT.md): "
+                            "PRESET[,REGION=preserved|preserved/no-restore|may-overwrite...][,layouts=all|frozen7|local8|frozen7+local8]. Presets: "
+                            "frame-preserving (default: header and tree intact, a borrow restored on every path "
+                            "allowed; the index array under values-only and the extra room may change) and graded "
+                            "(only the output values are observed). Recorded in the scheduler JSON and the saved "
+                            "kernel; --validate checks every preserved region on both header layouts. Default: "
+                            "the emission plan's memory_contract, else frame-preserving")
     output = group.add_mutually_exclusive_group()
     output.add_argument("--values-only", dest="values_only", action="store_true", default=argparse.SUPPRESS,
                         help="produce output values and eliminate dead final index stores (benchmark default)")
@@ -371,6 +410,11 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Gather rounds: XOR the deferred hash constant into the value, not the loaded node: "
                             "val ^ (node ^ K) = (val ^ K) ^ node, so one XOR instead of two follows the load "
                             "(same op count; proof: R16-gather-xor-reassociation; docs/CRITICAL_PATH.md)")
+    group.add_argument("--cached-pair-high", choices=["sum", "broadcast"],
+                       default=EMISSION_DEFAULTS["cached_pair_high"],
+                       help="bits-flow cached-level leaf pairs: sum (default) builds high = base + delta and "
+                            "always emits the delta; broadcast builds high = vbroadcast(node) and emits the "
+                            "delta only for bits leaves (9 lanes, 2 ops fewer per pair; R5)")
     group.add_argument("--early-branch-bit-groups", type=int, nargs="+",
                        help="With --transform early-branch-bit, choose one group prefix per branch round")
     group.add_argument("--index-early-terms", choices=["none", "final", "first-gather"],
@@ -437,7 +481,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "standard, where the flag is an error). These five assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail (proof: R19). "
                             "pure-cse reuses earlier equal pure computations. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
                             "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
-                            "in-bounds vector load when the memory version is unchanged. tree-access: choose the tree access of every round and group as "
+                            "in-bounds vector load when the memory version is unchanged. header-read: read the header pointers with one "
+                            "vector load from the zero word (store-address readers keep a scalar re-load) and drop p + 0 address copies. pointer-increments: rebase B + 8k addresses on an earlier address of B by a power-of-two step. tree-access: choose the tree access of every round and group as "
                             "--transform-plan says, giving the program --emission-plan emits for that plan: the "
                             "emitter writes the canonical program (gather at depths 1 to 4) with every alternative "
                             "built next to each site, and the transform selects among them. It must be the first "
@@ -727,6 +772,14 @@ def emission_options(get) -> dict:
     if not isinstance(shallow, (list, tuple)) or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in shallow):
         raise ValueError("shallow_packet_groups must be a list of integer group counts within the batch")
     options["shallow_packet_groups"] = list(shallow)
+    exclude = get("packet_family_exclude", None)
+    if exclude is None:
+        exclude = plan.get("packet_family_exclude", []) if isinstance(plan, dict) else []
+    n_groups = get("batch_size", 256) // 8
+    if (not isinstance(exclude, (list, tuple)) or any(type(g) is not int or not 0 <= g < n_groups for g in exclude)
+            or len(set(exclude)) != len(exclude)):
+        raise ValueError("packet_family_exclude must be a list of distinct group numbers within the batch")
+    options["packet_family_exclude"] = sorted(exclude)
     early = get("early_branch_bit_groups", None)
     if early is None and isinstance(plan, dict):
         early = plan.get("early_branch_bit_groups")
@@ -743,6 +796,36 @@ def emission_options(get) -> dict:
         options["transform_plan"], options["transform"], get("rounds", 16), get("batch_size", 256),
         get("forest_height", 10), options["emission_plan"], options["cached_select"], options["depth4_select_rounds"])
     return options
+
+
+def resolve_memory_contract(spec, plan=None, execution_contract=None, shape=None):
+    """The build's memory contract (solver/memory_contract): an explicit --memory-contract,
+    else the emission plan's ``memory_contract`` (top level or in its build_options), else
+    frame-preserving. The binding rejects a store into a preserved region that is not a
+    save/restore borrow; the validator checks the final memory."""
+    from solver.memory_contract import MemoryContract
+
+    if spec is None and isinstance(plan, (str, os.PathLike)):
+        from solver.emission_plan import load_plan
+        plan = load_plan(plan)
+    if spec is None and isinstance(plan, dict):
+        spec = plan.get("memory_contract", (plan.get("build_options") or {}).get("memory_contract"))
+    contract = MemoryContract.parse(spec)
+    if shape is not None:
+        # Declared preconditions take their values from this build's parameters (never the spec).
+        contract = contract.resolve(shape)
+    if execution_contract is not None:
+        # The generic observation field: when memory is observed. Here the pause contract decides it.
+        contract = dataclasses.replace(
+            contract, observation="final" if execution_contract == "graded" else "final+yields")
+    return contract
+
+
+def _binding_memory_contract(record: dict, values_only: bool) -> dict:
+    from solver.memory_contract import MemoryContract
+    from solver.memory_contract.benchmark import observe_indices
+
+    return observe_indices(MemoryContract.parse(record), bool(values_only)).to_json()
 
 
 def non_default_emission_options(build_kwargs: dict) -> dict:
@@ -847,6 +930,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "energy rows from static longest-path heads and tails. bucketed: static plus "
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
                             "See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
+    group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",
+                       help="Certified makespan lower bound for the full-kernel CP-SAT model: a certificate JSON from "
+                            "scripts/research/time_indexed_bound.py --certify (the time-indexed relaxation of the same "
+                            "op graph, infeasibility at bound - 1 checked exactly). Raises the makespan domain; removes "
+                            "no schedule. --cpsat-bound-stage computes it. docs/research/cpsat-bound-stage.md")
     group.add_argument("--choice-restrictions", type=_choice_restrictions_file, default=None, metavar="PATH",
                        help="Manual encoding restrictions for the full-kernel CP-SAT (JSON with 'fix_not' or "
                             "'count_rows'). Use --count-bounds to derive certified restrictions. Forbidden encodings "
@@ -1169,10 +1257,9 @@ def args_to_build_kwargs(
     check_encoding_option_combinations(get)
     # Not with --no-valu-shift: shifting is off, so --valu-shift alu shifts nothing.
     if get("use_greedy", False) and get("valu_shift", "optimize") == "alu" and get("enable_valu_shift", True):
-        import sys as _sys
         print("WARNING: --valu-shift alu under --use-greedy runs every shiftable vector op as 8 scalar ops, "
               "about one per cycle on the 12 scalar slots: expect a schedule several times longer "
-              "(16 rounds: 7,148 cycles against 2,007)", file=_sys.stderr)
+              "(16 rounds: 7,148 cycles against 2,007)", file=sys.stderr)
     forest_height = get("forest_height", 10)
     n_nodes_val = get("n_nodes")
     n_nodes = n_nodes_val if n_nodes_val is not None else _n_nodes(forest_height)
@@ -1289,6 +1376,11 @@ def args_to_build_kwargs(
         "scratch_constraint": scratch_constraint,
         "relaxed_scratch": relaxed,
         "scratch_model": get("scratch_model", "words"),
+        "memory_contract": resolve_memory_contract(
+            get("memory_contract"), get("emission_plan"),
+            get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
+            {"forest_height": forest_height, "n_nodes": n_nodes, "batch_size": batch_size, "rounds": rounds},
+        ).to_json(),
         "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
         "pause_ops": 0 if (get("execution_contract") == "graded" or get("emit_pauses", True) is False)
                      else (2 if get("execution_contract") in (None, "per-yield-wrapped") else 1),
@@ -1369,6 +1461,9 @@ def args_to_build_kwargs(
         "scratch_constraint": scratch_constraint,
         "scratch_model": get("scratch_model", "words"),
         "execution_contract": get("execution_contract") or ("graded" if get("emit_pauses", True) is False else "per-yield-wrapped"),
+        # Stage 1 store legality in Rust (scheduler_rs kernel_builder/memory_contract), with this
+        # benchmark's output contract applied (the indices are an output unless values-only).
+        "memory_contract": json.dumps(_binding_memory_contract(run_options["memory_contract"], emission["values_only"])),
     }
 
 

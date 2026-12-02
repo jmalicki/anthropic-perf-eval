@@ -9,8 +9,20 @@ from pathlib import Path
 
 
 PURE = {
-    "+", "-", "*", "^", "&", "|", "<<", ">>", "%", "<", "==",
-    "multiply_add", "add_imm", "vbroadcast",
+    "+",
+    "-",
+    "*",
+    "^",
+    "&",
+    "|",
+    "<<",
+    ">>",
+    "%",
+    "<",
+    "==",
+    "multiply_add",
+    "add_imm",
+    "vbroadcast",
 }
 COMMUTATIVE = {"+", "*", "^", "&", "|", "=="}
 MEMORY = {"load", "vload", "store", "vstore"}
@@ -26,8 +38,7 @@ def audit(kernel, schedule):
     for engine in ("alu", "valu", "load", "store", "flow"):
         print(engine, Counter(slot[0] for bundle in bundles for slot in bundle.get(engine, [])))
     full_load = [bundle for bundle in bundles if len(bundle.get("load", [])) == 2]
-    print("Full load bundles:", len(full_load),
-          "without stores:", sum(not bundle.get("store") for bundle in full_load))
+    print("Full load bundles:", len(full_load), "without stores:", sum(not bundle.get("store") for bundle in full_load))
 
     definitions = {}
     families = defaultdict(list)
@@ -51,9 +62,11 @@ def audit(kernel, schedule):
         spans = sorted(max(o["cycle"] for o in g) - min(o["cycle"] for o in g) for g in groups)
         distinct_pairs = [len({tuple(map(vreg, o["srcs"][1:])) for o in g}) for g in groups]
         cross_region = sum(len({o["region"]["id"] for o in g}) > 1 for g in groups)
-        print(f"Families of {size}: {len(groups)}, median span {spans[len(spans) // 2]}, "
-              f"min distinct pairs {min(distinct_pairs)}, cross-region {cross_region}, "
-              f"first region kind {Counter(g[0]['region']['kind'] for g in groups)}")
+        print(
+            f"Families of {size}: {len(groups)}, median span {spans[len(spans) // 2]}, "
+            f"min distinct pairs {min(distinct_pairs)}, cross-region {cross_region}, "
+            f"first region kind {Counter(g[0]['region']['kind'] for g in groups)}"
+        )
 
     interned = {}
 
@@ -74,7 +87,9 @@ def audit(kernel, schedule):
         if op["opcode"] in COMMUTATIVE:
             operands.sort()
         signature = (
-            op["engine"], op["opcode"], register[1],
+            op["engine"],
+            op["opcode"],
+            register[1],
             json.dumps(op.get("region"), sort_keys=True) if recursive else None,
             tuple(operands),
         )
@@ -95,8 +110,12 @@ def audit(kernel, schedule):
                 if signature[0] == "expression":
                     grouped[signature].append(register)
             duplicates = [group for group in grouped.values() if len(group) > 1]
-            print(label, "recursive" if recursive else "direct",
-                  "duplicate groups by size:", dict(sorted(Counter(map(len, duplicates)).items())))
+            print(
+                label,
+                "recursive" if recursive else "direct",
+                "duplicate groups by size:",
+                dict(sorted(Counter(map(len, duplicates)).items())),
+            )
             if label == "Address" and not recursive:
                 for group in duplicates:
                     for register in group:

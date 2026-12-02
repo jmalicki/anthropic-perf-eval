@@ -7,9 +7,7 @@ Calls scheduler_rs in-process via kernel_build_args.build_kernel_with_args.
 
 import os
 import re
-import subprocess
 import sys
-from types import SimpleNamespace
 from typing import Optional
 
 # Import from project root (scripts/ is a subdir)

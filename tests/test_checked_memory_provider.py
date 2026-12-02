@@ -62,9 +62,7 @@ def test_joint_cover_and_shared_lease_across_two_routed_results():
         sites["a"][2]: 6,
         sites["b"][2]: 2,
     }
-    assert registered.provider.work == Work(
-        load=4, store=8
-    )  # save 2, get 2; route 6, restore 2
+    assert registered.provider.work == Work(load=4, store=8)  # save 2, get 2; route 6, restore 2
     assert len(addresses) == 2 and all(p.work == Work(flow=1) for p in addresses)
     # These address vector constants are shared typed outputs, charged once.
     tables = Provider("tables", (), (yes, no), Work(load=4))
@@ -194,9 +192,7 @@ def test_frozen_lowering_all_256_masks_and_live_frame():
             words[regs[yes] + i] = 9 + i - (i % 2 == 0)
             words[regs[no] + i] = 17 if i % 2 else 9 + i
             words[regs[pred] + i] = 0xFFFFFFFF if mask & (1 << i) else 0
-        expected = [
-            words[regs[p] + bool(words[regs[pred] + i])] for i, p in enumerate(packets)
-        ]
+        expected = [words[regs[p] + bool(words[regs[pred] + i])] for i, p in enumerate(packets)]
         machine.run()
         assert words[144:152] == expected and machine.mem == memory
     with pytest.raises(ValueError, match="overlap"):

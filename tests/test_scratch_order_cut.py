@@ -24,12 +24,12 @@ def test_same_cycle_read_before_write_has_zero_lag():
 def test_four_spare_lanes_defer_an_indivisible_fma_and_three_store_consumers():
     sources = range(8, 56, 8)
     code = [
-        {"valu": [["multiply_add", dest, 240, 248, 256] for dest in sources],
-         "alu": [["+", dest, 260, 261] for dest in range(56, 64)]},
-        {"valu": [["^", dest + 64, dest, 256] for dest in sources],
-         "flow": [["vselect", 120, 56, 240, 248]]},
-        {"valu": [["^", dest + 128, dest + 64, 256] for dest in sources],
-         "flow": [["vselect", 184, 120, 240, 248]]},
+        {
+            "valu": [["multiply_add", dest, 240, 248, 256] for dest in sources],
+            "alu": [["+", dest, 260, 261] for dest in range(56, 64)],
+        },
+        {"valu": [["^", dest + 64, dest, 256] for dest in sources], "flow": [["vselect", 120, 56, 240, 248]]},
+        {"valu": [["^", dest + 128, dest + 64, 256] for dest in sources], "flow": [["vselect", 184, 120, 240, 248]]},
         {"valu": [["multiply_add", 192, 240, 248, 256]]},
         {"store": [["vstore", 261, 192], ["vstore", 262, 192]]},
         {"store": [["vstore", 263, 192]]},

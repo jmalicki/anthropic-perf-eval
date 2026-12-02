@@ -27,9 +27,11 @@ use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 use crate::kernel_builder::transform::affine_packet_address::apply_affine_packet_address;
 use crate::kernel_builder::transform::two_bit_path::apply_two_bit_path;
 use crate::kernel_builder::transform::coalesce_loads::apply_coalesce_loads;
+use crate::kernel_builder::transform::header_read::apply_header_read;
+use crate::kernel_builder::transform::pointer_increments::apply_pointer_increments;
 use crate::kernel_builder::transform::route_produced_lanes::{apply_selected, RouteSelection};
 use crate::kernel_builder::transform::{
-    apply_early_branch_bit, apply_gather_xor, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
+    apply_early_branch_bit, apply_gather_xor, apply_hash_tail_fold, HashTailFoldRule, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
     SelectXorRule,
 };
 use crate::kernel_builder::transform::{
@@ -42,6 +44,7 @@ use crate::kernel_builder::transform::fused_load_window::apply_fused_load_window
 use crate::kernel_builder::transform::pack_xor::{apply_pack_xor, apply_pack_xor_banks};
 use crate::kernel_builder::transform::packet_grandchild_bank;
 use crate::kernel_builder::transform::pure_cse::apply_pure_cse;
+use crate::kernel_builder::transform::vector_constants::apply_vector_constants;
 use crate::kernel_builder::SsaProgram;
 
 /// What one transform did.
@@ -99,6 +102,8 @@ pub fn apply_transform_with(
     };
     Ok(match t {
         TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
+        TransformKind::HeaderRead => rule_outcome(apply_header_read(program, layout()?)?),
+        TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
         TransformKind::PacketGrandchildBank => packet_grandchild_bank::apply(
@@ -110,11 +115,13 @@ pub fn apply_transform_with(
         )?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
+        TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
         TransformKind::PureCse => {
             let (p, report, _) = apply_pure_cse(program, None, None)?;
             rule_outcome((p, report))
         }
         TransformKind::ReassociateGatherXor => rule_outcome(apply_gather_xor(program, &GatherXorRule, |_| true)?),
+        TransformKind::HashTailFold => rule_outcome(apply_hash_tail_fold(program, &HashTailFoldRule, |_| true)?),
         TransformKind::IndexEarlyFinal => {
             rule_outcome(apply_index_early(program, &IndexEarlyRule { sites: IndexEarlySites::Final }, |_| true)?)
         }
@@ -372,6 +379,8 @@ impl Pass for TransformPass {
                     match (&outcome.refused, t) {
                         (Some(r), _) => format!(" (program refused: {})", r),
                         (None, TransformKind::CoalesceLoads) => " (no eligible contiguous scalar loads)".into(),
+                        (None, TransformKind::HeaderRead) => " (no early header load or zero-offset address)".into(),
+                        (None, TransformKind::PointerIncrements) => " (no pointer + 8k address to rebase)".into(),
                         (None, TransformKind::MemoryForward) => " (no eligible store-to-load forwarding pair)".into(),
                         (None, TransformKind::HashMerge) => " (already merged, e.g. with --merge-hash-stages?)".into(),
                         (None, TransformKind::PruneIndex) => " (mirrored index or --prune-dead-index?)".into(),
@@ -408,7 +417,11 @@ impl Pass for TransformPass {
                         (None, TransformKind::PacketGrandchildBank) => format!(" ({})", outcome.summary),
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
                         (None, TransformKind::SharedRoute) => String::new(),
+                        (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
                         (None, TransformKind::PureCse) => " (no eligible duplicate pure expressions)".into(),
+                        (None, TransformKind::HashTailFold) => {
+                            " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
+                        }
                         (None, TransformKind::TreeAccess) => " (the plan gathers at every choice site)".into(),
                         (None, TransformKind::SelectBitsPath) => {
                             " (no bit-driven access at depth 3 or more, or --select-bit-source path already set?)".into()
@@ -461,15 +474,25 @@ impl Pass for TransformPass {
                 zero_vreg: ctx.zero_vreg,
                 vector_group_lanes: ctx.vector_group_lanes.clone(),
             };
-            let (program, summary) = crate::kernel_builder::transform::address_forms::apply_address_forms(
+            let (program, summary, applied) = crate::kernel_builder::transform::address_forms::apply_address_forms(
                 program, layout, &ctx.config.compiler.address_forms)?;
+            // Every requested non-baseline form must have been applied: never build silently
+            // without part of the plan (the map is keyed by SSA VReg ids, which earlier
+            // transforms can renumber or hide).
+            let requested = ctx.config.compiler.address_forms.values().filter(|&&c| c != 'a').count();
+            if applied != requested {
+                return Err(format!(
+                    "address_forms: {requested} non-baseline forms requested, {applied} applied; the map's \
+                     VReg-id keys do not match this program's address sites"
+                ));
+            }
             ctx.ops = program.ops;
             ctx.vreg_def = program.vreg_def;
             ctx.vreg_count = program.vreg_count;
             ctx.const_alternatives = program.const_alternatives;
             ctx.vector_group_lanes = program.vector_group_lanes;
-            ctx.transform_sites.push(("address-forms".into(),
-                ctx.config.compiler.address_forms.values().filter(|&&c| c != 'a').count()));
+            ctx.transform_sites.push(("address-forms".into(), applied));
+            ctx.transform_sites.push(("address-forms-requested".into(), requested));
             if ctx.config.verbose || ctx.config.greedy_verbose {
                 eprintln!("[transform] {summary}");
             }

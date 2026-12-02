@@ -57,14 +57,8 @@ def binding_schedule_constraints(
             dep_idx = p["dep_idx"]
             result_offset = p["result_offset"]
             dep_is_shifted = p.get("dep_is_shifted", False)
-            consumer_cycle = (
-                cycle_assignments[consumer_idx]
-                if consumer_idx < len(cycle_assignments)
-                else -1
-            )
-            dep_cycle = dep_effective_cycle(
-                dep_idx, dep_is_shifted, cycle_assignments, shifted_alu_cycles, ops
-            )
+            consumer_cycle = cycle_assignments[consumer_idx] if consumer_idx < len(cycle_assignments) else -1
+            dep_cycle = dep_effective_cycle(dep_idx, dep_is_shifted, cycle_assignments, shifted_alu_cycles, ops)
             if consumer_cycle == dep_cycle + result_offset:
                 out.append(
                     (
@@ -76,16 +70,8 @@ def binding_schedule_constraints(
             o = c["Ordering"]
             before_idx = o["before_idx"]
             after_idx = o["after_idx"]
-            before_c = (
-                cycle_assignments[before_idx]
-                if before_idx < len(cycle_assignments)
-                else -1
-            )
-            after_c = (
-                cycle_assignments[after_idx]
-                if after_idx < len(cycle_assignments)
-                else -1
-            )
+            before_c = cycle_assignments[before_idx] if before_idx < len(cycle_assignments) else -1
+            after_c = cycle_assignments[after_idx] if after_idx < len(cycle_assignments) else -1
             if before_c == after_c:
                 out.append(
                     (
@@ -110,9 +96,7 @@ def binding_schedule_constraints(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Inspect binding constraints from SSA schedule JSON"
-    )
+    parser = argparse.ArgumentParser(description="Inspect binding constraints from SSA schedule JSON")
     parser.add_argument(
         "path",
         nargs="?",
@@ -149,12 +133,12 @@ def main() -> int:
     # ops: use ssa_ops_bulk_move if present (id, dep_ids), else ops (id, ...)
     ops = data.get("ssa_ops_bulk_move") or data.get("ops")
     if not ops:
-        print("Warning: no ssa_ops_bulk_move or ops; dep_effective_cycle for shifted deps may be wrong", file=sys.stderr)
+        print(
+            "Warning: no ssa_ops_bulk_move or ops; dep_effective_cycle for shifted deps may be wrong", file=sys.stderr
+        )
         ops = [{"id": i} for i in range(len(cycle_assignments))]
 
-    binding = binding_schedule_constraints(
-        ops, cycle_assignments, shifted_alu_cycles, constraints
-    )
+    binding = binding_schedule_constraints(ops, cycle_assignments, shifted_alu_cycles, constraints)
 
     max_cycle = max(cycle_assignments) if cycle_assignments else -1
     n_prec = sum(1 for c, _ in binding if "Precedence" in c)

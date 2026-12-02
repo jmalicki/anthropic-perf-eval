@@ -3,6 +3,7 @@
 CP-SAT selects single-axis calibration points and then ranks unseen combinations
 by the sum of the measured single-axis effects. Real builds decide the winner.
 """
+
 from math import prod
 import multiprocessing
 import os
@@ -54,8 +55,9 @@ def _propose(seed, seen, effects, calibration):
                     else:
                         delta += effect * flag
     for point in seen:
-        model.AddBoolOr([flags[modes.index(mode)].Not() for flags, modes, mode
-                         in zip(variables, MODES.values(), point)])
+        model.AddBoolOr(
+            [flags[modes.index(mode)].Not() for flags, modes, mode in zip(variables, MODES.values(), point)]
+        )
     if calibration:
         model.Add(sum(changed) == 1)
     else:
@@ -70,8 +72,10 @@ def _propose(seed, seen, effects, calibration):
         return None
     if status != cp_model.OPTIMAL:
         raise RuntimeError(f"rewrite choice solver: {solver.StatusName(status)}")
-    point = tuple(next(mode for mode, flag in zip(modes, flags) if solver.Value(flag))
-                  for modes, flags in zip(MODES.values(), variables))
+    point = tuple(
+        next(mode for mode, flag in zip(modes, flags) if solver.Value(flag))
+        for modes, flags in zip(MODES.values(), variables)
+    )
     return point, None if calibration else solver.Value(delta)
 
 
@@ -81,9 +85,14 @@ def _measure(rows, options):
     import scheduler_rs
 
     try:
-        instrs, stats = build_kernel_with_args(emission_plan=rows, verbose=False, output_json=os.devnull,
-                                              use_git_sha=False, **options)
-        return None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, values_only=options.get("values_only", True))
+        instrs, stats = build_kernel_with_args(
+            emission_plan=rows, verbose=False, output_json=os.devnull, use_git_sha=False, **options
+        )
+        return (
+            None
+            if stats["budget_exceeded"]
+            else scored_cycle_counts(instrs, stats, values_only=options.get("values_only", True))
+        )
     except scheduler_rs.ScratchBudgetExceeded:
         return None
 
@@ -107,8 +116,15 @@ def search(rows, options, *, budget=8):
         raise ValueError("rewrite seed exceeds the scratch budget")
     best_score = seed_score
     best = seed_score["cycles"]
-    trace = {"seed_cycles": best, "best_cycles": best, "seed_score": seed_score, "best_score": seed_score, "best_origin": "seed",
-             "builds": 1, "proposals": []}
+    trace = {
+        "seed_cycles": best,
+        "best_cycles": best,
+        "seed_score": seed_score,
+        "best_score": seed_score,
+        "best_origin": "seed",
+        "builds": 1,
+        "proposals": [],
+    }
     if budget == 1:
         return best_options, trace
 
@@ -132,8 +148,15 @@ def search(rows, options, *, budget=8):
             if calibration and cycles is not None:
                 changed = next(name for name, mode in modes.items() if mode != options[name])
                 effects[changed, modes[changed]] = cycles - trace["seed_cycles"]
-            trace["proposals"].append({"origin": origin, "modes": modes, "predicted_delta": delta,
-                                       "simulator_cycles": cycles, "score": measured_score})
+            trace["proposals"].append(
+                {
+                    "origin": origin,
+                    "modes": modes,
+                    "predicted_delta": delta,
+                    "simulator_cycles": cycles,
+                    "score": measured_score,
+                }
+            )
             if cycles is not None and cycles < best:
                 best, best_options, best_score = cycles, build_options, measured_score
                 trace["best_origin"] = origin

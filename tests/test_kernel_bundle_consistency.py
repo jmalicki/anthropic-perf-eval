@@ -3,8 +3,6 @@
 import os
 import tempfile
 
-import pytest
-
 from generate_ssa_kernel import save_kernel_to_json
 from kernel_build_args import build_kernel_with_args
 from scripts.verify_kernel_bundle_consistency import run_consistency_check
@@ -27,8 +25,6 @@ def test_bundle_consistency_2r8_same_run():
             output_json=sched_path,
         )
         assert instrs is not None and len(instrs) > 0
-        save_kernel_to_json(
-            instrs, kernel_path, forest_height, batch_size, rounds, seed
-        )
+        save_kernel_to_json(instrs, kernel_path, forest_height, batch_size, rounds, seed)
         passed, mismatches = run_consistency_check(kernel_path, sched_path)
         assert passed, f"Bundle consistency failed: {mismatches}"

@@ -64,6 +64,7 @@ def main():
     args = ap.parse_args()
 
     import random
+
     random.seed(args.seed)
     forest = Tree.generate(10)
     inp = Input.generate(forest, args.batch_size, args.rounds)
@@ -74,7 +75,9 @@ def main():
     max_c = args.max_cycles
     if max_c is None:
         max_c = min(len(instrs_a), len(instrs_b))
-    print(f"Comparing scratch for cycles 0..{max_c-1} (kernel_a has {len(instrs_a)} cycles, kernel_b has {len(instrs_b)})")
+    print(
+        f"Comparing scratch for cycles 0..{max_c - 1} (kernel_a has {len(instrs_a)} cycles, kernel_b has {len(instrs_b)})"
+    )
 
     snap_a = run_and_capture_scratch(instrs_a, mem, max_c, args.scratch_len)
     snap_b = run_and_capture_scratch(instrs_b, mem, max_c, args.scratch_len)
@@ -82,7 +85,9 @@ def main():
     for c in range(max_c):
         for addr in range(args.scratch_len):
             if snap_a[c][addr] != snap_b[c][addr]:
-                print(f"First scratch difference at cycle {c}, address {addr}: a={snap_a[c][addr]} (0x{snap_a[c][addr]&0xffffffff:x}) b={snap_b[c][addr]} (0x{snap_b[c][addr]&0xffffffff:x})")
+                print(
+                    f"First scratch difference at cycle {c}, address {addr}: a={snap_a[c][addr]} (0x{snap_a[c][addr] & 0xFFFFFFFF:x}) b={snap_b[c][addr]} (0x{snap_b[c][addr] & 0xFFFFFFFF:x})"
+                )
                 # Show a few surrounding addresses
                 lo = max(0, addr - 2)
                 hi = min(args.scratch_len, addr + 3)

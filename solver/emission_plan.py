@@ -150,8 +150,9 @@ def expand_plan(plan: Any, rounds: int, n_groups: int, forest_height: int) -> li
             if name not in ENCODINGS:
                 raise ValueError(f"round {rnd} group {g}: unknown encoding {name!r}; choose from {ENCODINGS}")
             if name not in allowed:
-                raise ValueError(f"round {rnd} (depth {depth}) group {g}: {name!r} not available; "
-                                 f"choose from {allowed}")
+                raise ValueError(
+                    f"round {rnd} (depth {depth}) group {g}: {name!r} not available; choose from {allowed}"
+                )
     return rows
 
 
@@ -172,8 +173,14 @@ def compact_round(row: Sequence[str]) -> RoundSpec:
 
 def plan_document(rows: Sequence[Sequence[str]], forest_height: int, **extra: Any) -> dict:
     """The file form of an expanded plan (compact rounds), with `extra` keys added."""
-    return {"format": FORMAT, "rounds": len(rows), "groups": len(rows[0]) if rows else 0,
-            "forest_height": forest_height, "access": [compact_round(r) for r in rows], **extra}
+    return {
+        "format": FORMAT,
+        "rounds": len(rows),
+        "groups": len(rows[0]) if rows else 0,
+        "forest_height": forest_height,
+        "access": [compact_round(r) for r in rows],
+        **extra,
+    }
 
 
 def load_plan(path: str) -> dict:
@@ -187,8 +194,11 @@ def describe_plan(rows: Sequence[Sequence[str]]) -> str:
     parts = []
     for rnd, row in enumerate(rows):
         spec = compact_round(row)
-        text = spec if isinstance(spec, str) else (
-            " + ".join(f"{k} x{v}" for k, v in spec.items()) if isinstance(spec, dict) else "per-group list")
+        text = (
+            spec
+            if isinstance(spec, str)
+            else (" + ".join(f"{k} x{v}" for k, v in spec.items()) if isinstance(spec, dict) else "per-group list")
+        )
         if parts and parts[-1][1] == text:
             parts[-1] = (parts[-1][0][:1] + [rnd], text)
         else:

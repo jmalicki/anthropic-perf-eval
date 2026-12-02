@@ -197,7 +197,9 @@ def test_scalar_xor_with_another_reader_survives_its_broadcast():
     # A scalar store also reads tc0 ^ C: the broadcast dies, the scalar XOR does not.
     sched["ssa_ops"].append(_op(22, "store", "store", None, [_v(0, "scalar"), _v(8, "scalar")], [7]))
     sites = cancelling_xors(sched)
-    sources = {(b, scalar["id"], tuple(sorted(readers))) for s in sites for b, scalar, readers in s["broadcast_sources"]}
+    sources = {
+        (b, scalar["id"], tuple(sorted(readers))) for s in sites for b, scalar, readers in s["broadcast_sources"]
+    }
     assert sources == {(8, 7, (8, 22))}
     kept = {op["id"] for op in rewrite(sched)["ssa_ops"]}
     assert 7 in kept and 8 not in kept

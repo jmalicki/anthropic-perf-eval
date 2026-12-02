@@ -45,13 +45,15 @@ def test_donor_memory_movement_stops_at_store_commit():
     bounds = list(region.donor_bounds(tape))
     assert bounds == [(1, 1)]
     assert solve(ops, edges, BASE, 5, issue_window=region.window, bounds=bounds)["times"] == [1]
-    assert solve(ops, edges, BASE, 5, issue_window=region.window,
-                 bounds=bounds, fixed_times=[0]) == {"status": "INFEASIBLE"}
+    assert solve(ops, edges, BASE, 5, issue_window=region.window, bounds=bounds, fixed_times=[0]) == {
+        "status": "INFEASIBLE"
+    }
 
 
 def test_demanded_view_infers_a_common_position_for_each_pair():
     assert list(select_views([12, 14, 16, 18], [30, 32, 34, 36])) == [
-        SelectView(29, 11, (1, 3, 5, 7)), SelectView(30, 12, (0, 2, 4, 6)),
+        SelectView(29, 11, (1, 3, 5, 7)),
+        SelectView(30, 12, (0, 2, 4, 6)),
     ]
     assert list(select_views([0, 2, 4, 6], [30, 32, 34, 36])) == [
         SelectView(30, 0, (0, 2, 4, 6)),
@@ -115,6 +117,7 @@ def test_fixed_issue_times_preserve_idle_cycles():
     assert result["times"] == [0, 2, 2]
     assert result["upper_bound"] == 3
 
+
 @pytest.mark.deep
 @pytest.mark.parametrize("window_kind", ["input", "output"])
 def test_choice_horizon_reaches_late_port_window(window_kind):
@@ -124,14 +127,16 @@ def test_choice_horizon_reaches_late_port_window(window_kind):
     first = scalar_binary(kernel, "first", "^", incoming, incoming)
     second = scalar_binary(kernel, "second", "^", first, first)
     kernel.outputs = (first, second)
-    windows = ({"input_windows": {("incoming", 0): (5, 5)}} if window_kind == "input"
-               else {"output_windows": {("first", 0): (5, 5)}})
+    windows = (
+        {"input_windows": {("incoming", 0): (5, 5)}}
+        if window_kind == "input"
+        else {"output_windows": {("first", 0): (5, 5)}}
+    )
     result, plan = schedule(kernel, BASE, 5, workers=1, **windows)
     assert result == {"status": "OPTIMAL", "lower": 7, "cycles": 7}
     assert sorted(issue for slots in plan.values() for issue, _ in slots) == [5, 6]
 
-    bounded, plan = schedule(kernel, BASE, 5, workers=1,
-                             issue_window=IssueWindow(0, ({},) * 5), **windows)
+    bounded, plan = schedule(kernel, BASE, 5, workers=1, issue_window=IssueWindow(0, ({},) * 5), **windows)
     assert bounded == {"status": "INFEASIBLE"}
     assert plan is None
 
@@ -145,10 +150,13 @@ def test_fixed_dag_horizon_reaches_late_single_issue(timing):
 
 
 @pytest.mark.deep
-@pytest.mark.parametrize("timing, expected", [
-    ({}, [0, 4, 8]),
-    ({"bounds": [(5, 5), (0, 20), (0, 20)]}, [5, 9, 13]),
-])
+@pytest.mark.parametrize(
+    "timing, expected",
+    [
+        ({}, [0, 4, 8]),
+        ({"bounds": [(5, 5), (0, 20), (0, 20)]}, [5, 9, 13]),
+    ],
+)
 def test_fixed_dag_horizon_retains_dependency_gaps(timing, expected):
     ops = [{"engine": "alu"}] * 3
     edges = [(0, 1, 4), (1, 2, 4)]

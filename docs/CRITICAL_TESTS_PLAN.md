@@ -256,6 +256,8 @@ fn test_many_short_lived_vregs() {
 
 ## Files to Modify
 
+> **Historical note:** the non-SSA ("legacy Op") scheduler in `scheduler_rs/src/scheduler.rs` (and `PriorityMode`) was removed in #256 (2026-12-01). Its row below (1.3, 5.2, 7.1, 7.2) refers to code that no longer exists.
+
 | File | Tests to Add |
 |------|--------------|
 | `scheduler_rs/src/cpsat_scheduler.rs` | 1.1, 1.2, 4.3, 6.1, 6.2 |

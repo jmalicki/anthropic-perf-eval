@@ -32,18 +32,14 @@ pub(super) fn proven_bit(graph: &SsaGraph, facts: &ValueFacts, cond: VReg) -> bo
                 && c.srcs.len() == 2
                 && (matches!(c.opcode, Opcode::Eq | Opcode::Lt)
                     || c.opcode == Opcode::And
-                        && c.srcs.iter().any(|s| {
-                            s.as_vreg().and_then(|v| facts.value(graph, v)) == Some(1)
-                        }))
+                        && c.srcs.iter().any(|s| s.as_vreg().and_then(|v| facts.value(graph, v)) == Some(1)))
         })
 }
 
 pub(super) fn select_site(graph: &SsaGraph, facts: &ValueFacts, index: usize) -> Option<Site> {
     let op = &graph.ops[index];
     let dest = op.dest.filter(|v| v.is_vector())?;
-    let [Operand::VReg(cond), Operand::VReg(when_true), Operand::VReg(when_false)] =
-        op.srcs.as_slice()
-    else {
+    let [Operand::VReg(cond), Operand::VReg(when_true), Operand::VReg(when_false)] = op.srcs.as_slice() else {
         return None;
     };
     if ![cond, when_true, when_false].iter().all(|v| v.is_vector()) {
@@ -75,13 +71,7 @@ pub(super) fn select_site(graph: &SsaGraph, facts: &ValueFacts, index: usize) ->
         _ => return None,
     }
 
-    Some(Site {
-        index,
-        dest,
-        cond: *cond,
-        when_true: *when_true,
-        when_false: *when_false,
-    })
+    Some(Site { index, dest, cond: *cond, when_true: *when_true, when_false: *when_false })
 }
 
 #[derive(Clone, Copy)]
@@ -107,35 +97,27 @@ pub(super) fn checked_windows<'a>(
     layout: &'a MemoryLayout,
     at: usize,
 ) -> impl Iterator<Item = Result<Window, Rejection>> + 'a {
-    [
-        (MemRegion::Indices, layout.indices_word),
-        (MemRegion::Values, layout.values_word),
-    ]
-    .into_iter()
-    .filter_map(move |(region, word)| {
-        graph.ops[..at]
-            .iter()
-            .filter_map(|op| op.dest)
-            .find(|&v| facts.address(graph, v) == Some(Address { word, offset: 0 }))
-            .map(|base| (region, word, base))
-    })
-    .flat_map(move |(region, word, base)| {
-        memory
-            .vector_lease_offsets(word, at)
-            .into_iter()
-            .map(move |offset| {
+    [(MemRegion::Indices, layout.indices_word), (MemRegion::Values, layout.values_word)]
+        .into_iter()
+        .filter_map(move |(region, word)| {
+            graph.ops[..at]
+                .iter()
+                .filter_map(|op| op.dest)
+                .find(|&v| facts.address(graph, v) == Some(Address { word, offset: 0 }))
+                .map(|base| (region, word, base))
+        })
+        .flat_map(move |(region, word, base)| {
+            memory.vector_lease_offsets(word, at).into_iter().map(move |offset| {
                 let location = MemLocation::block(region, offset, VLEN as u32);
                 let lease = memory.lease(location, at..at)?;
                 // The covering store must advertise its true location so
                 // the dependency pass will serialize the inserted accesses.
                 if graph.ops[lease.overwrite_index].mem_loc != Some(location) {
-                    return Err(Rejection(format!(
-                        "covering op {} has no exact footprint", lease.overwrite_index
-                    )));
+                    return Err(Rejection(format!("covering op {} has no exact footprint", lease.overwrite_index)));
                 }
                 Ok(Window { base, location })
             })
-    })
+        })
 }
 
 fn find_placement(
@@ -164,13 +146,7 @@ fn find_placement(
     None
 }
 
-pub(super) fn fixed_address(
-    edit: &mut Surgery,
-    at: usize,
-    base: VReg,
-    offset: i64,
-    stamp: &Stamp,
-) -> VReg {
+pub(super) fn fixed_address(edit: &mut Surgery, at: usize, base: VReg, offset: i64, stamp: &Stamp) -> VReg {
     if offset == 0 {
         return base;
     }
@@ -178,13 +154,7 @@ pub(super) fn fixed_address(
     let addr = edit.fresh(false);
     edit.insert_before(
         at,
-        SsaOp::new(
-            0,
-            Engine::Alu,
-            Opcode::Add,
-            Some(addr),
-            vec![Operand::VReg(base), Operand::VReg(constant)],
-        ),
+        SsaOp::new(0, Engine::Alu, Opcode::Add, Some(addr), vec![Operand::VReg(base), Operand::VReg(constant)]),
         stamp,
     );
     addr
@@ -202,14 +172,7 @@ pub fn apply(
 ) -> Result<(SsaProgram, TransformOutcome), String> {
     let unchanged = |program, reason: String| {
         let summary = format!("memory bank select: {}", reason);
-        (
-            program,
-            TransformOutcome {
-                sites: 0,
-                summary,
-                refused: Some(reason),
-            },
-        )
+        (program, TransformOutcome { sites: 0, summary, refused: Some(reason) })
     };
     if let Err(reason) = Surgery::check(&program) {
         return Ok(unchanged(program, reason));
@@ -228,26 +191,17 @@ pub fn apply(
         }
         select_site(&graph, &facts, index)
     });
-    let Some((site, backing)) = sites.find_map(|site| {
-        find_placement(&graph, &facts, &memory, &layout, site.index).map(|backing| (site, backing))
-    }) else {
-        return Ok(unchanged(
-            program,
-            "no live vector select with two provably restored slices".into(),
-        ));
+    let Some((site, backing)) = sites
+        .find_map(|site| find_placement(&graph, &facts, &memory, &layout, site.index).map(|backing| (site, backing)))
+    else {
+        return Ok(unchanged(program, "no live vector select with two provably restored slices".into()));
     };
     if !force_one {
-        return Ok(unchanged(
-            program,
-            "kept the vector select under the conservative cost policy".into(),
-        ));
+        return Ok(unchanged(program, "kept the vector select under the conservative cost policy".into()));
     }
 
     let original = &program.ops[site.index];
-    let stamp = Stamp {
-        symmetry_hint: None,
-        ..Stamp::of(original)
-    };
+    let stamp = Stamp { symmetry_hint: None, ..Stamp::of(original) };
     let keep_live = original.keep_live.clone();
     let trace_id = original.trace_id.clone();
     let vreg_count = program.vreg_count;
@@ -256,12 +210,8 @@ pub fn apply(
     let when_true = edit.vector_lanes(site.when_true);
     let at = site.index;
     let mut address = |offset| fixed_address(&mut edit, at, backing.base, offset, &stamp);
-    let bank: Vec<_> = (0..VLEN)
-        .map(|i| address(backing.bank + i as i64))
-        .collect();
-    let sink: Vec<_> = (0..VLEN)
-        .map(|i| address(backing.sink + i as i64))
-        .collect();
+    let bank: Vec<_> = (0..VLEN).map(|i| address(backing.bank + i as i64)).collect();
+    let sink: Vec<_> = (0..VLEN).map(|i| address(backing.sink + i as i64)).collect();
     let block = MemLocation::block(backing.region, backing.bank, VLEN as u32);
 
     let mut init = SsaOp::new(
@@ -282,38 +232,20 @@ pub fn apply(
                 Engine::Flow,
                 Opcode::Select,
                 Some(target),
-                vec![
-                    Operand::VReg(cond[i]),
-                    Operand::VReg(bank[i]),
-                    Operand::VReg(sink[i]),
-                ],
+                vec![Operand::VReg(cond[i]), Operand::VReg(bank[i]), Operand::VReg(sink[i])],
             ),
             &stamp,
         );
-        let mut store = SsaOp::new(
-            0,
-            Engine::Store,
-            Opcode::Store,
-            None,
-            vec![Operand::VReg(target), Operand::VReg(when_true[i])],
-        );
+        let mut store =
+            SsaOp::new(0, Engine::Store, Opcode::Store, None, vec![Operand::VReg(target), Operand::VReg(when_true[i])]);
         store.mem_loc = Some(MemLocation {
             region: backing.region,
-            offset: MemOffset::Pair {
-                first: backing.bank + i as i64,
-                second: backing.sink + i as i64,
-            },
+            offset: MemOffset::Pair { first: backing.bank + i as i64, second: backing.sink + i as i64 },
             width: 1,
         });
         edit.insert_before(at, store, &stamp);
     }
-    let mut reload = SsaOp::new(
-        0,
-        Engine::Load,
-        Opcode::Vload,
-        Some(site.dest),
-        vec![Operand::VReg(bank[0])],
-    );
+    let mut reload = SsaOp::new(0, Engine::Load, Opcode::Vload, Some(site.dest), vec![Operand::VReg(bank[0])]);
     reload.mem_loc = Some(block);
     reload.keep_live = keep_live;
     reload.trace_id = trace_id;
@@ -329,14 +261,7 @@ pub fn apply(
                 backing.bank,
                 backing.sink
             );
-            Ok((
-                program,
-                TransformOutcome {
-                    sites: 1,
-                    summary,
-                    refused: None,
-                },
-            ))
+            Ok((program, TransformOutcome { sites: 1, summary, refused: None }))
         }
         Finished::Refused(mut program, reason) => {
             program.vreg_count = vreg_count;
@@ -348,22 +273,14 @@ pub fn apply(
 #[cfg(test)]
 mod tests {
     use super::super::super::config::{ProblemSpec, TransformKind};
-    use super::super::super::pipeline::{
-        passes::transform::apply_transform_with, PipelineConfig, PipelineContext,
-    };
+    use super::super::super::pipeline::{passes::transform::apply_transform_with, PipelineConfig, PipelineContext};
     use super::super::tests::{clone_program, raw_program};
     use super::super::tests_interp::{memory, run};
     use super::*;
     use crate::types::MemEdgeKind;
 
     fn spec() -> ProblemSpec {
-        ProblemSpec {
-            forest_height: 3,
-            n_nodes: 15,
-            rounds: 2,
-            batch_size: 16,
-            ..Default::default()
-        }
+        ProblemSpec { forest_height: 3, n_nodes: 15, rounds: 2, batch_size: 16, ..Default::default() }
     }
 
     #[test]
@@ -375,38 +292,21 @@ mod tests {
         config.compiler.transforms = vec![TransformKind::MemoryBankSelectForceOne];
         let mut ctx = PipelineContext::new(raw_program(&spec), config);
         ctx.run_greedy_pipeline(true).unwrap();
-        assert_eq!(
-            ctx.transform_sites,
-            vec![("memory-bank-select-force-one".into(), 1)]
-        );
+        assert_eq!(ctx.transform_sites, vec![("memory-bank-select-force-one".into(), 1)]);
 
-        let stores: Vec<_> = ctx
-            .ops
-            .iter()
-            .filter(|op| matches!(op.mem_loc.map(|m| m.offset), Some(MemOffset::Pair { .. })))
-            .collect();
+        let stores: Vec<_> =
+            ctx.ops.iter().filter(|op| matches!(op.mem_loc.map(|m| m.offset), Some(MemOffset::Pair { .. }))).collect();
         assert_eq!(stores.len(), VLEN);
         for store in stores {
             assert_eq!(store.opcode, Opcode::Store);
             assert!(
-                !store
-                    .mem_deps
-                    .iter()
-                    .any(|(id, _)| ctx.ops.iter().any(|op| {
-                        op.id == *id
-                            && matches!(op.mem_loc.map(|m| m.offset), Some(MemOffset::Pair { .. }))
-                    })),
+                !store.mem_deps.iter().any(|(id, _)| ctx.ops.iter().any(|op| {
+                    op.id == *id && matches!(op.mem_loc.map(|m| m.offset), Some(MemOffset::Pair { .. }))
+                })),
                 "distinct lane footprints must not create false store-to-store dependencies"
             );
-            assert!(store
-                .mem_deps
-                .iter()
-                .any(|&(_, kind)| kind == MemEdgeKind::Waw));
-            let reload = ctx
-                .ops
-                .iter()
-                .find(|op| op.mem_deps.contains(&(store.id, MemEdgeKind::Raw)))
-                .unwrap();
+            assert!(store.mem_deps.iter().any(|&(_, kind)| kind == MemEdgeKind::Waw));
+            let reload = ctx.ops.iter().find(|op| op.mem_deps.contains(&(store.id, MemEdgeKind::Raw))).unwrap();
             assert_eq!(reload.opcode, Opcode::Vload);
             assert!(reload.cycle > store.cycle);
         }
@@ -415,10 +315,7 @@ mod tests {
     #[test]
     fn select_restores_the_entire_image_in_both_output_modes() {
         for values_only in [false, true] {
-            let spec = ProblemSpec {
-                values_only,
-                ..spec()
-            };
+            let spec = ProblemSpec { values_only, ..spec() };
             let original = raw_program(&spec);
             let (edited, outcome) = apply_transform_with(
                 clone_program(&original),
@@ -433,10 +330,7 @@ mod tests {
                 let mut got = expected.clone();
                 run(&original, &mut expected);
                 run(&edited, &mut got);
-                assert_eq!(
-                    got, expected,
-                    "memory differs for seed {seed}, values_only={values_only}"
-                );
+                assert_eq!(got, expected, "memory differs for seed {seed}, values_only={values_only}");
             }
         }
     }
@@ -445,13 +339,7 @@ mod tests {
     fn rejects_unsupported_backing_and_leaves_the_original_program() {
         let spec = spec();
         let original = raw_program(&spec);
-        let (_, conservative) = apply(
-            clone_program(&original),
-            spec.n_nodes,
-            spec.batch_size,
-            false,
-        )
-        .unwrap();
+        let (_, conservative) = apply(clone_program(&original), spec.n_nodes, spec.batch_size, false).unwrap();
         assert_eq!(conservative.sites, 0);
         assert!(conservative.summary.contains("conservative cost policy"));
 
@@ -460,9 +348,7 @@ mod tests {
         // their respective arrays, so accepting the forged labels would lose WAR edges.
         for op in &mut untrusted.ops {
             if op.opcode == Opcode::Vload
-                && op
-                    .mem_loc
-                    .is_some_and(|m| matches!(m.region, MemRegion::Indices | MemRegion::Values))
+                && op.mem_loc.is_some_and(|m| matches!(m.region, MemRegion::Indices | MemRegion::Values))
             {
                 op.mem_loc = Some(MemLocation::block(MemRegion::Tree, 0, VLEN as u32));
             }
@@ -472,21 +358,9 @@ mod tests {
         assert_eq!(unchanged.ops.len(), original.ops.len());
         assert_eq!(unchanged.vreg_count, original.vreg_count);
 
-        let minimum = ProblemSpec {
-            batch_size: VLEN,
-            ..spec
-        };
-        let (unchanged, outcome) = apply(
-            raw_program(&minimum),
-            minimum.n_nodes,
-            minimum.batch_size,
-            true,
-        )
-        .unwrap();
+        let minimum = ProblemSpec { batch_size: VLEN, ..spec };
+        let (unchanged, outcome) = apply(raw_program(&minimum), minimum.n_nodes, minimum.batch_size, true).unwrap();
         assert_eq!(outcome.sites, 0);
-        assert!(unchanged
-            .ops
-            .iter()
-            .any(|op| op.opcode == Opcode::SelectChoice));
+        assert!(unchanged.ops.iter().any(|op| op.opcode == Opcode::SelectChoice));
     }
 }

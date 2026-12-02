@@ -10,10 +10,12 @@ SIGNATURE = "pure_cse_signature"
 
 def _context(options):
     # Match the no-share control across an omitted option and its default.
-    defaults = {"packet_groups": 0, "raw_root_groups": 0, "packet_levels": 2,
-                "packet_layout": "packed"}
-    comparable = {k: v for k, v in options.items() if k not in (CLASSES, SIGNATURE, "transform")
-                  and v is not None and (k not in defaults or defaults[k] != v)}
+    defaults = {"packet_groups": 0, "raw_root_groups": 0, "packet_levels": 2, "packet_layout": "packed"}
+    comparable = {
+        k: v
+        for k, v in options.items()
+        if k not in (CLASSES, SIGNATURE, "transform") and v is not None and (k not in defaults or defaults[k] != v)
+    }
     if not any(comparable.get("shallow_packet_groups", [])):
         comparable.pop("shallow_packet_groups", None)
     rules = [r for r in options.get("transform") or [] if r != RULE]
@@ -38,9 +40,13 @@ def propose(history, strategy="rank"):
     contexts = {}
     for row in history:
         opts = row["build_options"]
-        if (opts.get("route_lane_site") is not None or opts.get("route_lane_sites") is not None
-                or opts.get("pack_xor_prefix") is not None
-                or not row.get("pure_cse_signature") or not row.get("pure_cse_candidates")):
+        if (
+            opts.get("route_lane_site") is not None
+            or opts.get("route_lane_sites") is not None
+            or opts.get("pack_xor_prefix") is not None
+            or not row.get("pure_cse_signature")
+            or not row.get("pure_cse_candidates")
+        ):
             continue
         key = (_context(opts), row["pure_cse_signature"])
         contexts.setdefault(key, row)
@@ -97,8 +103,7 @@ def propose(history, strategy="rank"):
             model.Add(sharing_count == target * enabled)
         for subset in seen:
             if subset and len(subset) != len(ids):
-                model.AddBoolOr([enabled.Not(), *(flag.Not() if i in subset else flag
-                                                 for i, flag in zip(ids, shared))])
+                model.AddBoolOr([enabled.Not(), *(flag.Not() if i in subset else flag for i, flag in zip(ids, shared))])
         score += round(1000 * base) * enabled
         score += sum(round(1000 * cost) * flag for cost, flag in zip(weights, shared))
         alternatives.append((enabled, shared, ids, discovery, signature))

@@ -85,9 +85,7 @@ def run(scheduler_path, cycle, round_filter=None, phase_filter=None, output_dir=
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Report VRegs live at a given cycle from scheduler JSON."
-    )
+    parser = argparse.ArgumentParser(description="Report VRegs live at a given cycle from scheduler JSON.")
     parser.add_argument("--scheduler", "-s", required=True, help="Path to scheduler JSON (--output-json)")
     parser.add_argument("--cycle", "-c", type=int, required=True, help="Cycle number")
     parser.add_argument("--round", "-r", type=int, default=None, help="Filter VRegs by round (e.g. 1 for round-1 hash)")

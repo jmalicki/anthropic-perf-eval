@@ -96,8 +96,13 @@ def test_open_untagged_load_preserves_fixed_raw_and_war_edges(monkeypatch):
     projection["outside"]["load", 4] = 1
     monkeypatch.setattr(search_address_forms, "project", lambda _: projection)
     load = {
-        "id": 4, "engine": "load", "opcode": "vload", "cycle": 4,
-        "dest": "v4_v", "dep_ids": [2], "mem_deps": [{"source": 3, "latency": 1}],
+        "id": 4,
+        "engine": "load",
+        "opcode": "vload",
+        "cycle": 4,
+        "dest": "v4_v",
+        "dep_ids": [2],
+        "mem_deps": [{"source": 3, "latency": 1}],
     }
     schedule = {
         "ops": [load],

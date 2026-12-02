@@ -23,11 +23,7 @@ use crate::types::{Opcode, SsaOp};
 /// 2. Removes barrier op IDs from dependency lists of remaining ops
 pub fn elide_barriers(ops: Vec<SsaOp>) -> Vec<SsaOp> {
     // Collect IDs of barrier ops
-    let barrier_ids: HashSet<usize> = ops
-        .iter()
-        .filter(|op| op.opcode == Opcode::Barrier)
-        .map(|op| op.id)
-        .collect();
+    let barrier_ids: HashSet<usize> = ops.iter().filter(|op| op.opcode == Opcode::Barrier).map(|op| op.id).collect();
 
     if barrier_ids.is_empty() {
         return ops;
@@ -69,12 +65,8 @@ pub fn count_barriers(ops: &[SsaOp]) -> usize {
 ///
 /// If there are no barriers, returns a single section `[(0, ops.len())]`.
 pub fn section_boundaries(ops: &[SsaOp]) -> Vec<(usize, usize)> {
-    let barrier_indices: Vec<usize> = ops
-        .iter()
-        .enumerate()
-        .filter(|(_, op)| op.opcode == Opcode::Barrier)
-        .map(|(idx, _)| idx)
-        .collect();
+    let barrier_indices: Vec<usize> =
+        ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Barrier).map(|(idx, _)| idx).collect();
 
     if barrier_indices.is_empty() {
         return vec![(0, ops.len())];
@@ -137,19 +129,13 @@ mod tests {
         assert_eq!(result.len(), 2);
         // Op 2 should no longer depend on barrier (op 1)
         let op2 = result.iter().find(|op| op.id == 2).unwrap();
-        assert!(
-            !op2.dep_ids.contains(&1),
-            "Should not depend on elided barrier"
-        );
+        assert!(!op2.dep_ids.contains(&1), "Should not depend on elided barrier");
         assert!(op2.dep_ids.contains(&0), "Should still depend on op 0");
     }
 
     #[test]
     fn test_elide_barriers_no_barriers() {
-        let ops = vec![
-            make_op(0, Engine::Load, Opcode::Const, vec![]),
-            make_op(1, Engine::Alu, Opcode::Add, vec![0]),
-        ];
+        let ops = vec![make_op(0, Engine::Load, Opcode::Const, vec![]), make_op(1, Engine::Alu, Opcode::Add, vec![0])];
 
         let result = elide_barriers(ops.clone());
 
@@ -161,10 +147,7 @@ mod tests {
     #[test]
     fn test_has_barriers() {
         let without = vec![make_op(0, Engine::Load, Opcode::Const, vec![])];
-        let with = vec![
-            make_op(0, Engine::Load, Opcode::Const, vec![]),
-            make_barrier(1, vec![0]),
-        ];
+        let with = vec![make_op(0, Engine::Load, Opcode::Const, vec![]), make_barrier(1, vec![0])];
 
         assert!(!has_barriers(&without));
         assert!(has_barriers(&with));
@@ -203,10 +186,7 @@ mod tests {
 
     #[test]
     fn test_section_boundaries_no_barriers() {
-        let ops = vec![
-            make_op(0, Engine::Load, Opcode::Const, vec![]),
-            make_op(1, Engine::Alu, Opcode::Add, vec![0]),
-        ];
+        let ops = vec![make_op(0, Engine::Load, Opcode::Const, vec![]), make_op(1, Engine::Alu, Opcode::Add, vec![0])];
         let boundaries = section_boundaries(&ops);
         assert_eq!(boundaries.len(), 1);
         assert_eq!(boundaries[0], (0, 2));

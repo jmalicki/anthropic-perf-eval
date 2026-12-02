@@ -20,16 +20,16 @@ class LayoutCandidate:
 
     @property
     def ready(self):
-        physical = [{key: value for key, value in r.items() if key not in ("lookup", "shared_users")}
-                    for r in self.records]
+        physical = [
+            {key: value for key, value in r.items() if key not in ("lookup", "shared_users")} for r in self.records
+        ]
         signature = json.dumps(physical, sort_keys=True, separators=(",", ":"))
         return Port(f"input-records:{signature}", "input-memory-lease")
 
     @property
     def anchor(self):
         four = any((record.get("anchor") or {}).get("per_descendant") for record in self.records)
-        return Port(f"{self.ready.key}:anchor",
-                    "four-addresses-per-item" if four else "scalar-address-per-item")
+        return Port(f"{self.ready.key}:anchor", "four-addresses-per-item" if four else "scalar-address-per-item")
 
 
 def _visited_accesses(schedule):
@@ -45,7 +45,9 @@ def _visited_accesses(schedule):
         for dep in op["dep_ids"]:
             source = ops[dep].get("region", {})
             if source.get("kind", "").startswith("tree_access:") and (
-                source.get("round"), source.get("depth"), source.get("group")
+                source.get("round"),
+                source.get("depth"),
+                source.get("group"),
             ) == (*visit, group):
                 crossings[visit].add(group)
                 break
@@ -76,8 +78,7 @@ def plans(depth, batch_size=None, *, allow_value_lease=False):
         if storage == "anchored":
             first["anchor"] = {"field": 3, "target_depth": depth + 2}
             stride = 4
-        second = {"depth": depth + 2, "offset": stride << depth,
-                  "fields": [2, 0, 1], "lookup": lookup}
+        second = {"depth": depth + 2, "offset": stride << depth, "fields": [2, 0, 1], "lookup": lookup}
         if batch_size is not None:
             extent = second["offset"] + (3 << second["depth"])
             if extent > (2 if allow_value_lease else 1) * batch_size:
@@ -115,8 +116,7 @@ def build_problem(baseline, layouts):
     for ready, variants in storage.items():
         # Native first-use constant sharing can move costs between phases. Share
         # only the common measured work and charge any remainder to the recipe.
-        common = {engine: min(getattr(v.setup_work, engine) for v in variants)
-                  for engine in ENGINES}
+        common = {engine: min(getattr(v.setup_work, engine) for v in variants) for engine in ENGINES}
         setups.append(Setup(ready.key, Work(**common)))
         physical = variants[0]
         has_anchor = any(r.get("anchor") for r in physical.records)
@@ -125,8 +125,7 @@ def build_problem(baseline, layouts):
         for candidate in variants:
             uses_anchor = any(r.get("lookup") == "anchor" for r in candidate.records)
             inputs = (ready, candidate.anchor) if uses_anchor else (ready,)
-            remainder = Work(**{engine: getattr(candidate.work, engine) - common[engine]
-                                for engine in ENGINES})
+            remainder = Work(**{engine: getattr(candidate.work, engine) - common[engine] for engine in ENGINES})
             providers.append(Provider(candidate.name, inputs, demanded, remainder))
     return Problem((), demanded, tuple(providers), (baseline.name,), tuple(setups))
 
@@ -136,20 +135,34 @@ def verify_shape(graph, records):
     if not records:
         return
     ops = graph["ssa_ops"]
-    stores = {op["id"] for op in ops if op["opcode"] == "vstore"
-              and (op.get("source_info") or {}).get("phase") == "load_data"}
+    stores = {
+        op["id"] for op in ops if op["opcode"] == "vstore" and (op.get("source_info") or {}).get("phase") == "load_data"
+    }
     producers = {r["depth"]: r.get("users") for r in records}
-    producers.update({r["depth"] + 2: r["shared_users"] if r.get("shared_users") is not None else r.get("users") for r in records
-                      if r.get("shared") and r.get("shared_users") != []})
+    producers.update(
+        {
+            r["depth"] + 2: r["shared_users"] if r.get("shared_users") is not None else r.get("users")
+            for r in records
+            if r.get("shared") and r.get("shared_users") != []
+        }
+    )
     visits = {(rnd, d) for rnd, d in _visited_accesses(graph) if d in producers}
-    lookups = {(r["round"], r["depth"], r["group"]) for op in ops
-               if op["opcode"] == "vload" and (r := op.get("region", {})).get("group") is not None
-               and any(e["kind"] == "raw" and e["source"] in stores for e in op.get("mem_deps", ()))}
+    lookups = {
+        (r["round"], r["depth"], r["group"])
+        for op in ops
+        if op["opcode"] == "vload"
+        and (r := op.get("region", {})).get("group") is not None
+        and any(e["kind"] == "raw" and e["source"] in stores for e in op.get("mem_deps", ()))
+    }
     # A terminal incomplete pair doesn't use its record and needs no producer.
     rounds = graph["run_options"]["rounds"]
     groups = graph["run_options"]["batch_size"] // 8
-    expected = {(rnd, d, group) for rnd, d in visits if rnd + 1 < rounds
-                for group in (range(groups) if producers[d] is None else producers[d])}
+    expected = {
+        (rnd, d, group)
+        for rnd, d in visits
+        if rnd + 1 < rounds
+        for group in (range(groups) if producers[d] is None else producers[d])
+    }
     if {d for _, d, _ in expected} != producers.keys() or not expected <= lookups:
         raise ValueError("record comparison is missing a native producer-to-consumer edge")
 
@@ -164,11 +177,14 @@ def unplaced_schedule(options, records, path):
 
 
 def check_options(options):
-    if any(options.get(name) for name in ("packet_records", "packet_groups",
-                                          "shallow_packet_groups", "deep_pointer_prefix")):
+    if any(
+        options.get(name)
+        for name in ("packet_records", "packet_groups", "shallow_packet_groups", "deep_pointer_prefix")
+    ):
         raise ValueError("record discovery expects unleased index storage")
     if options.get("index_form") != "mirrored" or options.get("values_only") is not True:
         raise ValueError("record discovery requires mirrored values-only emission")
+
 
 def propose(options, *, depth_filter=None, verified_layouts=None):
     """Return Stage 1 problems and native recipes from unplaced compiler SSA."""
@@ -201,8 +217,7 @@ def propose(options, *, depth_filter=None, verified_layouts=None):
             outputs = tuple(Port(f"hash-input:{rnd}", "deferred-c5-u32-batch") for rnd, _ in visits)
             baseline = LayoutCandidate("native", (), outputs, _work(plain["ssa_ops"]))
             layouts = []
-            variants = list(plans(depth, plain["run_options"]["batch_size"],
-                                  allow_value_lease=allow_value_lease))
+            variants = list(plans(depth, plain["run_options"]["batch_size"], allow_value_lease=allow_value_lease))
             names = {"native", *(name for name, _ in variants)}
             for name, recipe in custom.get(depth, {}).items():
                 records = tuple(recipe["packet_records"])
@@ -215,13 +230,14 @@ def propose(options, *, depth_filter=None, verified_layouts=None):
                 if not set(visits) <= _visited_accesses(graph):
                     raise ValueError("record materializer changes the logical access use sites")
                 verify_shape(graph, records)
-                setup_work = _work(op for op in graph["ssa_ops"]
-                                   if (op.get("source_info") or {}).get("phase") == "load_data")
+                setup_work = _work(
+                    op for op in graph["ssa_ops"] if (op.get("source_info") or {}).get("phase") == "load_data"
+                )
                 layouts.append(LayoutCandidate(name, records, outputs, _work(graph["ssa_ops"]), setup_work))
-            candidates[depth] = (build_problem(baseline, layouts), {
-                candidate.name: {"packet_records": list(candidate.records)}
-                for candidate in (baseline, *layouts)
-            })
+            candidates[depth] = (
+                build_problem(baseline, layouts),
+                {candidate.name: {"packet_records": list(candidate.records)} for candidate in (baseline, *layouts)},
+            )
         return candidates
 
 
@@ -261,8 +277,7 @@ def shared_user_problem(legacy, descendant):
     endpoints = {"legacy": split(legacy), "descendant": split(descendant)}
     ports = tuple(Port(f"shared-hash-input:{group}", "deferred-c5-u32-vector") for group in range(groups))
     ready = Port("shared-record", "input-memory-lease")
-    common = {engine: min(getattr(grouped[None], engine) for grouped in endpoints.values())
-              for engine in ENGINES}
+    common = {engine: min(getattr(grouped[None], engine) for grouped in endpoints.values()) for engine in ENGINES}
     providers = [Provider(ready.key, (), (ready,), Work(), (ready.key,))]
     baseline = [ready.key]
     for group, port in enumerate(ports):
@@ -279,7 +294,8 @@ def apply_shared_users(cover, recipe):
     if sum(bool(record.get("shared")) for record in recipe["packet_records"]) != 1:
         raise ValueError("shared-user cover must name exactly one shared record")
     users = sorted(int(name.split(":")[1]) for name in cover if name.startswith("descendant:"))
-    return {"packet_records": [
-        record | {"shared_users": users} if record.get("shared") else record
-        for record in recipe["packet_records"]
-    ]}
+    return {
+        "packet_records": [
+            record | {"shared_users": users} if record.get("shared") else record for record in recipe["packet_records"]
+        ]
+    }

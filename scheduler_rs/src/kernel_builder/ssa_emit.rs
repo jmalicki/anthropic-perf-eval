@@ -1036,16 +1036,33 @@ impl SsaTickTockKernelBuilder {
             if bits || bits_flow {
                 // Leaf pairs: entries 2j and 2j+1 differ in the oldest branch bit only.
                 let mut pairs = Vec::with_capacity(table.len() / 2);
+                // `cached_pair_high_broadcast` (--cached-pair-high broadcast): the delta serves the
+                // `Bits` leaf multiply_adds only. `high` is broadcast from its scalar node value,
+                // not built as `base + delta` (same VALU cost), so a `BitsFlow` level needs no
+                // delta: its leaf selects are plain SelectChoices, and one that takes the FMA form
+                // computes `high - base` itself (CP-SAT shares that subtraction per pair as a CSE
+                // group, present only if some select of the pair takes the FMA form). When
+                // alternatives are instantiated the delta is emitted and dead code elimination drops
+                // it if no `Bits` group remains. Default (`sum`): `high = base + delta` and every
+                // pair has its delta, as the pinned kernels were built.
+                let broadcast_high = self.config.spec.cached_pair_high_broadcast;
                 for j in 0..table.len() / 2 {
-                    self.emit.set_next_var_type(VarType::TreeCache);
-                    let delta_s = self.emit.emit_alu(Opcode::Sub, table[2 * j + 1], table[2 * j]);
+                    let delta_s = (bits || !broadcast_high).then(|| {
+                        self.emit.set_next_var_type(VarType::TreeCache);
+                        self.emit.emit_alu(Opcode::Sub, table[2 * j + 1], table[2 * j])
+                    });
                     self.emit.set_next_var_type(VarType::TreeCache);
                     let base = self.emit.emit_vbroadcast(table[2 * j]);
-                    self.emit.set_next_var_type(VarType::TreeCache);
-                    let delta = self.emit.emit_vbroadcast(delta_s);
+                    let delta = delta_s.map(|delta_s| {
+                        self.emit.set_next_var_type(VarType::TreeCache);
+                        self.emit.emit_vbroadcast(delta_s)
+                    });
                     let high = bits_flow.then(|| {
                         self.emit.set_next_var_type(VarType::TreeCache);
-                        self.emit.emit_valu(Opcode::Add, base, delta)
+                        match delta {
+                            Some(delta) if !broadcast_high => self.emit.emit_valu(Opcode::Add, base, delta),
+                            _ => self.emit.emit_vbroadcast(table[2 * j + 1]),
+                        }
                     });
                     pairs.push(CachedSelectPair { base, delta, high });
                 }
@@ -1259,13 +1276,19 @@ impl SsaTickTockKernelBuilder {
             for pair in pairs {
                 self.emit.set_next_var_type(VarType::Temporary);
                 cur.push(if mode == CachedSelect::BitsFlow {
-                    // vselect(bit, high, base) or bit * delta + base.
+                    // vselect(bit, high, base), or bit * delta + base with the pair's delta
+                    // (`high = base + delta`); with a broadcast `high` and no delta, the FMA form
+                    // computes high - base itself, shared per pair by CP-SAT's CSE groups.
                     let high = pair.high.expect(&missing);
-                    self.emit
-                        .emit_select_choice_shared_delta(bit_at(0), high, pair.delta, pair.base)
+                    match pair.delta {
+                        Some(delta) if !self.config.spec.cached_pair_high_broadcast => {
+                            self.emit.emit_select_choice_shared_delta(bit_at(0), high, delta, pair.base)
+                        }
+                        _ => self.emit.emit_select_choice(bit_at(0), high, pair.base),
+                    }
                 } else {
                     // bit * delta + base (R4-fma-select).
-                    self.emit.emit_fma(bit_at(0), pair.delta, pair.base)
+                    self.emit.emit_fma(bit_at(0), pair.delta.expect(&missing), pair.base)
                 });
             }
             let last_level = if leave_top { tree_depth - 1 } else { tree_depth };
@@ -1607,8 +1630,10 @@ impl SsaTickTockKernelBuilder {
         let shift = width * ((1i64 << table.depth) - 1);
         let bias = table.start_offset() + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
-        let idx_p = self.ctx.idx_p.unwrap();
-        let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, idx_p, offset);
+        // The table's own memory: tree words for a tree-resident table (setup writes it at
+        // forest_p + offset, `packet_storage_base`), the index side otherwise.
+        let storage = self.packet_storage_base(table.region);
+        let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, storage, offset);
         (stride, self.emit.emit_vbroadcast(base))
     }
 
@@ -1692,7 +1717,9 @@ impl SsaTickTockKernelBuilder {
         terms: &(VReg, Vec<VReg>, Vec<VReg>, Vec<VReg>),
         full_two_bit: bool,
     ) -> VReg {
-        let (old_round, old_address) = self.ctx.packet_address[group].unwrap();
+        let (old_round, old_address) = self.ctx.packet_address[group].unwrap_or_else(|| {
+            panic!("packet address reuse for group {group} at round {:?} needs a prior packet address (prior round {prior}, depth {depth})", self.emit.current_round)
+        });
         debug_assert_eq!(old_round, prior);
         let (scale, narrow, tail, full) = terms;
         let biases = if full_two_bit { full } else { narrow };
@@ -2108,13 +2135,19 @@ impl SsaTickTockKernelBuilder {
         // With the mirrored index n = L_d - idx the address is (forest_p + L_d) - n: still
         // one vector op, against a per-level constant (R10-mirrored-index-uses).
 
-        let packet = self.emit.current_round.and_then(|rnd| self.config.spec.packet_visit(rnd));
+        // Packet records and the packet family may serve disjoint groups in the same round
+        // (`check_packet_records`); each group reads the table `packet_visit_for` names.
+        let record = self.emit.current_round.and_then(|rnd| self.config.spec.record_visit(rnd));
+        let family = self.emit.current_round.and_then(|rnd| self.config.spec.family_visit(rnd));
         let scratch_groups = &self.config.spec.shallow_scratch_groups;
         let scratch_packet = self.emit.current_round.is_some_and(|round| {
             usize::from(round) + 2 == self.config.spec.rounds && tree_depth == 3
         }) && scratch_groups.iter().any(|&group| self.emits_group(group, n_groups));
-        let scratch_leaves = scratch_packet.then(|| self.shallow_scratch_leaves(packet.unwrap().0));
-        let packet_terms = packet
+        let scratch_leaves = scratch_packet.then(|| self.shallow_scratch_leaves(family.unwrap().0));
+        let record_terms = record
+            .filter(|(table, _, _)| tree_depth == table.depth)
+            .map(|(table, _, _)| self.packet_address_terms(table));
+        let family_terms = family
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));
         let forest_p = self.ctx.forest_p.unwrap();
@@ -2138,7 +2171,9 @@ impl SsaTickTockKernelBuilder {
             .map(|(prior, old)| {
                 let round = self.emit.current_round.unwrap();
                 let prefix = self.config.spec.packet_address_reuse_prefix.as_ref().unwrap()[round];
-                let (target_base, offset, stride) = match packet {
+                // Carries land in the family's table, or in the record table when the family
+                // is inactive; record users beside the family never carry (checked).
+                let (target_base, offset, stride) = match self.config.spec.carry_visit(round) {
                     Some((next, _, _)) => (self.ctx.idx_p.unwrap(), next.start_offset() as u32, next.stride() as u32),
                     None => {
                         let lane = self.config.spec.deep_pointer_mode.window_lane().unwrap_or(0);
@@ -2182,7 +2217,12 @@ impl SsaTickTockKernelBuilder {
                 }
                 let g = base_g + i;
                 self.emit.set_iter_group(it, g);
-                let group_packet = packet.and_then(|(table, count, levels)| {
+                let (visit, packet_terms) = match record {
+                    Some(v) if self.config.spec.packet_group_reads(v.0, tree_depth, g) => (Some(v), record_terms),
+                    _ if self.config.spec.in_family(g) => (family, family_terms),
+                    _ => (None, None),
+                };
+                let group_packet = visit.and_then(|(table, count, levels)| {
                     let used = self.config.spec.packet_levels_for_group(levels, g);
                     (g < count && tree_depth < table.depth + used
                         && self.config.spec.packet_group_reads(table, tree_depth, g))
@@ -2239,7 +2279,7 @@ impl SsaTickTockKernelBuilder {
                                 _ => unreachable!("validated source record must supply its configured pointers"),
                             }
                         } else if let Some((prior, depth, _, terms)) =
-                            packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix)
+                            packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix && self.config.spec.in_family(g))
                         {
                             let full = self.config.spec.packet_address_full_bias_sites.contains(&(round, g));
                             let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms, full);
@@ -2290,8 +2330,38 @@ impl SsaTickTockKernelBuilder {
                         == crate::kernel_builder::config::IndexEarlyTerms::FirstGather;
                 let v_addr = if let Some(pointer) = self.ctx.deep_pointer[g].filter(|_| carried) {
                     pointer
+                } else if let Some(table) = round.and_then(|r| self.config.spec.record_pointer_source(r, g)) {
+                    // Chain part B: heap-ordered 4-word records at heap h put node m at
+                    // forest_p + h + 4 (m - first_d); its grandchild 4m + 6 - 2b - b' is then
+                    // p - 2b - b' + (6 - h + 4 first_d), less the window lane when carried.
+                    let (visited, record_address) = self.ctx.packet_address[g]
+                        .expect("a continue_pointer record visit sets the group's address");
+                    debug_assert_eq!(Some(visited + 2), round);
+                    let path = &self.ctx.path_bits[g];
+                    let (first, second) = (path[tree_depth - 2], path[tree_depth - 1]);
+                    let lane = if carried { mode.window_lane().unwrap_or(0) } else { 0 };
+                    let first_index = (1i64 << (tree_depth - 2)) - 1;
+                    let k = 6 - table.offset as i64 + 4 * first_index - lane as i64;
+                    let flow = self.config.spec.packet_records.iter()
+                        .any(|r| r.depth == tree_depth - 2 && r.continue_pointer_flow);
+                    if flow {
+                        // K - 2b - b' as a select tree over four constants (bits are 1 on the left).
+                        let [c0, c1, c2, c3] = [k, k - 1, k - 2, k - 3].map(|c| self.v_constant(c));
+                        let right_first = self.emit.emit_vselect(second, c1, c0);
+                        let left_first = self.emit.emit_vselect(second, c3, c2);
+                        let offset = self.emit.emit_vselect(first, left_first, right_first);
+                        self.emit.set_next_var_type(VarType::Address);
+                        self.emit.emit_valu(Opcode::Add, record_address, offset)
+                    } else {
+                        let tail = self.v_constant(k);
+                        let tail = self.emit.emit_valu(Opcode::Sub, tail, second);
+                        let minus_two = self.v_constant(-2);
+                        let head = self.emit.emit_fma(first, minus_two, record_address);
+                        self.emit.set_next_var_type(VarType::Address);
+                        self.emit.emit_valu(Opcode::Add, head, tail)
+                    }
                 } else if let Some((prior, depth, _, terms)) =
-                    packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && packet.is_none())
+                    packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && visit.is_none() && self.config.spec.in_family(g))
                 {
                     let alternative = self.emit_reused_packet_address(g, *prior, *depth, terms, false);
                     if defer_packet_reuse {

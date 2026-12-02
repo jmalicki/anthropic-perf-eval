@@ -2,28 +2,27 @@
 
 A slice of a full-width tape keeps that tape's scratch addresses, and every reuse of an
 address orders two ops that the data does not order (write-after-read, write-after-write).
-For the reduced ladder that inherited allocation is not the reference's best: this module
-drops those orderings, list-schedules the ops over value edges (read-after-write on scratch,
-plus the memory edges of ``scripts.kernel_lift.lift``), and assigns new addresses.
+The probe checks whether fresh addresses can reduce these orderings. It list-schedules
+the ops over read-after-write scratch edges and the memory dependencies of
+``scripts.kernel_lift.lift``, then assigns new addresses.
 
 Allocation: every written word is a value. Values that must sit in consecutive words (the
 lanes one vector op writes, and the words one vector operand reads) form a block whose
 internal layout is the original relative layout. Blocks are placed first-fit in order of
 first definition; a word is free for a block from the cycle its previous occupant was last
-read (a slot reads before the cycle's writes commit). Words read but never written keep
-their original address (the machine's initial zero) and are never allocated. The program is
-emitted and executed by the caller's checker; nothing here is trusted without that run.
+read (a slot reads before the cycle's writes commit). Words read before any kept write
+retain their initial zero. A vector operand that mixes initial and produced words pins
+the producer block to its original addresses. The caller replays the emitted program
+on the frozen simulator.
 """
 
 from __future__ import annotations
 
 import collections
 
-from scripts.kernel_lift import lift, value_dependency_graph
+from scripts.kernel_lift import LiftedKernel, value_dependency_graph
 from scripts.reschedule_kernel import greedy
 from upstream.tests.frozen_problem import SCRATCH_SIZE, VLEN
-
-ENGINES = ("alu", "valu", "load", "store", "flow")
 
 
 class AllocationError(RuntimeError):
@@ -80,14 +79,9 @@ class _Union:
             self.parent[rb] = ra
 
 
-def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_SIZE,
-               keep_schedule: bool = False, value_edges: bool = True, live_out=frozenset(),
-               priority: str = "height") -> dict:
-    """live_out: values (op index, original word) that must survive to the end of the program
-    (their new addresses are in the result's "placed")."""
-    """Returns {"bundles", "cycles_scheduled", "value_critical_path", "words_used", "blocks"}."""
-    graph = lift(bundles, layout)
-    graph = value_dependency_graph(graph) if value_edges else graph
+def reallocate(lifted: LiftedKernel, *, scratch_size: int = SCRATCH_SIZE) -> dict:
+    """Reschedule a lifted batch slice with freshly allocated scratch."""
+    graph = value_dependency_graph(lifted)
     ops = graph.ops  # program order; op.slot is the original slot
 
     # Values: (op, word) for each written word. Producers of every read word, in program order
@@ -116,10 +110,14 @@ def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_
                 for k in range(width):
                     last[first + k] = (op.index, first + k)
     producers = dict(producers)
-    values = sorted({(op.index, first + k) for op in ops
-                     for _, first, width, _ in operands(op.engine, op.slot)[0] for k in range(width)})
-    live_in = {first + k for op in ops for _, first, width, _ in operands(op.engine, op.slot)[1]
-               for k in range(width) if producers[op.index] is not None} - set()
+    values = sorted(
+        {
+            (op.index, first + k)
+            for op in ops
+            for _, first, width, _ in operands(op.engine, op.slot)[0]
+            for k in range(width)
+        }
+    )
     # Words read before any write (initial machine state): reserved at their own address.
     reserved = set()
     for op in ops:
@@ -127,9 +125,9 @@ def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_
             for k, value in enumerate(vals):
                 if value is None:
                     reserved.add(first + k)
-    del live_in
 
     blocks = _Union()
+    pinned_values = set()
     for op in ops:
         writes, reads = operands(op.engine, op.slot)
         for _, first, width, _ in writes:
@@ -138,10 +136,11 @@ def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_
             blocks.find((op.index, first))
         for (_, first, width, _), vals in zip(reads, producers[op.index]):
             if width > 1:
-                # Lanes without a kept producer are lanes the slice does not need (their producer
-                # was dropped) or initial words; they are left to whatever the layout puts there,
-                # and the caller's execution check decides.
+                # A read that mixes initial words and produced words must still address the
+                # initial values at the same lane offsets.
                 present = [v for v in vals if v is not None]
+                if len(present) < width:
+                    pinned_values.update(present)
                 for v in present[1:]:
                     blocks.union(present[0], v)
     members = collections.defaultdict(list)
@@ -168,13 +167,11 @@ def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_
             if r != newer[0] and graph.edges.get((r, newer[0]), -1) < latency:
                 graph.edges[(r, newer[0])] = latency
                 added += 1
-    start = [op.cycle for op in ops] if keep_schedule else greedy(graph, priority)
+    start = greedy(graph, "height")
     def_cycle = {value: start[value[0]] for value in values}
     # A value never read still occupies its word in its own cycle: the next write must be later
     # (two writes of one word in one cycle would race), hence def + 1.
     last_use = {value: max([start[r] for r in readers[value]], default=start[value[0]] + 1) for value in values}
-    for value in live_out:
-        last_use[value] = max(start) + 1
 
     placed: dict[tuple, int] = {}
     busy_until = [-1] * scratch_size
@@ -194,8 +191,15 @@ def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_
                     raise AllocationError(f"block of {len(group)} values: two versions of one word overlap")
         begin = min(def_cycle[v] for v in group)
         end = max(last_use[v] for v in group)
-        for base in range(1, scratch_size - size + 1):
-            if all(base + o not in reserved and busy_until[base + o] <= begin for o in range(size)):
+        pinned = any(v in pinned_values for v in group)
+        candidates = (low,) if pinned else range(1, scratch_size - size + 1)
+        value_offsets = set(offsets.values())
+        for base in candidates:
+            if not 0 <= base <= scratch_size - size:
+                continue
+            if any(base + o in reserved for o in value_offsets):
+                continue
+            if all(busy_until[base + o] <= begin for o in range(size)):
                 break
         else:
             raise AllocationError(f"no room for a {size}-word block at cycle {begin}")
@@ -204,8 +208,7 @@ def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_
         for v in group:
             placed[v] = base + offsets[v]
 
-    out = [collections.defaultdict(list) for _ in range(max(start) + 1)]
-    new_slots = {}
+    out = [collections.defaultdict(list) for _ in range(max(start, default=-1) + 1)]
     for op in ops:
         slot = list(op.slot)
         writes, reads = operands(op.engine, op.slot)
@@ -218,11 +221,12 @@ def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_
             base = lanes[0][1] - lanes[0][0]
             if any(address != base + k for k, address in lanes):
                 raise AllocationError(f"op {op.index}: vector operand not contiguous after allocation")
+            if len(lanes) < width and base != first:
+                raise AllocationError(f"op {op.index}: vector operand moved an initial scratch word")
+            if not 0 <= base <= scratch_size - width:
+                raise AllocationError(f"op {op.index}: operand outside scratch after allocation")
             slot[pos] = base - adjust
         out[start[op.index]][op.engine].append(slot)
-        new_slots[op.index] = slot
     program = [dict(b) for b in out if b]
-    used = max(placed.values(), default=0) + 1
-    return {"bundles": program, "cycles_scheduled": len(program), "words_used": used, "blocks": len(members),
-            "kept_orderings": added, "placed": placed, "_start": start, "_slots": new_slots,
-            "_producers": producers}
+    used = max(placed.values(), default=-1) + 1
+    return {"bundles": program, "words_used": used, "kept_orderings": added}

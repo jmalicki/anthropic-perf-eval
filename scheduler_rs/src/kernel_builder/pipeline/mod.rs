@@ -22,9 +22,9 @@ pub mod passes;
 use std::collections::HashMap;
 use std::time::Instant;
 
-use crate::address_assign::{build_vreg_metadata, AddressAssignmentResult};
+use crate::address_assign::{build_vreg_metadata, AddressAssignmentResult, VRegMeta};
 use crate::schedule_constraints::ScheduleConstraint;
-use crate::types::{Op, SsaOp, UsageAccounting, VReg, VarType};
+use crate::types::{Op, SsaOp, UsageAccounting, VReg};
 
 use super::emit_ssa::ConstAlternative;
 use super::ssa_program::SsaProgram;
@@ -150,8 +150,7 @@ pub struct PipelineContext {
     /// Usage accounting (computed after address assignment, before lowering).
     pub usage_accounting: UsageAccounting,
     /// VReg metadata for liveness debugging (computed after address assignment, before lowering).
-    pub vreg_metadata:
-        HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)>,
+    pub vreg_metadata: HashMap<VReg, VRegMeta>,
     /// CP-SAT-specific extra results (None for greedy path).
     pub cpsat_extra: Option<CpSatExtra>,
 
@@ -165,6 +164,24 @@ pub struct PipelineContext {
     /// Peak words of the per-section scratch check on the greedy schedule (see
     /// `SsaScheduleResult::section_check_peak`).
     pub section_check_peak: Option<usize>,
+    /// Stage 1 store legality (`memory_contract::check_store_legality`), checked by
+    /// `ComputeDependenciesPass` on the finished program: the contract and the problem's region
+    /// map. Set by the kernel builder; None skips the check.
+    pub memory_contract: Option<StoreContract>,
+}
+
+/// What `ComputeDependenciesPass` checks stores against: a memory contract and the problem
+/// instance's map from memory locations to its region names.
+#[derive(Clone)]
+pub struct StoreContract {
+    pub contract: crate::kernel_builder::memory_contract::MemoryContract,
+    pub regions: std::sync::Arc<dyn crate::kernel_builder::memory_contract::RegionMap>,
+}
+
+impl std::fmt::Debug for StoreContract {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "StoreContract({} on {})", self.contract.name, self.regions.problem())
+    }
 }
 
 impl PipelineContext {
@@ -206,6 +223,7 @@ impl PipelineContext {
             config,
             reports: Vec::new(),
             section_check_peak: None,
+            memory_contract: None,
         }
     }
 

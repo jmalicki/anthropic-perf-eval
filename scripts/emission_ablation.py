@@ -38,7 +38,12 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != _HERE]
 sys.path.insert(0, ROOT)
 
-from generate_ssa_kernel import scored_cycle_counts, indices_unobserved_after_build, save_kernel_to_json, validate_kernel  # noqa: E402
+from generate_ssa_kernel import (
+    scored_cycle_counts,
+    indices_unobserved_after_build,
+    save_kernel_to_json,
+    validate_kernel,
+)  # noqa: E402
 from kernel_build_args import build_kernel_with_args  # noqa: E402
 from scripts import schedule_report as sr  # noqa: E402
 from verification.kernel_dataflow import check  # noqa: E402
@@ -65,21 +70,43 @@ CONFIGS: dict[str, dict] = {
     "depth4": {"tree_reduce_max_depth": 4},
     "depth4-after-wrap": {"tree_reduce_max_depth": 4, "depth4_select_rounds": "after-wrap"},
     "all-safe-bits+depth4": {**_SAFE, "cached_select": "bits", "tree_reduce_max_depth": 4},
-    "all-safe-bits+depth4-after-wrap": {**_SAFE, "cached_select": "bits", "tree_reduce_max_depth": 4,
-                                        "depth4_select_rounds": "after-wrap"},
-    "all-safe-bits-flow+depth4-after-wrap": {**_SAFE, "cached_select": "bits-flow", "tree_reduce_max_depth": 4,
-                                             "depth4_select_rounds": "after-wrap"},
-    "all-safe-mobius+depth4-after-wrap": {**_SAFE, "cached_select": "mobius", "tree_reduce_max_depth": 4,
-                                          "depth4_select_rounds": "after-wrap"},
+    "all-safe-bits+depth4-after-wrap": {
+        **_SAFE,
+        "cached_select": "bits",
+        "tree_reduce_max_depth": 4,
+        "depth4_select_rounds": "after-wrap",
+    },
+    "all-safe-bits-flow+depth4-after-wrap": {
+        **_SAFE,
+        "cached_select": "bits-flow",
+        "tree_reduce_max_depth": 4,
+        "depth4_select_rounds": "after-wrap",
+    },
+    "all-safe-mobius+depth4-after-wrap": {
+        **_SAFE,
+        "cached_select": "mobius",
+        "tree_reduce_max_depth": 4,
+        "depth4_select_rounds": "after-wrap",
+    },
     # The same with the final indices not stored (values only).
     "mirrored-index+values-only": {"index_form": "mirrored", "values_only": True},
     "all-bits+values-only": {**_SAFE, "cached_select": "bits", "values_only": True},
     "all-bits-flow+values-only": {**_SAFE, "cached_select": "bits-flow", "values_only": True},
     "all-mobius+values-only": {**_SAFE, "cached_select": "mobius", "values_only": True},
-    "all-bits+depth4-after-wrap+values-only": {**_SAFE, "cached_select": "bits", "tree_reduce_max_depth": 4,
-                                               "depth4_select_rounds": "after-wrap", "values_only": True},
-    "all-mobius+depth4-after-wrap+values-only": {**_SAFE, "cached_select": "mobius", "tree_reduce_max_depth": 4,
-                                                 "depth4_select_rounds": "after-wrap", "values_only": True},
+    "all-bits+depth4-after-wrap+values-only": {
+        **_SAFE,
+        "cached_select": "bits",
+        "tree_reduce_max_depth": 4,
+        "depth4_select_rounds": "after-wrap",
+        "values_only": True,
+    },
+    "all-mobius+depth4-after-wrap+values-only": {
+        **_SAFE,
+        "cached_select": "mobius",
+        "tree_reduce_max_depth": 4,
+        "depth4_select_rounds": "after-wrap",
+        "values_only": True,
+    },
     # Bits kept live instead of extracted: fewest ops, most scratch (may not fit).
     "select-bits-path": {"cached_select": "bits", "select_bit_source": "path"},
     "select-mobius-path": {"cached_select": "mobius", "select_bit_source": "path"},
@@ -95,9 +122,17 @@ CONFIGS: dict[str, dict] = {
 # Configurations left out unless named with --only: the `path` ones are known not to fit the
 # scratch budget with the default greedy scheduler at 16 rounds; the rest are extra
 # combinations that the default table does not need.
-NOT_BY_DEFAULT = ("select-bits-path", "select-mobius-path", "all-safe-bits-path",
-                  "merge+mirrored", "merge+bits", "merge+prune+bits", "merge+prune+bits-flow",
-                  "merge+prune+mobius", "all-safe-bits+prune")
+NOT_BY_DEFAULT = (
+    "select-bits-path",
+    "select-mobius-path",
+    "all-safe-bits-path",
+    "merge+mirrored",
+    "merge+bits",
+    "merge+prune+bits",
+    "merge+prune+bits-flow",
+    "merge+prune+mobius",
+    "all-safe-bits+prune",
+)
 
 SEED = 123
 VEQ_PER_CYCLE = sr.CAP["valu"] + sr.CAP["alu"] / sr.VLEN
@@ -116,8 +151,11 @@ def select_costs(sched):
             continue
         _, true_val, base = (src["VReg"]["id"] for src in op["srcs"])
         producer = def_op.get(true_val)
-        with_delta = (producer is not None and producer["opcode"] == "+"
-                      and base in [src["VReg"]["id"] for src in producer["srcs"] if "VReg" in src])
+        with_delta = (
+            producer is not None
+            and producer["opcode"] == "+"
+            and base in [src["VReg"]["id"] for src in producer["srcs"] if "VReg" in src]
+        )
         costs[op["id"]] = 1 if with_delta else 2
     return costs
 
@@ -153,11 +191,14 @@ def effective_options(options, args):
     every --build-option on top (so a --build-option can override anything, shape included)."""
     # The published ablation includes an explicit full-output control.
     overrides = {"values_only": False, **options}
-    overrides.update(rounds=args.rounds, batch_size=args.batch_size, forest_height=args.forest_height,
-                     use_greedy=args.cpsat_deterministic_time is None)
+    overrides.update(
+        rounds=args.rounds,
+        batch_size=args.batch_size,
+        forest_height=args.forest_height,
+        use_greedy=args.cpsat_deterministic_time is None,
+    )
     if args.cpsat_deterministic_time is not None:
-        overrides.update(cpsat_deterministic_time=args.cpsat_deterministic_time,
-                         cpsat_time_limit=args.cpsat_time_limit)
+        overrides.update(cpsat_deterministic_time=args.cpsat_deterministic_time, cpsat_time_limit=args.cpsat_time_limit)
     for key in ("select_choice", "const_choice", "valu_shift"):
         if getattr(args, key) != "optimize":
             overrides[key] = getattr(args, key)
@@ -178,8 +219,9 @@ def run_config(name, options, args, workdir):
     overrides = effective_options(options, args)
     height, batch, rounds = overrides["forest_height"], overrides["batch_size"], overrides["rounds"]
     try:
-        instrs, stats = build_kernel_with_args(None, verbose=False, output_json=sched_path, use_git_sha=False,
-                                               **overrides)
+        instrs, stats = build_kernel_with_args(
+            None, verbose=False, output_json=sched_path, use_git_sha=False, **overrides
+        )
     except RuntimeError as e:  # e.g. scratch budget exceeded in address assignment
         return {"name": name, "options": options, "error": str(e)}
     values_only = indices_unobserved_after_build(overrides["values_only"], overrides.get("transform"), stats)
@@ -191,11 +233,14 @@ def run_config(name, options, args, workdir):
     save_kernel_to_json(instrs, kernel_path, height, batch, rounds, SEED, values_only=values_only)
     try:
         passed = (not stats["budget_exceeded"]) and validate_kernel(
-            instrs, height, batch, rounds, SEED, values_only=values_only)
+            instrs, height, batch, rounds, SEED, values_only=values_only
+        )
     except Exception as e:  # the simulator rejects the kernel, e.g. a write outside the scratch space
         print(f"  {name}: kernel crashed in the simulator: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
         passed = False
-    accounted = scored_cycle_counts(instrs, stats, forest_height=height, batch_size=batch, rounds=rounds, values_only=values_only)
+    accounted = scored_cycle_counts(
+        instrs, stats, forest_height=height, batch_size=batch, rounds=rounds, values_only=values_only
+    )
     row = {
         "name": name,
         "options": options,
@@ -211,8 +256,9 @@ def run_config(name, options, args, workdir):
         # Cycle format 2 (scripts/cycle_metric.py): "cycles" is the simulator count.
         **{k: accounted[k] for k in ("cycles", "scheduled_cycles", "cycle_format")},
         "simulator_cycles": accounted["cycles"],
-            "score_kind": accounted.get("score_kind"), "samples": accounted.get("samples"),
-            "static_nonempty_bundles": accounted.get("static_nonempty_bundles"),
+        "score_kind": accounted.get("score_kind"),
+        "samples": accounted.get("samples"),
+        "static_nonempty_bundles": accounted.get("static_nonempty_bundles"),
         "peak_live": stats.get("peak_live"),
         "budget_exceeded": stats["budget_exceeded"],
         "proved": proved,
@@ -222,8 +268,12 @@ def run_config(name, options, args, workdir):
         "shape": {"forest_height": height, "batch_size": batch, "rounds": rounds},
     }
     if args.upstream:
-        out = subprocess.run([os.path.join(ROOT, "scripts", "check_upstream.sh"), "--kernel", kernel_path],
-                             cwd=ROOT, capture_output=True, text=True)
+        out = subprocess.run(
+            [os.path.join(ROOT, "scripts", "check_upstream.sh"), "--kernel", kernel_path],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
         row["upstream"] = out.returncode == 0
     return row
 
@@ -234,21 +284,41 @@ def _yes(flag):
 
 def format_table(rows, markdown):
     """Render rows as an aligned text table or a Markdown table."""
-    header = ["Configuration", "Vector-op equiv.", "Loads", "Flow", "Floor", "Binds", "Floor, best split", "Cycles",
-              "Peak live", "PROVED", "PASSED", "Upstream"]
+    header = [
+        "Configuration",
+        "Vector-op equiv.",
+        "Loads",
+        "Flow",
+        "Floor",
+        "Binds",
+        "Floor, best split",
+        "Cycles",
+        "Peak live",
+        "PROVED",
+        "PASSED",
+        "Upstream",
+    ]
     body = []
     for r in rows:
         if "error" in r:
             body.append([r["name"], "build failed: " + r["error"]] + [""] * (len(header) - 2))
             continue
-        body.append([
-            r["name"], f"{r['vector_op_equivalents']:,.2f}", f"{r['loads']:,}", f"{r['flow']:,}", f"{r['floor']:,}",
-            "+".join(r["floor_binds"] or []), f"{r['floor_best_select_split']:,}",
-            f"{r['cycles']:,}"
-            + (" (over budget)" if r["budget_exceeded"] else ""),
-            str(r["peak_live"]), _yes(r["proved"]), _yes(r["passed"]) + (" (values only)" if r["validated"] == "values only" else ""),
-            _yes(r["upstream"]),
-        ])
+        body.append(
+            [
+                r["name"],
+                f"{r['vector_op_equivalents']:,.2f}",
+                f"{r['loads']:,}",
+                f"{r['flow']:,}",
+                f"{r['floor']:,}",
+                "+".join(r["floor_binds"] or []),
+                f"{r['floor_best_select_split']:,}",
+                f"{r['cycles']:,}" + (" (over budget)" if r["budget_exceeded"] else ""),
+                str(r["peak_live"]),
+                _yes(r["proved"]),
+                _yes(r["passed"]) + (" (values only)" if r["validated"] == "values only" else ""),
+                _yes(r["upstream"]),
+            ]
+        )
     if markdown:
         lines = ["| " + " | ".join(header) + " |", "|" + "|".join("---" for _ in header) + "|"]
         lines += ["| " + " | ".join(row) + " |" for row in body]
@@ -265,18 +335,30 @@ def main(argv=None):
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--forest-height", type=int, default=10)
     ap.add_argument("--only", help="comma-separated configuration names (default: all): " + ", ".join(CONFIGS))
-    ap.add_argument("--cpsat-deterministic-time", type=float, default=None,
-                    help="schedule with CP-SAT under this deterministic-time budget instead of greedy")
+    ap.add_argument(
+        "--cpsat-deterministic-time",
+        type=float,
+        default=None,
+        help="schedule with CP-SAT under this deterministic-time budget instead of greedy",
+    )
     ap.add_argument("--cpsat-time-limit", type=float, default=3600.0, help="wall-clock backstop for CP-SAT")
     ap.add_argument("--select-choice", choices=["optimize", "fma", "vselect"], default="optimize")
     ap.add_argument("--const-choice", choices=["optimize", "add_imm", "load"], default="optimize")
     ap.add_argument("--valu-shift", choices=["optimize", "alu", "valu"], default="optimize")
-    ap.add_argument("--build-option", action="append", default=[], metavar="NAME=VALUE",
-                    help="extra build option applied to every configuration, by its kernel_build_args.py name "
-                         "(e.g. greedy_barriers=none, greedy_split_shift=true); VALUE is parsed as JSON when it "
-                         "can be, else taken as a string. Repeatable")
-    ap.add_argument("--upstream", action="store_true",
-                    help="also run each kernel on the unmodified upstream simulator (needs height 10, batch 256, 16 rounds)")
+    ap.add_argument(
+        "--build-option",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="extra build option applied to every configuration, by its kernel_build_args.py name "
+        "(e.g. greedy_barriers=none, greedy_split_shift=true); VALUE is parsed as JSON when it "
+        "can be, else taken as a string. Repeatable",
+    )
+    ap.add_argument(
+        "--upstream",
+        action="store_true",
+        help="also run each kernel on the unmodified upstream simulator (needs height 10, batch 256, 16 rounds)",
+    )
     ap.add_argument("--markdown", action="store_true", help="print a Markdown table")
     ap.add_argument("--json", help="also write the rows to this JSON file")
     ap.add_argument("--keep", help="directory to keep scheduler JSONs and kernels in (default: a temporary directory)")
@@ -291,8 +373,9 @@ def main(argv=None):
             args.build_options[name] = json.loads(value)
         except ValueError:
             args.build_options[name] = value
-    names = ([n for n in CONFIGS if n not in NOT_BY_DEFAULT] if not args.only
-             else [n.strip() for n in args.only.split(",")])
+    names = (
+        [n for n in CONFIGS if n not in NOT_BY_DEFAULT] if not args.only else [n.strip() for n in args.only.split(",")]
+    )
     unknown = [n for n in names if n not in CONFIGS]
     if unknown:
         ap.error(f"unknown configuration(s) {unknown}; choose from {list(CONFIGS)}")
@@ -307,11 +390,20 @@ def main(argv=None):
         for name in names:
             rows.append(run_config(name, CONFIGS[name], args, workdir))
             print(f"  done: {name}", file=sys.stderr, flush=True)
-    scheduler = "greedy" if args.cpsat_deterministic_time is None else f"CP-SAT (deterministic time {args.cpsat_deterministic_time:g})"
-    print(f"rounds={args.rounds} batch={args.batch_size} height={args.forest_height} scheduler={scheduler}"
-          + "".join(f" {k}={getattr(args, k)}" for k in ("select_choice", "const_choice", "valu_shift")
-                    if getattr(args, k) != "optimize")
-          + "".join(f" {k}={v}" for k, v in args.build_options.items()))
+    scheduler = (
+        "greedy"
+        if args.cpsat_deterministic_time is None
+        else f"CP-SAT (deterministic time {args.cpsat_deterministic_time:g})"
+    )
+    print(
+        f"rounds={args.rounds} batch={args.batch_size} height={args.forest_height} scheduler={scheduler}"
+        + "".join(
+            f" {k}={getattr(args, k)}"
+            for k in ("select_choice", "const_choice", "valu_shift")
+            if getattr(args, k) != "optimize"
+        )
+        + "".join(f" {k}={v}" for k, v in args.build_options.items())
+    )
     print(format_table(rows, args.markdown))
     if args.json:
         with open(args.json, "w") as f:

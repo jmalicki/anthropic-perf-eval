@@ -19,9 +19,14 @@ OPERATIONS = {
 
 def element_address():
     ledger = Ledger(
-        "affine element address", 32, ("base", "i"), "base + 4*i + 12",
+        "affine element address",
+        32,
+        ("base", "i"),
+        "base + 4*i + 12",
         "one exact address word consumed by a load; object bounds are external",
-        lambda base, i: base + 4 * i + 12, OPERATIONS, tuple(product((0, 1, 2, 3), repeat=2)),
+        lambda base, i: base + 4 * i + 12,
+        OPERATIONS,
+        tuple(product((0, 1, 2, 3), repeat=2)),
     )
     for program in ledger.cheap_programs(2):
         ledger.check(program)
@@ -39,14 +44,28 @@ def hash_fanout():
     # reconvergence() is written for Python ints. Bit-vector operands implement
     # the same additions, XORs, multiplications and left shifts modulo the width.
     ledger = Ledger(
-        "merged hash fanout", 32, ("x",), "F(x) = merged stages 2 and 3 at x XOR C1",
+        "merged hash fanout",
+        32,
+        ("x",),
+        "F(x) = merged stages 2 and 3 at x XOR C1",
         "one exact reconverged word fed to the next affine stage; no branch output",
-        reconvergence, OPERATIONS, tuple(representatives.values()),
+        reconvergence,
+        OPERATIONS,
+        tuple(representatives.values()),
     )
     left_m, left_b, right_m, right_b = merged_stage_constants(2)
     assert (left_m, right_m) == (M2, M2 << L)
-    ledger.check(Program((("^", "x", C1), ("multiply_add", "@0", left_m, left_b),
-                          ("multiply_add", "@0", right_m, right_b), ("^", "@1", "@2")), "@3"))
+    ledger.check(
+        Program(
+            (
+                ("^", "x", C1),
+                ("multiply_add", "@0", left_m, left_b),
+                ("multiply_add", "@0", right_m, right_b),
+                ("^", "@1", "@2"),
+            ),
+            "@3",
+        )
+    )
     pair = (("multiply_add", "x", "$a", "$b"), ("multiply_add", "x", "$c", "$d"), ("^", "@0", "@1"))
     ledger.check(Program(pair, "@2"), low_bits=4)
     ledger.check(Program((*pair, ("^", "@2", "$mask"), ("+", "@3", "$bias")), "@4"), low_bits=8)
@@ -64,8 +83,10 @@ def main():
     else:
         for row in reports:
             counts = Counter(r["status"] for r in row["rows"])
-            print(f"{row['task']}: verified upper {row['verified_upper']}, "
-                  f"certified minimum {row['certified_minimum']}, {dict(counts)}")
+            print(
+                f"{row['task']}: verified upper {row['verified_upper']}, "
+                f"certified minimum {row['certified_minimum']}, {dict(counts)}"
+            )
 
 
 if __name__ == "__main__":

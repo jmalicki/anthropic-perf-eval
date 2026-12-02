@@ -30,8 +30,9 @@ class Graph:
             raise ValueError("unsupported graph schema")
         self.scope = label(data["scope"])
         self.cap = {label(r): integer(c, 1) for r, c in data["capacities"].items()}
-        self.demand = {label(n): {label(r): integer(v) for r, v in demands.items()}
-                       for n, demands in data["nodes"].items()}
+        self.demand = {
+            label(n): {label(r): integer(v) for r, v in demands.items()} for n, demands in data["nodes"].items()
+        }
         if any(r not in self.cap for demands in self.demand.values() for r in demands):
             raise ValueError("unknown resource in node demand")
         self.pred = {n: {} for n in self.demand}

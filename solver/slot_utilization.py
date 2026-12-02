@@ -25,11 +25,11 @@ ENGINES = ["alu", "valu", "load", "store", "flow"]
 
 # Color scheme for each engine
 ENGINE_COLORS = {
-    "alu": "#3498db",    # Blue
-    "valu": "#e74c3c",   # Red
-    "load": "#2ecc71",   # Green
+    "alu": "#3498db",  # Blue
+    "valu": "#e74c3c",  # Red
+    "load": "#2ecc71",  # Green
     "store": "#f39c12",  # Orange
-    "flow": "#9b59b6",   # Purple
+    "flow": "#9b59b6",  # Purple
 }
 
 
@@ -105,9 +105,7 @@ def load_json(input_path: str) -> dict:
         return json.load(f)
 
 
-def generate_svg(
-    data: dict, output_path: str, width: int = 1200, height: int = 400
-) -> None:
+def generate_svg(data: dict, output_path: str, width: int = 1200, height: int = 400) -> None:
     """
     Generate SVG line graph from utilization data dict.
 
@@ -143,9 +141,7 @@ def generate_svg(
     svg_parts = []
 
     # SVG header and background
-    svg_parts.append(
-        f'<svg width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg">'
-    )
+    svg_parts.append(f'<svg width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg">')
     svg_parts.append('  <rect width="100%" height="100%" fill="white"/>')
 
     # Title
@@ -176,8 +172,7 @@ def generate_svg(
         y = margin_top + plot_height - (pct / 100.0) * plot_height
         # Tick mark
         svg_parts.append(
-            f'  <line x1="{margin_left - 5}" y1="{y}" '
-            f'x2="{margin_left}" y2="{y}" stroke="black" stroke-width="1"/>'
+            f'  <line x1="{margin_left - 5}" y1="{y}" x2="{margin_left}" y2="{y}" stroke="black" stroke-width="1"/>'
         )
         # Label
         svg_parts.append(
@@ -213,10 +208,7 @@ def generate_svg(
             x = margin_left + (bundle_idx / (total_bundles - 1)) * plot_width
             y = margin_top + plot_height
             # Tick mark
-            svg_parts.append(
-                f'  <line x1="{x}" y1="{y}" x2="{x}" y2="{y + 5}" '
-                f'stroke="black" stroke-width="1"/>'
-            )
+            svg_parts.append(f'  <line x1="{x}" y1="{y}" x2="{x}" y2="{y + 5}" stroke="black" stroke-width="1"/>')
             # Label
             svg_parts.append(
                 f'  <text x="{x}" y="{y + 18}" text-anchor="middle" '
@@ -242,8 +234,7 @@ def generate_svg(
 
         points_str = " ".join(points)
         svg_parts.append(
-            f'  <polyline points="{points_str}" stroke="{color}" '
-            f'fill="none" stroke-width="1.5" stroke-opacity="0.8"/>'
+            f'  <polyline points="{points_str}" stroke="{color}" fill="none" stroke-width="1.5" stroke-opacity="0.8"/>'
         )
 
     # Legend
@@ -256,13 +247,11 @@ def generate_svg(
 
         # Color line
         svg_parts.append(
-            f'  <line x1="{legend_x}" y1="{y}" x2="{legend_x + 30}" y2="{y}" '
-            f'stroke="{color}" stroke-width="3"/>'
+            f'  <line x1="{legend_x}" y1="{y}" x2="{legend_x + 30}" y2="{y}" stroke="{color}" stroke-width="3"/>'
         )
         # Label
         svg_parts.append(
-            f'  <text x="{legend_x + 40}" y="{y + 4}" '
-            f'font-family="sans-serif" font-size="12">{engine}</text>'
+            f'  <text x="{legend_x + 40}" y="{y + 4}" font-family="sans-serif" font-size="12">{engine}</text>'
         )
 
     # Close SVG
@@ -273,9 +262,7 @@ def generate_svg(
         f.write("\n".join(svg_parts))
 
 
-def generate_svg_from_json(
-    json_path: str, svg_path: str, width: int = 1200, height: int = 400
-) -> None:
+def generate_svg_from_json(json_path: str, svg_path: str, width: int = 1200, height: int = 400) -> None:
     """Generate SVG from a JSON data file."""
     data = load_json(json_path)
     generate_svg(data, svg_path, width, height)
@@ -301,15 +288,13 @@ def visualize_kernel(instrs: list[dict], output_base: str) -> None:
 # Colors for memory tracking
 MEMORY_COLORS = {
     "scratch_active": "#3498db",  # Blue - active scratch words
-    "scratch_peak": "#e74c3c",    # Red - peak scratch usage
-    "mem_loads": "#2ecc71",       # Green - cumulative loads
-    "mem_stores": "#f39c12",      # Orange - cumulative stores
+    "scratch_peak": "#e74c3c",  # Red - peak scratch usage
+    "mem_loads": "#2ecc71",  # Green - cumulative loads
+    "mem_stores": "#f39c12",  # Orange - cumulative stores
 }
 
 
-def analyze_memory_lifecycle(
-    instrs: list[dict], scratch_size: int = 1536
-) -> dict:
+def analyze_memory_lifecycle(instrs: list[dict], scratch_size: int = 1536) -> dict:
     """
     Analyze memory lifecycle from debug instructions.
 
@@ -421,9 +406,7 @@ def analyze_memory_lifecycle(
     }
 
 
-def generate_memory_svg(
-    data: dict, output_path: str, width: int = 1200, height: int = 500
-) -> None:
+def generate_memory_svg(data: dict, output_path: str, width: int = 1200, height: int = 500) -> None:
     """
     Generate SVG visualization for memory lifecycle.
 
@@ -461,9 +444,7 @@ def generate_memory_svg(
     plot_width = width - margin_left - margin_right
 
     svg_parts = []
-    svg_parts.append(
-        f'<svg width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg">'
-    )
+    svg_parts.append(f'<svg width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg">')
     svg_parts.append('  <rect width="100%" height="100%" fill="white"/>')
 
     # Title
@@ -508,8 +489,7 @@ def generate_memory_svg(
         val = int(frac * y_max)
         y = panel1_bottom - frac * panel_height
         svg_parts.append(
-            f'  <line x1="{margin_left - 5}" y1="{y}" x2="{margin_left}" y2="{y}" '
-            f'stroke="black" stroke-width="1"/>'
+            f'  <line x1="{margin_left - 5}" y1="{y}" x2="{margin_left}" y2="{y}" stroke="black" stroke-width="1"/>'
         )
         svg_parts.append(
             f'  <text x="{margin_left - 8}" y="{y + 4}" text-anchor="end" '
@@ -557,7 +537,7 @@ def generate_memory_svg(
         svg_parts.append(
             f'  <text x="{margin_left + plot_width + 5}" y="{peak_y + 4}" '
             f'font-family="sans-serif" font-size="10" fill="{MEMORY_COLORS["scratch_peak"]}">'
-            f'Peak: {peak_scratch}</text>'
+            f"Peak: {peak_scratch}</text>"
         )
 
     # =========================================================================
@@ -597,8 +577,7 @@ def generate_memory_svg(
         val = int(frac * max_ops)
         y = panel2_bottom - frac * panel_height
         svg_parts.append(
-            f'  <line x1="{margin_left - 5}" y1="{y}" x2="{margin_left}" y2="{y}" '
-            f'stroke="black" stroke-width="1"/>'
+            f'  <line x1="{margin_left - 5}" y1="{y}" x2="{margin_left}" y2="{y}" stroke="black" stroke-width="1"/>'
         )
         svg_parts.append(
             f'  <text x="{margin_left - 8}" y="{y + 4}" text-anchor="end" '
@@ -656,16 +635,15 @@ def generate_memory_svg(
     legend_x = margin_left + plot_width + 10
     legend_y = panel2_top + 20
 
-    for i, (label, color) in enumerate([("loads", MEMORY_COLORS["mem_loads"]),
-                                         ("stores", MEMORY_COLORS["mem_stores"])]):
+    for i, (label, color) in enumerate(
+        [("loads", MEMORY_COLORS["mem_loads"]), ("stores", MEMORY_COLORS["mem_stores"])]
+    ):
         y = legend_y + i * 20
         svg_parts.append(
-            f'  <line x1="{legend_x}" y1="{y}" x2="{legend_x + 25}" y2="{y}" '
-            f'stroke="{color}" stroke-width="3"/>'
+            f'  <line x1="{legend_x}" y1="{y}" x2="{legend_x + 25}" y2="{y}" stroke="{color}" stroke-width="3"/>'
         )
         svg_parts.append(
-            f'  <text x="{legend_x + 30}" y="{y + 4}" '
-            f'font-family="sans-serif" font-size="10">{label}</text>'
+            f'  <text x="{legend_x + 30}" y="{y + 4}" font-family="sans-serif" font-size="10">{label}</text>'
         )
 
     svg_parts.append("</svg>")
@@ -674,17 +652,13 @@ def generate_memory_svg(
         f.write("\n".join(svg_parts))
 
 
-def generate_memory_svg_from_json(
-    json_path: str, svg_path: str, width: int = 1200, height: int = 500
-) -> None:
+def generate_memory_svg_from_json(json_path: str, svg_path: str, width: int = 1200, height: int = 500) -> None:
     """Generate memory SVG from a JSON data file."""
     data = load_json(json_path)
     generate_memory_svg(data, svg_path, width, height)
 
 
-def visualize_kernel_full(
-    instrs: list[dict], output_base: str, scratch_size: int = 1536
-) -> None:
+def visualize_kernel_full(instrs: list[dict], output_base: str, scratch_size: int = 1536) -> None:
     """
     Full visualization: slot utilization + memory lifecycle.
 

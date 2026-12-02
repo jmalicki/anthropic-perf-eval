@@ -170,8 +170,11 @@ def _port_cases():
 def check_port_matches_rust_tests(ctx=None):
     """RB0: the port gives the numbers the Rust unit tests assert."""
     start = time.time()
-    wrong = [(name, got, want) for name, got, want in _port_cases()
-             if any(w is not None and g != w for g, w in zip(got, want))]
+    wrong = [
+        (name, got, want)
+        for name, got, want in _port_cases()
+        if any(w is not None and g != w for g, w in zip(got, want))
+    ]
     return "RB0-port-matches-rust-tests", "sat" if wrong else "unsat", time.time() - start, {"mismatches": wrong}
 
 
@@ -249,8 +252,10 @@ def _encode(ops, horizon, caps=CAPS):
     occupy = {e: [[] for _ in range(horizon + 1)] for e in caps}
     for i, (kind, _) in enumerate(ops):
         for t in range(horizon + 1):
+
             def at(x):
                 return If(x == t, 1, 0)
+
             if kind == "valu":
                 occupy["valu"][t].append(at(c[i]))
             elif kind == "valu_shift":
@@ -300,8 +305,12 @@ def _check(name, graphs, caps=CAPS, **variant):
             break
         if outcome != unsat:
             # A timeout proves nothing: report it, and the runner fails the check.
-            return name, "unknown", time.time() - start, {"graphs": len(graphs), "unresolved": label,
-                                                           "reason": s.reason_unknown()}
+            return (
+                name,
+                "unknown",
+                time.time() - start,
+                {"graphs": len(graphs), "unresolved": label, "reason": s.reason_unknown()},
+            )
     return name, "sat" if found else "unsat", time.time() - start, {"graphs": len(graphs), "counterexample": found}
 
 
@@ -315,7 +324,9 @@ def _random_graphs(seeds, with_vb):
 
 # One scalar root, six shiftable ops that read it, one shiftable op that reads all six, and a
 # reader of that. Lane 0 of the six can be done two cycles before all of them are complete.
-_SHIFT_FAN = [["alu", []]] + [["valu_shift", [0]] for _ in range(6)] + [["valu_shift", [1, 2, 3, 4, 5, 6]], ["valu", [7]]]
+_SHIFT_FAN = (
+    [["alu", []]] + [["valu_shift", [0]] for _ in range(6)] + [["valu_shift", [1, 2, 3, 4, 5, 6]], ["valu", [7]]]
+)
 # A shiftable op with five shiftable readers: their lanes can run while its completion waits.
 _SHIFT_READERS = [["valu_shift", []]] + [["valu_shift", [0]] for _ in range(5)]
 _CRAFTED = [("shift fan", _SHIFT_FAN), ("shift readers", _SHIFT_READERS)]
@@ -407,18 +418,46 @@ def check_old_counting_rule_unsound(ctx=None):
     # Every makespan below `free` (and below `restricted`, or up to the horizon) is proved
     # infeasible, so `free` is a witnessed optimum and the comparison is exact.
     result = "sat" if free is not None and (restricted is None or restricted > free) else "unsat"
-    return "RB-old-counting-rule", result, time.time() - start, {
-        "counterexample": {"asap": asap, "old rule": pushed, "best makespan": free, "with the old rule": restricted}}
+    return (
+        "RB-old-counting-rule",
+        result,
+        time.time() - start,
+        {"counterexample": {"asap": asap, "old rule": pushed, "best makespan": free, "with the old rule": restricted}},
+    )
 
 
 RESOURCE_BOUND_CHECKS = [
-    ("RB0-port-matches-rust-tests", "The port of resource_bounds.rs gives the numbers its unit tests assert", check_port_matches_rust_tests),
+    (
+        "RB0-port-matches-rust-tests",
+        "The port of resource_bounds.rs gives the numbers its unit tests assert",
+        check_port_matches_rust_tests,
+    ),
     ("RB1-bounds-sound", "Resource-aware issue, lane and completion bounds hold in every schedule", check_bounds_sound),
-    ("RB2-bounds-sound-with-vbroadcast", "The bounds hold with an eliminable vbroadcast", check_bounds_sound_with_vbroadcast),
-    ("RB3-bounds-sound-crafted", "The bounds hold on the graphs that break the unsound variants", check_bounds_sound_on_crafted_graphs),
-    ("RB-full-tail-for-shiftable", "Shiftable descendants in a shiftable op's tail give an unsound bound (SAT)", check_full_tail_for_shiftable_unsound),
-    ("RB-issue-bound-for-shifted-ancestor", "Counting a shiftable ancestor from its issue bound is unsound (SAT)", check_issue_bound_for_shifted_ancestor_unsound),
-    ("RB-old-counting-rule", "The removed same-earliest-cycle counting rule excludes the optimum (SAT)", check_old_counting_rule_unsound),
+    (
+        "RB2-bounds-sound-with-vbroadcast",
+        "The bounds hold with an eliminable vbroadcast",
+        check_bounds_sound_with_vbroadcast,
+    ),
+    (
+        "RB3-bounds-sound-crafted",
+        "The bounds hold on the graphs that break the unsound variants",
+        check_bounds_sound_on_crafted_graphs,
+    ),
+    (
+        "RB-full-tail-for-shiftable",
+        "Shiftable descendants in a shiftable op's tail give an unsound bound (SAT)",
+        check_full_tail_for_shiftable_unsound,
+    ),
+    (
+        "RB-issue-bound-for-shifted-ancestor",
+        "Counting a shiftable ancestor from its issue bound is unsound (SAT)",
+        check_issue_bound_for_shifted_ancestor_unsound,
+    ),
+    (
+        "RB-old-counting-rule",
+        "The removed same-earliest-cycle counting rule excludes the optimum (SAT)",
+        check_old_counting_rule_unsound,
+    ),
 ]
 
 EXPECT_SAT = {"RB-full-tail-for-shiftable", "RB-issue-bound-for-shifted-ancestor", "RB-old-counting-rule"}

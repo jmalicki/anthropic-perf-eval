@@ -7,6 +7,7 @@ materialiser can be described to Stage 1 but never restricted: ``to_scheduler`` 
 
 No OR-Tools import here: this module is loaded by the generator next to scheduler_rs.
 """
+
 from __future__ import annotations
 
 
@@ -59,8 +60,10 @@ def to_scheduler(cert):
         out["fix_not"] = out_fix
     if out_rows:
         out["count_rows"] = [{k: row[k] for k in ("name", "sites", "enc", "lo", "hi") if k in row} for row in out_rows]
-    out["scope"] = (f"{cert.get('scope')}; instance sha256 {cert.get('instance_sha256')}; "
-                    f"U={cert.get('U')} ({cert.get('U_source')})")
+    out["scope"] = (
+        f"{cert.get('scope')}; instance sha256 {cert.get('instance_sha256')}; "
+        f"U={cert.get('U')} ({cert.get('U_source')})"
+    )
     return out
 
 

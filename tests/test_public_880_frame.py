@@ -117,7 +117,9 @@ def test_rebind_validates_spill_and_resident_counts_independently(witness):
     sites = entry_loads(donor, events)
     with pytest.raises(ValueError, match="zip"):
         rebind_loads(
-            donor, sites, spilled_homes=range(len(SPILLED[5:]) - 1),
+            donor,
+            sites,
+            spilled_homes=range(len(SPILLED[5:]) - 1),
             resident_homes=range(len(RESIDENT) + 1),
         )
 
@@ -137,6 +139,10 @@ def test_native_spill_backup_overwrite_is_retryable(witness):
 
     homes = range(1536, 1536 + 8 * len(SPILLED[5:]), 8)
     schedule = construct(
-        moved, events, last_touch, spilled_homes=homes, scratch_size=homes.stop,
+        moved,
+        events,
+        last_touch,
+        spilled_homes=homes,
+        scratch_size=homes.stop,
     )
     verify(moved, schedule, spilled_homes=homes, scratch_size=homes.stop)

@@ -14,10 +14,16 @@ use crate::types::VReg;
 pub struct CachedSelectPair {
     /// Vector of the node value for bit = 0.
     pub base: VReg,
-    /// Vector of (value for bit = 1) - (value for bit = 0).
-    pub delta: VReg,
-    /// Vector of the node value for bit = 1, emitted as `base + delta`. Only for
-    /// `CachedSelect::BitsFlow`, whose leaf selects may become `vselect`s.
+    /// Vector of (value for bit = 1) - (value for bit = 0). Always emitted by default; with
+    /// `cached_pair_high_broadcast` only when some group uses `CachedSelect::Bits` at this
+    /// level (its leaf selects are multiply_adds that need it). `BitsFlow` leaf selects are plain SelectChoices whose FMA form computes
+    /// the difference itself, once per pair when CP-SAT shares it (a CSE group, present
+    /// only if some select of the pair takes the FMA form).
+    pub delta: Option<VReg>,
+    /// Vector of the node value for bit = 1: `base + delta` by default, or with
+    /// `cached_pair_high_broadcast` a broadcast of the scalar node value (equal by R5:
+    /// `t0 + (t1 - t0) = t1`). Only for `CachedSelect::BitsFlow`, whose leaf selects may become
+    /// `vselect`s.
     pub high: Option<VReg>,
 }
 
@@ -274,35 +280,5 @@ impl SsaScratchContext {
             v_tr_s4: (0..n_iters).map(|_| vec![None; unroll]).collect(),
             ..Default::default()
         }
-    }
-
-    /// Get a constant VReg, panicking if not set.
-    pub fn get_c(&self, i: usize) -> VReg {
-        self.c[i].expect(&format!("Constant c[{}] not initialized", i))
-    }
-
-    /// Get a hash constant VReg, panicking if not set.
-    pub fn get_hc(&self, i: usize) -> VReg {
-        self.hc[i].expect(&format!("Hash constant hc[{}] not initialized", i))
-    }
-
-    /// Get a hash shift VReg, panicking if not set.
-    pub fn get_hs(&self, i: usize) -> VReg {
-        self.hs[i].expect(&format!("Hash shift hs[{}] not initialized", i))
-    }
-
-    /// Get a vector constant VReg, panicking if not set.
-    pub fn get_v_const(&self, i: usize) -> VReg {
-        self.v_const[i].expect(&format!("Vector constant v_const[{}] not initialized", i))
-    }
-
-    /// Get a vector hash constant VReg, panicking if not set.
-    pub fn get_v_hc(&self, i: usize) -> VReg {
-        self.v_hc[i].expect(&format!("Vector hash constant v_hc[{}] not initialized", i))
-    }
-
-    /// Get a vector hash shift VReg, panicking if not set.
-    pub fn get_v_hs(&self, i: usize) -> VReg {
-        self.v_hs[i].expect(&format!("Vector hash shift v_hs[{}] not initialized", i))
     }
 }

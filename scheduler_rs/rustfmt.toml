@@ -1,0 +1,6 @@
+# rustfmt settings for scheduler_rs. Chosen to fit the existing code: lines up to 120 columns and
+# dense one-line forms where they fit (measured: about 18k changed lines on a reformat against
+# 24k with rustfmt's defaults). Enforced as a ratchet: every Rust file except those listed in
+# .format-pending must be formatted (scripts/check_format.py; CI lint job pins rustfmt 1.98.0).
+max_width = 120
+use_small_heuristics = "Max"

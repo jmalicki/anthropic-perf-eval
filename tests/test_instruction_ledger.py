@@ -7,8 +7,7 @@ from verification.instruction_ledger import Ledger, Program
 
 
 def affine_task(samples=((0,), (1,), (2,), (8,))):
-    return Ledger("array offset", 32, ("i",), "4*i + 12", "byte address",
-                  lambda i: 4 * i + 12, OPERATIONS, samples)
+    return Ledger("array offset", 32, ("i",), "4*i + 12", "byte address", lambda i: 4 * i + 12, OPERATIONS, samples)
 
 
 def test_address_minimum_and_unsat_evidence():
@@ -48,8 +47,16 @@ def test_solver_budget_and_false_sample_fit_cannot_certify():
     assert aborted.explanation.startswith("sample query:")
     assert ledger.report()["certified_minimum"] is None
 
-    other = Ledger("gray encoding", 32, ("x",), "x XOR (x >> 1)", "exact word",
-                   lambda x: x ^ z3.LShR(x, 1), OPERATIONS, ((0,), (1,)))
+    other = Ledger(
+        "gray encoding",
+        32,
+        ("x",),
+        "x XOR (x >> 1)",
+        "exact word",
+        lambda x: x ^ z3.LShR(x, 1),
+        OPERATIONS,
+        ((0,), (1,)),
+    )
     false_fit = other.check(Program((("multiply_add", "x", "$m", "$b"),), "@0"))
     assert false_fit.status == "UNKNOWN"
     cex = false_fit.counterexample["x"]
