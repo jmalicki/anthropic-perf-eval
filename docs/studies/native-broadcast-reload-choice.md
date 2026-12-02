@@ -30,14 +30,22 @@ machine-to-SSA dataflow proof under the frame-preserving memory contract.
 
 The forced tape wrote one shared Values window. Its two vector reloads took
 place at cycles 8 and 12. The original store restored the final output at
-cycle 52. The compiler kept the ordinary broadcasts in the unrestricted
-case.
+cycle 52. Compared with the disabled SSA, the forced choice removed two
+broadcasts and added seven scalar address adds, one constant load, sixteen
+scalar stores and two vector reloads. The unrestricted choice kept the
+original operation set.
+
+## Full native control
+
+With the offer disabled, the #357 recipe reproduced 884 cycles and the
+archived instruction digest `03078db45b7f5412c0a939a90b565c7569274ed76017c6640ab56b09c34c875c`.
+Simulator replay and the kernel-to-SSA proof passed.
 
 ## Reproduce
 
 With the native release extension built, use the repository build slot
 workflow to run each mode. Omit `--plan` for the small fixture, or pass the
-archived [native 884 plan](stage1-graded-884-plan.json) for the full controls.
+archived plan for the full controls. [Native 884 plan](stage1-graded-884-plan.json)
 
 ```sh
 uv run python -m scripts.research.native_broadcast_reload --mode off --out /tmp/reload-off
