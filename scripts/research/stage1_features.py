@@ -681,7 +681,7 @@ def main() -> int:
         for p in args.ssa:
             ssa = load_json(p)
             rows = graph_rows(ssa, args.depth)
-            print(p, {"joint": joint_bound(rows), "rows": row_bound(rows)})
+            print(json.dumps({"ssa": p, "joint": list(joint_bound(rows)), "rows": list(row_bound(rows))}))
     elif args.cmd == "solve":
         table = json.loads(Path(args.table).read_text())
         for spec in args.offer:
