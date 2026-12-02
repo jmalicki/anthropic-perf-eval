@@ -343,3 +343,42 @@ def test_every_rung_has_an_owner():
     assert all(rung.owner != "unassigned" for rung in RUNGS.values()), [
         n for n, r in RUNGS.items() if r.owner == "unassigned"
     ]
+
+
+def test_whole_kernel_rungs_declare_a_memory_contract():
+    """Every whole-kernel rung names the memory contract it is checked under (a valid, canonical
+    MemoryContract name); fragment rungs keep their FragmentMemory interface in `contract`; every
+    family is classified, so a new family cannot skip the field silently."""
+    from solver.memory_contract import MemoryContract
+
+    families = ladder.WHOLE_KERNEL_FAMILIES | ladder.FRAGMENT_FAMILIES | ladder.EXTERNAL_FAMILIES
+    for rung in ladder.RUNGS.values():
+        assert rung.family in families, rung.name
+        if rung.family in ladder.WHOLE_KERNEL_FAMILIES:
+            assert MemoryContract.parse(rung.memory_contract).name == rung.memory_contract
+        elif rung.family in ladder.FRAGMENT_FAMILIES:
+            assert rung.memory_contract is None, rung.name
+
+    def make(**kw):
+        base = dict(
+            name="t/contract",
+            family="cold-kernel",
+            interface="t",
+            machine="full 12/6/2/2/1",
+            contract="t",
+            memory_contract="frame-preserving",
+            native_how="t",
+            reference_how="t",
+            reference_kind="none",
+            native_kind="none",
+        )
+        return ladder.Rung(**(base | kw))
+
+    for bad, match in (
+        (dict(memory_contract="frame-preserving,tree=may-overwrite,header=may-overwrite"), "is spelled"),
+        (dict(memory_contract=None), "names its memory contract"),
+        (dict(family="warm-fragment"), "FragmentMemory"),
+        (dict(family="new-family"), "none of"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            ladder.register(make(**bad))
