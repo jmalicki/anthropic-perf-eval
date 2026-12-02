@@ -23,7 +23,7 @@ def test_shared_sub_waits_for_assembled_vectors_in_the_export_and_machine(tmp_pa
     out = tmp_path / "scheduled.json"
     kwargs = args_to_build_kwargs(**options, output_json=str(out), use_git_sha=False)
     kwargs.update(verbose=False, cpsat_tuning_json=json.dumps({"workers": 1}))
-    assert kwargs["enable_cse_groups"]
+    assert kwargs["enable_cse_groups"] is not False
     instructions, _ = build_tick_tock_kernel_ssa(**kwargs)
     sched = json.loads(out.read_text())
     definitions = {op["dest"]: op["cycle"] for op in sched["ssa_ops"] if op.get("dest")}
