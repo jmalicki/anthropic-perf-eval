@@ -35,10 +35,9 @@ waits per encoding: Y[c,t] <= sum_a Y_a[p, t - lat_a], Y_a = fraction of p issue
 A schedule's point still satisfies it (its select is in one encoding, with that latency). This is
 what makes the bound see FLOW contention between selects that become ready together.
 
-For a two-cycle multiply-add form, the VALU slot is charged at issue + 1 in both latency modes.
-The model may share a SUB and issue it earlier, so charging it at each select's issue can overcount.
-For older exports without the model's timing field, omit the uncertain slot unless explicitly
-using the legacy proxy.
+The exported ``select_fma_slot_offset`` gives the physical VALU slot cycle relative to issue,
+independently of result latency. The model may share a SUB and issue it earlier, so charging a
+slot at each such select's issue can overcount. Older exports may omit uncertain slot charges.
 
 A delta SelectChoice may also have dependencies specific to the vselect or multiply-add form.
 For those edges, the consumer's cumulative issue fraction counts only the relevant form.
@@ -95,6 +94,22 @@ def select_result_latency(o, legacy_fma_field=False):
     return 1
 
 
+def select_fma_slot_offset(o, legacy_fma_field=False):
+    """Slot cycle relative to issue, or None when old exports do not establish a safe charge."""
+    if "select_fma_slot_offset" in o:
+        return int(o["select_fma_slot_offset"])
+    if "select_result_latency" not in o:
+        if legacy_fma_field and "select_fma_vector_ops" in o:
+            return int(o["select_fma_vector_ops"] == 2)
+        return None
+    if o.get("select_fma_vector_ops") == 2:
+        return 1  # The exporter only reports two vector ops when there is no precomputed delta.
+    if o["select_result_latency"] == 1:
+        return 0  # The model charges an issue-cycle slot for both delta and unshared SUB.
+    # A sub_temp can coexist with a delta, or with a shared SUB that issues earlier.
+    return None
+
+
 def ops_with_alternatives(d, fma_latency=False, legacy_fma_field=False):
     """[(id, deps [(pred, lat)], alts [ {engine: slots} ])] for the SSA ops of a scheduler JSON.
 
@@ -125,12 +140,12 @@ def ops_with_alternatives(d, fma_latency=False, legacy_fma_field=False):
         if e in NO_SLOT_ENGINES:
             alts = [{}]
         elif opc == "select_choice":
-            has_timing = "select_result_latency" in o or (legacy_fma_field and "select_fma_vector_ops" in o)
-            fma = {"valu": 1} if has_timing else {}
-            if select_result_latency(o, legacy_fma_field) == 2:
-                fma["_slot_offset"] = 1
-                if fma_latency:
-                    fma["_lat"] = 2
+            offset = select_fma_slot_offset(o, legacy_fma_field)
+            fma = {"valu": 1} if offset is not None else {}
+            if offset:
+                fma["_slot_offset"] = offset
+            if fma_latency and select_result_latency(o, legacy_fma_field) == 2:
+                fma["_lat"] = 2
             alts = [{"flow": 1}, fma]
         elif opc == "const_choice":
             alts = []
@@ -810,7 +825,7 @@ def main(argv=None):
     ap.add_argument(
         "--legacy-fma-field",
         action="store_true",
-        help="on a JSON without select_result_latency, infer the multiply-add slot offset and, with "
+        help="for older JSON without timing metadata, infer the multiply-add slot offset and, with "
         "--fma-latency, result latency from select_fma_vector_ops "
         "(cross-check the model first: scripts/research/check_select_latency.py)",
     )
