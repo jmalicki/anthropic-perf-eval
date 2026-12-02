@@ -1214,8 +1214,10 @@ def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
 
         kernel, ssa = SETUP_895 / "895.kernel.json", SETUP_895 / "895.ssa.json"
         if not kernel.exists() or not ssa.exists():
-            raise MissingInput(f"{kernel} / {ssa} absent: copy the graded 895 kernel and scheduler JSON "
-                               "(docs/research/broadcast-constant-setup.md, Reproduce)")
+            raise MissingInput(
+                f"{kernel} / {ssa} absent: copy the graded 895 kernel and scheduler JSON "
+                "(docs/research/broadcast-constant-setup.md, Reproduce)"
+            )
         res = sf.run_fragment(fragment, kernel, ssa, cpsat=(mode == "alone"))
         lows = {lw["lowering"]: lw for lw in res["lowerings"]}
 
@@ -1235,7 +1237,8 @@ def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
             Bound(
                 lows[n][mode]["lower_bound"],
                 f"{n} op list (fixed ops, any schedule)",
-                "max(critical path, engine ops / width, lanes / 60)",
+                "max(critical path, engine ops / width, lanes / 60"
+                + (", CP-SAT 1 worker 10 s bound)" if mode == "alone" else ")"),
             )
             for n in (native_low, ref_low)
         ]
@@ -1246,12 +1249,6 @@ def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
             note=f"window {res['window']} cycles; mode {mode}",
         )
 
-        bounds = [Bound(lows[n][mode]["lower_bound"], f"{n} op list (fixed ops, any schedule)",
-                        "max(critical path, engine ops / width, lanes / 60"
-                        + (", CP-SAT 1 worker 10 s bound)" if mode == "alone" else ")"))
-                  for n in (native_low, ref_low)]
-        return Outcome(native=prog(native_low), reference=prog(ref_low), bounds=bounds,
-                       note=f"window {res['window']} cycles; mode {mode}")
     return run
 
 
@@ -1266,23 +1263,47 @@ for _frag, _ref, _kind, _modes in (
     ("cached-pairs", "pair-high-bcast", "semantic-spec", ("lane-bound",)),
 ):
     for _mode in _modes:
-        register(Rung(
-            name=f"setup/{_frag}/{_mode}", family="setup-fragment",
-            interface=f"live-outs: {_frag} vectors of the 895 (scratch); live-ins: frozen memory image, scratch zero",
-            machine="full 12/6/2/2/1",
-            contract="live-outs equal the 895's own broadcast values (replay); memory unchanged outside "
-                     "declared staging words; seeds 123, 9241",
-            native_how="895 SSA cone of the live-outs, op for op, 895 const/add_imm encodings; list-scheduled",
-            reference_how=f"{_ref} lowering (scripts/research/setup_fragment.py); list-scheduled",
-            reference_kind=_kind, run=_setup(_frag, "native", _ref, _mode),
-            cost="medium" if _mode == "alone" else "light",
-            doc="docs/research/broadcast-constant-setup.md"))
+        register(
+            Rung(
+                name=f"setup/{_frag}/{_mode}",
+                family="setup-fragment",
+                interface=f"live-outs: {_frag} vectors of the 895 (scratch); live-ins: frozen memory image, scratch zero",
+                machine="full 12/6/2/2/1",
+                contract="live-outs equal the 895's own broadcast values (replay); memory unchanged outside "
+                "declared staging words; seeds 123, 9241",
+                native_how="895 SSA cone of the live-outs, op for op, 895 const/add_imm encodings; list-scheduled",
+                reference_how=f"{_ref} lowering (scripts/research/setup_fragment.py); list-scheduled",
+                reference_kind=_kind,
+                native_kind="research-synth",
+                run=_setup(_frag, "native", _ref, _mode),
+                cost="medium" if _mode == "alone" else "light",
+                doc="docs/research/broadcast-constant-setup.md",
+            )
+        )
 
 
-PAIR_BUILD_FLAGS = ["--rounds", "4", "--batch-size", "64", "--use-greedy", "--cached-select", "bits-flow",
-                    "--tree-reduce-max-depth", "2", "--merge-hash-stages", "--index-form", "mirrored",
-                    "--select-bit-source", "path", "--transform", "coalesce-loads",
-                    "--cached-pair-high", "broadcast", "--validate", "-q"]
+PAIR_BUILD_FLAGS = [
+    "--rounds",
+    "4",
+    "--batch-size",
+    "64",
+    "--use-greedy",
+    "--cached-select",
+    "bits-flow",
+    "--tree-reduce-max-depth",
+    "2",
+    "--merge-hash-stages",
+    "--index-form",
+    "mirrored",
+    "--select-bit-source",
+    "path",
+    "--transform",
+    "coalesce-loads",
+    "--cached-pair-high",
+    "broadcast",
+    "--validate",
+    "-q",
+]
 
 
 def _setup_pairs_build(ctx: Context) -> Outcome:
@@ -1293,16 +1314,29 @@ def _setup_pairs_build(ctx: Context) -> Outcome:
     if not kernel.exists() or not ssa.exists():
         raise MissingInput(f"{kernel} / {ssa} absent (docs/research/broadcast-constant-setup.md, Reproduce)")
     import importlib.util
+
     if importlib.util.find_spec("scheduler_rs") is None:
         raise MissingInput("scheduler_rs is not installed (./scripts/build_scheduler_rs.sh --release)")
     from kernel_build_args import EMISSION_DEFAULTS
+
     if "cached_pair_high" not in EMISSION_DEFAULTS:
         raise MissingInput("needs --cached-pair-high (PR #257)")
     ctx.out.mkdir(parents=True, exist_ok=True)
     b_ssa, b_kernel = ctx.out / "pairs_build.ssa.json", ctx.out / "pairs_build.kernel.json"
-    log = subprocess.run([sys.executable, str(ROOT / "generate_ssa_kernel.py"), *PAIR_BUILD_FLAGS,
-                          "--output-json", str(b_ssa), "--save-kernel", str(b_kernel)],
-                         cwd=ROOT, capture_output=True, text=True)
+    log = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            *PAIR_BUILD_FLAGS,
+            "--output-json",
+            str(b_ssa),
+            "--save-kernel",
+            str(b_kernel),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
     if log.returncode or "PROVED" not in log.stdout or "PASSED" not in log.stdout:
         raise RuntimeError(f"reduced pair build failed or not PROVED/PASSED:\n{log.stdout[-2000:]}{log.stderr[-2000:]}")
     res = sf.run_fragment("cached-pairs", kernel, ssa, cpsat=False, build=(b_ssa, b_kernel))
@@ -1311,25 +1345,44 @@ def _setup_pairs_build(ctx: Context) -> Outcome:
     def prog(name):
         lw = lows[name]
         m = lw["lane-bound"]
-        return Program(m["cycles"], m["issues"], m["checked"],
-                       note=f"{lw['lanes']} arithmetic lanes; {lw['note']}; bound {m['lower_bound']}")
+        return Program(
+            m["cycles"],
+            m["issues"],
+            m["checked"],
+            note=f"{lw['lanes']} arithmetic lanes; {lw['note']}; bound {m['lower_bound']}",
+        )
 
-    return Outcome(native=prog("native-build"), reference=prog("pair-high-bcast"),
-                   bounds=[Bound(lows[n]["lane-bound"]["lower_bound"], f"{n} op list (fixed ops, any schedule)",
-                                 "max(critical path, engine ops / width, lanes / 60)")
-                           for n in ("native-build", "pair-high-bcast")],
-                   note=f"window {res['window']}; build: generate_ssa_kernel.py {' '.join(PAIR_BUILD_FLAGS)}")
+    return Outcome(
+        native=prog("native-build"),
+        reference=prog("pair-high-bcast"),
+        bounds=[
+            Bound(
+                lows[n]["lane-bound"]["lower_bound"],
+                f"{n} op list (fixed ops, any schedule)",
+                "max(critical path, engine ops / width, lanes / 60)",
+            )
+            for n in ("native-build", "pair-high-bcast")
+        ],
+        note=f"window {res['window']}; build: generate_ssa_kernel.py {' '.join(PAIR_BUILD_FLAGS)}",
+    )
 
 
-register(Rung(
-    name="setup/cached-pairs-build/lane-bound", family="setup-fragment",
-    interface="live-outs: base and high vectors of the 3 depth-1/2 leaf pairs (scratch); live-ins: frozen memory image",
-    machine="full 12/6/2/2/1",
-    contract="live-outs equal the 895's pair values (replay, both seeds); memory unchanged",
-    native_how="pair-arm cone of a reduced compiler build (r4/b64 bits-flow, coalesce-loads), PROVED and PASSED",
-    reference_how="pair-high-bcast hand lowering of the 895's arms",
-    reference_kind="semantic-spec", run=_setup_pairs_build, cost="medium",
-    doc="docs/research/broadcast-constant-setup.md"))
+register(
+    Rung(
+        name="setup/cached-pairs-build/lane-bound",
+        family="setup-fragment",
+        interface="live-outs: base and high vectors of the 3 depth-1/2 leaf pairs (scratch); live-ins: frozen memory image",
+        machine="full 12/6/2/2/1",
+        contract="live-outs equal the 895's pair values (replay, both seeds); memory unchanged",
+        native_how="pair-arm cone of a reduced compiler build (r4/b64 bits-flow, coalesce-loads), PROVED and PASSED",
+        reference_how="pair-high-bcast hand lowering of the 895's arms",
+        reference_kind="semantic-spec",
+        native_kind="research-synth",
+        run=_setup_pairs_build,
+        cost="medium",
+        doc="docs/research/broadcast-constant-setup.md",
+    )
+)
 
 
 # ============================================================================

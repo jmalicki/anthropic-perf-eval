@@ -105,9 +105,7 @@ class Op:
 class Lowering:
     name: str
     ops: list[Op]
-    live_outs: dict[
-        str, int
-    ]  # vector vreg -> SSA id of the 895 op whose value it must hold
+    live_outs: dict[str, int]  # vector vreg -> SSA id of the 895 op whose value it must hold
     staging: tuple = ()  # memory words the lowering may write
     note: str = ""
 
@@ -124,11 +122,7 @@ def load_ssa(path=DEFAULT_SSA):
     for o in d["ssa_ops"]:
         if o.get("dest"):
             by_dest[int(o["dest"][1:].split("_")[0])] = o
-    enc = {
-        o["from_const_choice"]: o["opcode"]
-        for o in d["ops"]
-        if "from_const_choice" in o
-    }
+    enc = {o["from_const_choice"]: o["opcode"] for o in d["ops"] if "from_const_choice" in o}
     # ALU-derived ConstChoices (`AluDerive`): the alternative whose producers' words (a lane of
     # a vector with known lanes, e.g. the header vload under a declared header shape) are the
     # lowered op's operand addresses -> ("alu", opcode, [(producer op id, lane), ...]).
@@ -140,11 +134,7 @@ def load_ssa(path=DEFAULT_SSA):
     names = {"add": "+", "sub": "-", "mul": "*", "shl": "<<"}
     for o in d["ssa_ops"]:
         lo = lowered.get(o["id"])
-        if (
-            o["opcode"] != "const_choice"
-            or lo is None
-            or lo["opcode"] in ("const", "add_imm")
-        ):
+        if o["opcode"] != "const_choice" or lo is None or lo["opcode"] in ("const", "add_imm"):
             continue
         reads = [int(x) for x in lo["slot"][2:4]]
         chosen = None
@@ -155,11 +145,7 @@ def load_ssa(path=DEFAULT_SSA):
             for pid, value in zip(alt["producers"], alt["reads"]):
                 p = ops[pid]
                 lanes_known = p.get("lane_constants")
-                lane = (
-                    lanes_known.index(value)
-                    if lanes_known and value in lanes_known
-                    else 0
-                )
+                lane = lanes_known.index(value) if lanes_known and value in lanes_known else 0
                 words.append((pid, lane, addr[int(p["dest"][1:].split("_")[0])] + lane))
             if [w[2] for w in words] == reads:
                 chosen = ("alu", lo["opcode"], [(w[0], w[1]) for w in words])
@@ -201,9 +187,7 @@ def load_ssa(path=DEFAULT_SSA):
                 if chosen:
                     break
         if chosen is None:
-            raise ValueError(
-                f"ConstChoice {o['id']}: no producer pair matches the lowered slot {lo['slot']}"
-            )
+            raise ValueError(f"ConstChoice {o['id']}: no producer pair matches the lowered slot {lo['slot']}")
         enc[o["id"]] = chosen
     # lane vreg -> (vector vreg, lane): scalars that are lanes of a loaded or assembled vector
     lanes = {}
@@ -241,9 +225,7 @@ def native_ops(roots, ssa=None):
         seen.add(oid)
         for p in ops[oid]["dep_ids"]:
             visit(p)
-        if isinstance(
-            enc.get(oid), tuple
-        ):  # ALU-derived constant: its operands' producers
+        if isinstance(enc.get(oid), tuple):  # ALU-derived constant: its operands' producers
             for p, _lane in enc[oid][2]:
                 visit(p)
         order.append(oid)
@@ -254,9 +236,7 @@ def native_ops(roots, ssa=None):
     for oid in order:
         o = ops[oid]
         dst = vname(int(o["dest"][1:].split("_")[0]))
-        srcs = tuple(
-            lane_name(s["VReg"]["id"], lanes) for s in o["srcs"] if "VReg" in s
-        )
+        srcs = tuple(lane_name(s["VReg"]["id"], lanes) for s in o["srcs"] if "VReg" in s)
         imms = [s["Imm"] for s in o["srcs"] if "Imm" in s]
         opc = o["opcode"]
         if opc == "const_choice" and isinstance(enc[oid], tuple):
@@ -279,9 +259,7 @@ def native_ops(roots, ssa=None):
             out.append(Op(f"n{oid}", "load", "vload", dst, VLEN, srcs))
         elif opc == "vbroadcast":
             out.append(Op(f"n{oid}", "valu", "vbroadcast", dst, VLEN, srcs))
-        elif o["engine"] == "alu" or (
-            o["engine"] == "valu" and o["dest"].endswith("_s")
-        ):
+        elif o["engine"] == "alu" or (o["engine"] == "valu" and o["dest"].endswith("_s")):
             out.append(Op(f"n{oid}", "alu", opc, dst, 1, srcs))
         elif o["engine"] == "valu":
             out.append(Op(f"n{oid}", "valu", opc, dst, VLEN, srcs))
@@ -316,9 +294,7 @@ def broadcast_values(kernel=DEFAULT_KERNEL, seed=123, ssa_path=DEFAULT_SSA):
     d = json.loads(Path(ssa_path).read_text())
     slot_of = {}
     for o in d["ops"]:
-        if o["opcode"] == "vbroadcast" or (
-            o["engine"] == "valu" and o["id"] in {p[2] for p in PAIRS}
-        ):
+        if o["opcode"] == "vbroadcast" or (o["engine"] == "valu" and o["id"] in {p[2] for p in PAIRS}):
             slot_of[(o["cycle"], tuple(o["slot"]))] = o["id"]
     program = json.loads(Path(kernel).read_text())["instrs"]
     m = fp.Machine(memory_image(seed), program, fp.DebugInfo(scratch_map={}), n_cores=1)
@@ -367,8 +343,7 @@ def record_values(kernel, ssa_path, ids, seed):
             pc = next(
                 pc
                 for pc in range(o["cycle"], min(o["cycle"] + 8, len(program)))
-                if want
-                in [[str(x) for x in sl] for sl in program[pc].get(o["engine"], ())]
+                if want in [[str(x) for x in sl] for sl in program[pc].get(o["engine"], ())]
             )
             by_pc[pc].append(o)
     m = fp.Machine(memory_image(seed), program, fp.DebugInfo(scratch_map={}), n_cores=1)
@@ -391,15 +366,12 @@ def record_values(kernel, ssa_path, ids, seed):
     m.step = step
     m.run()
     flush(m.cores[0])
-    by_dest = {
-        int(o["dest"][1:].split("_")[0]): o["id"] for o in d["ssa_ops"] if o.get("dest")
-    }
+    by_dest = {int(o["dest"][1:].split("_")[0]): o["id"] for o in d["ssa_ops"] if o.get("dest")}
     for oid in ids:
         if oid not in vals and ops[oid]["opcode"] == "+":
             a, b = (by_dest[s["VReg"]["id"]] for s in ops[oid]["srcs"])
             vals[oid] = (
-                record_values(kernel, ssa_path, {a, b}, seed)[a]
-                + record_values(kernel, ssa_path, {a, b}, seed)[b]
+                record_values(kernel, ssa_path, {a, b}, seed)[a] + record_values(kernel, ssa_path, {a, b}, seed)[b]
             ) % 2**32
     return vals
 
@@ -408,9 +380,7 @@ def pair_roots(ssa_path):
     """(base, high) SSA ids of every cached-level leaf pair a SelectChoice reads: arms whose
     false operand is a vbroadcast (the lane-uniform node table)."""
     d = json.loads(Path(ssa_path).read_text())
-    by_dest = {
-        int(o["dest"][1:].split("_")[0]): o for o in d["ssa_ops"] if o.get("dest")
-    }
+    by_dest = {int(o["dest"][1:].split("_")[0]): o for o in d["ssa_ops"] if o.get("dest")}
     pairs = set()
     for o in d["ssa_ops"]:
         if o["opcode"] != "select_choice":
@@ -445,9 +415,7 @@ def lowering_native(roots, ssa=None):
     ops = native_ops(roots, ssa)
     by_name = {o.name: o for o in ops}
     live = {by_name[f"n{r}"].dst: r for r in roots}
-    return Lowering(
-        "native", ops, live, note="895 SSA cone, 895 const/add_imm encodings"
-    )
+    return Lowering("native", ops, live, note="895 SSA cone, 895 const/add_imm encodings")
 
 
 def lowering_staged(roots, ssa=None, windows=1, keep=()):
@@ -461,20 +429,10 @@ def lowering_staged(roots, ssa=None, windows=1, keep=()):
     """
     native = native_ops(roots, ssa)
     ops = [
-        o
-        for o in native
-        if not (
-            o.opcode == "vbroadcast"
-            and int(o.name[1:]) in roots
-            and int(o.name[1:]) not in keep
-        )
+        o for o in native if not (o.opcode == "vbroadcast" and int(o.name[1:]) in roots and int(o.name[1:]) not in keep)
     ]
     staged = [
-        o
-        for o in native
-        if o.opcode == "vbroadcast"
-        and int(o.name[1:]) in roots
-        and int(o.name[1:]) not in keep
+        o for o in native if o.opcode == "vbroadcast" and int(o.name[1:]) in roots and int(o.name[1:]) not in keep
     ]
     # Staging addresses: idx_p = mem[5] (header word 5, both layouts); window w starts at
     # idx_p + 248 - 8w; lane i at base + i, built as a chain base + 1 + 1 ... on ALU from one
@@ -487,9 +445,7 @@ def lowering_staged(roots, ssa=None, windows=1, keep=()):
     ]
     for w in range(windows):
         ops.append(Op(f"st_k{w}", "load", "const", f"st_k{w}", 1, (), 248 - 8 * w))
-        ops.append(
-            Op(f"st_a{w}_0", "alu", "+", f"st_a{w}_0", 1, ("st_idxp", f"st_k{w}"))
-        )
+        ops.append(Op(f"st_a{w}_0", "alu", "+", f"st_a{w}_0", 1, ("st_idxp", f"st_k{w}")))
         for i in range(1, VLEN):
             ops.append(
                 Op(
@@ -636,9 +592,7 @@ def derivations(header, targets):
         for (a, sa), (b, sb) in itertools.product(known.items(), repeat=2):
             for op, f in ALU_FUNCS.items():
                 if f(a, b) == t:
-                    found = (
-                        sa + [x for x in sb if x not in sa] + [(op, name[a], name[b])]
-                    )
+                    found = sa + [x for x in sb if x not in sa] + [(op, name[a], name[b])]
                     break
             if found:
                 break
@@ -653,16 +607,10 @@ def lowering_header_derived(roots, ssa=None, seed=123, base=None):
     words (rounds, n_nodes, batch, height) instead of a ``const`` load or ``add_imm``."""
     native = base.ops if base is not None else native_ops(roots, ssa)
     header = memory_image(seed)[:8]
-    targets = sorted(
-        {o.imm % 2**32 for o in native if o.opcode in ("const", "add_imm")}
-    )
+    targets = sorted({o.imm % 2**32 for o in native if o.opcode in ("const", "add_imm")})
     der = derivations(header, targets)
     by_dst = {o.dst: o for o in native}
-    ops = (
-        []
-        if any(o.dst == "hdr" for o in native)
-        else [Op("hdr_vld", "load", "vload", "hdr", VLEN, ("zero",))]
-    )
+    ops = [] if any(o.dst == "hdr" for o in native) else [Op("hdr_vld", "load", "vload", "hdr", VLEN, ("zero",))]
     rename = {}
     made = {}
     for o in native:
@@ -711,20 +659,12 @@ def lowering_header_derived(roots, ssa=None, seed=123, base=None):
     live = (
         {rename.get(v, v): k for v, k in base.live_outs.items()}
         if base is not None
-        else {
-            o.dst: int(o.name[1:])
-            for o in native
-            if o.name[1:].isdigit() and int(o.name[1:]) in roots
-        }
+        else {o.dst: int(o.name[1:]) for o in native if o.name[1:].isdigit() and int(o.name[1:]) in roots}
     )
     # drop ops whose results nobody reads and that are not live-outs (e.g. the pointer-load addresses)
     while True:
         used = {s.split("+")[0] for x in ops for s in x.srcs}
-        dead = [
-            o
-            for o in ops
-            if o.dst and o.dst not in used and o.dst not in live and o.dst != "hdr"
-        ]
+        dead = [o for o in ops if o.dst and o.dst not in used and o.dst not in live and o.dst != "hdr"]
         if not dead:
             break
         ops = [o for o in ops if o not in dead]
@@ -787,11 +727,7 @@ def lowering_vector_constants(roots, ssa=None, header_read=False, only=None, nam
     small = {v for v, _, _ in ONES_DERIVATIONS}
     value_of_bcast = {}
     for o in native:
-        if (
-            o.opcode == "vbroadcast"
-            and o.name[1:].isdigit()
-            and int(o.name[1:]) in roots
-        ):
+        if o.opcode == "vbroadcast" and o.name[1:].isdigit() and int(o.name[1:]) in roots:
             src = by_dst.get(o.srcs[0])
             if (
                 src is not None
@@ -813,9 +749,7 @@ def lowering_vector_constants(roots, ssa=None, header_read=False, only=None, nam
         ops.append(Op("hdr_vld", "load", "vload", "hdr", VLEN, ("zero",)))
     for v, op, srcs in ONES_DERIVATIONS:
         if v in need:
-            operands = (
-                ("zero", "zero") if op == "==" else tuple(f"one{s}" for s in srcs)
-            )
+            operands = ("zero", "zero") if op == "==" else tuple(f"one{s}" for s in srcs)
             ops.append(Op(f"one_op{v}", "valu", op, f"one{v}", VLEN, operands))
     rename = {}
     for o in native:
@@ -859,8 +793,7 @@ def lowering_vector_constants(roots, ssa=None, header_read=False, only=None, nam
         name,
         ops,
         live,
-        note="#258 ones-vector constants"
-        + (" + #252 header read" if header_read else ""),
+        note="#258 ones-vector constants" + (" + #252 header read" if header_read else ""),
     )
 
 
@@ -889,12 +822,7 @@ def lowering_form_b(roots, ssa=None, seed=123, general_sub=False, ones_seed=Fals
             if 0 <= a <= 512 and 0 <= b <= 512 and b in avail and a <= b:
                 return "+", avail[a], avail[b]
         for sh in range(1, 10):
-            if (
-                v % (1 << sh) == 0
-                and 0 < (v >> sh) <= 256
-                and (v >> sh) in avail
-                and sh in avail
-            ):
+            if v % (1 << sh) == 0 and 0 < (v >> sh) <= 256 and (v >> sh) in avail and sh in avail:
                 return "<<", avail[v >> sh], avail[sh]
         for a in range(2, 17):
             if v % a == 0 and a in avail and v // a in avail and a <= v // a <= 256:
@@ -921,12 +849,7 @@ def lowering_form_b(roots, ssa=None, seed=123, general_sub=False, ones_seed=Fals
         )
         if o.opcode in ("const", "add_imm"):
             v = o.imm % 2**32
-            if (
-                v in avail
-                and avail[v] != o.dst
-                and not avail[v].startswith("hdr")
-                and avail[v] != "zero"
-            ):
+            if v in avail and avail[v] != o.dst and not avail[v].startswith("hdr") and avail[v] != "zero":
                 rename[o.dst] = avail[v]
                 continue
             d = find(v) if v < 2**31 else None
@@ -975,10 +898,7 @@ class Schedule:
 
 def fillers(loads):
     """LOAD background: ``loads`` vloads of the header, scheduled after every fragment op."""
-    return [
-        Op(f"l{i}", "load", "vload", f"lfill{i % 4}", VLEN, ("zero",), filler=True)
-        for i in range(loads)
-    ]
+    return [Op(f"l{i}", "load", "vload", f"lfill{i % 4}", VLEN, ("zero",), filler=True) for i in range(loads)]
 
 
 def preds_of(ops):
@@ -1056,11 +976,7 @@ def schedule(ops, live_outs, pool=0, deadlines=None):
     c = 0
     while remaining or pool_left > 0:
         used = defaultdict(int)
-        ready = [
-            n
-            for n in remaining
-            if all(p in cycle and cycle[p] + lat <= c for p, lat in preds[n])
-        ]
+        ready = [n for n in remaining if all(p in cycle and cycle[p] + lat <= c for p, lat in preds[n])]
         ready.sort(key=lambda n: (by[n].filler, latest[n], -tail[n], order[n]))
         for n in ready:
             o = by[n]
@@ -1113,9 +1029,7 @@ def cpsat_ready(ops, live_outs, horizon, time_limit=10.0):
             m.add(x[n] >= x[p] + lat)
     by_engine = defaultdict(list)
     for o in ops:
-        by_engine[o.engine].append(
-            m.new_fixed_size_interval_var(x[o.name], 1, f"i_{o.name}")
-        )
+        by_engine[o.engine].append(m.new_fixed_size_interval_var(x[o.name], 1, f"i_{o.name}"))
     for e, iv in by_engine.items():
         m.add_cumulative(iv, [1] * len(iv), CAPS[e])
     defn = {o.dst: o.name for o in ops if o.dst}
@@ -1157,9 +1071,7 @@ def operand(addr, s):
 
 def emit(ops, sched):
     addr, words = allocate(ops)
-    bundles = [
-        defaultdict(list) for _ in range(sched.makespan)
-    ]  # pool may extend past the last op
+    bundles = [defaultdict(list) for _ in range(sched.makespan)]  # pool may extend past the last op
     for o in ops:
         b = bundles[sched.cycle[o.name]]
         a = [operand(addr, s) for s in o.srcs]
@@ -1211,14 +1123,10 @@ def execute(lowering, sched, expected, seeds=SEEDS):
             want = expected[seed][oid]
             got = sc[addr[v] : addr[v] + VLEN]
             if got != [want % 2**32] * VLEN:
-                raise AssertionError(
-                    f"{lowering.name}: {v} = {got}, expected {want} x 8 (seed {seed})"
-                )
+                raise AssertionError(f"{lowering.name}: {v} = {got}, expected {want} x 8 (seed {seed})")
         changed = {i for i, (x, y) in enumerate(zip(before, m.mem)) if x != y}
         if not changed <= staging_words:
-            raise AssertionError(
-                f"{lowering.name}: memory outside staging changed: {sorted(changed)[:8]}"
-            )
+            raise AssertionError(f"{lowering.name}: memory outside staging changed: {sorted(changed)[:8]}")
         if m.cycle != len(bundles):
             raise AssertionError("cycle count mismatch")
     return bundles, words
@@ -1258,9 +1166,7 @@ def evaluate(lowering, window, expected, deadlines=None, cpsat=False):
         ("lane+load-bound", lowering.ops + fillers(2 * window), 60 * window),
     )
     for mode, ops, pool in modes:
-        s = schedule(
-            ops, lowering.live_outs, pool, None if mode == "alone" else deadlines
-        )
+        s = schedule(ops, lowering.live_outs, pool, None if mode == "alone" else deadlines)
         bundles, words = execute(
             Lowering(lowering.name, ops, lowering.live_outs, lowering.staging),
             s,
@@ -1274,17 +1180,12 @@ def evaluate(lowering, window, expected, deadlines=None, cpsat=False):
             "issues": issue_counts(bundles),
             "scratch_words": words,
             "late": sorted(
-                v
-                for v, c in s.ready_by.items()
-                if deadlines and c > deadlines.get(lowering.live_outs[v], 10**9)
+                v for v, c in s.ready_by.items() if deadlines and c > deadlines.get(lowering.live_outs[v], 10**9)
             ),
-            "checked": f"live-outs vs 895 replay values, memory outside staging unchanged, "
-            f"seeds {list(SEEDS)}",
+            "checked": f"live-outs vs 895 replay values, memory outside staging unchanged, seeds {list(SEEDS)}",
         }
         if mode == "alone" and cpsat:
-            status, best, bound, assign = cpsat_ready(
-                ops, lowering.live_outs, s.ready + 2
-            )
+            status, best, bound, assign = cpsat_ready(ops, lowering.live_outs, s.ready + 2)
             out[mode]["cpsat"] = {
                 "status": status,
                 "best": best,
@@ -1338,9 +1239,7 @@ FRAGMENTS = {
 }
 
 
-def run_fragment(
-    name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False, build=None
-):
+def run_fragment(name, kernel=DEFAULT_KERNEL, ssa_path=DEFAULT_SSA, cpsat=False, build=None):
     """``build``: (scheduler JSON, kernel) of a compiler build whose pair arms replace the
     895's as the native side of ``cached-pairs`` (any shape that selects at depths 1 and 2)."""
     ssa = load_ssa(ssa_path)
@@ -1360,15 +1259,11 @@ def run_fragment(
             lowering_header_derived(roots, ssa),
             lowering_vector_constants(roots, ssa),
             lowering_vector_constants(roots, ssa, header_read=True),
-            lowering_header_derived(
-                roots, ssa, base=lowering_vector_constants(roots, ssa, header_read=True)
-            ),
+            lowering_header_derived(roots, ssa, base=lowering_vector_constants(roots, ssa, header_read=True)),
             lowering_form_b(roots, ssa),
             lowering_form_b(roots, ssa, general_sub=True),
             lowering_form_b(roots, ssa, general_sub=True, ones_seed=True),
-            lowering_vector_constants(
-                roots, ssa, only=NINE, name="vector-constants (nine)"
-            ),
+            lowering_vector_constants(roots, ssa, only=NINE, name="vector-constants (nine)"),
             lowering_vector_constants(
                 roots,
                 ssa,
@@ -1386,9 +1281,7 @@ def run_fragment(
             for seed in SEEDS:
                 got = record_values(b_kernel, b_ssa, ids, seed)
                 if sorted(got.values()) != sorted(expected[seed][i] for i in want):
-                    raise AssertionError(
-                        f"build pair values differ from the 895's (seed {seed})"
-                    )
+                    raise AssertionError(f"build pair values differ from the 895's (seed {seed})")
                 expected[seed].update({f"b:{i}": v for i, v in got.items()})
             lows = [lowering_pairs_from_build(b_ssa, b_kernel)] + lows
     else:
@@ -1410,9 +1303,7 @@ def cone_reading(ssa_path, kernel):
     ssa = load_ssa(ssa_path)
     roots = all_broadcasts(ssa_path)
     low = lowering_native(roots, ssa)
-    expected = {
-        seed: record_values(kernel, ssa_path, set(roots), seed) for seed in SEEDS
-    }
+    expected = {seed: record_values(kernel, ssa_path, set(roots), seed) for seed in SEEDS}
     s = schedule(low.ops, low.live_outs)
     execute(low, s, expected)
     status, best, bound, assign = cpsat_ready(low.ops, low.live_outs, s.ready + 2)
@@ -1446,11 +1337,7 @@ for _v, _op, _srcs in ONES_DERIVATIONS:
 
 def lateness(low, sched, deadlines):
     """Per live-out: ready cycle minus the cycle the kernel first uses it (positive = late)."""
-    late = {
-        v: sched.ready_by[v] - deadlines[oid]
-        for v, oid in low.live_outs.items()
-        if oid in deadlines
-    }
+    late = {v: sched.ready_by[v] - deadlines[oid] for v, oid in low.live_outs.items() if oid in deadlines}
     return {
         "late": sum(1 for x in late.values() if x > 0),
         "lateness": sum(max(0, x) for x in late.values()),
@@ -1470,9 +1357,7 @@ def deadline_reading(ssa_path, kernel):
     ssa = load_ssa(ssa_path)
     roots = all_broadcasts(ssa_path)
     deadlines = first_use(ssa_path)
-    expected = {
-        seed: record_values(kernel, ssa_path, set(roots), seed) for seed in SEEDS
-    }
+    expected = {seed: record_values(kernel, ssa_path, set(roots), seed) for seed in SEEDS}
     # Per-constant rule: derive v only if its chain is ready no later than its first use.
     base = lowering_native(roots, ssa)
     by = {o.name: o for o in base.ops}
@@ -1480,30 +1365,16 @@ def deadline_reading(ssa_path, kernel):
     value_first_use = {}
     for oid in roots:
         o = by.get(f"n{oid}")
-        src = (
-            ops_of.get(next((x.name for x in base.ops if x.dst == o.srcs[0]), ""), None)
-            if o
-            else None
-        )
+        src = ops_of.get(next((x.name for x in base.ops if x.dst == o.srcs[0]), ""), None) if o else None
         if src is not None and src.opcode in ("const", "add_imm"):
             v = src.imm % 2**32
-            value_first_use[v] = min(
-                value_first_use.get(v, 10**9), deadlines.get(oid, 10**9)
-            )
-    rule = {
-        v
-        for v, fu in value_first_use.items()
-        if v in ONES_DEPTH and ONES_DEPTH[v] + 1 <= fu
-    }
+            value_first_use[v] = min(value_first_use.get(v, 10**9), deadlines.get(oid, 10**9))
+    rule = {v for v, fu in value_first_use.items() if v in ONES_DEPTH and ONES_DEPTH[v] + 1 <= fu}
     lows = [
         base,
         lowering_vector_constants(roots, ssa, name="vector-constants (all)"),
-        lowering_vector_constants(
-            roots, ssa, only=NINE, name="vector-constants (nine)"
-        ),
-        lowering_vector_constants(
-            roots, ssa, only=rule, name="vector-constants (per-constant rule)"
-        ),
+        lowering_vector_constants(roots, ssa, only=NINE, name="vector-constants (nine)"),
+        lowering_vector_constants(roots, ssa, only=rule, name="vector-constants (per-constant rule)"),
     ]
     out = []
     for low in lows:
@@ -1524,10 +1395,7 @@ def deadline_reading(ssa_path, kernel):
     return {
         "build": str(ssa_path),
         "rule_derives": sorted(v if v < 2**31 else v - 2**32 for v in rule),
-        "first_use": {
-            str(v if v < 2**31 else v - 2**32): fu
-            for v, fu in sorted(value_first_use.items())
-        },
+        "first_use": {str(v if v < 2**31 else v - 2**32): fu for v, fu in sorted(value_first_use.items())},
         "lowerings": out,
     }
 
@@ -1546,8 +1414,7 @@ def markdown(results):
     for r in results:
         out += [
             f"\n### {r['fragment']}\n",
-            f"{r['interface']}. Window = last first-use cycle in the 895 = "
-            f"{r['window']}.\n",
+            f"{r['interface']}. Window = last first-use cycle in the 895 = {r['window']}.\n",
             "| lowering | lanes | ALU | VALU | LOAD | STORE | FLOW | staging words | ready alone (LB) | "
             "lane-bound (LB) | lane+load-bound (LB) | late live-outs |",
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -1565,9 +1432,7 @@ def markdown(results):
 
 
 def main():
-    p = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--fragment", choices=sorted(FRAGMENTS), action="append")
     p.add_argument("--json", type=Path)
     p.add_argument(
@@ -1606,10 +1471,7 @@ def main():
         for ssa_path, kernel in a.cone_of:
             print(json.dumps(cone_reading(ssa_path, kernel)))
         return
-    res = [
-        run_fragment(f, cpsat=a.cpsat, build=a.build)
-        for f in (a.fragment or sorted(FRAGMENTS))
-    ]
+    res = [run_fragment(f, cpsat=a.cpsat, build=a.build) for f in (a.fragment or sorted(FRAGMENTS))]
     if a.json:
         a.json.write_text(json.dumps(res, indent=1))
     print(markdown(res))

@@ -65,10 +65,7 @@ def use_class(label: str) -> str:
 
 
 def idle_by_cycle(program):
-    return [
-        LANES_PER_CYCLE - len(b.get("alu", ())) - VLEN * len(b.get("valu", ()))
-        for b in program
-    ]
+    return [LANES_PER_CYCLE - len(b.get("alu", ())) - VLEN * len(b.get("valu", ())) for b in program]
 
 
 def native_ops(schedule_path: Path):
@@ -138,9 +135,7 @@ def census(kernel: Path, seed: int = 123, schedule: Path | None = None):
                     )
         s["lanes"] += 1
         s["uses"][use_class(label)] += 1
-    rows = sorted(
-        slots.values(), key=lambda s: (s["cycle"], s["engine"], str(s["slot"]))
-    )
+    rows = sorted(slots.values(), key=lambda s: (s["cycle"], s["engine"], str(s["slot"])))
     for s in rows:
         s["use"] = max(s["uses"], key=lambda u: (s["uses"][u], -USE_ORDER.index(u)))
         s["uses"] = dict(s["uses"])
@@ -166,9 +161,7 @@ def summarize(rows):
             if window == "full":
                 full[u] += v
     n_bcast = sum(1 for s in rows if s["opcode"] == "vbroadcast")
-    n_bcast_full = sum(
-        1 for s in rows if s["opcode"] == "vbroadcast" and s["window"] == "full"
-    )
+    n_bcast_full = sum(1 for s in rows if s["opcode"] == "vbroadcast" and s["window"] == "full")
     return {
         "lanes_by_use": dict(total),
         "lanes_by_use_in_full_cycles": dict(full),
@@ -182,9 +175,7 @@ def summarize(rows):
 
 def markdown(results, names):
     out = [
-        "| Kernel | broadcasts | (in full cycles) | lanes | (in full cycles) | "
-        + " | ".join(USE_ORDER)
-        + " |",
+        "| Kernel | broadcasts | (in full cycles) | lanes | (in full cycles) | " + " | ".join(USE_ORDER) + " |",
         "|---|" + "---:|" * (4 + len(USE_ORDER)),
     ]
     for name, r in zip(names, results):
@@ -193,8 +184,7 @@ def markdown(results, names):
             f"| {name} | {s['broadcasts']} | {s['broadcasts_in_full_cycles']} | {s['lanes']} | "
             f"{s['lanes_in_full_cycles']} | "
             + " | ".join(
-                f"{s['lanes_by_use'].get(u, 0)} ({s['lanes_by_use_in_full_cycles'].get(u, 0)})"
-                for u in USE_ORDER
+                f"{s['lanes_by_use'].get(u, 0)} ({s['lanes_by_use_in_full_cycles'].get(u, 0)})" for u in USE_ORDER
             )
             + " |"
         )
@@ -209,9 +199,7 @@ def rows_markdown(r):
         head += " SSA id | phase | first use | consumers |"
     out = [
         head,
-        "|" + "---|" * head.count("|")[:-1]
-        if False
-        else "|" + "---|" * (head.count("|") - 1),
+        "|" + "---|" * head.count("|")[:-1] if False else "|" + "---|" * (head.count("|") - 1),
     ]
     for s in r["rows"]:
         line = (
@@ -226,21 +214,13 @@ def rows_markdown(r):
 
 
 def main():
-    p = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("kernel", type=Path, nargs="+")
-    p.add_argument(
-        "--native-schedule", type=Path, help="scheduler JSON of the first kernel"
-    )
+    p.add_argument("--native-schedule", type=Path, help="scheduler JSON of the first kernel")
     p.add_argument("--seed", type=int, default=123)
     p.add_argument("--names", nargs="+")
-    p.add_argument(
-        "--markdown", action="store_true", help="summary table across kernels"
-    )
-    p.add_argument(
-        "--rows", action="store_true", help="per-slot table of each kernel (markdown)"
-    )
+    p.add_argument("--markdown", action="store_true", help="summary table across kernels")
+    p.add_argument("--rows", action="store_true", help="per-slot table of each kernel (markdown)")
     p.add_argument("--json", type=Path, help="write the full result here")
     a = p.parse_args()
     results = []
