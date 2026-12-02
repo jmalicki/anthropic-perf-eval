@@ -67,6 +67,33 @@ def test_lp_rank_orders_by_fine_lp_then_joint(monkeypatch):
     assert "lp24" not in ranked[2]
 
 
+def test_measured_plan_keeps_top_level_native_options(tmp_path, monkeypatch):
+    from scripts import stage1_judge
+    from scripts.research import greedy_neighbourhood
+
+    plan = {
+        "rounds": 8,
+        "transform": ["packet-grandchild-bank"],
+        "packet_grandchild_bank_sites": [],
+        "packet_grandchild_bank_limit": None,
+        "packet_records": [{"depth": 5, "offset": 256, "fields": [0, 1, 2], "lease_values": True, "users": [3]}],
+        "packet_family_exclude": [3],
+        "memory_contract": "graded",
+        "build_options": {"packet_grandchild_bank_limit": 32, "greedy_priority": "wavefront"},
+    }
+
+    def build(source, options, rounds, workdir, tag, encoding):
+        assert source is plan and rounds == 8
+        assert options == {k: v for k, v in plan.items() if k not in {"rounds", "build_options"}} | {
+            "use_greedy": True,
+            "greedy_priority": "wavefront",
+        }
+        return {"cycles": 123, "proved": True, "passed": True}
+
+    monkeypatch.setattr(greedy_neighbourhood, "build_one", build)
+    assert stage1_judge.build_candidate(plan, tmp_path, "judge", None)["proved_and_passed"]
+
+
 def test_lp_filter_needs_measure(tmp_path):
     with pytest.raises(SystemExit):
         emission_structure.main(

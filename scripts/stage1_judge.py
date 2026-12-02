@@ -110,9 +110,13 @@ def lp_bound(ssa_path: str, fine: int, start: int) -> dict:
 
 
 def build_candidate(plan: dict, workdir: Path, tag: str, encoding: str | None) -> dict:
+    from kernel_build_args import EMISSION_DEFAULTS
     from scripts.research.greedy_neighbourhood import build_one
 
-    options = dict(plan.get("build_options") or {})
+    options = {"use_greedy": True} | (plan.get("build_options") or {})
+    replay_keys = EMISSION_DEFAULTS.keys() | {"execution_contract", "memory_contract", "use_greedy"}
+    options.update({key: plan[key] for key in replay_keys if key in plan})
+    options.pop("emission_plan", None)  # build_one reads access rows from plan
     row = build_one(plan, options, plan.get("rounds", options.get("rounds", 16)), workdir, tag, encoding)
     ok = bool(row.get("proved") and row.get("passed") and not row.get("invalid"))
     out = {"cycles": row.get("cycles"), "proved_and_passed": ok, "error": row.get("error")}
@@ -146,7 +150,9 @@ def main(argv=None) -> int:
     ap.add_argument("--top", type=int, default=1, help="Stage 1 candidates to list (the first is written)")
     ap.add_argument("--deterministic-time", type=float, default=10.0, help="Stage 1 deterministic work per solve")
     ap.add_argument("--measure", action="store_true", help="build the plan (greedy judge; needs a build slot)")
-    ap.add_argument("--address-encoding", default="aa" + "b" * 30, help="address forms for --measure")
+    ap.add_argument(
+        "--address-encoding", default="aa" + "b" * 30, help="address forms for --measure (empty to use the plan's)"
+    )
     ap.add_argument(
         "--lp-filter",
         type=int,
