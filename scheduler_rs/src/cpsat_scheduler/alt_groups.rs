@@ -1,0 +1,1037 @@
+//! Alternative groups: a set of ops that one CP-SAT choice replaces by one of K implementations
+//! (docs/ALTERNATIVE_GROUPS.md).
+//!
+//! The program holds implementation 0 inline (its ops are ordinary ops the greedy schedules);
+//! implementations 1..K are templates: ops with pre-reserved ids and VRegs. A template op that
+//! defines a group output writes its own VReg (`AltImpl::outputs[j]`), renamed to the group's
+//! output VReg by [`resolve`] when that implementation is chosen.
+//!
+//! The model sees the program ops followed by every template op (the *expanded* list):
+//! - one literal per implementation, exactly one true per group;
+//! - every op of implementation k is present iff its literal is (optional intervals, precedences
+//!   and scratch intervals enforced only when present);
+//! - a reader outside the group of output j waits for implementation k's definer of output j
+//!   when k is chosen;
+//! - an op read only by optional ops (transitively: a chain of producers feeding one
+//!   implementation) is an optional producer, present iff one of its readers is;
+//! - domains and static bounds come from the expanded ops with every edge that touches an
+//!   optional op removed (wider domains, valid for every choice).
+//!
+//! Restrictions (H): optional ops are not shiftable (H-shift); checked symmetry ignores groups
+//! (H-sym); section and window solves offer no groups (H-window); ConstChoice and SelectChoice
+//! ops are never in a group nor optional producers (H-choice: they keep their own literals).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use crate::kernel_builder::round_budget::ScratchAliases;
+use crate::types::{SsaOp, VReg};
+
+/// One implementation of a group.
+#[derive(Clone, Debug)]
+pub struct AltImpl {
+    /// Short name for logs and reports (e.g. "vselect", "fma")
+    pub name: String,
+    /// Template ops (ids and VRegs not used anywhere else); empty for implementation 0, which
+    /// is the group's inline ops
+    pub ops: Vec<SsaOp>,
+    /// For each group output, the VReg this implementation defines for it (one of its ops' dest)
+    pub outputs: Vec<VReg>,
+}
+
+/// A group: the inline ops it replaces and its implementations (implementation 0 = inline).
+#[derive(Clone, Debug)]
+pub struct AltGroup {
+    /// Ids of the inline ops (implementation 0)
+    pub inline_ops: Vec<usize>,
+    /// Output VRegs. Any operand read outside the group, including in another group's
+    /// template, must name a declared inline output.
+    pub outputs: Vec<VReg>,
+    /// Implementations; `implementations[0].ops` is empty and its outputs equal `outputs`
+    pub implementations: Vec<AltImpl>,
+}
+
+/// Why an op of the expanded list may be absent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Optional {
+    /// Op of implementation `k` of group `g`
+    Impl { g: usize, k: usize },
+    /// Producer read only by optional ops: present iff one of these readers is (indices into
+    /// the expanded list)
+    Producer { readers: Vec<usize> },
+}
+
+/// The expanded op list and the optional status of each op.
+#[derive(Clone, Debug, Default)]
+pub struct Expansion {
+    /// Program ops followed by every template op
+    pub ops: Vec<SsaOp>,
+    /// Number of program ops (template ops start here)
+    pub program_len: usize,
+    /// Per expanded op
+    pub optional: Vec<Option<Optional>>,
+    /// Extra reads of outputs: (template output VReg, reader index) for every outside reader of
+    /// the group output it stands for (the reader's srcs name the inline VReg)
+    pub output_reads: Vec<(VReg, usize)>,
+    /// Groups, as given
+    pub groups: Vec<AltGroup>,
+}
+
+impl Expansion {
+    /// Expand a program with its groups. Errors name the violated invariant.
+    ///
+    /// # Arguments
+    /// * `ops` - Program ops (dep_ids computed)
+    /// * `groups` - Groups offered (empty: the expansion is the program, nothing optional)
+    /// * `roots` - Ops that must stay (stores, live-outs): never optional producers
+    /// * `vector_group_lanes` - Vector-group aliases used by the input program
+    pub fn build(
+        ops: &[SsaOp],
+        groups: &[AltGroup],
+        roots: &dyn Fn(&SsaOp) -> bool,
+        vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+    ) -> Result<Expansion, String> {
+        let n = ops.len();
+        let mut out = ops.to_vec();
+        let mut optional: Vec<Option<Optional>> = vec![None; n];
+        if groups.is_empty() {
+            return Ok(Expansion { ops: out, program_len: n, optional, ..Default::default() });
+        }
+        let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
+        let mut used_ids: BTreeSet<usize> = ops.iter().map(|o| o.id).collect();
+        let mut used_vregs: BTreeSet<VReg> = ops.iter().filter_map(|o| o.dest).collect();
+        // Definer index (expanded) of every VReg of the program and the templates.
+        let mut def: HashMap<VReg, usize> = ops.iter().enumerate().filter_map(|(i, o)| Some((o.dest?, i))).collect();
+        let mut template_outputs: HashMap<VReg, Vec<(VReg, usize)>> = HashMap::new();
+        for (g, group) in groups.iter().enumerate() {
+            if group.inline_ops.is_empty() {
+                return Err(format!("group {}: no inline ops", g));
+            }
+            let k_count = group.implementations.len();
+            if k_count < 2 {
+                return Err(format!("group {}: fewer than two implementations", g));
+            }
+            if group.implementations[0].outputs != group.outputs || !group.implementations[0].ops.is_empty() {
+                return Err(format!("group {}: implementation 0 must be the inline ops with the group outputs", g));
+            }
+            for (k, imp) in group.implementations.iter().enumerate() {
+                if imp.outputs.iter().collect::<BTreeSet<_>>().len() != imp.outputs.len() {
+                    return Err(format!("group {} implementation {}: duplicate output VReg", g, k));
+                }
+            }
+            let inline: Vec<usize> = group
+                .inline_ops
+                .iter()
+                .map(|id| {
+                    id_to_idx
+                        .get(id)
+                        .copied()
+                        .ok_or_else(|| format!("group {}: inline op {} not in the program", g, id))
+                })
+                .collect::<Result<_, _>>()?;
+            let is_choice =
+                |o: &SsaOp| matches!(o.opcode, crate::types::Opcode::ConstChoice | crate::types::Opcode::SelectChoice);
+            if inline.iter().any(|&i| is_choice(&ops[i]))
+                || group.implementations.iter().any(|imp| imp.ops.iter().any(is_choice))
+            {
+                return Err(format!(
+                    "group {}: ConstChoice / SelectChoice ops cannot be in a group (they carry their own choice)",
+                    g
+                ));
+            }
+            for &i in &inline {
+                if optional[i].is_some() {
+                    return Err(format!("group {}: op {} is already in another group", g, ops[i].id));
+                }
+                optional[i] = Some(Optional::Impl { g, k: 0 });
+            }
+            for v in &group.outputs {
+                match def.get(v) {
+                    Some(&d) if inline.contains(&d) => {}
+                    _ => return Err(format!("group {}: output {:?} is not defined by an inline op", g, v)),
+                }
+            }
+            for (k, imp) in group.implementations.iter().enumerate().skip(1) {
+                if imp.outputs.len() != group.outputs.len() {
+                    return Err(format!("group {} implementation {}: output count differs", g, k));
+                }
+                let start = out.len();
+                for op in &imp.ops {
+                    if !used_ids.insert(op.id) {
+                        return Err(format!("group {} implementation {}: op id {} already used", g, k, op.id));
+                    }
+                    if let Some(d) = op.dest {
+                        if !used_vregs.insert(d) {
+                            return Err(format!("group {} implementation {}: VReg {:?} already defined", g, k, d));
+                        }
+                        def.insert(d, out.len());
+                    }
+                    out.push(op.clone());
+                    optional.push(Some(Optional::Impl { g, k }));
+                }
+                for (j, &tv) in imp.outputs.iter().enumerate() {
+                    let d = *def.get(&tv).filter(|&&d| d >= start).ok_or_else(|| {
+                        format!("group {} implementation {}: output {:?} not defined by its ops", g, k, tv)
+                    })?;
+                    template_outputs.entry(group.outputs[j]).or_default().push((tv, out[d].id));
+                }
+            }
+        }
+        // Look for readers only after appending every template: a group can consume another
+        // group's output in any implementation, regardless of the order of the group table.
+        let aliases = vector_group_lanes
+            .map_or_else(ScratchAliases::default, |groups| ScratchAliases::new(groups, |v| def.contains_key(v)));
+        let mut value_readers: HashMap<VReg, Vec<usize>> = HashMap::new();
+        let mut readers: Vec<Vec<usize>> = vec![Vec::new(); out.len()];
+        for (i, op) in out.iter().enumerate() {
+            let references = op
+                .reads()
+                .map(|v| (v, None))
+                .chain(op.delta_vreg.map(|v| (v, Some("delta_vreg"))))
+                .chain(op.keep_live.iter().flatten().map(|&v| (v, Some("keep_live"))));
+            for (v, kind) in references {
+                let owners = aliases.resolve(&v);
+                if kind.is_none() && owners == [v] {
+                    let direct_readers = value_readers.entry(v).or_default();
+                    if direct_readers.last() != Some(&i) {
+                        direct_readers.push(i);
+                    }
+                    continue;
+                }
+                for owner in owners {
+                    let Some(&d) = def.get(owner) else { continue };
+                    if let Some(Optional::Impl { g, k }) = optional[d] {
+                        return Err(format!(
+                            "group {} implementation {}: op {} references {:?} through unsupported {} {:?}",
+                            g,
+                            k,
+                            op.id,
+                            owner,
+                            kind.unwrap_or("vector-group alias"),
+                            v
+                        ));
+                    }
+                    readers[d].push(i);
+                }
+            }
+        }
+        let mut output_reads = Vec::new();
+        for (d, owner) in optional.iter().enumerate() {
+            let Some(Optional::Impl { g, k }) = owner else { continue };
+            let Some(v) = out[d].dest else { continue };
+            for &r in value_readers.get(&v).into_iter().flatten() {
+                if optional[r] == *owner {
+                    continue;
+                }
+                if *k != 0 || matches!(optional[r], Some(Optional::Impl { g: reader_group, .. }) if reader_group == *g)
+                {
+                    return Err(format!(
+                        "group {} implementation {}: op {} reads private value {:?} from another implementation",
+                        g, k, out[r].id, v
+                    ));
+                }
+                let outputs = template_outputs.get(&v).ok_or_else(|| {
+                    format!("group {}: op {} reads {:?}, which is not a declared output", g, out[r].id, v)
+                })?;
+                let inline_def_id = out[d].id;
+                out[r].dep_ids.insert(inline_def_id);
+                for &(tv, def_id) in outputs {
+                    out[r].dep_ids.insert(def_id);
+                    output_reads.push((tv, r));
+                }
+            }
+        }
+        // Optional producers, transitively: an op none of whose readers is mandatory.
+        let idx_of: HashMap<usize, usize> = out.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
+        for (i, op) in out.iter().enumerate() {
+            for d in &op.dep_ids {
+                if let Some(&p) = idx_of.get(d) {
+                    readers[p].push(i);
+                }
+            }
+        }
+        for uses in &mut readers {
+            uses.sort_unstable();
+            uses.dedup();
+        }
+        loop {
+            let mut changed = false;
+            for i in 0..out.len() {
+                let choice =
+                    matches!(out[i].opcode, crate::types::Opcode::ConstChoice | crate::types::Opcode::SelectChoice);
+                if optional[i].is_some()
+                    || readers[i].is_empty()
+                    || roots(&out[i])
+                    || out[i].keep_live.is_some()
+                    || choice
+                {
+                    continue;
+                }
+                // Read by every implementation of one group: present whatever the choice.
+                let mut covered: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+                for &r in &readers[i] {
+                    if let Some(Optional::Impl { g, k }) = optional[r] {
+                        covered.entry(g).or_default().insert(k);
+                    }
+                }
+                if covered.iter().any(|(&g, ks)| ks.len() == groups[g].implementations.len()) {
+                    continue;
+                }
+                if readers[i].iter().all(|&r| optional[r].is_some()) {
+                    optional[i] = Some(Optional::Producer { readers: readers[i].clone() });
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        Ok(Expansion { ops: out, program_len: n, optional, output_reads, groups: groups.to_vec() })
+    }
+
+    /// True when some op is optional.
+    pub fn any(&self) -> bool {
+        self.optional.iter().any(Option::is_some)
+    }
+
+    /// The expanded ops with every RAW edge that touches an optional op removed: bounds computed
+    /// on them hold for every choice.
+    pub fn relaxed_ops(&self) -> Vec<SsaOp> {
+        let opt_ids: BTreeSet<usize> =
+            self.ops.iter().zip(&self.optional).filter(|(_, o)| o.is_some()).map(|(op, _)| op.id).collect();
+        let mut out = self.ops.clone();
+        for (i, op) in out.iter_mut().enumerate() {
+            if self.optional[i].is_some() {
+                op.dep_ids.clear();
+            } else {
+                op.dep_ids.retain(|d| !opt_ids.contains(d));
+            }
+        }
+        out
+    }
+
+    /// Fewest `engine` ops any choice issues for the optional ops: per group the minimum over
+    /// implementations (optional producers count 0). A lower bound for the capacity floor.
+    pub fn min_optional_demand(&self, engine: crate::types::Engine) -> i64 {
+        let mut per: BTreeMap<(usize, usize), i64> = BTreeMap::new();
+        for (i, o) in self.optional.iter().enumerate() {
+            if let Some(Optional::Impl { g, k }) = o {
+                if self.ops[i].engine == engine {
+                    *per.entry((*g, *k)).or_default() += 1;
+                }
+            }
+        }
+        self.groups
+            .iter()
+            .enumerate()
+            .map(|(g, group)| {
+                (0..group.implementations.len()).map(|k| per.get(&(g, k)).copied().unwrap_or(0)).min().unwrap_or(0)
+            })
+            .sum()
+    }
+
+    /// Count of optional ops per engine (left out of the mandatory counts).
+    pub fn optional_count(&self, engine: crate::types::Engine) -> i64 {
+        self.ops.iter().zip(&self.optional).filter(|(op, o)| o.is_some() && op.engine == engine).count() as i64
+    }
+}
+
+/// Literals of the groups in a CP-SAT model.
+#[cfg(feature = "cpsat")]
+pub(crate) struct AltVars {
+    /// Per group, one literal per implementation (exactly one true)
+    pub(crate) u: Vec<Vec<cp_sat::builder::BoolVar>>,
+    /// Per expanded op: its presence literal when it is optional
+    pub(crate) presence: Vec<Option<cp_sat::builder::BoolVar>>,
+    /// Per expanded op: present in the hint (implementation 0 chosen everywhere)
+    pub(crate) hinted: Vec<bool>,
+}
+
+#[cfg(feature = "cpsat")]
+impl AltVars {
+    /// Create the literals, their constraints (exactly one implementation per group; an optional
+    /// producer is present iff one of its readers is) and their hint (implementation 0, every
+    /// producer present iff a reader is present in the hint).
+    pub(crate) fn create(model: &mut cp_sat::builder::CpModelBuilder, exp: &Expansion) -> AltVars {
+        use cp_sat::builder::LinearExpr;
+        let u: Vec<Vec<_>> = exp
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(g, group)| {
+                (0..group.implementations.len())
+                    .map(|k| model.new_bool_var_with_name(format!("alt_{}_{}", g, k)))
+                    .collect()
+            })
+            .collect();
+        for (g, lits) in u.iter().enumerate() {
+            let c = model.add_exactly_one(lits.iter().copied());
+            model.set_constraint_name(c, &format!("alt_one_{}", g));
+            for (k, &b) in lits.iter().enumerate() {
+                model.add_hint(b, i64::from(k == 0));
+            }
+        }
+        let mut presence: Vec<Option<cp_sat::builder::BoolVar>> = vec![None; exp.ops.len()];
+        let mut hinted: Vec<bool> = vec![true; exp.ops.len()];
+        for (i, o) in exp.optional.iter().enumerate() {
+            match o {
+                Some(Optional::Impl { g, k }) => {
+                    presence[i] = Some(u[*g][*k]);
+                    hinted[i] = *k == 0;
+                }
+                Some(Optional::Producer { .. }) => {
+                    presence[i] = Some(model.new_bool_var_with_name(format!("alt_present_{}", i)));
+                }
+                None => {}
+            }
+        }
+        // Producers' hints: present iff a reader is (readers may be producers: iterate).
+        loop {
+            let mut changed = false;
+            for (i, o) in exp.optional.iter().enumerate() {
+                if let Some(Optional::Producer { readers }) = o {
+                    let h = readers.iter().any(|&r| hinted[r]);
+                    if hinted[i] != h {
+                        hinted[i] = h;
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        for (i, o) in exp.optional.iter().enumerate() {
+            if let Some(Optional::Producer { readers }) = o {
+                let p = presence[i].expect("producer literal");
+                let mut sum = LinearExpr::default();
+                for &r in readers {
+                    let pr = presence[r].expect("a producer's readers are optional");
+                    let c = model.add_implication(pr, p);
+                    model.set_constraint_name(c, &format!("alt_needed_{}_{}", i, r));
+                    sum = sum + LinearExpr::from(pr);
+                }
+                let c = model.add_le(LinearExpr::from(p), sum);
+                model.set_constraint_name(c, &format!("alt_unneeded_{}", i));
+                model.add_hint(p, i64::from(hinted[i]));
+            }
+        }
+        AltVars { u, presence, hinted }
+    }
+
+    /// Enforce constraint `c` only when every optional op among `idxs` is present.
+    pub(crate) fn enforce(
+        &self,
+        model: &mut cp_sat::builder::CpModelBuilder,
+        c: cp_sat::builder::Constraint,
+        idxs: &[usize],
+    ) {
+        let lits: Vec<_> = idxs.iter().filter_map(|&i| self.presence.get(i).copied().flatten()).collect();
+        if !lits.is_empty() {
+            model.only_enforce_if(c, lits);
+        }
+    }
+
+    /// The choice in a solution.
+    pub(crate) fn resolution(&self, exp: &Expansion, response: &cp_sat::proto::CpSolverResponse) -> AltResolution {
+        AltResolution {
+            chosen: self
+                .u
+                .iter()
+                .map(|lits| lits.iter().position(|b| b.solution_value(response)).unwrap_or(0))
+                .collect(),
+            absent_producers: exp
+                .optional
+                .iter()
+                .enumerate()
+                .filter(|(i, o)| {
+                    matches!(o, Some(Optional::Producer { .. }))
+                        && !self.presence[*i].expect("producer literal").solution_value(response)
+                })
+                .map(|(i, _)| i)
+                .collect(),
+        }
+    }
+}
+
+/// The choice a solve made.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AltResolution {
+    /// Chosen implementation per group
+    pub chosen: Vec<usize>,
+    /// Expanded indices of the optional producers that are absent
+    pub absent_producers: BTreeSet<usize>,
+}
+
+/// Rewrite the program to the choice: drop the inline ops of every group whose implementation
+/// k > 0 was chosen, splice in that implementation's ops (cycles from `cycles`, indexed like
+/// the expansion) right after the group's last inline op, rename each template output VReg to
+/// the group output, and drop absent optional producers. Readers' `dep_ids` are rewritten from
+/// the inline definers to the chosen ones.
+pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<Vec<SsaOp>, String> {
+    let mut present = vec![true; exp.ops.len()];
+    for (i, o) in exp.optional.iter().enumerate() {
+        match o {
+            Some(Optional::Impl { g, k }) => present[i] = res.chosen.get(*g) == Some(k),
+            Some(Optional::Producer { .. }) => present[i] = !res.absent_producers.contains(&i),
+            None => {}
+        }
+    }
+    let mut rename: HashMap<VReg, VReg> = HashMap::new();
+    let mut def_of_output: HashMap<VReg, usize> = HashMap::new(); // group output -> chosen definer id
+    let idx_of: HashMap<usize, usize> = exp.ops.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
+    for (g, group) in exp.groups.iter().enumerate() {
+        let k = *res.chosen.get(g).ok_or_else(|| format!("group {}: no choice", g))?;
+        let imp = group.implementations.get(k).ok_or_else(|| format!("group {}: no implementation {}", g, k))?;
+        for (j, &tv) in imp.outputs.iter().enumerate() {
+            if k > 0 {
+                rename.insert(tv, group.outputs[j]);
+                let d = exp.ops.iter().position(|o| o.dest == Some(tv)).expect("template output defined");
+                def_of_output.insert(group.outputs[j], exp.ops[d].id);
+            }
+        }
+    }
+    // Order: program order, each chosen implementation's ops right after its group's last
+    // inline op (templates are appended to the expansion; keep emission order for the passes
+    // after scheduling).
+    let mut order: Vec<usize> = Vec::with_capacity(exp.ops.len());
+    let mut after: HashMap<usize, Vec<usize>> = HashMap::new(); // program index -> template indices
+    for (g, group) in exp.groups.iter().enumerate() {
+        let last = group.inline_ops.iter().filter_map(|id| idx_of.get(id)).copied().max().expect("inline ops");
+        let tmpl: Vec<usize> = (exp.program_len..exp.ops.len())
+            .filter(|&i| matches!(exp.optional[i], Some(Optional::Impl { g: gg, .. }) if gg == g))
+            .collect();
+        after.entry(last).or_default().extend(tmpl);
+    }
+    for i in 0..exp.program_len {
+        order.push(i);
+        if let Some(t) = after.get(&i) {
+            order.extend(t.iter().copied());
+        }
+    }
+    let mut out: Vec<SsaOp> = Vec::with_capacity(exp.ops.len());
+    for i in order {
+        let op = &exp.ops[i];
+        if !present[i] {
+            continue;
+        }
+        let mut op = op.clone();
+        op.cycle = cycles.get(i).copied().unwrap_or(op.cycle);
+        if let Some(d) = op.dest {
+            if let Some(&r) = rename.get(&d) {
+                op.dest = Some(r);
+            }
+        }
+        for src in op.srcs.iter_mut() {
+            if let crate::types::Operand::VReg(v) = src {
+                if let Some(&r) = rename.get(v) {
+                    *v = r;
+                }
+            }
+        }
+        // Keep only dep edges to present definers; reads of a group output follow the choice.
+        op.dep_ids.retain(|d| idx_of.get(d).is_some_and(|&p| present[p]));
+        for v in op.reads().collect::<Vec<_>>() {
+            if let Some(&id) = def_of_output.get(&v) {
+                op.dep_ids.insert(id);
+            }
+        }
+        out.push(op);
+    }
+    // Every read must have a present definer (or none in the program: live-ins, zero).
+    let defined: HashMap<VReg, usize> = out.iter().filter_map(|o| Some((o.dest?, o.id))).collect();
+    let program_defs: BTreeSet<VReg> = exp.ops.iter().filter_map(|o| o.dest).collect();
+    for op in &out {
+        for v in op.reads() {
+            if program_defs.contains(&v) && !defined.contains_key(&v) && !rename.values().any(|&r| r == v) {
+                return Err(format!("op {} reads {:?}, whose definer is absent", op.id, v));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Apply a whole-kernel solve's alternative-group choice to the builder's program: rebuild the
+/// expansion the solve used, resolve it with the solve's cycles (program ops then template ops)
+/// and rebuild `vreg_def`. A no-op without groups.
+pub fn apply_resolution(
+    ops: &mut Vec<SsaOp>,
+    vreg_def: &mut HashMap<VReg, usize>,
+    groups: &[AltGroup],
+    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+    cycles: &[i32],
+    resolution: Option<&AltResolution>,
+) -> Result<(), String> {
+    let Some(res) = resolution else { return Ok(()) };
+    if groups.is_empty() {
+        return Ok(());
+    }
+    let roots = |op: &SsaOp| matches!(op.engine, crate::types::Engine::Store) || op.trace_id.is_some();
+    let exp = Expansion::build(ops, groups, &roots, vector_group_lanes)?;
+    let taken = res.chosen.iter().filter(|&&k| k > 0).count();
+    eprintln!(
+        "Alternative groups (CP-SAT): {} of {} groups on another implementation, {} optional producers absent",
+        taken,
+        groups.len(),
+        res.absent_producers.len()
+    );
+    *ops = resolve(&exp, cycles, res)?;
+    // Definers follow the choice; entries of absent ops go (vector-group aliases of present
+    // definers stay).
+    for op in ops.iter() {
+        if let Some(d) = op.dest {
+            vreg_def.insert(d, op.id);
+        }
+    }
+    let present: BTreeSet<usize> = ops.iter().map(|o| o.id).collect();
+    vreg_def.retain(|_, id| present.contains(id));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{Engine, Opcode, Operand};
+
+    fn op(id: usize, engine: Engine, opcode: Opcode, dest: Option<VReg>, srcs: &[VReg], deps: &[usize]) -> SsaOp {
+        let mut o = SsaOp::new(id, engine, opcode, dest, srcs.iter().map(|&v| Operand::VReg(v)).collect());
+        o.dep_ids.extend(deps.iter().copied());
+        o
+    }
+
+    /// cond, t, f (loads); select inline as vselect (FLOW); template: d = t - f, fma(cond, d, f)
+    /// (VALU); a store reads the select.
+    fn program() -> (Vec<SsaOp>, AltGroup) {
+        let v = VReg::vector;
+        let ops = vec![
+            op(1, Engine::Load, Opcode::Vload, Some(v(1)), &[], &[]),
+            op(2, Engine::Load, Opcode::Vload, Some(v(2)), &[], &[]),
+            op(3, Engine::Load, Opcode::Vload, Some(v(3)), &[], &[]),
+            op(4, Engine::Flow, Opcode::Vselect, Some(v(4)), &[v(1), v(2), v(3)], &[1, 2, 3]),
+            op(5, Engine::Store, Opcode::Vstore, None, &[v(4)], &[4]),
+        ];
+        let group = AltGroup {
+            inline_ops: vec![4],
+            outputs: vec![v(4)],
+            implementations: vec![
+                AltImpl { name: "vselect".into(), ops: vec![], outputs: vec![v(4)] },
+                AltImpl {
+                    name: "fma".into(),
+                    ops: vec![
+                        op(101, Engine::Valu, Opcode::Sub, Some(v(101)), &[v(2), v(3)], &[2, 3]),
+                        op(102, Engine::Valu, Opcode::MultiplyAdd, Some(v(102)), &[v(1), v(101), v(3)], &[1, 101, 3]),
+                    ],
+                    outputs: vec![v(102)],
+                },
+            ],
+        };
+        (ops, group)
+    }
+
+    fn is_store(o: &SsaOp) -> bool {
+        o.opcode == Opcode::Vstore
+    }
+
+    #[test]
+    fn expansion_appends_templates_and_links_outside_readers() {
+        let (ops, group) = program();
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
+        assert_eq!(exp.ops.len(), 7);
+        assert_eq!(exp.optional[3], Some(Optional::Impl { g: 0, k: 0 }));
+        assert_eq!(exp.optional[5], Some(Optional::Impl { g: 0, k: 1 }));
+        assert!(exp.ops[4].dep_ids.contains(&102), "the store waits for the template definer when chosen");
+        assert_eq!(exp.output_reads, vec![(VReg::vector(102), 4)]);
+        assert!(exp.optional[0..3].iter().all(Option::is_none), "loads are read by both implementations");
+        let relaxed = exp.relaxed_ops();
+        assert!(relaxed[4].dep_ids.is_empty() && relaxed[3].dep_ids.is_empty() && relaxed[6].dep_ids.is_empty());
+        assert_eq!(exp.min_optional_demand(Engine::Flow), 0);
+        assert_eq!(exp.min_optional_demand(Engine::Valu), 0);
+        assert_eq!(exp.optional_count(Engine::Valu), 2);
+    }
+
+    #[test]
+    fn producers_read_only_by_one_implementation_are_optional_transitively() {
+        let (mut ops, mut group) = program();
+        // a chain c1 -> c2 read only by the template's sub
+        let v = VReg::vector;
+        ops.insert(0, op(7, Engine::Load, Opcode::Vload, Some(v(7)), &[], &[]));
+        ops.insert(1, op(8, Engine::Valu, Opcode::Add, Some(v(8)), &[v(7), v(7)], &[7]));
+        group.implementations[1].ops[0] = op(101, Engine::Valu, Opcode::Sub, Some(v(101)), &[v(2), v(8)], &[2, 8]);
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
+        assert!(matches!(exp.optional[0], Some(Optional::Producer { .. })));
+        assert!(matches!(exp.optional[1], Some(Optional::Producer { .. })));
+    }
+
+    #[test]
+    fn resolve_splices_the_chosen_implementation() {
+        let (ops, group) = program();
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
+        let cycles = vec![0, 0, 1, 2, 4, 2, 3];
+        let out = resolve(&exp, &cycles, &AltResolution { chosen: vec![1], ..Default::default() }).unwrap();
+        assert_eq!(
+            out.iter().map(|o| o.id).collect::<Vec<_>>(),
+            vec![1, 2, 3, 101, 102, 5],
+            "templates follow the group"
+        );
+        let fma = out.iter().find(|o| o.id == 102).unwrap();
+        assert_eq!(fma.dest, Some(VReg::vector(4)), "the template output takes the group output VReg");
+        let store = out.iter().find(|o| o.id == 5).unwrap();
+        assert_eq!(store.dep_ids.iter().copied().collect::<Vec<_>>(), vec![102]);
+        let keep = resolve(&exp, &cycles, &AltResolution { chosen: vec![0], ..Default::default() }).unwrap();
+        assert_eq!(keep.iter().map(|o| o.id).collect::<Vec<_>>(), vec![1, 2, 3, 4, 5]);
+        assert_eq!(keep[4].dep_ids.iter().copied().collect::<Vec<_>>(), vec![4]);
+    }
+
+    #[test]
+    fn invalid_groups_are_refused() {
+        let (ops, mut group) = program();
+        group.inline_ops = vec![99];
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("not in the program"));
+        let (ops, mut group) = program();
+        group.implementations[1].ops[1].id = 2;
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("already used"));
+    }
+
+    #[test]
+    fn groups_require_inline_ops_and_distinct_outputs() {
+        let (ops, mut group) = program();
+        group.inline_ops.clear();
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("no inline ops"));
+
+        let (mut ops, mut group) = program();
+        let v = VReg::vector;
+        ops.insert(4, op(6, Engine::Valu, Opcode::Xor, Some(v(6)), &[v(1), v(2)], &[1, 2]));
+        group.inline_ops.push(6);
+        group.outputs.push(v(6));
+        group.implementations[0].outputs.push(v(6));
+        group.implementations[1].outputs.push(v(102));
+        assert!(Expansion::build(&ops, &[group], &is_store, None)
+            .unwrap_err()
+            .contains("implementation 1: duplicate output VReg"));
+    }
+
+    #[test]
+    fn an_external_read_requires_a_declared_output() {
+        let (ops, mut group) = program();
+        group.outputs.clear();
+        for implementation in &mut group.implementations {
+            implementation.outputs.clear();
+        }
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("op 5 reads VReg"));
+    }
+
+    #[test]
+    fn external_readers_must_use_the_inline_output() {
+        let (mut ops, group) = program();
+        ops[4].srcs[0] = Operand::VReg(VReg::vector(102));
+        ops[4].dep_ids = BTreeSet::from([102]);
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("reads private value"));
+    }
+
+    #[test]
+    fn group_values_cannot_be_used_as_select_choice_deltas() {
+        let (mut ops, group) = program();
+        let v = VReg::vector;
+        let mut select = op(6, Engine::Flow, Opcode::SelectChoice, Some(v(6)), &[v(1), v(2), v(3)], &[1, 2, 3]);
+        select.delta_vreg = Some(v(4));
+        ops.insert(4, select);
+        ops[5].srcs[0] = Operand::VReg(v(6));
+        ops[5].dep_ids = BTreeSet::from([6]);
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("unsupported delta_vreg"));
+    }
+
+    #[test]
+    fn group_values_cannot_be_used_in_keep_live() {
+        let (mut ops, group) = program();
+        ops[4].srcs[0] = Operand::VReg(VReg::vector(2));
+        ops[4].dep_ids = BTreeSet::from([2]);
+        ops[4].keep_live = Some(vec![VReg::vector(4)]);
+        assert!(Expansion::build(&ops, &[group], &is_store, None).unwrap_err().contains("unsupported keep_live"));
+    }
+
+    #[test]
+    fn ordinary_values_are_kept_for_mandatory_implicit_readers() {
+        let (mut ops, mut group) = program();
+        let v = VReg::vector;
+        ops.insert(0, op(7, Engine::Load, Opcode::Vload, Some(v(7)), &[], &[]));
+        group.implementations[1].ops[0] = op(101, Engine::Valu, Opcode::Sub, Some(v(101)), &[v(2), v(7)], &[2, 7]);
+        ops[5].keep_live = Some(vec![v(7)]);
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
+        assert_eq!(exp.optional[0], None);
+    }
+
+    #[test]
+    fn vector_group_aliases_cannot_read_group_values() {
+        let (mut ops, mut group) = program();
+        let (vector, lane) = (VReg::vector(4), VReg::scalar(20));
+        let aliases = HashMap::from([(vector, vec![lane])]);
+
+        // A lane read refers to the group-defined decomposed vector.
+        ops[4].srcs[0] = Operand::VReg(lane);
+        assert!(Expansion::build(&ops, &[group.clone()], &is_store, Some(&aliases))
+            .unwrap_err()
+            .contains("unsupported vector-group alias"));
+
+        // A vector read refers to the group-defined lane of an assembled vector.
+        ops[3].dest = Some(lane);
+        ops[4].srcs[0] = Operand::VReg(vector);
+        group.outputs = vec![lane];
+        group.implementations[0].outputs = vec![lane];
+        assert!(Expansion::build(&ops, &[group], &is_store, Some(&aliases))
+            .unwrap_err()
+            .contains("unsupported vector-group alias"));
+    }
+}
+
+#[cfg(all(test, feature = "cpsat"))]
+mod cpsat_tests {
+    use super::*;
+    use crate::cpsat_scheduler::{schedule_ssa_cpsat, SsaCpsatConfig, SsaCpsatHints};
+    use crate::types::{Engine, Opcode, Operand};
+
+    fn op(id: usize, engine: Engine, opcode: Opcode, dest: Option<VReg>, srcs: &[VReg], deps: &[usize]) -> SsaOp {
+        let mut o = SsaOp::new(id, engine, opcode, dest, srcs.iter().map(|&v| Operand::VReg(v)).collect());
+        o.dep_ids.extend(deps.iter().copied());
+        o
+    }
+
+    /// Three loads; `n` selects of them, each stored. Inline: vselect (FLOW, one a cycle);
+    /// implementation 1: sub + multiply_add (VALU).
+    fn selects(n: usize) -> (Vec<SsaOp>, Vec<AltGroup>) {
+        let v = VReg::vector;
+        let mut ops = vec![
+            op(1, Engine::Load, Opcode::Vload, Some(v(1)), &[], &[]),
+            op(2, Engine::Load, Opcode::Vload, Some(v(2)), &[], &[]),
+            op(3, Engine::Load, Opcode::Vload, Some(v(3)), &[], &[]),
+        ];
+        let mut groups = Vec::new();
+        for s in 0..n {
+            let (sel, st) = (10 + 2 * s, 11 + 2 * s);
+            ops.push(op(sel, Engine::Flow, Opcode::Vselect, Some(v(sel as u32)), &[v(1), v(2), v(3)], &[1, 2, 3]));
+            ops.push(op(st, Engine::Store, Opcode::Vstore, None, &[v(sel as u32)], &[sel]));
+            let (sub, fma) = (100 + 2 * s, 101 + 2 * s);
+            groups.push(AltGroup {
+                inline_ops: vec![sel],
+                outputs: vec![v(sel as u32)],
+                implementations: vec![
+                    AltImpl { name: "vselect".into(), ops: vec![], outputs: vec![v(sel as u32)] },
+                    AltImpl {
+                        name: "fma".into(),
+                        ops: vec![
+                            op(sub, Engine::Valu, Opcode::Sub, Some(v(sub as u32)), &[v(2), v(3)], &[2, 3]),
+                            op(
+                                fma,
+                                Engine::Valu,
+                                Opcode::MultiplyAdd,
+                                Some(v(fma as u32)),
+                                &[v(1), v(sub as u32), v(3)],
+                                &[1, sub, 3],
+                            ),
+                        ],
+                        outputs: vec![v(fma as u32)],
+                    },
+                ],
+            });
+        }
+        (ops, groups)
+    }
+
+    fn solve(ops: &[SsaOp], groups: Option<&[AltGroup]>) -> crate::cpsat_scheduler::SsaCpsatResult {
+        schedule_ssa_cpsat(
+            ops,
+            SsaCpsatConfig { time_limit_secs: 10.0, verbose: false, ..Default::default() },
+            SsaCpsatHints { alt_groups: groups, ..Default::default() },
+            None,
+        )
+        .expect("validated")
+        .expect("a solution")
+    }
+
+    /// Four vselects need four FLOW cycles; the multiply-add implementation runs them on the VALU.
+    #[test]
+    fn groups_let_the_solver_take_the_other_implementation() {
+        let (ops, groups) = selects(4);
+        let plain = solve(&ops, None);
+        let offered = solve(&ops, Some(&groups));
+        assert!(plain.alt_resolution.is_none());
+        assert_eq!(plain.makespan, 7, "loads (2 a cycle), 4 vselects one a cycle, last store");
+        assert_eq!(offered.makespan, 5, "loads, sub, multiply_add, stores (2 a cycle)");
+        let res = offered.alt_resolution.clone().unwrap();
+        assert!(res.chosen.iter().filter(|&&k| k == 1).count() >= 2, "{:?}", res.chosen);
+        let exp = Expansion::build(&ops, &groups, &|o: &SsaOp| o.engine == Engine::Store, None).unwrap();
+        let out = resolve(&exp, &offered.cycle_assignments, &res).unwrap();
+        assert_eq!(
+            out.iter().filter(|o| o.opcode == Opcode::Vselect).count(),
+            res.chosen.iter().filter(|&&k| k == 0).count(),
+            "a vselect stays exactly for the groups left inline"
+        );
+        let cycle: HashMap<usize, i32> = out.iter().map(|o| (o.id, o.cycle)).collect();
+        for o in &out {
+            for d in &o.dep_ids {
+                assert!(
+                    o.cycle >= cycle[d] + 1,
+                    "op {} at {} before its producer {} at {}",
+                    o.id,
+                    o.cycle,
+                    d,
+                    cycle[d]
+                );
+            }
+        }
+    }
+
+    /// The model with groups contains the model without them.
+    #[test]
+    fn groups_never_lengthen_the_schedule() {
+        for n in [1, 2, 3] {
+            let (ops, groups) = selects(n);
+            assert!(solve(&ops, Some(&groups)).makespan <= solve(&ops, None).makespan, "n = {}", n);
+        }
+    }
+
+    #[test]
+    fn warm_start_ignores_absent_templates() {
+        let (ops, groups) = selects(4);
+        // The three loads take two cycles. Each inline select takes a FLOW slot,
+        // and its store issues in the next cycle. Eight absent VALU template ops
+        // have placeholder cycle 0, above the six available VALU slots.
+        let greedy_hints = [0, 0, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+        for scratch_pools in [false, true] {
+            let solved = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig { time_limit_secs: 10.0, verbose: false, scratch_pools, ..Default::default() },
+                SsaCpsatHints { greedy_hints: Some(&greedy_hints), alt_groups: Some(&groups), ..Default::default() },
+                Some(true),
+            )
+            .expect("valid model")
+            .expect("a solution");
+            assert_eq!(solved.makespan, 5);
+            assert!(solved.alt_resolution.is_some());
+        }
+    }
+
+    #[test]
+    fn constant_derivation_does_not_use_an_optional_definer() {
+        use crate::types::{ConstChoiceEncoding, ConstEncoding};
+
+        let v = VReg::scalar;
+        let mut group_value = op(1, Engine::Load, Opcode::Const, Some(v(1)), &[], &[]);
+        group_value.produces_constant = Some(11);
+        let mut template = group_value.clone();
+        template.id = 101;
+        template.dest = Some(v(101));
+        let group = AltGroup {
+            inline_ops: vec![1],
+            outputs: vec![v(1)],
+            implementations: vec![
+                AltImpl { name: "inline".into(), ops: vec![], outputs: vec![v(1)] },
+                AltImpl { name: "template".into(), ops: vec![template], outputs: vec![v(101)] },
+            ],
+        };
+
+        let mut derived = op(2, Engine::Load, Opcode::ConstChoice, Some(v(2)), &[], &[]);
+        derived.produces_constant = Some(22);
+        derived.const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 22 },
+            ConstEncoding::Add { a_value: 11, b_value: 11 },
+        ]);
+        let ops = vec![group_value, derived, op(3, Engine::Store, Opcode::Store, None, &[v(1), v(2)], &[1, 2])];
+        let solved = solve(&ops, Some(&[group]));
+        assert!(matches!(solved.const_choice_encoding[&2], ConstChoiceEncoding::Load | ConstChoiceEncoding::AddImm));
+    }
+
+    #[test]
+    fn chosen_templates_wait_for_other_groups_chosen_outputs() {
+        let v = VReg::vector;
+        let mut ops = vec![
+            op(1, Engine::Load, Opcode::Vload, Some(v(1)), &[], &[]),
+            op(2, Engine::Load, Opcode::Vload, Some(v(2)), &[], &[]),
+        ];
+        let mut groups = Vec::new();
+        // Each group XORs the input with the same mask three times inline, or once in the
+        // template. The second group reads the first group's output in both implementations.
+        for (input, output, template) in [(1, 5, 101), (5, 8, 102)] {
+            let inline_ops: Vec<usize> = (output - 2..=output).collect();
+            for (src, &id) in std::iter::once(input).chain(inline_ops.iter().copied()).zip(&inline_ops) {
+                ops.push(op(id, Engine::Valu, Opcode::Xor, Some(v(id as u32)), &[v(src as u32), v(2)], &[src, 2]));
+            }
+            let output_vreg = v(output as u32);
+            let template_vreg = v(template as u32);
+            groups.push(AltGroup {
+                inline_ops,
+                outputs: vec![output_vreg],
+                implementations: vec![
+                    AltImpl { name: "inline".into(), ops: vec![], outputs: vec![output_vreg] },
+                    AltImpl {
+                        name: "single xor".into(),
+                        ops: vec![op(
+                            template,
+                            Engine::Valu,
+                            Opcode::Xor,
+                            Some(template_vreg),
+                            &[v(input as u32), v(2)],
+                            &[input, 2],
+                        )],
+                        outputs: vec![template_vreg],
+                    },
+                ],
+            });
+        }
+        ops.push(op(9, Engine::Store, Opcode::Vstore, None, &[v(8)], &[8]));
+
+        for reverse in [false, true] {
+            if reverse {
+                groups.reverse();
+            }
+            let exp = Expansion::build(&ops, &groups, &|o| o.engine == Engine::Store, None).unwrap();
+            let reader = exp.ops.iter().position(|o| o.id == 102).unwrap();
+            assert!(exp.ops[reader].dep_ids.contains(&101));
+            assert!(exp.output_reads.contains(&(v(101), reader)));
+            let solved = solve(&ops, Some(&groups));
+            assert_eq!(solved.makespan, 4, "loads, producing XOR, consuming XOR, store");
+            let res = solved.alt_resolution.unwrap();
+            assert_eq!(res.chosen, vec![1, 1]);
+            let out = resolve(&exp, &solved.cycle_assignments, &res).unwrap();
+            let producer = out.iter().find(|o| o.id == 101).unwrap();
+            let consumer = out.iter().find(|o| o.id == 102).unwrap();
+            assert!(consumer.dep_ids.contains(&producer.id));
+            assert!(consumer.cycle > producer.cycle);
+        }
+    }
+
+    #[test]
+    fn section_solve_does_not_expand_whole_kernel_groups() {
+        let (ops, groups) = selects(1);
+        let result = schedule_ssa_cpsat(
+            &ops,
+            SsaCpsatConfig { time_limit_secs: 10.0, verbose: false, ..Default::default() },
+            SsaCpsatHints { initial_live: Some(&[]), alt_groups: Some(&groups), ..Default::default() },
+            None,
+        )
+        .expect("validated")
+        .expect("a solution");
+        assert!(result.alt_resolution.is_none());
+        assert_eq!(result.cycle_assignments.len(), ops.len());
+    }
+
+    #[test]
+    fn whole_kernel_solve_refuses_nonempty_cse_with_alternatives() {
+        let (mut ops, groups) = selects(1);
+        let v = VReg::vector;
+        for id in [20, 21] {
+            let mut select =
+                op(id, Engine::Flow, Opcode::SelectChoice, Some(v(id as u32)), &[v(1), v(10), v(2)], &[1, 10, 2]);
+            select.sub_temp_vreg = Some(v(200 + id as u32));
+            ops.push(select);
+        }
+        let cse = crate::cpsat_scheduler::build_cse_groups(&ops);
+        assert_eq!(cse.len(), 1);
+        let result = schedule_ssa_cpsat(
+            &ops,
+            SsaCpsatConfig::default(),
+            SsaCpsatHints { alt_groups: Some(&groups), cse_groups: Some(&cse), ..Default::default() },
+            None,
+        );
+        assert!(result.unwrap_err().contains("shared CSE groups"));
+    }
+}

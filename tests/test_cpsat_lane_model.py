@@ -308,7 +308,7 @@ CASES += [
 @pytest.mark.timeout(600)
 @pytest.mark.parametrize("cfg,lane_model", CASES, ids=[f"{c}-{m}" for c, m in CASES])
 def test_every_lane_row_has_a_proved_shape(tmp_path, cfg, lane_model):
-    model = _export(tmp_path, "m", [*CONFIGS[cfg], "--cpsat-lane-model", lane_model])
+    model = _export(tmp_path, "m", [*CONFIGS[cfg], "--cpsat-lane-model", lane_model, "--no-cpsat-compact-precedence"])
     rows = LaneRows(model)
     assert rows.ops, "no shiftable op: the test checks nothing"
     assert not rows.unverified, "\n".join(rows.unverified[:20])

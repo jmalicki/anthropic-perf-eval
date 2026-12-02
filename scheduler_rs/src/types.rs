@@ -337,6 +337,22 @@ impl Opcode {
 }
 
 // ============================================================================
+// VecConstEncoding
+// ============================================================================
+
+/// One way to produce a lane-uniform constant vector (`SsaOp::vector_const_alternatives`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VecConstEncoding {
+    /// `vbroadcast d, s` of the op's scalar operand (VALU).
+    Broadcast,
+    /// `== d, z, z` with z the reserved zero register: 1 in every lane, no operand (VALU).
+    Ones,
+    /// One VALU op on other constant vectors, named by value (resolved to the broadcasts of
+    /// those values, as scalar `ConstEncoding`s name theirs): `d = op(values...)`.
+    Derive { opcode: Opcode, operands: Vec<i64> },
+}
+
+// ============================================================================
 // AluDeriveInfo
 // ============================================================================
 
@@ -1370,6 +1386,12 @@ pub struct SsaOp {
     /// If this op produces a known constant value
     pub produces_constant: Option<i64>,
 
+    /// For a `Vbroadcast` of a constant that a transform offers to derive (`vector-constants-choice`,
+    /// Stage 1 `feat:vc:<value>`): its alternative encodings, `Broadcast` first. `None` on every
+    /// other op and on broadcasts nothing is offered for (then the broadcast lowers as today).
+    /// The scheduler picks one per op (CP-SAT); until that model exists, `Broadcast` is used.
+    pub vector_const_alternatives: Option<Vec<VecConstEncoding>>,
+
     /// Source location for debugging (file:line where this op was emitted)
     pub source: Option<&'static std::panic::Location<'static>>,
 
@@ -1765,6 +1787,7 @@ impl SsaOp {
             dep_ids: std::collections::BTreeSet::new(),
             cycle: -1,
             produces_constant: None,
+            vector_const_alternatives: None,
             source: None,
             var_type: None,
             source_info: None,

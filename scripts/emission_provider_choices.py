@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from scripts.address_forms_producer import implements, materialise
+from scripts.address_forms_producer import address_forms_by_dest, implements, match_sites, materialise
 from scripts.search_address_forms import project
 from solver.count_bounds.providers import Port, Problem, Provider, Work
 
@@ -43,12 +43,12 @@ def discover(schedule, *, rows, options):
 
 def candidate(cover, recipes, source, options):
     selected = dict(recipes[name] for name in cover)
-    patch = materialise(selected, source)
-    previous = {str(k): v for k, v in (options.get("address_forms") or {}).items()}
-    proposed = {str(k): v for k, v in patch["address_forms"].items()}
-    if not any(previous.get(k, "a") != v for k, v in proposed.items()):
+    sites = match_sites(source)
+    by_dest = address_forms_by_dest(options.get("address_forms"), sites)
+    previous = {site["address"]: by_dest[site["dest"]] for site in sites if site["dest"] in by_dest}
+    if not any(previous.get(site, "a") != form for site, form in selected.items()):
         return options, selected
-    return options | {"address_forms": previous | proposed}, selected
+    return options | materialise(previous | selected, source), selected
 
 
 def verify(schedule, source, choices, instrs, ctx, options):

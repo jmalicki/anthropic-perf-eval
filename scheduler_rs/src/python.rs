@@ -3,7 +3,7 @@
 //! Contains all PyO3 bindings and the emission of scheduled ops back to Python.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
@@ -412,7 +412,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     greedy_const_policy: &str,
     greedy_early_stagger: Option<(usize, u32)>,
     route_lane_sites: Option<Vec<usize>>,
-    address_forms: Option<std::collections::BTreeMap<u32, String>>,
+    address_forms: Option<Bound<'py, PyDict>>,
     emit_pauses: bool,
     execution_contract: Option<&str>,
     memory_contract: Option<&str>,
@@ -422,16 +422,32 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     greedy_store_fanout_first: bool,
     subprogram_json: Option<&str>,
 ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyDict>)> {
-    let address_forms_map: std::collections::BTreeMap<u32, char> = address_forms
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(k, v)| match v.as_str() {
-            "a" | "b" | "c" => Ok((k, v.chars().next().unwrap())),
-            _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "address_forms[{k}] = {v:?}: expected 'a', 'b' or 'c'"
-            ))),
-        })
-        .collect::<PyResult<_>>()?;
+    use crate::kernel_builder::transform::address_forms::AddressFormKey;
+
+    let mut address_forms_map = std::collections::BTreeMap::new();
+    if let Some(forms) = address_forms {
+        for (raw_key, raw_form) in forms.iter() {
+            let key = if let Ok(text) = raw_key.cast::<PyString>() {
+                text.to_str()?.parse().map_err(pyo3::exceptions::PyValueError::new_err)?
+            } else {
+                AddressFormKey::Vreg(raw_key.extract::<u32>()?)
+            };
+            let form = raw_form.extract::<String>()?;
+            let value = match form.as_str() {
+                "a" => 'a',
+                "b" => 'b',
+                "c" => 'c',
+                _ => return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "address_forms[{key}] = {form:?}: expected 'a', 'b' or 'c'"
+                ))),
+            };
+            if address_forms_map.insert(key, value).is_some() {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "duplicate address_forms key {key}"
+                )));
+            }
+        }
+    }
     let cpsat_tuning = crate::cpsat_scheduler::CpsatTuning::from_json(cpsat_tuning_json)
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
     let pressure_thresholds = crate::kernel_builder::config::PressureThresholds {
@@ -1237,10 +1253,8 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         stats.set_item("subprogram_live_outs", live_outs)?;
         // The cut's CP-SAT solve (the last solve of this build: a cut has no per-section ones).
         #[cfg(feature = "cpsat")]
-        if let Some((solve, status)) =
-            crate::cpsat_scheduler::window::LAST_SOLVE.lock().unwrap_or_else(|e| e.into_inner()).take()
-        {
-            stats.set_item("cpsat_status", status)?;
+        if let Some((solve, status)) = crate::cpsat_scheduler::window::LAST_SOLVE.take() {
+            stats.set_item("cpsat_status", format!("{status:?}"))?;
             stats.set_item("cpsat_stop", solve.stop)?;
             stats.set_item("cpsat_deterministic_time", solve.deterministic_time)?;
             stats.set_item("cpsat_wall_secs", solve.wall_secs)?;

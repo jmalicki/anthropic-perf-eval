@@ -93,6 +93,14 @@ def test_address_form_map_without_other_transforms():
         build_kernel_with_args(rounds=2, batch_size=16, address_forms={1: "a"}, verbose=False)
 
 
+@pytest.mark.parametrize("forms", [{1: "a", "v1": "b"}, {"r2.g1": "a", "r02.g01": "b"}])
+def test_direct_binding_refuses_duplicate_keys(forms):
+    import scheduler_rs
+
+    with pytest.raises(ValueError, match="duplicate address_forms key"):
+        scheduler_rs.build_tick_tock_kernel_ssa(3, 15, 16, 2, address_forms=forms, use_cpsat=False)
+
+
 @pytest.mark.parametrize("forms", [[], False, 0, {"1": "b", "01": "c"}])
 def test_address_forms_refuse_invalid_mappings(forms):
     from kernel_build_args import args_to_build_kwargs
@@ -106,3 +114,72 @@ def test_template_identities():
     with pytest.raises(SystemExit) as e:
         proofs.main()
     assert e.value.code == 0
+
+
+@pytest.mark.parametrize(
+    "key,want",
+    [("r7.g12", "r7.g12"), ("r07.g012", "r7.g12"), ("v2217", 2217), ("2217", 2217), (2217, 2217)],
+)
+def test_address_form_keys_normalise(key, want):
+    from kernel_build_args import address_form_key
+
+    assert address_form_key(key) == want
+
+
+@pytest.mark.parametrize("key", ["r7", "g12", "r7.g", "r٧.g1", "r4294967296.g1", "x1", -1, "1.5"])
+def test_address_form_keys_refuse_junk(key):
+    from kernel_build_args import address_form_key
+
+    with pytest.raises(ValueError, match="address_forms key"):
+        address_form_key(key)
+
+
+def test_site_keys_build_the_same_kernel_as_vreg_keys(baseline, tmp_path):
+    """A map keyed by (round, group) applies exactly as the same map keyed by VReg ids."""
+    from solver.count_bounds.replay import implements
+
+    afp = _mod("afp", "scripts/address_forms_producer.py")
+    _, d, _ = baseline
+    sites = sorted(afp.match_sites(d), key=lambda s: s["region"]["group"])
+    by_dest = {s["dest"]: f for s, f in zip(sites, "aabc" + "b" * 28)}
+    by_site = afp.to_site_keys(by_dest, d)
+    assert all(k.startswith("r") for k in by_site)
+    _, d_v, digest_v = _build(tmp_path, "vreg", by_dest)
+    _, d_s, digest_s = _build(tmp_path, "site", by_site)
+    assert digest_s == digest_v
+    choice = {str(s["address"]): f for s, f in zip(sites, "aabc" + "b" * 28)}
+    assert len(afp.implements(d_s, choice, d)["checked"]) == 32
+    assert implements(d_v, choice, source=d)["checked"] == list(choice)
+    assert implements(d_s, choice, source=d)["checked"] == list(choice)
+    int_choice = {int(sid): form for sid, form in choice.items()}
+    assert implements(d_s, int_choice, source=d)["checked"] == list(int_choice)
+
+
+@pytest.mark.parametrize("form", ["a", "b"])
+def test_address_forms_refuse_legacy_alias_of_site(baseline, tmp_path, form):
+    from scripts.address_forms_producer import match_sites, site_key
+
+    site = match_sites(baseline[1])[0]
+    with pytest.raises(Exception, match="site .* is named twice"):
+        _build(tmp_path, "alias", {site["dest"]: "a", site_key(site): form})
+
+
+def test_site_key_naming_no_site_is_refused(tmp_path):
+    with pytest.raises(Exception, match="not exactly one matched"):
+        _build(tmp_path, "nosite", {"r99.g0": "b"})
+
+
+def test_saved_recipes_are_site_keyed():
+    """Saved recipes (plan files: top-level and build_options address_forms) must not depend on
+    emission order: no VReg-id keys (scripts/migrate_address_forms.py re-keys old files).
+    Result logs, which record what a past run used, are not recipes and are not checked."""
+    from kernel_build_args import address_form_key
+
+    stale = []
+    for path in sorted((ROOT / "docs").rglob("*plan*.json")):
+        doc = json.loads(path.read_text())
+        for where, holder in (("", doc), ("build_options", doc.get("build_options"))):
+            forms = holder.get("address_forms") if isinstance(holder, dict) else None
+            if isinstance(forms, dict) and any(type(address_form_key(k)) is int for k in forms):
+                stale.append(f"{path.relative_to(ROOT)}:{where}")
+    assert not stale, f"id-keyed address_forms (run scripts/migrate_address_forms.py): {stale}"

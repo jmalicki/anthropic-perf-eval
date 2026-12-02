@@ -287,6 +287,12 @@ class ValueSets:
             c = cb if cb is not None else ca
             if c is not None and bin(c).count("1") <= 12:
                 return frozenset(_submasks(c))
+        if op == "|":
+            # x | c = c | (x & ~c): c with a submask of ~c set (R31: lazy | !1 is -2 or -1).
+            c = cb if cb is not None else ca
+            free = None if c is None else ~c & (MASK - 1)
+            if free is not None and bin(free).count("1") <= 12:
+                return frozenset(c | m for m in _submasks(free))
         if op == "%" and cb is not None and 0 < cb <= MOD_CAP:
             return frozenset(range(cb))
         if op == ">>" and cb is not None and cb >= 20:
@@ -949,7 +955,8 @@ def check_overlap_rule():
 
 def check_value_set_rules():
     """MA2: the value-set rules for one unbounded operand x and a constant c: x & c is a
-    submask of c; x % c < c; x >> c < 2**(32 - c); x % 2 == x & 1 (one branch bit).
+    submask of c; x % c < c; x >> c < 2**(32 - c); x % 2 == x & 1 (one branch bit); x | c is c
+    with a submask of ~c set.
     One query per rule; % for each constant 1..MOD_CAP the rule accepts (a symbolic divisor
     is too slow to bit-blast), >> for a symbolic shift in [20, 32)."""
     x, c, sh = z3.BitVecs("x c s", 32)
@@ -959,6 +966,10 @@ def check_value_set_rules():
         z3.And(z3.UGE(sh, 20), z3.ULT(sh, 32),
                z3.Not(z3.ULT(z3.LShR(x, sh), z3.BitVecVal(1, 32) << (32 - sh)))),
         z3.URem(x, 2) != x & 1,
+        # x | c = c | m with m a submask of ~c (the `|` rule): every bit of c is set, and the
+        # bits outside c come from ~c only.
+        (x | c) & c != c,
+        ((x | c) ^ c) & c != 0,
     ]
     for i, v in enumerate(violations):
         name, result, *_ = _refute("MA2", v)
@@ -984,7 +995,7 @@ def check_fresh_variable_abstraction():
 
 MEMORY_ALIAS_CHECKS = [
     ("MA1-overlap-rule", "Word-range overlap test equals per-word equality (mod 2^32)", check_overlap_rule),
-    ("MA2-value-set-rules", "Value-set rules for &, %, >> with a constant; x%2 == x&1", check_value_set_rules),
+    ("MA2-value-set-rules", "Value-set rules for &, |, %, >> with a constant; x%2 == x&1", check_value_set_rules),
     ("MA3-fresh-variable", "Branch-bit abstraction instance: 2310+b == 2311-b has no solution",
      check_fresh_variable_abstraction),
 ]

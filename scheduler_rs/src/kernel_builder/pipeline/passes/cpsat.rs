@@ -22,30 +22,27 @@ impl Pass for CpSatSchedulePass {
     }
 
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
-        let cpsat_pipeline_config = ctx
-            .config
-            .cpsat
-            .as_ref()
-            .ok_or_else(|| "CpSatSchedulePass requires cpsat config".to_string())?;
+        let cpsat_pipeline_config =
+            ctx.config.cpsat.as_ref().ok_or_else(|| "CpSatSchedulePass requires cpsat config".to_string())?;
 
         let enable_valu_shift = ctx.config.compiler.enable_valu_shift;
         // A cut sub-program's live-ins at declared addresses hold those words throughout, as
         // address assignment reserves them (`fixed_vregs`): they come off the budget instead of
         // entering the scratch model. (0 = no scratch constraint stays 0.)
         let scratch_budget = match (&ctx.subprogram, ctx.cpsat_scratch_budget()) {
-            (Some(boundary), budget) if budget > 0 => budget
-                .checked_sub(boundary.fixed_words())
-                .filter(|&b| b > 0)
-                .ok_or_else(|| format!(
-                    "sub-program: live-ins at fixed addresses take {} words, the scratch budget is {}",
-                    boundary.fixed_words(), budget
-                ))?,
+            (Some(boundary), budget) if budget > 0 => {
+                budget.checked_sub(boundary.fixed_words()).filter(|&b| b > 0).ok_or_else(|| {
+                    format!(
+                        "sub-program: live-ins at fixed addresses take {} words, the scratch budget is {}",
+                        boundary.fixed_words(),
+                        budget
+                    )
+                })?
+            }
             (_, budget) => budget,
         };
-        let segment = ctx
-            .subprogram
-            .as_ref()
-            .map(|boundary| boundary.segment_inputs(&ctx.ops, &ctx.vector_group_lanes));
+        let segment =
+            ctx.subprogram.as_ref().map(|boundary| boundary.segment_inputs(&ctx.ops, &ctx.vector_group_lanes));
 
         // Build CP-SAT config
         let mut cpsat_config = cpsat_pipeline_config.to_full_kernel_config(scratch_budget);
@@ -73,11 +70,7 @@ impl Pass for CpSatSchedulePass {
             .map(|(id, _)| *id)
             .filter(|id| op_ids.contains(id))
             .collect();
-        let select_hints = if select_hints_set.is_empty() {
-            None
-        } else {
-            Some(&select_hints_set)
-        };
+        let select_hints = if select_hints_set.is_empty() { None } else { Some(&select_hints_set) };
 
         // Forced shifts
         let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
@@ -90,16 +83,8 @@ impl Pass for CpSatSchedulePass {
         }
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
-        let cse_groups = if enable_cse {
-            build_cse_groups(&ctx.ops)
-        } else {
-            vec![]
-        };
-        let cse_groups_ref = if cse_groups.is_empty() {
-            None
-        } else {
-            Some(cse_groups.as_slice())
-        };
+        let cse_groups = if enable_cse { build_cse_groups(&ctx.ops) } else { vec![] };
+        let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
         let const_add_imm_hints: std::collections::HashSet<usize> = ctx
             .greedy_decisions
             .const_choice_encoding
@@ -133,6 +118,9 @@ impl Pass for CpSatSchedulePass {
             None => (Vec::new(), HashSet::new()),
         };
         let reference = fixed_window.as_ref().map(|w| &w.reference);
+        if ctx.subprogram.is_some() {
+            crate::cpsat_scheduler::window::LAST_SOLVE.set(None);
+        }
         let cpsat_result = schedule_ssa_cpsat(
             &ctx.ops,
             cpsat_config,
@@ -153,6 +141,7 @@ impl Pass for CpSatSchedulePass {
                 cse_groups: cse_groups_ref,
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
                 zero_reserved: ctx.zero_vreg.is_some(),
+                alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
                 ..Default::default()
             },
             // The greedy counts neither a cut's live-ins nor its live-outs past their last
@@ -161,11 +150,12 @@ impl Pass for CpSatSchedulePass {
         )
         .and_then(|o| {
             o.ok_or_else(|| {
-                if fixed_window.is_some() {
-                    "fixed reference: not a solution of this CP-SAT model (INFEASIBLE)".to_string()
-                } else {
-                    "CP-SAT scheduling failed".to_string()
+                if ctx.subprogram.is_some() {
+                    if let Some((stats, status)) = crate::cpsat_scheduler::window::LAST_SOLVE.take() {
+                        return subprogram_failure(fixed_window.is_some(), &stats, status);
+                    }
                 }
+                "CP-SAT scheduling failed".to_string()
             })
         })?;
 
@@ -175,6 +165,15 @@ impl Pass for CpSatSchedulePass {
                 op.cycle = cpsat_result.cycle_assignments[idx];
             }
         }
+        // Alternative groups: splice in the chosen implementations.
+        crate::cpsat_scheduler::alt_groups::apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &ctx.alt_groups,
+            Some(&ctx.vector_group_lanes),
+            &cpsat_result.cycle_assignments,
+            cpsat_result.alt_resolution.as_ref(),
+        )?;
 
         let cycles = cpsat_result.makespan;
 
@@ -185,9 +184,7 @@ impl Pass for CpSatSchedulePass {
             const_choice_encoding: cpsat_result.const_choice_encoding,
             shifted_alu_cycles: cpsat_result.shifted_alu_cycles.clone(),
             eliminated_vbroadcast_ops: cpsat_result.eliminated_vbroadcast_ops.clone(),
-            eliminated_vb_to_scalar_producer: cpsat_result
-                .eliminated_vb_to_scalar_producer
-                .clone(),
+            eliminated_vb_to_scalar_producer: cpsat_result.eliminated_vb_to_scalar_producer.clone(),
             select_sub_cycles: Default::default(),
             select_fma_cycles: Default::default(),
             cse_groups,
@@ -203,12 +200,14 @@ impl Pass for CpSatSchedulePass {
         };
 
         // Capture CP-SAT-specific extra results
-        let ssa_cycle_assignments = cpsat_result.cycle_assignments.clone();
-        let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx
-            .ops
-            .iter()
-            .map(|o| (o.id, o.dep_ids.iter().copied().collect()))
-            .collect();
+        // Indexed like `ctx.ops` (the resolved program when groups were offered)
+        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some() {
+            ctx.ops.iter().map(|op| op.cycle).collect()
+        } else {
+            cpsat_result.cycle_assignments.clone()
+        };
+        let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> =
+            ctx.ops.iter().map(|o| (o.id, o.dep_ids.iter().copied().collect())).collect();
 
         ctx.cpsat_extra = Some(CpSatExtra {
             empty_cycle_count: cpsat_result.empty_cycle_count,
@@ -221,22 +220,14 @@ impl Pass for CpSatSchedulePass {
         });
 
         // Report choices
-        let const_total = ctx
-            .ops
-            .iter()
-            .filter(|o| o.opcode == Opcode::ConstChoice)
-            .count();
+        let const_total = ctx.ops.iter().filter(|o| o.opcode == Opcode::ConstChoice).count();
         let const_add_imm = ctx
             .final_decisions
             .const_choice_encoding
             .values()
             .filter(|e| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
             .count();
-        let select_total = ctx
-            .ops
-            .iter()
-            .filter(|o| o.opcode == Opcode::SelectChoice)
-            .count();
+        let select_total = ctx.ops.iter().filter(|o| o.opcode == Opcode::SelectChoice).count();
         let select_fma = ctx
             .final_decisions
             .select_choice_encoding
@@ -254,5 +245,45 @@ impl Pass for CpSatSchedulePass {
             select_fma,
             select_total.saturating_sub(select_fma),
         ))
+    }
+}
+
+fn subprogram_failure(
+    fixed: bool,
+    stats: &crate::cpsat_scheduler::window::WindowSolveStats,
+    status: crate::cpsat_scheduler::CpsatStatus,
+) -> String {
+    use crate::cpsat_scheduler::CpsatStatus;
+
+    let outcome = match (fixed, status) {
+        (true, CpsatStatus::Infeasible) => "fixed reference: infeasible in this CP-SAT model",
+        (true, CpsatStatus::Unknown) => "fixed reference: validation incomplete",
+        (false, CpsatStatus::Unknown) => "subprogram: search incomplete",
+        _ => "subprogram: CP-SAT scheduling failed",
+    };
+    format!("{outcome} ({status:?}, {}, {} deterministic time consumed)", stats.stop, stats.deterministic_time)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cpsat_scheduler::{window::WindowSolveStats, CpsatStatus};
+
+    #[test]
+    fn fixed_reference_timeout_is_incomplete() {
+        let mut stats = WindowSolveStats {
+            num_variables: 0,
+            num_constraints: 0,
+            wall_secs: 1.0,
+            deterministic_time: 0.125,
+            stop: "wall-clock backstop".into(),
+        };
+        let timeout = subprogram_failure(true, &stats, CpsatStatus::Unknown);
+        assert!(
+            timeout.contains("validation incomplete (Unknown, wall-clock backstop, 0.125 deterministic time consumed)")
+        );
+        assert!(!timeout.contains("infeasible"));
+        stats.stop = "proved".into();
+        assert!(subprogram_failure(true, &stats, CpsatStatus::Infeasible).contains("infeasible"));
     }
 }

@@ -113,7 +113,9 @@ def test_packet_address_form_follows_semantic_site_on_another_gather_graph(tmp_p
     adjusted = dict(encoded_gather_depth=3, encoded_gather_in_place=True)
     new = emit("new", **adjusted)
     _, encoding, mapped = rematch_packet_addresses(new, None, original)
-    assert set(map(int, mapped["address_forms"])) != {site["dest"]}
+    # The mapped choice names the same site by (round, group), not the raw graph's VReg id.
+    region = site["region"]
+    assert mapped["address_forms"] == {f"r{region['round']}.g{region['group']}": "b"}
     capture = tmp_path / "lowered.json"
     build_kernel_with_args(**dict(options, **adjusted, **mapped), output_json=str(capture))
     checked = json.loads(capture.read_text())

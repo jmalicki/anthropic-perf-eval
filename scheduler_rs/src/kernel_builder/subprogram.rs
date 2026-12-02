@@ -509,7 +509,7 @@ pub fn run_subprogram_cpsat(ctx: &mut PipelineContext) -> Result<(), String> {
 }
 
 /// Every reader of a late live-in issues at or after its ready cycle, every lane of a shifted
-/// reader included. The model enforces it through ASAP domains; this checks the solution.
+/// reader included. The model enforces it even on a fixed reference; this checks the solution.
 #[cfg(feature = "cpsat")]
 fn check_releases(ctx: &PipelineContext) -> Result<(), String> {
     for op in &ctx.ops {
