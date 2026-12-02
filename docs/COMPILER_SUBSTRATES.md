@@ -170,6 +170,7 @@ the code, not a measurement).
 | **Worst 1: the program definition** | `ProblemSpec` (`config.rs:330`) + `python.rs` signature | 45 benchmark switches in the struct every pass sees; the binding *is* the benchmark. A second kernel cannot be built without a new entry point |
 | **Worst 2: the IR's labels** | `MemRegion`, `RegionKind`, `VarSource`, `VarType` (`types.rs`) | Generic code (memory edges, contract check, transforms, reports) imports benchmark enums; the memory contract inherits the leak |
 | **Worst 3: the machine model** | `ssa_greedy/mod.rs:566`, `justify.rs:48`, ~300 Python lines | Three copies outside the one table; the greedy cannot target another width, so neither can the hint CP-SAT starts from |
+| Also: an implicit size precondition | Packet record tables placed in the index region (`region: MemRegion::Indices`, `kernel_builder/config.rs:592`, `:603`); per `w2-endpoints`, deep packet tables take 232 words and shallow ones 256 | Packet plans silently assume `batch_size >= 256`: a size fact about this instance, neither checked nor declared as a contract precondition. #320 uses a packet-free base below that size. It belongs in the contract's preconditions (EXECUTION_CONTRACT.md, "Preconditions") so a smaller rung refuses, rather than corrupts, the plan |
 | Also | `Proposal { round, group, depth }` (`rule.rs:59`); packet logic in the allocator and justify; per-section repair on round barriers | Each small, each blocks reuse of a substrate that is otherwise generic |
 
 ## 3. The greedy audit
