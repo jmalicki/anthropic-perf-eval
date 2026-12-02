@@ -73,3 +73,10 @@ def test_top_k_distinguishes_and_prices_record_and_bank_decisions(monkeypatch):
     for x in solutions:
         assert x["optimal_for_restricted_model"]
         assert x["predicted_rows_bound"] == x["predicted_joint_bound"] == x["predicted_objective"]
+
+
+def test_undecided_stage1_search_reports_consumed_deterministic_time():
+    base = {"arith:0:0": 600}
+    probes = {"base": base, **{g: base for g in sf.GLOBALS}}
+    with pytest.raises(RuntimeError, match=r"UNKNOWN, incomplete at .* deterministic time"):
+        sf.solve(sf.table_from_probes(probes), top=1, deterministic_time=1e-12)

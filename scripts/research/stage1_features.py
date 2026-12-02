@@ -60,6 +60,8 @@ import json
 import math
 from pathlib import Path
 
+from scripts.research.solver_budget import budget_stop
+
 CAP = {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1, "arith": 60, "cert": 60}
 FIXED_VALU = {"multiply_add", "vbroadcast"}
 CHOICE = {"select_choice", "const_choice"}
@@ -128,15 +130,16 @@ TARGETS = [
 def graph_rows(ssa: dict, depth: int = 16) -> dict[str, int]:
     """Row counts n_e(t, u) of a scheduler JSON's SSA program, keyed "e:t:u"."""
     ops = sorted(ssa["ssa_ops"], key=lambda o: o["id"])
-    for o in ops:
-        if any(p >= o["id"] for p in o.get("dep_ids", [])):
-            raise ValueError(f"op {o['id']} depends on a later id: SSA ids must be topological")
     head: dict[int, int] = {}
-    for o in ops:
-        head[o["id"]] = max((head[p] + 1 for p in o.get("dep_ids", []) if p in head), default=0)
     children = collections.defaultdict(list)
     for o in ops:
-        for p in o.get("dep_ids", []):
+        # Match SsaOp::hard_deps. The FMA can issue before a
+        # vselect-only operand. Its own optional delta edge is outside dep_ids.
+        parents = set(o.get("dep_ids", ())).difference(o.get("vselect_only_deps") or ())
+        if any(p >= o["id"] for p in parents):
+            raise ValueError(f"op {o['id']} depends on a later id: SSA ids must be topological")
+        head[o["id"]] = max((head[p] + 1 for p in parents if p in head), default=0)
+        for p in parents:
             children[p].append(o["id"])
     tail: dict[int, int] = {}
     for o in reversed(ops):
@@ -227,6 +230,11 @@ def row_bound(rows: dict[str, int]) -> tuple[int, str]:
         if e in CAP:
             best = max(best, (int(t) + int(u) + math.ceil(n / CAP[e]), key))
     return best
+
+
+def graph_row_bound(rows: dict[str, int]) -> tuple[int, str]:
+    """Resource floor allowing alternative encodings; a tape certificate fixes its encodings."""
+    return row_bound({key: count for key, count in rows.items() if not key.startswith("cert:")})
 
 
 def joint_bound(rows: dict[str, int]) -> tuple[int, int]:
@@ -371,14 +379,17 @@ def solve(
     table: dict,
     top: int = 8,
     fix: dict | None = None,
-    timeout: float = 10.0,
+    timeout: float = 300.0,
     joint: bool = True,
     memory_contract: str = "graded",
+    deterministic_time: float = 10.0,
 ) -> list[dict]:
     """Minimise the valid row bound over all literals; return the `top` best distinct
     assignments. Each cut excludes exactly one previously returned implementation."""
     from ortools.sat.python import cp_model
 
+    if not math.isfinite(deterministic_time) or deterministic_time <= 0:
+        raise ValueError("deterministic_time must be finite and positive")
     rows_keys = sorted(
         set(table["base"])
         | {k for c in table["coef"].values() for k in c}
@@ -469,16 +480,35 @@ def solve(
         solver = cp_model.CpSolver()
         solver.parameters.num_workers = 1
         solver.parameters.max_time_in_seconds = timeout
+        solver.parameters.max_deterministic_time = deterministic_time
         status = solver.Solve(m)
-        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        used = solver.ResponseProto().deterministic_time
+        status_name = solver.StatusName(status)
+        stop = budget_stop(status_name, used, deterministic_time, solver.WallTime(), timeout)
+        cost = {
+            "status": status_name,
+            "stop": stop,
+            "deterministic_budget": deterministic_time,
+            "deterministic_time": used,
+            "complete": status in (cp_model.OPTIMAL, cp_model.INFEASIBLE),
+        }
+        if status == cp_model.INFEASIBLE:
             break
+        if status == cp_model.MODEL_INVALID:
+            raise ValueError(solver.ResponseStats() + "\n" + solver.ResponseProto().solution_info)
+        if status == cp_model.UNKNOWN:
+            if results:
+                results[-1]["enumeration_stop"] = cost
+                break
+            raise RuntimeError(f"Stage 1 returned {status_name}, incomplete at {used} deterministic time ({stop})")
+
         g = {k: bool(solver.Value(v)) for k, v in x.items()}
         s = {k for k, v in o.items() if solver.Value(v)}
         lits = {k for k, v in g.items() if v}
         records = sorted(k for k, v in rec.items() if solver.Value(v))
         banks_off = sorted(k for k, v in bank.items() if not solver.Value(v))
         pred = predict(table, lits, sorted(s), records=records, banks_off=banks_off)
-        bound, row = row_bound({k: v for k, v in pred.items() if not k.startswith("cert")})
+        bound, row = graph_row_bound(pred)
         jb, jx = joint_bound(pred)
         restricted = [RESTRICTIONS[n] for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
         restricted.append(RESTRICTIONS["record-exclusions"])
@@ -500,6 +530,7 @@ def solve(
                 "records": records,
                 "banks_off": banks_off,
                 "optimal_for_restricted_model": status == cp_model.OPTIMAL,
+                "solver_cost": cost,
                 "uncalibrated_fixed": restricted,
             }
         )
@@ -604,8 +635,8 @@ def price_probes(out: Path, depth: int = 16) -> dict:
         if f"check:{k}" in rows:
             pred, got = predict(table, set(gl), sites), rows[f"check:{k}"]
             report[f"check:{k}"].update(
-                predicted_bound=row_bound(pred),
-                measured_bound=row_bound(got),
+                predicted_bound=graph_row_bound(pred),
+                measured_bound=graph_row_bound(got),
                 rows_off=sum(pred.get(x, 0) != got.get(x, 0) for x in set(pred) | set(got)),
             )
     (out / "table.json").write_text(json.dumps(table))
@@ -631,6 +662,7 @@ def main() -> int:
     s = sub.add_parser("solve")
     s.add_argument("table")
     s.add_argument("--top", type=int, default=8)
+    s.add_argument("--deterministic-time", type=float, default=10.0, help="deterministic work per solve")
     s.add_argument("--no-joint", action="store_true", help="leave SelectChoice out of every row")
     s.add_argument(
         "--memory-contract",
@@ -697,7 +729,13 @@ def main() -> int:
         for spec in args.offer:
             name, ssa_path, *kernel = spec.split(",")
             add_offer(table, name, ssa_path, kernel[0] if kernel else None)
-        for res in solve(table, args.top, joint=not args.no_joint, memory_contract=args.memory_contract):
+        for res in solve(
+            table,
+            args.top,
+            joint=not args.no_joint,
+            memory_contract=args.memory_contract,
+            deterministic_time=args.deterministic_time,
+        ):
             print(json.dumps(res))
         for target in TARGETS:
             print(json.dumps({"target": target}))
@@ -716,7 +754,7 @@ def main() -> int:
         print(
             json.dumps(
                 {
-                    "predicted_bound": row_bound(pred),
+                    "predicted_bound": graph_row_bound(pred),
                     "measured_bound": row_bound(got),
                     "rows_off": len(off),
                     "max_abs_off": max(map(abs, off.values()), default=0),

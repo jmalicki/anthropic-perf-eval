@@ -57,3 +57,36 @@ def test_stage1_solve_cases():
         timeout=600,
     )
     assert r.returncode == 0, r.stdout[-5000:] + r.stderr[-5000:]
+
+
+def test_conditional_select_edges_do_not_force_an_extra_cycle_in_the_resource_floor():
+    # The precomputed delta lets FMA read the load in cycle 1, alongside the
+    # true-arm add needed only by vselect. The final store issues in cycle 2.
+    ops = [
+        {"id": 0, "engine": "load", "opcode": "vload"},
+        {"id": 1, "engine": "valu", "opcode": "+", "dep_ids": [0]},
+        {
+            "id": 2,
+            "engine": "flow",
+            "opcode": "select_choice",
+            "dep_ids": [0, 1],
+            "vselect_only_deps": [1],
+            "fma_only_deps": [],
+        },
+        {"id": 3, "engine": "store", "opcode": "vstore", "dep_ids": [2]},
+    ]
+    assert sf.row_bound(sf.graph_rows({"ssa_ops": ops}))[0] == 3
+    del ops[2]["vselect_only_deps"]
+    assert sf.row_bound(sf.graph_rows({"ssa_ops": ops}))[0] == 4
+
+
+def test_check_reports_graph_bound_without_tape_certificate(tmp_path, capsys, monkeypatch):
+    import json
+
+    table = tmp_path / "table.json"
+    graph = tmp_path / "graph.json"
+    table.write_text(json.dumps({"base": {"arith:0:0": 600, "cert:0:0": 6000}, "coef": {}, "interactions": {}}))
+    graph.write_text(json.dumps(chain_ssa()))
+    monkeypatch.setattr(sys, "argv", ["stage1_features", "check", str(table), str(graph)])
+    assert sf.main() == 0
+    assert json.loads(capsys.readouterr().out)["predicted_bound"] == [10, "arith:0:0"]
