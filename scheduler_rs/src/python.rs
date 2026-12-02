@@ -1262,8 +1262,12 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         run_options.insert("forest_height".into(), forest_height.into());
         run_options.insert("batch_size".into(), batch_size.into());
         run_options.insert("rounds".into(), rounds.into());
-        run_options.insert("pointer_immediate_limit".into(), pointer_immediate_limit.into());
-        run_options.insert("retain_index_header_lane".into(), retain_index_header_lane.into());
+        if pointer_immediate_limit != 0 || run_options.contains_key("pointer_immediate_limit") {
+            run_options.insert("pointer_immediate_limit".into(), pointer_immediate_limit.into());
+        }
+        if retain_index_header_lane || run_options.contains_key("retain_index_header_lane") {
+            run_options.insert("retain_index_header_lane".into(), retain_index_header_lane.into());
+        }
         write_ssa_schedule_json(
             &result,
             &output_path,
