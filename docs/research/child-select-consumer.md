@@ -295,7 +295,13 @@ The loaded rung said route at R6 beats native (77 against 78 per 8 groups) becau
 - With these, every route form is STORE-bound at **112 per 8 groups, against native's 78**: the loss the builds showed. The STORE bound binds before the bank recurrence (64).
 - The ladder now carries this as `nwa-loaded/2site/bg3s12/*`, where the route rows LOSE by 32. The older `bg0`/`bg3` rows stay for comparison.
 
-Rotating banks are coded, unbuilt, in draft #277. Even with them, the route pays only where STORE has room, and that is not around R6–R7 in our 895, where the grandchild bank already saturates STORE.
+**Rotating banks (#277: compiles and its unit test passes in CI; not measured).** `pack_xor.rs` now rotates routed sites over up to `ROUTE_BANKS = 4` mutually disjoint (bank, sink) window pairs: site k uses pair k mod 4 when that pair is still leased at the site. Consecutive routed groups therefore no longer wait on one bank. Costs:
+- **Scratch:** two 8-word address vectors per pair, held from the pair's first routed site to its last. With 4 pairs that is 64 words, against an 895 peak of 1,533 out of 1,536. That is the binding risk: route6-32 already exceeded scratch with one pair.
+- **Memory:** 16 words per pair (bank + sinks), so 64 words of the Indices + Values span. W3/W5's occupancy (#259, `span_occupancy.py`) has the 895 at 253 of 256 Indices words and 27–32 Values words occupied mid-kernel, about 230 free, so the leases fit, in Values.
+- **Contract:** Values is writable under frame-preserving, and so is Indices under values-only. The Rust `may_write` filter (#263) will be added when it lands.
+- **STORE:** rotation does not reduce the 16 stores per routed group. Under the kernel's STORE share around R6–R7 the as-built rung still has the route STORE-bound (112 per 8 groups). So the route should be priced into windows with spare STORE (the windowed chooser), not into R6.
+
+Rotating banks are not yet measured. Even with them, the route pays only where STORE has room, and that is not around R6–R7 in our 895, where the grandchild bank already saturates STORE.
 
 **Reduced shapes** (`scripts/research/nwa_small.py`; the 895 plan cut to its first N rounds, with the deep pointer and address carries switched off):
 
