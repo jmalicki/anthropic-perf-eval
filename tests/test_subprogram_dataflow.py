@@ -20,10 +20,24 @@ def _sched(live_out_addr: int = 200) -> dict:
     """c = (a + b) ^ a, with a, b live-ins at 100 and 108 and c a live-out."""
     return {
         "ssa_ops": [
-            {"id": 0, "engine": "valu", "opcode": "+", "dest": "v10_v", "srcs": [_vreg(1), _vreg(2)],
-             "dep_ids": [], "cycle": 0},
-            {"id": 1, "engine": "valu", "opcode": "^", "dest": "v11_v", "srcs": [_vreg(10), _vreg(1)],
-             "dep_ids": [0], "cycle": 1},
+            {
+                "id": 0,
+                "engine": "valu",
+                "opcode": "+",
+                "dest": "v10_v",
+                "srcs": [_vreg(1), _vreg(2)],
+                "dep_ids": [],
+                "cycle": 0,
+            },
+            {
+                "id": 1,
+                "engine": "valu",
+                "opcode": "^",
+                "dest": "v11_v",
+                "srcs": [_vreg(10), _vreg(1)],
+                "dep_ids": [0],
+                "cycle": 1,
+            },
         ],
         "vector_group_lanes": {},
         "subprogram": {
