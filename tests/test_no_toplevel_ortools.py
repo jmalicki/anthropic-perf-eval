@@ -64,8 +64,28 @@ KNOWN_VIOLATIONS = {
 BANNED = "ortools"
 
 # An import line carrying this comment runs only in a child process (e.g. a helper submitted to a
-# `multiprocessing` spawn pool); the guard skips it. Say why on the same line.
+# `multiprocessing` spawn pool); the guard skips it. Say why on the same line. It is honoured only
+# inside a helper function of a test file: never at module level and never inside a `test_*`
+# function, whose body certainly runs in the main process.
 CHILD_PRAGMA = "# ortools: child process"
+
+
+def pragma_lines(tree: ast.Module) -> set[int]:
+    """Lines where CHILD_PRAGMA may apply: inside a function that is not (in) a `test_*` function."""
+    allowed: set[int] = set()
+
+    def visit(node: ast.AST, in_helper: bool, in_test: bool) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                is_test = in_test or child.name.startswith("test")
+                visit(child, in_helper=not is_test, in_test=is_test)
+            else:
+                if in_helper and isinstance(child, (ast.Import, ast.ImportFrom)):
+                    allowed.add(child.lineno)
+                visit(child, in_helper, in_test)
+
+    visit(tree, in_helper=False, in_test=False)
+    return allowed
 
 
 def is_banned(module: str) -> bool:
@@ -181,10 +201,11 @@ def ortools_chains() -> list[str]:
                     # A test file's function bodies run in this process too; a library
                     # module's function bodies only if called, which the AST cannot tell.
                     lines = source.splitlines()
+                    exempt = pragma_lines(tree) if path == test_file else set()
                     cache[path] = [
                         imp
                         for imp in module_level_imports(tree, into_functions=path == test_file)
-                        if CHILD_PRAGMA not in lines[imp[0] - 1]
+                        if not (imp[0] in exempt and CHILD_PRAGMA in lines[imp[0] - 1])
                     ]
                 except (SyntaxError, UnicodeDecodeError):
                     cache[path] = []
@@ -227,6 +248,10 @@ def test_guard_sees_a_direct_and_a_transitive_import(tmp_path, monkeypatch):
     (tmp_path / "tests" / "test_pragma.py").write_text(
         "def helper():\n    from pkg import model  # ortools: child process (spawn pool)\n"
     )
+    (tmp_path / "tests" / "test_pragma_in_test.py").write_text(
+        "def test_x():\n    from pkg import model  # ortools: child process (wrong)\n"
+    )
+    (tmp_path / "tests" / "test_pragma_top.py").write_text("from pkg import model  # ortools: child process (wrong)\n")
     (tmp_path / "tests" / "test_typing.py").write_text(
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import ortools\n")
     (tmp_path / "solver").mkdir()
@@ -237,5 +262,7 @@ def test_guard_sees_a_direct_and_a_transitive_import(tmp_path, monkeypatch):
     assert any(p.startswith("tests/test_direct.py:1") for p in found), found
     assert any(p.startswith("tests/test_chain.py:1 -> pkg/model.py:1") for p in found), found
     assert any(p.startswith("tests/test_in_body.py:2 -> pkg/model.py:1") for p in found), found
-    assert not any("test_pragma" in p for p in found), found
+    assert not any(p.startswith("tests/test_pragma.py") for p in found), found
+    assert any(p.startswith("tests/test_pragma_in_test.py:2") for p in found), found
+    assert any(p.startswith("tests/test_pragma_top.py:1") for p in found), found
     assert not any("test_lazy" in p or "test_typing" in p for p in found), found
