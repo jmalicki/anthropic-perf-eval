@@ -5505,6 +5505,42 @@ mod tests {
         assert!(result.is_err(), "out-of-domain lanes must fall back to a whole shift");
     }
 
+    /// The two adds fit together on VALU, but their sixteen forced scalar lanes need
+    /// two cycles. A zero-slack cap from the vector schedule would cut off the optimum.
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_individually_forced_shifts_do_not_bound_cycles_from_vector_hint() {
+        use crate::types::Opcode;
+        let vector = VReg::vector(0);
+        let mut ops = vec![make_ssa_op(
+            0, Engine::Load, Opcode::Const, Some(vector), vec![Operand::imm(1)], vec![],
+        )];
+        for id in [1, 2] {
+            ops.push(make_ssa_op(
+                id, Engine::Valu, Opcode::Add, Some(VReg::vector(id as u32)),
+                vec![Operand::vector(0), Operand::vector(0)], vec![0],
+            ));
+        }
+        let forced = HashSet::from([1, 2]);
+        let config = SsaCpsatConfig {
+            enable_valu_shift: true,
+            force_zero_gap: true,
+            deterministic_time_limit: Some(1.0),
+            tuning: CpsatTuning { greedy_alap_slack: Some(0), ..Default::default() },
+            ..Default::default()
+        };
+        let result = schedule_ssa_cpsat(
+            &ops, config, SsaCpsatHints {
+                greedy_hints: Some(&[0, 1, 1]),
+                forced_shifts: Some(&forced),
+                ..Default::default()
+            }, Some(true),
+        ).expect("post-solve validation").expect("forced scalar schedule");
+        assert_eq!(result.status, CpsatStatus::Optimal);
+        assert_eq!(result.makespan, 3);
+        assert_eq!(result.shifted_ops, forced);
+    }
+
     /// Test engine capacity: A shiftable VALU op shifted to ALU uses 8 slots.
     /// Create scenario with 1 shifted VALU (8 slots) + 4 ALU ops (4 slots) = 12 total.
     /// Should work with enable_valu_shift=true and shift_hints.

@@ -32,12 +32,23 @@ use super::validation::{
     verify_select_choice_fma_consumer_precedence,
 };
 
+/// Value fixed by the shift constraints for one shiftable op, if any.
+#[cfg(feature = "cpsat")]
+fn required_shift(mode: ValuShiftMode, forced: Option<&HashSet<usize>>, id: usize) -> Option<bool> {
+    match mode {
+        ValuShiftMode::ForceAlu => Some(true),
+        ValuShiftMode::ForceValu => Some(false),
+        ValuShiftMode::Optimize => forced.is_some_and(|ids| ids.contains(&id)).then_some(true),
+    }
+}
+
 /// Whether the greedy schedule's encoding choices are allowed by the forced modes.
 ///
 /// # Arguments
 /// * `ops` - SSA ops
 /// * `shiftable_valu` - Indices of VALU ops that may be shifted to ALU
 /// * `valu_shift_mode`, `const_choice_mode`, `select_choice_mode` - Forced or free encodings
+/// * `forced_shifts` - Op IDs individually required to shift in optimize mode
 /// * `shift_hints`, `const_add_imm_hints`, `select_choice_hints` - Op IDs for which the greedy
 ///   chose ALU, add_imm and FMA respectively (None = chose none)
 ///
@@ -52,6 +63,7 @@ fn greedy_schedule_matches_forced_modes(
     valu_shift_mode: ValuShiftMode,
     const_choice_mode: ConstChoiceMode,
     select_choice_mode: SelectChoiceMode,
+    forced_shifts: Option<&HashSet<usize>>,
     shift_hints: Option<&HashSet<usize>>,
     const_add_imm_hints: Option<&HashSet<usize>>,
     select_choice_hints: Option<&HashSet<usize>>,
@@ -62,9 +74,13 @@ fn greedy_schedule_matches_forced_modes(
     let ids_of = |opcode: Opcode| ops.iter().filter(move |op| op.opcode == opcode).map(|op| op.id);
 
     let shift_ok = match valu_shift_mode {
-        ValuShiftMode::Optimize => true,
-        ValuShiftMode::ForceAlu => shiftable_valu.iter().all(|&idx| chosen(shift_hints, ops[idx].id)),
         ValuShiftMode::ForceValu => none_chosen(shift_hints),
+        ValuShiftMode::Optimize if none_chosen(forced_shifts) => true,
+        _ => shiftable_valu.iter().all(|&idx| {
+            let id = ops[idx].id;
+            required_shift(valu_shift_mode, forced_shifts, id)
+                .is_none_or(|required| chosen(shift_hints, id) == required)
+        }),
     };
     let const_ok = match const_choice_mode {
         ConstChoiceMode::Optimize => true,
@@ -638,6 +654,7 @@ pub fn schedule_ssa_cpsat(
         valu_shift_mode,
         const_choice_mode,
         select_choice_mode,
+        forced_shifts,
         shift_hints,
         const_add_imm_hints,
         select_choice_hints,
@@ -1374,24 +1391,10 @@ pub fn schedule_ssa_cpsat(
     for &idx in &shiftable_valu {
         let shift_var = times[idx].shift().expect("shiftable op has a shift literal");
 
-        match valu_shift_mode {
-            ValuShiftMode::ForceValu => {
-                let c = model.add_eq(LinearExpr::from(shift_var.clone()), 0);
-                model.set_constraint_name(c, &format!("shift_fix_{}_0", idx));
-            }
-            ValuShiftMode::ForceAlu => {
-                let c = model.add_eq(LinearExpr::from(shift_var.clone()), 1);
-                model.set_constraint_name(c, &format!("shift_fix_{}_1", idx));
-            }
-            ValuShiftMode::Optimize => {
-                if let Some(forced) = forced_shifts {
-                    if forced.contains(&ops[idx].id) {
-                        let c = model.add_eq(LinearExpr::from(shift_var.clone()), 1);
-                        model.set_constraint_name(c, &format!("shift_fix_{}_1", idx));
-                    }
-                }
-                // Shift hints are added in section 11 with all other hints (avoids duplicate hint for same var)
-            }
+        if let Some(required) = required_shift(valu_shift_mode, forced_shifts, ops[idx].id) {
+            let value = i64::from(required);
+            let c = model.add_eq(LinearExpr::from(shift_var.clone()), value);
+            model.set_constraint_name(c, &format!("shift_fix_{}_{}", idx, value));
         }
 
         let valu_interval =
@@ -3897,7 +3900,7 @@ pub fn schedule_ssa_cpsat(
     // Sanity: when greedy is within scratch budget, it must respect capacity lower bound (infeasible greedy can use fewer cycles).
     let greedy_ok = greedy_within_scratch_budget == Some(true);
     if greedy_ok {
-        if let Some(h) = greedy_hints {
+        if let Some(h) = bound_hints {
             let greedy_makespan = (h.iter().max().copied().unwrap_or(0) + 1) as i64;
             if greedy_makespan < capacity_lower_bound {
                 panic!(
@@ -4410,18 +4413,7 @@ pub fn schedule_ssa_cpsat(
                 .get(&idx)
                 .expect("shift_var should exist for all shiftable ops");
             let op_id = ops[idx].id;
-            let forced_value = match valu_shift_mode {
-                ValuShiftMode::ForceValu => Some(false),
-                ValuShiftMode::ForceAlu => Some(true),
-                ValuShiftMode::Optimize => forced_shifts.and_then(|forced| {
-                    if forced.contains(&op_id) {
-                        Some(true)
-                    } else {
-                        None
-                    }
-                }),
-            };
-            let should_shift = forced_value
+            let should_shift = required_shift(valu_shift_mode, forced_shifts, op_id)
                 .or_else(|| shift_hints.map(|h| h.contains(&op_id)))
                 .unwrap_or(false);
             if should_shift {
@@ -4710,20 +4702,9 @@ pub fn schedule_ssa_cpsat(
                 violations.len(),
                 &violations[..violations.len().min(5)]
             );
-            // A greedy schedule that does not use the forced encodings is not a schedule of
-            // this model (its shift hints say ALU while its cycles were packed for VALU).
-            // Likewise for ops whose shift is forced (what-if runs) but which the greedy kept
-            // on VALU. (Checked here rather than in greedy_schedule_matches_forced_modes, which
-            // also decides the domains: changing it would change those models.)
-            let forced_shifts_honoured = forced_shifts.map_or(true, |forced| {
-                shiftable_valu.iter().all(|&idx| {
-                    !forced.contains(&ops[idx].id) || shift_hints.is_some_and(|h| h.contains(&ops[idx].id))
-                })
-            });
             if cfg!(debug_assertions)
                 && greedy_within_scratch_budget == Some(true)
                 && greedy_matches_forced_modes
-                && forced_shifts_honoured
             {
                 panic!("{}", message);
             }
