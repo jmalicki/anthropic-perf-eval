@@ -81,8 +81,9 @@ def refusal_checks(rows, seed, rounds, out):
     checks = {
         "resized-incumbent": resized,
         "flow-bias-without-r8-carry": dict(repaired, packet_address_flow_bias=True),
-        "stale-address-form-vregs": dict(repaired, address_forms=seed["address_forms"]),
     }
+    # (No "stale-address-form-vregs" check: saved address forms are keyed by site (round, group),
+    # so the archived R3 choices apply to a prefix verbatim; only id-keyed maps went stale.)
     refusals = {}
     for name, options in checks.items():
         try:
