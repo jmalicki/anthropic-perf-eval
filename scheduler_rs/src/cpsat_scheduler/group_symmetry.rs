@@ -35,8 +35,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::cse_groups::CseGroup;
-#[cfg(feature = "cpsat")]
-use super::model::one_form_readers;
 use crate::types::{MemEdgeKind, Opcode, Operand, SsaOp, VReg};
 
 /// Structural groups and the orbits of identical ones.
@@ -251,7 +249,7 @@ impl<'a> Context<'a> {
             }
         }
         #[cfg(feature = "cpsat")]
-        for ((value, reader), on_fma) in one_form_readers(ops, &vreg_def, lanes) {
+        for ((value, reader), on_fma) in super::model::one_form_readers(ops, &vreg_def, lanes) {
             let role = if on_fma { SelectFormUse::FmaScratchRead } else { SelectFormUse::VselectScratchRead };
             select_form_users.entry(vreg_def[&value]).or_default().insert((reader, role));
         }
@@ -677,6 +675,44 @@ mod tests {
     }
 
     #[test]
+    fn test_matching_memory_edges_keep_the_symmetry() {
+        let ops = program(3, |_, ops| {
+            let n = ops.len();
+            ops[n - 1].mem_deps.push((n - 3, MemEdgeKind::War));
+        });
+        let o = group_orbits(&ops, None, &[]);
+        assert_eq!(o.orbits, vec![vec![0, 1, 2]], "{:?}", o.rejections);
+    }
+
+    #[test]
+    fn test_a_memory_edge_between_groups_breaks_the_symmetry() {
+        let mut ops = program(3, |_, _| {});
+        ops[6].mem_deps.push((3, MemEdgeKind::Waw));
+        let o = group_orbits(&ops, None, &[]);
+        assert!(o.orbits.is_empty(), "orbits {:?}", o.orbits);
+    }
+
+    #[test]
+    fn test_memory_edge_kind_affects_symmetry() {
+        let ops = program(3, |group, ops| {
+            let n = ops.len();
+            let kind = if group == 1 { MemEdgeKind::Raw } else { MemEdgeKind::War };
+            ops[n - 1].mem_deps.push((n - 3, kind));
+        });
+        let o = group_orbits(&ops, None, &[]);
+        assert_eq!(o.orbits, vec![vec![0, 2]], "{:?}", o.rejections);
+    }
+
+    #[test]
+    fn test_classify_pairs() {
+        let ops = program(3, |_, _| {});
+        let o = group_orbits(&ops, None, &[]);
+        // same position of two groups; two ops of one group; a shared op
+        let pairs = [(2, 5), (1, 2), (0, 2)];
+        assert_eq!(classify_pairs(&o, &pairs), (1, 1, 1));
+    }
+
+    #[test]
     fn test_matching_select_form_dependencies_keep_the_symmetry() {
         let mut ops = program(2, |_, _| {});
         let groups = [vec![1, 2, 3], vec![4, 5, 6]];
@@ -721,43 +757,5 @@ mod tests {
         ops.push(select);
         let cx = Context::new(&ops, &group_of, None, &[]);
         assert!(check_identical(&cx, &groups, 0, 1).unwrap_err().contains("conditional select users"));
-    }
-
-    #[test]
-    fn test_matching_memory_edges_keep_the_symmetry() {
-        let ops = program(3, |_, ops| {
-            let n = ops.len();
-            ops[n - 1].mem_deps.push((n - 3, MemEdgeKind::War));
-        });
-        let o = group_orbits(&ops, None, &[]);
-        assert_eq!(o.orbits, vec![vec![0, 1, 2]], "{:?}", o.rejections);
-    }
-
-    #[test]
-    fn test_a_memory_edge_between_groups_breaks_the_symmetry() {
-        let mut ops = program(3, |_, _| {});
-        ops[6].mem_deps.push((3, MemEdgeKind::Waw));
-        let o = group_orbits(&ops, None, &[]);
-        assert!(o.orbits.is_empty(), "orbits {:?}", o.orbits);
-    }
-
-    #[test]
-    fn test_memory_edge_kind_affects_symmetry() {
-        let ops = program(3, |group, ops| {
-            let n = ops.len();
-            let kind = if group == 1 { MemEdgeKind::Raw } else { MemEdgeKind::War };
-            ops[n - 1].mem_deps.push((n - 3, kind));
-        });
-        let o = group_orbits(&ops, None, &[]);
-        assert_eq!(o.orbits, vec![vec![0, 2]], "{:?}", o.rejections);
-    }
-
-    #[test]
-    fn test_classify_pairs() {
-        let ops = program(3, |_, _| {});
-        let o = group_orbits(&ops, None, &[]);
-        // same position of two groups; two ops of one group; a shared op
-        let pairs = [(2, 5), (1, 2), (0, 2)];
-        assert_eq!(classify_pairs(&o, &pairs), (1, 1, 1));
     }
 }
