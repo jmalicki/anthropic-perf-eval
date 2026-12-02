@@ -1461,24 +1461,25 @@ def check_stored_pointer_bound_needs_covering_store(ctx=None) -> tuple[str, str,
 
 
 def check_bilinear_record_address(ctx=None) -> tuple[str, str, float, dict]:
-    """R38: the emitted address equals the setup placement for every grandparent, both bits
-    and every lazy word (bit-vector part: lazy | !1 = (lazy & 1) - 2, R31's form). The address
-    part is proved over the integers; the machine computes it modulo 2^32, which reduction
-    mod 2^32 (a ring homomorphism of +, -, *) maps to the same equality, so wraparound is
-    covered."""
-    g, F, off, w, s0, s1 = (Int(n, ctx=ctx) for n in ("g", "F", "off", "w", "s0", "s1"))
-    b, b2 = Int("b", ctx=ctx), Int("b2", ctx=ctx)
+    """R38: recover the grandparent index and both branch bits from the heap addresses.
+
+    Setup and emission then apply the same address formula to these equal operands.
+    The signed lazy offset identity holds in the machine's 32-bit ring, so the
+    multiply-add equality also holds across wraparound.
+    """
+    g, b, b2 = (Int(name, ctx=ctx) for name in ("g", "b", "b2"))
     c = 2 * g + 2 - b
     n = 2 * c + 2 - b2
-    parent, grand = (n - 1) / 2, ((n - 1) / 2 - 1) / 2
-    left = lambda x: If(x % 2 == 1, 1, 0)
-    placed = off + w * (grand - F) + If(left(parent) == 1, s1, s0) * (left(n) - 2)
-    emitted = off + w * (g - F) + If(b == 1, s1, s0) * (b2 - 2)
+    parent = (n - 1) / 2
+    grand = (parent - 1) / 2
     pre = And(g >= 0, Or(b == 0, b == 1), Or(b2 == 0, b2 == 1))
+    # Prove equality of the operands before multiplying them by the symbolic
+    # stride. Index recovery and parity are linear integer arithmetic.
+    wrong_operands = Or(grand != g, parent % 2 != b, n % 2 != b2)
     lazy = BitVec("lazy", WIDTH, ctx=ctx)
     signed = lazy | BitVecVal(~1 & 0xFFFFFFFF, WIDTH, ctx=ctx)
     return _refute("R38-bilinear-record-address",
-                   And(pre, placed != emitted),
+                   And(pre, wrong_operands),
                    signed != (lazy & 1) - 2,
                    ctx=ctx)
 
