@@ -1551,7 +1551,6 @@ impl SsaTickTockKernelBuilder {
                         cse_groups: None, // Per-section: no CSE (feasibility only)
                         vector_group_lanes: Some(&ctx.vector_group_lanes),
                         zero_reserved: ctx.zero_vreg.is_some(),
-                alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
                         ..Default::default()
                     },
                     Some(false),

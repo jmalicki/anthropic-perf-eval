@@ -42,7 +42,8 @@ pub struct AltImpl {
 pub struct AltGroup {
     /// Ids of the inline ops (implementation 0)
     pub inline_ops: Vec<usize>,
-    /// Output VRegs (defined by inline ops and read outside the group)
+    /// Output VRegs. Any operand read outside the group, including in another group's
+    /// template, must name a declared inline output.
     pub outputs: Vec<VReg>,
     /// Implementations; `implementations[0].ops` is empty and its outputs equal `outputs`
     pub implementations: Vec<AltImpl>,
@@ -93,7 +94,7 @@ impl Expansion {
         let mut used_vregs: BTreeSet<VReg> = ops.iter().filter_map(|o| o.dest).collect();
         // Definer index (expanded) of every VReg of the program and the templates.
         let mut def: HashMap<VReg, usize> = ops.iter().enumerate().filter_map(|(i, o)| Some((o.dest?, i))).collect();
-        let mut output_reads = Vec::new();
+        let mut template_outputs: HashMap<VReg, Vec<(VReg, usize)>> = HashMap::new();
         for (g, group) in groups.iter().enumerate() {
             let k_count = group.implementations.len();
             if k_count < 2 {
@@ -134,14 +135,6 @@ impl Expansion {
                     _ => return Err(format!("group {}: output {:?} is not defined by an inline op", g, v)),
                 }
             }
-            // Readers of each output outside the group.
-            let readers_of = |v: VReg| -> Vec<usize> {
-                ops.iter()
-                    .enumerate()
-                    .filter(|(i, o)| !inline.contains(i) && o.reads().any(|r| r == v))
-                    .map(|(i, _)| i)
-                    .collect()
-            };
             for (k, imp) in group.implementations.iter().enumerate().skip(1) {
                 if imp.outputs.len() != group.outputs.len() {
                     return Err(format!("group {} implementation {}: output count differs", g, k));
@@ -164,11 +157,44 @@ impl Expansion {
                     let d = *def.get(&tv).filter(|&&d| d >= start).ok_or_else(|| {
                         format!("group {} implementation {}: output {:?} not defined by its ops", g, k, tv)
                     })?;
-                    let def_id = out[d].id;
-                    for r in readers_of(group.outputs[j]) {
-                        out[r].dep_ids.insert(def_id);
-                        output_reads.push((tv, r));
-                    }
+                    template_outputs.entry(group.outputs[j]).or_default().push((tv, out[d].id));
+                }
+            }
+        }
+        // Look for readers only after appending every template: a group can consume another
+        // group's output in any implementation, regardless of the order of the group table.
+        let mut value_readers: HashMap<VReg, Vec<usize>> = HashMap::new();
+        for (i, op) in out.iter().enumerate() {
+            for v in op.reads() {
+                let readers = value_readers.entry(v).or_default();
+                if readers.last() != Some(&i) {
+                    readers.push(i);
+                }
+            }
+        }
+        let mut output_reads = Vec::new();
+        for (d, owner) in optional.iter().enumerate() {
+            let Some(Optional::Impl { g, k }) = owner else { continue };
+            let Some(v) = out[d].dest else { continue };
+            for &r in value_readers.get(&v).into_iter().flatten() {
+                if optional[r] == *owner {
+                    continue;
+                }
+                if *k != 0 || matches!(optional[r], Some(Optional::Impl { g: reader_group, .. }) if reader_group == *g)
+                {
+                    return Err(format!(
+                        "group {} implementation {}: op {} reads private value {:?} from another implementation",
+                        g, k, out[r].id, v
+                    ));
+                }
+                let outputs = template_outputs.get(&v).ok_or_else(|| {
+                    format!("group {}: op {} reads {:?}, which is not a declared output", g, out[r].id, v)
+                })?;
+                let inline_def_id = out[d].id;
+                out[r].dep_ids.insert(inline_def_id);
+                for &(tv, def_id) in outputs {
+                    out[r].dep_ids.insert(def_id);
+                    output_reads.push((tv, r));
                 }
             }
         }
@@ -618,6 +644,24 @@ mod tests {
         group.implementations[1].ops[1].id = 2;
         assert!(Expansion::build(&ops, &[group], &is_store).unwrap_err().contains("already used"));
     }
+
+    #[test]
+    fn an_external_read_requires_a_declared_output() {
+        let (ops, mut group) = program();
+        group.outputs.clear();
+        for implementation in &mut group.implementations {
+            implementation.outputs.clear();
+        }
+        assert!(Expansion::build(&ops, &[group], &is_store).unwrap_err().contains("op 5 reads VReg"));
+    }
+
+    #[test]
+    fn external_readers_must_use_the_inline_output() {
+        let (mut ops, group) = program();
+        ops[4].srcs[0] = Operand::VReg(VReg::vector(102));
+        ops[4].dep_ids = BTreeSet::from([102]);
+        assert!(Expansion::build(&ops, &[group], &is_store).unwrap_err().contains("reads private value"));
+    }
 }
 
 #[cfg(all(test, feature = "cpsat"))]
@@ -724,5 +768,79 @@ mod cpsat_tests {
             let (ops, groups) = selects(n);
             assert!(solve(&ops, Some(&groups)).makespan <= solve(&ops, None).makespan, "n = {}", n);
         }
+    }
+
+    #[test]
+    fn chosen_templates_wait_for_other_groups_chosen_outputs() {
+        let v = VReg::vector;
+        let mut ops = vec![
+            op(1, Engine::Load, Opcode::Vload, Some(v(1)), &[], &[]),
+            op(2, Engine::Load, Opcode::Vload, Some(v(2)), &[], &[]),
+        ];
+        let mut groups = Vec::new();
+        // Each group XORs the input with the same mask three times inline, or once in the
+        // template. The second group reads the first group's output in both implementations.
+        for (input, output, template) in [(1, 5, 101), (5, 8, 102)] {
+            let inline_ops: Vec<usize> = (output - 2..=output).collect();
+            for (src, &id) in std::iter::once(input).chain(inline_ops.iter().copied()).zip(&inline_ops) {
+                ops.push(op(id, Engine::Valu, Opcode::Xor, Some(v(id as u32)), &[v(src as u32), v(2)], &[src, 2]));
+            }
+            let output_vreg = v(output as u32);
+            let template_vreg = v(template as u32);
+            groups.push(AltGroup {
+                inline_ops,
+                outputs: vec![output_vreg],
+                implementations: vec![
+                    AltImpl { name: "inline".into(), ops: vec![], outputs: vec![output_vreg] },
+                    AltImpl {
+                        name: "single xor".into(),
+                        ops: vec![op(
+                            template,
+                            Engine::Valu,
+                            Opcode::Xor,
+                            Some(template_vreg),
+                            &[v(input as u32), v(2)],
+                            &[input, 2],
+                        )],
+                        outputs: vec![template_vreg],
+                    },
+                ],
+            });
+        }
+        ops.push(op(9, Engine::Store, Opcode::Vstore, None, &[v(8)], &[8]));
+
+        for reverse in [false, true] {
+            if reverse {
+                groups.reverse();
+            }
+            let exp = Expansion::build(&ops, &groups, &|o| o.engine == Engine::Store).unwrap();
+            let reader = exp.ops.iter().position(|o| o.id == 102).unwrap();
+            assert!(exp.ops[reader].dep_ids.contains(&101));
+            assert!(exp.output_reads.contains(&(v(101), reader)));
+            let solved = solve(&ops, Some(&groups));
+            assert_eq!(solved.makespan, 4, "loads, producing XOR, consuming XOR, store");
+            let res = solved.alt_resolution.unwrap();
+            assert_eq!(res.chosen, vec![1, 1]);
+            let out = resolve(&exp, &solved.cycle_assignments, &res).unwrap();
+            let producer = out.iter().find(|o| o.id == 101).unwrap();
+            let consumer = out.iter().find(|o| o.id == 102).unwrap();
+            assert!(consumer.dep_ids.contains(&producer.id));
+            assert!(consumer.cycle > producer.cycle);
+        }
+    }
+
+    #[test]
+    fn section_solve_does_not_expand_whole_kernel_groups() {
+        let (ops, groups) = selects(1);
+        let result = schedule_ssa_cpsat(
+            &ops,
+            SsaCpsatConfig { time_limit_secs: 10.0, verbose: false, ..Default::default() },
+            SsaCpsatHints { initial_live: Some(&[]), alt_groups: Some(&groups), ..Default::default() },
+            None,
+        )
+        .expect("validated")
+        .expect("a solution");
+        assert!(result.alt_resolution.is_none());
+        assert_eq!(result.cycle_assignments.len(), ops.len());
     }
 }
