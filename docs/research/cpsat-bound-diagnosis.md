@@ -188,3 +188,31 @@ gzip -dc ~/.cache/anthropic-perf-eval/frontier/stage1/all64.ssa.json.gz > all64.
 uv run python -m scripts.research.time_indexed_bound all64.ssa.json --no-check --fine 24 --mid 100000 --start 886
 uv run python -m verification.makespan_rows
 ```
+
+## Where the last cycle comes from at 3 rounds (2026-12-02)
+
+cpsat-search's proved optima at r3, open-dom (gsweep): G = 2, 4, 5 groups: 40, 41, 42. The time-indexed LP with
+minimum latencies gives 39, 40, 41, one short each time.
+
+The proved r3b16 schedule (40) shows the mechanism. The two groups' depth-2 selects (SSA 157 and 160) are both on
+the critical path and become ready at cycle 27. FLOW takes one per cycle (vselects at 27 and 28). The multiply-add
+alternative of a select without a precomputed delta takes 2 cycles (sub, then multiply_add; model.rs 5d). So one
+group loses a cycle either way. The LP splits each select fractionally between FLOW and the multiply-add at
+latency 1 and does not see this. At r3b32 and r3b40 the optima place 3 and 4 vselects on consecutive cycles plus
+one multiply-add.
+
+With the multiply-add latency in the relaxation (`time_indexed_bound.py --fma-latency`, valid: the model has
+the same latency; every greedy schedule satisfies the rows, 0 violations):
+
+| G | optimum (cpsat-search) | LP, min latency | LP, FMA latency 2 | certificate |
+|---:|---:|---:|---:|---|
+| 2 | 40 | 39 | **40** | H = 39 infeasible, exact |
+| 4 | 41 | 40 | **41** | H = 40 infeasible, exact |
+| 5 | 42 | 41 | 41 | |
+| 8 | (best 54) | 53 | 53 | |
+
+So one modelling term closes the bound at G = 2 and 4. At G = 5 and 8 one cycle is left that the LP does not see:
+the start-up stagger (2 loads per cycle for the groups' values) plus the select contention, an integrality effect
+on FLOW (capacity 1) that a fractional relaxation averages away. Next: a disjunctive cut on the FLOW selects of
+each depth (k selects ready at r on a unary resource, the alternative 1 cycle slower), stated for the class and
+proved with Z3.
