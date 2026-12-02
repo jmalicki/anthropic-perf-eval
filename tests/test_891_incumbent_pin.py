@@ -19,7 +19,7 @@ PLANS = ROOT / "docs/studies"
 
 
 @pytest.mark.ci_only
-@pytest.mark.parametrize("cycles", [891, 890])
+@pytest.mark.parametrize("cycles", [891, 890, 885])
 def test_graded_plan_replays_proved_passed_and_strict(cycles):
     from scripts.research.greedy_neighbourhood import build_one
 
