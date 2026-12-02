@@ -1,0 +1,107 @@
+# Block wiring: group symmetry without a uniform address setup
+
+Status: design (NW-B, 2026-12-02), not implemented. Reviewers: cpsat-search (symmetry rows), dominance-doc (proof).
+
+## Problem
+
+`--cpsat-symmetry-rows checked` orders the anchors of structurally identical vector groups
+(`cpsat_scheduler/group_symmetry.rs`). On main's emission (r3b64, open-all export), groups 0-2
+fall out of the orbit:
+
+| Group | Address of its value block | Why it differs |
+|---|---|---|
+| g0 | `val_p + s0` (op 95) | reads the zero word, no constant op |
+| g1 | `val_p + c8`, `c8` = ConstChoice {load, add_imm, ALU add} | value <= 15: ALU derivations offered |
+| g2 | `val_p + v31` (shared const 16, op 30) | CSE with a setup constant used elsewhere |
+| g3+ | `val_p + c(8g)`, ConstChoice {load, add_imm} | one orbit ([5] at b64, [29] at b256) |
+
+With the uncapped constant filter (feat/const-alt-dominance) every `8g` gains ALU derivations
+from earlier constants (`8(g-1) + 8`, ...), all different, and the orbit disappears entirely.
+The pointer-increments transform (R35) builds `B + 8g` from `B + 8(g - p)`, which chains the
+groups the same way (w1b's prefix models: no orbit at all).
+
+## Why a uniform emission-side setup cannot keep every option
+
+A per-group template over *shared operands only* that is identical for every group can only
+differ between groups in immediates: {load 8g, add_imm(s0, 8g)} and, new, a flow
+`add_imm(val_p, 8g)` that yields the address directly. Every ALU form of `8g` reads registers
+whose values depend on g. The symmetry check maps values outside both groups to themselves,
+so those registers would have to be group-local, i.e. produced by the template itself. That
+form is dominated: a load of `g` followed by a shift costs a load slot plus an ALU op, against
+a single load of `8g`.
+
+The options that break the orbit are not dominated. Removing them would lose schedules:
+
+* g0: the address is `val_p` itself (no op, no slot). It strictly beats any setup the other
+  groups have.
+* g2: reusing a constant that is produced anyway saves a load or flow slot.
+* g1 and the filter's derivations, and the pointer increments: an ALU or chained form instead
+  of a LOAD. That is the 880's startup advantage (docs/research/endpoint-fill.md, section 7).
+
+So "all G groups in one orbit by a uniform setup" is reachable only by removing
+non-dominated options. Under "only dominated options may be removed", it is not reachable.
+
+## Proposal: wire bodies to blocks inside the model
+
+Split each group into its **setup** (the ops that compute its block's addresses: offset
+constants, `B + K` adds, pointer increments) and its **body** (everything that reads those
+addresses: the value/index vloads, the rounds, the final vstores). Bodies of the same structure
+are interchangeable. Any body can process any block, because the computation of a block
+depends on its index only through the addresses.
+
+Model (an alternative, like the alternative groups of #327):
+
+* For bodies `j` and blocks `b` within one body orbit: a literal `w[j][b]`, with exactly one
+  `b` per `j` and exactly one `j` per `b` (a perfect matching). The hint is the identity
+  wiring.
+* Every address-reading op of body `j` (the vload of values, of indices if loaded, and the
+  vstores) gets, per `b`, `op >= visible(setup_b address)` enforced by `w[j][b]`. These rows
+  replace the fixed RAW edge to the group's own setup.
+* Scratch: setup `b`'s address value lives until the last reader among the bodies wired to it
+  (end >= reader cycle, enforced by `w[j][b]`).
+* Memory: body `j`'s loads and stores access block `b`'s region under `w[j][b]`. There are no
+  memory edges between blocks today (`mem_deps` is empty for emitted kernels). If an emission
+  ever has them, wiring is refused.
+* Resolution: rewrite body `j`'s address operands (and `MemLocation`s) to block `w(j)`'s setup
+  outputs, then run the dataflow replay as for any kernel.
+
+Symmetry: in the wired model, permuting bodies within an orbit, together with their wiring
+rows, maps solutions to solutions of the same makespan. The setups are not permuted, so they
+need not be identical. The existing check runs on bodies only: setup ops become shared, and
+the block address values are inputs that every body in the orbit may read. Its anchor chain
+`anchor(body_1) <= anchor(body_2) <= ...` then excludes no makespan, by the same argument as in
+`group_symmetry.rs`.
+
+Superset: the identity wiring is today's model, so the wired model's optimum is <= today's.
+No setup option is removed: g0's free address, g2's reuse, the filter's derivations and the
+pointer-increment chains all stay, in the setup layer.
+
+Size: with G bodies in one orbit, G^2 literals and about 3 G^2 conditional precedence rows,
+plus G^2 scratch rows. At 16 rounds with G = 32: about 1k literals and 4k rows, against
+480k constraints in the whole model.
+
+## Proof obligations
+
+1. **Bodies interchangeable** (mechanical, per instance): `check_identical` on the bodies with
+   setup outputs as shared inputs. This is the existing check on a smaller op set.
+2. **Wiring is semantics-preserving** (class proof, Z3 or replay): body `j` on block `b`
+   computes `reference(block b)`. That holds if body ops read memory only through the wired
+   addresses, and use no constant that depends on the block index except through the setup.
+   This holds for the emitted bodies under both memory contracts, because the blocks are
+   disjoint (MemLocation blocks). It is checked per kernel by the dataflow replay after
+   resolution.
+3. **Symmetry rows valid on the wired model** (class proof): extend
+   `verification/group_symmetry.py` with wiring literals, permuted with the bodies.
+
+## Also in scope
+
+* g0's `val_p + s0` copy is dominated by using `val_p` directly (same value, visible no later,
+  no slot, no extra scratch). Proof: trivial. Removing it is allowed and saves one ALU op.
+* A uniform flow `add_imm(val_p, 8g)` address alternative can be offered to every body as an
+  added option (setup layer), independent of wiring.
+
+## Pointer increments
+
+No uniform (swap-symmetric) form exists. The chain `B + 8g = (B + 8(g - p)) + p` is a tree
+over g rooted at g0, and its saving is exactly the cross-group sharing. Under block wiring this
+does not matter: the chain is setup-only, and the bodies stay symmetric.
