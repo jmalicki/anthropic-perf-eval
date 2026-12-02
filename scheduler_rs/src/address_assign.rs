@@ -598,6 +598,10 @@ pub fn compute_live_intervals(
         let last_lane = config.shifted_alu_cycles.values().flatten().copied().max().unwrap_or(0);
         let end = max_cycle.max(last_lane) + 2;
         for vreg in &config.live_out_vregs {
+            // A lane of a vector group lives in its group's block (the group loop above folded
+            // the lane's interval into the key's).
+            let vreg =
+                config.vector_group_lanes.iter().find(|(_, lanes)| lanes.contains(vreg)).map_or(vreg, |(key, _)| key);
             let Some(interval) = intervals.get_mut(vreg) else {
                 return Err(format!("live-out {:?} is not written by any op of the sub-program", vreg));
             };

@@ -608,7 +608,7 @@ mod tests {
     }
 
     /// The program a 1-group, 2-round kernel schedules, after transforms, dependencies and DCE,
-    /// with the ids of one group's round-1 hash ops (a chain of stages, at most three vector ops
+    /// with the ids of the (one) group's round-1 hash ops (hash ops carry no group) (a chain of stages, at most three vector ops
     /// wide, so the six vector slots never bind: its optimum is its critical path).
     #[cfg(feature = "cpsat")]
     fn hash_cut() -> (crate::kernel_builder::config::KernelConfig, Vec<SsaOp>, Vec<usize>) {
@@ -635,11 +635,7 @@ mod tests {
         let ids: Vec<usize> = ctx
             .ops
             .iter()
-            .filter(|op| {
-                op.source_info
-                    .as_ref()
-                    .is_some_and(|s| s.round == Some(1) && s.phase.as_str() == "hash" && s.group == Some(0))
-            })
+            .filter(|op| op.source_info.as_ref().is_some_and(|s| s.round == Some(1) && s.phase.as_str() == "hash"))
             .map(|op| op.id)
             .collect();
         assert!(ids.len() >= 10, "expected a hash chain, got {} ops", ids.len());
