@@ -1203,10 +1203,16 @@ mod cpsat_tests {
             })
             .unwrap()
             .id;
-        let result = solve(&ops);
-        assert_eq!(result.makespan, 3);
-        assert!(result.vector_const_resolution.alternative_taken.contains(&derived));
-        assert!(result.vector_const_resolution.absent_roots.contains(&second_root));
+        for allow_splats in [false, true] {
+            let mut config = SsaCpsatConfig::default();
+            config.tuning.workers = 1;
+            config.tuning.vector_literal_splats = allow_splats;
+            let result = solve_with_options(&ops, config, SsaCpsatHints { zero_reserved: true, ..Default::default() });
+            assert_eq!(result.makespan, 3);
+            assert!(result.vector_const_resolution.alternative_taken.contains(&derived));
+            assert!(result.vector_const_resolution.absent_roots.contains(&second_root));
+            assert!(result.vector_const_resolution.splats.is_empty());
+        }
     }
 
     #[test]
