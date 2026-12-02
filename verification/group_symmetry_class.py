@@ -55,7 +55,8 @@ check_identical compares it or why it is symmetric):
   and ``delta_vreg`` presence (select delay), structure (eliminable vbroadcasts).
 * memory ordering -> incoming and outgoing ``mem_deps`` with their kind, both directions.
 * engine cumulatives -> engine, opcode, select and const encodings.
-* ConstChoice derivations -> encodings with producers mapped, and derivation users.
+* ConstChoice derivations -> encodings with producers mapped, and derivation users compared
+  per encoding so a fixed consumer's distinct enforcement literals cannot be interchanged.
 * CSE groups -> mapped position by position.
 * scratch -> destination widths, vector-group lanes and aliases, and every reader with its
   role (operand, delta, keep_live), resolved with the model's scratch alias resolver.

@@ -174,8 +174,9 @@ struct Context<'a> {
     memory_successors: Vec<Vec<(usize, MemEdgeKind)>>,
     /// First producer of each constant value (ConstChoice derivations use it)
     value_producer: HashMap<i64, usize>,
-    /// Ops whose ConstChoice derivations use op `p` as a producer
-    derivation_users: HashMap<usize, BTreeSet<usize>>,
+    /// (Consumer op, encoding index) for every ConstChoice alternative using a producer.
+    /// The precedence rows for a fixed consumer are enforced by the corresponding literal.
+    derivation_users: HashMap<usize, BTreeSet<(usize, usize)>>,
     /// CSE group of each SelectChoice consumer, and the consumers of each group
     cse_of: HashMap<usize, usize>,
     cse_groups: &'a [CseGroup],
@@ -233,12 +234,12 @@ impl<'a> Context<'a> {
                 value_producer.entry(v).or_insert(i);
             }
         }
-        let mut derivation_users: HashMap<usize, BTreeSet<usize>> = HashMap::new();
+        let mut derivation_users: HashMap<usize, BTreeSet<(usize, usize)>> = HashMap::new();
         for (i, op) in ops.iter().enumerate() {
-            for enc in op.const_alternatives.iter().flatten() {
+            for (alternative, enc) in op.const_alternatives.iter().flatten().enumerate() {
                 for v in enc.dependencies() {
                     if let Some(&p) = value_producer.get(&v) {
-                        derivation_users.entry(p).or_default().insert(i);
+                        derivation_users.entry(p).or_default().insert((i, alternative));
                     }
                 }
             }
@@ -453,9 +454,14 @@ fn check_identical(cx: &Context<'_>, groups: &[Vec<usize>], a: usize, b: usize) 
                 }
             }
         }
-        let users_a: Result<BTreeSet<usize>, String> =
-            cx.derivation_users.get(&ia).into_iter().flatten().map(|&u| map_op(u)).collect();
-        let users_b: BTreeSet<usize> = cx.derivation_users.get(&ib).cloned().unwrap_or_default();
+        let users_a: Result<BTreeSet<_>, _> = cx
+            .derivation_users
+            .get(&ia)
+            .into_iter()
+            .flatten()
+            .map(|&(user, alternative)| map_op(user).map(|mapped| (mapped, alternative)))
+            .collect();
+        let users_b = cx.derivation_users.get(&ib).cloned().unwrap_or_default();
         if users_a? != users_b {
             return Err(format!("op {} vs {}: derivation users", oa.id, ob.id));
         }
@@ -576,7 +582,7 @@ pub(crate) fn classify_pairs(orbits: &GroupOrbits, pairs: &[(usize, usize)]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::Engine;
+    use crate::types::{ConstEncoding, Engine};
 
     /// Shared constant 0, then per group: load(addr) -> add(load, const) -> store.
     fn program(groups: usize, tweak: impl Fn(usize, &mut Vec<SsaOp>)) -> Vec<SsaOp> {
@@ -718,6 +724,47 @@ mod tests {
 
         let orbits = group_orbits(&ops, Some(&aliases), &[]);
         assert!(orbits.orbits.is_empty(), "{:?}", orbits.orbits);
+    }
+
+    #[test]
+    fn test_different_const_choice_literals_break_the_symmetry() {
+        let mut ops: Vec<_> = [2, 3, 4, 5, 7]
+            .into_iter()
+            .enumerate()
+            .map(|(i, value)| {
+                let mut op = SsaOp::new(
+                    i,
+                    Engine::Load,
+                    Opcode::Const,
+                    Some(VReg::scalar(i as u32)),
+                    vec![Operand::Imm(value)],
+                );
+                op.produces_constant = Some(value);
+                op
+            })
+            .collect();
+        let groups = [vec![0], vec![1]];
+        let group_of = [Some(0), Some(1), None, None, None];
+        ops[4].opcode = Opcode::ConstChoice;
+        ops[4].const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 7 },
+            ConstEncoding::Add { a_value: 2, b_value: 5 },
+            ConstEncoding::Add { a_value: 3, b_value: 4 },
+        ]);
+        let cx = Context::new(&ops, &group_of, None, &[]);
+        assert!(check_identical(&cx, &groups, 0, 1).unwrap_err().contains("derivation users"));
+
+        // The same consumer can read both producers if this happens under the same literal.
+        ops[4].srcs = vec![Operand::Imm(5)];
+        ops[4].produces_constant = Some(5);
+        ops[4].const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 5 },
+            ConstEncoding::Add { a_value: 2, b_value: 3 },
+        ]);
+        let cx = Context::new(&ops, &group_of, None, &[]);
+        assert_eq!(check_identical(&cx, &groups, 0, 1), Ok(()));
     }
 
     #[test]
