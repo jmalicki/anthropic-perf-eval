@@ -2,8 +2,7 @@
 
 Status: 2026-12-01, audit of `origin/main` at `476e8cbe`. A design note: nothing here changes code.
 **Every `file:line` in this note is at `476e8cbe`**; main has moved since (e.g. `cpsat_scheduler/config.rs:498` is now `:519`, `kernel_builder/config.rs:1789` is now `:1897` with 31 `TransformKind` variants, the capacity-floor call at `model.rs:634` is now `:644`).
-Companion: [DOMINANCE_PRUNING.md](DOMINANCE_PRUNING.md) (#329; this link resolves once #329 is merged)
-covers dominance and pruning in depth; this note is the frame it sits in. Theory:
+[DOMINANCE_PRUNING.md](DOMINANCE_PRUNING.md) (#329) covers dominance and pruning in depth. Theory:
 [research/general_decomposition_method.md](research/general_decomposition_method.md) ("GDM") and
 [research/stage1_pareto_frontiers.md](research/stage1_pareto_frontiers.md) ("SPF").
 
@@ -388,9 +387,9 @@ compilers use these as components rather than developing their own algorithms".*
   `w1b-ladder-fixes` (height 10, batch 8G, K rounds, values stored; native = compiler + CP-SAT on
   the open model with `checked` symmetry, makespan objective, 4 workers; reference = the public
   tape cut to G groups and K rounds, at the best of its original, greedy and CP-SAT-OPTIMAL
-  schedules on its own graph). Source: `scripts/research/prefix_slice.py`, `prefix_native.py` on
-  branch `ladder/prefix-rungs`, **not yet pushed or in the ladder**: cite as reported, not as a
-  ladder verdict.
+  schedules on its own graph). The 1- and 4-group measurements below are recorded in the
+  [reduced ladder](research/reduced-ladder.md) (#333) as comparisons to public prefix slices.
+  The larger-group search results below are reported separately.
 
   | G x K | Native (variant) | Status | dtime to OPTIMAL | 880 slice | 864 slice | 865 slice |
   |---|---:|---|---:|---:|---:|---:|
@@ -504,11 +503,12 @@ milliseconds per function, a constraint this project does not have.
 ### 5.5 The claim
 
 - **Supported (OBSERVATION, scoped to this repository):** for this machine and kernel, a solver is
-  already the better *component* for (a) lower bounds (the certified LP bound beats every classical floor
-  at the reduced sizes measured; at 16 rounds only an uncertified LP value does), (b) encoding choice at the plan level (every incumbent's plan came from CP-SAT Stage 1),
+  already the better *component* for (a) lower bounds (the certified LP bound beats the reported
+  classical floors at r3b64; the higher LP values at r4b64 and 16 rounds are uncertified),
+  (b) encoding choice at the plan level (every incumbent's plan came from CP-SAT Stage 1),
   (c) rule correctness (Z3 class proofs), and (d) scheduling up to 4 groups: proved optima that
-  match or beat the 880 / 864 / 865 slices at 1-4 groups x 3-4 rounds (reported, branch not yet
-  pushed), r2b16 proved, 118 vs 143 at 4x64.
+  match or beat the 880 / 864 / 865 slices at 1 and 4 groups x 3-4 rounds (recorded in the
+  reduced ladder), r2b16 proved, 118 vs 143 at 4x64.
 - **Not supported:** that a solver is the better *whole-program scheduler* at the benchmark size.
   No 16-round solve has beaten its greedy start, and from 8 groups (431 ops at r3b64) the model
   does not prove optima: a smaller proving range than Unison reported in 2019 for a different
