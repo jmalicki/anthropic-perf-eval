@@ -2066,7 +2066,10 @@ impl SsaTickTockKernelBuilder {
         };
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx.ops
             .iter()
-            .map(|o| (o.id, o.dep_ids.iter().copied().collect()))
+            .map(|o| {
+                let on_fma = cpsat_result.select_choice_encoding.get(&o.id) == Some(&crate::types::SelectChoiceEncoding::Fma);
+                (o.id, o.deps_of_chosen_form(on_fma).collect())
+            })
             .collect();
 
         // Populate final decisions and metrics from CP-SAT result

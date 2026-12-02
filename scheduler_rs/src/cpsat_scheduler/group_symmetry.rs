@@ -9,7 +9,8 @@
 //!   keep_live operands (so slots, shift and select encodings and scratch sizes match);
 //! * dependency edges and the values read, with values defined in `A` mapped to the
 //!   corresponding values of `B` (vector-group lanes and aliases included), values defined
-//!   outside both unchanged, and no value of one group read by the other;
+//!   outside both unchanged, and no value of one group read by the other. A delta select's
+//!   conditional precedence and scratch reads must preserve their encoding literals;
 //! * directed main-memory ordering edges, including their access kind;
 //! * every op outside `A` and `B` that reads values of the groups, as an operand, a select's
 //!   delta or a `keep_live` entry (it must read corresponding values of both in the same
@@ -158,6 +159,17 @@ pub(crate) fn find_groups(ops: &[SsaOp]) -> (Vec<Vec<usize>>, Vec<Option<usize>>
     (groups, group_of)
 }
 
+/// The alternative literal that enforces a precedence row or scratch read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum SelectFormUse {
+    VselectDependency,
+    FmaDependency,
+    #[cfg(feature = "cpsat")]
+    VselectScratchRead,
+    #[cfg(feature = "cpsat")]
+    FmaScratchRead,
+}
+
 /// Everything [`check_identical`] needs besides the two groups.
 struct Context<'a> {
     ops: &'a [SsaOp],
@@ -180,6 +192,8 @@ struct Context<'a> {
     /// CSE group of each SelectChoice consumer, and the consumers of each group
     cse_of: HashMap<usize, usize>,
     cse_groups: &'a [CseGroup],
+    /// Conditional uses keyed by producer op index, including alias-resolved scratch reads.
+    select_form_users: HashMap<usize, BTreeSet<(usize, SelectFormUse)>>,
 }
 
 impl<'a> Context<'a> {
@@ -244,13 +258,31 @@ impl<'a> Context<'a> {
                 }
             }
         }
+        let mut select_form_users: HashMap<usize, BTreeSet<(usize, SelectFormUse)>> = HashMap::new();
+        for (reader, op) in ops.iter().enumerate() {
+            for (deps, role) in [
+                (&op.vselect_only_deps, SelectFormUse::VselectDependency),
+                (&op.fma_only_deps, SelectFormUse::FmaDependency),
+            ] {
+                for producer_id in deps {
+                    if let Some(&producer) = id_to_idx.get(producer_id) {
+                        select_form_users.entry(producer).or_default().insert((reader, role));
+                    }
+                }
+            }
+        }
+        #[cfg(feature = "cpsat")]
+        for ((value, reader), on_fma) in super::model::one_form_readers(ops, &vreg_def, lanes) {
+            let role = if on_fma { SelectFormUse::FmaScratchRead } else { SelectFormUse::VselectScratchRead };
+            select_form_users.entry(vreg_def[&value]).or_default().insert((reader, role));
+        }
         let mut cse_of = HashMap::new();
         for (g, group) in cse_groups.iter().enumerate() {
             for &c in &group.consumer_indices {
                 cse_of.insert(c, g);
             }
         }
-        Context { ops, id_to_idx, vreg_def, group_of, lanes_of, alias_of_lanes, readers, memory_successors, value_producer, derivation_users, cse_of, cse_groups }
+        Context { ops, id_to_idx, vreg_def, group_of, lanes_of, alias_of_lanes, readers, memory_successors, value_producer, derivation_users, cse_of, cse_groups, select_form_users }
     }
 }
 
@@ -383,16 +415,27 @@ fn check_identical(cx: &Context<'_>, groups: &[Vec<usize>], a: usize, b: usize) 
                 return Err(format!("op {} vs {}: keep_live", oa.id, ob.id));
             }
         }
-        // Dependencies.
-        let deps_a: Result<BTreeSet<usize>, String> = oa
-            .dep_ids
-            .iter()
-            .filter_map(|d| cx.id_to_idx.get(d))
-            .map(|&d| map_op(d))
+        // Check each set separately: an edge under the other encoding is a different row.
+        for (kind, a, b) in [
+            ("dependencies", &oa.dep_ids, &ob.dep_ids),
+            ("vselect dependencies", &oa.vselect_only_deps, &ob.vselect_only_deps),
+            ("FMA dependencies", &oa.fma_only_deps, &ob.fma_only_deps),
+        ] {
+            let mapped: Result<BTreeSet<_>, _> =
+                a.iter().filter_map(|d| cx.id_to_idx.get(d)).map(|&d| map_op(d)).collect();
+            let target: BTreeSet<_> = b.iter().filter_map(|d| cx.id_to_idx.get(d).copied()).collect();
+            if mapped? != target {
+                return Err(format!("op {} vs {}: {}", oa.id, ob.id, kind));
+            }
+        }
+        // A select outside both groups must use matching producers under the same literal.
+        // This also compares conditional scratch reads that have no precedence edge.
+        let mapped: Result<BTreeSet<_>, _> = cx.select_form_users.get(&ia).into_iter().flatten()
+            .map(|&(reader, role)| map_op(reader).map(|mapped| (mapped, role)))
             .collect();
-        let deps_b: BTreeSet<usize> = ob.dep_ids.iter().filter_map(|d| cx.id_to_idx.get(d).copied()).collect();
-        if deps_a? != deps_b {
-            return Err(format!("op {} vs {}: dependencies", oa.id, ob.id));
+        let target = cx.select_form_users.get(&ib).cloned().unwrap_or_default();
+        if mapped? != target {
+            return Err(format!("op {} vs {}: conditional select users", oa.id, ob.id));
         }
         // Both directions matter: an incoming edge may come from a shared op, and an
         // outgoing edge to a shared op must still be present when its source is swapped.
@@ -808,5 +851,52 @@ mod tests {
         // same position of two groups; two ops of one group; a shared op
         let pairs = [(2, 5), (1, 2), (0, 2)];
         assert_eq!(classify_pairs(&o, &pairs), (1, 1, 1));
+    }
+
+    #[test]
+    fn test_matching_select_form_dependencies_keep_the_symmetry() {
+        let mut ops = program(2, |_, _| {});
+        let groups = [vec![1, 2, 3], vec![4, 5, 6]];
+        let group_of = [None, Some(0), Some(0), Some(0), Some(1), Some(1), Some(1)];
+        ops[3].vselect_only_deps.insert(2);
+        ops[6].vselect_only_deps.insert(5);
+        ops[3].fma_only_deps.insert(1);
+        ops[6].fma_only_deps.insert(4);
+        let cx = Context::new(&ops, &group_of, None, &[]);
+        assert_eq!(check_identical(&cx, &groups, 0, 1), Ok(()));
+
+        // The inputs still rename to each other, but the constraint literal differs.
+        ops[6].fma_only_deps.clear();
+        let cx = Context::new(&ops, &group_of, None, &[]);
+        assert!(check_identical(&cx, &groups, 0, 1).unwrap_err().contains("conditional select"));
+    }
+
+    #[test]
+    fn test_shared_select_dependencies_must_hold_under_the_same_literal() {
+        let mut ops = program(2, |_, _| {});
+        let groups = [vec![1, 2, 3], vec![4, 5, 6]];
+        let group_of = [None, Some(0), Some(0), Some(0), Some(1), Some(1), Some(1), None];
+        let mut select = SsaOp::new(7, Engine::Flow, Opcode::SelectChoice, None, vec![]);
+        select.fma_only_deps.insert(1);
+        ops.push(select);
+        let cx = Context::new(&ops, &group_of, None, &[]);
+        assert!(check_identical(&cx, &groups, 0, 1).unwrap_err().contains("conditional select users"));
+
+        ops[7].fma_only_deps.insert(4);
+        let cx = Context::new(&ops, &group_of, None, &[]);
+        assert_eq!(check_identical(&cx, &groups, 0, 1), Ok(()));
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_shared_select_conditional_scratch_reader_without_precedence_edge() {
+        let mut ops = program(2, |_, _| {});
+        let groups = [vec![1, 2, 3], vec![4, 5, 6]];
+        let group_of = [None, Some(0), Some(0), Some(0), Some(1), Some(1), Some(1), None];
+        let mut select = SsaOp::new(7, Engine::Flow, Opcode::SelectChoice, None, vec![]);
+        select.delta_vreg = ops[1].dest;
+        ops.push(select);
+        let cx = Context::new(&ops, &group_of, None, &[]);
+        assert!(check_identical(&cx, &groups, 0, 1).unwrap_err().contains("conditional select users"));
     }
 }

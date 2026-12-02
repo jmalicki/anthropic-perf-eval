@@ -1957,6 +1957,8 @@ pub struct CompilerConfig {
     pub packet_grandchild_bank_limit: Option<usize>,
     /// Reuse the same leased discard window across disjoint packet reload banks.
     pub packet_grandchild_shared_sink: bool,
+    /// Child selectors borrowing the bank and first route of a matched grandchild.
+    pub packet_child_shared_bank_sites: Vec<(usize, usize)>,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
     pub packet_grandchild_bank_sites: Option<Vec<(usize, usize)>>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
@@ -2219,6 +2221,7 @@ impl Default for CompilerConfig {
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
             packet_grandchild_shared_sink: false,
+            packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,
             pack_xor_prefix: None,
@@ -2482,6 +2485,15 @@ impl KernelConfig {
             if prefix.len() != self.spec.rounds || prefix.iter().any(|&n| n > self.spec.n_groups()) {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
+            }
+        }
+        if !self.compiler.packet_child_shared_bank_sites.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            if !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+                || self.compiler.packet_child_shared_bank_sites.iter().any(|&(r, g)| {
+                    r >= self.spec.rounds || g >= self.spec.n_groups() || !seen.insert((r, g))
+                }) {
+                return Err("packet_child_shared_bank_sites requires packet-grandchild-bank and distinct in-range round/group pairs".into());
             }
         }
         if self.compiler.packet_grandchild_shared_sink && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {

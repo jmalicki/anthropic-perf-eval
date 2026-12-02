@@ -72,3 +72,44 @@ def test_shared_sink_survives_seed_and_run_options(nested):
     assert json.loads(kwargs["run_options_json"])[key] is True
     override = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan, **{key: False})
     assert override[key] is False
+
+
+def test_child_and_grandchild_bank_choice_is_structural(tmp_path):
+    options = dict(
+        forest_height=7,
+        batch_size=256,
+        rounds=8,
+        use_greedy=True,
+        index_form="mirrored",
+        select_bit_source="path",
+        values_only=True,
+        packet_groups=4,
+        packet_levels=3,
+        transform=["pack-xor", "packet-grandchild-bank"],
+        packet_grandchild_shared_sink=True,
+        packet_child_shared_bank_sites=[[6, 1], [6, 2]],
+        use_git_sha=False,
+        verbose=False,
+    )
+    graph = unplaced_graph(options, tmp_path / "joint.ssa.json")
+    child_stores = [
+        op for op in graph["ssa_ops"] if op["opcode"] == "store" and (op.get("region") or {}).get("round") == 6
+    ]
+    for group in (1, 2):
+        assert sum(op["region"]["group"] == group for op in child_stores) == 16
+    assert len(child_stores) == 32
+    with pytest.raises(ValueError, match="no matching banked packet children"):
+        unplaced_graph(options | {"packet_child_shared_bank_sites": [[6, 5]]}, tmp_path / "unmatched.ssa.json")
+    with pytest.raises(ValueError, match="distinct"):
+        args_to_build_kwargs(**(options | {"packet_child_shared_bank_sites": [[6, 1], [6, 1]]}))
+
+
+def test_shared_child_bank_sites_survive_refinement_and_replay():
+    key = "packet_child_shared_bank_sites"
+    sites = [[6, 1], [6, 2]]
+    options = {"transform": ["packet-grandchild-bank"], key: sites}
+    plan = {"access": ["bits-flow"] * 5 + ["gather"] * 3, "transform": options["transform"], "build_options": options}
+    assert seed_memory_options(plan, EMISSION_DEFAULTS, TRANSFORM_RULES)[key] == sites
+    kwargs = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan)
+    assert kwargs[key] == [(6, 1), (6, 2)]
+    assert json.loads(kwargs["run_options_json"])[key] == sites

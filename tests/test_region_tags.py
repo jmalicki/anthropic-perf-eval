@@ -25,9 +25,17 @@ SHAPED = dict(
 )
 MIRRORED = dict(merge_hash_stages=True, index_form="mirrored")
 
-# Fields outside the original emission fingerprint: region tags, scheduled
-# cycles, and exported solver metadata.
-NOT_EMISSION = {"region", "cycle", "const_encodings", "select_result_latency", "select_fma_slot_offset"}
+# Fields outside the original emission fingerprint: region tags, scheduled cycles,
+# and metadata for alternate select and constant encodings.
+NOT_EMISSION = {
+    "region",
+    "cycle",
+    "const_encodings",
+    "vselect_only_deps",
+    "fma_only_deps",
+    "select_result_latency",
+    "select_fma_slot_offset",
+}
 
 # name -> (build options, sha256 prefix of the ssa_ops without NOT_EMISSION)
 MATRIX = {
