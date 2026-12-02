@@ -309,6 +309,7 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_bank_limit": None,
     "packet_grandchild_bank_sites": None,
     "packet_grandchild_shared_sink": False,
+    "packet_grandchild_reload_banks": None,
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
     "relax_dead_sink_waw": False,
@@ -568,6 +569,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Child selectors that borrow their grandchild bank, as [round, group] pairs.")
     group.add_argument("--packet-grandchild-shared-sink", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Share a leased discard window across grandchild banks.")
+    group.add_argument("--packet-grandchild-reload-banks", type=_positive_int, metavar="COUNT",
+                       help="Maximum distinct reload banks for packet-grandchild-bank (four by default)")
     group.add_argument("--packet-grandchild-bank-sites", type=json.loads, metavar="JSON",
                        help="Explicit grandchild bank sites as an array of [round, group] pairs")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
@@ -748,6 +751,16 @@ def emission_options(get) -> dict:
     if share_sink and "packet-grandchild-bank" not in (options["transform"] or []):
         raise ValueError("packet_grandchild_shared_sink requires packet-grandchild-bank")
     options["packet_grandchild_shared_sink"] = bool(share_sink)
+    reload_banks = options["packet_grandchild_reload_banks"]
+    if reload_banks is None and isinstance(plan, dict):
+        reload_banks = plan.get("packet_grandchild_reload_banks", plan.get("build_options", {}).get(
+            "packet_grandchild_reload_banks"))
+    if reload_banks is not None:
+        if type(reload_banks) is not int or reload_banks <= 0:
+            raise ValueError("packet_grandchild_reload_banks must be a positive integer")
+        if "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError("packet_grandchild_reload_banks requires packet-grandchild-bank")
+    options["packet_grandchild_reload_banks"] = reload_banks
     bank_limit = options["packet_grandchild_bank_limit"]
     if bank_limit is None and isinstance(plan, dict):
         bank_limit = plan.get("packet_grandchild_bank_limit")
