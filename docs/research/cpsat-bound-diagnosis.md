@@ -1,43 +1,124 @@
 # Why the CP-SAT bound is weak, and a time-indexed relaxation that is not
 
-**Status: draft, measurements in progress (2026-12-01).** Tags: [M] measured, [P] proved (solver's word or a stated
-argument checked by a script), [C] conjectured.
+**Status: 2026-12-01, measurements in progress.** Tags: [M] measured, [P] proved (solver's word, or a stated
+argument checked by a script), [C] conjectured. Every bound here is for the emitted ops of one instance (an
+emission), never for the problem.
 
-## Question
+## Answer so far
 
-At small shapes CP-SAT returns FEASIBLE with a bound at the capacity floor; at 16 rounds no whole-program solve has
-improved on its greedy start. Is the gap a weak bound, a weak incumbent, or both, and what formulation gives CP-SAT
-a bound it can prove optima with?
+- **Both sides are weak, the bound more.** On the open models (no greedy ALAP cap, no declared symmetry rows)
+  CP-SAT's bound stops one cycle above the capacity floor (r3b64: 47, floor 46; r4b64: 66, floor 65) and does not
+  move between deterministic time 5 and 60 [M]. A time-indexed LP of the same ops gives 53 and 71 [M], so CP-SAT
+  leaves 6 and 5 cycles of provable bound on the table. Incumbents (55, 76) sit 2 and 5 above the LP bound.
+- **The time-indexed relaxation is the strongest bound we have at every size.** r2b16 28 (= critical path,
+  greedy optimal), r3b64 53, r4b64 71, r6b64 127, and at 16 rounds on W2's all64 graph **887** against W2's
+  joint row 885, static rows 881 and the 883 target [M, GLOP]. It couples all engines per cycle with the
+  encodings as fractional alternatives and lanes split; scratch is not in it (rows exist, see below).
+- **Even the clean time-indexed integer program is not closed by CP-SAT at r4b64**: incumbent 75, bound 71
+  (= its LP) at deterministic time 120 [M]. A stronger root does not by itself prove optima; the remaining gap
+  must be closed by search, or by a still stronger relaxation.
+- **Model gap found and fixed (uncompiled): the makespan rows never charged a select's multiply_add** to the
+  VALU or pooled (60-lane) rows. `df3d7652` charges it on the multiply-add path, puts ALU-derived constants in
+  the pooled row, and adds literal rows for STORE and the pooled row. Z3: MR1-MR3 UNSAT with the new terms,
+  new negative check MR4 SAT [P, sampled graphs].
 
 ## Benchmark set
 
-`~/.cache/anthropic-perf-eval/frontier/cpsat-bench/` (README there; exporter
+`~/.cache/anthropic-perf-eval/frontier/cpsat-bench/` (README there, sha256 in `SHA256SUMS`; exporter
 [`scripts/research/cpsat_bench_export.sh`](../../scripts/research/cpsat_bench_export.sh)). Emission for the
 reduced shapes: values-only graded, merge-hash-stages, mirrored index, cached-select bits, path bits; hint = the
-shaped greedy (policy-only bounds, split-shift hint); objective makespan. `open` = no greedy ALAP cap, no declared
-symmetry rows (a valid model of the emitted ops); `restricted` = production defaults.
+shaped greedy (policy-only bounds, split-shift hint); objective makespan. `open.pb` = `--cpsat-greedy-alap-slack
+none --cpsat-symmetry-rows none` (no H restriction from the cap or the unproved declared rows); `restricted.pb` =
+production defaults. The exported models still contain the old `capacity_load` row and floor that #297 corrects
+(they can over-count N-way ConstChoices); none of the bounds below come from those rows.
 
 ## Gap table
 
-(filled in below as measurements land)
+| Instance | ops | floor | static rows | time-indexed LP | TI integer (inc / bound) | CP-SAT open: bound | CP-SAT open: incumbent | greedy | best known |
+|---|---:|---:|---:|---:|---|---:|---:|---:|---:|
+| r2b16 | 105 | 10 | 28 | 28 | 28 / 28 | 28 (OPTIMAL) | 28 | 28 | **28, optimal** |
+| r3b64 | 431 | 46 | 49 | 53 | 54 / 53 | 47 | 55 | 57 | 55 |
+| r4b64 | 627 | 65 | 68 | 71 | 75 / 71 | 66 | 76 | 80 | 76 |
+| r6b64 | 1,018 | 100 | 127 | 127 | | 127 (prod, cpsat-search) | 133 | 133 | 133 |
+| r16 all64 (W2) | 12,890 | | 881 | **887** | | | | 953 | 953 |
 
-| Instance | ops | capacity floor | static rows | time-indexed LP | CP-SAT bound | incumbent (CP-SAT) | greedy | best known |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| r2b16 | 105 | 10 | 28 | 28 | | | 28 | 28 (optimal: = critical path) |
-| r3b64 | 431 | 46 | 49 | 53 | | | 57 | |
-| r4b64 | 627 | 65 | 68 | 71 | | 76 (cpsat-search, dtime 20) | 80 | 76 |
-| r6b64 | 1,018 | 100 | 127 | 127 | 127 (prod, dtime 20, cpsat-search) | 133 | 133 | 133 |
+CP-SAT: 4 workers, interleaved, deterministic time 5, 20, 60 (same bound at all three; incumbent r4b64 80, 78,
+76). TI integer: deterministic time 120, 4 workers, horizon = greedy. all64: exact cycles for the first and last
+24 cycles, one bucket for the middle (12 cycles: 886; the bound can only rise with more exact cycles).
+
+Reading the two failure modes: at r3b64 the incumbent 55 is within 2 of the LP bound and within 1 of the
+relaxation's own best schedule; the gap is almost all bound (47). At r4b64 both are weak: bound 66 against 71,
+incumbent 76 against a relaxation schedule of 75.
 
 ## The time-indexed relaxation
 
-[`scripts/research/time_indexed_bound.py`](../../scripts/research/time_indexed_bound.py).
+[`scripts/research/time_indexed_bound.py`](../../scripts/research/time_indexed_bound.py) (docstrings give the
+full statement). Ops are unit tasks with encodings (alternatives), each a map engine -> slots: a shiftable
+vector op `{valu:1}` or `{alu:8}` (lanes in any cycles), a SelectChoice `{flow:1}` or `{valu:1}` (its multiply_add;
+the shared subtract not charged), a ConstChoice each listed encoding (`load`, `add_imm` on FLOW, ALU-derived),
+an eliminable vbroadcast `{valu:1}` or nothing. `x[o,a,t]` = fraction of op o issued at t in encoding a,
+`Y[o,t]` = fraction issued by t; edge `p -> c` (latency l): `Y[c,t] <= Y[p,t-l]`; per engine and cycle
+`sum slots * x <= cap` (VALU 6, ALU 12, LOAD 2, STORE 2, FLOW 1, separately: stronger than the pooled 60).
+H is feasible only if every op completes inside `[head, H-1-tail]`.
 
-(definition, validity argument, bucketed variant, scratch rows; see module docstring)
+**Validity** [P by argument, checked]: every schedule of the CP-SAT model maps to a feasible point at its
+makespan. The one non-obvious case is a shifted op whose lanes are split over cycles: lane i of a consumer waits
+only for lane i of its producer, so the fraction of the consumer's lanes issued by t is at most the fraction of
+the producer's lanes issued by t - 1. Latencies are the minimum over encodings (1, or 0 out of an eliminable
+vbroadcast); the multiply-add path's latency 2 is relaxed to 1. `schedule_point_violations` checks the edge rows
+on each instance's own schedule (0 violations on all five instances and on all64). The LP is GLOP floating
+point; an exact certificate is the integer form solved by CP-SAT (`--integer`), whose INFEASIBLE is the solver's
+word.
+
+**Bucketed form** (`--fine K --mid B`): single cycles for the first and last K cycles, buckets of B cycles in the
+middle; inside a bucket the issue order is relaxed (`Y[c,k] <= Y[p, bucket(e_k - l)]`), capacity `cap * B`. Still
+valid; makes 16 rounds tractable (all64 with K = 24 and one middle bucket: 201k variables, 7 to 10 minutes per
+horizon single-threaded). On r3b64, K = 10, B = 8 gives the same 53 as the exact LP.
+
+**Scratch rows** (`--scratch-budget W`): at every bucket end e, `sum_v words(v) * L[v,e] <= W` with
+`L[v,e] >= Y[def(v),e] - Y[r,e]` for each reader r (a value whose producer has started by e and one of whose
+readers has not finished occupies its words at e). Valid for the same reason; not binding on r3b64 at 1,535
+[M]. 16-round scratch run pending.
 
 ## Diagnosis
 
-## What to change in the model
+Where the LP's bound comes from (r4b64, elastic LP at H = 70): pooled arithmetic is saturated from cycle 5 to
+65; flow carries the selects for 32 middle cycles; loads fill the first 10 cycles. The infeasibility at 70 is 1.2
+cycles of VALU work between cycles 20 and 35. So 71 = arithmetic floor (65) + ramp-up and drain that the
+precedence structure forces, which only a per-cycle model sees [M].
+
+Why CP-SAT does not see it: its LP has one aggregate energy row per cumulative (the capacity floor), and its
+precedences live on integer start variables, whose LP relaxation only constrains averages. The head/tail makespan
+rows add fixed windows; the time-indexed LP adds every window and couples them through disaggregated precedences
+(docs/research/cpsat_9_15_internals.md section 3.2 predicted this; this is the first measurement).
+
+## What to change in the model (ranked)
+
+1. **Certified lower bound as a model row** (cheap, immediate): compute the time-indexed bound L for the emitted
+   op graph and pass `makespan >= L` (CpsatTuning field `makespan_lower_bound`, with the certificate: the integer
+   relaxation's INFEASIBLE at L - 1 from CP-SAT, or LP duals verified in exact arithmetic as
+   `solver/dag_windows/verify.py` does). Effect on search: measured below.
+2. **Select multiply_add in the VALU / pooled rows** (`df3d7652`, needs a build): the existing `static` and
+   `bucketed` rows then couple FLOW and arithmetic through the select literals (W2's joint row, inside the model).
+3. **Time-indexed coarse stage** (for cpsat-search's staging): a bucketed time-indexed model (exact ends,
+   coarse middle) as the coarse stage, replacing the interval model there. Its LP is the strongest bound measured
+   and its integer form produces schedules of the relaxation directly (75 at r4b64 vs 76 for the full model).
+   Complement, do not replace, the interval model in the fine stage: CP-SAT's scheduling LNS needs intervals.
+4. Hybrid per-cycle rows inside the full model for LOAD/FLOW/STORE only (prototype pending).
 
 ## Dominance
 
+Pending. Each candidate will state the class it covers and be proved parametrically.
+
 ## Reproduce
+
+```sh
+scripts/research/cpsat_bench_export.sh ~/.cache/anthropic-perf-eval/frontier/cpsat-bench   # needs a build
+B=~/.cache/anthropic-perf-eval/frontier/cpsat-bench
+uv run python -m scripts.research.time_indexed_bound $B/r4b64/greedy.json                 # LP bound 71
+uv run python -m scripts.research.time_indexed_bound $B/r4b64/greedy.json --start 71 --integer --dtime 120
+uv run python -m scripts.research.cpsat_bound_diagnosis trace $B/r4b64/open.pb --dtime 5,20,60 --workers 4
+gzip -dc ~/.cache/anthropic-perf-eval/frontier/stage1/all64.ssa.json.gz > all64.ssa.json
+uv run python -m scripts.research.time_indexed_bound all64.ssa.json --no-check --fine 24 --mid 100000 --start 886
+uv run python -m verification.makespan_rows
+```

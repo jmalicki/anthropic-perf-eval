@@ -147,8 +147,11 @@ EVENT = re.compile(r"^#(\w+)\s+([\d.]+)s\s+best:(\S+)\s+next:\[(\S*?),(\S*?)\]\s
 def solve(m, dtime, workers=4, params=(), wall=900.0, quiet=True):
     from ortools.sat.python import cp_model
 
+    from google.protobuf import text_format
+
     model = cp_model.CpModel()
-    model.Proto().CopyFrom(m)
+    # OR-Tools 9.15's Python CpModel wraps its own proto type: load through text format.
+    model.Proto().parse_text_format(text_format.MessageToString(m))
     solver = cp_model.CpSolver()
     p = solver.parameters
     p.max_deterministic_time = dtime
@@ -181,10 +184,10 @@ def solve(m, dtime, workers=4, params=(), wall=900.0, quiet=True):
         if mm:
             events.append({"kind": mm.group(1), "wall": float(mm.group(2)), "best": mm.group(3),
                            "lb": mm.group(4), "ub": mm.group(5), "by": mm.group(6)})
-    det = None
-    for line in lines:
-        if line.startswith("deterministic_time:"):
-            det = float(line.split(":")[1])
+    try:
+        det = round(solver.ResponseProto().deterministic_time, 3)
+    except Exception:  # noqa: BLE001 - older wrappers
+        det = None
     has_obj = len(m.objective.vars) > 0
     var, coeff, off = objective_var(m)
     res = {
@@ -205,8 +208,27 @@ def cmd_info(a):
     print(json.dumps(info(m), indent=1))
 
 
+def with_lower_bound(m, lb):
+    """Copy of m with the makespan variable's domain raised to >= lb (a valid bound proved
+    elsewhere, e.g. the time-indexed relaxation). The objective must be one variable."""
+    from ortools.sat import cp_model_pb2
+
+    if lb is None:
+        return m
+    var, coeff, off = objective_var(m)
+    if var is None:
+        sys.exit("objective is not a single variable")
+    out = cp_model_pb2.CpModelProto()
+    out.CopyFrom(m)
+    dom = list(out.variables[var].domain)
+    lo = max(dom[0], int(-(-(lb - off) // coeff)))
+    del out.variables[var].domain[:]
+    out.variables[var].domain.extend([lo, dom[-1]])
+    return out
+
+
 def cmd_trace(a):
-    m = load(a.model)
+    m = with_lower_bound(load(a.model), a.lb)
     out = []
     for d in [float(x) for x in a.dtime.split(",")]:
         r = solve(m, d, a.workers, a.param, a.wall, quiet=not a.log)
@@ -225,7 +247,7 @@ def cmd_trace(a):
 
 
 def cmd_ablate(a):
-    m = load(a.model)
+    m = with_lower_bound(load(a.model), a.lb)
     out = []
     for spec in a.drop:
         fams = set(spec.split(",")) if spec != "none" else set()
@@ -276,6 +298,7 @@ def main(argv=None):
         s.add_argument("--param", action="append", default=[], help="SatParameters field=value")
         s.add_argument("--wall", type=float, default=1800.0, help="wall-clock backstop (s)")
         s.add_argument("--json")
+        s.add_argument("--lb", type=int, help="raise the makespan domain to >= LB (a bound proved elsewhere)")
 
     s = sub.add_parser("info")
     s.add_argument("model")

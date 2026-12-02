@@ -167,7 +167,7 @@ def value_words(d):
     return out
 
 
-def lp_feasible(ops, head, tail, horizon, time_limit=3600.0, buckets=None, scratch=None):
+def lp_feasible(ops, head, tail, horizon, time_limit=3600.0, buckets=None, scratch=None, certify=False):
     """Is the bucketed time-indexed LP feasible with every op issued in [0, horizon)? (GLOP)
 
     ``buckets``: list of (first, last) cycles partitioning [0, horizon) (default: one per
@@ -296,39 +296,131 @@ def lp_feasible(ops, head, tail, horizon, time_limit=3600.0, buckets=None, scrat
     if status == pywraplp.Solver.OPTIMAL:
         return True, info
     if status == pywraplp.Solver.INFEASIBLE:
+        if certify:
+            info["certificate"] = farkas_certificate(lp)
         return False, info
     raise RuntimeError(f"GLOP returned {status} at H={horizon} ({info})")
 
 
-def ip_feasible(ops, head, tail, horizon, dtime=20.0, workers=4):
+def farkas_certificate(lp, scale=10**6):
+    """Exact infeasibility certificate for the GLOP model ``lp`` (rows lo <= a.x <= hi, bounds
+    l <= x <= u, all data integral).
+
+    Solves the elastic copy (every row may be violated by a nonnegative slack, minimise the
+    total slack), takes its row duals y, rounds them to integers at ``scale`` and checks in
+    exact integer arithmetic that for g = sum_r y_r a_r
+        sum_j min(g_j l_j, g_j u_j)  >  sum_r (y_r hi_r if y_r > 0 else y_r lo_r).
+    The left side is a lower bound of g.x and the right side an upper bound of y.(A x) over the
+    box and the rows, so no x satisfies both: the LP is infeasible. Returns a dict with
+    ``valid`` and the margin (in units of 1/scale); the check never trusts a float.
+    """
+    from ortools.linear_solver import linear_solver_pb2, pywraplp
+
+    proto = linear_solver_pb2.MPModelProto()
+    lp.ExportModelToProto(proto)
+    nvar = len(proto.variable)
+    rows = []
+    for c in proto.constraint:
+        coeffs = {int(v): int(round(a)) for v, a in zip(c.var_index, c.coefficient)}
+        lo = None if c.lower_bound == -float("inf") or c.lower_bound < -1e300 else int(round(c.lower_bound))
+        hi = None if c.upper_bound == float("inf") or c.upper_bound > 1e300 else int(round(c.upper_bound))
+        rows.append((coeffs, lo, hi))
+    bounds = [(int(round(v.lower_bound)), int(round(v.upper_bound))) for v in proto.variable]
+    # Elastic LP.
+    el = pywraplp.Solver.CreateSolver("GLOP")
+    el.SetNumThreads(1)
+    xs = [el.NumVar(l, u, "") for l, u in bounds]
+    cons = []
+    obj = el.Objective()
+    for coeffs, lo, hi in rows:
+        c = el.RowConstraint(-el.infinity() if lo is None else lo, el.infinity() if hi is None else hi, "")
+        for j, a in coeffs.items():
+            c.SetCoefficient(xs[j], a)
+        if hi is not None:
+            sp = el.NumVar(0, el.infinity(), "")
+            c.SetCoefficient(sp, -1)
+            obj.SetCoefficient(sp, 1)
+        if lo is not None:
+            sm = el.NumVar(0, el.infinity(), "")
+            c.SetCoefficient(sm, 1)
+            obj.SetCoefficient(sm, 1)
+        cons.append(c)
+    obj.SetMinimization()
+    if el.Solve() != pywraplp.Solver.OPTIMAL:
+        return {"valid": False, "reason": "elastic LP not optimal"}
+    duals = [c.dual_value() for c in cons]
+
+    def check(sign):
+        y = [int(round(sign * d * scale)) for d in duals]
+        g = [0] * nvar
+        rhs = 0
+        for yr, (coeffs, lo, hi) in zip(y, rows):
+            if yr == 0:
+                continue
+            if yr > 0:
+                if hi is None:
+                    return None
+                rhs += yr * hi
+            else:
+                if lo is None:
+                    return None
+                rhs += yr * lo
+            for j, a in coeffs.items():
+                g[j] += yr * a
+        lhs = sum(min(gj * l, gj * u) for gj, (l, u) in zip(g, bounds))
+        return lhs - rhs
+
+    for sign in (1, -1):
+        margin = check(sign)
+        if margin is not None and margin > 0:
+            return {"valid": True, "margin": margin, "scale": scale, "elastic_objective": round(obj.Value(), 6),
+                    "rows": len(rows), "variables": nvar}
+    return {"valid": False, "elastic_objective": round(obj.Value(), 6)}
+
+
+def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb=0, log=False):
     """The relaxation as an integer program (CP-SAT): lanes in eighths, x integral.
 
     n[o,a,t]: lanes of op o issued at t in encoding a. The split-shift encoding ({alu: 8} of a
     shiftable op) may issue any number of its 8 lanes per cycle; every other encoding issues
-    the op at once (0 or 8). Y8[o,t] = lanes issued by t. Same rows as the LP. Returns the
-    CP-SAT status name (INFEASIBLE proves the relaxation, hence the model, needs > horizon).
+    the op at once (0 or 8). Y8[o,t] = lanes issued by t. Same rows as the LP.
+    minimize=False: feasibility within ``horizon`` (INFEASIBLE proves the relaxation, hence the
+    model, needs more). minimize=True: minimise the makespan M (M >= t + 1 for every lane of a
+    sink issued at t) within ``horizon``; returns status, objective and best bound.
     """
     from ortools.sat.python import cp_model
 
     m = cp_model.CpModel()
     usage = collections.defaultdict(list)
+    issue = collections.defaultdict(list)  # op -> [(t, alt index, lanes expr)]
+    succ = collections.Counter(p for _, deps, _ in ops for p, _ in deps)
+    M = m.NewIntVar(lb, horizon, "makespan") if minimize else None
     Y = {}
     for i, deps, alts in ops:
         lo, hi = head[i], horizon - 1 - tail[i]
         if hi < lo:
-            return "INFEASIBLE"
+            return {"status": "INFEASIBLE"}
         run = []
+        sink = minimize and succ[i] == 0
         for t in range(lo, hi + 1):
-            for a in alts:
+            for ai, a in enumerate(alts):
                 if a.get("alu") == 8 and len(a) == 1:
                     n = m.NewIntVar(0, 8, "")
                     usage["alu", t].append((n, 1))
                     run.append(n)
+                    issue[i].append((t, ai, n, 1))
+                    if sink:
+                        any_lane = m.NewBoolVar("")
+                        m.Add(n <= 8 * any_lane)
+                        m.Add(M >= t + 1).OnlyEnforceIf(any_lane)
                 else:
                     b = m.NewBoolVar("")
                     run.append(8 * b)
+                    issue[i].append((t, ai, b, 8))
                     for eng, units in a.items():
                         usage[eng, t].append((b, units))
+                    if sink:
+                        m.Add(M >= t + 1).OnlyEnforceIf(b)
             y = m.NewIntVar(0, 8, "")
             m.Add(y == sum(run))
             Y[i, t] = y
@@ -347,13 +439,26 @@ def ip_feasible(ops, head, tail, horizon, dtime=20.0, workers=4):
                     m.Add(Y[i, t] == 0)
     for (eng, t), terms in usage.items():
         m.Add(sum(c * v for v, c in terms) <= CAP[eng])
+    if minimize:
+        m.Minimize(M)
     s = cp_model.CpSolver()
     s.parameters.max_deterministic_time = dtime
-    s.parameters.max_time_in_seconds = 3600
+    s.parameters.max_time_in_seconds = 7200
     s.parameters.num_workers = workers
     s.parameters.interleave_search = workers > 1
+    s.parameters.log_search_progress = log
     st = s.Solve(m)
-    return s.StatusName(st), round(s.WallTime(), 1), s.DeterministicTime() if hasattr(s, "DeterministicTime") else None
+    out = {"status": s.StatusName(st), "wall": round(s.WallTime(), 1)}
+    if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        # The relaxation's schedule: op -> [[cycle, encoding index, lanes], ...] (alternatives
+        # as listed by ops_with_alternatives; lanes 8 = the whole op).
+        out["schedule"] = {i: [[t, ai, s.Value(v) * k] for t, ai, v, k in lst if s.Value(v)]
+                           for i, lst in issue.items()}
+    if minimize and st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        out.update(objective=s.ObjectiveValue(), bound=s.BestObjectiveBound())
+    elif minimize:
+        out.update(bound=s.BestObjectiveBound())
+    return out
 
 
 def schedule_point_violations(d, ops, max_report=10):
@@ -401,7 +506,7 @@ def readers_of(d):
     return dict(rd)
 
 
-def lp_bound(d, start=None, stop=None, verbose=True, fine=None, mid=1, budget=None):
+def lp_bound(d, start=None, stop=None, verbose=True, fine=None, mid=1, budget=None, certify=False):
     """Smallest H (scanning up from ``start``) at which the LP is feasible."""
     ops = ops_with_alternatives(d)
     head, tail, _ = heads_tails(ops)
@@ -417,8 +522,16 @@ def lp_bound(d, start=None, stop=None, verbose=True, fine=None, mid=1, budget=No
         if verbose:
             print(f"  H={h}: {'feasible' if ok else 'infeasible'} {info}", flush=True)
         if ok:
-            return {"lp_bound": h, "critical_path": crit, "static_bound": static, "ops": len(ops),
-                    "fine": fine, "mid": mid, "scratch_budget": budget, "trail": trail}
+            out = {"lp_bound": h, "critical_path": crit, "static_bound": static, "ops": len(ops),
+                   "fine": fine, "mid": mid, "scratch_budget": budget, "trail": trail}
+            if certify and h - 1 >= crit:
+                ok1, info1 = lp_feasible(ops, head, tail, h - 1, buckets=make_buckets(h - 1, fine, mid),
+                                         scratch=scratch, certify=True)
+                out["certificate_at"] = h - 1
+                out["certificate"] = info1.get("certificate") if not ok1 else {"valid": False, "reason": "feasible"}
+                if verbose:
+                    print(f"  certificate that H={h - 1} is infeasible: {out['certificate']}", flush=True)
+            return out
         h += 1
     return {"lp_bound": None, "critical_path": crit, "static_bound": static, "ops": len(ops),
             "fine": fine, "mid": mid, "scratch_budget": budget, "trail": trail}
@@ -434,29 +547,29 @@ def main(argv=None):
     ap.add_argument("--mid", type=int, default=1, help="middle bucket length (with --fine)")
     ap.add_argument("--scratch-budget", type=int, help="add the scratch rows with this many words (model: 1535)")
     ap.add_argument("--no-check", action="store_true", help="skip the schedule-point check")
+    ap.add_argument("--certify", action="store_true",
+                    help="check exactly (integer Farkas multipliers) that H = bound - 1 is infeasible")
     ap.add_argument("--integer", action="store_true",
-                    help="after the LP, solve the integer relaxation at H = LP bound, +1, ... (CP-SAT; solver slot S)")
+                    help="after the LP, minimise the makespan of the integer relaxation (CP-SAT; a solver slot)")
     ap.add_argument("--dtime", type=float, default=20.0)
+    ap.add_argument("--feasibility", action="store_true",
+                    help="with --integer: feasibility within --horizon instead of minimising (INFEASIBLE = bound > horizon)")
+    ap.add_argument("--horizon", type=int, help="horizon of the integer relaxation (default: the schedule's cycles)")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
     d = json.loads(Path(a.schedule_json).read_text())
     bad = [] if a.no_check else schedule_point_violations(d, ops_with_alternatives(d))
     print(f"  schedule's own point violates {len(bad)} edge rows" + (f": {bad[:3]}" if bad else ""))
-    res = lp_bound(d, a.start, a.stop, fine=a.fine, mid=a.mid, budget=a.scratch_budget)
+    res = lp_bound(d, a.start, a.stop, fine=a.fine, mid=a.mid, budget=a.scratch_budget, certify=a.certify)
     res["schedule_point_violations"] = len(bad)
     res["schedule_cycles"] = d.get("total_cycles")
-    if a.integer and res["lp_bound"] is not None:
+    if a.integer and (res["lp_bound"] is not None or (a.feasibility and a.horizon)):
         ops = ops_with_alternatives(d)
         head, tail, _ = heads_tails(ops)
-        res["integer"] = []
-        h = res["lp_bound"]
-        while h <= (a.stop or res["schedule_cycles"] or h + 30):
-            st = ip_feasible(ops, head, tail, h, a.dtime, a.workers)
-            print(f"  integer H={h}: {st}", flush=True)
-            res["integer"].append({"horizon": h, "status": st[0], "wall": st[1]})
-            if st[0] != "INFEASIBLE":
-                break
-            h += 1
+        horizon = a.horizon or res["schedule_cycles"] or res["lp_bound"] + 30
+        r = ip_solve(ops, head, tail, horizon, a.dtime, a.workers, minimize=not a.feasibility, lb=res["lp_bound"] or 0)
+        print(f"  integer relaxation within {horizon}: { {k: v for k, v in r.items() if k != 'schedule'} }", flush=True)
+        res["integer"] = dict(r, horizon=horizon, dtime=a.dtime, workers=a.workers)
     print(json.dumps({k: v for k, v in res.items() if k != "trail"}))
     if a.json:
         Path(a.json).write_text(json.dumps(res, indent=1))
