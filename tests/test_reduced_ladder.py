@@ -394,14 +394,15 @@ def test_whole_kernel_rungs_declare_a_memory_contract():
             ladder.register(make(**bad))
 
 
-def test_native_cpsat_flags_and_overrides_agree_with_the_generator():
+def test_native_cpsat_flags_and_overrides_agree_with_the_generator(monkeypatch):
     import argparse
 
     scheduler_rs = pytest.importorskip("scheduler_rs")
     if not hasattr(scheduler_rs, "optional_constraint_group_names"):
         pytest.skip("needs the built scheduler_rs extension (the parser asks it for constraint group names)")
-    from kernel_build_args import add_kernel_build_args
+    from kernel_build_args import add_kernel_build_args, args_to_build_kwargs
 
+    monkeypatch.setenv("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS", "capacity_load")
     solver = ladder.NativeCpsat(dtime=5.0)
     parser = argparse.ArgumentParser()
     add_kernel_build_args(parser)
@@ -409,7 +410,17 @@ def test_native_cpsat_flags_and_overrides_agree_with_the_generator():
     for key, value in solver.build_overrides().items():
         if key != "use_greedy":
             assert parsed[key] == value, key
-    assert "capacity_valu" in solver.disable and "capacity_load" in solver.disable
+    assert solver.disable == "" and solver.build_overrides()["disable_cpsat_constraints"] == ""
+    args = parser.parse_known_args(solver.generator_flags())[0]
+    assert args_to_build_kwargs(args, use_git_sha=False)["optional_constraint_groups_to_disable"] == []
+    kwargs = args_to_build_kwargs(use_git_sha=False, **solver.build_overrides())
+    assert kwargs["optional_constraint_groups_to_disable"] == []
+    ambient = args_to_build_kwargs(use_git_sha=False)["optional_constraint_groups_to_disable"]
+    assert [group.name for group in ambient] == ["capacity_load"]
+    # A non-empty set travels to the generator unchanged.
+    some = ladder.NativeCpsat(dtime=5.0, disable="capacity_valu")
+    parsed = vars(parser.parse_known_args(some.generator_flags())[0])
+    assert parsed["disable_cpsat_constraints"] == some.build_overrides()["disable_cpsat_constraints"]
 
 
 def test_native_cpsat_status_needs_the_bound_to_meet_the_makespan():

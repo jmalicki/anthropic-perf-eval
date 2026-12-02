@@ -206,7 +206,7 @@ CHECKED-INSTANCE, ARGUED, HEURISTIC or UNSOUND-REMOVED (section 2). The other co
 | 5 | Declared symmetry rows `sym_ord_*`, `sym_lex_*` | 5 | model.rs:1109, 1178 | Orders inside ordering groups; one anchor per round | Kernel-specific (emission-declared groups) | **on** | HEURISTIC | BUGS.md "Emission-declared symmetry rows are not justified"; `GS2`, `GS3` (SAT) |
 | 6 | Symmetry-aware ASAP tightening from the declared ordering | 3 | bounds.rs:1015 | Early cycles | Kernel-specific; inherits row 5 | **on** | HEURISTIC | CLAUDE.md `--asap-alap-tightening` |
 | 7 | Resource-aware issue-cycle bounds (`energetic`) | 3 | resource_bounds.rs | Early and late cycles | Pattern: unit-task DAGs with these op kinds. Constants count no slot, which covers ALU alternatives as a relaxation | **on** | LEMMAS-PROVED-CLASS, COMPOSITION-ARGUED | `RBC1`-`RBC8` in verification/resource_bounds_class.py: counting, rounding, joint capacity, `min_work`, the head step over one edge and one op, the tail step and descendant lanes, for every op kind, literal value and lane model, all sizes symbolic. Composition (induction over the topological order) argued in that file. Assumes A1-A7 there (the edge rows of model.rs sections 5-5d, every slot in its cumulative, so not window probes, domains in `[0, horizon - 1]`, no shiftable vbroadcast, now a `debug_assert!`). Guards (SAT): `RBC5-shiftable-vbroadcast`, `RBC8-shiftable-source`. Tests: `RB1`-`RB3` (random and crafted graphs) |
-| 8 | Makespan rows (`static`, `bucketed`) | 3 | makespan_rows.rs | Makespans below head/tail bounds | Pattern: same | off | CHECKED-INSTANCE | `MR1-rows-sound`, `MR2-rows-sound-bucket-1` |
+| 8 | Makespan rows (`static`, `bucketed`) | 3 | makespan_rows.rs | Makespans below head/tail bounds | Pattern: same | off | LEMMAS-PROVED-CLASS, COMPOSITION-ARGUED | `MRC1`-`MRC6` in verification/makespan_rows_class.py, with all sizes symbolic and every literal value: head and tail steps over one edge of any kind (data, memory, eliminable vbroadcast, either select path, shifted or not, both lane models), the cycle count, both work tables against the occupied units, including joint VALU+ALU capacity, `makespan_ge_prefix_end`, and `suffix_start`. The composition (induction over the topological order, sums over windows) is argued in that file. Assumes A1-A5 there: the edge rows, `max_cycle` over `c`, completion and `fma`, every counted interval in its cumulative (so not window probes), and the classes passed. Guard (SAT): `MRC5-fma-without-early`. Tests: `MR1`-`MR3` |
 | 9 | Old per-group counting rule | 3 | removed | Earliest cycles raised by counting | (counterexample) | removed | UNSOUND-REMOVED | `RB-old-counting-rule` (SAT); docs/ENERGETIC_REASONING_FOR_UNIT_TASKS.md |
 | 10 | R_precedence_demand | 3 | never shipped | Demand-window exclusions | (counterexample: 3-op chain) | removed | UNSOUND-REMOVED | docs/ASAP_ALAP_SLOT_TIGHTENING.md |
 | 11 | T7 slot tightening | 3 | replaced | Slot exclusions | (counterexample, 2r/16b: 368 against 36) | removed | UNSOUND-REMOVED | docs/SLOT_TIGHTENING_T7_COUNTEREXAMPLE.md; `T7-*` |
@@ -241,8 +241,7 @@ CHECKED-INSTANCE, ARGUED, HEURISTIC or UNSOUND-REMOVED (section 2). The other co
 | Status | Rows | Count |
 |---|---|---|
 | PROVED-CLASS | 1, 2, 3, 14, 16 | 5 |
-| LEMMAS-PROVED-CLASS, COMPOSITION-ARGUED | 7 | 1 |
-| CHECKED-INSTANCE | 8 | 1 |
+| LEMMAS-PROVED-CLASS, COMPOSITION-ARGUED | 7, 8 | 2 |
 | ARGUED | 4, 13, 20 | 3 |
 | HEURISTIC | 5, 6, 12, 15, 18, 19, 21-36 | 22 |
 | UNSOUND-REMOVED | 9, 10, 11, 17 | 4 |

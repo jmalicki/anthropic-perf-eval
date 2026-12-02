@@ -29,3 +29,22 @@ def test_store_ops_capture_then_store():
     for g in (0, 1):
         assert list(stores[g][-1]) == ["store"] and stores[g][-1]["store"][0][0] == "vstore"
     assert any("vbroadcast" in str(b) for b in head)
+
+
+def test_prefix_native_row_uses_the_selected_solver_settings(tmp_path, monkeypatch):
+    from dataclasses import asdict
+
+    from scripts import reduced_ladder
+
+    def build(groups, rounds, variant, out, solver):
+        assert (groups, rounds, variant) == (1, 3, "recipe891")
+        assert solver.build_overrides()["disable_cpsat_constraints"] == "capacity_load"
+        assert solver.build_overrides()["cpsat_symmetry_rows"] == "none"
+        assert solver.build_overrides()["cpsat_time_limit"] == 300
+        (out / "h10-b8-r3-recipe891.kernel.json").write_text('{"instrs": []}')
+        return {"proved": True}
+
+    monkeypatch.setattr(pn, "build", build)
+    solver = reduced_ladder.NativeCpsat(10, symmetry_rows="none", disable="capacity_load", time_limit=300)
+    row = reduced_ladder.prefix_native_row(1, 3, "recipe891", str(tmp_path), asdict(solver))
+    assert row == {"proved": True, "instrs": []}
