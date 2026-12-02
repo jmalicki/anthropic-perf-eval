@@ -2019,7 +2019,9 @@ impl SsaTickTockKernelBuilder {
         let offset = self.emit.emit_const_choice((2 * lane + 2) as i64);
         let scalar = self.emit.emit_alu(Opcode::Sub, offset, self.ctx.forest_p.unwrap());
         let base = self.emit.emit_vbroadcast(scalar);
-        let minus_one = self.emit.emit_valu(Opcode::Sub, base, self.ctx.v_1.unwrap());
+        // base + (-1), so the addend select can be a SelectChoice with this delta.
+        let negative_one = self.v_constant(-1);
+        let minus_one = self.emit.emit_valu(Opcode::Add, base, negative_one);
         self.ctx.deep_terminal_scalar_bias = Some((base, minus_one));
         (base, minus_one)
     }
@@ -2126,8 +2128,10 @@ impl SsaTickTockKernelBuilder {
             };
             if mode == DeepPointerMode::WindowFlow {
                 if self.ctx.deep_pointer_bias_minus_one.is_none() {
+                    // bias + (-1): the true value of the addend SelectChoice below.
+                    let negative_one = self.v_constant(-1);
                     self.ctx.deep_pointer_bias_minus_one =
-                        Some(self.emit.emit_valu(Opcode::Sub, bias, self.ctx.v_1.unwrap()));
+                        Some(self.emit.emit_valu(Opcode::Add, bias, negative_one));
                 }
             } else {
                 next = self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), bias);
@@ -2154,7 +2158,9 @@ impl SsaTickTockKernelBuilder {
             } else {
                 (self.ctx.deep_pointer_bias.unwrap(), self.ctx.deep_pointer_bias_minus_one.unwrap())
             };
-            let addend = self.emit.emit_vselect(bit, minus_one, base);
+            // Flow VSELECT or one multiply_add (bit * -1 + base), the scheduler's pick.
+            let negative_one = self.v_constant(-1);
+            let addend = self.emit.emit_select_choice_shared_delta(bit, minus_one, negative_one, base);
             self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), addend)
         } else {
             let bit = self.emit.emit_valu(Opcode::And, value, one);
