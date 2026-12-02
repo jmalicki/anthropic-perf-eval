@@ -213,6 +213,23 @@ Exports (model build only, hints complete and feasible): `cpsat-bench/r16-vc9-{s
   greedy's wavefront order is worth keeping as the priority. These hints are scratch-unchecked;
   CP-SAT checks them when they are solved.
 
+### 2.7 A redundant row excludes a PROVED schedule: `capacity_valu` on CHAINC v2 [M]
+
+CHAINC v2 (W3: the chain's fixed flow selects became SelectChoices with constant arms; greedy
+897, PROVED, strict upstream). In both exports CP-SAT reports "the solution hint is complete, but
+it is infeasible". `scripts/research/check_hint_rows.py` evaluates every constraint on the hint:
+exactly one is violated, `capacity_valu`, short by 39. The row (model.rs, "Direct capacity linear
+constraints") charges every SelectChoice outside a CSE group as 2 VALU ops when it takes the
+multiply-add path; the 128 constant-arm selects have a precomputed delta
+(`select_fma_vector_ops = 1`), so they cost 1. The hint has 78 of them on multiply-add, an
+overcharge of 78. The row is documented as implied by the VALU cumulative (T15); with this
+coefficient it is not, and it cuts a valid schedule (case (c) of the worker rules: a bug, not a
+search failure). Same family as `capacity_load` (#297). Other exports have no one-op selects
+outside CSE groups (all coefficients match), so earlier results are unaffected. Fix: coefficient =
+the op's multiply-add op count. For experiments the row is dropped in Python
+(`runs/v2.open.nocv.pb`): a correct redundant row only restates the cumulative, so dropping it
+restores the true model; the hint then violates nothing.
+
 ### Pitfalls met in this study (tooling)
 
 - `shifted_alu_cycles` in the scheduler JSON lists the lane cycles of **split** shifts only (499
