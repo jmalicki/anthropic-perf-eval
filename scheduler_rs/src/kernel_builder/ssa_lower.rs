@@ -503,7 +503,7 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
                         engine: crate::types::Engine::Valu,
                         slot: fma_slot,
                         cycle: ssa_op.cycle,
-                        dep_ids: ssa_op.dep_ids.iter().copied().collect(),
+                        dep_ids: ssa_op.deps_of_chosen_form(true).collect(),
                         reads: fma_reads,
                         writes: fma_writes,
                         last_use_reads: HashSet::new(),
@@ -1211,6 +1211,9 @@ mod tests {
 
         let mut op = make_select_choice_op(42, cond, true_val, false_val, Some(delta), 10);
         op.dest = Some(dest);
+        op.dep_ids.extend([11, 12, 13]);
+        op.vselect_only_deps.insert(12);
+        op.fma_only_deps.insert(14);
 
         let ssa_ops = vec![op];
         let shifted_ops = HashSet::new();
@@ -1234,6 +1237,11 @@ mod tests {
         assert_eq!(result.len(), 1, "FMA with delta should produce 1 op");
         let op = &result[0];
         assert_eq!(op.slot[0], SlotVal::Str("multiply_add".to_string()));
+        assert_eq!(op.dep_ids, HashSet::from([11, 13, 14]));
+        // cond * delta + false: the true arm is never read (the CP-SAT model and address
+        // assignment rely on it: `SsaOp::true_arm_read_only_by_vselect`).
+        assert!(op.reads.iter().all(|a| !(200..208).contains(a)), "reads the true arm: {:?}", op.reads);
+        assert_eq!(op.slot[1..], [SlotVal::Int(400), SlotVal::Int(100), SlotVal::Int(500), SlotVal::Int(300)]);
 
         // Verify all addresses are valid (< scratch budget)
         for addr in &op.reads {

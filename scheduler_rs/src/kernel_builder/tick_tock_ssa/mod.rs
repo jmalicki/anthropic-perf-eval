@@ -22,6 +22,7 @@ use crate::types::SlotVal;
 use super::config::{fma_multiplier, AccessEncoding, KernelConfig};
 use super::context_ssa::SsaScratchContext;
 use super::emit_ssa::SsaEmitContext;
+use super::ssa_greedy::is_two_op_select;
 use super::ssa_program::SsaProgram;
 
 /// Unroll factor - process 8 groups per iteration
@@ -177,14 +178,17 @@ pub struct SsaTickTockKernelBuilder {
 /// Scratch write size in words for an op (1 for scalar, 8 for vector). Store writes to mem, not scratch.
 /// First and last cycle a section occupies: the cycles of its scheduled ops (barriers
 /// excluded) and the lane cycles of its split shifts, whose earlier lanes precede the op's
-/// cycle (its last lane). Returns `(i32::MAX, i32::MIN)` when nothing is scheduled.
+/// cycle (its last lane), and through the last slot of any two-op FMA select. Returns
+/// `(i32::MAX, i32::MIN)` when nothing is scheduled.
 ///
 /// # Arguments
 /// * `ops` - The section's ops
 /// * `shifted_lane_cycles` - Per-lane cycles of split shifts, keyed by op id
+/// * `select_fma_ops` - SelectChoice op ids scheduled as multiply_add
 pub(crate) fn section_cycle_range(
     ops: &[SsaOp],
     shifted_lane_cycles: &HashMap<usize, Vec<i32>>,
+    select_fma_ops: &HashSet<usize>,
 ) -> (i32, i32) {
     let mut range = (i32::MAX, i32::MIN);
     for op in ops {
@@ -192,6 +196,9 @@ pub(crate) fn section_cycle_range(
             let lanes = shifted_lane_cycles.get(&op.id).map_or(&[][..], |l| l.as_slice());
             for c in std::iter::once(op.cycle).chain(lanes.iter().copied()) {
                 range = (range.0.min(c), range.1.max(c));
+            }
+            if is_two_op_select(op) && select_fma_ops.contains(&op.id) {
+                range.1 = range.1.max(op.cycle + 1);
             }
         }
     }
@@ -1067,7 +1074,7 @@ impl SsaTickTockKernelBuilder {
             },
         };
         use crate::cpsat_scheduler::{
-            schedule_ssa_cpsat, OptionalConstraintGroup, SsaCpsatConfig, SsaCpsatHints,
+            schedule_ssa_cpsat, OptionalConstraintGroup, SsaCpsatConfig, SsaCpsatHints, ValuShiftMode,
         };
         use crate::types::Opcode;
 
@@ -1221,7 +1228,7 @@ impl SsaTickTockKernelBuilder {
         }
 
         // Clone decisions so we can mutate ctx freely in later phases
-        let greedy_shifted = ctx.greedy_decisions.shifted_ops.clone();
+        let mut current_shifted = ctx.greedy_decisions.shifted_ops.clone();
         let greedy_select_fma_ops: HashSet<usize> = ctx
             .greedy_decisions
             .select_choice_encoding
@@ -1331,7 +1338,7 @@ impl SsaTickTockKernelBuilder {
             vec![None; boundaries.len()];
         let mut current_select_fma: HashSet<usize> = greedy_select_fma_ops.clone();
         let mut current_const_add_imm: HashSet<usize> = greedy_const_add_imm_ops.clone();
-        let mut actually_rescheduled_op_ids: HashSet<usize> = HashSet::new();
+        let forced_shift_ids = ctx.config.forced_shift_ids();
 
         for k in 0..boundaries.len() {
             let mut this_section_makespan: Option<i32> = None;
@@ -1340,6 +1347,7 @@ impl SsaTickTockKernelBuilder {
                 let (min_c, max_c) = section_cycle_range(
                     &ctx.ops[start..end],
                     &ctx.greedy_decisions.shifted_alu_cycles,
+                    &greedy_select_fma_ops,
                 );
                 let span = if min_c <= max_c {
                     max_c - min_c + 1
@@ -1363,6 +1371,7 @@ impl SsaTickTockKernelBuilder {
                 let (greedy_min_c, greedy_max_c) = section_cycle_range(
                     &ctx.ops[start..end],
                     &ctx.greedy_decisions.shifted_alu_cycles,
+                    &greedy_select_fma_ops,
                 );
                 let greedy_section_makespan = if greedy_min_c <= greedy_max_c {
                     greedy_max_c - greedy_min_c + 1
@@ -1382,19 +1391,41 @@ impl SsaTickTockKernelBuilder {
                     None
                 };
 
+                let segment_op_ids: HashSet<usize> =
+                    global_indices.iter().map(|&i| ctx.ops[i].id).collect();
+                let seg_forced_shifts: HashSet<usize> = global_indices
+                    .iter()
+                    .map(|&i| &ctx.ops[i])
+                    .filter(|op| {
+                        forced_shift_ids.contains(&op.id)
+                            && op.engine == Engine::Valu
+                            && op.opcode.can_shift_to_alu()
+                    })
+                    .map(|op| op.id)
+                    .collect();
+                // Keep the ordinary repair model on VALU. Shift variables are necessary when
+                // the full solve requires scalar encodings in this section.
+                let section_enable_valu_shift = enable_valu_shift
+                    && (valu_shift_mode == ValuShiftMode::ForceAlu || !seg_forced_shifts.is_empty());
                 let section_optimize = per_section_optimize_secs.map_or(false, |t| t > 0.0);
                 if verbose {
+                    let shift_description = if section_enable_valu_shift {
+                        "with VALU shift"
+                    } else {
+                        "no VALU shift"
+                    };
                     eprintln!("--------------------------------------------------------------------------------");
                     eprintln!(
                         "  PER-SECTION CP-SAT:  SECTION {}  ({})",
                         k,
                         if section_optimize {
                             format!(
-                                "optimize up to {:.0}s, no VALU shift",
-                                per_section_optimize_secs.unwrap_or(0.0)
+                                "optimize up to {:.0}s, {}",
+                                per_section_optimize_secs.unwrap_or(0.0),
+                                shift_description
                             )
                         } else {
-                            "feasibility — find any valid schedule, no VALU shift".to_string()
+                            format!("feasibility — find any valid schedule, {}", shift_description)
                         }
                     );
                     eprintln!(
@@ -1404,13 +1435,13 @@ impl SsaTickTockKernelBuilder {
                     eprintln!("--------------------------------------------------------------------------------");
                     eprintln!();
                 }
-                let segment_op_ids: HashSet<usize> =
-                    global_indices.iter().map(|&i| ctx.ops[i].id).collect();
                 let segment_ops_raw: Vec<SsaOp> = global_indices
                     .iter()
                     .map(|&i| {
                         let mut op = ctx.ops[i].clone();
                         op.dep_ids.retain(|id| segment_op_ids.contains(id));
+                        op.vselect_only_deps.retain(|id| segment_op_ids.contains(id));
+                        op.fma_only_deps.retain(|id| segment_op_ids.contains(id));
                         // Memory edges from an earlier section hold already: sections are
                         // placed one after another (`section_offset`), so the source runs
                         // in an earlier cycle than any op of this one.
@@ -1457,12 +1488,6 @@ impl SsaTickTockKernelBuilder {
                     .map(|(_, &g)| g)
                     .collect();
 
-                // Track which ops were actually sent to per-section CP-SAT
-                // (excludes AddImm alternatives that were filtered out).
-                for &gi in &filtered_global_indices {
-                    actually_rescheduled_op_ids.insert(ctx.ops[gi].id);
-                }
-
                 let mut initial_live = scratch_aliases.live_in(
                     &ctx.ops, &boundaries, k, &vreg_def_sec, &filtered_global_indices,
                 );
@@ -1497,7 +1522,10 @@ impl SsaTickTockKernelBuilder {
                         .and_then(|c| c.deterministic_time_limit),
                     verbose,
                     stop_after_first_solution: section_stop_first,
-                    enable_valu_shift: false,
+                    enable_valu_shift: section_enable_valu_shift,
+                    valu_shift_mode,
+                    const_choice_mode,
+                    select_choice_mode,
                     scratch_budget: effective_budget,
                     scratch_pools: ctx.config.compiler.scratch_model.is_pools(),
                     scratch_time: self.cpsat_scratch_time,
@@ -1508,7 +1536,7 @@ impl SsaTickTockKernelBuilder {
                     },
                     ..Default::default()
                 };
-                let seg_shift_set: HashSet<usize> = greedy_shifted
+                let seg_shift_set: HashSet<usize> = current_shifted
                     .intersection(&segment_op_ids)
                     .copied()
                     .collect();
@@ -1545,7 +1573,7 @@ impl SsaTickTockKernelBuilder {
                         greedy_hints: Some(&segment_hints),
                         shift_hints: seg_shift,
                         shifted_lane_cycle_hints: Some(&seg_lane_hints).filter(|l| !l.is_empty()),
-                        forced_shifts: None,
+                        forced_shifts: (section_enable_valu_shift && !seg_forced_shifts.is_empty()).then_some(&seg_forced_shifts),
                         select_choice_hints: seg_select,
                         const_add_imm_hints: seg_const_add_imm_hints,
                         eliminate_vbroadcast_hints: None,
@@ -1610,8 +1638,19 @@ impl SsaTickTockKernelBuilder {
                     if seg_idx < filtered_global_indices.len() && cycle >= 0 {
                         let op = &mut ctx.ops[filtered_global_indices[seg_idx]];
                         op.cycle = section_offset + cycle;
-                        // Rescheduled without VALU shift: the greedy's lanes no longer apply.
-                        ctx.greedy_decisions.shifted_alu_cycles.remove(&op.id);
+                        if seg_result.shifted_ops.contains(&op.id) {
+                            current_shifted.insert(op.id);
+                        } else {
+                            current_shifted.remove(&op.id);
+                        }
+                        if let Some(lanes) = seg_result.shifted_alu_cycles.get(&op.id) {
+                            ctx.greedy_decisions.shifted_alu_cycles.insert(
+                                op.id,
+                                lanes.iter().map(|&lane| section_offset + lane).collect(),
+                            );
+                        } else {
+                            ctx.greedy_decisions.shifted_alu_cycles.remove(&op.id);
+                        }
                     }
                 }
                 for &i in &global_indices {
@@ -1683,8 +1722,6 @@ impl SsaTickTockKernelBuilder {
             return Err(error);
         }
 
-        let rescheduled_by_section_cpsat = actually_rescheduled_op_ids;
-
         // ====================================================================
         // Phase 3: Elide barriers → Full-kernel CP-SAT → Filter → Assign → Lower
         // ====================================================================
@@ -1744,16 +1781,8 @@ impl SsaTickTockKernelBuilder {
 
         let full_kernel_scratch_budget = cpsat_config.scratch_budget;
 
-        // Shift hints: exclude ops rescheduled by per-section CP-SAT
-        let full_kernel_shift_set: HashSet<usize> = if enable_valu_shift {
-            greedy_shifted
-                .difference(&rescheduled_by_section_cpsat)
-                .copied()
-                .collect()
-        } else {
-            HashSet::new()
-        };
-        let shift_hints = if full_kernel_shift_set.is_empty() { None } else { Some(&full_kernel_shift_set) };
+        // Shift hints describe the merged incumbent, including shifts chosen by section repair.
+        let shift_hints = (enable_valu_shift && !current_shifted.is_empty()).then_some(&current_shifted);
 
         // SelectChoice hints
         let op_ids_after_elision: HashSet<usize> = ctx.ops.iter().map(|op| op.id).collect();
@@ -1835,8 +1864,7 @@ impl SsaTickTockKernelBuilder {
             vec![]
         };
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
-        // Split shifts made by the greedy (only with --cpsat-split-shift-hint): hint each lane
-        // at its own cycle. Lanes of ops whose shift hint was dropped are ignored by the model.
+        // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
             .filter(|lanes| !lanes.is_empty());
 
@@ -1856,7 +1884,7 @@ impl SsaTickTockKernelBuilder {
             let base = crate::cpsat_scheduler::WindowReference {
                 cycles: greedy_hints.clone(),
                 shifted_alu_cycles: split_shift_lane_hints.cloned().unwrap_or_default(),
-                shifted_ops: full_kernel_shift_set.clone(),
+                shifted_ops: shift_hints.cloned().unwrap_or_default(),
                 select_fma_ops: select_choice_hints_set.clone(),
                 const_choice_encoding: const_add_imm_hints_set
                     .iter()
@@ -1890,7 +1918,7 @@ impl SsaTickTockKernelBuilder {
             None
         };
 
-        let cpsat_result = if let Some(result) = probe_result {
+        let mut cpsat_result = if let Some(result) = probe_result {
             result
         } else {
             match schedule_ssa_cpsat(
@@ -1944,6 +1972,7 @@ impl SsaTickTockKernelBuilder {
             Some(&ctx.vector_group_lanes),
             &cpsat_result.cycle_assignments,
             cpsat_result.alt_resolution.as_ref(),
+            &mut cpsat_result.schedule_constraints,
         ) {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);
@@ -2055,7 +2084,10 @@ impl SsaTickTockKernelBuilder {
         };
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx.ops
             .iter()
-            .map(|o| (o.id, o.dep_ids.iter().copied().collect()))
+            .map(|o| {
+                let on_fma = cpsat_result.select_choice_encoding.get(&o.id) == Some(&crate::types::SelectChoiceEncoding::Fma);
+                (o.id, o.deps_of_chosen_form(on_fma).collect())
+            })
             .collect();
 
         // Populate final decisions and metrics from CP-SAT result
