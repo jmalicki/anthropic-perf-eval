@@ -132,7 +132,7 @@
  {
   "level": 4,
   "step": "8a. Stage 1 control: packet-free 902 base reduced to r3b64 (stage1_base; a different program from rows 0-7)",
-  "pending": "W2's r3-b64 session running; base.cpsat.pb + base.greedy.ssa.json to come",
+  "pending": "base (control) .pb not built yet (W2's next build slot)",
   "restrictions": [
    {
     "name": "capacity_valu / capacity_load off",
@@ -148,8 +148,7 @@
  },
  {
   "level": 4,
-  "step": "8b. Stage 1 pick on the packet-free base, same settings as 8a",
-  "pending": "W2's r3-b64 session running; pick.cpsat.pb + pick.greedy.ssa.json to come",
+  "step": "8b. Stage 1 pick (FOLD+HR) on the packet-free 902 base, open model + certified LP floor 48",
   "restrictions": [
    {
     "name": "capacity_valu / capacity_load off",
@@ -161,7 +160,11 @@
     "class": "-",
     "why": "W2's export settings: fewer D prunings than rows 4-7"
    }
-  ]
+  ],
+  "pb": "~/src/ape-wt/w2-s1d/runs/r3-b64/pick.cpsat.pb",
+  "lb": 48,
+  "lb_source": "time-indexed LP with FMA latency, exact certificate at 47 (cpsat-bench/levels/r3b64_pick.ti_lp_fma.json)",
+  "note": "different program from rows 0-7; W2's CP-SAT kernel 51 PROVED/PASSED; greedy hint 55"
  },
  {
   "level": 6,
