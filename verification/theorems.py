@@ -756,6 +756,128 @@ def check_t15_optional_capacity_redundant(ctx=None) -> tuple[str, str, float, di
     return ("T15", "unsat" if str(result) == "unsat" else str(result), 0.0, stats)
 
 
+def _t15_load_class(ctx=None):
+    """Op class of the Load rows: plain loads, binary ConstChoices (Load | AddImm, literal y_i =
+    add_imm; y = how many take AddImm) and N-way ConstChoices (Load | AddImm | ALU derivations;
+    l = how many take Load). Every ConstChoice sits on the Load engine in `load_count`.
+    Cumulative on Load (capacity C): the loads actually issued fit in C * M."""
+    C, M, n_plain, n_bin, n_nway, y, l = Ints("C M n_plain n_bin n_nway y l")
+    solver = Solver(ctx=ctx)
+    solver.add(C >= 1, M >= 0, n_plain >= 0, n_bin >= 0, n_nway >= 0)
+    solver.add(y >= 0, y <= n_bin, l >= 0, l <= n_nway)
+    solver.add(n_plain + (n_bin - y) + l <= C * M)  # cumulative
+    load_count = n_plain + n_bin + n_nway
+    return solver, (C, M, n_plain, n_bin, n_nway, y, l, load_count)
+
+
+def check_t15_load_row_binary_only_counterexample(ctx=None) -> tuple[str, str, float, dict]:
+    """The `capacity_load` row as model.rs wrote it, `C*M + y >= load_count` with y the binary
+    AddImm literals only, is not implied by the cumulative when an N-way ConstChoice does not
+    load (it takes AddImm or an ALU derivation but still counts in load_count). SAT = a schedule
+    the cumulative allows and the row cuts (e.g. 2 loads and 5 ALU derivations in M = 2)."""
+    solver, (C, M, _np, _nb, _nn, y, _l, load_count) = _t15_load_class(ctx)
+    solver.add(C * M + y < load_count)
+    result = solver.check()
+    return ("T15-load-row-binary-only", "sat" if str(result) == "sat" else str(result), 0.0, _get_stats(solver))
+
+
+def check_t15_load_row_nway(ctx=None) -> tuple[str, str, float, dict]:
+    """T15 for the corrected `capacity_load` row, `C*M + y + sum_nway(1 - use_load) >= load_count`:
+    the cumulative implies it for any op set with binary and N-way ConstChoices, so it excludes
+    no schedule. Refutation: cumulative and the row's negation. UNSAT."""
+    solver, (C, M, _np, _nb, n_nway, y, l, load_count) = _t15_load_class(ctx)
+    solver.add(C * M + y + (n_nway - l) < load_count)
+    result = solver.check()
+    return ("T15-load-row-nway", "unsat" if str(result) == "unsat" else str(result), 0.0, _get_stats(solver))
+
+
+def check_t14_capacity_floor_nway(ctx=None) -> tuple[str, str, float, dict]:
+    """T14 for the global capacity floor with N-way ConstChoices: the floor takes, per y (how
+    many ConstChoices on Flow), load = max(0, load_count - y - n_nway) and flow = flow_base + y.
+    For any choice (y_b binary and a_n N-way on AddImm, w_n N-way on the ALU, the rest on Load)
+    some y in [0, const_count] gives terms no larger than the loads and flow ops actually
+    issued, so the min over y is a lower bound. Refutation: for y = y_b + a_n, a term exceeds
+    the actual count. UNSAT."""
+    n_plain, n_bin, n_nway, flow_base, y_b, a_n, w_n = Ints("n_plain n_bin n_nway flow_base y_b a_n w_n")
+    solver = Solver(ctx=ctx)
+    solver.add(n_plain >= 0, n_bin >= 0, n_nway >= 0, flow_base >= 0)
+    solver.add(y_b >= 0, y_b <= n_bin, a_n >= 0, w_n >= 0, a_n + w_n <= n_nway)
+    actual_load = n_plain + (n_bin - y_b) + (n_nway - a_n - w_n)
+    actual_flow = flow_base + y_b + a_n
+    y = y_b + a_n
+    load_count = n_plain + n_bin + n_nway
+    relaxed = load_count - y - n_nway
+    floor_load = If(relaxed > 0, relaxed, 0)
+    floor_flow = flow_base + y
+    solver.add(y <= n_bin + n_nway)
+    solver.add(Or(floor_load > actual_load, floor_flow > actual_flow))
+    result = solver.check()
+    return ("T14-capacity-floor-nway", "unsat" if str(result) == "unsat" else str(result), 0.0, _get_stats(solver))
+
+
+def _t15_valu_class(ctx=None):
+    """Op class of the VALU rows (parametric: any op counts). n_valu VALU ops of which s are
+    shifted to the ALU (none issue a VALU op then) and e are eliminated vbroadcasts; selects on
+    the multiply-add path: z1 with a precomputed delta (one VALU op, the multiply_add), z2 without
+    (two: sub and multiply_add), zc CSE consumers (one each) plus a active shared SUBs (a <= zc,
+    a >= 1 when zc >= 1). Cumulative on VALU (capacity C): the VALU ops actually issued fit in C*M.
+    Every schedule of the model is such an assignment (ssa_lower.rs, SsaOp::select_fma_valu_ops)."""
+    C, M, n_valu, s, e, z1, z2, zc, a = Ints("C M n_valu s e z1 z2 zc a")
+    solver = Solver(ctx=ctx)
+    solver.add(C >= 1, M >= 0, n_valu >= 0, s >= 0, e >= 0, s + e <= n_valu)
+    solver.add(z1 >= 0, z2 >= 0, zc >= 0, a >= 0, a <= zc, Or(zc == 0, a >= 1))
+    issued = (n_valu - s - e) + z1 + 2 * z2 + zc + a
+    solver.add(issued <= C * M)  # cumulative
+    return solver, (C, M, n_valu, s, e, z1, z2, zc, a)
+
+
+def check_t15_valu_row_two_per_select_counterexample(ctx=None) -> tuple[str, str, float, dict]:
+    """The `capacity_valu` row as model.rs wrote it charged 2 VALU ops per non-CSE select on the
+    multiply-add path, `C*M + s >= n_valu + 2*(z1 + z2) + zc + a`, and counted eliminated
+    vbroadcasts. With a delta select (z1 >= 1) the cumulative allows schedules the row cuts.
+    SAT = such a schedule exists."""
+    solver, (C, M, n_valu, s, e, z1, z2, zc, a) = _t15_valu_class(ctx)
+    solver.add(C * M + s < n_valu + 2 * (z1 + z2) + zc + a)
+    result = solver.check()
+    return ("T15-valu-row-two-per-select", "sat" if str(result) == "sat" else str(result), 0.0, _get_stats(solver))
+
+
+def check_t15_valu_row_delta_selects(ctx=None) -> tuple[str, str, float, dict]:
+    """T15 for the corrected `capacity_valu` row,
+    `C*M + s + e >= n_valu + sum_select select_fma_valu_ops * fma + sum_groups sub_active`
+    (= n_valu + z1 + 2*z2 + zc + a): implied by the VALU cumulative for every op set, so it
+    excludes no schedule. Refutation: cumulative and the row's negation. UNSAT."""
+    solver, (C, M, n_valu, s, e, z1, z2, zc, a) = _t15_valu_class(ctx)
+    solver.add(C * M + s + e < n_valu + z1 + 2 * z2 + zc + a)
+    result = solver.check()
+    return ("T15-valu-row-delta-selects", "unsat" if str(result) == "unsat" else str(result), 0.0, _get_stats(solver))
+
+
+def check_t14_capacity_floor_delta_selects(ctx=None) -> tuple[str, str, float, dict]:
+    """T14 for the VALU term of the global capacity floor, one CSE group: for z = z1 + z2 + zc
+    selects on the multiply-add path the floor charges min(z, d1) + cse(g) + 2*(r - g) (r = z -
+    min(z, d1), g = min(r, G); d1 one-op selects, G CSE members, cse(g) = g + 1 for one group)
+    and n_valu - e_max for the other VALU ops (every eliminable vbroadcast may be eliminated). For
+    any actual assignment (z1 <= d1, zc <= G, one SUB when zc >= 1, e <= e_max) the charge is at
+    most the VALU ops actually issued. Refutation: charge > actual. UNSAT. Several groups: the
+    charge is the subset minimum, checked exhaustively in the Rust test
+    test_min_valu_from_selects_is_the_subset_minimum."""
+    n_valu, e, e_max, d1, G, z1, z2, zc, a = Ints("n_valu e e_max d1 G z1 z2 zc a")
+    solver = Solver(ctx=ctx)
+    solver.add(n_valu >= 0, e >= 0, e <= e_max, e_max <= n_valu, d1 >= 0, G >= 0)
+    solver.add(z1 >= 0, z1 <= d1, zc >= 0, zc <= G, z2 >= 0, a == If(zc > 0, 1, 0))
+    z = z1 + z2 + zc
+    ones = If(z < d1, z, d1)
+    r = z - ones
+    g = If(r < G, r, G)
+    cse = If(g > 0, g + 1, 0)
+    charge = (n_valu - e_max) + ones + cse + 2 * (r - g)
+    actual = (n_valu - e) + z1 + 2 * z2 + zc + a
+    solver.add(charge > actual)
+    result = solver.check()
+    return ("T14-capacity-floor-delta-selects", "unsat" if str(result) == "unsat" else str(result), 0.0, _get_stats(solver))
+
+
 # ---------------------------------------------------------------------------
 # T16: the greedy scheduler's live-word counter against interval liveness
 # ---------------------------------------------------------------------------

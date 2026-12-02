@@ -589,7 +589,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -600,7 +600,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -719,9 +719,11 @@ impl ProblemSpec {
         if prefix == 0 {
             return None;
         }
+        // The carried address is rebased on the index pointer (`packet_address_reuse_terms`):
+        // never into or out of a tree-resident table, which lives at forest_p + offset.
         if self.carry_visit(round)
             .is_some_and(|(table, count, _)| table.depth != depth || prefix > count
-                || table.tree_lease.is_some_and(|lease| !lease.tree_first))
+                || table.tree_lease.is_some_and(|lease| !lease.tree_first) || table.is_tree_resident())
         {
             return None;
         }
@@ -735,7 +737,7 @@ impl ProblemSpec {
             }));
             (self.round_depth(prior) == old.depth && prior + levels == round
                 && old.stride() % 2 == 1 && prefix <= eligible && read_old
-                && old.tree_lease.is_none_or(|lease| lease.tree_first))
+                && old.tree_lease.is_none_or(|lease| lease.tree_first) && !old.is_tree_resident())
                 .then_some((prior, old))
         })
     }
@@ -807,6 +809,19 @@ impl ProblemSpec {
             && (mode == CachedSelect::BitsFlow || (mode == CachedSelect::Bits && tree_depth >= 2))
     }
 
+    /// The record table whose address group `group` continues from in `round` (part B of the
+    /// chain): a `continue_pointer` record two levels up, visited two rounds earlier by this
+    /// group, with `round` a raw gather.
+    pub(super) fn record_pointer_source(&self, round: usize, group: usize) -> Option<PacketTable> {
+        let depth = self.round_depth(round).checked_sub(2)?;
+        let record = self.packet_records.iter().find(|r| r.depth == depth && r.continue_pointer)?;
+        let table = record.table(self.batch_size);
+        (round >= 2 && self.round_depth(round - 2) == depth
+            && self.packet_group_reads(table, depth, group)
+            && self.raw_gather_site(round, group))
+            .then_some(table)
+    }
+
     /// Gather operands that come directly from a tree lookup instead of a packet.
     /// The same predicate drives representation validation and discovery.
     pub(crate) fn raw_gather_site(&self, round: usize, group: usize) -> bool {
@@ -842,7 +857,8 @@ impl ProblemSpec {
             let cap = self.deep_pointer_prefix.as_ref().map_or(self.n_groups(), |p| p[start]);
             for group in 0..self.n_groups() {
                 // A group outside the packet family has no family address to carry from.
-                let legal = self.in_family(group) && (start..end).all(|round| self.raw_gather_site(round, group));
+                let legal = (self.in_family(group) || self.record_pointer_source(start, group).is_some())
+                    && (start..end).all(|round| self.raw_gather_site(round, group));
                 if !legal {
                     continue;
                 }
@@ -870,6 +886,17 @@ impl ProblemSpec {
     pub fn check_critical_path_options(&self) -> Result<(), String> {
         // `is_first_pass_round` counts the first pass from round 0 at depth 0.
         assert_eq!(self.round_depth(0), 0, "round 0 must visit depth 0 (the root)");
+        // Partition stores address the extra room through header word 7, which on the frozen
+        // 7-word image is the first tree node, and that image has no extra room at all.
+        let extra = crate::kernel_builder::memory_contract::benchmark::EXTRA_ROOM;
+        if self.enable_partition_stores && !self.memory_contract.may_borrow(extra) {
+            return Err(format!(
+                "enable_partition_stores stores through extra_room_p (header word 7) into the \
+                 extra room, which memory contract '{}' does not allow or which has no words on its layouts \
+                 ({:?}); use a contract on layouts=local8",
+                self.memory_contract.name, self.memory_contract.layouts
+            ));
+        }
         if self.encoded_gather_in_place && self.encoded_gather_depth.is_none() {
             return Err("encoded_gather_in_place requires encoded_gather_depth".into());
         }
@@ -1142,7 +1169,10 @@ impl ProblemSpec {
                         && self.packet_levels_for_group(levels, group) == 2
                         && self.packet_group_reads(table, table.depth, group)
                         && table.shared.is_none()
-                        && table.anchor.is_none()
+                        // Anchor words are read by ALU ops right after each packet load, which
+                        // packet_select::scratch_edges orders before the next overlapping load;
+                        // an anchor bank reads the whole packet vector and cannot overlap.
+                        && (table.anchor.is_none() || self.packet_anchor_bank(table.depth, group).is_none())
                         && table.read_prefix() == 0
                         && [table.field(0), table.field(1), table.field(2)] == [2, 0, 1]
                 });
@@ -1238,6 +1268,66 @@ impl ProblemSpec {
         Ok(())
     }
 
+    /// A record table resident in tree memory (`PacketRecord::tree_resident`) overwrites tree
+    /// words for good. Legal only when the contract may write the tree, and only over words
+    /// nothing reads after the table's setup: every visit to a level the table covers is
+    /// served without a raw tree read, every earlier setup that reads those words is emitted
+    /// before this one, and no encoded gather stages that level.
+    fn check_tree_resident_record(&self, index: usize, record: &PacketRecord, table: PacketTable) -> Result<(), String> {
+        use crate::kernel_builder::memory_contract::benchmark::TREE;
+        if !self.memory_contract.may_write(TREE) {
+            return Err(format!(
+                "tree-resident packet record at depth {} overwrites the tree; the memory contract does not allow it \
+                 (use the graded contract)", record.depth));
+        }
+        if record.offset != 0 || record.lease_values || record.tree_lease.is_some() || record.lookbehind
+            || record.shared.is_some()
+        {
+            return Err(format!("tree-resident packet record at depth {} must have offset 0 and no lease, \
+                lookbehind or shared layout", record.depth));
+        }
+        let lo = table.offset;
+        if table.read_end() > self.n_nodes {
+            return Err(format!("tree-resident packet record at depth {} reads past the tree", record.depth));
+        }
+        // Words past the table's own levels may only be padding, written back unchanged.
+        let written = lo + table.stored_words();
+        if (table.level_limit().max(lo)..written).any(|heap| !table.writes_through(heap - lo)) {
+            return Err(format!("tree-resident packet record at depth {} writes record words past its levels",
+                record.depth));
+        }
+        let hi = written.min(table.level_limit());
+        let level = |depth: usize| ((1usize << depth) - 1, (1usize << (depth + 1)) - 1);
+        let overlaps = |(a, b): (usize, usize)| a < hi && lo < b;
+        for rnd in 0..self.rounds {
+            let depth = self.round_depth(rnd);
+            if !overlaps(level(depth)) {
+                continue;
+            }
+            for g in 0..self.n_groups() {
+                if self.raw_gather_site(rnd, g) {
+                    return Err(format!(
+                        "tree-resident packet record at depth {} covers heap [{lo}, {hi}), which round {rnd} \
+                         group {g} still gathers from", record.depth));
+                }
+            }
+        }
+        if self.encoded_gather_depth.is_some_and(|depth| overlaps(level(depth))) {
+            return Err(format!("tree-resident packet record at depth {} covers the encoded gather level", record.depth));
+        }
+        for later in &self.packet_records[index + 1..] {
+            let source = later.table(self.batch_size);
+            let parents = 1usize << source.depth;
+            let band = (parents - 1, parents - 1 + source.record_words() * parents);
+            if overlaps(band) {
+                return Err(format!(
+                    "packet record at depth {} reads tree words that the tree-resident record at depth {} \
+                     overwrites; list the tree-resident record after it", later.depth, record.depth));
+            }
+        }
+        Ok(())
+    }
+
     fn check_packet_records(&self) -> Result<(), String> {
         if self.packet_records.is_empty() {
             return Ok(());
@@ -1295,6 +1385,20 @@ impl ProblemSpec {
                 }
             }
             let table = record.table(self.batch_size);
+            if record.tree_resident.is_some() {
+                self.check_tree_resident_record(i, record, table)?;
+            }
+            if record.continue_pointer_flow && !record.continue_pointer {
+                return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
+            }
+            if record.continue_pointer
+                && (table.stride() != 4 || table.read_prefix() != 0 || record.shared.is_some()
+                    || record.tree_resident.is_none()
+                    || record.depth + 2 > self.forest_height)
+            {
+                return Err(format!("continue_pointer needs an unshared tree-resident 4-word record with no \
+                    lookbehind and a level two below, at depth {}", record.depth));
+            }
             if let Some(lease) = record.tree_lease {
                 use crate::types::VLEN;
                 if !record.lease_values || (!record.lookbehind && !lease.tree_first)
@@ -1320,8 +1424,9 @@ impl ProblemSpec {
                         record.depth));
                 }
             }
-            if (table.offset < table.read_prefix() && !record.tree_lease.is_some_and(|lease| lease.tree_first))
-                || table.read_end() > capacity
+            if record.tree_resident.is_none()
+                && ((table.offset < table.read_prefix() && !record.tree_lease.is_some_and(|lease| lease.tree_first))
+                    || table.read_end() > capacity)
             {
                 return Err(format!("full vector read for packet record at depth {} escapes its {}-word input lease",
                     table.depth, capacity));
@@ -1340,6 +1445,9 @@ impl ProblemSpec {
                         return Err("encoded gather values overlap the packet record input lease".into());
                     }
                 }
+            }
+            if record.shared.is_some() && record.stride.is_some() {
+                return Err(format!("a shared packet record sets its own row width; drop stride: {record:?}"));
             }
             if record.shared.is_none() {
                 let mut fields = record.fields.to_vec();
@@ -1368,20 +1476,31 @@ impl ProblemSpec {
                     }
                 }
                 fields.sort_unstable();
-                if fields != (0..table.stride()).collect::<Vec<_>>() {
+                let width = fields.len();
+                if fields != (0..width).collect::<Vec<_>>() {
                     return Err(format!("packet record fields must cover the record exactly: {record:?}"));
+                }
+                // A padded stride only appends unread words after the record.
+                if record.stride.is_some_and(|stride| stride < width || stride > VLEN) {
+                    return Err(format!("packet record stride must be between its width {width} and {VLEN}: {record:?}"));
                 }
             }
             for other in &self.packet_records[..i] {
                 let other_table = other.table(self.batch_size);
                 let earlier = if other.depth < record.depth { other } else { record };
                 let depth_span = if earlier.shared.is_some() { 4 } else { 2 };
-                let tree_overlap = table.tree_lease.zip(other_table.tree_lease).is_some_and(|(a, b)| {
-                    a.offset < b.offset + other_table.tree_words() && b.offset < a.offset + table.tree_words()
-                });
+                // Tree words each table holds (a lease's band or a tree-resident table's words):
+                // any two that meet overlap, whatever kind each is.
+                let tree_overlap = table
+                    .tree_word_span()
+                    .zip(other_table.tree_word_span())
+                    .is_some_and(|((a, b), (c, d))| a < d && c < b);
+                // A tree-resident table lives in tree memory, apart from the index-side tables.
+                let same_space = (table.region == crate::types::MemRegion::Tree)
+                    == (other_table.region == crate::types::MemRegion::Tree);
                 if other.depth.abs_diff(record.depth) < depth_span
-                    || (table.offset < other.offset + other_table.input_words()
-                        && other.offset < table.offset + table.input_words())
+                    || (same_space && table.offset < other_table.offset + other_table.input_words()
+                        && other_table.offset < table.offset + table.input_words())
                     || tree_overlap
                 {
                     return Err(format!("packet records overlap at depths {} and {}", other.depth, record.depth));
@@ -2737,6 +2856,20 @@ mod tests {
         assert!(bad(&mut spec, 2, 3, AccessEncoding::Standard).unwrap_err().contains("standard"));
         spec.access_plan.as_mut().unwrap().pop();
         assert!(spec.check_access_plan().unwrap_err().contains("15 rounds"));
+    }
+
+    #[test]
+    fn partition_stores_are_refused_unless_the_contract_targets_local8_only() {
+        use crate::kernel_builder::memory_contract::benchmark::{absent_regions, frame_preserving, LOCAL8};
+        let mut s = ProblemSpec { forest_height: 3, n_nodes: 15, batch_size: 16, rounds: 4, ..Default::default() };
+        s.enable_partition_stores = true;
+        let err = s.check_critical_path_options().unwrap_err();
+        assert!(err.contains("enable_partition_stores") && err.contains("frame-preserving"), "{err}");
+        let mut local = frame_preserving();
+        local.layouts = vec![LOCAL8.into()];
+        local.absent = absent_regions(&local.layouts);
+        s.memory_contract = local;
+        assert_eq!(s.check_critical_path_options(), Ok(()));
     }
 
     /// Critical-path options that would be silent no-ops are rejected for any caller of

@@ -14,12 +14,14 @@ counts. Its verdict compares only executed, compacted programs on that same
 interface:
 
     MATCH, BEAT by N, LOSE by N   compiler-built native vs reference cycles
-    HAND-WRITTEN <cmp>            the native side is not the compiler's output
-                                  (research synthesizer or hand emitter)
+    RESEARCH-SYNTH <cmp>          the native side is a research synthesizer, not the
+                                  compiler (hand-modelled forms + a Python CP-SAT solve)
+    HAND-WRITTEN <cmp>            the native side is a hand emitter, not the compiler
     CONTROL-ONLY <cmp>            the reference is a deliberately serial control,
                                   not a public kernel
     NOT PROVED (...)              a side's timing comes from a CP-SAT solve that
                                   did not return OPTIMAL (load-dependent)
+                                  or has no recorded solver status
     REFUSED                       the native builder refused the shape (note shown)
     NO-REFERENCE                  no reference program on this interface (yet)
     NO-NATIVE                     no native program on this interface (yet)
@@ -46,6 +48,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import asdict, dataclass, field
+import itertools
 import json
 import re
 from pathlib import Path
@@ -66,9 +69,12 @@ MACHINE_CAPS = {"full": FULL_CAPS, "half": HALF_CAPS}
 # rung; a research synthesizer (hand-modelled forms + a Python CP-SAT solve) or a hand emitter
 # shows that a program exists, not that the compiler emits it.
 NATIVE_KINDS = ("compiler", "research-synth", "hand-emitter", "none")
+# First word of a comparison whose native is not the compiler's output (never a gate pass).
+NATIVE_LABELS = {"research-synth": "RESEARCH-SYNTH", "hand-emitter": "HAND-WRITTEN", "none": "NO-COMPILER"}
 # public-slice: a sampled slice of a public tape, rescheduled by a research tool (not the public program)
 REFERENCE_KINDS = ("public-tape", "public-slice", "public-motif", "semantic-spec", "serial-control", "none")
 DEFAULT_OUT = ROOT / "artifacts" / "reduced-ladder"
+DEFAULT_OUT_CPSAT = ROOT / "artifacts" / "reduced-ladder-cpsat"  # natives scheduled by CP-SAT
 PUBLIC = ROOT / "artifacts" / "public-kernels"
 
 
@@ -162,6 +168,10 @@ class Rung:
     fix: str = ""  # the optimisation known to close the defect, if any
     fix_state: str = "not started"  # not started | hand-written match | compiler emits it | landed
     reported: str = ""  # external rungs: the owner's reported verdict and where (not run here)
+    # Whole-kernel rungs: the memory contract (solver/memory_contract, problem tree-hash) both
+    # sides are checked under, as MemoryContract.name. None for fragment rungs, whose memory
+    # permissions are the FragmentMemory interface in `contract` (docs/EXECUTION_CONTRACT.md).
+    memory_contract: str | None = None
 
     @property
     def caps(self) -> dict[str, int]:
@@ -173,15 +183,139 @@ PASSING = ("MATCH", "BEAT")
 
 
 @dataclass
+class NativeCpsat:
+    """Schedule compiler-built natives with CP-SAT instead of the greedy (WORKER_RULES, 2026-12-02:
+    at small scale the judge is CP-SAT to a proved optimum on the compiler's op graph). Open model:
+    no greedy ALAP cap, makespan-only objective (the solve stops once the makespan is proved)."""
+
+    dtime: float  # deterministic-time budget per solve: the same command gives the same kernel
+    workers: int = 4
+    symmetry_rows: str = "checked"  # checked | none (declared rows are not justified by a proof)
+    # Known model bugs (cpsat-bounds, 2026-12-02): these redundant capacity rows can cut feasible
+    # schedules, so a miss with them in would be a false (B). Leave them out until the fixes land.
+    disable: str = "capacity_valu,capacity_load"
+    time_limit: float = 3600.0  # wall-clock backstop only; a run that ends on it is reported
+
+    def generator_flags(self) -> list[str]:
+        return [
+            "--cpsat-deterministic-time",
+            str(self.dtime),
+            "--cpsat-time-limit",
+            str(self.time_limit),
+            "--cpsat-workers",
+            str(self.workers),
+            "--cpsat-greedy-alap-slack",
+            "none",
+            "--cpsat-symmetry-rows",
+            self.symmetry_rows,
+            "--cpsat-objective",
+            "makespan",
+            "--disable-cpsat-constraints",
+            self.disable,
+        ]
+
+    def build_overrides(self) -> dict:
+        return {
+            "use_greedy": False,
+            "cpsat_deterministic_time": self.dtime,
+            "cpsat_time_limit": self.time_limit,
+            "cpsat_workers": self.workers,
+            "cpsat_greedy_alap_slack": "none",
+            "cpsat_symmetry_rows": self.symmetry_rows,
+            "cpsat_objective": "makespan",
+            "disable_cpsat_constraints": self.disable,
+        }
+
+    def describe(self) -> str:
+        return (
+            f"CP-SAT open model (no ALAP cap, makespan objective, symmetry rows {self.symmetry_rows}), "
+            f"deterministic time {self.dtime}, {self.workers} workers, without {self.disable}"
+        )
+
+
+def cpsat_log_summary(text: str) -> dict:
+    """Model size and solve cost of the LAST CP-SAT solve in a generator log (the full-kernel
+    solve; per-section repair solves come before it). Sizes are of the model as built (before
+    presolve). OR-Tools logs wall time per incumbent, not deterministic time, so dtime is the
+    solve's total and wall_to_best the wall time of the first incumbent at the final objective."""
+    import re as _re
+
+    ends = [m.start() for m in _re.finditer(r"CpSolverResponse summary:", text)]
+    starts = [m.start() for m in _re.finditer(r"Initial optimization model", text)]
+    if not ends or not starts:
+        return {}
+    end = ends[-1]
+    start = max((p for p in starts if p < end), default=starts[-1])
+    model, response = text[start:end], text[end : end + 3000]
+    built = model.split("Presolved optimization model", 1)[0]  # the model as built, before presolve
+
+    def first(pattern, source):
+        found = _re.search(pattern, source, _re.M)
+        return found.group(1).replace("'", "") if found else None
+
+    def to_float(value):
+        return float(value) if value is not None else None
+
+    counts = {k: int(v.replace("'", "")) for k, v in _re.findall(r"^#(k\w+): ([\d']+)", built, _re.M)}
+    objective = to_float(first(r"^objective: ([-\d.e+]+)", response))
+    incumbents = _re.findall(r"^#(?:\d+|Done)\s+([\d.]+)s best:([-\d.e+]+)", model, _re.M)
+    at_best = [float(t) for t, best in incumbents if objective is not None and float(best) == objective]
+    return {
+        "variables": int(first(r"^#Variables: ([\d']+)", built) or 0) or None,
+        "constraints": sum(v for k, v in counts.items() if k != "kInterval") or None,
+        "intervals": counts.get("kInterval"),
+        "status": first(r"^status: (\w+)", response),
+        "objective": objective,
+        "best_bound": to_float(first(r"^best_bound: ([-\d.e+]+)", response)),
+        "dtime": to_float(first(r"^deterministic_time: ([\d.e+-]+)", response)),
+        "wall": to_float(first(r"^walltime: ([\d.e+-]+)", response)),
+        "wall_to_best": at_best[0] if at_best else None,
+    }
+
+
+def native_cpsat_result(
+    ctx: "Context", schedule_cycles, lb_cycles, log: Path | None = None
+) -> tuple[str, list["Bound"], str]:
+    """(solver_status, bounds, cost note) of a native side: "" and nothing for the greedy; for
+    CP-SAT, OPTIMAL only when the proved lower bound equals the schedule's makespan, and the model
+    size and solve cost from the solver log."""
+    if ctx.native_cpsat is None:
+        return "", [], ""
+    if schedule_cycles is None or lb_cycles is None:
+        return "UNKNOWN (no CP-SAT bound recorded)", [], ""
+    status = "OPTIMAL" if lb_cycles == schedule_cycles else f"FEASIBLE (makespan {schedule_cycles}, bound {lb_cycles})"
+    cost = ""
+    if log is not None and log.exists():
+        c = cpsat_log_summary(log.read_text())
+        if c:
+            cost = (
+                f"CP-SAT {c['status']}: {c['variables']} variables, {c['constraints']} constraints, "
+                f"{c['intervals']} intervals; {c['dtime']} dtime total, {c['wall']}s wall, best incumbent at "
+                f"{c['wall_to_best']}s wall; {ctx.native_cpsat.workers} workers"
+            )
+    return status, [Bound(lb_cycles, "native op graph (this emission; CP-SAT model)", f"CP-SAT {status}")], cost
+
+
+@dataclass
 class Context:
     out: Path
     cases: int = 256
     machine: str = "full 12/6/2/2/1"  # the rung's machine; Program.from_bundles checks against it
+    native_cpsat: NativeCpsat | None = None  # None: compiler natives use the greedy
 
     @property
     def caps(self) -> dict[str, int]:
         return MACHINE_CAPS[self.machine.split()[0]]
 
+
+# Every rung family is whole-kernel (rungs must name a memory contract), fragment (its memory
+# permissions are the FragmentMemory interface in `contract`) or external (owner's PR; may name
+# one); a new family is added to one of these.
+WHOLE_KERNEL_FAMILIES = frozenset({"cold-kernel", "batch-slice", "round-prefix"})
+# nwa-child-select: nwa/* replay tape slices with memory immutable, nwa-loaded/* compare values in
+# scratch with a Python oracle; neither has a memory output, so both are fragments.
+FRAGMENT_FAMILIES = frozenset({"warm-fragment", "public-fragment", "fragment", "nwa-child-select", "setup-fragment"})
+EXTERNAL_FAMILIES = frozenset({"external"})
 
 RUNGS: dict[str, Rung] = {}
 
@@ -195,6 +329,21 @@ def register(rung: Rung) -> Rung:
         )
     if rung.machine.split()[0] not in MACHINE_CAPS:
         raise ValueError(f"{rung.name}: unknown machine {rung.machine!r}")
+    if rung.family not in WHOLE_KERNEL_FAMILIES | FRAGMENT_FAMILIES | EXTERNAL_FAMILIES:
+        raise ValueError(
+            f"{rung.name}: family {rung.family!r} is in none of WHOLE_KERNEL_FAMILIES, FRAGMENT_FAMILIES, "
+            "EXTERNAL_FAMILIES"
+        )
+    if rung.family in WHOLE_KERNEL_FAMILIES and rung.memory_contract is None:
+        raise ValueError(f"{rung.name}: a whole-kernel rung names its memory contract")
+    if rung.family in FRAGMENT_FAMILIES and rung.memory_contract is not None:
+        raise ValueError(f"{rung.name}: a fragment rung's memory permissions are its FragmentMemory `contract`")
+    if rung.memory_contract is not None:
+        from solver.memory_contract import MemoryContract
+
+        canonical = MemoryContract.parse(rung.memory_contract).name
+        if canonical != rung.memory_contract:
+            raise ValueError(f"{rung.name}: memory contract {rung.memory_contract!r} is spelled {canonical!r}")
     RUNGS[rung.name] = rung
     return rung
 
@@ -215,28 +364,31 @@ def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
     """The rung's verdict from both programs and both kinds.
 
     Only a compiler-built native against a non-control reference, both with proved timing, gets a
-    bare MATCH / BEAT / LOSE. Otherwise the first word says why it is not that (HAND-WRITTEN,
-    CONTROL-ONLY, NOT PROVED), so a gate that reads only the first word cannot take it as a pass."""
+    bare MATCH / BEAT / LOSE. Otherwise the first word says why it is not that (RESEARCH-SYNTH,
+    HAND-WRITTEN, SLICE-ONLY, CONTROL-ONLY, NOT PROVED), so a gate that reads only the first word
+    cannot take it as a pass. A saved program without a recorded solver status (results from before
+    the field existed) is NOT PROVED: its timing may come from an unproved solve."""
     if isinstance(outcome, Outcome):
         outcome = asdict(outcome)
     native = outcome.get("native") if outcome else None
     reference = outcome.get("reference") if outcome else None
-    if not _executed(native):
+    if native is None or not _executed(native):
         return "NO-NATIVE"
-    if not _executed(reference):
+    if reference is None or not _executed(reference):
         return "NO-REFERENCE"
-    unproved = [
-        f"{side} CP-SAT {program['solver_status']}"
-        for side, program in (("native", native), ("reference", reference))
-        if program.get("solver_status", "") not in ("", "OPTIMAL")
-    ]
+    unproved = []
+    for side, program in (("native", native), ("reference", reference)):
+        if "solver_status" not in program:
+            unproved.append(f"{side} solver status not recorded")
+        elif program["solver_status"] not in ("", "OPTIMAL"):
+            unproved.append(f"{side} CP-SAT {program['solver_status']}")
     if unproved:
         return f"NOT PROVED ({'; '.join(unproved)})"
     delta = native["cycles"] - reference["cycles"]
     text = "MATCH" if delta == 0 else (f"BEAT by {-delta}" if delta < 0 else f"LOSE by {delta}")
     qualifiers = []
     if rung.native_kind != "compiler":
-        text = f"HAND-WRITTEN {text}"
+        text = f"{NATIVE_LABELS[rung.native_kind]} {text}"
         qualifiers.append(f"native is {rung.native_kind}, not the compiler")
     if rung.reference_kind == "public-slice":
         text = f"SLICE-ONLY {text}"
@@ -565,7 +717,7 @@ def _nwa(site: str, native_side: str, donor: int, profile: str):
             elif which == "rewrite":
                 frag = cs.rewrite_fragment()
             else:
-                frag = cs.tape_fragment(public_tape(which), rnd, group)
+                frag = cs.tape_fragment(public_tape(int(which)), rnd, group)
             solved, code = cs.measure(frag, caps, late=8)
             checked = (
                 cs.check_rewrite(frag, solved["times"], cases)
@@ -823,18 +975,28 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
 
         out = ctx.out / "reduced-full"
         out.mkdir(parents=True, exist_ok=True)
-        row = build(out, height, batch, rounds, mode)
+        solver = ctx.native_cpsat
+        row = build(out, height, batch, rounds, mode, scheduler_args=solver.generator_flags() if solver else None)
         if row["status"] != "ok":
             raise Refused(f"native builder refused: {row.get('last_error')}")
         tape = json.loads((out / row["kernel"]).read_text())
+        status, bounds, cost = native_cpsat_result(
+            ctx,
+            row.get("schedule_cycles"),
+            row.get("lb_cycles"),
+            out / Path(row["kernel"]).name.replace(".kernel.json", ".log"),
+        )
         return Outcome(
             native=Program.from_bundles(
                 tape["instrs"],
                 ctx,
                 "PROVED (dataflow replay) + PASSED (values only); both layouts, seeds 123/9241, frame outside index",
                 cycles=row["cycles"],
-                note=f"greedy; allocated scratch {row['allocated_scratch_words']}",
-            )
+                solver_status=status,
+                note=f"{solver.describe() if solver else 'greedy'}; allocated scratch {row['allocated_scratch_words']}"
+                + (f"; {cost}" if cost else ""),
+            ),
+            bounds=bounds,
         )
 
     return run
@@ -849,6 +1011,7 @@ for _h, _b, _r in COLD_SHAPES:
                 interface=f"cold root-start kernel h{_h}/b{_b}/r{_r}: raw tree, zero indices, values -> final values",
                 machine="full 12/6/2/2/1",
                 contract="graded values-only (both header layouts, frame outside index)",
+                memory_contract="frame-preserving,extra_room=preserved",
                 native_how=f"generate_ssa_kernel.py --use-greedy, reduced_full_kernels mode {_mode}",
                 reference_how="none: public builders assert h10/b256/r16 (880, 865) or are fixed tapes (861, 864)",
                 reference_kind="none",
@@ -891,6 +1054,7 @@ for _h, _b in ((4, 8), (6, 16)):
                     interface=f"cold kernel h{_h}/b{_b}/r{_h + 1}, full memory image (values and indices)",
                     machine="full 12/6/2/2/1" if _profile == "standard" else "half 6/3/1/1/1",
                     contract="whole final memory equals reference_kernel2",
+                    memory_contract="frame-preserving,indices=must-equal,extra_room=preserved",
                     native_how="scripts/research/reduced_packet_machine.py (hand emitter)",
                     reference_how="none",
                     reference_kind="none",
@@ -902,11 +1066,11 @@ for _h, _b in ((4, 8), (6, 16)):
             )
 
 
-def call_isolated(target: str, *args):
+def call_isolated(target: str, *args, log: Path | None = None):
     """Call ``module:function(*args)`` in a fresh interpreter and return its JSON result.
 
     For a rung whose two sides need libraries that must not share a process (the native
-    extension and Python OR-Tools)."""
+    extension and Python OR-Tools). ``log``: keep the child's stdout and stderr there."""
     module, function = target.split(":")
     code = (
         "import json, sys, importlib; f = getattr(importlib.import_module(sys.argv[1]), sys.argv[2]); "
@@ -915,6 +1079,8 @@ def call_isolated(target: str, *args):
     proc = subprocess.run(
         [sys.executable, "-c", code, module, function, json.dumps(args)], cwd=ROOT, capture_output=True, text=True
     )
+    if log is not None:
+        log.write_text(proc.stdout + proc.stderr)
     if proc.returncode:
         raise RuntimeError(f"{target} failed: {proc.stderr.strip().splitlines()[-1:]}")
     return json.loads(proc.stdout.strip().splitlines()[-1])
@@ -927,8 +1093,20 @@ def _public_bank(height: int, batch: int, banked: bool):
 
         seeds = (123, 9241, 2392, 1)
         checked = "values, indices and frame vs reference, both layouts, seeds 123/9241/2392/1"
-        native = call_isolated("scripts.research.reduced_public_bank:native_control", height, batch)
+        solver = ctx.native_cpsat
+        schedule_json = str(ctx.out / f"public-bank-h{height}-b{batch}{'-cpsat' if solver else ''}.ssa.json")
+        native = call_isolated(
+            "scripts.research.reduced_public_bank:native_control",
+            height,
+            batch,
+            solver.build_overrides() if solver else None,
+            schedule_json,
+            log=Path(schedule_json).with_suffix(".log") if solver else None,
+        )
         native_sim = simulate_samples(native, seeds=seeds)
+        status, bounds, cost = native_cpsat_result(
+            ctx, native.get("schedule_cycles"), native.get("lb_cycles"), Path(schedule_json).with_suffix(".log")
+        )
         matched, _, _ = build(height, batch, banked=banked)
         matched_sim = simulate_samples(matched, seeds=seeds)
         return Outcome(
@@ -937,7 +1115,9 @@ def _public_bank(height: int, batch: int, banked: bool):
                 ctx,
                 checked,
                 cycles=native_sim["cycles"],
-                note="native greedy, per-yield-wrapped contract",
+                solver_status=status,
+                note=f"native {solver.describe() if solver else 'greedy'}, per-yield-wrapped contract"
+                + (f"; {cost}" if cost else ""),
             ),
             reference=Program.from_bundles(
                 matched["instrs"],
@@ -946,6 +1126,7 @@ def _public_bank(height: int, batch: int, banked: bool):
                 cycles=matched_sim["cycles"],
                 note="861 child-slice semantics re-implemented, deliberately serial",
             ),
+            bounds=bounds,
         )
 
     return run
@@ -963,6 +1144,7 @@ for _h, _b in ((6, 8), (7, 16)):
                     "full output (values + indices), frame preserved; final memory only: both sides run with "
                     "pauses disabled (simulate_samples, enable_pause=False), so per-yield states are not observed"
                 ),
+                memory_contract="frame-preserving,indices=must-equal,extra_room=preserved",
                 native_how="kernel_build_args.build_kernel_with_args greedy (per-yield-wrapped)",
                 reference_how=(
                     "reduced_public_bank.build: 861 child-slice semantics re-implemented, deliberately "
@@ -1089,32 +1271,55 @@ def _batch_slice(public: int, batch: int, native_kind: str):
             native = _slice_program(nat_row, f"native 895 tape (sha256 {tape_sha(tape)[:12]})", batch, ctx)
             bounds += _slice_bounds(nat_row, "native")
         else:
+            solver = ctx.native_cpsat
             row = call_isolated(
-                "scripts.reduced_ladder:native_cold_row", 10, batch, 16, "packet", str(ctx.out / "reduced-full")
+                "scripts.reduced_ladder:native_cold_row",
+                10,
+                batch,
+                16,
+                "packet",
+                str(ctx.out / "reduced-full"),
+                solver.generator_flags() if solver else None,
+            )
+            status, solved, cost = native_cpsat_result(
+                ctx, row.get("schedule_cycles"), row.get("lb_cycles"), Path(row["log"]) if row.get("log") else None
             )
             native = Program.from_bundles(
                 row["instrs"],
                 ctx,
                 "PROVED + PASSED (values only), both layouts, seeds 123/9241",
                 cycles=row["cycles"],
-                note="generic native flags (reduced_full_kernels packet mode), greedy",
+                solver_status=status,
+                note="generic native flags (reduced_full_kernels packet mode), "
+                + (solver.describe() if solver else "greedy")
+                + (f"; {cost}" if cost else ""),
             )
             bounds.append(Bound(capacity_floor(row["slots"]), "native op multiset", "capacity floor"))
+            bounds += solved
         return Outcome(native=native, reference=reference, bounds=bounds)
 
     return run
 
 
-def native_cold_row(height: int, batch: int, rounds: int, mode: str, out: str) -> dict:
+def native_cold_row(
+    height: int, batch: int, rounds: int, mode: str, out: str, scheduler_args: list[str] | None = None
+) -> dict:
     """Build one native cold kernel (reduced_full_kernels.run) and return its row."""
     from scripts.research.reduced_full_kernels import run as build
 
     Path(out).mkdir(parents=True, exist_ok=True)
-    row = build(Path(out), height, batch, rounds, mode)
+    row = build(Path(out), height, batch, rounds, mode, scheduler_args=scheduler_args)
     if row["status"] != "ok":
         raise RuntimeError(f"native refused: {row.get('last_error')}")
     instrs = json.loads((Path(out) / row["kernel"]).read_text())["instrs"]
-    return {"cycles": row["cycles"], "slots": {e: row["slots"][e] for e in ENGINES}, "instrs": instrs}
+    return {
+        "cycles": row["cycles"],
+        "slots": {e: row["slots"][e] for e in ENGINES},
+        "instrs": instrs,
+        "schedule_cycles": row.get("schedule_cycles"),
+        "lb_cycles": row.get("lb_cycles"),
+        "log": str(Path(out) / row["kernel"].replace(".kernel.json", ".log")),
+    }
 
 
 for _native in ("895", "generic"):
@@ -1140,6 +1345,8 @@ for _native in ("895", "generic"):
                             "addresses (items >= {b} ignored)"
                         )
                     ).format(b=_batch),
+                    # the public tapes overwrite header and tree and hard-code the 7-word image
+                    memory_contract="graded,layouts=frozen7",
                     native_how=(
                         "the graded 895 tape (artifacts/native/895.kernel.json), sliced and rescheduled exactly "
                         "as the reference"
@@ -1159,6 +1366,388 @@ for _native in ("895", "generic"):
                     doc="docs/research/reduced-ladder.md",
                 )
             )
+
+
+# ============================================================================
+# Setup fragments: constant vectors and address arms (docs/research/broadcast-constant-setup.md)
+# ============================================================================
+
+SETUP_895 = ROOT / "artifacts" / "nwb"
+
+
+def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
+    def run(ctx: Context) -> Outcome:
+        from scripts.research import setup_fragment as sf
+
+        kernel, ssa = SETUP_895 / "895.kernel.json", SETUP_895 / "895.ssa.json"
+        if not kernel.exists() or not ssa.exists():
+            raise MissingInput(
+                f"{kernel} / {ssa} absent: copy the graded 895 kernel and scheduler JSON "
+                "(docs/research/broadcast-constant-setup.md, Reproduce)"
+            )
+        res = sf.run_fragment(fragment, kernel, ssa, cpsat=(mode == "alone"))
+        lows = {lw["lowering"]: lw for lw in res["lowerings"]}
+
+        def prog(name):
+            lw = lows[name]
+            m = lw[mode]
+            late = f", {len(m['late'])} live-outs later than the 895's first use" if m.get("late") else ""
+            met = " (met)" if m["cycles"] == m["lower_bound"] else ""
+            return Program.from_bundles(
+                m["bundles"],
+                ctx,
+                m["checked"],
+                cycles=m["cycles"],
+                note=f"{lw['lanes']} arithmetic lanes; {lw['note']}; bound {m['lower_bound']}{met}{late}",
+            )
+
+        bounds = [
+            Bound(
+                lows[n][mode]["lower_bound"],
+                f"{n} op list (fixed ops, any schedule)",
+                "max(critical path, engine ops / width, lanes / 60"
+                + (", CP-SAT 1 worker 10 s bound)" if mode == "alone" else ")"),
+            )
+            for n in (native_low, ref_low)
+        ]
+        return Outcome(
+            native=prog(native_low),
+            reference=prog(ref_low),
+            bounds=bounds,
+            note=f"window {res['window']} cycles; mode {mode}",
+        )
+
+    return run
+
+
+# ============================================================================
+# Round-prefix rungs: k-round kernels vs public prefix slices with the state stored back
+# ============================================================================
+
+PREFIX_SOURCES = SLICE_SOURCES + ("scripts/research/prefix_slice.py", "scripts/reschedule_kernel.py")
+PREFIX_REFERENCE_DTIME = 10.0  # CP-SAT budget for the reference slice's own graph (floor 10: dtime accounting)
+
+
+def cached_prefix_slice(public: int, groups: int, rounds: int, out: Path) -> dict:
+    """prefix_slice.measure (with the CP-SAT schedule of the slice graph), run in a fresh interpreter
+    (Python OR-Tools) and cached like cached_slice (tape, groups, rounds, budget, sources); a hit is
+    executed and checked again."""
+    import hashlib
+
+    from scripts.research.prefix_slice import check
+
+    tape_path = public_tape(public)
+    tape = json.loads(tape_path.read_text())
+    key = f"{tape_sha(tape)}\0{groups}\0{rounds}\0{PREFIX_REFERENCE_DTIME}\0"
+    digest = hashlib.sha256(key.encode())
+    for source in PREFIX_SOURCES:
+        digest.update((ROOT / source).read_bytes() + b"\0")
+    path = out / "prefix-slices" / f"{digest.hexdigest()[:24]}.g{groups}.r{rounds}.json"
+    if path.exists():
+        row = json.loads(path.read_text())
+        programs = [("original", row["original"]), ("rescheduled", row["rescheduled"])]
+        programs += [("cpsat", row["cpsat"])] if row.get("cpsat", {}).get("bundles") else []
+        for kind, entry in programs:
+            bundles = entry["bundles"] if kind == "cpsat" else row[f"{kind}_bundles"]
+            cycles = check(tape, bundles, groups, rounds, tuple(range(20_000, 20_064)))
+            if cycles != entry["cycles"]:
+                raise RuntimeError(f"cached {kind} prefix slice ran {cycles} cycles, cache says {entry['cycles']}")
+        return row
+    row = call_isolated(
+        "scripts.research.prefix_slice:measure_path", str(tape_path), groups, rounds, PREFIX_REFERENCE_DTIME
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(row) + "\n")
+    return row
+
+
+def prefix_native_row(groups: int, rounds: int, variant: str, out: str, dtime: float, workers: int) -> dict:
+    """One scripts/research/prefix_native.py build (CP-SAT), for call_isolated."""
+    from scripts.research.prefix_native import build
+
+    Path(out).mkdir(parents=True, exist_ok=True)
+    row = build(groups, rounds, variant, dtime, Path(out), workers)
+    kernel = Path(out) / f"h10-b{8 * groups}-r{rounds}-{variant}.kernel.json"
+    row["instrs"] = json.loads(kernel.read_text())["instrs"]
+    return row
+
+
+def _round_prefix(public: int, batch: int, rounds: int, variant: str):
+    groups = batch // VLEN_WORDS
+
+    def run(ctx: Context) -> Outcome:
+        row = cached_prefix_slice(public, groups, rounds, ctx.out)
+        # The reference is the best of its programs: original order, greedy reschedule and the CP-SAT
+        # schedule of the slice graph (OPTIMAL there means optimal for the tape's own scratch allocation).
+        solved_ref = row.get("cpsat") or {}
+        programs = {"original": row["original_bundles"], "rescheduled": row["rescheduled_bundles"]}
+        cycles = {"original": row["original"]["cycles"], "rescheduled": row["rescheduled"]["cycles"]}
+        if solved_ref.get("bundles"):
+            programs["cpsat"], cycles["cpsat"] = solved_ref["bundles"], solved_ref["cycles"]
+        kind = min(cycles, key=lambda k: (cycles[k], k != "original"))
+        reference = Program.from_bundles(
+            programs[kind],
+            ctx,
+            f"values[0:{batch}] after {rounds} rounds vs the frozen reference on the full b256 image, "
+            f"{row['check_seeds'][2]} inputs; slice closure sampled ({row['traced_inputs']} traced inputs)",
+            cycles=cycles[kind],
+            solver_status=solved_ref.get("status", "") if kind == "cpsat" else "",
+            note=f"{public} slice ({row['kept_slots']} slots) + stores, {kind} program (original order "
+            f"{cycles['original']}, greedy reschedule {cycles['rescheduled']}"
+            + (
+                f", CP-SAT {solved_ref['status']} {solved_ref.get('cycles')} (bound {solved_ref['bound']:.0f}, "
+                f"{solved_ref['deterministic_time']:.2f} dtime of {solved_ref['budget']}, {solved_ref['workers']} workers)"
+                if solved_ref
+                else ""
+            )
+            + f"); restore constant {row['restore_constant']:#x}",
+        )
+        bounds = [Bound(row["graph_critical_path"], "reference slice graph (kept addresses)", "longest latency path")]
+        renamed = row.get("renamed") or {}
+        if renamed.get("status") == "OPTIMAL":
+            bounds.append(
+                Bound(
+                    int(renamed["bound"]),
+                    "reference slice ops renamed (value edges only: any scratch/memory allocation)",
+                    "CP-SAT OPTIMAL",
+                )
+            )
+        elif renamed.get("critical_path"):
+            bounds.append(
+                Bound(
+                    renamed["critical_path"], "reference slice ops renamed (value edges only)", "longest latency path"
+                )
+            )
+        if solved_ref.get("status") == "OPTIMAL":
+            bounds.append(Bound(int(solved_ref["bound"]), "reference slice graph (kept addresses)", "CP-SAT OPTIMAL"))
+        solver = ctx.native_cpsat
+        if variant == "base":
+            native_row = call_isolated(
+                "scripts.reduced_ladder:native_cold_row",
+                10,
+                batch,
+                rounds,
+                "base",
+                str(ctx.out / "reduced-full"),
+                solver.generator_flags() if solver else None,
+            )
+            log = Path(native_row["log"]) if native_row.get("log") else None
+            how = "reduced_full_kernels base emission"
+        else:
+            if solver is None:
+                raise RuntimeError("prefix native variants are built with CP-SAT only (--native-cpsat)")
+            log = ctx.out / "prefix-native" / f"h10-b{batch}-r{rounds}-{variant}.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            native_row = call_isolated(
+                "scripts.reduced_ladder:prefix_native_row",
+                groups,
+                rounds,
+                variant,
+                str(ctx.out / "prefix-native"),
+                solver.dtime,
+                solver.workers,
+                log=log,
+            )
+            if not native_row.get("proved"):
+                raise RuntimeError("native kernel not PROVED by the dataflow replay")
+            how = f"scripts/research/prefix_native.py {variant}"
+        status, solved, cost = native_cpsat_result(
+            ctx, native_row.get("schedule_cycles"), native_row.get("lb_cycles"), log
+        )
+        native = Program.from_bundles(
+            native_row["instrs"],
+            ctx,
+            "PROVED + PASSED (values only), both layouts",
+            cycles=native_row["cycles"],
+            solver_status=status,
+            note=f"{how}, " + (solver.describe() if solver else "greedy") + (f"; {cost}" if cost else ""),
+        )
+        return Outcome(native=native, reference=reference, bounds=bounds + solved)
+
+    return run
+
+
+_SETUP_MODES = {
+    "alone": "cycles until every live-out is ready, fragment alone",
+    "lane-bound": "fragment + 60 x window pool lanes (a window with no idle lane)",
+    "lane+load-bound": "fragment + 60 x window pool lanes + 2 x window LOAD ops",
+}
+for _frag, _ref, _kind, _modes in (
+    ("addr-arms", "880-staged/w1", "public-motif", ("lane-bound", "lane+load-bound")),
+    ("all-broadcasts", "864-header-derived", "public-motif", ("alone", "lane+load-bound")),
+    ("cached-pairs", "pair-high-bcast", "semantic-spec", ("lane-bound",)),
+):
+    for _mode in _modes:
+        register(
+            Rung(
+                name=f"setup/{_frag}/{_mode}",
+                family="setup-fragment",
+                interface=f"live-outs: {_frag} vectors of the 895 (scratch); live-ins: frozen memory image, scratch zero",
+                machine="full 12/6/2/2/1",
+                contract=(
+                    "FragmentMemory: memory immutable except one writable staging window, the last 8 words "
+                    "of the index array (legal only under values-only output); live-outs equal the 895's "
+                    "own broadcast values (replay); seeds 123, 9241"
+                    if _frag == "addr-arms"
+                    else "FragmentMemory: memory immutable, scratch live-outs equal the 895's own broadcast "
+                    "values (replay); seeds 123, 9241"
+                ),
+                native_how="895 SSA cone of the live-outs, op for op, 895 const/add_imm encodings; list-scheduled",
+                reference_how=f"{_ref} lowering (scripts/research/setup_fragment.py); list-scheduled",
+                reference_kind=_kind,
+                native_kind="research-synth",
+                run=_setup(_frag, "native", _ref, _mode),
+                cost="medium" if _mode == "alone" else "light",
+                doc="docs/research/broadcast-constant-setup.md",
+            )
+        )
+
+
+PAIR_BUILD_FLAGS = [
+    "--rounds",
+    "4",
+    "--batch-size",
+    "64",
+    "--use-greedy",
+    "--cached-select",
+    "bits-flow",
+    "--tree-reduce-max-depth",
+    "2",
+    "--merge-hash-stages",
+    "--index-form",
+    "mirrored",
+    "--select-bit-source",
+    "path",
+    "--transform",
+    "coalesce-loads",
+    "--cached-pair-high",
+    "broadcast",
+    "--validate",
+    "-q",
+]
+
+
+def _setup_pairs_build(ctx: Context) -> Outcome:
+    """Native side emitted by the compiler (a reduced build), not read from the 895's graph."""
+    from scripts.research import setup_fragment as sf
+
+    kernel, ssa = SETUP_895 / "895.kernel.json", SETUP_895 / "895.ssa.json"
+    if not kernel.exists() or not ssa.exists():
+        raise MissingInput(f"{kernel} / {ssa} absent (docs/research/broadcast-constant-setup.md, Reproduce)")
+    import importlib.util
+
+    if importlib.util.find_spec("scheduler_rs") is None:
+        raise MissingInput("scheduler_rs is not installed (./scripts/build_scheduler_rs.sh --release)")
+    from kernel_build_args import EMISSION_DEFAULTS
+
+    if "cached_pair_high" not in EMISSION_DEFAULTS:
+        raise MissingInput("needs --cached-pair-high (PR #257)")
+    ctx.out.mkdir(parents=True, exist_ok=True)
+    b_ssa, b_kernel = ctx.out / "pairs_build.ssa.json", ctx.out / "pairs_build.kernel.json"
+    log = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            *PAIR_BUILD_FLAGS,
+            "--output-json",
+            str(b_ssa),
+            "--save-kernel",
+            str(b_kernel),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if log.returncode or "PROVED" not in log.stdout or "PASSED" not in log.stdout:
+        raise RuntimeError(f"reduced pair build failed or not PROVED/PASSED:\n{log.stdout[-2000:]}{log.stderr[-2000:]}")
+    res = sf.run_fragment("cached-pairs", kernel, ssa, cpsat=False, build=(b_ssa, b_kernel))
+    lows = {lw["lowering"]: lw for lw in res["lowerings"]}
+
+    def prog(name):
+        lw = lows[name]
+        m = lw["lane-bound"]
+        return Program.from_bundles(
+            m["bundles"],
+            ctx,
+            m["checked"],
+            cycles=m["cycles"],
+            note=f"{lw['lanes']} arithmetic lanes; {lw['note']}; bound {m['lower_bound']}",
+        )
+
+    return Outcome(
+        native=prog("native-build"),
+        reference=prog("pair-high-bcast"),
+        bounds=[
+            Bound(
+                lows[n]["lane-bound"]["lower_bound"],
+                f"{n} op list (fixed ops, any schedule)",
+                "max(critical path, engine ops / width, lanes / 60)",
+            )
+            for n in ("native-build", "pair-high-bcast")
+        ],
+        note=f"window {res['window']}; build: generate_ssa_kernel.py {' '.join(PAIR_BUILD_FLAGS)}",
+    )
+
+
+register(
+    Rung(
+        name="setup/cached-pairs-build/lane-bound",
+        family="setup-fragment",
+        interface="live-outs: base and high vectors of the 3 depth-1/2 leaf pairs (scratch); live-ins: frozen memory image",
+        machine="full 12/6/2/2/1",
+        contract="FragmentMemory: memory immutable, scratch live-outs equal the 895's pair values (replay, both seeds)",
+        native_how="pair-arm cone of a reduced compiler build (r4/b64 bits-flow, coalesce-loads), PROVED and PASSED",
+        reference_how="pair-high-bcast hand lowering of the 895's arms",
+        reference_kind="semantic-spec",
+        native_kind="research-synth",
+        run=_setup_pairs_build,
+        cost="medium",
+        doc="docs/research/broadcast-constant-setup.md",
+    )
+)
+
+
+VLEN_WORDS = 8
+PREFIX_VARIANTS = {
+    "base": "reduced_full_kernels base emission",
+    "base-transforms": (
+        "base emission + --transform coalesce-loads, pure-cse, vector-constants, header-read, pointer-increments "
+        "(the 891 recipe's shape-free load/constant transforms), --memory-contract graded"
+    ),
+    "recipe891": "the 891 recipe truncated to these rounds and groups (scripts/research/prefix_native.py)",
+}
+for _public, _batch, _rounds, _variant in itertools.product((880, 864, 865), (8, 32), (3, 4), PREFIX_VARIANTS):
+    register(
+        Rung(
+            name=f"prefix/h10-b{_batch}-r{_rounds}/vs-{_public}" + ("" if _variant == "base" else f"/{_variant}"),
+            family="round-prefix",
+            # The public slice overwrites header words, so the rung compares under graded.
+            memory_contract="graded",
+            interface=(
+                f"cold h10 kernel, {_rounds} rounds on {_batch} items: tree + values[0:{_batch}] (zero indices) "
+                f"-> values[0:{_batch}] after {_rounds} rounds"
+            ),
+            machine="full 12/6/2/2/1",
+            contract=(
+                "values only. Native: its own batch-{b} graded layout, input frame preserved. Reference: the "
+                "public tape's fixed b256 frozen addresses (items >= {b} ignored); the public slice "
+                "OVERWRITES input memory (header words), which the native contract does not allow"
+            ).format(b=_batch),
+            native_how=f"generate_ssa_kernel.py --rounds {_rounds}, {PREFIX_VARIANTS[_variant]}",
+            reference_how=(
+                f"scripts/research/prefix_slice.py: the {_public} tape cut to rounds 0..{_rounds - 1}, groups "
+                f"0..{_batch // 8 - 1}, state stored back to values (restore constant XORed in), the shorter "
+                "of original order, a greedy reschedule and a CP-SAT schedule of the slice graph "
+                '("slice+stores")'
+            ),
+            reference_kind="public-slice",
+            native_kind="compiler",
+            run=_round_prefix(_public, _batch, _rounds, _variant),
+            cost="medium",
+            owner="W1",
+            doc="docs/research/reduced-ladder.md",
+        )
+    )
 
 
 # ============================================================================
@@ -1243,9 +1832,6 @@ EXTERNAL = (
     ),
     ("startup/8", "W2", "PR #241 / #252", "R30 header read, R35 pointer increments", "not started"),
     ("drain/8", "W3", "PR #254 + tail reallocation", "R28 hash-tail fold, tail scratch reallocation", "not started"),
-    ("setup/cached-pairs", "NW-B", "PR #257", "cached-pair setup fix", "compiler emits it"),
-    ("setup/all-broadcasts", "NW-B", "PR #251", "R32 vector constants from a ones vector", "not started"),
-    ("setup/addr-arms", "NW-B", "PR #251", "", "not started"),
     ("hash-tail/fragment", "W3", "PR #253", "R28 hash-tail fold", "not started"),
 )
 
@@ -1307,7 +1893,13 @@ annotate("shallow/d0-d2", owner="W4")
 annotate("deep/d5-d9-readout", owner="W5")
 annotate("d10/scalar-payload", owner="W6")
 annotate("hash/boundary-c5-tail", owner="W3")
-annotate("nwa", owner="W8", fix="R29 bilinear address, R31 signed offset, R33")
+annotate("nwa", owner="W8")
+annotate(
+    "nwa/",
+    fix="overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287)",
+)
+annotate("nwa-loaded/", fix="R29 bilinear address, R31 signed offset, R33")
+annotate("setup/", owner="NW-B", fix="per-constant vector-constant choice in CP-SAT (#290, #293)")
 for _name, _rung in RUNGS.items():
     if "/generic-vs-" in _name:
         _rung.fix = "Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan)"
@@ -1332,7 +1924,7 @@ def run_child(name: str, ctx: Context) -> dict:
     rung = RUNGS[name]
     if rung.run is None:
         raise SystemExit(f"{name} is a placeholder: nothing to run")
-    ctx = Context(out=ctx.out, cases=ctx.cases, machine=rung.machine)
+    ctx = Context(out=ctx.out, cases=ctx.cases, machine=rung.machine, native_cpsat=ctx.native_cpsat)
     started = time.monotonic()
     try:
         outcome = rung.run(ctx)
@@ -1358,6 +1950,19 @@ def run_child(name: str, ctx: Context) -> dict:
     }
 
 
+def native_cpsat_args(solver: NativeCpsat) -> list[str]:
+    return [
+        "--native-cpsat",
+        str(solver.dtime),
+        "--native-cpsat-workers",
+        str(solver.workers),
+        "--native-cpsat-symmetry-rows",
+        solver.symmetry_rows,
+        "--native-cpsat-disable",
+        solver.disable,
+    ]
+
+
 def run_isolated(name: str, ctx: Context) -> dict:
     result_path = ctx.out / "rungs" / (name.replace("/", "__") + ".json")
     result_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1374,6 +1979,7 @@ def run_isolated(name: str, ctx: Context) -> dict:
         str(ctx.cases),
         "--child-result",
         str(result_path),
+        *(native_cpsat_args(ctx.native_cpsat) if ctx.native_cpsat else []),
     ]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if proc.returncode or not result_path.exists():
@@ -1480,7 +2086,7 @@ def deficiencies(results: dict) -> list[tuple]:
             rows.append((1, 0, name, rung, status))
         elif status == "NOT RUN":
             rows.append((2, 0, name, rung, "unknown (not run at this revision)"))
-        elif status.startswith("HAND-WRITTEN ") and status.split()[1] in PASSING:
+        elif status.split()[0] in NATIVE_LABELS.values() and status.split()[1] in PASSING:
             rows.append((3, 0, name, rung, status))
         elif status.split()[0] not in PASSING and status != "NO-REFERENCE":
             rows.append((2, 0, name, rung, status))
@@ -1561,7 +2167,9 @@ def rung_catalogue() -> str:
         for rung in (r for r in RUNGS.values() if r.family == family):
             lines.append(
                 f"- **`{rung.name}`** ({rung.cost}). Interface: {rung.interface}. Contract: "
-                f"{rung.contract}. Native ({rung.native_kind}): {rung.native_how}. "
+                f"{rung.contract}."
+                + (f" Memory contract: `{rung.memory_contract}`." if rung.memory_contract else "")
+                + f" Native ({rung.native_kind}): {rung.native_how}. "
                 f"Reference ({rung.reference_kind}): {rung.reference_how}."
                 + (f" Needs: {rung.needs}." if rung.needs else "")
                 + (f" Doc: `{rung.doc}`." if rung.doc else "")
@@ -1587,12 +2195,14 @@ Issue counts are ALU/VALU/LOAD/STORE/FLOW slots issued. Each row was measured at
 
 **Verdicts.** A rung is closed only when the compiler matches the reference, so only a bare `MATCH` or
 `BEAT by N` (compiler-built native, public or semantic reference, proved timing on both sides) is a pass.
-`HAND-WRITTEN ...`: the native side is a research synthesizer (`research-synth`: hand-modelled forms and a Python
-CP-SAT solve) or a hand emitter (`hand-emitter`), not the compiler; it shows that such a program exists.
+`RESEARCH-SYNTH ...`: the native side is a research synthesizer (`research-synth`: hand-modelled forms and a Python
+CP-SAT solve), not the compiler; `HAND-WRITTEN ...`: a hand emitter (`hand-emitter`). Either shows that such a program
+exists, not that the compiler emits it.
 `CONTROL-ONLY ...`: the reference is a deliberately serial re-implementation (`serial-control`), so the result is
 not a native-vs-public measurement. `SLICE-ONLY ...`: the reference is a sampled slice of a public tape, run in the
 shorter of its original order and a research reschedule (`public-slice`), not the public program itself. `NOT PROVED (...)`: a side's timing comes from a CP-SAT solve that did not
-return OPTIMAL within its limit (load-dependent), so no comparison is made. `REFUSED`: the native builder refused
+return OPTIMAL within its limit (load-dependent), or a saved result has no recorded solver status, so no
+comparison is made. `REFUSED`: the native builder refused
 the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. Reference kinds: `public-tape` (ops
 taken from a public kernel), `public-slice`, `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
 (reference semantics only), `serial-control`, `none`.
@@ -1678,7 +2288,27 @@ def main(argv=None) -> int:
     parser.add_argument("--family", action="append", help="run rungs of this family (repeatable)")
     parser.add_argument("--include-heavy", action="store_true", help="also run heavy rungs (coordinator OK first)")
     parser.add_argument("--cases", type=int, default=256, help="sampled cases for fragment rungs (default 256)")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help=f"results directory (default {DEFAULT_OUT}; with --native-cpsat {DEFAULT_OUT_CPSAT})",
+    )
+    parser.add_argument(
+        "--native-cpsat",
+        type=float,
+        metavar="DTIME",
+        default=None,
+        help="schedule compiler-built natives with CP-SAT (open model) at this deterministic-time "
+        "budget instead of the greedy; results go to their own directory",
+    )
+    parser.add_argument("--native-cpsat-workers", type=int, default=4)
+    parser.add_argument("--native-cpsat-symmetry-rows", choices=("checked", "none"), default="checked")
+    parser.add_argument(
+        "--native-cpsat-disable",
+        default=NativeCpsat.disable,
+        help="CP-SAT constraint groups to leave out (default: the two with known bugs)",
+    )
     parser.add_argument("--list", action="store_true", help="list rungs and exit")
     parser.add_argument("--markdown", action="store_true", help="print the table from saved results; run nothing")
     parser.add_argument("--write-doc", type=Path, help="write the results doc from saved results; run nothing")
@@ -1697,10 +2327,15 @@ def main(argv=None) -> int:
         parser.error("--cases must be positive")
     if args.rung and (args.family or args.prefix):
         parser.error("--rung names rungs exactly; it cannot be combined with --family or --prefix")
-    out = args.out.resolve()
+    native_cpsat = None
+    if args.native_cpsat is not None:
+        native_cpsat = NativeCpsat(
+            args.native_cpsat, args.native_cpsat_workers, args.native_cpsat_symmetry_rows, args.native_cpsat_disable
+        )
+    out = (args.out or (DEFAULT_OUT_CPSAT if native_cpsat else DEFAULT_OUT)).resolve()
 
     if args.child:
-        result = run_child(args.child, Context(out=out, cases=args.cases))
+        result = run_child(args.child, Context(out=out, cases=args.cases, native_cpsat=native_cpsat))
         args.child_result.write_text(json.dumps(result, indent=2) + "\n")
         return 0
     if args.list:
@@ -1720,7 +2355,7 @@ def main(argv=None) -> int:
         gated = gate_select(args)
         if args.fresh:
             runnable = [n for n in gated if RUNGS[n].run is not None]
-            run_rungs(runnable, out, args.cases, results)
+            run_rungs(runnable, out, args.cases, results, native_cpsat)
         return gate(gated, results)
     if args.markdown or args.write_doc:
         if args.write_doc:
@@ -1730,7 +2365,7 @@ def main(argv=None) -> int:
         return 0
 
     names = select(args)
-    run_rungs(names, out, args.cases, results)
+    run_rungs(names, out, args.cases, results, native_cpsat)
     print()
     print(markdown_table(results, names))
     return 0
@@ -1771,15 +2406,20 @@ def gate(names: list[str], results: dict, revision: str | None = None) -> int:
     return 1 if failed else 0
 
 
-def run_rungs(names: list[str], out: Path, cases: int, results: dict) -> None:
+def run_rungs(names: list[str], out: Path, cases: int, results: dict, native_cpsat: NativeCpsat | None = None) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    ctx = Context(out=out, cases=cases)
+    ctx = Context(out=out, cases=cases, native_cpsat=native_cpsat)
     revision = git_revision()
     for name in names:
         entry = run_isolated(name, ctx)
         # Each entry carries its own revision, cases and time: results.json is merged per rung,
         # so rows of one table can come from different runs.
-        entry.update(revision=revision, cases=cases, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        entry.update(
+            revision=revision,
+            cases=cases,
+            timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            native_scheduler=native_cpsat.describe() if native_cpsat else "greedy",
+        )
         results["rungs"][name] = entry
         results.pop("meta", None)  # a table-wide revision would mislabel rows from earlier runs
         (out / "results.json").write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")

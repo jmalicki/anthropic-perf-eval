@@ -7,7 +7,9 @@ Regions, resolved from the entry image's own header words, so the same names cov
     tree        n_nodes words at forest_values_p           input (forest values)
     indices     batch_size words at inp_indices_p          input; output under --full-output
     values      batch_size words at inp_values_p           input and output
-    extra_room  every word after the values                workspace (beyond the problem data)
+    extra_room  every word after the values                workspace, local8 only: the frozen7 image
+                                                           ends at the values (2,566 words at the
+                                                           benchmark size), so there it is empty
 
 Presets: ``frame-preserving`` (default: what native kernels rely on) and ``graded`` (exactly what
 the upstream harness observes: the output values).
@@ -56,6 +58,11 @@ class TreeHashBenchmark(ProblemInstance):
         "pointers-from-header": "forest_values_p, inp_indices_p, inp_values_p are read from header words 4-6",
         "word-values": "every memory word is a 32-bit unsigned value",
     }
+
+    def region_exists(self, region, layout):
+        # upstream build_mem_image assigns the values with mem[inp_values_p:] = values, which
+        # truncates the image at the end of the values: no extra room on the frozen layout
+        return not (region == EXTRA_ROOM and layout == "frozen7")
 
     def resolve_precondition(self, name, shape):
         if name != HEADER_MATCHES_SHAPE:

@@ -1751,6 +1751,10 @@ def main(argv=None):
         from scripts import emission_shared_route
 
         return emission_shared_route.main(argv[1:])
+    if argv[:1] == ["solve"] and any(a == "--judge" or a.startswith("--judge=") for a in argv):
+        from scripts import stage1_judge  # opt-in Stage 1 valid-bound judge (promotion step c)
+
+        return stage1_judge.main(argv[1:])
     if argv[:1] == ["refine"]:
         from scripts import emission_refine
 

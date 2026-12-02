@@ -390,3 +390,62 @@ def test_binding_builds_a_declared_reduced_kernel_and_rejects_a_mismatched_recor
     mismatched["preconditions"]["header-matches-shape"]["batch_size"] = 256
     with pytest.raises(ValueError, match="but this build is"):
         build_tick_tock_kernel_ssa(**(kwargs | {"memory_contract": json.dumps(mismatched)}))
+
+
+# ---------------------------------------------------------------- extra room per layout ----
+
+
+def writes_extra_room():
+    """The witness, then a store of 999 into the first word after the values, addressed from header
+    word 6 (inp_values_p) + batch_size, as a kernel would."""
+    P, OFF, Q = 1503, 1504, 1505
+    return witness() + [
+        {"load": [("const", A, 6), ("const", OFF, 256)]},
+        {"load": [("load", P, A), ("const", V, 999)]},
+        {"alu": [("+", Q, P, OFF)]},
+        {"store": [("store", Q, V)]},
+    ]
+
+
+def test_extra_room_is_empty_on_frozen7():
+    from solver.memory_contract.benchmark import BENCHMARK
+
+    sizes = {}
+    for layout in BENCHMARK.layouts:
+        entry = BENCHMARK.entry(layout, 123, SHAPE)
+        sizes[layout] = (len(entry), len(BENCHMARK.ranges(layout, entry)["extra_room"]))
+        assert bool(sizes[layout][1]) == BENCHMARK.region_exists("extra_room", layout)
+    assert sizes["frozen7"] == (2566, 0) and sizes["local8"][1] > 0
+
+
+def test_extra_room_is_refused_on_frozen7_and_allowed_on_local8():
+    both = MemoryContract.parse(None)
+    assert both.absent_on("extra_room") == ("frozen7",)
+    assert not both.may_write("extra_room") and not both.may_borrow("extra_room")
+    with pytest.raises(ContractViolation, match="no words on layout frozen7"):
+        both.require_write("extra_room", what="a constant table")
+    assert both.to_json()["absent_regions"] == {"extra_room": ["frozen7"]}
+    local = MemoryContract.parse("frame-preserving,layouts=local8")
+    assert local.may_write("extra_room") and "absent_regions" not in local.to_json()
+    local.require_write("extra_room")
+    # a stale record (absent regions that do not follow from its layouts) is refused
+    with pytest.raises(ValueError, match="absent_regions"):
+        MemoryContract.parse({**local.to_json(), "absent_regions": {"extra_room": ["frozen7"]}})
+    # the validator: the store lands outside the frozen7 image, and is fine on local8
+    framed = run_and_check(writes_extra_room(), observe_indices(both, True), shape=SHAPE)
+    assert not framed["ok"] and any("frozen7" in v and "execution failed" in v for v in framed["violations"])
+    report = run_and_check(writes_extra_room(), observe_indices(local, True), shape=SHAPE)
+    assert report["ok"], report["violations"]
+    assert report["samples"][0]["effects"]["extra_room"]["changed"] == 1
+
+
+def test_binding_rejects_a_record_with_stale_absent_regions():
+    from kernel_build_args import args_to_build_kwargs
+    from scheduler_rs import build_tick_tock_kernel_ssa
+
+    kwargs = args_to_build_kwargs(None, forest_height=3, batch_size=16, rounds=2, use_greedy=True, use_git_sha=False)
+    record = json.loads(kwargs["memory_contract"])
+    assert record["absent_regions"] == {"extra_room": ["frozen7"]}
+    record["absent_regions"] = {}
+    with pytest.raises(ValueError, match="absent regions"):
+        build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False, "memory_contract": json.dumps(record)}))
