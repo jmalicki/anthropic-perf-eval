@@ -1811,6 +1811,16 @@ impl SsaOp {
         self.dep_ids.iter().copied().filter(|d| !self.vselect_only_deps.contains(d))
     }
 
+    /// Dependencies for the selected encoding. A delta select on the FMA form reads its
+    /// delta in place of the true arm. Other ops and the vselect form use `dep_ids`.
+    pub fn deps_of_chosen_form(&self, on_fma: bool) -> impl Iterator<Item = usize> + '_ {
+        self.dep_ids
+            .iter()
+            .copied()
+            .filter(move |d| !(on_fma && self.vselect_only_deps.contains(d)))
+            .chain(self.fma_only_deps.iter().copied().filter(move |_| on_fma))
+    }
+
     /// The true arm of a SelectChoice with a precomputed delta, when only its vselect form
     /// reads it: the multiply-add form computes `cond * delta + false` and never reads the true
     /// arm. None when the op is no such select, or reads the same value otherwise (as its

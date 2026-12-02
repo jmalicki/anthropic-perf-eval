@@ -8016,13 +8016,14 @@ mod delta_select_true_arm_tests {
     use crate::types::{Opcode, SelectChoiceEncoding, SsaOp};
     use std::collections::HashSet;
 
-    /// const -> {base, delta, cond} broadcasts -> high = base + delta -> select -> sink.
+    /// Constants -> {base, delta, cond} broadcasts -> high = base + delta -> select -> sink.
     fn program() -> (Vec<SsaOp>, usize) {
         let mut emit = SsaEmitContext::new();
         let s = emit.emit_const(5);
+        let one = emit.emit_const(1);
         let base = emit.emit_vbroadcast_force(s);
         let delta = emit.emit_vbroadcast_force(s);
-        let cond = emit.emit_vbroadcast_force(s);
+        let cond = emit.emit_vbroadcast_force(one);
         let high = emit.emit_valu(Opcode::Add, base, delta);
         let sel = emit.emit_select_choice_shared_delta(cond, high, delta, base);
         let _sink = emit.emit_valu(Opcode::Xor, sel, cond);
@@ -8108,6 +8109,34 @@ mod delta_select_true_arm_tests {
     }
 
     #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_delta_broadcast_survives_elimination_with_shifted_true_arm() {
+        let (ops, select) = program();
+        let high = ops.iter().find(|op| op.opcode == Opcode::Add).unwrap().id;
+        let delta = *ops[select].fma_only_deps.iter().next().unwrap();
+        let result = schedule_ssa_cpsat(
+            &ops,
+            SsaCpsatConfig {
+                enable_valu_shift: true,
+                enable_vbroadcast_elimination: true,
+                valu_shift_mode: ValuShiftMode::ForceAlu,
+                select_choice_mode: SelectChoiceMode::ForceFma,
+                time_limit_secs: 10.0,
+                verbose: false,
+                ..Default::default()
+            },
+            SsaCpsatHints::default(),
+            None,
+        )
+        .expect("CP-SAT solve succeeds")
+        .expect("the shifted true arm and FMA form can be scheduled");
+
+        assert!(result.shifted_ops.contains(&high));
+        assert_eq!(result.select_choice_encoding[&ops[select].id], SelectChoiceEncoding::Fma);
+        assert!(!result.eliminated_vbroadcast_ops.contains(&delta), "the FMA reads the delta broadcast");
+    }
+
+    #[cfg(feature = "cpsat")]
     fn solve(mode: SelectChoiceMode) -> SsaCpsatResult {
         let (ops, _) = program();
         schedule_ssa_cpsat(
@@ -8130,6 +8159,8 @@ mod delta_select_true_arm_tests {
     #[cfg(feature = "cpsat")]
     #[test]
     fn test_fma_form_of_a_delta_select_does_not_wait_for_its_true_arm() {
+        use crate::schedule_constraints::{check_schedule_constraints, ScheduleConstraint};
+
         let (ops, select) = program();
         let vselect = solve(SelectChoiceMode::ForceVselect);
         assert_eq!(vselect.makespan, 5, "const, broadcasts, high, vselect, sink");
@@ -8139,6 +8170,19 @@ mod delta_select_true_arm_tests {
         assert!(matches!(free.select_choice_encoding.get(&ops[select].id), Some(SelectChoiceEncoding::Fma)));
         let high = ops.iter().position(|o| o.opcode == Opcode::Add).unwrap();
         assert!(free.cycle_assignments[select] <= free.cycle_assignments[high]);
+
+        let delta = ops.iter().position(|o| ops[select].fma_only_deps.contains(&o.id)).unwrap();
+        for (result, required, omitted) in [(&vselect, high, delta), (&free, delta, high)] {
+            let predecessors: HashSet<_> = result.schedule_constraints.iter().filter_map(|row| match row {
+                ScheduleConstraint::Precedence { consumer_idx, dep_idx, .. } if *consumer_idx == select => Some(*dep_idx),
+                _ => None,
+            }).collect();
+            assert!(predecessors.contains(&required));
+            assert!(!predecessors.contains(&omitted));
+            check_schedule_constraints(&ops, &result.cycle_assignments, &result.shifted_alu_cycles, &result.schedule_constraints)
+                .expect("the exported constraints accept the solver's schedule");
+        }
+
         // The chosen form's edges hold (delta before the select; the true arm free).
         crate::cpsat_scheduler::validation::verify_all_raw_precedence(
             &ops,

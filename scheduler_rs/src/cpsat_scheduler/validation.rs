@@ -597,22 +597,6 @@ pub(crate) fn try_validate_ssa_slot_limits(
 /// A shifted consumer executes as VLEN scalar ops at `shifted_alu_cycles[consumer]`, so each of
 /// those lane cycles is checked as well: against the producer's visible cycle, or lane by lane
 /// when the producer is shifted too (lane i reads only the producer's lane i).
-/// The data edges op `op` must respect under the encoding the schedule chose: a delta
-/// SelectChoice on the multiply-add form does not read its true arm (`vselect_only_deps`) but
-/// reads its delta (`fma_only_deps`); every other op, and the vselect form, all of `dep_ids`.
-#[cfg(feature = "cpsat")]
-fn deps_of_chosen_form<'a>(
-    op: &'a SsaOp,
-    select_choice_encoding: &HashMap<usize, SelectChoiceEncoding>,
-) -> impl Iterator<Item = usize> + 'a {
-    let on_fma = matches!(select_choice_encoding.get(&op.id), Some(SelectChoiceEncoding::Fma));
-    op.dep_ids
-        .iter()
-        .copied()
-        .filter(move |d| !(on_fma && op.vselect_only_deps.contains(d)))
-        .chain(op.fma_only_deps.iter().copied().filter(move |_| on_fma))
-}
-
 #[cfg(feature = "cpsat")]
 pub(crate) fn verify_all_raw_precedence(
     ops: &[SsaOp],
@@ -625,7 +609,7 @@ pub(crate) fn verify_all_raw_precedence(
     let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(idx, op)| (op.id, idx)).collect();
     for (consumer_idx, op) in ops.iter().enumerate() {
         let consumer_cycle = times.cycle(consumer_idx);
-        for dep_id in deps_of_chosen_form(op, select_choice_encoding) {
+        for dep_id in op.deps_of_chosen_form(times.on_fma_path(consumer_idx)) {
             let Some(&producer_idx) = id_to_idx.get(&dep_id) else {
                 continue;
             };
@@ -816,7 +800,7 @@ pub(crate) fn verify_select_choice_fma_consumer_precedence(
     let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(idx, op)| (op.id, idx)).collect();
     for (consumer_idx, op) in ops.iter().enumerate() {
         let consumer_cycle = times.cycle(consumer_idx);
-        for dep_id in deps_of_chosen_form(op, select_choice_encoding) {
+        for dep_id in op.deps_of_chosen_form(times.on_fma_path(consumer_idx)) {
             let Some(&producer_idx) = id_to_idx.get(&dep_id) else {
                 continue;
             };

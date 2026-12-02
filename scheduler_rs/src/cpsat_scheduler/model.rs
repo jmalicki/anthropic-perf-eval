@@ -419,6 +419,7 @@ pub(crate) fn one_form_readers(
 ///
 /// A vbroadcast qualifies when it has exactly one producer, that producer is not a VALU op
 /// (so it is a scalar the shifted readers can read directly), and every reader is shiftable.
+/// Include readers from both select forms, since an FMA may still need the broadcast vector.
 ///
 /// # Returns
 /// (vbroadcast index, scalar producer index, shiftable readers in index order) per
@@ -431,7 +432,7 @@ fn find_eliminable_vbroadcasts(
 ) -> Vec<(usize, usize, Vec<usize>)> {
     let mut consumers_of: HashMap<usize, Vec<usize>> = HashMap::new();
     for (idx, op) in ops.iter().enumerate() {
-        for &dep_id in &op.dep_ids {
+        for &dep_id in op.dep_ids.iter().chain(&op.fma_only_deps) {
             consumers_of.entry(dep_id).or_default().push(idx);
         }
     }
