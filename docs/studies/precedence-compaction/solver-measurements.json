@@ -493,5 +493,73 @@
         "num_integer_propagations": 2171477
       }
     }
-  ]
+  ],
+  "full_search_pair": {
+    "stock": {
+      "arm": "full",
+      "best_bound": 886.0,
+      "bound_scope": "full cutoff model",
+      "choice_variables_pinned": 0,
+      "config": {
+        "dtime": 30.0,
+        "linearization_level": 0,
+        "seed": 1,
+        "stop_after_first_solution": true,
+        "wall": 1200.0,
+        "workers": 1
+      },
+      "cutoff": 928,
+      "deterministic_s": 5.27132752251159,
+      "elapsed_s": 590.658090500001,
+      "fixed_ops": 0,
+      "free_ops": 13203,
+      "hint_makespan": 929,
+      "model_sha256": "0c9666861574547a74517e22ecedfdc2e2c62e0a743cfb04b0221f20f37dd60d",
+      "num_branches": 52741,
+      "num_conflicts": 0,
+      "objective": 928.0,
+      "ortools": "9.15.6755",
+      "pinned_variables": 0,
+      "python": "3.11.14",
+      "solution_makespan": 928,
+      "status": "FEASIBLE",
+      "suffix_start": null,
+      "suffix_width": null,
+      "tightened_issue_domains": 0,
+      "wall_s": 590.6099280000001
+    },
+    "compact": {
+      "arm": "full",
+      "best_bound": 886.0,
+      "bound_scope": "full cutoff model",
+      "choice_variables_pinned": 0,
+      "config": {
+        "dtime": 30.0,
+        "linearization_level": 0,
+        "seed": 1,
+        "stop_after_first_solution": true,
+        "wall": 1200.0,
+        "workers": 1
+      },
+      "cutoff": 928,
+      "deterministic_s": 5.1683759825061415,
+      "elapsed_s": 595.3480895419998,
+      "fixed_ops": 0,
+      "free_ops": 13203,
+      "hint_makespan": 929,
+      "model_sha256": "e4c9341fee286a8b4d60102fa7762b13bc46d76f6b8c68f29f4f1701bf081b7a",
+      "num_branches": 52741,
+      "num_conflicts": 0,
+      "objective": 928.0,
+      "ortools": "9.15.6755",
+      "pinned_variables": 0,
+      "python": "3.11.14",
+      "solution_makespan": 928,
+      "status": "FEASIBLE",
+      "suffix_start": null,
+      "suffix_width": null,
+      "tightened_issue_domains": 0,
+      "wall_s": 595.317216
+    }
+  }
 }
