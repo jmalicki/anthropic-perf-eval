@@ -1472,7 +1472,7 @@ def prefix_native_row(groups: int, rounds: int, variant: str, out: str, dtime: f
     return row
 
 
-def _prefix(public: int, batch: int, rounds: int, variant: str):
+def _round_prefix(public: int, batch: int, rounds: int, variant: str):
     groups = batch // VLEN_WORDS
 
     def run(ctx: Context) -> Outcome:
@@ -1727,7 +1727,7 @@ for _public, _batch, _rounds, _variant in itertools.product((880, 864, 865), (8,
             ),
             reference_kind="public-slice",
             native_kind="compiler",
-            run=_prefix(_public, _batch, _rounds, _variant),
+            run=_round_prefix(_public, _batch, _rounds, _variant),
             cost="medium",
             owner="W1",
             doc="docs/research/reduced-ladder.md",

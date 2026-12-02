@@ -67,7 +67,7 @@ def test_only_compiler_built_natives_are_marked_compiler():
         if name.startswith("packet-machine/"):
             assert rung.native_kind == "hand-emitter", name
         if rung.native_kind == "compiler":
-            assert name.startswith(("cold/", "public-bank/")) or "/generic-vs-" in name, name
+            assert name.startswith(("cold/", "public-bank/", "prefix/")) or "/generic-vs-" in name, name
         if rung.family == "external":
             assert rung.native_kind == "none", name
         # nwa/*/today-*: compiler ops sliced from the 895 tape and re-timed by a Python CP-SAT solve
