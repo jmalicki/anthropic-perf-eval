@@ -1,0 +1,86 @@
+"""Variants of an exported model for proof-difficulty ablation (small shapes).
+
+- ``sorted-lanes``: lane_0 <= ... <= lane_7 for every shiftable op's scalar alternative (D: removes
+  only the 8! lane permutations; `--cpsat-lane-model sorted`, proofs in verification/lane_model.py;
+  valid while no row ties a lane to a lane-specific producer, which tests/test_cpsat_lane_model.py
+  checks for the real model).
+- ``no-scratch``: drop the scratch cumulative (a RELAXATION: diagnosis only; its optimum is a bound,
+  its schedules may be infeasible).
+- ``fix-enc``: fix SelectChoice and shift literals to a given solution (a RESTRICTION: diagnosis
+  only; tells whether the encoding choice is what makes the proof hard).
+- ``lb=L``: makespan >= L (valid when L is a certified bound).
+
+Usage: make_variant.py MODEL.pb OUT.pb --variants sorted-lanes,no-scratch [--solution SOL.json] [--lb L]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(__file__))
+from cpsat_proto_ops import (  # noqa: E402
+    drop_named_constraints,
+    index_ops,
+    load_model,
+    save_model,
+    select_fma_literals,
+    set_domain,
+)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("model")
+    ap.add_argument("out")
+    ap.add_argument("--variants", default="")
+    ap.add_argument("--solution")
+    ap.add_argument("--lb", type=int)
+    a = ap.parse_args()
+    m = load_model(a.model)
+    ops, names = index_ops(m)
+    vs = set(filter(None, a.variants.split(",")))
+    notes = []
+    if "sorted-lanes" in vs:
+        n = 0
+        for ov in ops.values():
+            for x, y in zip(ov.lanes, ov.lanes[1:]):
+                c = m.constraints.add()
+                c.name = f"lane_sorted_{ov.idx}"
+                c.linear.vars.extend([y, x])
+                c.linear.coeffs.extend([1, -1])
+                c.linear.domain.extend([0, 2**62])
+                n += 1
+        notes.append(f"{n} lane-order rows")
+    if "no-scratch" in vs:
+        notes.append(f"dropped {drop_named_constraints(m, ('cumul_scratch',))} scratch cumulative")
+    if "fix-enc" in vs:
+        with open(a.solution) as f:
+            sol = json.load(f)
+        n = 0
+        for lit in select_fma_literals(m).values():
+            v = lit if lit >= 0 else -lit - 1
+            set_domain(m, v, sol[v], sol[v])
+            n += 1
+        for ov in ops.values():
+            if ov.shift is not None:
+                set_domain(m, ov.shift, sol[ov.shift], sol[ov.shift])
+                n += 1
+        # the solution becomes the hint
+        del m.solution_hint.vars[:]
+        del m.solution_hint.values[:]
+        m.solution_hint.vars.extend(range(len(sol)))
+        m.solution_hint.values.extend(sol)
+        notes.append(f"fixed {n} encoding literals from {a.solution}")
+    if a.lb is not None:
+        d = m.variables[names["makespan"]].domain
+        d[0] = max(d[0], a.lb)
+        notes.append(f"makespan >= {a.lb}")
+    save_model(m, a.out)
+    print(f"wrote {a.out}: " + "; ".join(notes))
+
+
+if __name__ == "__main__":
+    main()
