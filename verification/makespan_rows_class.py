@@ -31,13 +31,13 @@ Lemmas (expected UNSAT unless marked SAT):
   (tail(s) + lat)``. Base (a sink): ``max_cycle`` covers ``c``, ``comp`` and ``fma``
   unconditionally (model.rs:3655-3667), lanes are at most ``comp``.
 * MRC3-count: at most ``cap`` units per cycle in ``[a, b]`` gives ``units <= cap * (b - a + 1)``
-  (base and step of the induction over ``b``), and the rounding of the constant row.
+  (base and step of the induction over ``b``). The lemma also covers the constant row's
+  rounding and the joint per-cycle capacity ``VLEN * VALU + ALU``.
 * MRC4-op-work: ``op_work`` (makespan_rows.rs:331) is at most the units the op occupies on
   each engine for every literal value: a shiftable op, a SelectChoice on any path (Flow
   only; VALU work is left out), a ConstChoice in every mode (binary Load/AddImm, N-way Load,
-  AddImm, ALU derivations, forced), and ordinary ops on their own engine. The joint
-  VALU+ALU row uses ``min_work`` and the weighted capacity (RBC3 and RBC4 of
-  resource_bounds_class.py).
+  AddImm, ALU derivations, forced), and ordinary ops on their own engine. The same
+  lemma checks that ``min_work`` is a lower bound for each engine and the joint row.
 * MRC5-prefix-end: each finish term ``v`` of an op (issue, completion: ``early = 0``;
   ``fma``: ``early = 1``) satisfies ``M >= v + 1 + max(0, tail - early)``, so ``prefix_end_k =
   max of the finish terms`` satisfies ``makespan_ge_prefix_end_k`` (the term of the op that
@@ -56,8 +56,7 @@ induction over the reverse order with MRC2: every slot of o lies in ``[head(o), 
 tail(o)]`` (the multiply_add slot in ``[head + 1, M - tail]``, but its VALU work is not
 counted). (2) A window ``head >= t`` / ``tail >= q`` then holds its ops' slots in ``[t, M - 1 -
 q]``; MRC4 bounds the counted work by the occupied units, MRC3 by ``cap * (M - t - q)``: the
-constant row (with ``min_work``, RBC4 of resource_bounds_class.py proves the same table) and
-the literal rows. (3) The bucketed energy rows are the same count over ``[0, prefix_end_k]``
+constant row with ``min_work`` and the literal rows with ``op_work``. (3) The bucketed energy rows are the same count over ``[0, prefix_end_k]``
 and ``[suffix_start_k, M - 1]`` (MRC5, MRC6); the chain rows hold for a max / min over
 growing sets; the work sums are exact and within ``[0, max_total]`` (each ``op_work`` is
 non-negative).
@@ -211,16 +210,20 @@ def check_count(ctx=None):
     start = time.time()
     s = Solver(ctx=ctx)
     cap, a, b, units, n_b, w, length = (Int(x, ctx) for x in ("cap", "a", "b", "U", "n_b", "W", "L"))
-    step = Implies(
-        And(cap >= 0, b >= a - 1, units <= cap * (b - a + 1), n_b >= 0, n_b <= cap),
+    vlen, valu, alu, valu_cap, alu_cap = (Int(x, ctx) for x in ("VLEN", "valu", "alu", "valu_cap", "alu_cap"))
+    s.add(cap >= 1, b >= a - 1, units <= cap * (b - a + 1), n_b >= 0, n_b <= cap)
+    s.add(length >= 0, w >= 1, w <= cap * length)
+    s.add(vlen >= 1, valu >= 0, alu >= 0, valu <= valu_cap, alu <= alu_cap)
+    goal = And(
         units + n_b <= cap * (b + 1 - a + 1),
+        (w + cap - 1) / cap <= length,
+        vlen * valu + alu <= vlen * valu_cap + alu_cap,
     )
-    rounding = Implies(And(cap >= 1, length >= 0, w >= 1, w <= cap * length), (w + cap - 1) / cap <= length)
-    return _prove("MRC3-count", s, And(step, rounding), start)
+    return _prove("MRC3-count", s, goal, start)
 
 
 def check_op_work(ctx=None):
-    """MRC4: op_work <= occupied units, per engine, for every op kind and literal value."""
+    """MRC4: both work tables underestimate occupied units for every op kind and encoding."""
     start = time.time()
     s = Solver(ctx=ctx)
     vlen = Int("VLEN", ctx)
@@ -271,7 +274,16 @@ def check_op_work(ctx=None):
             kind == 3, If(const_mode == 1, 1, If(const_mode == 2, If(add_imm, 1, 0), If(const_mode == 3, n_imm, 0))), 0
         ),
     }
-    goal = And([And(work[e] >= 0, work[e] <= occ[e]) for e in work])
+    # min_work uses only unconditional work. A shiftable op still occupies VLEN units
+    # in the joint row, regardless of the engine it chooses.
+    minimum = {resource: If(kind == 0, work[resource], 0) for resource in work}
+    minimum_joint = If(Or(kind == 1, And(kind == 0, engine == 0, Not(eliminable))), vlen, minimum["alu"])
+    occupied_joint = vlen * occ["valu"] + occ["alu"]
+    goal = And(
+        *(And(work[e] >= 0, work[e] <= occ[e], minimum[e] >= 0, minimum[e] <= occ[e]) for e in work),
+        minimum_joint >= 0,
+        minimum_joint <= occupied_joint,
+    )
     return _prove("MRC4-op-work", s, goal, start)
 
 
@@ -324,7 +336,7 @@ MAKESPAN_ROW_CLASS_CHECKS = [
     ("MRC1-head-edge", "Head step over one edge of any kind: every time variable >= head", check_head_edge),
     ("MRC2-tail-edge", "Tail step over one edge of any kind: every time variable <= M - 1 - tail", check_tail_edge),
     ("MRC3-count", "Units in a window of cycles are at most cap times its length; rounding", check_count),
-    ("MRC4-op-work", "op_work is at most the units occupied, for every kind and literal", check_op_work),
+    ("MRC4-op-work", "Both work tables are lower bounds for every kind and encoding", check_op_work),
     ("MRC5-prefix-end", "makespan_ge_prefix_end holds for every finish term", check_prefix_end),
     (
         "MRC5-fma-without-early",
