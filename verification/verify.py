@@ -72,6 +72,10 @@ from .temporary_memory import TEMPORARY_MEMORY_CHECKS, EXPECT_SAT as TEMPORARY_M
 from .makespan_rows import MAKESPAN_ROW_CHECKS, EXPECT_SAT as MAKESPAN_ROW_EXPECT_SAT
 from .group_symmetry import GROUP_SYMMETRY_CHECKS, EXPECT_SAT as GROUP_SYMMETRY_EXPECT_SAT
 from .resource_bounds import RESOURCE_BOUND_CHECKS, EXPECT_SAT as RESOURCE_BOUND_EXPECT_SAT
+from .resource_bounds_class import (
+    EXPECT_SAT as RESOURCE_BOUND_CLASS_EXPECT_SAT,
+    RESOURCE_BOUND_CLASS_CHECKS,
+)
 from .const_alt_dominance import CONST_ALT_CHECKS, EXPECT_SAT as CONST_ALT_EXPECT_SAT
 
 THEOREM_CHECKS = [
@@ -248,6 +252,8 @@ THEOREM_CHECKS += MAKESPAN_ROW_CHECKS
 THEOREM_CHECKS += GROUP_SYMMETRY_CHECKS
 # Resource-aware issue-cycle bounds of energetic tightening (verification/resource_bounds.py).
 THEOREM_CHECKS += RESOURCE_BOUND_CHECKS
+# The same bounds for every graph, by local lemmas (verification/resource_bounds_class.py).
+THEOREM_CHECKS += RESOURCE_BOUND_CLASS_CHECKS
 # Dominance among ALU-derived ConstChoice alternatives (verification/const_alt_dominance.py,
 # docs/DOMINANCE_PRUNING.md).
 THEOREM_CHECKS += CONST_ALT_CHECKS
@@ -314,6 +320,7 @@ def run_verification(
             *MAKESPAN_ROW_EXPECT_SAT,
             *GROUP_SYMMETRY_EXPECT_SAT,
             *RESOURCE_BOUND_EXPECT_SAT,
+            *RESOURCE_BOUND_CLASS_EXPECT_SAT,
             *CONST_ALT_EXPECT_SAT,
             *TEMPORARY_MEMORY_EXPECT_SAT,
         )
