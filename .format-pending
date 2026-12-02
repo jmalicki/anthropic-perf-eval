@@ -172,17 +172,12 @@ verification/theorems.py
 verification/verify.py
 scheduler_rs/src/cpsat_scheduler/bounds.rs
 scheduler_rs/src/cpsat_scheduler/config.rs
-scheduler_rs/src/cpsat_scheduler/cse_groups.rs
 scheduler_rs/src/cpsat_scheduler/group_symmetry.rs
 scheduler_rs/src/cpsat_scheduler/makespan_rows.rs
 scheduler_rs/src/cpsat_scheduler/mod.rs
 scheduler_rs/src/cpsat_scheduler/model.rs
 scheduler_rs/src/cpsat_scheduler/op_times.rs
-scheduler_rs/src/cpsat_scheduler/resource_bounds.rs
-scheduler_rs/src/cpsat_scheduler/symmetry_ordering.rs
 scheduler_rs/src/cpsat_scheduler/tests.rs
-scheduler_rs/src/cpsat_scheduler/validation.rs
-scheduler_rs/src/cpsat_scheduler/window.rs
 scheduler_rs/src/kernel_builder/config.rs
 scheduler_rs/src/kernel_builder/context_ssa.rs
 scheduler_rs/src/kernel_builder/emit_ssa.rs
