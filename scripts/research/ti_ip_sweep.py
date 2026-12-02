@@ -21,6 +21,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -32,10 +33,10 @@ from scripts.research.time_indexed_bound import heads_tails, ip_solve, lp_bound,
 def encoding_name(o, alt):
     """valu / alu-shift / flow / fma / load / add_imm / alu-derive / eliminated / store / alu."""
     keys = {k for k in alt if not k.startswith("_")}
-    if not keys:
-        return "eliminated" if o["opcode"] == "vbroadcast" else "none"
     if o["opcode"] == "select_choice":
         return "flow" if "flow" in keys else "fma"
+    if not keys:
+        return "eliminated" if o["opcode"] == "vbroadcast" else "none"
     if o["opcode"] == "const_choice":
         return "load" if "load" in keys else "add_imm" if "flow" in keys else "alu-derive"
     if alt.get("alu") == 8:
@@ -50,20 +51,30 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out")
     ap.add_argument(
+        "--legacy-fma-field",
+        action="store_true",
+        help="use legacy select timing after cross-checking input JSON against its model with check_select_latency",
+    )
+    ap.add_argument(
         "--save-schedules",
         help="directory: write <name>.ti_schedule.json per instance (per SSA op id: encoding and lanes per cycle)",
     )
     a = ap.parse_args(argv)
-    rows = []
+    rows: list[dict[str, Any]] = []
     for spec in a.instances:
         name, rest = spec.split("=", 1)
         path, _, known = rest.partition(":")
         d = json.loads(Path(path).read_text())
-        lp = lp_bound(d, verbose=False, certify=True, fma_latency=True)
-        ops = ops_with_alternatives(d, fma_latency=True)
+        timing = {"fma_latency": True, "legacy_fma_field": a.legacy_fma_field}
+        lp = lp_bound(d, verbose=False, certify=True, **timing)
+        floor = lp["lp_bound"]
+        cert = lp.get("certificate") or {}
+        if floor is None or not (cert.get("valid") or floor == lp["critical_path"]):
+            raise SystemExit(f"{name}: the LP floor lacks a valid certificate")
+        ops = ops_with_alternatives(d, **timing)
         head, tail, _ = heads_tails(ops)
-        horizon = d.get("total_cycles") or lp["lp_bound"] + 30
-        ip = ip_solve(ops, head, tail, horizon, a.dtime, a.workers, minimize=True, lb=lp["lp_bound"])
+        horizon = d.get("total_cycles") or floor + 30
+        ip = ip_solve(ops, head, tail, horizon, a.dtime, a.workers, minimize=True, lb=floor)
         sched = ip.pop("schedule", None)
         if a.save_schedules and sched:
             Path(a.save_schedules).mkdir(parents=True, exist_ok=True)
@@ -81,12 +92,11 @@ def main(argv=None):
                 json.dumps({"objective": ip.get("objective"), "status": ip["status"], "ops": out_s}, indent=0)
             )
             print(f"  schedule -> {dest}", flush=True)
-        cert = lp.get("certificate") or {}
         row = {
             "instance": name,
             "ops": len(ops),
-            "lp_floor": lp["lp_bound"],
-            "lp_certified": bool(cert.get("valid")) or lp["lp_bound"] == lp["critical_path"],
+            "lp_floor": floor,
+            "lp_certified": True,
             "ip": ip,
             "ip_floor": int(ip["objective"]) if ip["status"] == "OPTIMAL" else int(-(-ip.get("bound", 0) // 1)),
             "full_model": known or None,
