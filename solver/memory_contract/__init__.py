@@ -37,7 +37,9 @@ MAY_OVERWRITE = "may-overwrite"
 MUST_EQUAL = "must-equal"
 FINAL_MODES = (PRESERVED, MAY_OVERWRITE, MUST_EQUAL)
 
-RECORD_KEYS = frozenset({"problem", "preset", "name", "regions", "layouts", "observation", "preconditions"})
+RECORD_KEYS = frozenset(
+    {"problem", "preset", "name", "regions", "layouts", "observation", "preconditions", "absent_regions"}
+)
 """Keys of the dict form (``to_json``); any other key is an error (a misspelt key must not drop a rule)."""
 
 DEFAULT_PROBLEM = "tree-hash"
@@ -128,6 +130,11 @@ class ProblemInstance:
     def execute(self, layout: str, entry: list, instrs, *, scratch_size=None, max_steps=1_000_000):
         """Run a kernel; return (final memory, set of addresses ever stored to)."""
         raise NotImplementedError
+
+    def region_exists(self, region: str, layout: str) -> bool:
+        """Whether `region` has any words on `layout`. A region absent on a layout the contract
+        targets cannot be written or borrowed there (a store would land outside the image)."""
+        return True
 
     def region_names(self) -> tuple[str, ...]:
         return tuple(r.name for r in self.regions)
@@ -225,9 +232,13 @@ class MemoryContract:
                 raise ValueError(f"memory contract: unknown regions {sorted(unknown)} for {inst.name}")
             rules.update({k: Rule.parse(v) for k, v in given.items()})
             given_pre = spec.get("preconditions") or {}
-            return cls.from_rules(inst.name, rules, spec.get("layouts") or None,
+            contract = cls.from_rules(inst.name, rules, spec.get("layouts") or None,
                                   observation=spec.get("observation", "final"),
                                   preconditions=tuple(sorted((k, _canonical(v)) for k, v in given_pre.items())))
+            if "absent_regions" in spec and spec["absent_regions"] != contract.absent_regions():
+                raise ValueError(f"memory contract: absent_regions {spec['absent_regions']} do not match "
+                                 f"{contract.absent_regions()} for layouts {list(contract.layouts)}")
+            return contract
         inst = instance(problem)
         if spec is None:
             return cls.preset(inst.default_preset, inst.name)
@@ -279,16 +290,31 @@ class MemoryContract:
         rules = tuple((n, Rule.parse(rule) if n == region else r) for n, r in self.rules)
         return MemoryContract(self.problem, rules, self.layouts, self.observation, self.preconditions)
 
+    def absent_on(self, region: str) -> tuple[str, ...]:
+        """Target layouts on which `region` has no words (the instance declares this)."""
+        self.rule(region)
+        return tuple(lay for lay in self.layouts if not self.instance.region_exists(region, lay))
+
+    def absent_regions(self) -> dict[str, list[str]]:
+        return {n: list(self.absent_on(n)) for n, _ in self.rules if self.absent_on(n)}
+
     def may_write(self, region: str) -> bool:
-        """May the kernel leave `region` changed at exit (outputs and may-overwrite regions)?"""
-        return self.rule(region).final != PRESERVED
+        """May the kernel leave `region` changed at exit (outputs and may-overwrite regions)? Never
+        for a region with no words on one of the contract's layouts."""
+        return self.rule(region).final != PRESERVED and not self.absent_on(region)
 
     def may_borrow(self, region: str) -> bool:
         """May the kernel store into `region` at all (a lasting change, or a restored borrow)?"""
         rule = self.rule(region)
-        return rule.final != PRESERVED or rule.restore_allowed
+        return (rule.final != PRESERVED or rule.restore_allowed) and not self.absent_on(region)
 
     def require_write(self, region: str, *, what: str = "a store") -> None:
+        absent = self.absent_on(region)
+        if absent:
+            raise ContractViolation(
+                f"{what} writes the {region} region, which has no words on layout {', '.join(absent)} of "
+                f"{self.problem} (memory contract {self.name!r}); restrict the contract's layouts "
+                f"(e.g. layouts={'+'.join(lay for lay in self.layouts if lay not in absent) or '...'}) to use it")
         if not self.may_write(region):
             raise ContractViolation(
                 f"{what} overwrites the {region} region, which memory contract {self.name!r} of "
@@ -377,6 +403,9 @@ class MemoryContract:
                   "observation": self.observation}
         if self.preconditions:
             record["preconditions"] = {n: None if v is None else json.loads(v) for n, v in self.preconditions}
+        absent = self.absent_regions()
+        if absent:  # derived from the instance and layouts; carried for the binding's check
+            record["absent_regions"] = absent
         return record
 
 

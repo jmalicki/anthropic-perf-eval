@@ -790,6 +790,8 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             },
         },
     };
+    crate::kernel_builder::memory_contract::benchmark::check_record(&config.spec.memory_contract)
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
     crate::kernel_builder::memory_contract::benchmark::check_declared_shape(
         &config.spec.memory_contract,
         crate::kernel_builder::memory_contract::benchmark::HeaderShape {

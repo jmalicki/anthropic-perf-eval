@@ -48,12 +48,14 @@ Problem `tree-hash`, layouts `frozen7` (upstream image, 7-word header) and `loca
 | `tree` | `n_nodes` at `forest_values_p` | yes | no |
 | `indices` | `batch_size` at `inp_indices_p` | yes | final indices (`--full-output` only) |
 | `values` | `batch_size` at `inp_values_p` | yes | final values |
-| `extra_room` | every word after the values | no | no |
+| `extra_room` | every word after the values; **local8 only**: upstream's `build_mem_image` assigns `mem[inp_values_p:] = values`, which truncates the frozen7 image at the end of the values (2,566 words at the benchmark size) | no | no |
 
 | Preset | header | tree | indices | values | extra_room |
 |---|---|---|---|---|---|
 | `frame-preserving` (default) | preserved | preserved | may-overwrite | must-equal | may-overwrite |
 | `graded` | may-overwrite | may-overwrite | may-overwrite | must-equal | may-overwrite |
+
+A region can have no words on some layout (`ProblemInstance.region_exists`). On a contract whose layouts include one where it is empty, the region is never writable (`may_write`, `may_borrow` are false, `require_write` names the layout), the record lists it under `absent_regions`, and the Rust check rejects any load or store that reaches it. For this benchmark that is `extra_room` on frozen7: an extra-room technique needs `layouts=local8`, and its numbers are then not graded numbers. `enable_partition_stores` (Rust-only, not reachable from the binding) stores through header word 7, which on frozen7 is the first tree node, and is refused unless the extra room is usable.
 
 `frame-preserving` is what native kernels rely on: header and tree intact (restored borrows allowed), the index array unobserved under values-only (packet records live there), the extra room as workspace. `graded` is exactly what the upstream harness observes. The output contract is applied on top: under `--full-output`, `observe_indices` makes `indices` must-equal. Overrides: `--memory-contract frame-preserving,tree=may-overwrite`, `graded,layouts=frozen7`, `frame-preserving,header=preserved/no-restore`.
 

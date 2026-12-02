@@ -811,6 +811,17 @@ impl ProblemSpec {
     pub fn check_critical_path_options(&self) -> Result<(), String> {
         // `is_first_pass_round` counts the first pass from round 0 at depth 0.
         assert_eq!(self.round_depth(0), 0, "round 0 must visit depth 0 (the root)");
+        // Partition stores address the extra room through header word 7, which on the frozen
+        // 7-word image is the first tree node, and that image has no extra room at all.
+        let extra = crate::kernel_builder::memory_contract::benchmark::EXTRA_ROOM;
+        if self.enable_partition_stores && !self.memory_contract.may_borrow(extra) {
+            return Err(format!(
+                "enable_partition_stores stores through extra_room_p (header word 7) into the \
+                 extra room, which memory contract '{}' does not allow or which has no words on its layouts \
+                 ({:?}); use a contract on layouts=local8",
+                self.memory_contract.name, self.memory_contract.layouts
+            ));
+        }
         if self.encoded_gather_in_place && self.encoded_gather_depth.is_none() {
             return Err("encoded_gather_in_place requires encoded_gather_depth".into());
         }
@@ -2608,6 +2619,20 @@ mod tests {
         assert!(bad(&mut spec, 2, 3, AccessEncoding::Standard).unwrap_err().contains("standard"));
         spec.access_plan.as_mut().unwrap().pop();
         assert!(spec.check_access_plan().unwrap_err().contains("15 rounds"));
+    }
+
+    #[test]
+    fn partition_stores_are_refused_unless_the_contract_targets_local8_only() {
+        use crate::kernel_builder::memory_contract::benchmark::{absent_regions, frame_preserving, LOCAL8};
+        let mut s = ProblemSpec { forest_height: 3, n_nodes: 15, batch_size: 16, rounds: 4, ..Default::default() };
+        s.enable_partition_stores = true;
+        let err = s.check_critical_path_options().unwrap_err();
+        assert!(err.contains("enable_partition_stores") && err.contains("frame-preserving"), "{err}");
+        let mut local = frame_preserving();
+        local.layouts = vec![LOCAL8.into()];
+        local.absent = absent_regions(&local.layouts);
+        s.memory_contract = local;
+        assert_eq!(s.check_critical_path_options(), Ok(()));
     }
 
     /// Critical-path options that would be silent no-ops are rejected for any caller of
