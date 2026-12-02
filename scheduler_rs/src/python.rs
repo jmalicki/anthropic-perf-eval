@@ -705,6 +705,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             transform_n_nodes: Some(n_nodes),
             early_branch_bit_groups,
             affine_packet_limit,
+            select_choice_forms: _select_choice_forms,
             two_bit_path_prefix,
             address_forms: address_forms_map,
             transform_access_plan,
