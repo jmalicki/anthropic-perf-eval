@@ -29,12 +29,30 @@ if str(ROOT) not in sys.path:
 from scripts.research.time_indexed_bound import heads_tails, ip_solve, lp_bound, ops_with_alternatives  # noqa: E402
 
 
+def encoding_name(o, alt):
+    """valu / alu-shift / flow / fma / load / add_imm / alu-derive / eliminated / store / alu."""
+    keys = {k for k in alt if not k.startswith("_")}
+    if not keys:
+        return "eliminated" if o["opcode"] == "vbroadcast" else "none"
+    if o["opcode"] == "select_choice":
+        return "flow" if "flow" in keys else "fma"
+    if o["opcode"] == "const_choice":
+        return "load" if "load" in keys else "add_imm" if "flow" in keys else "alu-derive"
+    if alt.get("alu") == 8:
+        return "alu-shift"
+    return next(iter(keys))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("instances", nargs="+")
     ap.add_argument("--dtime", type=float, default=60.0)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out")
+    ap.add_argument(
+        "--save-schedules",
+        help="directory: write <name>.ti_schedule.json per instance (per SSA op id: encoding and lanes per cycle)",
+    )
     a = ap.parse_args(argv)
     rows = []
     for spec in a.instances:
@@ -46,7 +64,23 @@ def main(argv=None):
         head, tail, _ = heads_tails(ops)
         horizon = d.get("total_cycles") or lp["lp_bound"] + 30
         ip = ip_solve(ops, head, tail, horizon, a.dtime, a.workers, minimize=True, lb=lp["lp_bound"])
-        ip.pop("schedule", None)
+        sched = ip.pop("schedule", None)
+        if a.save_schedules and sched:
+            Path(a.save_schedules).mkdir(parents=True, exist_ok=True)
+            alts = {i: al for i, _, al in ops}
+            ssa = {o["id"]: o for o in d["ssa_ops"]}
+            out_s = {}
+            for i, items in sched.items():
+                i = int(i)
+                per = []
+                for t, ai, lanes in items:
+                    per.append({"cycle": t, "encoding": encoding_name(ssa[i], alts[i][ai]), "lanes": lanes})
+                out_s[i] = per
+            dest = Path(a.save_schedules) / f"{name}.ti_schedule.json"
+            dest.write_text(
+                json.dumps({"objective": ip.get("objective"), "status": ip["status"], "ops": out_s}, indent=0)
+            )
+            print(f"  schedule -> {dest}", flush=True)
         cert = lp.get("certificate") or {}
         row = {
             "instance": name,
