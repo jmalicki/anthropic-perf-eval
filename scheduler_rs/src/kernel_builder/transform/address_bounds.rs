@@ -112,11 +112,7 @@ impl Bound {
         // origin and the stride independently modulo 2^32. Keep k's finite
         // extent, including when the reduced stride is negative or zero.
         let stride = self.stride();
-        let count = if stride == 0 {
-            0
-        } else {
-            (i128::from(self.hi) - i128::from(self.lo)) / i128::from(stride)
-        };
+        let count = if stride == 0 { 0 } else { (i128::from(self.hi) - i128::from(self.lo)) / i128::from(stride) };
         let step = signed_word(i128::from(stride) * factor);
         let first = i128::from(self.lo) * factor;
         let last = first + count * i128::from(step);
@@ -419,7 +415,8 @@ mod tests {
         let origin = Bound { base: [0, 1, 0], lo: 120, hi: 120, step: 0 };
         let records = Bound { hi: 120 + 3 * 127, step: 3, ..origin };
         let bias = Bound { base: [1, 0, 0], lo: 507, hi: 507, step: 0 }
-            .add(origin.scale(factor).unwrap().scale(-1).unwrap()).unwrap();
+            .add(origin.scale(factor).unwrap().scale(-1).unwrap())
+            .unwrap();
         let digits = Bound { base: [0; 3], lo: -3, hi: 0, step: 1 };
         let address = records.scale(factor).unwrap().add(bias).unwrap().add(digits).unwrap();
         assert_eq!(address.physical_access(&layout, 8, &[7, 8]), Some(-1543..-1024));
@@ -429,8 +426,8 @@ mod tests {
             let footprint = address.physical_access(&layout, 8, &[i64::from(header)]).unwrap();
             for record in 0..128 {
                 for digit in 0..4 {
-                    let start = (indices + 120 + 3 * record)
-                        .wrapping_mul(factor as u32).wrapping_add(bias).wrapping_sub(digit);
+                    let start =
+                        (indices + 120 + 3 * record).wrapping_mul(factor as u32).wrapping_add(bias).wrapping_sub(digit);
                     assert!((0..8).all(|lane| footprint.contains(&(i64::from(start + lane) - i64::from(indices)))));
                 }
             }
