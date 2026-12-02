@@ -1,0 +1,277 @@
+"""Round-prefix slices of a public tape with the state stored back: a reference for k-round kernels.
+
+The compiler builds a k-round kernel (``--rounds k``) whose observable is the values array after
+round k-1: ``f(tree, values[0:8G]) -> values'[0:8G]`` for the first G groups. A public tape is a
+16-round b256 kernel, so it never stores that state. This module cuts the public tape to rounds
+0..k-1 for groups 0..G-1 and appends the stores, so both sides compute the same function under
+the same contract ("slice+stores"). Based on w1-ladder's prefix_slice.py (salvaged, uncommitted);
+the live-out is now the stored state, not the next round's hash input.
+
+1. Run the tape on a few inputs, recording every written scratch word. For each item find the
+   first written (slot, word) whose value equals ``ref[k, item, "val"] ^ d`` on every input, for
+   one restore constant d shared by all items (d = 0, or a hash constant the tape defers: the
+   880 keeps ``hashed ^ 0xB55A4F09``, the last stage's XOR constant, and folds it into its node
+   tables). These are the live-outs.
+2. Keep the word-level backward closure of the live-outs (public_batch_slice's tracer, sampled
+   over inputs until stable): the slice.
+3. Append the stores: the values pointer (header word 6), per group ``values + 8g``, the restore
+   constant broadcast once, then per group one XOR and one VSTORE (the pointer is read before the
+   slice: the 880 overwrites header words) when the group's live-outs are
+   an 8-word vector (scalar XOR + STORE per item otherwise). Fresh scratch words are taken from
+   words the slice never touches.
+4. Check every program on fresh inputs (values[0:8G] after the run equal the reference after k
+   rounds; nothing else is compared), and report the original-order program and a greedy
+   reschedule over kernel_lift's graph (exact scratch edges, Z3 memory edges).
+
+    uv run python -m scripts.research.prefix_slice TAPE --groups 1 --rounds 3 4
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.research.public_batch_slice import counts, thinned_program, word_effects  # noqa: E402
+from upstream.tests import frozen_problem as frozen  # noqa: E402
+
+VLEN = frozen.VLEN
+RESTORE_CANDIDATES = (0,) + tuple(dict.fromkeys(c for stage in frozen.HASH_STAGES for c in (stage[1], stage[4])))
+
+
+def _image(tape: dict, seed: int):
+    random.seed(seed)
+    forest = frozen.Tree.generate(tape["forest_height"])
+    inputs = frozen.Input.generate(forest, tape["batch_size"], tape["rounds"])
+    memory = frozen.build_mem_image(forest, inputs)
+    ref = {}
+    for _ in frozen.reference_kernel2(memory.copy(), ref):
+        pass
+    return memory, ref
+
+
+def trace(tape: dict, seed: int):
+    """Execute; return (producers per (slot, word) node, value per scratch node, nodes in order, ref)."""
+    memory, ref = _image(tape, seed)
+    machine = frozen.Machine(memory, [], frozen.DebugInfo({}))
+    machine.enable_pause = machine.enable_debug = False
+    core = machine.cores[0]
+    last, producers, values, order = {}, {}, {}, []
+    for b, bundle in enumerate(tape["instrs"]):
+        live = {e: [tuple(s) for s in slots] for e, slots in bundle.items() if e != "debug"}
+        if not any(live.values()):
+            continue
+        written = []
+        for engine, slots in live.items():
+            for k, slot in enumerate(slots):
+                if engine == "flow" and slot[0] not in ("select", "vselect", "add_imm"):
+                    if slot[0] in ("pause", "halt"):
+                        continue
+                    raise ValueError(f"control flow at bundle {b}: only straight-line tapes can be sliced")
+                for target, deps in word_effects(engine, slot, core.scratch):
+                    node = ((b, engine, k), target)
+                    producers[node] = {last[w] for w in deps if w in last}
+                    written.append((target, node))
+        machine.step(live, core)
+        for target, node in written:
+            last[target] = node
+            if target[0] == "scratch":
+                values[node] = core.scratch[target[1]]
+                order.append(node)
+    return producers, values, order, ref
+
+
+def find_live_outs(tape: dict, groups: int, rounds: int, seeds=(1, 2, 3)) -> tuple[dict, int]:
+    """(item -> first scratch node holding ref[rounds, item, "val"] ^ d on every seed, d)."""
+    items = range(groups * VLEN)
+    common = None
+    for seed in seeds:
+        _, values, order, ref = trace(tape, seed)
+        targets = {d: {ref[rounds, i, "val"] ^ d: i for i in items} for d in RESTORE_CANDIDATES}
+        hits = {}
+        for node in order:
+            for d, table in targets.items():
+                item = table.get(values[node])
+                if item is not None:
+                    hits.setdefault((d, item), []).append(node)
+        if common is None:
+            common = hits
+        else:
+            common = {key: [n for n in nodes if n in set(hits.get(key, ()))] for key, nodes in common.items()}
+    for d in RESTORE_CANDIDATES:
+        found = {i: common.get((d, i)) for i in items}
+        if all(found.values()):
+            return {i: nodes[0] for i, nodes in found.items()}, d
+    raise ValueError(f"round {rounds}: no restore constant gives a live-out for every item of {groups} groups")
+
+
+def slice_prefix(tape: dict, live_outs: dict, *, stable: int = 8, max_seeds: int = 128):
+    kept, unchanged, seed = set(), 0, 100
+    roots = set(live_outs.values())
+    while unchanged < stable:
+        if seed - 100 >= max_seeds:
+            raise ValueError("prefix slice did not stabilise")
+        producers, _, _, _ = trace(tape, seed)
+        before = len(kept)
+        closure, stack = set(), list(roots)
+        while stack:
+            node = stack.pop()
+            if node in closure:
+                continue
+            closure.add(node)
+            stack.extend(producers.get(node, set()) - closure)
+        kept |= {node[0] for node in closure}
+        unchanged = unchanged + 1 if len(kept) == before else 0
+        seed += 1
+    return kept, seed - 100
+
+
+def touched_words(bundles: list[dict]) -> set[int]:
+    from scripts.inspect_schedule import slot_effects
+
+    words = {0}
+    for bundle in bundles:
+        for engine, slots in bundle.items():
+            for slot in slots:
+                writes, reads = slot_effects(engine, list(slot))
+                for address, width in (*writes, *reads):
+                    words.update(range(address, address + width))
+    return words
+
+
+def store_ops(
+    live_addr: dict[int, int], groups: int, restore: int, used: set[int]
+) -> tuple[list[dict], dict[int, list[dict]]]:
+    """(head, per-group bundles), one op per bundle in dependency order, that store the live-outs
+    to values[0:8G]. The head reads the values pointer before the slice runs (public tapes may
+    overwrite the header: the 880 stores into header words) and broadcasts the restore constant;
+    each group's ops XOR its live-outs into fresh words (the live-out words stay untouched) and
+    store them."""
+    vectors = (w for w in range(VLEN, frozen.SCRATCH_SIZE - VLEN, VLEN) if not used & set(range(w, w + VLEN)))
+    k_vector = next(vectors)
+    group_vectors = [next(vectors) for _ in range(groups)]
+    for w in (k_vector, *group_vectors):
+        used = used | set(range(w, w + VLEN))
+    free = (w for w in range(1, frozen.SCRATCH_SIZE) if w not in used)
+    six, pointer, k_scalar = next(free), next(free), next(free)
+    head = [("load", ("const", six, 6)), ("load", ("load", pointer, six))]
+    if restore:
+        head += [("load", ("const", k_scalar, restore)), ("valu", ("vbroadcast", k_vector, k_scalar))]
+    per_group = {}
+    for g in range(groups):
+        lanes = [live_addr[VLEN * g + lane] for lane in range(VLEN)]
+        offset, address, out = next(free), next(free), group_vectors[g]
+        ops = [("load", ("const", offset, VLEN * g)), ("alu", ("+", address, pointer, offset))]
+        if lanes == list(range(lanes[0], lanes[0] + VLEN)):
+            if restore:
+                ops += [("valu", ("^", out, lanes[0], k_vector)), ("store", ("vstore", address, out))]
+            else:
+                ops.append(("store", ("vstore", address, lanes[0])))
+        else:  # gather the lanes (scratch word 0 is always 0)
+            for lane, word in enumerate(lanes):
+                ops.append(("alu", ("^", out + lane, word, k_scalar) if restore else ("+", out + lane, word, 0)))
+            ops.append(("store", ("vstore", address, out)))
+        per_group[g] = [{engine: [list(slot)]} for engine, slot in ops]
+    return [{engine: [list(slot)]} for engine, slot in head], per_group
+
+
+def with_stores(tape: dict, kept: set, live_outs: dict, groups: int, restore: int) -> list[dict]:
+    """The thinned slice in original order with each group's stores right after the bundle that
+    writes the group's last live-out (a later slice op may reuse the live-out words)."""
+    thinned = thinned_program(tape, kept)
+    index, n = {}, 0
+    for b, bundle in enumerate(tape["instrs"]):
+        if any((b, e, k) in kept for e, slots in bundle.items() for k in range(len(slots))):
+            index[b] = n
+            n += 1
+    head, per_group = store_ops(
+        {i: node[1][1] for i, node in live_outs.items()}, groups, restore, touched_words(thinned)
+    )
+    after = {}
+    for g in range(groups):
+        last = max(index[live_outs[VLEN * g + lane][0][0]] for lane in range(VLEN))
+        after.setdefault(last, []).extend(per_group[g])
+    program = list(head)
+    for t, bundle in enumerate(thinned):
+        program.append(bundle)
+        program.extend(after.get(t, []))
+    return program
+
+
+def check(tape: dict, bundles: list[dict], groups: int, rounds: int, seeds) -> int:
+    """Run on the full frozen image; values[0:8G] must equal the reference after `rounds` rounds."""
+    program = [{e: [tuple(s) for s in slots] for e, slots in b.items()} for b in bundles]
+    cycles = None
+    for seed in seeds:
+        memory, ref = _image(tape, seed)
+        machine = frozen.Machine(memory, program, frozen.DebugInfo({}))
+        machine.enable_pause = machine.enable_debug = False
+        machine.run()
+        values = memory[6]
+        got = machine.mem[values : values + groups * VLEN]
+        want = [ref[rounds, i, "val"] for i in range(groups * VLEN)]
+        if got != want:
+            raise ValueError(f"seed {seed}: stored values after {rounds} rounds differ from the reference")
+        cycles = machine.cycle
+    return cycles
+
+
+def measure(tape: dict, groups: int, rounds: int, *, check_seeds=tuple(range(20_000, 20_064))) -> dict:
+    """Rounds 0..rounds-1 of groups 0..G-1 with the state stored to values[0:8G] ("slice+stores")."""
+    from scripts.kernel_lift import asap, lift
+    from scripts.reschedule_kernel import emit, greedy
+    from verification.memory_alias import MemLayout
+
+    if not 1 <= rounds < tape["rounds"]:
+        raise ValueError(f"rounds must be 1..{tape['rounds'] - 1}")
+    live_outs, restore = find_live_outs(tape, groups, rounds)
+    kept, traced = slice_prefix(tape, live_outs)
+    live_addr = {i: node[1][1] for i, node in live_outs.items()}
+    original = with_stores(tape, kept, live_outs, groups, restore)
+    original_cycles = check(tape, original, groups, rounds, check_seeds)
+    graph = lift(original, MemLayout.from_metadata(tape))
+    rescheduled = emit(graph, greedy(graph, "height"))
+    rescheduled_cycles = check(tape, rescheduled, groups, rounds, check_seeds)
+    return {
+        "groups": groups,
+        "rounds": rounds,
+        "restore_constant": restore,
+        "vector_live_outs": all(
+            [live_addr[VLEN * g + lane] for lane in range(VLEN)]
+            == list(range(live_addr[VLEN * g], live_addr[VLEN * g] + VLEN))
+            for g in range(groups)
+        ),
+        "kept_slots": len(kept),
+        "traced_inputs": traced,
+        "check_seeds": [check_seeds[0], check_seeds[-1], len(check_seeds)],
+        "original": {"cycles": original_cycles, "issues": counts(original)},
+        "rescheduled": {"cycles": rescheduled_cycles, "issues": counts(rescheduled)},
+        "graph_critical_path": max(asap(graph)) + 1,
+        "original_bundles": original,
+        "rescheduled_bundles": rescheduled,
+    }
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("tape", type=Path)
+    parser.add_argument("--groups", type=int, default=1)
+    parser.add_argument("--rounds", type=int, nargs="+", default=[3])
+    args = parser.parse_args(argv)
+    tape = json.loads(args.tape.read_text())
+    for rounds in args.rounds:
+        row = measure(tape, args.groups, rounds)
+        row.pop("original_bundles")
+        row.pop("rescheduled_bundles")
+        print(json.dumps(row), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

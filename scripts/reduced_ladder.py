@@ -1419,6 +1419,86 @@ def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
     return run
 
 
+# ============================================================================
+# Round-prefix rungs: k-round kernels vs public prefix slices with the state stored back
+# ============================================================================
+
+PREFIX_SOURCES = SLICE_SOURCES + ("scripts/research/prefix_slice.py",)
+
+
+def cached_prefix_slice(tape: dict, groups: int, rounds: int, out: Path) -> dict:
+    """prefix_slice.measure, cached like cached_slice (tape, groups, rounds, sources); a hit is
+    executed and checked again."""
+    import hashlib
+
+    from scripts.research.prefix_slice import check, measure
+
+    digest = hashlib.sha256(f"{tape_sha(tape)}\0{groups}\0{rounds}\0".encode())
+    for source in PREFIX_SOURCES:
+        digest.update((ROOT / source).read_bytes() + b"\0")
+    path = out / "prefix-slices" / f"{digest.hexdigest()[:24]}.g{groups}.r{rounds}.json"
+    if path.exists():
+        row = json.loads(path.read_text())
+        for kind in ("original", "rescheduled"):
+            cycles = check(tape, row[f"{kind}_bundles"], groups, rounds, tuple(range(20_000, 20_064)))
+            if cycles != row[kind]["cycles"]:
+                raise RuntimeError(f"cached {kind} prefix slice ran {cycles} cycles, cache says {row[kind]['cycles']}")
+        return row
+    row = measure(tape, groups, rounds)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(row) + "\n")
+    return row
+
+
+def _prefix(public: int, batch: int, rounds: int):
+    groups = batch // VLEN_WORDS
+
+    def run(ctx: Context) -> Outcome:
+        tape = json.loads(public_tape(public).read_text())
+        row = cached_prefix_slice(tape, groups, rounds, ctx.out)
+        kind = "original" if row["original"]["cycles"] <= row["rescheduled"]["cycles"] else "rescheduled"
+        reference = Program.from_bundles(
+            row[f"{kind}_bundles"],
+            ctx,
+            f"values[0:{batch}] after {rounds} rounds vs the frozen reference on the full b256 image, "
+            f"{row['check_seeds'][2]} inputs; slice closure sampled ({row['traced_inputs']} traced inputs)",
+            cycles=row[kind]["cycles"],
+            note=f"{public} slice ({row['kept_slots']} slots) + stores, {kind} program (original order "
+            f"{row['original']['cycles']}, greedy reschedule {row['rescheduled']['cycles']}); restore constant "
+            f"{row['restore_constant']:#x}",
+        )
+        bounds = [Bound(row["graph_critical_path"], "reference slice graph (kept addresses)", "longest latency path")]
+        solver = ctx.native_cpsat
+        native_row = call_isolated(
+            "scripts.reduced_ladder:native_cold_row",
+            10,
+            batch,
+            rounds,
+            "base",
+            str(ctx.out / "reduced-full"),
+            solver.generator_flags() if solver else None,
+        )
+        status, solved, cost = native_cpsat_result(
+            ctx,
+            native_row.get("schedule_cycles"),
+            native_row.get("lb_cycles"),
+            Path(native_row["log"]) if native_row.get("log") else None,
+        )
+        native = Program.from_bundles(
+            native_row["instrs"],
+            ctx,
+            "PROVED + PASSED (values only), both layouts, seeds 123/9241",
+            cycles=native_row["cycles"],
+            solver_status=status,
+            note="reduced_full_kernels base emission, "
+            + (solver.describe() if solver else "greedy")
+            + (f"; {cost}" if cost else ""),
+        )
+        return Outcome(native=native, reference=reference, bounds=bounds + solved)
+
+    return run
+
+
 _SETUP_MODES = {
     "alone": "cycles until every live-out is ready, fragment alone",
     "lane-bound": "fragment + 60 x window pool lanes (a window with no idle lane)",
@@ -1557,6 +1637,40 @@ register(
         doc="docs/research/broadcast-constant-setup.md",
     )
 )
+
+
+VLEN_WORDS = 8
+for _public in (880, 864, 865):
+    for _batch in (8, 32):
+        for _rounds in (3, 4):
+            register(
+                Rung(
+                    name=f"prefix/h10-b{_batch}-r{_rounds}/vs-{_public}",
+                    family="round-prefix",
+                    interface=(
+                        f"cold h10 kernel, {_rounds} rounds on {_batch} items: tree + values[0:{_batch}] (zero indices) "
+                        f"-> values[0:{_batch}] after {_rounds} rounds"
+                    ),
+                    machine="full 12/6/2/2/1",
+                    contract=(
+                        "values only. Native: its own batch-{b} graded layout, input frame preserved. Reference: the "
+                        "public tape's fixed b256 frozen addresses (items >= {b} ignored); the public slice "
+                        "OVERWRITES input memory (header words), which the native contract does not allow"
+                    ).format(b=_batch),
+                    native_how=f"generate_ssa_kernel.py --rounds {_rounds}, reduced_full_kernels base emission",
+                    reference_how=(
+                        f"scripts/research/prefix_slice.py: the {_public} tape cut to rounds 0..{_rounds - 1}, groups "
+                        f"0..{_batch // 8 - 1}, state stored back to values (restore constant XORed in), the shorter "
+                        'of original order and a greedy reschedule ("slice+stores")'
+                    ),
+                    reference_kind="public-slice",
+                    native_kind="compiler",
+                    run=_prefix(_public, _batch, _rounds),
+                    cost="medium",
+                    owner="W1",
+                    doc="docs/research/reduced-ladder.md",
+                )
+            )
 
 
 # ============================================================================
