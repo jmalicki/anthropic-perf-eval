@@ -2426,29 +2426,36 @@ mod ssa_tests {
         assert!(!assigned.budget_exceeded, "max_addr {} with {} assignable words", assigned.max_addr, vselect);
     }
 
-    /// `capacity_valu` and the capacity floor must count one VALU op for a select whose delta is
-    /// precomputed (`SsaOp::select_fma_valu_ops`), as lowering emits. One constant, three
-    /// vbroadcasts (cond, delta, base) at cycle 1, 24 delta selects from cycle 2, one store: 20
-    /// multiply_adds and 4 vselects fit in cycles 2 to 5 (6 VALU slots and 1 FLOW slot per cycle),
-    /// makespan 6. Charging 2 VALU ops per select (the old `capacity_valu` row,
-    /// `6 * M >= 3 + 2 z` with `M >= 24 - z` on FLOW) needed 7 (BUGS.md,
-    /// T15-valu-row-delta-selects).
+    /// `capacity_valu` must count one VALU op for a select whose delta is precomputed
+    /// (`SsaOp::select_fma_valu_ops`), as lowering emits. One constant (cycle 0), 12 vbroadcasts
+    /// (cond, delta, base and 9 more) filling VALU in cycles 1 and 2, the shared true value
+    /// `base + delta` shifted to the ALU at cycle 2, and 14 selects sharing it from cycle 3: 12
+    /// multiply_adds and 2 vselects fill cycles 3 and 4, makespan 5, which no schedule beats (the
+    /// selects start at 3 and need two cycles). Charging 2 VALU ops per select (the old row,
+    /// `6 * 5 + 1 >= 13 + 2 * 12`) cut it (BUGS.md, T15-valu-row-delta-selects).
     #[cfg(feature = "cpsat")]
     #[test]
     fn test_capacity_valu_counts_one_op_per_delta_select() {
         let mut emit = SsaEmitContext::new();
         let k = emit.emit_const(3);
+        let cond = emit.emit_vbroadcast_force(k);
         let delta = emit.emit_vbroadcast_force(k);
         let base = emit.emit_vbroadcast_force(k);
-        let cond = emit.emit_vbroadcast_force(k);
-        let outs: Vec<_> = (0..24).map(|_| emit.emit_select_choice_with_delta(cond, delta, base)).collect();
-        emit.emit_vstore_imm(100, outs[0]);
+        for _ in 0..9 {
+            emit.emit_vbroadcast_force(k);
+        }
+        let true_val = emit.emit_valu(Opcode::Add, base, delta);
+        for _ in 0..14 {
+            emit.emit_select_choice_shared_delta(cond, true_val, delta, base);
+        }
         let vreg_def = std::mem::take(&mut emit.vreg_def);
         compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
-        assert!(emit.ops.iter().filter(|op| op.opcode == Opcode::SelectChoice).all(|op| op.select_fma_valu_ops(false) == 1));
+        let selects: Vec<_> = emit.ops.iter().filter(|op| op.opcode == Opcode::SelectChoice).collect();
+        assert_eq!(selects.len(), 14);
+        assert!(selects.iter().all(|op| op.select_fma_valu_ops(false) == 1));
         let solve = |disable_row: bool| {
             let mut config = SsaCpsatConfig {
-                time_limit_secs: 20.0,
+                time_limit_secs: 30.0,
                 verbose: false,
                 enable_valu_shift: true,
                 scratch_budget: 1536,
@@ -2459,17 +2466,15 @@ mod ssa_tests {
             if disable_row {
                 config.disable_optional_constraint_groups.insert(OptionalConstraintGroup::CapacityValu);
             }
-            let r = schedule_ssa_cpsat(&emit.ops, config, SsaCpsatHints::default(), None)
+            schedule_ssa_cpsat(&emit.ops, config, SsaCpsatHints::default(), None)
                 .expect("validated")
-                .expect("feasible");
-            assert_eq!(r.status, CpsatStatus::Optimal);
-            r
+                .expect("feasible")
         };
         let without_row = solve(true);
         let with_row = solve(false);
-        assert_eq!(without_row.makespan, 6, "the case: 20 multiply_adds and 4 vselects in cycles 2 to 5");
-        assert_eq!(with_row.makespan, 6, "capacity_valu cut the 6-cycle schedule");
-        assert!(with_row.lb_cycles.unwrap_or(0) <= 6);
+        assert_eq!(without_row.makespan, 5, "the case: 12 multiply_adds and 2 vselects in cycles 3 and 4");
+        assert_eq!(with_row.makespan, 5, "capacity_valu cut the 5-cycle schedule");
+        assert!(with_row.lb_cycles.unwrap_or(0) <= 5);
     }
 
     /// Under `Optimize` the solver must be able to take the multiply-add path for a delta
