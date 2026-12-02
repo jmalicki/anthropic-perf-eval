@@ -25,73 +25,134 @@ the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. R
 taken from a public kernel), `public-slice`, `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
 (reference semantics only), `serial-control`, `none`.
 
-**18 of 55 runnable rungs were run for this table; 37 were not run and carry no verdict or number** (6 further rungs are placeholders). Revisions in this table: `76ce2b91`.
+**18 of 55 runnable rungs were run for this table; 37 were not run and carry no verdict or number** (6 further rungs are placeholders; 8 external rungs run in their owners' PRs and are listed only under Open deficiencies). Revisions in this table: `7b84284a`.
+
+## Open deficiencies
+
+Every LOSE and NO-NATIVE rung is a compiler defect to close (WORKER_RULES, 2026-12-01), most severe first; hand-written matches stay open until the compiler emits the form at that shape. Rungs not run at this revision are listed as unknown (a short list is not a clean bill). NO-REFERENCE rungs are not defects of the compiler and are listed only in the results.
+
+| Rung | Owner | Status | Known fix | Fix state |
+|---|---|---|---|---|
+| `861-d5-d6-group0` | W5 | NO-NATIVE | native lowering on the exported 861 boundary | not started |
+| `861-d5-d6-group1-tail` | W5 | NO-NATIVE | native lowering on the exported 861 boundary | not started |
+| `880-group-packet/full` | W1 | NO-NATIVE | 8-lane packet lowering (extend warm-packet to the full group) | not started |
+| `880-group-packet/half` | W1 | NO-NATIVE | 8-lane packet lowering (extend warm-packet to the full group) | not started |
+| `kiet865-d5d6-group0` | W5 | NO-NATIVE | 4-word record D5/D6 lowering | not started |
+| `cold/h4-b32-r5/native-base` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h4-b32-r5/native-packet` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h6-b32-r7/native-base` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h6-b32-r7/native-packet` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h6-b64-r7/native-base` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h6-b64-r7/native-packet` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h8-b128-r9/native-base` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h8-b128-r9/native-packet` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h8-b32-r9/native-base` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h8-b32-r9/native-packet` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h8-b64-r9/native-base` | W1 | unknown (not run at this revision) | — | not started |
+| `cold/h8-b64-r9/native-packet` | W1 | unknown (not run at this revision) | — | not started |
+| `drain/8` | W3 | run in PR #254 + tail reallocation; verdict not imported | R28 hash-tail fold, tail scratch reallocation | not started |
+| `hash-tail/fragment` | W3 | run in PR #253; verdict not imported | R28 hash-tail fold | not started |
+| `nwa-loaded/*` | W8 | run in PR #245; verdict not imported | R29 bilinear address, R31 signed offset, R33 | not started |
+| `public-bank/h6-b8/bank` | W1 | unknown (not run at this revision) | — | not started |
+| `public-bank/h6-b8/scratch` | W1 | unknown (not run at this revision) | — | not started |
+| `public-bank/h7-b16/bank` | W1 | unknown (not run at this revision) | — | not started |
+| `public-bank/h7-b16/scratch` | W1 | unknown (not run at this revision) | — | not started |
+| `setup/addr-arms` | NW-B | run in PR #251; verdict not imported | — | not started |
+| `setup/all-broadcasts` | NW-B | run in PR #251; verdict not imported | R32 vector constants from a ones vector | not started |
+| `setup/cached-pairs` | NW-B | run in PR #257; verdict not imported | cached-pair setup fix | compiler emits it |
+| `slice/h10-b128-r16/895-vs-864` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b128-r16/895-vs-865` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b128-r16/895-vs-880` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b128-r16/generic-vs-864` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b128-r16/generic-vs-865` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b128-r16/generic-vs-880` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b32-r16/895-vs-864` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b32-r16/895-vs-865` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b32-r16/895-vs-880` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b32-r16/generic-vs-864` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b32-r16/generic-vs-865` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b32-r16/generic-vs-880` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b64-r16/895-vs-864` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b64-r16/895-vs-865` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b64-r16/895-vs-880` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b64-r16/generic-vs-864` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b64-r16/generic-vs-865` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b64-r16/generic-vs-880` | W1 | unknown (not run at this revision) | Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan) | not started |
+| `slice/h10-b8-r16/895-vs-864` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b8-r16/895-vs-865` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `slice/h10-b8-r16/895-vs-880` | W1 | unknown (not run at this revision) | provisional: both slices inherit b256 scratch addresses (about 90 cycles of their longest path); re-allocate before acting on the verdict | not started |
+| `startup/4` | W2 | run in PR #241 / #252 (scripts/research/endpoint_rungs.py); verdict not imported | R30 header read, R35 pointer increments | not started |
+| `startup/8` | W2 | run in PR #241 / #252; verdict not imported | R30 header read, R35 pointer increments | not started |
+| `spec-packet/full` | W1 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | packet reads inferred from the scalar spec | hand-written match |
+| `spec-packet/half` | W1 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | packet reads inferred from the scalar spec | hand-written match |
+| `warm-packet/full` | W1 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | emit the packet lowering from the compiler (spec-packet inference is the route) | hand-written match |
+| `warm-packet/half` | W1 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | emit the packet lowering from the compiler (spec-packet inference is the route) | hand-written match |
 
 ## Results
 
-| Rung | Machine | Native kind | Native cycles | Reference cycles | Verdict | Bounds | Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind | Measured at |
-|---|---|---|---:|---:|---|---|---|---|---|---|
-| `warm-packet/full` | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | ≥4 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 10/0/4/0/2 | 4/0/4/0/1 | public-tape | `76ce2b91` (256 cases) |
-| `warm-packet/half` | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | ≥5 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 4/0/4/0/4 | 4/0/4/0/1 | public-tape | `76ce2b91` (256 cases) |
-| `spec-packet/full` | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | ≥4 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 8/0/6/0/4 | 4/0/4/0/1 | public-tape | `76ce2b91` (256 cases) |
-| `spec-packet/half` | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | ≥5 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 11/0/5/0/3 | 4/0/4/0/1 | public-tape | `76ce2b91` (256 cases) |
-| `880-group-packet/full` | full | none | — | 6 | NO-NATIVE | ≥6 (reference fixed DAG; CP-SAT OPTIMAL) | — | 8/0/8/0/2 | public-tape | `76ce2b91` (256 cases) |
-| `880-group-packet/half` | half | none | — | 9 | NO-NATIVE | ≥9 (reference fixed DAG; CP-SAT OPTIMAL) | — | 8/0/8/0/2 | public-tape | `76ce2b91` (256 cases) |
-| `bank-handoff/full` | full | research-synth | 5 | — | NO-REFERENCE | ≥5 (native lowering family; CP-SAT OPTIMAL) | 10/4/1/1/1 | — | none | `76ce2b91` (256 cases) |
-| `kiet865-d5d6-group0` | full | none | — | (9 span) | NO-NATIVE | — | — | 24/0/8/0/2 | public-tape | `76ce2b91` (256 cases) |
-| `861-d5-d6-group0` | full | none | — | (9 span) | NO-NATIVE | — | — | 0/1/2/13/1 | public-tape | `76ce2b91` (256 cases) |
-| `861-d5-d6-group1-tail` | full | none | — | (3 span) | NO-NATIVE | — | — | 0/1/1/0/0 | public-tape | `76ce2b91` (256 cases) |
-| `cold/h4-b32-r5/native-base` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h4-b32-r5/native-packet` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h6-b32-r7/native-base` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h6-b32-r7/native-packet` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h6-b64-r7/native-base` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h6-b64-r7/native-packet` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h8-b32-r9/native-base` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h8-b32-r9/native-packet` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h8-b64-r9/native-base` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h8-b64-r9/native-packet` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h8-b128-r9/native-base` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `cold/h8-b128-r9/native-packet` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | none | — |
-| `packet-machine/h4-b8-standard-packed` | full | hand-emitter | 156 | — | NO-REFERENCE | — | 24/99/79/49/27 | — | none | `76ce2b91` (256 cases) |
-| `packet-machine/h4-b8-standard-half-select` | full | hand-emitter | 156 | — | NO-REFERENCE | — | 16/99/79/49/28 | — | none | `76ce2b91` (256 cases) |
-| `packet-machine/h4-b8-half-packed` | half | hand-emitter | 222 | — | NO-REFERENCE | — | 24/99/79/49/27 | — | none | `76ce2b91` (256 cases) |
-| `packet-machine/h4-b8-half-half-select` | half | hand-emitter | 221 | — | NO-REFERENCE | — | 16/99/79/49/28 | — | none | `76ce2b91` (256 cases) |
-| `packet-machine/h6-b16-standard-packed` | full | hand-emitter | 396 | — | NO-REFERENCE | — | 48/246/216/194/101 | — | none | `76ce2b91` (256 cases) |
-| `packet-machine/h6-b16-standard-half-select` | full | hand-emitter | 397 | — | NO-REFERENCE | — | 32/246/216/194/103 | — | none | `76ce2b91` (256 cases) |
-| `packet-machine/h6-b16-half-packed` | half | hand-emitter | 631 | — | NO-REFERENCE | — | 48/246/216/194/101 | — | none | `76ce2b91` (256 cases) |
-| `packet-machine/h6-b16-half-half-select` | half | hand-emitter | 629 | — | NO-REFERENCE | — | 32/246/216/194/103 | — | none | `76ce2b91` (256 cases) |
-| `public-bank/h6-b8/scratch` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | serial-control | — |
-| `public-bank/h6-b8/bank` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | serial-control | — |
-| `public-bank/h7-b16/scratch` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | serial-control | — |
-| `public-bank/h7-b16/bank` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | serial-control | — |
-| `slice/h10-b8-r16/895-vs-880` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b32-r16/895-vs-880` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b64-r16/895-vs-880` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b128-r16/895-vs-880` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b8-r16/895-vs-864` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b32-r16/895-vs-864` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b64-r16/895-vs-864` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b128-r16/895-vs-864` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b8-r16/895-vs-865` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b32-r16/895-vs-865` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b64-r16/895-vs-865` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b128-r16/895-vs-865` | full | research-synth | — | — | not run at this revision | — | — | — | public-slice | — |
-| `slice/h10-b32-r16/generic-vs-880` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | public-slice | — |
-| `slice/h10-b64-r16/generic-vs-880` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | public-slice | — |
-| `slice/h10-b128-r16/generic-vs-880` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | public-slice | — |
-| `slice/h10-b32-r16/generic-vs-864` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | public-slice | — |
-| `slice/h10-b64-r16/generic-vs-864` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | public-slice | — |
-| `slice/h10-b128-r16/generic-vs-864` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | public-slice | — |
-| `slice/h10-b32-r16/generic-vs-865` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | public-slice | — |
-| `slice/h10-b64-r16/generic-vs-865` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | public-slice | — |
-| `slice/h10-b128-r16/generic-vs-865` | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | public-slice | — |
-| `startup/first-bundles` | full | none | — | — | PLACEHOLDER | — | — | — | none | — |
-| `drain/final-stores` | full | none | — | — | PLACEHOLDER | — | — | — | none | — |
-| `shallow/d0-d2` | full | none | — | — | PLACEHOLDER | — | — | — | none | — |
-| `deep/d5-d9-readout` | full | none | — | — | PLACEHOLDER | — | — | — | none | — |
-| `d10/scalar-payload` | full | none | — | — | PLACEHOLDER | — | — | — | none | — |
-| `hash/boundary-c5-tail` | full | none | — | — | PLACEHOLDER | — | — | — | none | — |
+| Rung | Owner | Machine | Native kind | Native cycles | Reference cycles | Verdict | Native − bound | Bounds | Native ALU/VALU/LOAD/STORE/FLOW | Reference ALU/VALU/LOAD/STORE/FLOW | Ref kind | Measured at |
+|---|---|---|---|---:|---:|---|---:|---|---|---|---|---|
+| `warm-packet/full` | W1 | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | 0 | ≥4 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 10/0/4/0/2 | 4/0/4/0/1 | public-tape | `7b84284a` (256 cases) |
+| `warm-packet/half` | W1 | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | 0 | ≥5 (native lowering family (blind_reduced_kernel forms); CP-SAT OPTIMAL) | 4/0/4/0/4 | 4/0/4/0/1 | public-tape | `7b84284a` (256 cases) |
+| `spec-packet/full` | W1 | full | research-synth | 4 | 5 | HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) | 0 | ≥4 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 8/0/6/0/4 | 4/0/4/0/1 | public-tape | `7b84284a` (256 cases) |
+| `spec-packet/half` | W1 | half | research-synth | 5 | 5 | HAND-WRITTEN MATCH (native is research-synth, not the compiler) | 0 | ≥5 (native lowering family (inferred choices); CP-SAT OPTIMAL) | 11/0/5/0/3 | 4/0/4/0/1 | public-tape | `7b84284a` (256 cases) |
+| `880-group-packet/full` | W1 | full | none | — | 6 | NO-NATIVE | — | ≥6 (reference fixed DAG; CP-SAT OPTIMAL) | — | 8/0/8/0/2 | public-tape | `7b84284a` (256 cases) |
+| `880-group-packet/half` | W1 | half | none | — | 9 | NO-NATIVE | — | ≥9 (reference fixed DAG; CP-SAT OPTIMAL) | — | 8/0/8/0/2 | public-tape | `7b84284a` (256 cases) |
+| `bank-handoff/full` | W1 | full | research-synth | 5 | — | NO-REFERENCE | 0 | ≥5 (native lowering family; CP-SAT OPTIMAL) | 10/4/1/1/1 | — | none | `7b84284a` (256 cases) |
+| `kiet865-d5d6-group0` | W5 | full | none | — | (9 span) | NO-NATIVE | — | — | — | 24/0/8/0/2 | public-tape | `7b84284a` (256 cases) |
+| `861-d5-d6-group0` | W5 | full | none | — | (9 span) | NO-NATIVE | — | — | — | 0/1/2/13/1 | public-tape | `7b84284a` (256 cases) |
+| `861-d5-d6-group1-tail` | W5 | full | none | — | (3 span) | NO-NATIVE | — | — | — | 0/1/1/0/0 | public-tape | `7b84284a` (256 cases) |
+| `cold/h4-b32-r5/native-base` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h4-b32-r5/native-packet` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h6-b32-r7/native-base` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h6-b32-r7/native-packet` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h6-b64-r7/native-base` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h6-b64-r7/native-packet` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h8-b32-r9/native-base` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h8-b32-r9/native-packet` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h8-b64-r9/native-base` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h8-b64-r9/native-packet` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h8-b128-r9/native-base` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `cold/h8-b128-r9/native-packet` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | none | — |
+| `packet-machine/h4-b8-standard-packed` | W1 | full | hand-emitter | 156 | — | NO-REFERENCE | — | — | 24/99/79/49/27 | — | none | `7b84284a` (256 cases) |
+| `packet-machine/h4-b8-standard-half-select` | W1 | full | hand-emitter | 156 | — | NO-REFERENCE | — | — | 16/99/79/49/28 | — | none | `7b84284a` (256 cases) |
+| `packet-machine/h4-b8-half-packed` | W1 | half | hand-emitter | 222 | — | NO-REFERENCE | — | — | 24/99/79/49/27 | — | none | `7b84284a` (256 cases) |
+| `packet-machine/h4-b8-half-half-select` | W1 | half | hand-emitter | 221 | — | NO-REFERENCE | — | — | 16/99/79/49/28 | — | none | `7b84284a` (256 cases) |
+| `packet-machine/h6-b16-standard-packed` | W1 | full | hand-emitter | 396 | — | NO-REFERENCE | — | — | 48/246/216/194/101 | — | none | `7b84284a` (256 cases) |
+| `packet-machine/h6-b16-standard-half-select` | W1 | full | hand-emitter | 397 | — | NO-REFERENCE | — | — | 32/246/216/194/103 | — | none | `7b84284a` (256 cases) |
+| `packet-machine/h6-b16-half-packed` | W1 | half | hand-emitter | 631 | — | NO-REFERENCE | — | — | 48/246/216/194/101 | — | none | `7b84284a` (256 cases) |
+| `packet-machine/h6-b16-half-half-select` | W1 | half | hand-emitter | 629 | — | NO-REFERENCE | — | — | 32/246/216/194/103 | — | none | `7b84284a` (256 cases) |
+| `public-bank/h6-b8/scratch` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | serial-control | — |
+| `public-bank/h6-b8/bank` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | serial-control | — |
+| `public-bank/h7-b16/scratch` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | serial-control | — |
+| `public-bank/h7-b16/bank` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | serial-control | — |
+| `slice/h10-b8-r16/895-vs-880` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b32-r16/895-vs-880` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b64-r16/895-vs-880` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b128-r16/895-vs-880` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b8-r16/895-vs-864` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b32-r16/895-vs-864` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b64-r16/895-vs-864` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b128-r16/895-vs-864` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b8-r16/895-vs-865` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b32-r16/895-vs-865` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b64-r16/895-vs-865` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b128-r16/895-vs-865` | W1 | full | research-synth | — | — | not run at this revision | — | — | — | — | public-slice | — |
+| `slice/h10-b32-r16/generic-vs-880` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
+| `slice/h10-b64-r16/generic-vs-880` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
+| `slice/h10-b128-r16/generic-vs-880` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
+| `slice/h10-b32-r16/generic-vs-864` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
+| `slice/h10-b64-r16/generic-vs-864` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
+| `slice/h10-b128-r16/generic-vs-864` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
+| `slice/h10-b32-r16/generic-vs-865` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
+| `slice/h10-b64-r16/generic-vs-865` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
+| `slice/h10-b128-r16/generic-vs-865` | W1 | full | compiler | — | — | not run at this revision (needs a scheduler_rs build) | — | — | — | — | public-slice | — |
+| `startup/first-bundles` | W2 | full | none | — | — | PLACEHOLDER | — | — | — | — | none | — |
+| `drain/final-stores` | W2 | full | none | — | — | PLACEHOLDER | — | — | — | — | none | — |
+| `shallow/d0-d2` | W4 | full | none | — | — | PLACEHOLDER | — | — | — | — | none | — |
+| `deep/d5-d9-readout` | W5 | full | none | — | — | PLACEHOLDER | — | — | — | — | none | — |
+| `d10/scalar-payload` | W6 | full | none | — | — | PLACEHOLDER | — | — | — | — | none | — |
+| `hash/boundary-c5-tail` | W3 | full | none | — | — | PLACEHOLDER | — | — | — | — | none | — |
 
 ## Rungs
 
@@ -174,3 +235,14 @@ The public builders assert h10/b256/r16, so no public kernel can be captured at 
 - **`deep/d5-d9-readout`** (light). Interface: D5-D9 record readout for one group (4-word stride records, d5 anchor carry, d8 from d7 packet). Contract: FragmentMemory (to be fixed by whoever fills the rung). Native (none): MISSING. Reference (none): MISSING. Needs: compacted 861/864/865 group cut (reducer + retime) and a native record lowering (W5). Motivation: portable cone 5,314 lanes vs 861 3,130 (R/d5-d9-slot-budget.md).
 - **`d10/scalar-payload`** (light). Interface: D9 state + index -> D10 node payload landed for the hash. Contract: FragmentMemory (to be fixed by whoever fills the rung). Native (none): MISSING. Reference (none): MISSING. Needs: 864/865 D10 cut and native terminal form (W6). Motivation: endpoint replay 0 marginal issues (R/d5-d9-boundary.md).
 - **`hash/boundary-c5-tail`** (light). Interface: hash input -> stored/forwarded hash output across a round boundary (C5 tail). Contract: FragmentMemory (to be fixed by whoever fills the rung). Native (none): MISSING. Reference (none): MISSING. Needs: 864 sole-reader raw-hash fold cut vs native hash tail (W3). Motivation: +256 XOR lanes vs 861/864 (R/public-hash-traces.md).
+
+### external
+
+- **`startup/4`** (light). Interface: see PR #241 / #252 (scripts/research/endpoint_rungs.py). Contract: see the owner's PR. Native (none): owner's PR. Reference (none): owner's PR. Needs: register the runnable rung here (PR #241 / #252 (scripts/research/endpoint_rungs.py)).
+- **`startup/8`** (light). Interface: see PR #241 / #252. Contract: see the owner's PR. Native (none): owner's PR. Reference (none): owner's PR. Needs: register the runnable rung here (PR #241 / #252).
+- **`drain/8`** (light). Interface: see PR #254 + tail reallocation. Contract: see the owner's PR. Native (none): owner's PR. Reference (none): owner's PR. Needs: register the runnable rung here (PR #254 + tail reallocation).
+- **`setup/cached-pairs`** (light). Interface: see PR #257. Contract: see the owner's PR. Native (none): owner's PR. Reference (none): owner's PR. Needs: register the runnable rung here (PR #257).
+- **`setup/all-broadcasts`** (light). Interface: see PR #251. Contract: see the owner's PR. Native (none): owner's PR. Reference (none): owner's PR. Needs: register the runnable rung here (PR #251).
+- **`setup/addr-arms`** (light). Interface: see PR #251. Contract: see the owner's PR. Native (none): owner's PR. Reference (none): owner's PR. Needs: register the runnable rung here (PR #251).
+- **`nwa-loaded/*`** (light). Interface: see PR #245. Contract: see the owner's PR. Native (none): owner's PR. Reference (none): owner's PR. Needs: register the runnable rung here (PR #245).
+- **`hash-tail/fragment`** (light). Interface: see PR #253. Contract: see the owner's PR. Native (none): owner's PR. Reference (none): owner's PR. Needs: register the runnable rung here (PR #253).
