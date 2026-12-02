@@ -197,15 +197,27 @@ impl Plan {
 impl Plan {
     /// The model's (value, definer, readers, delta-only readers) list for the program the
     /// choice resolves to: values of absent roots dropped, a site that took its alternative no
-    /// longer a reader of its root, and a Derive site that took it a reader of its operands.
+    /// longer a reader of its root, a Derive site that took it a reader of its operands, and
+    /// selected scalar ALU derivations readers of their optional roots.
     pub(crate) fn resolve_scratch_values(
         &self,
         ops: &[SsaOp],
         values: &[(VReg, usize, Vec<usize>, Vec<usize>)],
         resolution: &Resolution,
+        const_encodings: &HashMap<usize, crate::types::ConstChoiceEncoding>,
     ) -> Vec<(VReg, usize, Vec<usize>, Vec<usize>)> {
-        if resolution.is_empty() {
+        use crate::types::ConstChoiceEncoding;
+        if resolution.is_empty() && self.optional_roots.is_empty() {
             return values.to_vec();
+        }
+        let mut scalar_readers: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (reader, op) in ops.iter().enumerate() {
+            if let Some(ConstChoiceEncoding::AluDerive(info)) = const_encodings.get(&op.id) {
+                scalar_readers.entry(info.left_op_id).or_default().push(reader);
+                if info.right_op_id != info.left_op_id {
+                    scalar_readers.entry(info.right_op_id).or_default().push(reader);
+                }
+            }
         }
         let taken = |s: &Site| resolution.alternative_taken.contains(&ops[s.idx].id);
         let mut out = Vec::with_capacity(values.len());
@@ -229,6 +241,9 @@ impl Plan {
             let mut readers: Vec<usize> =
                 readers.iter().copied().filter(|r| !conditional.iter().any(|(x, _)| x == r)).collect();
             readers.extend(conditional.iter().filter(|(_, on)| *on).map(|(r, _)| *r));
+            if self.optional_roots.contains_key(def) {
+                readers.extend(scalar_readers.get(&ops[*def].id).into_iter().flatten().copied());
+            }
             readers.sort_unstable();
             readers.dedup();
             out.push((*vreg, *def, readers, delta.clone()));
@@ -292,7 +307,7 @@ impl Plan {
         &self,
         model: &mut CpModelBuilder,
         vars: &Vars,
-        other_needs: &BTreeMap<usize, Vec<BoolVar>>,
+        other_needs: &BTreeMap<usize, Vec<(usize, BoolVar)>>,
     ) {
         for (&root, positions) in &self.optional_roots {
             let present = vars.present[&root];
@@ -303,7 +318,7 @@ impl Plan {
                 model.set_constraint_name(c, &format!("vc_root_needed_{}_{}", root, self.sites[p].idx));
                 needs.push(LinearExpr::from(1) - LinearExpr::from(vars.alt[p]));
             }
-            for (k, &need) in other_needs.get(&root).into_iter().flatten().enumerate() {
+            for (k, &(_, need)) in other_needs.get(&root).into_iter().flatten().enumerate() {
                 let c = model.add_implication(need, present);
                 model.set_constraint_name(c, &format!("vc_root_needed_{}_alu_{}", root, k));
                 needs.push(LinearExpr::from(need));
@@ -702,6 +717,41 @@ mod cpsat_tests {
         assert_eq!(result.makespan, 2);
         assert!(result.vector_const_resolution.alternative_taken.contains(&broadcast.id));
         assert!(!result.eliminated_vbroadcast_ops.contains(&broadcast.id));
+    }
+
+    #[test]
+    fn scalar_derivation_keeps_its_root_when_the_vector_takes_ones() {
+        use crate::types::{ConstChoiceEncoding, ConstEncoding};
+
+        let (mut ops, _) = program(&[1], true);
+        let root = ops.iter().find(|op| op.opcode == Opcode::ConstChoice).unwrap().id;
+        let broadcast = ops.iter().find(|op| op.opcode == Opcode::Vbroadcast).unwrap().id;
+        let derived = ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let mut scalar = SsaOp::new(
+            derived,
+            crate::types::Engine::Load,
+            Opcode::ConstChoice,
+            Some(VReg::scalar(1000)),
+            vec![Operand::Imm(2)],
+        );
+        scalar.produces_constant = Some(2);
+        scalar.const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 2 },
+            ConstEncoding::Add { a_value: 1, b_value: 1 },
+        ]);
+        ops.push(scalar);
+
+        let mut config = SsaCpsatConfig::default();
+        config.tuning.choice_restrictions.fix_not.insert(derived.to_string(), vec!["load".into(), "add_imm".into()]);
+        let result = solve_with_options(&ops, config, SsaCpsatHints::default());
+        assert_eq!(result.makespan, 2);
+        assert!(result.vector_const_resolution.alternative_taken.contains(&broadcast));
+        assert!(!result.vector_const_resolution.absent_roots.contains(&root));
+        assert!(matches!(
+            result.const_choice_encoding[&derived],
+            ConstChoiceEncoding::AluDerive(info) if info.left_op_id == root && info.right_op_id == root
+        ));
     }
 
     /// The model with offers contains the model without them: never a longer schedule.

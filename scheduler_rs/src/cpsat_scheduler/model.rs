@@ -1477,8 +1477,9 @@ pub fn schedule_ssa_cpsat(
     let mut const_choice_alu_encoding_info: HashMap<usize, Vec<Option<(usize, usize, Opcode)>>> =
         HashMap::new();
     let mut const_choice_alu_intervals: HashMap<usize, Vec<IntervalVar>> = HashMap::new();
-    // Optional vector-constant root -> ALU-derived alternatives (literals) that read it
-    let mut vc_root_alu_needs: std::collections::BTreeMap<usize, Vec<BoolVar>> = std::collections::BTreeMap::new();
+    // Optional vector-constant root -> (reader, selected encoding) for its scalar ALU reads.
+    let mut vc_root_alu_reads: std::collections::BTreeMap<usize, Vec<(usize, BoolVar)>> =
+        std::collections::BTreeMap::new();
 
     for &idx in &const_choice_ops {
         // One literal per encoding: ALU-derived alternatives, or a root that may be absent
@@ -1598,9 +1599,9 @@ pub fn schedule_ssa_cpsat(
                                 }
                             };
                             if let Some(opcode) = enc.alu_opcode() {
-                                for operand in [left_idx, right_idx] {
+                                for operand in std::iter::once(left_idx).chain((left_idx != right_idx).then_some(right_idx)) {
                                     if vc_vars.presence(operand).is_some() {
-                                        vc_root_alu_needs.entry(operand).or_default().push(use_alu_k);
+                                        vc_root_alu_reads.entry(operand).or_default().push((idx, use_alu_k));
                                     }
                                 }
                                 alu_info.push(Some((left_idx, right_idx, opcode)));
@@ -1646,7 +1647,7 @@ pub fn schedule_ssa_cpsat(
     }
 
     // Presence of the vector-constant roots that may be absent
-    vc_plan.add_presence(&mut model, &vc_vars, &vc_root_alu_needs);
+    vc_plan.add_presence(&mut model, &vc_vars, &vc_root_alu_reads);
 
     // 6c. SelectChoice optional intervals (decision literals and multiply_add cycles were
     // created in section 4)
@@ -2577,8 +2578,10 @@ pub fn schedule_ssa_cpsat(
                     readers_with_alternatives = all;
                     &readers_with_alternatives
                 };
-                // A root that may be absent: its interval is optional and every read is conditional
+                // A root that may be absent: its interval is optional and every read is
+                // conditional, including scalar ALU derivations of other constants.
                 let vc_presence = vc_vars.presence(def_idx);
+                let scalar_reads = vc_root_alu_reads.get(&def_idx).map_or(&[][..], Vec::as_slice);
                 let delta_only_here: Vec<usize> =
                     readers.iter().copied().filter(|&r| delta_only.contains(&(*vreg, r))).collect();
                 if initial_live.is_none() {
@@ -2593,7 +2596,7 @@ pub fn schedule_ssa_cpsat(
                     let seg_end = segment_end_var.expect("segment_end when live_out");
                     let e = LinearExpr::from(seg_end) + 1;
                     (e.clone(), e)
-                } else if readers.len() > 1 || !delta_only_here.is_empty() || !vc_here.is_empty() {
+                } else if readers.len() > 1 || !delta_only_here.is_empty() || !vc_here.is_empty() || !scalar_reads.is_empty() {
                     // Several readers: the value is live until the last of them has read it.
                     // A shifted reader reads at its lane cycles, so use its completion cycle.
                     // A select that reads the value only as its delta reads it only on the
@@ -2603,7 +2606,21 @@ pub fn schedule_ssa_cpsat(
                         [(0, horizon + 2)],
                         format!("live_end_{}", vreg.id),
                     );
-                    let mut read_ends: Vec<LinearExpr> = Vec::with_capacity(readers.len() + 1);
+                    let mut read_ends: Vec<LinearExpr> = Vec::with_capacity(readers.len() + scalar_reads.len() + 1);
+                    for (k, &(reader, encoding)) in scalar_reads.iter().enumerate() {
+                        let end = model.new_int_var_with_name(
+                            [(0, horizon + 2)], format!("vc_scalar_read_end_{}_{}", vreg.id, k),
+                        );
+                        let on = model.add_eq(LinearExpr::from(end), times[reader].last_read_end());
+                        model.only_enforce_if(on, [encoding]);
+                        let off = model.add_eq(LinearExpr::from(end), 0);
+                        model.only_enforce_if(off, [!encoding]);
+                        if greedy_hints.is_some() {
+                            // The greedy hint for N-way constants is never an ALU derivation.
+                            model.add_hint(end, 0);
+                        }
+                        read_ends.push(LinearExpr::from(end));
+                    }
                     let mut unconditional = false;
                     for &r in readers {
                         if let Some(&(_, lit, hinted)) = vc_here.iter().find(|(x, _, _)| *x == r) {
@@ -5390,7 +5407,8 @@ pub fn schedule_ssa_cpsat(
                 (bound, gap_val)
             };
 
-            let check_scratch_values = vc_plan.resolve_scratch_values(ops, &scratch_values, &vector_const_resolution);
+            let check_scratch_values =
+                vc_plan.resolve_scratch_values(ops, &scratch_values, &vector_const_resolution, &const_choice_encoding);
 
             // Post-solution validation: slot limits must never be violated (model bug if they are)
             validate_ssa_slot_limits(
