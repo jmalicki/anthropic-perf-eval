@@ -646,7 +646,7 @@ pub fn schedule_ssa_cpsat(
         }
         None => ops,
     };
-    if alt_exp.is_some() && matches!(tuning.makespan_rows, MakespanRows::Static | MakespanRows::Bucketed) {
+    if alt_exp.is_some() && !matches!(tuning.makespan_rows, MakespanRows::None | MakespanRows::Floor) {
         return Err("alternative groups: use --cpsat-makespan-rows floor".to_string());
     }
     let n = ops.len();
