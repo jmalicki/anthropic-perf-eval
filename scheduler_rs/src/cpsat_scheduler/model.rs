@@ -4783,6 +4783,19 @@ pub fn schedule_ssa_cpsat(
         }
     }
 
+    // Window probes inspect the original rows. All builder constraint handles have been used.
+    if tuning.compact_precedence && window.is_none() {
+        let started = std::time::Instant::now();
+        let removed = super::precedence_compaction::compact_precedence(model.proto_mut());
+        if verbose {
+            eprintln!(
+                "  CP-SAT precedence compaction: removed {} constraints in {:.3}s",
+                removed,
+                started.elapsed().as_secs_f64()
+            );
+        }
+    }
+
     // Optional export of the exact model handed to the solver (CPSAT_EXPORT_MODEL=path), e.g.
     // to diff two builds with scripts/diff_cpsat_models.py. Later solves in the same process
     // (per-section runs come first) overwrite the file, so it holds the last model built.

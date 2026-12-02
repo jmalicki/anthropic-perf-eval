@@ -79,6 +79,7 @@ def test_defaults_come_from_rust_and_are_recorded():
     defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
     assert defaults["workers"] == 8
     assert defaults["interleave_search"] is True
+    assert defaults["compact_precedence"] is True
     assert defaults["subsolvers"] == [] and defaults["extra_subsolvers"] == [] and defaults["ignore_subsolvers"] == []
 
     kwargs = kernel_build_args.args_to_build_kwargs(_parse([]), use_git_sha=False)
@@ -524,8 +525,9 @@ def test_new_constraint_groups_are_listed():
 
 @pytest.mark.deep
 def test_conditional_makespan_rows_can_be_left_out(tmp_path):
-    _, base_path, _, _ = _run(tmp_path, "base", [])
-    _, lean_path, sched, _ = _run(tmp_path, "lean", ["--disable-cpsat-constraints", "conditional_makespan"])
+    raw = ["--no-cpsat-compact-precedence"]
+    _, base_path, _, _ = _run(tmp_path, "base", raw)
+    _, lean_path, sched, _ = _run(tmp_path, "lean", [*raw, "--disable-cpsat-constraints", "conditional_makespan"])
     base, lean = diff_cpsat_models.load(str(base_path)), diff_cpsat_models.load(str(lean_path))
     base_rows = [n for n in _constraint_names(base) if CONDITIONAL_MAKESPAN_ROW.match(n)]
     n_ops = sum(1 for name in _variables(base) if re.fullmatch(r"c\d+", name))
