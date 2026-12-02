@@ -1472,8 +1472,12 @@ mod cpsat_tests {
         }];
         let mut config = SsaCpsatConfig { scratch_budget: 16, ..SsaCpsatConfig::default() };
         config.tuning.workers = 1;
-        let result =
-            solve_with_options(&ops, config, SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() });
+        config.tuning.vector_literal_splats = true;
+        let result = solve_with_options(
+            &ops,
+            config,
+            SsaCpsatHints { alt_groups: Some(&groups), zero_reserved: true, ..Default::default() },
+        );
         assert_eq!((result.makespan, result.lb_cycles), (2, Some(2)));
         assert_eq!(result.alt_resolution.unwrap().chosen, [0]);
         assert!(result.vector_const_resolution.alternative_taken.contains(&site.id));
