@@ -202,10 +202,10 @@ impl Plan {
     pub(crate) fn resolve_scratch_values(
         &self,
         ops: &[SsaOp],
-        values: &[(VReg, usize, Vec<usize>, Vec<usize>)],
+        values: &[(VReg, usize, Vec<usize>, Vec<(usize, bool)>)],
         resolution: &Resolution,
         const_encodings: &HashMap<usize, crate::types::ConstChoiceEncoding>,
-    ) -> Vec<(VReg, usize, Vec<usize>, Vec<usize>)> {
+    ) -> Vec<(VReg, usize, Vec<usize>, Vec<(usize, bool)>)> {
         use crate::types::ConstChoiceEncoding;
         if resolution.is_empty() && self.optional_roots.is_empty() {
             return values.to_vec();

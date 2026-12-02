@@ -609,7 +609,7 @@ pub(crate) fn verify_all_raw_precedence(
     let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(idx, op)| (op.id, idx)).collect();
     for (consumer_idx, op) in ops.iter().enumerate() {
         let consumer_cycle = times.cycle(consumer_idx);
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.deps_of_chosen_form(times.on_fma_path(consumer_idx)) {
             let Some(&producer_idx) = id_to_idx.get(&dep_id) else {
                 continue;
             };
@@ -725,7 +725,7 @@ pub(crate) fn verify_cse_sub_precedence(
 #[cfg(feature = "cpsat")]
 pub(crate) fn verify_scratch_budget_all_readers(
     ops: &[SsaOp],
-    values: &[(crate::types::VReg, usize, Vec<usize>, Vec<usize>)],
+    values: &[(crate::types::VReg, usize, Vec<usize>, Vec<(usize, bool)>)],
     cycle_assignments: &[i32],
     shifted_ops: &HashSet<usize>,
     shifted_alu_cycles: &HashMap<usize, Vec<i32>>,
@@ -737,13 +737,16 @@ pub(crate) fn verify_scratch_budget_all_readers(
     let mut events: Vec<(i32, i64)> = Vec::new();
     for (vreg, def_idx, readers, delta_only) in values {
         let start = times.first_write(*def_idx);
-        // A select reading the value only as its delta reads it only on the multiply-add path.
+        // A select reading the value on one form only (its delta on the multiply-add form, its
+        // true arm on the vselect form) reads it only when it takes that form.
         let end = readers
             .iter()
-            .filter(|&&r| !delta_only.contains(&r) || times.on_fma_path(r))
+            .filter(|&&r| {
+                delta_only.iter().find(|(x, _)| *x == r).map_or(true, |&(_, on_fma)| times.on_fma_path(r) == on_fma)
+            })
             .map(|&r| times.last_read_end(r))
             .max()
-            // Every reader dropped (vselect deltas only): a dead value held in the write slot
+            // Every reader dropped (one-form reads of forms not taken): a dead value held in the write slot
             // of its last write, as in the model.
             .or_else(|| (!readers.is_empty()).then(|| times.exec_end(*def_idx) + 2));
         let Some(end) = end else {
@@ -797,7 +800,7 @@ pub(crate) fn verify_select_choice_fma_consumer_precedence(
     let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(idx, op)| (op.id, idx)).collect();
     for (consumer_idx, op) in ops.iter().enumerate() {
         let consumer_cycle = times.cycle(consumer_idx);
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.deps_of_chosen_form(times.on_fma_path(consumer_idx)) {
             let Some(&producer_idx) = id_to_idx.get(&dep_id) else {
                 continue;
             };
