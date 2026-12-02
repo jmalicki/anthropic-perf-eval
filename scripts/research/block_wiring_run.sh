@@ -20,9 +20,9 @@ for g in ${GS:-5 6 7 8}; do
   L=$(python3 -c "import os;d=dict(x.split(':') for x in os.environ.get('FLOORS','').split(',') if x);print(d.get('$g',''))")
   if [ -z "$L" ]; then if [ "$g" = 8 ]; then L=53; else
   L=$(python3 -c "import json;print(json.load(open('$CS/runs/symh_main/G$g.ti_lp.json'))['lp_bound'])"); fi; fi
-  for arm in chain nochain; do
+  for arm in ${ARMS:-chain nochain}; do
     extra=(); [ $arm = nochain ] && extra=(--no-chain)
-    (cd "$HERE" && uv run --quiet python -m scripts.research.block_wiring_proto $d/open-dom.pb $d/greedy.json $O/G$g.$arm.raw.pb "${extra[@]}")
+    (cd "$HERE" && uv run --quiet python -m scripts.research.block_wiring_proto $d/open-dom.pb $d/greedy.json $O/G$g.$arm.raw.pb ${extra[@]+"${extra[@]}"})
     (cd "$CS" && uv run --quiet python scripts/research/make_variant.py $O/G$g.$arm.raw.pb $O/G$g.$arm.pb --lb $L | tail -1)
     echo "=== G=$g $arm lb $L $(date +%T)"
     (cd "$CS" && uv run --quiet python scripts/research/cpsat_plain.py $O/G$g.$arm.pb --preset prod --dtime 30 --workers 4 --wall 3600 \
