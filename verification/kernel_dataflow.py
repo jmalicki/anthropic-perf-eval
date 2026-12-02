@@ -266,13 +266,15 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
             return [terms.fma(a[k], b[k], c[k]) for k in range(width)]
         if opcode == "demanded_packet_select":
             cond = operand(srcs[0])
-            parity = srcs[-1]["Imm"]
+            encoded = srcs[-1]["Imm"]
+            parity = encoded % 2
+            offset = 6 if encoded >= 2 else 0
             packets = [operand(src) for src in srcs[1:-1]]
-            if parity not in (0, 1) or len(packets) != VLEN // 2:
+            if encoded not in (0, 1, 2, 3) or len(packets) != VLEN // 2:
                 raise ValueError(f"invalid demanded packet select at op {op['id']}")
             # SSA has no value on the other parity. The compiler checks that
             # those lanes have no users, and the physical replay checks stores.
-            results = [terms.select(cond[k], *packets[k // 2][:2]) if k % 2 == parity
+            results = [terms.select(cond[k], *packets[k // 2][offset:offset+2]) if k % 2 == parity
                        else terms.const(0) for k in range(VLEN)]
             out.demanded_selects[op["id"]] = (parity, results)
             return results

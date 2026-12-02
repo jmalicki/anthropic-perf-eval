@@ -2,7 +2,8 @@
 //!
 //! The packet loads retain their ordinary main-memory footprints. Their scratch
 //! destinations advance by two words. Each load leaves its two child fields
-//! intact when the following load overwrites its six trailing words.
+//! intact when the following load overwrites its six trailing words. A tail
+//! selector reverses load order, preserving the last two fields instead.
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,6 +19,8 @@ pub(crate) struct PacketSelect {
     pub packets: [VReg; PACKETS],
     pub dest: VReg,
     pub parity: usize,
+    /// Bit 1 of the encoded readout. Bit 0 remains the demanded lane parity.
+    pub tail: bool,
 }
 
 impl PacketSelect {
@@ -33,13 +36,14 @@ impl PacketSelect {
             op.engine == Engine::Flow
                 && predicate.is_vector()
                 && packets.iter().all(VReg::is_vector)
-                && matches!(parity, 0 | 1)
+                && matches!(parity, 0..=3)
         }) {
             return Ok(Self {
                 predicate: *predicate,
                 packets,
                 dest,
-                parity: *parity as usize,
+                parity: (*parity as usize) % 2,
+                tail: *parity >= 2,
             });
         }
         Err(format!(
@@ -49,7 +53,7 @@ impl PacketSelect {
     }
 
     pub fn width(self) -> usize {
-        WINDOW + self.parity
+        WINDOW + self.parity.max(usize::from(self.tail))
     }
 
     pub fn packet_offset(self, index: usize) -> usize {
@@ -59,7 +63,7 @@ impl PacketSelect {
     pub fn arm_bases(self, addresses: &HashMap<VReg, i64>) -> Result<[i64; 2], String> {
         let left = addresses[&self.packets[0]] - self.parity as i64;
         // For each live lane l = parity + 2*i, left+l and right+l are
-        // precisely fields 0 and 1 of packet i. Both bases are full-width.
+        // the paired fields of packet i after adding its field offset. Both bases are full-width.
         if left < 0
             || self.packets.iter().enumerate().any(|(i, packet)| {
                 addresses.get(packet) != Some(&(left + self.packet_offset(i) as i64))
@@ -67,7 +71,8 @@ impl PacketSelect {
         {
             return Err(format!("misaligned child arms for {:?}", self.dest));
         }
-        Ok([left, left + 1])
+        let start = left + if self.tail { 6 } else { 0 };
+        Ok([start, start + 1])
     }
 }
 
@@ -119,7 +124,7 @@ pub(crate) fn scratch_edges(
                 .ok_or_else(|| format!("missing packet {:?}", packet))?;
             let producer = &ops[load];
             if load >= index
-                || (i > 0 && load <= loads[i - 1])
+                || (i > 0 && if select.tail { load >= loads[i - 1] } else { load <= loads[i - 1] })
                 || producer.engine != Engine::Load
                 || producer.opcode != Opcode::Vload
                 || !producer
@@ -137,7 +142,8 @@ pub(crate) fn scratch_edges(
             loads[i] = load;
             if i > 0 {
                 // The complete eight-word writes overlap. They cannot coissue.
-                edges.push((loads[i - 1], load, MemEdgeKind::Waw));
+                let prior = loads[i - 1];
+                edges.push((prior.min(load), prior.max(load), MemEdgeKind::Waw));
             }
         }
         for (i, &packet) in select.packets.iter().enumerate() {
@@ -146,7 +152,11 @@ pub(crate) fn scratch_edges(
                 .filter(|fields| fields.len() == VLEN)
                 .ok_or_else(|| format!("missing field aliases for packet {:?}", packet))?;
             for (field, &reg) in fields.iter().enumerate() {
-                let clobber = (field >= STRIDE && i + 1 < PACKETS).then(|| loads[i + 1]);
+                let clobber = if select.tail {
+                    (field < VLEN - STRIDE && i > 0).then(|| loads[i - 1])
+                } else {
+                    (field >= STRIDE && i + 1 < PACKETS).then(|| loads[i + 1])
+                };
                 packet_fields.insert(reg, (loads[i], clobber));
             }
         }

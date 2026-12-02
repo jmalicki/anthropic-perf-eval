@@ -963,12 +963,12 @@ impl SsaEmitContext {
 
     #[track_caller]
     pub fn emit_demanded_packet_select(
-        &mut self, cond: VReg, packets: [VReg; VLEN / 2], parity: usize,
+        &mut self, cond: VReg, packets: [VReg; VLEN / 2], parity: usize, tail: bool,
     ) -> VReg {
         let dest = self.fresh_vector();
         let mut srcs = vec![Operand::VReg(cond)];
         srcs.extend(packets.map(Operand::VReg));
-        srcs.push(Operand::Imm(parity as i64));
+        srcs.push(Operand::Imm((parity + 2 * usize::from(tail)) as i64));
         self.emit(SsaOp::new(0, Engine::Flow, Opcode::DemandedPacketSelect, Some(dest), srcs));
         dest
     }
