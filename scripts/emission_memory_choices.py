@@ -49,6 +49,7 @@ PLAN_KEYS = (
     PACKET_BANK_LIMIT,
     PACKET_BANK_SITES,
     "packet_grandchild_shared_sink",
+    "packet_grandchild_reload_banks",
     "packet_child_shared_bank_sites",
     "deep_pointer_mode",
     "deep_pointer_prefix",

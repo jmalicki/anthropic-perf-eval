@@ -311,6 +311,7 @@ pub(crate) fn apply(
     limit: Option<usize>,
     explicit: Option<&[(usize, usize)]>,
     share_sink: bool,
+    reload_banks: Option<usize>,
     child_sites: &[(usize, usize)],
 ) -> Result<(SsaProgram, TransformOutcome), String> {
     let requested: HashSet<_> = explicit.into_iter().flatten().copied().collect();
@@ -361,6 +362,7 @@ pub(crate) fn apply(
         .collect();
     let matching = matched.len();
     let mut first_refusal = None;
+    let max_reload_banks = reload_banks.unwrap_or(4);
     let mut pairs = Vec::<BankPair>::new();
     let mut uses = Vec::<usize>::new();
     let mut selected = Vec::new();
@@ -378,10 +380,9 @@ pub(crate) fn apply(
             })
             .collect();
         let available = |window: Window| windows.iter().any(|w| w.location == window.location && w.base == window.base);
-        // Use at most four concurrent banks, avoiding a fixed pointer vector
-        // pair per producer group. Only reuse a bank when both point leases
-        // are valid again on the original graph.
-        if pairs.len() < 4 {
+        // Cap distinct reload banks so fixed pointer vectors amortize across
+        // producer groups. Reused banks still need valid leases at each site.
+        if pairs.len() < max_reload_banks {
             // Every reused window still needs an independent lease at this site.
             let common = pairs.first().map(|p| p.sink).filter(|&sink| share_sink && available(sink));
             let shared_pair = common.and_then(|sink| {

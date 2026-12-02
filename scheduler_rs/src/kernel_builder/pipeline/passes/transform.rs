@@ -113,6 +113,7 @@ pub fn apply_transform_with(
             None,
             None,
             false,
+            None,
             &[],
         )?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
@@ -325,6 +326,7 @@ impl Pass for TransformPass {
                     ctx.config.compiler.packet_grandchild_bank_limit,
                     ctx.config.compiler.packet_grandchild_bank_sites.as_deref(),
                     ctx.config.compiler.packet_grandchild_shared_sink,
+                    ctx.config.compiler.packet_grandchild_reload_banks,
                     &ctx.config.compiler.packet_child_shared_bank_sites,
                 )?
             } else if t == TransformKind::PackXor {

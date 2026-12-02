@@ -1883,6 +1883,8 @@ pub struct CompilerConfig {
     pub packet_grandchild_bank_limit: Option<usize>,
     /// Reuse the same leased discard window across disjoint packet reload banks.
     pub packet_grandchild_shared_sink: bool,
+    /// Maximum distinct leased reload banks. None uses the transform's usual four.
+    pub packet_grandchild_reload_banks: Option<usize>,
     /// Child selectors borrowing the bank and first route of a matched grandchild.
     pub packet_child_shared_bank_sites: Vec<(usize, usize)>,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
@@ -2147,6 +2149,7 @@ impl Default for CompilerConfig {
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
             packet_grandchild_shared_sink: false,
+            packet_grandchild_reload_banks: None,
             packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,
@@ -2424,6 +2427,11 @@ impl KernelConfig {
         }
         if self.compiler.packet_grandchild_shared_sink && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
             return Err("packet_grandchild_shared_sink requires packet-grandchild-bank".into());
+        }
+        if let Some(count) = self.compiler.packet_grandchild_reload_banks {
+            if count == 0 || !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
+                return Err("packet_grandchild_reload_banks requires a positive count and packet-grandchild-bank".into());
+            }
         }
         if self.compiler.packet_grandchild_bank_limit.is_some()
             && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
