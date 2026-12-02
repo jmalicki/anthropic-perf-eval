@@ -23,7 +23,7 @@
 //!   a word after its live-in's last read;
 //! * no per-section repair: a greedy warm start over the budget is handed to CP-SAT as is;
 //! * the machine is the benchmark machine (the greedy's slot widths are constants);
-//! * a live-in may not be a lane or alias of a vector group.
+//! * a cut cannot read a vector group that has producers on both sides of the cut.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -242,22 +242,32 @@ pub fn cut_program(
         }
     }
     let written_in: HashSet<VReg> = cut_ops.iter().filter_map(|op| op.dest).collect();
-    let group_written_in = |v: &VReg| -> bool {
-        let key = group_of.get(v).copied().unwrap_or(*v);
-        written_in.contains(&key)
-            || vector_group_lanes.get(&key).is_some_and(|lanes| lanes.iter().any(|l| written_in.contains(l)))
-    };
-
     // Live-ins: read here, written outside. A read of a vector group's lane or alias is a read
     // of the group's 8-word block: the live-in is the group key (its lanes are words of it).
     let owner = |v: VReg| group_of.get(&v).copied().unwrap_or(v);
     let mut live_in_set: BTreeSet<VReg> = BTreeSet::new();
     for op in &cut_ops {
         for vreg in value_reads(op) {
-            if Some(vreg) == zero_vreg || written_in.contains(&vreg) || group_written_in(&vreg) {
+            let key = owner(vreg);
+            if Some(vreg) == zero_vreg || written_in.contains(&vreg) || written_in.contains(&key) {
                 continue;
             }
-            live_in_set.insert(owner(vreg));
+            if let Some(lanes) = vector_group_lanes.get(&key) {
+                if lanes.iter().all(|lane| written_in.contains(lane)) {
+                    continue;
+                }
+                // The model and allocator track this value as one block. They cannot place a
+                // live-in block when the cut also defines part of that block.
+                if lanes.iter().any(|lane| written_in.contains(lane)) {
+                    return Err(format!(
+                        "cut: op {} reads {} from vector group {} with producers on both sides of the cut",
+                        op.id,
+                        vreg_name(vreg),
+                        vreg_name(key)
+                    ));
+                }
+            }
+            live_in_set.insert(key);
         }
     }
     let mut live_ins: BTreeMap<VReg, LiveIn> = live_in_set.iter().map(|&v| (v, LiveIn::default())).collect();
@@ -272,20 +282,22 @@ pub fn cut_program(
         *entry = LiveIn { ready: decl.ready, addr: decl.addr };
     }
     // Declared addresses: inside scratch, clear of word 0 and of each other.
-    let mut fixed: Vec<(i64, i64, VReg)> =
-        live_ins.iter().filter_map(|(v, l)| l.addr.map(|a| (a, a + v.size() as i64, *v))).collect();
-    fixed.sort_unstable();
-    for &(lo, hi, v) in &fixed {
-        if lo < 1 || hi > scratch_size as i64 {
+    let mut fixed = Vec::new();
+    for (&vreg, live_in) in &live_ins {
+        let Some(lo) = live_in.addr else { continue };
+        let hi = lo.checked_add(vreg.size() as i64);
+        let Some(hi) = hi.filter(|&hi| lo >= 1 && usize::try_from(hi).is_ok_and(|hi| hi <= scratch_size)) else {
             return Err(format!(
-                "cut: live-in {} at [{}, {}) is outside the allocatable scratch [1, {})",
-                vreg_name(v),
+                "cut: live-in {} at {} ({} words) is outside the allocatable scratch [1, {})",
+                vreg_name(vreg),
                 lo,
-                hi,
+                vreg.size(),
                 scratch_size
             ));
-        }
+        };
+        fixed.push((lo, hi, vreg));
     }
+    fixed.sort_unstable();
     if let Some(w) = fixed.windows(2).find(|w| w[1].0 < w[0].1) {
         return Err(format!("cut: live-ins {} and {} overlap", vreg_name(w[0].2), vreg_name(w[1].2)));
     }
@@ -588,8 +600,12 @@ mod tests {
         // Not a live-in (written inside the cut).
         assert!(cut_program(&ops, None, &groups, &with("v11_v", LiveInSpec::default()), 1536).is_err());
         // Outside scratch.
-        let far = LiveInSpec { ready: 0, addr: Some(1530) };
-        assert!(cut_program(&ops, None, &groups, &with("v10_v", far), 1536).is_err());
+        for addr in [1530, i64::MAX] {
+            let far = LiveInSpec { ready: 0, addr: Some(addr) };
+            assert!(cut_program(&ops, None, &groups, &with("v10_v", far), 1536)
+                .unwrap_err()
+                .contains("outside the allocatable scratch"));
+        }
         // Unknown op.
         let spec = SubprogramSpec { ops: vec![1, 99], ..Default::default() };
         assert!(cut_program(&ops, None, &groups, &spec, 1536).is_err());
@@ -605,6 +621,33 @@ mod tests {
             ..Default::default()
         };
         assert!(cut_program(&ops, None, &groups, &spec, 1536).unwrap_err().contains("overlap"));
+    }
+
+    #[test]
+    fn test_cut_rejects_reads_across_a_partially_produced_vector_group() {
+        let group = VReg::vector(10);
+        let lanes: Vec<_> = (11..19).map(VReg::scalar).collect();
+        let addr = VReg::scalar(0);
+        let group_map = HashMap::from([(group, lanes.clone())]);
+        let loads: Vec<_> = lanes
+            .iter()
+            .enumerate()
+            .map(|(id, &lane)| op(id, Engine::Load, Opcode::Load, Some(lane), vec![addr]))
+            .collect();
+        for value in [group, lanes[1]] {
+            let mut ops = loads.clone();
+            ops.push(op(8, Engine::Alu, Opcode::Add, Some(VReg::scalar(19)), vec![value, value]));
+            let spec = SubprogramSpec { ops: vec![0, 8], ..Default::default() };
+            assert!(cut_program(&ops, Some(addr), &group_map, &spec, 1536)
+                .unwrap_err()
+                .contains("producers on both sides of the cut"));
+            let spec = SubprogramSpec { ops: vec![8], ..Default::default() };
+            assert!(cut_program(&ops, Some(addr), &group_map, &spec, 1536)
+                .unwrap()
+                .boundary
+                .live_ins
+                .contains_key(&group));
+        }
     }
 
     /// The program a 1-group, 2-round kernel schedules, after transforms, dependencies and DCE,
