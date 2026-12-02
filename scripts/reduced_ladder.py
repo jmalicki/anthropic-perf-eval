@@ -73,6 +73,7 @@ NATIVE_LABELS = {"research-synth": "RESEARCH-SYNTH", "hand-emitter": "HAND-WRITT
 # public-slice: a sampled slice of a public tape, rescheduled by a research tool (not the public program)
 REFERENCE_KINDS = ("public-tape", "public-slice", "public-motif", "semantic-spec", "serial-control", "none")
 DEFAULT_OUT = ROOT / "artifacts" / "reduced-ladder"
+DEFAULT_OUT_CPSAT = ROOT / "artifacts" / "reduced-ladder-cpsat"  # natives scheduled by CP-SAT
 PUBLIC = ROOT / "artifacts" / "public-kernels"
 
 
@@ -181,10 +182,73 @@ PASSING = ("MATCH", "BEAT")
 
 
 @dataclass
+class NativeCpsat:
+    """Schedule compiler-built natives with CP-SAT instead of the greedy (WORKER_RULES, 2026-12-02:
+    at small scale the judge is CP-SAT to a proved optimum on the compiler's op graph). Open model:
+    no greedy ALAP cap, makespan-only objective (the solve stops once the makespan is proved)."""
+
+    dtime: float  # deterministic-time budget per solve: the same command gives the same kernel
+    workers: int = 4
+    symmetry_rows: str = "checked"  # checked | none (declared rows are not justified by a proof)
+    # Known model bugs (cpsat-bounds, 2026-12-02): these redundant capacity rows can cut feasible
+    # schedules, so a miss with them in would be a false (B). Leave them out until the fixes land.
+    disable: str = "capacity_valu,capacity_load"
+    time_limit: float = 3600.0  # wall-clock backstop only; a run that ends on it is reported
+
+    def generator_flags(self) -> list[str]:
+        return [
+            "--cpsat-deterministic-time",
+            str(self.dtime),
+            "--cpsat-time-limit",
+            str(self.time_limit),
+            "--cpsat-workers",
+            str(self.workers),
+            "--cpsat-greedy-alap-slack",
+            "none",
+            "--cpsat-symmetry-rows",
+            self.symmetry_rows,
+            "--cpsat-objective",
+            "makespan",
+            "--disable-cpsat-constraints",
+            self.disable,
+        ]
+
+    def build_overrides(self) -> dict:
+        return {
+            "use_greedy": False,
+            "cpsat_deterministic_time": self.dtime,
+            "cpsat_time_limit": self.time_limit,
+            "cpsat_workers": self.workers,
+            "cpsat_greedy_alap_slack": "none",
+            "cpsat_symmetry_rows": self.symmetry_rows,
+            "cpsat_objective": "makespan",
+            "disable_cpsat_constraints": self.disable,
+        }
+
+    def describe(self) -> str:
+        return (
+            f"CP-SAT open model (no ALAP cap, makespan objective, symmetry rows {self.symmetry_rows}), "
+            f"deterministic time {self.dtime}, {self.workers} workers, without {self.disable}"
+        )
+
+
+def native_cpsat_result(ctx: "Context", schedule_cycles, lb_cycles) -> tuple[str, list["Bound"]]:
+    """(solver_status, bounds) of a native side: "" and no bound for the greedy; for CP-SAT, OPTIMAL
+    only when the proved lower bound equals the schedule's makespan."""
+    if ctx.native_cpsat is None:
+        return "", []
+    if schedule_cycles is None or lb_cycles is None:
+        return "UNKNOWN (no CP-SAT bound recorded)", []
+    status = "OPTIMAL" if lb_cycles == schedule_cycles else f"FEASIBLE (makespan {schedule_cycles}, bound {lb_cycles})"
+    return status, [Bound(lb_cycles, "native op graph (this emission; CP-SAT model)", f"CP-SAT {status}")]
+
+
+@dataclass
 class Context:
     out: Path
     cases: int = 256
     machine: str = "full 12/6/2/2/1"  # the rung's machine; Program.from_bundles checks against it
+    native_cpsat: NativeCpsat | None = None  # None: compiler natives use the greedy
 
     @property
     def caps(self) -> dict[str, int]:
@@ -858,18 +922,22 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
 
         out = ctx.out / "reduced-full"
         out.mkdir(parents=True, exist_ok=True)
-        row = build(out, height, batch, rounds, mode)
+        solver = ctx.native_cpsat
+        row = build(out, height, batch, rounds, mode, scheduler_args=solver.generator_flags() if solver else None)
         if row["status"] != "ok":
             raise Refused(f"native builder refused: {row.get('last_error')}")
         tape = json.loads((out / row["kernel"]).read_text())
+        status, bounds = native_cpsat_result(ctx, row.get("schedule_cycles"), row.get("lb_cycles"))
         return Outcome(
             native=Program.from_bundles(
                 tape["instrs"],
                 ctx,
                 "PROVED (dataflow replay) + PASSED (values only); both layouts, seeds 123/9241, frame outside index",
                 cycles=row["cycles"],
-                note=f"greedy; allocated scratch {row['allocated_scratch_words']}",
-            )
+                solver_status=status,
+                note=f"{solver.describe() if solver else 'greedy'}; allocated scratch {row['allocated_scratch_words']}",
+            ),
+            bounds=bounds,
         )
 
     return run
@@ -964,8 +1032,17 @@ def _public_bank(height: int, batch: int, banked: bool):
 
         seeds = (123, 9241, 2392, 1)
         checked = "values, indices and frame vs reference, both layouts, seeds 123/9241/2392/1"
-        native = call_isolated("scripts.research.reduced_public_bank:native_control", height, batch)
+        solver = ctx.native_cpsat
+        schedule_json = str(ctx.out / f"public-bank-h{height}-b{batch}{'-cpsat' if solver else ''}.ssa.json")
+        native = call_isolated(
+            "scripts.research.reduced_public_bank:native_control",
+            height,
+            batch,
+            solver.build_overrides() if solver else None,
+            schedule_json,
+        )
         native_sim = simulate_samples(native, seeds=seeds)
+        status, bounds = native_cpsat_result(ctx, native.get("schedule_cycles"), native.get("lb_cycles"))
         matched, _, _ = build(height, batch, banked=banked)
         matched_sim = simulate_samples(matched, seeds=seeds)
         return Outcome(
@@ -974,7 +1051,8 @@ def _public_bank(height: int, batch: int, banked: bool):
                 ctx,
                 checked,
                 cycles=native_sim["cycles"],
-                note="native greedy, per-yield-wrapped contract",
+                solver_status=status,
+                note=f"native {solver.describe() if solver else 'greedy'}, per-yield-wrapped contract",
             ),
             reference=Program.from_bundles(
                 matched["instrs"],
@@ -983,6 +1061,7 @@ def _public_bank(height: int, batch: int, banked: bool):
                 cycles=matched_sim["cycles"],
                 note="861 child-slice semantics re-implemented, deliberately serial",
             ),
+            bounds=bounds,
         )
 
     return run
@@ -1127,32 +1206,51 @@ def _batch_slice(public: int, batch: int, native_kind: str):
             native = _slice_program(nat_row, f"native 895 tape (sha256 {tape_sha(tape)[:12]})", batch, ctx)
             bounds += _slice_bounds(nat_row, "native")
         else:
+            solver = ctx.native_cpsat
             row = call_isolated(
-                "scripts.reduced_ladder:native_cold_row", 10, batch, 16, "packet", str(ctx.out / "reduced-full")
+                "scripts.reduced_ladder:native_cold_row",
+                10,
+                batch,
+                16,
+                "packet",
+                str(ctx.out / "reduced-full"),
+                solver.generator_flags() if solver else None,
             )
+            status, solved = native_cpsat_result(ctx, row.get("schedule_cycles"), row.get("lb_cycles"))
             native = Program.from_bundles(
                 row["instrs"],
                 ctx,
                 "PROVED + PASSED (values only), both layouts, seeds 123/9241",
                 cycles=row["cycles"],
-                note="generic native flags (reduced_full_kernels packet mode), greedy",
+                solver_status=status,
+                note="generic native flags (reduced_full_kernels packet mode), "
+                + (solver.describe() if solver else "greedy"),
             )
             bounds.append(Bound(capacity_floor(row["slots"]), "native op multiset", "capacity floor"))
+            bounds += solved
         return Outcome(native=native, reference=reference, bounds=bounds)
 
     return run
 
 
-def native_cold_row(height: int, batch: int, rounds: int, mode: str, out: str) -> dict:
+def native_cold_row(
+    height: int, batch: int, rounds: int, mode: str, out: str, scheduler_args: list[str] | None = None
+) -> dict:
     """Build one native cold kernel (reduced_full_kernels.run) and return its row."""
     from scripts.research.reduced_full_kernels import run as build
 
     Path(out).mkdir(parents=True, exist_ok=True)
-    row = build(Path(out), height, batch, rounds, mode)
+    row = build(Path(out), height, batch, rounds, mode, scheduler_args=scheduler_args)
     if row["status"] != "ok":
         raise RuntimeError(f"native refused: {row.get('last_error')}")
     instrs = json.loads((Path(out) / row["kernel"]).read_text())["instrs"]
-    return {"cycles": row["cycles"], "slots": {e: row["slots"][e] for e in ENGINES}, "instrs": instrs}
+    return {
+        "cycles": row["cycles"],
+        "slots": {e: row["slots"][e] for e in ENGINES},
+        "instrs": instrs,
+        "schedule_cycles": row.get("schedule_cycles"),
+        "lb_cycles": row.get("lb_cycles"),
+    }
 
 
 for _native in ("895", "generic"):
@@ -1567,7 +1665,7 @@ def run_child(name: str, ctx: Context) -> dict:
     rung = RUNGS[name]
     if rung.run is None:
         raise SystemExit(f"{name} is a placeholder: nothing to run")
-    ctx = Context(out=ctx.out, cases=ctx.cases, machine=rung.machine)
+    ctx = Context(out=ctx.out, cases=ctx.cases, machine=rung.machine, native_cpsat=ctx.native_cpsat)
     started = time.monotonic()
     try:
         outcome = rung.run(ctx)
@@ -1593,6 +1691,19 @@ def run_child(name: str, ctx: Context) -> dict:
     }
 
 
+def native_cpsat_args(solver: NativeCpsat) -> list[str]:
+    return [
+        "--native-cpsat",
+        str(solver.dtime),
+        "--native-cpsat-workers",
+        str(solver.workers),
+        "--native-cpsat-symmetry-rows",
+        solver.symmetry_rows,
+        "--native-cpsat-disable",
+        solver.disable,
+    ]
+
+
 def run_isolated(name: str, ctx: Context) -> dict:
     result_path = ctx.out / "rungs" / (name.replace("/", "__") + ".json")
     result_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1609,6 +1720,7 @@ def run_isolated(name: str, ctx: Context) -> dict:
         str(ctx.cases),
         "--child-result",
         str(result_path),
+        *(native_cpsat_args(ctx.native_cpsat) if ctx.native_cpsat else []),
     ]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if proc.returncode or not result_path.exists():
@@ -1917,7 +2029,27 @@ def main(argv=None) -> int:
     parser.add_argument("--family", action="append", help="run rungs of this family (repeatable)")
     parser.add_argument("--include-heavy", action="store_true", help="also run heavy rungs (coordinator OK first)")
     parser.add_argument("--cases", type=int, default=256, help="sampled cases for fragment rungs (default 256)")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help=f"results directory (default {DEFAULT_OUT}; with --native-cpsat {DEFAULT_OUT_CPSAT})",
+    )
+    parser.add_argument(
+        "--native-cpsat",
+        type=float,
+        metavar="DTIME",
+        default=None,
+        help="schedule compiler-built natives with CP-SAT (open model) at this deterministic-time "
+        "budget instead of the greedy; results go to their own directory",
+    )
+    parser.add_argument("--native-cpsat-workers", type=int, default=4)
+    parser.add_argument("--native-cpsat-symmetry-rows", choices=("checked", "none"), default="checked")
+    parser.add_argument(
+        "--native-cpsat-disable",
+        default=NativeCpsat.disable,
+        help="CP-SAT constraint groups to leave out (default: the two with known bugs)",
+    )
     parser.add_argument("--list", action="store_true", help="list rungs and exit")
     parser.add_argument("--markdown", action="store_true", help="print the table from saved results; run nothing")
     parser.add_argument("--write-doc", type=Path, help="write the results doc from saved results; run nothing")
@@ -1936,10 +2068,15 @@ def main(argv=None) -> int:
         parser.error("--cases must be positive")
     if args.rung and (args.family or args.prefix):
         parser.error("--rung names rungs exactly; it cannot be combined with --family or --prefix")
-    out = args.out.resolve()
+    native_cpsat = None
+    if args.native_cpsat is not None:
+        native_cpsat = NativeCpsat(
+            args.native_cpsat, args.native_cpsat_workers, args.native_cpsat_symmetry_rows, args.native_cpsat_disable
+        )
+    out = (args.out or (DEFAULT_OUT_CPSAT if native_cpsat else DEFAULT_OUT)).resolve()
 
     if args.child:
-        result = run_child(args.child, Context(out=out, cases=args.cases))
+        result = run_child(args.child, Context(out=out, cases=args.cases, native_cpsat=native_cpsat))
         args.child_result.write_text(json.dumps(result, indent=2) + "\n")
         return 0
     if args.list:
@@ -1959,7 +2096,7 @@ def main(argv=None) -> int:
         gated = gate_select(args)
         if args.fresh:
             runnable = [n for n in gated if RUNGS[n].run is not None]
-            run_rungs(runnable, out, args.cases, results)
+            run_rungs(runnable, out, args.cases, results, native_cpsat)
         return gate(gated, results)
     if args.markdown or args.write_doc:
         if args.write_doc:
@@ -1969,7 +2106,7 @@ def main(argv=None) -> int:
         return 0
 
     names = select(args)
-    run_rungs(names, out, args.cases, results)
+    run_rungs(names, out, args.cases, results, native_cpsat)
     print()
     print(markdown_table(results, names))
     return 0
@@ -2010,15 +2147,20 @@ def gate(names: list[str], results: dict, revision: str | None = None) -> int:
     return 1 if failed else 0
 
 
-def run_rungs(names: list[str], out: Path, cases: int, results: dict) -> None:
+def run_rungs(names: list[str], out: Path, cases: int, results: dict, native_cpsat: NativeCpsat | None = None) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    ctx = Context(out=out, cases=cases)
+    ctx = Context(out=out, cases=cases, native_cpsat=native_cpsat)
     revision = git_revision()
     for name in names:
         entry = run_isolated(name, ctx)
         # Each entry carries its own revision, cases and time: results.json is merged per rung,
         # so rows of one table can come from different runs.
-        entry.update(revision=revision, cases=cases, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        entry.update(
+            revision=revision,
+            cases=cases,
+            timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            native_scheduler=native_cpsat.describe() if native_cpsat else "greedy",
+        )
         results["rungs"][name] = entry
         results.pop("meta", None)  # a table-wide revision would mislabel rows from earlier runs
         (out / "results.json").write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")

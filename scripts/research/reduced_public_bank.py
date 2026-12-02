@@ -182,14 +182,20 @@ def paired_plan(shape, variants):
     return solve(problem)
 
 
-def native_control(height, batch):
+def native_control(height, batch, overrides=None, output_json=None):
+    """overrides: build_kernel_with_args options replacing the greedy default (e.g. a CP-SAT
+    configuration); output_json: scheduler JSON path, whose total_cycles / lb_cycles are returned."""
     from kernel_build_args import build_kernel_with_args
 
+    options = {"use_greedy": True, **(overrides or {})}
     instrs, _ = build_kernel_with_args(forest_height=height, batch_size=batch, rounds=height + 1,
-                                      execution_contract="per-yield-wrapped", use_greedy=True,
-                                      verbose=False)
-    return dict(forest_height=height, batch_size=batch, rounds=height + 1,
-                values_only=False, instrs=instrs)
+                                      execution_contract="per-yield-wrapped", verbose=False,
+                                      output_json=output_json, **options)
+    kernel = dict(forest_height=height, batch_size=batch, rounds=height + 1, values_only=False, instrs=instrs)
+    if output_json:
+        schedule = json.loads(Path(output_json).read_text())
+        kernel.update(schedule_cycles=schedule.get("total_cycles"), lb_cycles=schedule.get("lb_cycles"))
+    return kernel
 
 
 def report(kernel, name, out, **extra):

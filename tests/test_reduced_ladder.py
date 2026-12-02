@@ -392,3 +392,28 @@ def test_whole_kernel_rungs_declare_a_memory_contract():
     ):
         with pytest.raises(ValueError, match=match):
             ladder.register(make(**bad))
+
+
+def test_native_cpsat_flags_and_overrides_agree_with_the_generator():
+    import argparse
+
+    scheduler_rs = pytest.importorskip("scheduler_rs")
+    if not hasattr(scheduler_rs, "optional_constraint_group_names"):
+        pytest.skip("needs the built scheduler_rs extension (the parser asks it for constraint group names)")
+    from kernel_build_args import add_kernel_build_args
+
+    solver = ladder.NativeCpsat(dtime=5.0)
+    parser = argparse.ArgumentParser()
+    add_kernel_build_args(parser)
+    parsed = vars(parser.parse_known_args(solver.generator_flags())[0])
+    for key, value in solver.build_overrides().items():
+        if key != "use_greedy":
+            assert parsed[key] == value, key
+    assert "capacity_valu" in solver.disable and "capacity_load" in solver.disable
+
+
+def test_native_cpsat_status_needs_the_bound_to_meet_the_makespan():
+    ctx = Context(out=ROOT, native_cpsat=ladder.NativeCpsat(dtime=1.0))
+    assert ladder.native_cpsat_result(ctx, 40, 40)[0] == "OPTIMAL"
+    assert ladder.native_cpsat_result(ctx, 41, 38)[0].startswith("FEASIBLE")
+    assert ladder.native_cpsat_result(Context(out=ROOT), 41, 38) == ("", [])
