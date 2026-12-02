@@ -272,6 +272,11 @@ impl PacketTable {
         self.stored_words() - self.input_words()
     }
 
+    /// Wholly in tree memory, no lease (`PacketRecord::tree_resident`).
+    pub(super) fn is_tree_resident(self) -> bool {
+        self.region == MemRegion::Tree && self.tree_lease.is_none()
+    }
+
     /// Heap words (half-open) this table holds in tree memory: a tree lease's band, or every
     /// word a tree-resident table stores or reads. `None` for a table wholly on the index side.
     /// Two tables whose spans meet overlap, whatever kind each is (`check_packet_records`).
