@@ -23,3 +23,19 @@ Reproduce from a checkout with the locally reconstructed [public tapes](public-k
 uv run python -m scripts.research.public_batch_slice artifacts/public-kernels/880.kernel.json \
   --groups 4 --reallocate
 ```
+
+## Four groups at height 10 and 16 rounds
+
+All inherited-address schedules and the completed fresh schedule replayed on 128
+inputs. The numbers are executed cycles for the first 32 lanes, measured at
+`f4c2df54`.
+
+| Public tape | Original bundle order | Inherited scratch, rescheduled | Fresh scratch, rescheduled |
+|---|---:|---:|---:|
+| 880 | 467 | 290 | 262 |
+| 864 | 461 | 315 | Allocation refused a 13-word block at cycle 0 |
+| 865 | 506 | 355 | Allocation refused a 7-word block at cycle 0 |
+
+The 880 fresh schedule issued the same operations and reduced the slice's
+executed length by 28 cycles. The 864 and 865 rows record the limits of this
+allocator on those slices.
