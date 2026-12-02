@@ -55,15 +55,17 @@ KNOWN_VIOLATIONS = {
     "tests/test_frozen_packet_envelope.py",
     "tests/test_frozen_packet_splice.py",
     "tests/test_hash_tail_calendar.py",
-    "tests/test_joint_record_providers.py",  # inside a test function (2026-12-01)
     "tests/test_native_dispatch_path_bound.py",
-    "tests/test_native_dispatch_splice.py",  # inside a test function (2026-12-01)
     "tests/test_parent_field_liveness.py",
     "tests/test_two_region_budget.py",
     "tests/test_witnessed_region.py",
 }
 
 BANNED = "ortools"
+
+# An import line carrying this comment runs only in a child process (e.g. a helper submitted to a
+# `multiprocessing` spawn pool); the guard skips it. Say why on the same line.
+CHILD_PRAGMA = "# ortools: child process"
 
 
 def is_banned(module: str) -> bool:
@@ -174,10 +176,16 @@ def ortools_chains() -> list[str]:
             path, chain = stack.pop()
             if path not in cache:
                 try:
-                    tree = ast.parse(path.read_text(), filename=str(path))
+                    source = path.read_text()
+                    tree = ast.parse(source, filename=str(path))
                     # A test file's function bodies run in this process too; a library
                     # module's function bodies only if called, which the AST cannot tell.
-                    cache[path] = module_level_imports(tree, into_functions=path == test_file)
+                    lines = source.splitlines()
+                    cache[path] = [
+                        imp
+                        for imp in module_level_imports(tree, into_functions=path == test_file)
+                        if CHILD_PRAGMA not in lines[imp[0] - 1]
+                    ]
                 except (SyntaxError, UnicodeDecodeError):
                     cache[path] = []
             for line, module, level in cache[path]:
@@ -216,6 +224,9 @@ def test_guard_sees_a_direct_and_a_transitive_import(tmp_path, monkeypatch):
     (tmp_path / "tests" / "test_chain.py").write_text("from pkg import model\n")
     (tmp_path / "tests" / "test_lazy.py").write_text("import pkg.lazy\n")
     (tmp_path / "tests" / "test_in_body.py").write_text("def test_x():\n    from pkg import model\n")
+    (tmp_path / "tests" / "test_pragma.py").write_text(
+        "def helper():\n    from pkg import model  # ortools: child process (spawn pool)\n"
+    )
     (tmp_path / "tests" / "test_typing.py").write_text(
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import ortools\n")
     (tmp_path / "solver").mkdir()
@@ -226,4 +237,5 @@ def test_guard_sees_a_direct_and_a_transitive_import(tmp_path, monkeypatch):
     assert any(p.startswith("tests/test_direct.py:1") for p in found), found
     assert any(p.startswith("tests/test_chain.py:1 -> pkg/model.py:1") for p in found), found
     assert any(p.startswith("tests/test_in_body.py:2 -> pkg/model.py:1") for p in found), found
+    assert not any("test_pragma" in p for p in found), found
     assert not any("test_lazy" in p or "test_typing" in p for p in found), found

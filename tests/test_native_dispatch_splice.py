@@ -1,6 +1,10 @@
 """Optional exact-fixture whole-image replay of the native dispatch probe."""
 
 import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 
@@ -29,22 +33,28 @@ def test_boolean_key_needs_no_mask():
 
 
 def test_fused_prefix_scratch_schedule_when_fixture_available():
-    fixture = os.environ.get("NATIVE_DISPATCH_FIXTURE_DIR")
-    if not fixture:
+    """Runs tests/native_dispatch_splice_cases.py in a child pytest (it loads pip OR-Tools)."""
+    if not os.environ.get("NATIVE_DISPATCH_FIXTURE_DIR"):
         pytest.skip("set NATIVE_DISPATCH_FIXTURE_DIR to the exact archived 895 fixture")
-    from scripts.research.native_dispatch_fusion_check import verify
-
-    result = verify(fixture)
-    assert result == {"status": "OPTIMAL", "cycles": 10.0}
-    assert verify(fixture, search_four=True) == {"status": "INFEASIBLE", "cycles": None}
-    assert verify(fixture, search_four=True, replicated_relaxation=True) == {
-        "status": "INFEASIBLE",
-        "cycles": None,
-    }
-    assert verify(fixture, search_four=True, replicated_relaxation=True, free_fragment=True) == {
-        "status": "INFEASIBLE",
-        "cycles": None,
-    }
+    root = Path(__file__).resolve().parent.parent
+    r = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            str(root / "tests" / "native_dispatch_splice_cases.py"),
+            "-q",
+            "-rA",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=1800,
+    )
+    print(r.stdout[-20000:])
+    assert r.returncode == 0, r.stdout[-5000:] + r.stderr[-5000:]
 
 
 def test_multiply_target_matches_three_doublings():

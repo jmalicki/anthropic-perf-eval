@@ -60,7 +60,7 @@ def make_problem(regions):
 
 
 def solve_tiny(problem, instance):
-    from solver.count_bounds import oracle, stage2
+    from solver.count_bounds import oracle, stage2  # ortools: child process (spawn Pool in the test)
 
     count = providers.solve(problem)
     exact = oracle.exhaustive(instance, max_assignments=16)
