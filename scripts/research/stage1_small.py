@@ -146,7 +146,26 @@ def shape_plan(shape: str) -> dict:
         plan = reduce_plan(plan, s["rounds"])
     plan = reduce_groups(plan, s["batch"] // 8)
     plan["build_options"].update(rounds=s["rounds"], batch_size=s["batch"], forest_height=s["height"])
-    return plan if packets_exist(shape) else packet_free(plan)
+    plan = plan if packets_exist(shape) else packet_free(plan)
+    return drop_inapplicable(plan)
+
+
+def _has_gather(row) -> bool:
+    if row == "gather":
+        return True
+    if isinstance(row, dict):
+        return row.get("gather", 0) > 0
+    return isinstance(row, list) and "gather" in row
+
+
+def drop_inapplicable(plan: dict) -> dict:
+    """Options that would do nothing at the shape are refused by the build (strict options):
+    reassociate_gather_xor needs a gather round (none at 3 rounds, all cached levels).
+    Dropping an option without effect removes no alternative."""
+    if not any(_has_gather(row) for row in plan["access"]) and plan["build_options"].get("reassociate_gather_xor"):
+        plan["build_options"]["reassociate_gather_xor"] = False
+        plan.setdefault("shape_dropped_options", []).append("reassociate_gather_xor (no gather round)")
+    return plan
 
 
 def shape_sites(shape: str) -> list[tuple[int, int]]:
@@ -245,6 +264,9 @@ def calibrate(shape: str, out: Path, encoding: str = "aa" + "b" * 30) -> dict:
         ok = r.get("proved") and r.get("passed") and not r.get("error")
         report[name] = {k: r.get(k) for k in ("cycles", "proved", "passed", "error", "build_s", "transform_sites")}
         print(name, r.get("cycles") if ok else f"ERROR {r.get('error')}", flush=True)
+        if name == "base" and not ok:
+            (out / "builds.json").write_text(json.dumps(report, indent=1))
+            raise SystemExit(f"{shape}: the base plan does not build: {r.get('error')}")
         if ok:
             spec[name] = {"ssa": r["ssa"], "kernel": r["kernel"], "literals": [gl, sites]}
     (out / "probes.json").write_text(json.dumps(spec, indent=1))
