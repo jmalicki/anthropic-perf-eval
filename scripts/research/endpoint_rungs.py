@@ -51,44 +51,27 @@ def register_executed(ladder, timeout: float = 10.0) -> None:
         def run(ctx):
             rows = ef.startup(groups, timeout)[0] if kind == "startup" else ef.drain(groups, timeout)
             pick = lambda name: next(r for r in rows if r["program"].split(" (")[0] == name)
-            prog = lambda r: ladder.Program(
-                r["cycles"],
-                {},
-                f"executed fragment, roles checked on {sorted(r['checked'])}",
-                note=f"{r['idle_lanes']} idle lanes, CP-SAT {'optimal' if r['optimal'] else 'feasible'}",
-            )
+            prog = lambda r: ladder.Program(r["cycles"], {}, f"executed fragment, roles checked on {sorted(r['checked'])}",
+                                           note=f"{r['idle_lanes']} idle lanes, CP-SAT {'optimal' if r['optimal'] else 'feasible'}")
             n, ref = pick(variant), pick("880")
             if not all(n["checked"].values()) or not all(ref["checked"].values()):
                 raise RuntimeError("fragment check failed")
             return ladder.Outcome(native=prog(n), reference=prog(ref), note=f"{variant} vs 880")
-
         return run
 
-    for kind, groups, variants in (
-        ("startup", 4, ["native", "native+header", "native+header+vconst"]),
-        ("startup", 8, ["native", "native+header+vconst", "native+header+vconst+chains"]),
-        ("drain", 8, ["native", "native+fold"]),
-    ):
+    for kind, groups, variants in (("startup", 4, ["native", "native+header", "native+header+vconst"]),
+                                   ("startup", 8, ["native", "native+header+vconst", "native+header+vconst+chains"]),
+                                   ("drain", 8, ["native", "native+fold"])):
         for v in variants:
-            ladder.register(
-                ladder.Rung(
-                    name=f"{kind}/{groups}/{v}",
-                    family="endpoint",
-                    interface=(
-                        f"cold memory -> value vectors of groups 0..{groups - 1} and the shared constant vectors"
-                        if kind == "startup"
-                        else "stage-4 outputs of the last 8 groups -> final value stores"
-                    ),
-                    machine="full 12/6/2/2/1",
-                    contract="frozen7 (880 uses absolute frozen addresses: seven-word only); native also local8",
-                    native_how=f"lifted 895 fragment, {v}",
-                    reference_how="lifted 880 fragment",
-                    reference_kind="public-tape",
-                    run=make(kind, groups, v),
-                    cost="light",
-                    doc="docs/research/endpoint-fill.md",
-                )
-            )
+            ladder.register(ladder.Rung(
+                name=f"{kind}/{groups}/{v}", family="endpoint",
+                interface=(f"cold memory -> value vectors of groups 0..{groups - 1} and the shared constant vectors"
+                           if kind == "startup" else "stage-4 outputs of the last 8 groups -> final value stores"),
+                machine="full 12/6/2/2/1",
+                contract="frozen7 (880 uses absolute frozen addresses: seven-word only); native also local8",
+                native_how=f"lifted 895 fragment, {v}", reference_how="lifted 880 fragment",
+                reference_kind="public-tape", run=make(kind, groups, v), cost="light",
+                doc="docs/research/endpoint-fill.md"))
 
 
 def register_into(ladder, native: Path = NATIVE, width: int = WIDTH) -> None:
@@ -99,45 +82,25 @@ def register_into(ladder, native: Path = NATIVE, width: int = WIDTH) -> None:
             rows = certificates(native, ladder.PUBLIC, width)
             idle = {k: r[f"{side}_idle"] for k, r in rows.items()}
             note = "; ".join(f"{k}: {v} idle lanes" for k, v in idle.items())
-            prog = lambda k: ladder.Program(
-                None,
-                {},
-                f"{side} {width}-cycle certificate on the {k} tape",
-                cycles_kind="window-certificate",
-                note=f"{idle[k]} idle lanes",
-            )
+            prog = lambda k: ladder.Program(None, {}, f"{side} {width}-cycle certificate on the {k} tape",
+                                           cycles_kind="window-certificate", note=f"{idle[k]} idle lanes")
             return ladder.Outcome(
                 native=prog("native"),
                 reference=prog("public-880") if "public-880" in idle else None,
-                bounds=[
-                    ladder.Bound(
-                        r["floor"],
-                        f"{k} fixed op graph (lane-relaxed, pooled, scratch RAW)",
-                        f"dag_windows head+tail certificate, width {width}",
-                    )
-                    for k, r in rows.items()
-                ],
-                note=note,
-            )
-
+                bounds=[ladder.Bound(r["floor"], f"{k} fixed op graph (lane-relaxed, pooled, scratch RAW)",
+                                     f"dag_windows head+tail certificate, width {width}")
+                        for k, r in rows.items()],
+                note=note)
         return run
 
     for side, name in (("head", f"startup/window-{width}"), ("tail", f"drain/window-{width}")):
-        ladder.register(
-            ladder.Rung(
-                name=name,
-                family="endpoint",
-                interface=f"{'first' if side == 'head' else 'last'} {width} cycles of the full 16-round kernel",
-                machine="full 12/6/2/2/1",
-                contract="frozen7 graded tape; certificate only, no executed fragment",
-                native_how="graded 895 tape (and with endpoint_fill candidates)",
-                reference_how="public 880 / 864 tapes",
-                reference_kind="public-tape",
-                run=make(side),
-                cost="light",
-                doc="docs/research/endpoint-fill.md",
-            )
-        )
+        ladder.register(ladder.Rung(
+            name=name, family="endpoint",
+            interface=f"{'first' if side == 'head' else 'last'} {width} cycles of the full 16-round kernel",
+            machine="full 12/6/2/2/1", contract="frozen7 graded tape; certificate only, no executed fragment",
+            native_how="graded 895 tape (and with endpoint_fill candidates)",
+            reference_how="public 880 / 864 tapes", reference_kind="public-tape", run=make(side),
+            cost="light", doc="docs/research/endpoint-fill.md"))
 
 
 def main() -> int:

@@ -15,14 +15,7 @@ from scripts.address_forms_producer import implements, rematch_packet_addresses
 from scripts.emission_encoded_gather_choices import unplaced_graph
 from scripts.kernel_lift import check_schedule, lift
 from solver.count_bounds.grandchild_banks import (
-    Capture,
-    bank_cones,
-    phase_limits,
-    project,
-    scratch_cone,
-    select_portfolio,
-    selected_banks,
-    work,
+    Capture, bank_cones, phase_limits, project, scratch_cone, select_portfolio, selected_banks, work,
 )
 from solver.count_bounds.providers import solve
 from solver.count_bounds.replay import ReplayFailure, replay
@@ -42,9 +35,8 @@ def write(path, value):
 
 
 def build(rows, options, out, name, semantic, seed_forms=None):
-    args = options | dict(
-        forest_height=HEIGHT, batch_size=BATCH, emission_plan=rows, verbose=False, liveness_detail="full"
-    )
+    args = options | dict(forest_height=HEIGHT, batch_size=BATCH, emission_plan=rows,
+                          verbose=False, liveness_detail="full")
     discovery = unplaced_graph(args | {"address_forms": None}, out / f"{name}.unplaced.json")
     semantic, encoding, mapped = rematch_packet_addresses(discovery, seed_forms, semantic)
     options = options | mapped
@@ -62,21 +54,13 @@ def build(rows, options, out, name, semantic, seed_forms=None):
     timing = cycle_counts(instrs, stats["cycles"], pause_bundles=0)
     if not timing["verified_shape"] or timing["cycles"] != measured["cycles"]:
         raise ValueError(f"{name}: frozen timing disagrees with exact graded cycle accounting")
-    result = (
-        measured
-        | timing
-        | dict(
-            peak_live=stats["peak_live"],
-            max_addr=stats["max_addr"],
-            slots=asdict(work(graph["ops"])),
-            address_forms_checked=len(checked),
-            bank_groups=sorted(g for _, g in capture.roots("vload")),
-            bank_limit=options.get(LIMIT),
-            bank_sites=options.get(SITES),
-            instruction_sha256=hashlib.sha256(
-                json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()
-            ).hexdigest(),
-        )
+    result = measured | timing | dict(
+        peak_live=stats["peak_live"], max_addr=stats["max_addr"],
+        slots=asdict(work(graph["ops"])), address_forms_checked=len(checked),
+        bank_groups=sorted(g for _, g in capture.roots("vload")),
+        bank_limit=options.get(LIMIT), bank_sites=options.get(SITES),
+        instruction_sha256=hashlib.sha256(
+            json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
     )
     if result["cycles"] != result["scheduled_cycles"]:
         raise ValueError(f"{name}: graded schedule length and frozen replay disagree")
@@ -93,20 +77,15 @@ def verify(capture, scratch, name, out, strict):
     equivalence = check_temporal_equivalence(scratch.graph, capture.graph, values_only=True)
     if not all(row.ok for row in equivalence):
         raise ValueError(f"{name}: temporal frame check failed: {[row.verdict for row in equivalence]}")
-    result = {
-        "exact_edges": len(lifted.edges),
-        "exact_memory_edges": lifted.mem_edges,
-        "temporal_frame": [row.verdict for row in equivalence],
-    }
+    result = {"exact_edges": len(lifted.edges), "exact_memory_edges": lifted.mem_edges,
+              "temporal_frame": [row.verdict for row in equivalence]}
     return result | (strict_replay(name, out) if strict else {})
 
 
 def strict_replay(name, out):
     log = subprocess.run(
         ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", str(out / f"{name}.kernel.json")],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
+        cwd=ROOT, capture_output=True, text=True,
     )
     (out / f"{name}.strict.log").write_text(log.stdout + log.stderr)
     if log.returncode:
@@ -122,13 +101,9 @@ def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=Fals
         raise ValueError("R7 search requires a positive proposal budget and a finite positive solve limit")
     if portfolio_from is not None and budget > 3:
         raise ValueError("the R7 portfolio supports up to three different ranking strategies")
-    if (
-        len(rows) != ROUNDS
-        or any(len(row) != GROUPS for row in rows)
-        or options.get("execution_contract") != "graded"
-        or not options.get("values_only")
-        or BANK not in (options.get("transform") or ())
-    ):
+    if (len(rows) != ROUNDS or any(len(row) != GROUPS for row in rows)
+            or options.get("execution_contract") != "graded" or not options.get("values_only")
+            or BANK not in (options.get("transform") or ())):
         raise ValueError("R7 search requires a full graded h10/b256 bank seed")
     if not options.get("address_forms"):
         raise ValueError("R7 search requires the seed's packet address recipes")
@@ -146,11 +121,8 @@ def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=Fals
     # Python and native OR-Tools may use different shared libraries.
     with multiprocessing.get_context("spawn").Pool(1) as pool:
         if portfolio_from is None:
-            selection = pool.apply(
-                solve,
-                (model,),
-                dict(tie_limit=budget, deterministic_time=deterministic_time, selection_bounds=projection.bounds),
-            )
+            selection = pool.apply(solve, (model,), dict(tie_limit=budget, deterministic_time=deterministic_time,
+                                                       selection_bounds=projection.bounds))
             proposals = [(None, cover) for cover in selection["covers"]]
             solver_report = {k: v for k, v in selection.items() if k not in ("covers", "baseline")}
         else:
@@ -158,33 +130,24 @@ def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=Fals
             archived = {row["name"]: row for row in records}
             if archived["incumbent"]["instruction_sha256"] != seed["instruction_sha256"]:
                 raise ValueError("portfolio record describes a different incumbent tape")
-            anchors = [
-                tuple((7, group) for group in range(GROUPS) if group not in row["scratch_groups"]) for row in records
-            ]
-            proposals, portfolio = pool.apply(
-                select_portfolio, (model, forms, projection, anchors, budget, deterministic_time)
-            )
+            anchors = [tuple((7, group) for group in range(GROUPS) if group not in row["scratch_groups"])
+                       for row in records]
+            proposals, portfolio = pool.apply(select_portfolio, (model, forms, projection, anchors,
+                                                                  budget, deterministic_time))
             solver_report = None
     best = min(seed["cycles"], control["cycles"])
     if control["cycles"] < seed["cycles"]:
         winner = scratch_options
-    report = {
-        "checkout_revision": bank.graph["git_sha"],
-        "proposal_budget": budget,
-        "deterministic_seconds_per_solve": deterministic_time,
-        "seed_cycles": seed["cycles"],
-        "best_cycles": best,
-        "provider_background": asdict(model.background),
-        "provider_work": {p.id: asdict(p.work) for p in model.providers},
-        "shared_setup_ops": len(model.setups),
-        "phase_windows": projection.windows,
-        "phase_issue_rows": sum(row.id.startswith("phase-") for row in projection.bounds),
-        "live_word_rows": sum(row.id.startswith("live:") for row in projection.bounds),
-        "solve": solver_report,
-        "incumbent": seed,
-        "scratch": control,
-        "proposals": [],
-    }
+    report = {"checkout_revision": bank.graph["git_sha"], "proposal_budget": budget,
+              "deterministic_seconds_per_solve": deterministic_time,
+              "seed_cycles": seed["cycles"], "best_cycles": best,
+              "provider_background": asdict(model.background),
+              "provider_work": {p.id: asdict(p.work) for p in model.providers},
+              "shared_setup_ops": len(model.setups), "phase_windows": projection.windows,
+              "phase_issue_rows": sum(row.id.startswith("phase-") for row in projection.bounds),
+              "live_word_rows": sum(row.id.startswith("live:") for row in projection.bounds),
+              "solve": solver_report,
+              "incumbent": seed, "scratch": control, "proposals": []}
     if portfolio is not None:
         report["portfolio"] = portfolio | {"anchor_source": Path(portfolio_from).name}
     # The archive provides diversity anchors. Current control proofs use the
@@ -204,11 +167,8 @@ def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=Fals
         sites = selected_banks(model, forms, cover)
         if len(sites) == GROUPS or [g for _, g in sites] == list(range(len(sites))):
             raise ValueError("CP-SAT returned a prefix instead of a heterogeneous R7 cover")
-        proposal = {
-            "name": label,
-            "requested_bank_sites": sites,
-            "scratch_groups": sorted(g for r, g in scratch_sites.keys() - set(sites)),
-        }
+        proposal = {"name": label, "requested_bank_sites": sites,
+                    "scratch_groups": sorted(g for r, g in scratch_sites.keys() - set(sites))}
         proposal.update(projection.metrics(cover))
         if strategy is not None:
             proposal["strategy"] = strategy
@@ -223,9 +183,8 @@ def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=Fals
             for key, root in retained.items():
                 original = scratch_sites[key]
                 resident = scratch_cone(candidate, root)
-                if candidate.ssa[root]["dest"] != scratch.ssa[original.root]["dest"] or candidate.ports(
-                    resident.inputs
-                ) != scratch.ports(original.inputs):
+                if (candidate.ssa[root]["dest"] != scratch.ssa[original.root]["dest"]
+                        or candidate.ports(resident.inputs) != scratch.ports(original.inputs)):
                     raise ValueError(f"{key}: retained scratch provider has different boundary values")
             proposal.update(result | verify(candidate, scratch, label, out, strict))
             if result["cycles"] < best:
@@ -235,10 +194,8 @@ def search(rows, options, out, *, budget=4, deterministic_time=0.08, strict=Fals
         report["proposals"].append(proposal)
         report["best_cycles"] = best
         write(out / "results.json", report)
-        print(
-            f"{label}, scratch groups {proposal['scratch_groups']}: {proposal.get('cycles', proposal.get('refused'))}",
-            flush=True,
-        )
+        print(f"{label}, scratch groups {proposal['scratch_groups']}: "
+              f"{proposal.get('cycles', proposal.get('refused'))}", flush=True)
 
     if not any("cycles" in row for row in report["proposals"]):
         raise ValueError(f"no heterogeneous cover passed rebuild and verification. See {out / 'results.json'}")
@@ -251,19 +208,12 @@ def main():
     parser.add_argument("--plan", type=Path, default=SEED)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--budget", type=int, help="number of proposals (default 4, or 3 for a portfolio)")
-    parser.add_argument(
-        "--portfolio-from",
-        type=Path,
-        metavar="MEASUREMENTS",
-        help="select distinct counts and sites from an archived R7 measurement record",
-    )
+    parser.add_argument("--portfolio-from", type=Path, metavar="MEASUREMENTS",
+                        help="select distinct counts and sites from an archived R7 measurement record")
     parser.add_argument("--deterministic-time", type=float, default=0.08)
     parser.add_argument("--strict", action="store_true", help="run the vendored frozen harness on each measured kernel")
-    parser.add_argument(
-        "--incumbent-only",
-        action="store_true",
-        help="rebuild and measure only the plan itself (one 16-round build), no search",
-    )
+    parser.add_argument("--incumbent-only", action="store_true",
+                        help="rebuild and measure only the plan itself (one 16-round build), no search")
     args = parser.parse_args()
     plan = json.loads(args.plan.read_text())
     rows = expand_plan(plan, ROUNDS, GROUPS, HEIGHT)
@@ -280,18 +230,10 @@ def main():
             # An emission change renumbered the graph: carry the recipes by site order (the
             # seed's site ids ascend with (round, group) as the new graph's do).
             from scripts.address_forms_producer import match_sites
-
-            build_args = options | dict(
-                forest_height=HEIGHT,
-                batch_size=BATCH,
-                emission_plan=rows,
-                verbose=False,
-                liveness_detail="full",
-                address_forms=None,
-            )
-            sites = sorted(
-                match_sites(unplaced_graph(build_args, out / "incumbent.unplaced.json")), key=lambda site: site["dest"]
-            )
+            build_args = options | dict(forest_height=HEIGHT, batch_size=BATCH, emission_plan=rows,
+                                        verbose=False, liveness_detail="full", address_forms=None)
+            sites = sorted(match_sites(unplaced_graph(build_args, out / "incumbent.unplaced.json")),
+                           key=lambda site: site["dest"])
             if len(sites) != len(seed_forms):
                 raise
             keys = [(site["region"]["round"], site["region"]["group"]) for site in sites]
@@ -303,23 +245,12 @@ def main():
         if args.strict:
             result |= strict_replay("incumbent", out)
         write(out / "incumbent.result.json", result)
-        print(
-            json.dumps(
-                {k: result[k] for k in ("cycles", "scheduled_cycles", "peak_live", "instruction_sha256") if k in result}
-                | {"strict_frozen": result.get("strict_frozen")}
-            )
-        )
+        print(json.dumps({k: result[k] for k in ("cycles", "scheduled_cycles", "peak_live", "instruction_sha256")
+                          if k in result} | {"strict_frozen": result.get("strict_frozen")}))
         return
     budget = args.budget if args.budget is not None else 3 if args.portfolio_from is not None else 4
-    search(
-        rows,
-        plan["build_options"],
-        args.out,
-        budget=budget,
-        deterministic_time=args.deterministic_time,
-        strict=args.strict,
-        portfolio_from=args.portfolio_from,
-    )
+    search(rows, plan["build_options"], args.out, budget=budget,
+           deterministic_time=args.deterministic_time, strict=args.strict, portfolio_from=args.portfolio_from)
 
 
 if __name__ == "__main__":

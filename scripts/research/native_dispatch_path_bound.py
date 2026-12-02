@@ -21,7 +21,9 @@ def access(engine, slot):
         destination, *sources = operands
         reads = set()
         for position, address in enumerate(sources):
-            reads.update([address] if operation == "vbroadcast" else range(address, address + 8))
+            reads.update(
+                [address] if operation == "vbroadcast" else range(address, address + 8)
+            )
         return reads, set(range(destination, destination + 8))
     if engine == "flow":
         return ({operands[0]} if operation == "jump_indirect" else set()), set()
@@ -70,13 +72,20 @@ def solve(time_limit_seconds=20):
         for index, reads, writes in batch:
             for address in reads:
                 last_reads.setdefault(address, []).append(index)
-    stage_operations = [[index for index, record in enumerate(operations) if record[2] == cycle] for cycle in range(15)]
+    stage_operations = [
+        [index for index, record in enumerate(operations) if record[2] == cycle]
+        for cycle in range(15)
+    ]
     flows = [
-        next(index for index in stage_operations[cycle] if operations[index][0] == "flow")
+        next(
+            index for index in stage_operations[cycle] if operations[index][0] == "flow"
+        )
         for cycle in (10, 11, 12, 13, 14)
     ]
     model = cp_model.CpModel()
-    start_times = [model.NewIntVar(0, 14, f"t{index}") for index in range(len(operations))]
+    start_times = [
+        model.NewIntVar(0, 14, f"t{index}") for index in range(len(operations))
+    ]
     for (address, successor), latency in dependencies.items():
         model.Add(start_times[successor] >= start_times[address] + latency)
     for index in range(4):

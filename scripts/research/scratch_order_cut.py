@@ -1,5 +1,4 @@
 """Check a finite arithmetic-issue cut on a physical straight-line calendar."""
-
 from __future__ import annotations
 
 import argparse
@@ -32,12 +31,8 @@ def decode(code, split_fma=False, *, split_binary=True):
             if engine not in SLOT_LIMITS or engine == "debug" or len(slots) > SLOT_LIMITS[engine]:
                 raise ValueError("invalid issue engine or capacity")
             for slot in slots:
-                if (
-                    engine == "alu"
-                    and slot[0] not in SHIFTABLE_OPCODES
-                    or engine == "valu"
-                    and slot[0] not in SHIFTABLE_OPCODES | {"vbroadcast", "multiply_add"}
-                ):
+                if (engine == "alu" and slot[0] not in SHIFTABLE_OPCODES
+                        or engine == "valu" and slot[0] not in SHIFTABLE_OPCODES | {"vbroadcast", "multiply_add"}):
                     raise ValueError("unrecognized arithmetic opcode")
                 if engine == "flow" and slot[0] not in {"vselect", "select", "add_imm"}:
                     raise ValueError("only straight-line data operations are supported")
@@ -74,21 +69,17 @@ def omit_unread_writes(ops):
                     live[latest[w]].add(w)
         for op in bundle:
             latest.update(dict.fromkeys(op.writes, op.index))
-    return [
-        KOp(op.index, op.cycle, op.engine, op.slot, op.reads, [w for w in op.writes if w in live[op.index]])
-        for op in ops
-    ]
+    return [KOp(op.index, op.cycle, op.engine, op.slot, op.reads, [w for w in op.writes if w in live[op.index]])
+            for op in ops]
 
 
 def demand(ops, edges, raw, horizon, start, end):
     graph = Graph(ops, edges, 0, raw, {})
     reduced = condense(graph)
     heads, tails = asap(graph, reduced), heights(graph, reduced)
-    return sum(
-        VLEN if o.engine == "valu" else int(o.engine == "alu")
-        for o, head, tail in zip(ops, heads, tails, strict=True)
-        if head >= start and horizon - tail < end
-    )
+    return sum(VLEN if o.engine == "valu" else int(o.engine == "alu")
+               for o, head, tail in zip(ops, heads, tails, strict=True)
+               if head >= start and horizon - tail < end)
 
 
 def check(code, horizon, start, end, *, support=None, omit_dead=False, split_fma=False, verify_minimal=False):
@@ -120,16 +111,10 @@ def check(code, horizon, start, end, *, support=None, omit_dead=False, split_fma
             edges[edge] = gap
             if smaller > cap:
                 raise ValueError(f"support still overflows this interval without {edge}")
-    return {
-        "horizon": horizon,
-        "interval": [start, end],
-        "atoms": len(ops),
-        "lane_demand": work,
-        "lane_capacity": cap,
-        "excess": work - cap,
-        "war_edges": len(checked) if checked is not None else sum(d == 0 for d in edges.values()),
-        "omitted_writes": original_words - sum(len(o.writes) for o in ops),
-    }
+    return {"horizon": horizon, "interval": [start, end], "atoms": len(ops), "lane_demand": work,
+            "lane_capacity": cap, "excess": work - cap,
+            "war_edges": len(checked) if checked is not None else sum(d == 0 for d in edges.values()),
+            "omitted_writes": original_words - sum(len(o.writes) for o in ops)}
 
 
 def packed_store_cut(code, horizon, start, end):
@@ -147,7 +132,8 @@ def packed_store_cut(code, horizon, start, end):
     reduced = condense(graph)
     heads, tails = asap(graph, reduced), heights(graph, reduced)
     weight = [VLEN if op.engine == "valu" else int(op.engine == "alu") for op in ops]
-    work = sum(w for w, head, tail in zip(weight, heads, tails, strict=True) if head >= start and horizon - tail < end)
+    work = sum(w for w, head, tail in zip(weight, heads, tails, strict=True)
+               if head >= start and horizon - tail < end)
     cap = (SLOT_LIMITS["alu"] + VLEN * SLOT_LIMITS["valu"]) * (end - start)
     # This second step is needed only when the first interval still has room.
     deferred = []
@@ -163,16 +149,9 @@ def packed_store_cut(code, horizon, start, end):
         for a, gap in preds[op.index]:
             heads[op.index] = max(heads[op.index], heads[a] + gap)
     final = [op.index for op in ops if op.engine == "store" and heads[op.index] >= horizon - 1]
-    return {
-        "horizon": horizon,
-        "interval": [start, end],
-        "lane_demand": work,
-        "lane_capacity": cap,
-        "deferred_arithmetic": deferred,
-        "final_store_atoms": final,
-        "store_capacity": SLOT_LIMITS["store"],
-        "excluded": work > cap or len(final) > SLOT_LIMITS["store"],
-    }
+    return {"horizon": horizon, "interval": [start, end], "lane_demand": work, "lane_capacity": cap,
+            "deferred_arithmetic": deferred, "final_store_atoms": final, "store_capacity": SLOT_LIMITS["store"],
+            "excluded": work > cap or len(final) > SLOT_LIMITS["store"]}
 
 
 def main():
@@ -180,11 +159,8 @@ def main():
     p.add_argument("kernel", type=Path)
     p.add_argument("--horizon", type=int, required=True)
     p.add_argument("--interval", type=int, nargs=2, required=True, metavar=("START", "END"))
-    p.add_argument(
-        "--packed-store-cut",
-        action="store_true",
-        help="drop every WAR and propagate indivisible issue to a final STORE cut",
-    )
+    p.add_argument("--packed-store-cut", action="store_true",
+                   help="drop every WAR and propagate indivisible issue to a final STORE cut")
     p.add_argument("--woven-support", action="store_true")
     p.add_argument("--omit-unread-writes", action="store_true")
     p.add_argument("--verify-minimal", action="store_true", help="verify every single edge deletion from support")
@@ -196,19 +172,9 @@ def main():
             p.error("--packed-store-cut uses packed VALU and only RAW/WAW")
         print(json.dumps(packed_store_cut(code, args.horizon, *args.interval)))
         return
-    print(
-        json.dumps(
-            check(
-                code,
-                args.horizon,
-                *args.interval,
-                support=json.loads(WAR.read_bytes()) if args.woven_support else None,
-                omit_dead=args.omit_unread_writes,
-                split_fma=args.split_fma,
-                verify_minimal=args.verify_minimal,
-            )
-        )
-    )
+    print(json.dumps(check(code, args.horizon, *args.interval,
+                           support=json.loads(WAR.read_bytes()) if args.woven_support else None,
+                           omit_dead=args.omit_unread_writes, split_fma=args.split_fma, verify_minimal=args.verify_minimal)))
 
 
 if __name__ == "__main__":

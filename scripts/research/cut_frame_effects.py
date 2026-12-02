@@ -1,5 +1,4 @@
 """Audit and relocate the marginal protected R15 routing of the 861/895 cut."""
-
 import argparse
 from collections import Counter, defaultdict
 import gzip
@@ -27,7 +26,8 @@ def scratch_effects(engine, slot):
 
 
 def selected_trial(row, sections=SECTIONS):
-    matches = [(i, trial) for i, trial in enumerate(row["trials"]) if set(trial["sections"]) == sections]
+    matches = [(i, trial) for i, trial in enumerate(row["trials"])
+               if set(trial["sections"]) == sections]
     if len(matches) != 1:
         raise ValueError("expected one matching ownership trial")
     return matches[0]
@@ -37,19 +37,16 @@ def validate_ownership(receipt, digest):
     if receipt["schema"] != "sampled-whole-tape-exterior/v1":
         raise ValueError("unknown ownership receipt schema")
     seeds = receipt["seeds"]
-    if not seeds or len(seeds) != len(set(seeds)) or {str(seed) for seed in seeds} != receipt["trials"].keys():
+    if (not seeds or len(seeds) != len(set(seeds))
+            or {str(seed) for seed in seeds} != receipt["trials"].keys()):
         raise ValueError("ownership receipt needs one trial entry per seed")
     if receipt["public_sha256"] != digest:
         raise ValueError("ownership receipt belongs to a different tape")
 
 
 def selected_membership(row, field, index):
-    return {
-        tuple(site)
-        for group in row["membership"][field]
-        if int(group["mask"], 16) & (1 << index)
-        for site in group["issues"]
-    }
+    return {tuple(site) for group in row["membership"][field]
+            if int(group["mask"], 16) & (1 << index) for site in group["issues"]}
 
 
 def site_sets(receipt, seed, sections=SECTIONS):
@@ -81,20 +78,13 @@ def native_window(capture, row, sections=SECTIONS):
         raise ValueError("native ownership mismatch")
     indices = capture["memory"][5]
     window = range(indices + SPILL_OFFSET, indices + SPILL_OFFSET + 12)
-    accesses = {
-        node[:3]
-        for group in ("load_address", "stores")
-        for node, (address, *_) in capture[group].items()
-        if address in window
-    }
+    accesses = {node[:3] for group in ("load_address", "stores")
+                for node, (address, *_) in capture[group].items() if address in window}
     retained = sorted(accesses - released - deep)
-    return {
-        "full_arm_access_issues": len(accesses),
-        "retained_access_issues": len(retained),
-        "retained_last_tick": max((site[0] for site in retained), default=None),
-        "retained_sites": retained,
-    }
-
+    return {"full_arm_access_issues": len(accesses),
+            "retained_access_issues": len(retained),
+            "retained_last_tick": max((site[0] for site in retained), default=None),
+            "retained_sites": retained}
 
 def width_cover(addresses, width=8):
     """Minimum number of freely placed contiguous stores to cover these words."""
@@ -149,11 +139,8 @@ def analyze(capture, marginal, deep):
 
     effects, audit = {}, {}
     for label, sites in (("marginal", marginal), ("paid_deep", deep)):
-        words = {
-            node: address
-            for node, (address, _, _) in capture["stores"].items()
-            if node[:3] in sites and (address < indices or address >= values + 256)
-        }
+        words = {node: address for node, (address, _, _) in capture["stores"].items()
+                 if node[:3] in sites and (address < indices or address >= values + 256)}
         live = {node for node in words if reads[node]}
         selected_live = {node for node in words if any(read[:3] in selected for read in reads[node])}
         effects[label] = words
@@ -163,20 +150,16 @@ def analyze(capture, marginal, deep):
             "addresses": sorted(set(words.values())),
             "selected_read_word_events": len(selected_live),
             "all_read_word_events": len(live),
-            "donor_exit_word_versions": sum(
-                capture["memory_versions"][address] == node for node, address in words.items()
-            ),
+            "donor_exit_word_versions": sum(capture["memory_versions"][address] == node
+                                             for node, address in words.items()),
         }
     marginal_words, deep_words = effects["marginal"], effects["paid_deep"]
     address_sets = [set(words.values()) for words in effects.values()]
     shared = set.intersection(*address_sets)
     audit["shared_protected_addresses"] = sorted(shared)
     audit["protected_union_words"] = len(set.union(*address_sets))
-    initial_selected_reads = {
-        address
-        for node, (address, _, _, _, writer, _) in capture["load_address"].items()
-        if node[:3] in selected and writer is None
-    }
+    initial_selected_reads = {address for node, (address, _, _, _, writer, _) in
+                              capture["load_address"].items() if node[:3] in selected and writer is None}
     audit["protected_union_raw_reads"] = len(set.union(*address_sets) & initial_selected_reads)
     if any(reader[:3] in deep for node in marginal_words for reader in reads[node]):
         raise ValueError("paid deep consumes a marginal protected store")
@@ -192,7 +175,8 @@ def analyze(capture, marginal, deep):
             if reader[:3] not in reloads or writer not in marginal_words:
                 raise ValueError("unaccounted late reader of the original frame")
     audit["reload_ticks"] = sorted(site[0] for site in reloads)
-    audit["live_marginal_addresses"] = sorted({address for node, address in marginal_words.items() if reads[node]})
+    audit["live_marginal_addresses"] = sorted({address for node, address in marginal_words.items()
+                                                if reads[node]})
     audit["paid_deep_last_protected_store_tick"] = max(node[0] for node in deep_words)
     audit["restore_width8_issue_floor"] = {
         "paid_deep_if_retained_in_place": len(width_cover(deep_words.values())),
@@ -204,7 +188,7 @@ def analyze(capture, marginal, deep):
 
 def rebase(code, indices, mode="literal"):
     """Patch every table alternative, keeping the original branch targets and slot timing."""
-    if code[ENTRY]["flow"] != [["jump_indirect", 800]] or any(code[ENTRY + 1 : ENTRY + 4]):
+    if code[ENTRY]["flow"] != [["jump_indirect", 800]] or any(code[ENTRY + 1:ENTRY + 4]):
         raise ValueError("expected the pinned late-dispatch entry and its three empty PCs")
     touched = set()
     for bundle in code[ENTRY:]:
@@ -214,7 +198,7 @@ def rebase(code, indices, mode="literal"):
                     for ports in scratch_effects(engine, slot):
                         for start, width in ports:
                             touched.update(range(start, start + width))
-    registers = sorted(set(range(frozen.SCRATCH_SIZE)) - touched)[: len(ADDRESS)]
+    registers = sorted(set(range(frozen.SCRATCH_SIZE)) - touched)[:len(ADDRESS)]
     if len(registers) != len(ADDRESS):
         raise ValueError("no static dead tail scratch for relocation constants")
     destinations = dict(zip(sorted(ADDRESS), registers, strict=True))
@@ -224,10 +208,8 @@ def rebase(code, indices, mode="literal"):
         bundle = code[pc]
         loads = [tuple(slot) for slot in bundle.get("load", ())]
         stores = [tuple(slot) for slot in bundle.get("store", ())]
-        new_loads = [
-            (op, dest, destinations[addr]) if (op, dest, addr) in RELOAD else (op, dest, addr)
-            for op, dest, addr in loads
-        ]
+        new_loads = [(op, dest, destinations[addr]) if (op, dest, addr) in RELOAD else (op, dest, addr)
+                     for op, dest, addr in loads]
         new_stores = [(op, destinations.get(addr, addr), value) for op, addr, value in stores]
         if new_loads != loads:
             patched[pc] = bundle | {"load": new_loads}
@@ -237,12 +219,13 @@ def rebase(code, indices, mode="literal"):
             replacements["static_stores"] += sum(a != b for a, b in zip(new_stores, stores))
     if replacements != {"static_loads": 65, "static_stores": 1024}:
         raise ValueError(f"changed physical case coverage {replacements}")
-    setup = [("const", dest, indices + SPILL_OFFSET + ADDRESS[addr]) for addr, dest in destinations.items()]
+    setup = [("const", dest, indices + SPILL_OFFSET + ADDRESS[addr])
+             for addr, dest in destinations.items()]
     patched[ENTRY] = {e: slots for e, slots in code[ENTRY].items() if e != "flow"}
     base = destinations[924]
     offset_alu = [("+", dest, base, addr) for addr, dest in destinations.items() if dest != base]
     if mode == "literal":
-        bundles = [{"load": setup[offset : offset + 2]} for offset in range(0, len(setup), 2)]
+        bundles = [{"load": setup[offset:offset + 2]} for offset in range(0, len(setup), 2)]
     elif mode == "base-plus-offset":
         bundles = [
             {"load": [("const", base, indices + SPILL_OFFSET)]},
@@ -282,19 +265,20 @@ def replay(code, patched, capture, seed, extra_cycles, *, perturb=False, restore
                     if engine == "load" and slot[0] != "const":
                         addr = core.scratch[slot[2]]
                         width = 8 if slot[0] == "vload" else 1
-                        self.ports[pc, engine, i] = tuple((addr + k, self.mem[addr + k]) for k in range(width))
+                        self.ports[pc, engine, i] = tuple((addr + k, self.mem[addr + k])
+                                                         for k in range(width))
                     if engine == "store":
                         addr = core.scratch[slot[1]]
                         width = 8 if slot[0] == "vstore" else 1
-                        self.ports[pc, engine, i] = tuple((addr + k, core.scratch[slot[2] + k]) for k in range(width))
+                        self.ports[pc, engine, i] = tuple((addr + k, core.scratch[slot[2] + k])
+                                                         for k in range(width))
             super().step(bundle, core)
 
     base, candidate = Machine(code), Machine(patched)
     base.run()
     candidate.run()
-    if candidate.cycle != base.cycle + extra_cycles or base.path != [
-        pc for pc in candidate.path if not ENTRY < pc <= ENTRY + extra_cycles
-    ]:
+    if candidate.cycle != base.cycle + extra_cycles or base.path != [pc for pc in candidate.path
+                                                           if not ENTRY < pc <= ENTRY + extra_cycles]:
         raise ValueError("relocation changed donor control path")
     extra = candidate.ports.keys() - base.ports.keys()
     restored_words = set(restored)
@@ -316,8 +300,7 @@ def replay(code, patched, capture, seed, extra_cycles, *, perturb=False, restore
                 raise ValueError("unexpected access to the disposable route frame")
             continue
         if any(a >= 12 for a, _ in before) or after != tuple(
-            (indices + SPILL_OFFSET + address, payload) for address, payload in before
-        ):
+                (indices + SPILL_OFFSET + address, payload) for address, payload in before):
             raise ValueError(f"relocation changed memory values or unrelated addresses at {site}")
         changed[site[1]] += 1
     if changed != {"load": 2, "store": 16}:
@@ -328,17 +311,14 @@ def replay(code, patched, capture, seed, extra_cycles, *, perturb=False, restore
             for addr, value in accesses:
                 if addr < 12:
                     pending_frame[addr] = value
-    if (
-        candidate.mem[:12] != pending_frame[:12]
-        or any(
-            a != b
-            for i, (a, b) in enumerate(zip(base.mem, candidate.mem, strict=True))
-            if i >= 12 and i not in watched and i not in restored_words
-        )
-        or any(candidate.mem[address] != memory[address] for address in restored_words)
-    ):
+    if (candidate.mem[:12] != pending_frame[:12]
+            or any(a != b for i, (a, b) in enumerate(zip(base.mem, candidate.mem, strict=True))
+                   if i >= 12 and i not in watched and i not in restored_words)
+            or any(candidate.mem[address] != memory[address] for address in restored_words)):
         raise ValueError("relocation changed the outside frame")
-    if candidate.mem[values : values + 256] != [capture["reference"][15, i, "hashed_val"] for i in range(256)]:
+    if candidate.mem[values:values + 256] != [
+        capture["reference"][15, i, "hashed_val"] for i in range(256)
+    ]:
         raise ValueError("relocation changed the reference outputs")
     return {"cycles": candidate.cycle, "relocated_sites": dict(changed)}
 
@@ -363,37 +343,22 @@ def main():
     for seed in seeds:
         capture = observe(code, 861, seed).capture
         if not cases:
-            patches = {
-                mode: rebase(code, capture["memory"][5], mode)
-                for mode in ("literal", "base-plus-offset", "immediate-base")
-            }
+            patches = {mode: rebase(code, capture["memory"][5], mode)
+                       for mode in ("literal", "base-plus-offset", "immediate-base")}
         row = analyze(capture, *site_sets(receipt, seed, sections))
         row["replay"] = {
-            mode: [
-                replay(code, patched, capture, seed, patch["extra_cycles"], perturb=perturb)
-                for perturb in (False, True)
-            ]
+            mode: [replay(code, patched, capture, seed, patch["extra_cycles"], perturb=perturb)
+                   for perturb in (False, True)]
             for mode, (patched, patch) in patches.items()
         }
         if native is not None:
             row["native_window"] = {
-                layout: native_window(
-                    observe(native, 895, seed, layout).capture, receipt["trials"][str(seed)][str(layout)], sections
-                )
+                layout: native_window(observe(native, 895, seed, layout).capture,
+                                      receipt["trials"][str(seed)][str(layout)], sections)
                 for layout in (7, 8)
             }
         cases[seed] = row
-    print(
-        json.dumps(
-            {
-                "public_sha256": digest,
-                "sections": sorted(sections),
-                "patches": {mode: patch for mode, (_, patch) in patches.items()},
-                "cases": cases,
-            },
-            indent=2,
-        )
-    )
+    print(json.dumps({"public_sha256": digest, "sections": sorted(sections), "patches": {mode: patch for mode, (_, patch) in patches.items()}, "cases": cases}, indent=2))
 
 
 if __name__ == "__main__":

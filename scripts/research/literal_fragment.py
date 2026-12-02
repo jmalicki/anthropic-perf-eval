@@ -29,15 +29,13 @@ def warm_word():
         parent_address = f"parent_address{lane}"
         child_address = f"child_address{lane}"
         parent = f"parent{lane}"
-        statements.extend(
-            (
-                Statement("offset", (parent_address,), (pointer,), immediate=2),
-                Statement("add", (child_address,), (pointer, f"b{lane}")),
-                Statement("load", (parent,), (parent_address,)),
-                Statement("load", (f"c{lane}",), (child_address,)),
-                Statement("xor", (f"x{lane}",), (f"s{lane}", parent)),
-            )
-        )
+        statements.extend((
+            Statement("offset", (parent_address,), (pointer,), immediate=2),
+            Statement("add", (child_address,), (pointer, f"b{lane}")),
+            Statement("load", (parent,), (parent_address,)),
+            Statement("load", (f"c{lane}",), (child_address,)),
+            Statement("xor", (f"x{lane}",), (f"s{lane}", parent)),
+        ))
     return Fragment(inputs, outputs, tuple(statements)), ports, 39
 
 
@@ -46,13 +44,11 @@ def warm_packet():
     statements = []
     for lane in range(4):
         left, right, parent = (f"{field}{lane}" for field in ("left", "right", "parent"))
-        statements.extend(
-            (
-                Statement("packet", (left, right, parent), (f"p{lane}",)),
-                Statement("xor", (f"x{lane}",), (f"s{lane}", parent)),
-                Statement("select", (f"c{lane}",), (f"b{lane}", right, left)),
-            )
-        )
+        statements.extend((
+            Statement("packet", (left, right, parent), (f"p{lane}",)),
+            Statement("xor", (f"x{lane}",), (f"s{lane}", parent)),
+            Statement("select", (f"c{lane}",), (f"b{lane}", right, left)),
+        ))
     return Fragment(inputs, outputs, tuple(statements)), ports, 39
 
 
@@ -61,20 +57,16 @@ def bank_handoff():
     outputs = tuple(f"x{lane}" for lane in range(VLEN))
     statements = [Statement("constant", ("one",), immediate=1)]
     for lane in range(VLEN):
-        statements.extend(
-            (
-                Statement("and", (f"bit{lane}",), (f"h{lane}", "one")),
-                Statement("select", (f"child{lane}",), (f"bit{lane}", f"r{lane}", f"l{lane}")),
-                Statement("xor", (f"x{lane}",), (f"h{lane}", f"child{lane}")),
-            )
-        )
-    statements.extend(
-        (
-            Statement("offset", ("bank",), ("base",), immediate=-1),
-            Statement("add", ("target",), ("bank", "bit0")),
-            Statement("store", (), ("target", *[f"q{lane}" for lane in range(VLEN)])),
-        )
-    )
+        statements.extend((
+            Statement("and", (f"bit{lane}",), (f"h{lane}", "one")),
+            Statement("select", (f"child{lane}",), (f"bit{lane}", f"r{lane}", f"l{lane}")),
+            Statement("xor", (f"x{lane}",), (f"h{lane}", f"child{lane}")),
+        ))
+    statements.extend((
+        Statement("offset", ("bank",), ("base",), immediate=-1),
+        Statement("add", ("target",), ("bank", "bit0")),
+        Statement("store", (), ("target", *[f"q{lane}" for lane in range(VLEN)])),
+    ))
     ports = {word: physical for physical, word in enumerate(inputs + outputs)}
     return Fragment(inputs, outputs, tuple(statements)), ports, len(ports) + 2
 
@@ -103,7 +95,9 @@ def warm_memory(ports):
         pointer = f"p{lane}"
         predicate = f"b{lane}"
         reads[f"parent{lane}"] = WordRegion(Base(pointer, 2), 1)
-        reads[f"child{lane}"] = WordRegion(Case(predicate, (Base(pointer), Base(pointer, 1))), 1)
+        reads[f"child{lane}"] = WordRegion(
+            Case(predicate, (Base(pointer), Base(pointer, 1))), 1
+        )
         readable.append(WordRegion(Case(predicate, (Base(pointer, 1), Base(pointer))), 1))
         readable.append(WordRegion(Base(pointer, 3), VLEN - 3))
         entry_bases[pointer] = EntryWord("scratch", ports[pointer])

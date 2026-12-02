@@ -21,7 +21,8 @@ from verification.temporary_memory import _evacuate_and_restore
 def records(first_parent, offset, *, four_pointers=False, tree_first=False, forward_d7=False):
     shallow = {"depth": 3, "fields": [0, 1, 2], "offset": 0}
     first = {"depth": 5, "fields": [0, 1, 2], "offset": 24}
-    second = {"depth": 7, "fields": [0, 1, 2], "lease_values": True, "lookbehind": True, "offset": 120}
+    second = {"depth": 7, "fields": [0, 1, 2], "lease_values": True,
+              "lookbehind": True, "offset": 120}
     if forward_d7:
         if first_parent is None or not tree_first:
             raise ValueError("forward D7 requires the contiguous tree-first table")
@@ -33,47 +34,30 @@ def records(first_parent, offset, *, four_pointers=False, tree_first=False, forw
         if tree_first:
             shallow.update(offset=264, lease_values=True)
             first.update(offset=288, lease_values=True, lookbehind=True)
-            second.update(
-                offset=0,
-                lookup="anchor",
-                tree_lease={"offset": 2047 - 3 * first_parent, "first_parent": first_parent, "tree_first": True},
-            )
+            second.update(offset=0, lookup="anchor",
+                          tree_lease={"offset": 2047 - 3 * first_parent,
+                                      "first_parent": first_parent, "tree_first": True})
         else:
-            second.update(
-                offset=512 - 3 * first_parent,
-                lookup="anchor",
-                tree_lease={"offset": offset, "first_parent": first_parent},
-            )
+            second.update(offset=512 - 3 * first_parent, lookup="anchor",
+                          tree_lease={"offset": offset, "first_parent": first_parent})
     return [shallow, first, second]
 
 
 def options(optimized=False):
     seed = json.loads(PLAN.read_bytes())
     build = seed["build_options"] | {
-        "forest_height": 10,
-        "batch_size": 256,
-        "execution_contract": "graded",
-        "packet_groups": 0,
-        "shallow_packet_groups": None,
-        "packet_levels": 2,
-        "packet_third_level_groups": None,
-        "packet_grandchild_bank_limit": None,
-        "packet_address_flow_bias": False,
-        "deep_pointer_mode": "off",
-        "deep_pointer_prefix": None,
-        "packet_address_reuse_prefix": None,
-        "raw_root_groups": 0,
-        "transform": [],
-        "pack_xor_prefix": None,
-        "affine_packet_limit": None,
-        "two_bit_path_prefix": None,
+        "forest_height": 10, "batch_size": 256, "execution_contract": "graded",
+        "packet_groups": 0, "shallow_packet_groups": None, "packet_levels": 2,
+        "packet_third_level_groups": None, "packet_grandchild_bank_limit": None,
+        "packet_address_flow_bias": False, "deep_pointer_mode": "off",
+        "deep_pointer_prefix": None, "packet_address_reuse_prefix": None,
+        "raw_root_groups": 0, "transform": [], "pack_xor_prefix": None,
+        "affine_packet_limit": None, "two_bit_path_prefix": None,
         "emission_plan": expand_plan(seed, 16, 32, 10),
     }
     if optimized:
-        build.update(
-            raw_root_groups=32,
-            transform=["coalesce-loads", "pure-cse", "affine-packet-address", "two-bit-path", "pack-xor"],
-        )
+        build.update(raw_root_groups=32, transform=["coalesce-loads", "pure-cse",
+                     "affine-packet-address", "two-bit-path", "pack-xor"])
         for option in ("pack_xor_prefix", "affine_packet_limit", "two_bit_path_prefix"):
             build[option] = seed["build_options"][option]
     return build
@@ -99,12 +83,10 @@ def geometry_witness(recipe):
 
     def storage(parent):
         if tree_first:
-            return lease["offset"] + 3 * parent if parent < boundary else input_base + 3 * (parent - boundary)
-        return (
-            input_base + target["offset"] + 3 * parent
-            if parent < boundary
-            else lease["offset"] + 3 * (parent - boundary)
-        )
+            return (lease["offset"] + 3 * parent if parent < boundary
+                    else input_base + 3 * (parent - boundary))
+        return (input_base + target["offset"] + 3 * parent if parent < boundary
+                else lease["offset"] + 3 * (parent - boundary))
 
     windows = {}
     for source_parent in range(32):
@@ -125,7 +107,8 @@ def geometry_witness(recipe):
             windows[parent] = range(pointer, pointer + 8)
     read = set().union(*windows.values())
     widths = [3, 7 if four_pointers else 5 if half_anchors else 4]
-    writes = [(third["offset"], third["offset"] + 8 * widths[0]), (source["offset"], source["offset"] + 32 * widths[1])]
+    writes = [(third["offset"], third["offset"] + 8 * widths[0]),
+              (source["offset"], source["offset"] + 32 * widths[1])]
     input_read = [word - input_base for word in read if word >= input_base]
     tree_read = [word for word in read if word < input_base]
     borrowed = (boundary if tree_first else 128 - boundary) * 3
@@ -177,7 +160,6 @@ def cover_original_words(tape, offset, width):
 def lease_witness(graph, vectors, restore_round):
     """Check all stages and report actual lifetimes of the saved scratch blocks."""
     ops = {op["id"]: op for op in graph["ssa_ops"]}
-
     def in_phase(op, round, phase):
         source = op.get("source_info") or {}
         return source.get("round") == round and source.get("phase") == phase
@@ -185,16 +167,13 @@ def lease_witness(graph, vectors, restore_round):
     def deps(op, kind):
         return {edge["source"] for edge in op.get("mem_deps", ()) if edge["kind"] == kind}
 
-    restores = [op for op in ops.values() if op["opcode"] == "vstore" and in_phase(op, restore_round, "load_data")]
+    restores = [op for op in ops.values() if op["opcode"] == "vstore"
+                and in_phase(op, restore_round, "load_data")]
     stage_ids = set().union(*(deps(restore, "waw") for restore in restores))
-    readers = [
-        op
-        for op in ops.values()
-        if op["opcode"] == "vload" and in_phase(op, 7, "tree_access") and stage_ids <= deps(op, "raw")
-    ]
-    original_reads = [
-        op for op in ops.values() if op["opcode"] in ("load", "vload") and in_phase(op, restore_round, "tree_access")
-    ]
+    readers = [op for op in ops.values() if op["opcode"] == "vload"
+               and in_phase(op, 7, "tree_access") and stage_ids <= deps(op, "raw")]
+    original_reads = [op for op in ops.values() if op["opcode"] in ("load", "vload")
+                      and in_phase(op, restore_round, "tree_access")]
     if (len(restores), len(readers), len(original_reads)) != (vectors, 256, 256):
         raise ValueError("wrong observer counts in the placed SSA")
 
@@ -204,27 +183,18 @@ def lease_witness(graph, vectors, restore_round):
     saves, stages = [], []
     for restore in restores:
         saved = restore["srcs"][1]["VReg"]["id"]
-        (save,) = [ops[i] for i in restore["dep_ids"] if ops[i].get("dest") == f"v{saved}_v"]
-        (stage,) = [ops[i] for i in deps(restore, "waw") if ops[i]["opcode"] == "vstore"]
-        if (
-            save["opcode"] != "vload"
-            or stage["srcs"][0] != restore["srcs"][0]
-            or save["srcs"][0] != restore["srcs"][0]
-            or save["id"] not in deps(stage, "war")
-        ):
+        save, = [ops[i] for i in restore["dep_ids"] if ops[i].get("dest") == f"v{saved}_v"]
+        stage, = [ops[i] for i in deps(restore, "waw") if ops[i]["opcode"] == "vstore"]
+        if (save["opcode"] != "vload" or stage["srcs"][0] != restore["srcs"][0]
+                or save["srcs"][0] != restore["srcs"][0] or save["id"] not in deps(stage, "war")):
             raise ValueError("restore does not use the save from before its covering write")
-        if not all(stage["id"] in deps(reader, "raw") and reader["id"] in deps(restore, "war") for reader in readers):
+        if not all(stage["id"] in deps(reader, "raw") and reader["id"] in deps(restore, "war")
+                   for reader in readers):
             raise ValueError("a metadata reader lacks both ordering bounds")
         if not all(restore["id"] in deps(reader, "raw") for reader in original_reads):
             raise ValueError("an original read lacks restoration ordering")
-        if not (
-            save["cycle"]
-            <= stage["cycle"]
-            < span(readers)[0]
-            <= span(readers)[1]
-            <= restore["cycle"]
-            < span(original_reads)[0]
-        ):
+        if not (save["cycle"] <= stage["cycle"] < span(readers)[0]
+                <= span(readers)[1] <= restore["cycle"] < span(original_reads)[0]):
             raise ValueError("placed SSA violates tree-lease order")
         saves.append(save)
         stages.append(stage)
@@ -240,8 +210,10 @@ def lease_witness(graph, vectors, restore_round):
         "restore_cycles": span(restores),
         "original_read_cycles": span(original_reads),
         "scratch_vector_cycle_intervals": intervals,
-        "peak_saved_scratch_words": 8
-        * max(sum(lo < cycle <= hi for lo, hi in intervals) for cycle in range(span(restores)[1] + 1)),
+        "peak_saved_scratch_words": 8 * max(
+            sum(lo < cycle <= hi for lo, hi in intervals)
+            for cycle in range(span(restores)[1] + 1)
+        ),
         "same_cycle_save_stage_blocks": sum(a["cycle"] == b["cycle"] for a, b in zip(saves, stages)),
         "same_cycle_last_read_restore_blocks": sum(op["cycle"] == span(readers)[1] for op in restores),
     }
@@ -250,16 +222,12 @@ def lease_witness(graph, vectors, restore_round):
 def carry_witness(graph):
     """Require the placed D9 address FMAs to actually use the D7 pointer vectors."""
     owner = {lane: int(vector) for vector, lanes in graph["vector_group_lanes"].items() for lane in lanes}
-    by_round = [
-        [op for op in graph["ssa_ops"] if (op.get("source_info") or {}).get("round") == round] for round in (7, 9)
-    ]
+    by_round = [[op for op in graph["ssa_ops"]
+                 if (op.get("source_info") or {}).get("round") == round] for round in (7, 9)]
     d7_lanes = {op["srcs"][0]["VReg"]["id"] for op in by_round[0] if op["opcode"] == "vload"}
     pointers = {owner[lane] for lane in d7_lanes if lane in owner}
-    covered = {
-        op["srcs"][0]["VReg"]["id"]
-        for op in by_round[1]
-        if op["opcode"] == "multiply_add" and op["srcs"][0]["VReg"]["id"] in pointers
-    }
+    covered = {op["srcs"][0]["VReg"]["id"] for op in by_round[1] if op["opcode"] == "multiply_add"
+               and op["srcs"][0]["VReg"]["id"] in pointers}
     if len(pointers) != 32 or covered != pointers:
         raise ValueError("D9 address generation does not carry every D7 pointer")
     return len(covered)
@@ -272,11 +240,8 @@ def main():
     parser.add_argument("--four-pointers", action="store_true")
     parser.add_argument("--groups-in-flight", type=int, default=32)
     parser.add_argument("--optimized", action="store_true")
-    parser.add_argument(
-        "--one-bank",
-        action="store_true",
-        help="price only direct and one-site bank routes with the affine layout and D9 carry",
-    )
+    parser.add_argument("--one-bank", action="store_true",
+                        help="price only direct and one-site bank routes with the affine layout and D9 carry")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     base = options(args.optimized) | {"greedy_groups_in_flight": args.groups_in_flight}
@@ -292,19 +257,15 @@ def main():
             "deep_pointer_prefix": [32 if round == 9 else 0 for round in range(16)],
             "packet_address_reuse_prefix": [32 if round == 9 else 0 for round in range(16)],
         }
-        cases.extend(
-            [
-                ("tree-120-four", records(88, args.tree_offset, four_pointers=True), {}),
-                ("tree-120-tail", records(40, args.tree_offset, tree_first=True), {}),
-                ("tree-120-tail-four", contig, {}),
-                ("tree-120-tail-four-carry", contig, carry),
-            ]
-        )
+        cases.extend([
+            ("tree-120-four", records(88, args.tree_offset, four_pointers=True), {}),
+            ("tree-120-tail", records(40, args.tree_offset, tree_first=True), {}),
+            ("tree-120-tail-four", contig, {}),
+            ("tree-120-tail-four-carry", contig, carry),
+        ])
         if args.one_bank:
-            single_bank = carry | {
-                "transform": base["transform"] + ["packet-grandchild-bank"],
-                "packet_grandchild_bank_limit": 1,
-            }
+            single_bank = carry | {"transform": base["transform"] + ["packet-grandchild-bank"],
+                                   "packet_grandchild_bank_limit": 1}
             cases = [cases[-1], ("tree-120-tail-four-carry-one-bank", contig, single_bank)]
     _, verdict, _, _ = _evacuate_and_restore(8)
     if verdict != "unsat":
@@ -330,13 +291,9 @@ def main():
             continue
         placed = json.loads(ssa.read_bytes())
         save_kernel_to_json(tape, str(args.out / f"{name}.kernel.json"), 10, 256, 16, 123)
-        row.update(
-            simulator_check(tape),
-            peak=stats["peak_live"],
-            scheduled_cycles=stats["cycles"],
-            slots=dict(Counter(op["engine"] for op in placed["ops"])),
-            bank_sites=dict(stats["transform_sites"]).get("packet-grandchild-bank", 0),
-        )
+        row.update(simulator_check(tape), peak=stats["peak_live"], scheduled_cycles=stats["cycles"],
+                   slots=dict(Counter(op["engine"] for op in placed["ops"])),
+                   bank_sites=dict(stats["transform_sites"]).get("packet-grandchild-bank", 0))
         if lease := recipe[-1].get("tree_lease"):
             parents = lease["first_parent"]
             if not lease.get("tree_first"):

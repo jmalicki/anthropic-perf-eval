@@ -22,7 +22,6 @@ Run once without `--fold` (control: is the incumbent tail already optimal for it
 and once with it. The result is a spliced kernel with the folded tail, checked by replay and
 the frozen harness; it has no SSA program of its own, so no kernel_dataflow proof.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -51,7 +50,7 @@ def trace_values(bundles, seed=123):
         def step(self, instr, core):
             for i, slot in enumerate(instr.get("valu", ())):
                 if slot[0] in ("^", ">>"):
-                    seen[(self.cycle, i)] = [core.scratch[a : a + 8] for a in slot[2:4]]
+                    seen[(self.cycle, i)] = [core.scratch[a:a + 8] for a in slot[2:4]]
             super().step(instr, core)
 
     m = M(mem, bundles, fp.DebugInfo({}))
@@ -93,26 +92,13 @@ def find_sites(lk, bundles):
                 if len(up) != 1:
                     continue
                 U = ops[up[0]]
-                if (
-                    U.engine == "valu"
-                    and U.slot[0] == ">>"
-                    and U.slot[2] == e_addr
-                    and values.get((U.cycle, slot_pos[U.index]), [None, None])[1] == [16] * 8
-                    and succs[L.index] == {x.index}
-                ):
+                if (U.engine == "valu" and U.slot[0] == ">>" and U.slot[2] == e_addr
+                        and values.get((U.cycle, slot_pos[U.index]), [None, None])[1] == [16] * 8
+                        and succs[L.index] == {x.index}):
                     ep = [p for p in preds[U.index] if ops[p].writes and ops[p].writes[0] == e_addr]
-                    sites.append(
-                        dict(
-                            x=x.index,
-                            L=L.index,
-                            U=U.index,
-                            e=e_addr,
-                            u=u_addr,
-                            k=k_addr,
-                            e_cycle=ops[ep[0]].cycle if len(ep) == 1 else U.cycle - 1,
-                            readers=sorted(succs[x.index]),
-                        )
-                    )
+                    sites.append(dict(x=x.index, L=L.index, U=U.index, e=e_addr, u=u_addr, k=k_addr,
+                                      e_cycle=ops[ep[0]].cycle if len(ep) == 1 else U.cycle - 1,
+                                      readers=sorted(succs[x.index])))
                     break
             break
     return sites
@@ -161,11 +147,8 @@ def fold(bundles, lk, sites, over_capacity=False, alu_lanes=False):
         if alu_lanes:  # f as 8 scalar XORs; the scalar ALU is nearly idle in the drain
             cands = [c for c in range(L.cycle - 1, s["e_cycle"], -1) if alu_used[c] + 8 <= CAP["alu"]] or [L.cycle - 1]
         # Prefer a block nothing touches from the fold on (no false dependencies), else any.
-        dead = [
-            b
-            for b in range(0, fp.SCRATCH_SIZE - 7, 8)
-            if all(c < min(cands) for w in range(b, b + 8) for c, _ in access[w])
-        ]
+        dead = [b for b in range(0, fp.SCRATCH_SIZE - 7, 8)
+                if all(c < min(cands) for w in range(b, b + 8) for c, _ in access[w])]
         for c in cands:
             for base in dead + list(range(0, fp.SCRATCH_SIZE - 7, 8)):
                 if block_free(base, c, L.cycle):
@@ -249,11 +232,8 @@ def main():
     ap.add_argument("kernel")
     ap.add_argument("--start", type=int, required=True, help="first cycle of the re-solved tail window")
     ap.add_argument("--fold", action="store_true")
-    ap.add_argument(
-        "--over-capacity",
-        action="store_true",
-        help="place a fold's new XOR over the vector slot limit when no slot is free; the re-solve fixes it",
-    )
+    ap.add_argument("--over-capacity", action="store_true",
+                    help="place a fold's new XOR over the vector slot limit when no slot is free; the re-solve fixes it")
     ap.add_argument("--alu-lanes", action="store_true", help="issue each fold's new XOR as 8 scalar ALU XORs")
     ap.add_argument("--time-limit", type=float, default=60.0)
     ap.add_argument("--out")
@@ -266,22 +246,16 @@ def main():
     print(f"restore sites: {len(sites)} ({len(in_window)} with the restore in the window)")
     if a.fold:
         # Only sites whose shift is inside the window: the new XOR must land on a movable cycle.
-        bundles, applied = fold(
-            bundles, lk, [s for s in sites if lk.ops[s["U"]].cycle >= a.start], a.over_capacity, a.alu_lanes
-        )
+        bundles, applied = fold(bundles, lk, [s for s in sites if lk.ops[s["U"]].cycle >= a.start], a.over_capacity, a.alu_lanes)
         fits = all(len(b.get(e, ())) <= CAP[e] for b in bundles for e in CAP)
         same = max(r["cycles"] for r in check_frame(bundles, 16)) if fits else "n/a (over capacity)"
-        print(
-            f"folded {len(applied)} sites (cycles of the restores: "
-            f"{sorted(lk.ops[s['x']].cycle for s in applied)}); in-place replay: {same}"
-        )
+        print(f"folded {len(applied)} sites (cycles of the restores: "
+              f"{sorted(lk.ops[s['x']].cycle for s in applied)}); in-place replay: {same}")
     new, status, bound, makespan = resolve(bundles, a.start, a.time_limit)
     samples = check_frame(new, 16)
     cycles = max(s["cycles"] for s in samples)
-    print(
-        f"{'fold' if a.fold else 'control'}: window from {a.start}: CP-SAT {status}, makespan {makespan} "
-        f"(bound {bound}); replay {cycles} cycles on {len(samples)} runs (both headers), frame checked"
-    )
+    print(f"{'fold' if a.fold else 'control'}: window from {a.start}: CP-SAT {status}, makespan {makespan} "
+          f"(bound {bound}); replay {cycles} cycles on {len(samples)} runs (both headers), frame checked")
     if a.out:
         json.dump(dict(data, instrs=new), open(a.out, "w"))
 

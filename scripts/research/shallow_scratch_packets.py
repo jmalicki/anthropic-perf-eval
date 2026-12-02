@@ -33,11 +33,9 @@ def report_schedule(source, instrs, groups):
         owner = model.ssa[model.owner[i][0]]
         tag = owner.get("region") or {}
         phase = (owner.get("source_info") or {}).get("phase")
-        if (
-            tag.get("round") in (14, 15)
-            and (tag.get("group") in groups or tag.get("group") is None)
-            and phase in {"tree_access", "xor"}
-        ):
+        if tag.get("round") in (14, 15) and (
+            tag.get("group") in groups or tag.get("group") is None
+        ) and phase in {"tree_access", "xor"}:
             local[tag.get("round"), tag.get("group"), row["engine"], row["slot"][0]] += 1
     return [
         [rnd, group, engine, opcode, count]
@@ -66,7 +64,9 @@ def build(out, header, groups, fma_leaves, const_policy, groups_in_flight):
         label += f"-in-flight{groups_in_flight}"
 
     def compile_graph(path):
-        kwargs = args_to_build_kwargs(emission_plan=emission, output_json=str(path), use_git_sha=False, **options)
+        kwargs = args_to_build_kwargs(
+            emission_plan=emission, output_json=str(path), use_git_sha=False, **options
+        )
         return scheduler_rs.build_tick_tock_kernel_ssa(
             **(kwargs | {"verbose": False}),
             _deep_pointer_research_header=header,
@@ -78,7 +78,9 @@ def build(out, header, groups, fma_leaves, const_policy, groups_in_flight):
     compile_graph(before)
     graph = json.loads(before.read_text())
     sites = sorted(match_sites(graph), key=lambda site: site["region"]["group"])
-    encoding = {str(site["address"]): form for site, form in zip(sites, "aa" + "b" * 30, strict=True)}
+    encoding = {
+        str(site["address"]): form for site, form in zip(sites, "aa" + "b" * 30, strict=True)
+    }
     options.update(materialise(encoding, graph))
     schedule = out / f"{label}.ssa.json"
     instrs, stats = compile_graph(schedule)
@@ -113,11 +115,9 @@ def replay(instrs, header, groups, cases):
             machine = model.Machine(initial, instrs, model.DebugInfo({}), n_cores=1)
             machine.enable_pause = machine.enable_debug = False
             machine.run()
-            if (
-                machine.mem[:indices] != initial[:indices]
-                or machine.mem[values : values + 256] != expected[values : values + 256]
-                or machine.mem[values + 256 :] != initial[values + 256 :]
-            ):
+            if (machine.mem[:indices] != initial[:indices]
+                    or machine.mem[values:values + 256] != expected[values:values + 256]
+                    or machine.mem[values + 256:] != initial[values + 256:]):
                 raise ValueError(f"wrong values or protected frame for {abi=}, {seed=}")
             if machine.cycle != len(instrs):
                 raise ValueError("the native selector arm must execute straight through")
@@ -137,15 +137,15 @@ def main():
     parser.add_argument("--header", type=int, choices=(7, 8))
     parser.add_argument("--groups", type=int, nargs="*", default=[])
     parser.add_argument("--fma-leaves", type=int, choices=range(13), default=0)
-    parser.add_argument("--const-policy", choices=("default", "alu-first", "alu-when-load-full"), default="default")
+    parser.add_argument("--const-policy", choices=("default", "alu-first", "alu-when-load-full"),
+                        default="default")
     parser.add_argument("--groups-in-flight", type=int)
     parser.add_argument("--cases", type=int, default=16)
     parser.add_argument("--prove-ssa", action="store_true")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    instrs, report = build(
-        args.out, args.header, args.groups, args.fma_leaves, args.const_policy, args.groups_in_flight
-    )
+    instrs, report = build(args.out, args.header, args.groups, args.fma_leaves,
+                           args.const_policy, args.groups_in_flight)
     report["replay"] = replay(instrs, args.header, args.groups, args.cases)
     if args.prove_ssa:
         from scripts.research.prove_woven_native import proof

@@ -26,7 +26,11 @@ def compile_pair(profile):
         "q": optimized.COVER,
         "x": kernel.outputs[0].value,
     }
-    ports = {f"{prefix}{lane}": addresses[name, lane] for prefix, name in vectors.items() for lane in range(VLEN)}
+    ports = {
+        f"{prefix}{lane}": addresses[name, lane]
+        for prefix, name in vectors.items()
+        for lane in range(VLEN)
+    }
     ports["base"] = addresses[optimized.BANK_ORIGIN, 0]
     fragment, _, _ = bank_handoff()
     literal = compile_literal(fragment, ports, SCRATCH_SIZE, capacities)
@@ -71,7 +75,8 @@ def run(profile, cases):
         name: {
             "cycles": len(program),
             "issues": {
-                engine: sum(len(bundle.get(engine, ())) for bundle in program) for engine in optimized.PROFILES[profile]
+                engine: sum(len(bundle.get(engine, ())) for bundle in program)
+                for engine in optimized.PROFILES[profile]
             },
         }
         for name, program in programs.items()

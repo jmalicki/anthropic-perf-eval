@@ -1,19 +1,11 @@
 """Distinguish demanded lanes from physical overfetch in the public deep cut."""
-
 import argparse
 from collections import Counter, defaultdict
 import gzip
 import json
 from pathlib import Path
 
-from scripts.research.cut_frame_effects import (
-    SECTIONS,
-    live_memory_words,
-    replay,
-    scratch_effects,
-    site_sets,
-    version_lifetimes,
-)
+from scripts.research.cut_frame_effects import SECTIONS, live_memory_words, replay, scratch_effects, site_sets, version_lifetimes
 from scripts.research.deep_cut_restore import plan_restore
 from scripts.research.frame_provenance import commit, entry_state
 from scripts.research.public_861_frame_effects import analyze, get_products
@@ -54,11 +46,8 @@ def inspect_path(code, receipt, seed, choices, reads, sections, events, plan):
     semantic = ownership["deep_nodes"] | ownership["late_nodes"] | marginal
     selected = physical_marginal | physical_deep
     indices = capture["memory"][5]
-    dirty = {
-        address
-        for node, (address, _, _) in capture["stores"].items()
-        if node[:3] in physical_deep and address < indices
-    }
+    dirty = {address for node, (address, _, _) in capture["stores"].items()
+             if node[:3] in physical_deep and address < indices}
     readers = defaultdict(set)
     semantic_readers = defaultdict(set)
     lanes = Counter()
@@ -70,31 +59,22 @@ def inspect_path(code, receipt, seed, choices, reads, sections, events, plan):
             semantic_readers[address].add(node[0])
         if writer is not None and writer[:3] in physical_deep and address < indices:
             lanes[node in semantic] += 1
-    last_write = {
-        address: node[0]
-        for node, (address, _, _) in capture["stores"].items()
-        if node[:3] in physical_deep and address in dirty
-    }
+    last_write = {address: node[0] for node, (address, _, _) in capture["stores"].items()
+                  if node[:3] in physical_deep and address in dirty}
     last_physical = {addr: max(last_write[addr] + 1, max(readers[addr], default=-1)) for addr in dirty}
-    last_semantic = {addr: max(last_write[addr] + 1, max(semantic_readers[addr], default=-1)) for addr in dirty}
+    last_semantic = {addr: max(last_write[addr] + 1, max(semantic_readers[addr], default=-1))
+                     for addr in dirty}
     peak = live_memory_words(capture, selected, demand=semantic)
     scratch, memory = entry_state()
-    for event in events[: peak["prebundle_tick"]]:
+    for event in events[:peak["prebundle_tick"]]:
         commit(event, scratch, memory)
     roles = Counter()
     for (region, node, start), end in version_lifetimes(capture, selected, demand=semantic).items():
         if region == "protected" and start <= peak["prebundle_tick"] <= end:
             address = capture["stores"][node][0]
             value = memory[address]
-            role = (
-                "constant"
-                if value.const is not None
-                else "unknown"
-                if value.origin is None
-                else "raw original"
-                if value.mask == 0
-                else "XOR-coded original"
-            )
+            role = ("constant" if value.const is not None else "unknown" if value.origin is None
+                    else "raw original" if value.mask == 0 else "XOR-coded original")
             roles[role] += 1
     restore = None
     if plan:
@@ -111,10 +91,8 @@ def inspect_path(code, receipt, seed, choices, reads, sections, events, plan):
         restore = {
             "source_ancestry_unpaid": sorted(unpaid),
             "unpaid_by_restore_root": unpaid_by_root,
-            "replay": [
-                replay(code, plan.code, capture, seed, 3, perturb=perturb, restored=plan.restored)
-                for perturb in (False, True)
-            ],
+            "replay": [replay(code, plan.code, capture, seed, 3, perturb=perturb,
+                              restored=plan.restored) for perturb in (False, True)],
             "source_ancestry_paid": len({node[:3] for node in ancestry} & selected),
         }
     return {
@@ -126,11 +104,8 @@ def inspect_path(code, receipt, seed, choices, reads, sections, events, plan):
         "partial_restore": restore,
         "protected_deep_load_lanes": {"demanded": lanes[True], "overfetch": lanes[False]},
         "restore_safe_through_tick": [
-            {
-                "tick": tick,
-                "physical": sum(t <= tick for t in last_physical.values()),
-                "observed_semantic": sum(t <= tick for t in last_semantic.values()),
-            }
+            {"tick": tick, "physical": sum(t <= tick for t in last_physical.values()),
+             "observed_semantic": sum(t <= tick for t in last_semantic.values())}
             for tick in (116, 200, 300, 400, 500, 600, 707, 754, 827)
         ],
     }
@@ -149,27 +124,15 @@ def main():
         receipt = json.load(stream)
     validate_ownership(receipt, digest)
     choices = variants(code)
-    reads = {
-        pc: {addr + lane for regs in slots.values() for addr in regs for lane in range(8)}
-        for pc, slots in choices.items()
-    }
+    reads = {pc: {addr + lane for regs in slots.values() for addr in regs for lane in range(8)}
+             for pc, slots in choices.items()}
     certified_code, layers = get_products(args.public)
     events, _, _ = analyze(certified_code, layers)
     plan = plan_restore(code, events, 2054) if args.partial_restore else None
-    paths = {
-        seed: inspect_path(code, receipt, seed, choices, reads, sections, events, plan) for seed in receipt["seeds"]
-    }
-    print(
-        json.dumps(
-            {
-                "public_sha256": digest,
-                "sections": sorted(sections),
-                "restore": None if plan is None else plan.receipt,
-                "paths": paths,
-            },
-            indent=2,
-        )
-    )
+    paths = {seed: inspect_path(code, receipt, seed, choices, reads, sections, events, plan)
+             for seed in receipt["seeds"]}
+    print(json.dumps({"public_sha256": digest, "sections": sorted(sections),
+                      "restore": None if plan is None else plan.receipt, "paths": paths}, indent=2))
 
 
 if __name__ == "__main__":

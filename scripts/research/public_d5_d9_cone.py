@@ -33,24 +33,9 @@ def donated_counts(nodes):
     return result
 
 
-def trace(
-    instrs,
-    score,
-    seed,
-    *,
-    setup_loads=False,
-    capture=None,
-    extra_reads=None,
-    boundary=False,
-    ledger_only=False,
-    layout=7,
-    operand_words=False,
-    group_costs=False,
-    observe=None,
-    all_select_arms=False,
-    d10_bindings=None,
-    reload_trace=None,
-):
+def trace(instrs, score, seed, *, setup_loads=False, capture=None, extra_reads=None, boundary=False,
+          ledger_only=False, layout=7, operand_words=False, group_costs=False, observe=None,
+          all_select_arms=False, d10_bindings=None, reload_trace=None):
     """Replay one path and optionally expose the physical reaching-version graph."""
     state = random.getstate()
     try:
@@ -63,7 +48,6 @@ def trace(
         memory = frozen.build_mem_image(tree, inputs)
     else:
         from problem import build_mem_image
-
         memory = build_mem_image(tree, inputs)
     reference = {}
     final = list(frozen.reference_kernel2(memory.copy(), reference))[-1]
@@ -116,16 +100,12 @@ def trace(
                         issued_slots[position] = tuple(slot)
                         if engine == "flow" and opcode == "jump_indirect":
                             targets[position] = scratch_version.get(slot[1]), core.scratch[slot[1]]
-                    if (
-                        ledger_only
-                        and engine == "flow"
-                        and opcode in {"jump_indirect", "cond_jump", "cond_jump_rel", "jump", "pause", "halt"}
-                    ):
-                        latch = (
-                            scratch_version.get(slot[1])
-                            if opcode in {"jump_indirect", "cond_jump", "cond_jump_rel"}
-                            else None
-                        )
+                    if ledger_only and engine == "flow" and opcode in {
+                        "jump_indirect", "cond_jump", "cond_jump_rel", "jump", "pause", "halt"
+                    }:
+                        latch = scratch_version.get(slot[1]) if opcode in {
+                            "jump_indirect", "cond_jump", "cond_jump_rel"
+                        } else None
                         record((*position, 0), (latch,))
                     if engine == "store":
                         _, address, source = slot
@@ -142,14 +122,12 @@ def trace(
                             if reload_trace is not None:
                                 words[token] = core.scratch[address] + lane
                                 registers = (address, source + lane)
-                                operands[token] = tuple(
-                                    (word, scratch_version.get(word), core.scratch[word]) for word in registers
-                                )
+                                operands[token] = tuple((word, scratch_version.get(word), core.scratch[word])
+                                                        for word in registers)
                             memory_pending[core.scratch[address] + lane] = token
                             if capture is not None:
                                 stores[token] = (
-                                    core.scratch[address] + lane,
-                                    scratch_version.get(source + lane),
+                                    core.scratch[address] + lane, scratch_version.get(source + lane),
                                     core.scratch[source + lane],
                                 )
                         continue
@@ -172,14 +150,8 @@ def trace(
                                 unknown = stored is None and address >= memory[4]
                                 stable_address = uses[0] is None or geometry_only[uses[0]]
                                 untouched = stored is None and not dynamic_store
-                                load_address[token] = (
-                                    address,
-                                    uses[0],
-                                    opcode,
-                                    lane,
-                                    stored,
-                                    stable_address and untouched and not branched,
-                                )
+                                load_address[token] = (address, uses[0], opcode, lane, stored,
+                                                       stable_address and untouched and not branched)
                                 uses.append(stored)
                             if observe:
                                 observations[token] = (pc, opcode, args, tuple(uses))
@@ -201,7 +173,7 @@ def trace(
                                 cell = rnd, item
                                 if name == "head FMA":
                                     raw = reference[rnd, item, "val"] ^ reference[rnd, item, "node_val"]
-                                    (index_of_input,) = [i for i, arg in enumerate(args[:2]) if arg == raw]
+                                    index_of_input, = [i for i, arg in enumerate(args[:2]) if arg == raw]
                                     heads[cell].add(uses[index_of_input])
                                 if name in TAIL:
                                     tails[cell].add(token)
@@ -215,19 +187,16 @@ def trace(
                                     branch_bits[token] = name, rnd, item
                                 if boundary and name == "node true and raw" and rnd == 9:
                                     raw_node = reference[rnd, item, "node_val"]
-                                    (index_of_node,) = [i for i, arg in enumerate(args) if arg == raw_node]
+                                    index_of_node, = [i for i, arg in enumerate(args) if arg == raw_node]
                                     d9_raw_nodes[item].add((token, uses[index_of_node]))
                                 if name in NODE and (rnd == 10 or (capture is not None and rnd in (14, 15))):
                                     node = reference[rnd, item, "node_val"]
                                     if name == "node lazy and encoded":
                                         node ^= frozen.HASH_STAGES[-1][1]
-                                    (index_of_node,) = [i for i, arg in enumerate(args) if arg == node]
+                                    index_of_node, = [i for i, arg in enumerate(args) if arg == node]
                                     if capture is not None and rnd in (14, 15):
                                         mix_operands[token] = (
-                                            cell,
-                                            uses[index_of_node],
-                                            uses[1 - index_of_node],
-                                            node,
+                                            cell, uses[index_of_node], uses[1 - index_of_node], node,
                                         )
                                     if rnd == 10:
                                         d10_nodes[item].add(uses[index_of_node])
@@ -242,15 +211,14 @@ def trace(
             scratch_version.update(scratch_pending)
             memory_version.update(memory_pending)
             dynamic_store |= pending_dynamic_store
-            branched |= any(
-                op[0] in {"jump_indirect", "cond_jump", "cond_jump_rel", "jump"} for op in bundle.get("flow", ())
-            )
+            branched |= any(op[0] in {"jump_indirect", "cond_jump", "cond_jump_rel", "jump"}
+                            for op in bundle.get("flow", ()))
             tick += 1
 
     machine = Machine(memory, instrs, frozen.DebugInfo({}))
     machine.enable_pause = machine.enable_debug = False
     machine.run()
-    if machine.cycle != score or machine.mem[value_start : value_start + 256] != final[value_start : value_start + 256]:
+    if machine.cycle != score or machine.mem[value_start:value_start + 256] != final[value_start:value_start + 256]:
         raise ValueError("donor score or reference output differs")
 
     cells = {(rnd, item) for rnd in range(16) for item in range(256)}
@@ -261,35 +229,17 @@ def trace(
     if ledger_only:
         if capture is None:
             raise ValueError("the ownership ledger requires a capture")
-        capture.update(
-            parents=parents,
-            slots=issued_slots,
-            pcs=pcs,
-            targets=targets,
-            heads=heads,
-            tails=tails,
-            signatures=signatures_by_word,
-            stores=stores,
-            memory_versions=memory_version,
-            reference=reference,
-            memory=memory,
-            load_address=load_address,
-            dependent=dependent,
-            geometry_only=geometry_only,
-            branch_bits=branch_bits,
-            select_arms=select_arms,
-            extra_versions=extra_versions,
-            d10_nodes=d10_nodes,
-            operand_versions=operand_versions,
-        )
-        return {
-            "cycles": machine.cycle,
-            "protected_words_changed": sum(
-                a != b for i, (a, b) in enumerate(zip(machine.mem, memory)) if i < memory[5] or i >= value_start + 256
-            ),
-        }
+        capture.update(parents=parents, slots=issued_slots, pcs=pcs, targets=targets, heads=heads, tails=tails,
+                       signatures=signatures_by_word, stores=stores, memory_versions=memory_version,
+                       reference=reference, memory=memory, load_address=load_address, dependent=dependent,
+                       geometry_only=geometry_only, branch_bits=branch_bits, select_arms=select_arms,
+                       extra_versions=extra_versions, d10_nodes=d10_nodes, operand_versions=operand_versions)
+        return {"cycles": machine.cycle,
+                "protected_words_changed": sum(a != b for i, (a, b) in enumerate(zip(machine.mem, memory))
+                                               if i < memory[5] or i >= value_start + 256)}
     hash_outputs = set().union(*tails.values())
-    pre_d5 = closure(parents, set().union(*(hits for (rnd, _), hits in heads.items() if rnd < 5)), hash_outputs) | early
+    pre_d5 = closure(parents, set().union(*(hits for (rnd, _), hits in heads.items() if rnd < 5)),
+                     hash_outputs) | early
     side = {node for node in parents if not dependent[node]}
     roots = set().union(*(hits for (rnd, _), hits in heads.items() if 5 <= rnd <= 9))
     if len(roots) != 5 * 256:
@@ -302,18 +252,19 @@ def trace(
         addr = memory[4] + reference[10, item, "idx"]
         if d10_bindings is None:
             reaching = closure(parents, d10_nodes[item], hash_outputs)
-            candidates = {node for node in reaching if node in load_address and load_address[node][0] == addr}
+            candidates = {node for node in reaching if node in load_address
+                          and load_address[node][0] == addr}
         else:
             candidates = {d10_bindings[item]}
         reads = {load_address[token][1:4] for token in candidates}
         if len(reads) == 1:
-            ((start, opcode, offset),) = reads
+            (start, opcode, offset), = reads
             if start is not None:
                 address_roots.add(start)
                 address_by_item[item] = start
                 d10_formats[f"{opcode}:{offset}"] += 1
                 if d10_bindings is not None or observe:
-                    (token,) = candidates
+                    token, = candidates
                     if load_address[token][0] != addr or (
                         observe and observations[token][-1] != reference[10, item, "node_val"]
                     ):
@@ -327,71 +278,33 @@ def trace(
     with_address = closure(parents, roots | address_roots, stops | side)
     with_setup = closure(parents, roots | address_roots, stops)
     if capture is not None:
-        capture.update(
-            parents=parents,
-            slots=issued_slots,
-            pcs=pcs,
-            targets=targets,
-            heads=heads,
-            tails=tails,
-            mix_operands=mix_operands,
-            stores=stores,
-            memory_versions=memory_version,
-            reference=reference,
-            memory=memory,
-            load_address=load_address,
-            branch_bits=branch_bits,
-            deep_charged=with_setup,
-            select_arms=select_arms,
-            extra_versions=extra_versions,
-        )
+        capture.update(parents=parents, slots=issued_slots, pcs=pcs, targets=targets, heads=heads, tails=tails,
+                       mix_operands=mix_operands, stores=stores, memory_versions=memory_version,
+                       reference=reference, memory=memory, load_address=load_address,
+                       branch_bits=branch_bits, deep_charged=with_setup, select_arms=select_arms,
+                       extra_versions=extra_versions)
     if observe:
-        observe(
-            observations=observations,
-            expected=expected,
-            reference=reference,
-            heads={cell: next(iter(hits)) for cell, hits in heads.items()},
-            addresses=address_by_item,
-            address_reads=address_reads,
-            stops=stops,
-            side=side,
-            geometry=geometry_only,
-            loads=load_address,
-            memory=memory,
-            warm=paid,
-            warm_address=with_address,
-        )
+        observe(observations=observations, expected=expected, reference=reference,
+                heads={cell: next(iter(hits)) for cell, hits in heads.items()}, addresses=address_by_item,
+                address_reads=address_reads, stops=stops, side=side, geometry=geometry_only,
+                loads=load_address, memory=memory, warm=paid, warm_address=with_address)
     if reload_trace is not None:
         reload_trace.update(
-            parents=parents,
-            stops=stops | side,
-            setup_stops=stops,
+            parents=parents, stops=stops | side, setup_stops=stops,
             heads={cell: next(iter(defs)) for cell, defs in heads.items()},
-            d10_starts=address_by_item,
-            reference=reference,
-            slots=observed_slots,
-            words=words,
-            operands=operands,
-            values=values,
-            geometry_only=geometry_only,
-            load_address=load_address,
-            memory=memory,
+            d10_starts=address_by_item, reference=reference, slots=observed_slots, words=words,
+            operands=operands, values=values, geometry_only=geometry_only,
+            load_address=load_address, memory=memory,
         )
     protected = (*range(memory[5]), *range(value_start + 256, len(memory)))
     changed = sum(machine.mem[i] != memory[i] for i in protected)
-    result = {
-        "seed": seed,
-        "cycles": machine.cycle,
-        "mix_words": len(roots),
-        "d10_starts": len(address_roots),
-        "d10_read_formats": d10_formats,
-        "warm_mix_only": donated_counts(paid),
-        "warm_with_d10_starts": donated_counts(with_address),
-        "charged_with_setup_candidate": donated_counts(with_setup),
-        "protected_words_changed": changed,
-    }
+    result = {"seed": seed, "cycles": machine.cycle, "mix_words": len(roots),
+            "d10_starts": len(address_roots), "d10_read_formats": d10_formats,
+            "warm_mix_only": donated_counts(paid),
+            "warm_with_d10_starts": donated_counts(with_address),
+            "charged_with_setup_candidate": donated_counts(with_setup),
+            "protected_words_changed": changed}
     if group_costs:
-
         def issue_cost(nodes):
             issued = {token[:3] for token in nodes}
             counts = work(issued)
@@ -404,8 +317,10 @@ def trace(
                 ports.update(address_by_item[item] for item in items)
             return closure(parents, ports, free)
 
-        warm_groups = [group_scope(group, range(5, 10), True, stops | side) for group in range(256 // frozen.VLEN)]
-        charged_groups = [group_scope(group, range(5, 10), True, stops) for group in range(256 // frozen.VLEN)]
+        warm_groups = [group_scope(group, range(5, 10), True, stops | side)
+                       for group in range(256 // frozen.VLEN)]
+        charged_groups = [group_scope(group, range(5, 10), True, stops)
+                          for group in range(256 // frozen.VLEN)]
         if set().union(*warm_groups) != with_address or set().union(*charged_groups) != with_setup:
             raise ValueError("group ports do not cover the whole deep cone")
         incidence = Counter(token for group in charged_groups for token in {n[:3] for n in group})
@@ -420,7 +335,8 @@ def trace(
                     "charged": issue_cost(charged),
                     "exclusive_charged": issue_cost(n for n in charged if incidence[n[:3]] == 1),
                     "warm_prefix": [
-                        issue_cost(group_scope(group, range(5, rnd + 1), False, stops | side)) for rnd in range(5, 10)
+                        issue_cost(group_scope(group, range(5, rnd + 1), False, stops | side))
+                        for rnd in range(5, 10)
                     ],
                 }
                 for group, (warm, charged) in enumerate(zip(warm_groups, charged_groups))
@@ -428,18 +344,11 @@ def trace(
         }
         if capture is not None:
             capture["deep_warm_prefix"] = [
-                [
-                    {token[:3] for token in group_scope(group, range(5, rnd + 1), False, stops | side)}
-                    for rnd in range(5, 10)
-                ]
-                for group in range(256 // frozen.VLEN)
-            ]
-            capture.update(
-                deep_warm_groups=warm_groups,
-                deep_charged_groups=charged_groups,
-                deep_stops=stops,
-                deep_address_by_item=address_by_item,
-            )
+                [{token[:3] for token in group_scope(group, range(5, rnd + 1), False, stops | side)}
+                 for rnd in range(5, 10)]
+                for group in range(256 // frozen.VLEN)]
+            capture.update(deep_warm_groups=warm_groups, deep_charged_groups=charged_groups,
+                           deep_stops=stops, deep_address_by_item=address_by_item)
         result["frame_dirty"] = {
             name: [addr for addr in words if addr in memory_version]
             for name, words in (
@@ -458,74 +367,44 @@ def trace(
         def location(token):
             pc, slot, word, args = word_sites[token]
             tick, engine, issue, lane = token
-            return {
-                "tick": tick,
-                "pc": pc,
-                "engine": engine,
-                "issue": issue,
-                "lane": lane,
-                "word": word,
-                "slot": slot,
-                "operands": args,
-            }
+            return {"tick": tick, "pc": pc, "engine": engine, "issue": issue,
+                    "lane": lane, "word": word, "slot": slot, "operands": args}
 
         raw_sources = {}
         for item in range(256):
-            ((mix, node),) = d9_raw_nodes[item]
+            (mix, node), = d9_raw_nodes[item]
             if heads[9, item] != {mix}:
                 raise ValueError("D9 raw XOR did not reach the exact hash input")
             raw, _, opcode, lane, store, _ = load_address[node]
             if raw != memory[4] + reference[9, item, "idx"] or store is not None:
                 raise ValueError("D9 did not read the original raw tree word")
-            ((kind, d10_mix, state),) = node_mix[item]
-            if (
-                kind != "node true and raw"
-                or heads[10, item] != {d10_mix}
-                or tail_kind.get(state, (None,))[0] != (9, item)
-            ):
+            (kind, d10_mix, state), = node_mix[item]
+            if (kind != "node true and raw" or heads[10, item] != {d10_mix}
+                    or tail_kind.get(state, (None,))[0] != (9, item)):
                 raise ValueError("D10 raw XOR did not use the exact D9 tail and reach the hash input")
-            raw_sources[item] = {
-                "logical_node": raw - memory[4],
-                "format": f"{opcode}:{lane}",
-                "producer": location(node),
-                "consumer": location(mix),
-            }
+            raw_sources[item] = {"logical_node": raw - memory[4], "format": f"{opcode}:{lane}",
+                                 "producer": location(node), "consumer": location(mix)}
 
         result["boundary"] = {
             "tails": [
-                {
-                    "round": rnd,
-                    "item": item,
-                    "kind": kind,
-                    "producer": location(token),
-                    "users": [
-                        {"in_cone": use in with_address, **location(use)} for use in users[token] if use in word_sites
-                    ],
-                }
+                {"round": rnd, "item": item, "kind": kind, "producer": location(token),
+                 "users": [{"in_cone": use in with_address, **location(use)}
+                           for use in users[token] if use in word_sites]}
                 for token, ((rnd, item), kind) in sorted(tail_kind.items())
             ],
             "d10": [
-                {
-                    "item": item,
-                    "address": location(address_by_item[item]),
-                    "d9_raw_node": raw_sources[item],
-                    "address_inputs": [location(token) for token in parents[address_by_item[item]]],
-                    "address_users": [
-                        {"in_cone": token in with_address, **location(token)}
-                        for token in users[address_by_item[item]]
-                        if token in word_sites
-                    ],
-                    "base_inputs": [location(token) for token in parents[parents[address_by_item[item]][0]]],
-                    "base_users": [
-                        {"in_cone": token in with_address, **location(token)}
-                        for token in users[parents[address_by_item[item]][0]]
-                        if token in word_sites
-                    ],
-                    "mix": [
-                        {"kind": kind, "consumer": location(token), "state": location(state)}
-                        for kind, token, state in node_mix[item]
-                    ],
-                }
+                {"item": item, "address": location(address_by_item[item]),
+                 "d9_raw_node": raw_sources[item],
+                 "address_inputs": [location(token) for token in parents[address_by_item[item]]],
+                 "address_users": [{"in_cone": token in with_address, **location(token)}
+                                   for token in users[address_by_item[item]] if token in word_sites],
+                 "base_inputs": [location(token)
+                                 for token in parents[parents[address_by_item[item]][0]]],
+                 "base_users": [{"in_cone": token in with_address, **location(token)}
+                                for token in users[parents[address_by_item[item]][0]]
+                                if token in word_sites],
+                 "mix": [{"kind": kind, "consumer": location(token), "state": location(state)}
+                         for kind, token, state in node_mix[item]]}
                 for item in sorted(address_by_item)
             ],
         }
@@ -545,37 +424,21 @@ def trace(
                 lanes = []
                 for token in sorted(visited_loads[position]):
                     address, _, _, lane, stored, proven = load_address[token]
-                    region = (
-                        "header"
-                        if address < memory[4]
-                        else "tree"
-                        if address < memory[5]
-                        else "indices"
-                        if address < memory[6]
-                        else "values"
-                    )
-                    lanes.append(
-                        {
-                            "lane": lane,
-                            "address": address,
-                            "region": region,
-                            "writer": list(stored) if stored is not None else None,
-                            "original_fixed": proven,
-                        }
-                    )
+                    region = ("header" if address < memory[4] else "tree" if address < memory[5]
+                              else "indices" if address < memory[6] else "values")
+                    lanes.append({"lane": lane, "address": address, "region": region,
+                                  "writer": list(stored) if stored is not None else None,
+                                  "original_fixed": proven})
                 row["read_start"] = lanes[0]["address"] - lanes[0]["lane"]
                 row["lanes"] = lanes
             details.append(row)
         if len(details) != result["charged_with_setup_candidate"]["load"] - result["warm_with_d10_starts"]["load"]:
             raise ValueError("setup loads were counted twice")
         result["setup_loads"] = details
-        result["warm_original_tree_words"] = sorted(
-            {
-                address - memory[4]
-                for token, (address, _, _, _, stored, _) in load_address.items()
-                if token[:3] in warm_slots and stored is None and memory[4] <= address < memory[5]
-            }
-        )
+        result["warm_original_tree_words"] = sorted({
+            address - memory[4] for token, (address, _, _, _, stored, _) in load_address.items()
+            if token[:3] in warm_slots and stored is None and memory[4] <= address < memory[5]
+        })
     return result
 
 
@@ -592,25 +455,10 @@ def main():
     sha = hashlib.sha256(json.dumps(instrs, separators=(",", ":")).encode()).hexdigest()
     if sha != PINS[args.score]:
         raise ValueError("wrong donor")
-    print(
-        json.dumps(
-            {
-                "instruction_sha256": sha,
-                "runs": [
-                    trace(
-                        instrs,
-                        args.score,
-                        seed,
-                        setup_loads=args.setup_loads,
-                        boundary=args.boundary,
-                        group_costs=args.group_costs,
-                    )
-                    for seed in args.seeds
-                ],
-            },
-            indent=2,
-        )
-    )
+    print(json.dumps({"instruction_sha256": sha, "runs": [trace(instrs, args.score, seed,
+                                                               setup_loads=args.setup_loads, boundary=args.boundary,
+                                                               group_costs=args.group_costs)
+                                                          for seed in args.seeds]}, indent=2))
 
 
 if __name__ == "__main__":

@@ -126,13 +126,8 @@ def prove_stage(code, header):
     vary1, same1 = _varying(code, cases, 0)
     vary2, same2 = _varying(code, cases, 1)
     next_reg = code[cases[0] + 1]["flow"][0][1]
-    written = {
-        d
-        for p in (ROOT_JUMP, *cases, *(c + 1 for c in cases))
-        for e, slots in code[p].items()
-        for s in slots
-        for d in _dests(e, s)
-    }
+    written = {d for p in (ROOT_JUMP, *cases, *(c + 1 for c in cases))
+               for e, slots in code[p].items() for s in slots for d in _dests(e, s)}
     assert next_reg not in written, "next-stage target is written inside the stage"
     exits = {v for v, _ in prover.split(read(entry, next_reg))}
     machine.alias_count, machine.alias_pairs = 0, {}
@@ -152,7 +147,8 @@ def prove_stage(code, header):
     for op, dest, h_word, _src in xor_slots:
         assert op == "^"
         h13 = read(entry, h_word)
-        chain = sorted((h for h in hashes if h in _subterms(terms, h13)), key=lambda h: len(_subterms(terms, h)))
+        chain = sorted((h for h in hashes if h in _subterms(terms, h13)),
+                       key=lambda h: len(_subterms(terms, h)))
         assert len(chain) == 3 and chain[-1] == h13, "lane bits are not one hash chain"
         lanes.append({"dest": dest, "h_word": h_word, "chain": chain})
     B = terms.const(HASH_FINAL_CONSTANT)
@@ -163,13 +159,9 @@ def prove_stage(code, header):
 
     for lane in lanes:
         b11, b12, b13 = (terms.binop("^", terms.binop("&", h, one), one) for h in lane["chain"])
-        idx = terms.binop(
-            "+",
-            terms.const(7),
-            terms.binop(
-                "+", terms.binop("*", terms.const(4), b11), terms.binop("+", terms.binop("*", terms.const(2), b12), b13)
-            ),
-        )
+        idx = terms.binop("+", terms.const(7), terms.binop(
+            "+", terms.binop("*", terms.const(4), b11),
+            terms.binop("+", terms.binop("*", terms.const(2), b12), b13)))
         lane["idx"] = idx
         lane["node"] = terms.binop("^", B, tree(idx))
         two_idx = terms.binop("*", terms.const(2), idx)
@@ -212,11 +204,8 @@ def prove_stage(code, header):
 
     # --- compare --------------------------------------------------------------------
     eq = Equality(terms, prover, merged.cond)
-    words = {
-        w
-        for w in set(merged.scratch) | set(summary.scratch)
-        if read(merged, w) != read(entry, w) or read(summary, w) != read(entry, w)
-    }
+    words = {w for w in set(merged.scratch) | set(summary.scratch)
+             if read(merged, w) != read(entry, w) or read(summary, w) != read(entry, w)}
     addrs = set(merged.memory) | set(summary.memory)
     failures, z3_words = [], 0
     t2 = time.time()
@@ -247,12 +236,9 @@ def prove_stage(code, header):
         "common_shape_identical": same1 and same2,
         "varying_slots": {"bundle1": vary1, "bundle2": vary2},
         "lanes": [{"xor_dest": lane["dest"], "hash_word": lane["h_word"]} for lane in lanes],
-        "store_addresses": [
-            _show(terms, read(pre_b1 if e == "b1" else pre_b2, code[cases[0] + o]["store"][i][1]))
-            for e, o, vary in (("b1", 0, vary1), ("b2", 1, vary2))
-            for eng, i in vary
-            if eng == "store"
-        ],
+        "store_addresses": [_show(terms, read(pre_b1 if e == "b1" else pre_b2, code[cases[0] + o]["store"][i][1]))
+                            for e, o, vary in (("b1", 0, vary1), ("b2", 1, vary2))
+                            for eng, i in vary if eng == "store"],
         "stage_cycles": sorted(c - terms.const_value(entry.cycles) for c in cycles),
         "words_compared": len(words) + len(addrs),
         "words_needing_z3": z3_words,
@@ -260,14 +246,9 @@ def prove_stage(code, header):
         "assumption_d_pairs_in_stage": stage_alias[0],
         "assumption_d_example": (
             f"{_show(terms, stage_alias[1][0][0])} vs {_show(terms, stage_alias[1][0][1])} at pc {stage_alias[1][0][2]}"
-            if stage_alias[1]
-            else None
-        ),
-        "seconds": {
-            "prefix": round(prefix_seconds, 1),
-            "dispatch": round(dispatch_seconds, 1),
-            "compare": round(compare_seconds, 1),
-        },
+            if stage_alias[1] else None),
+        "seconds": {"prefix": round(prefix_seconds, 1), "dispatch": round(dispatch_seconds, 1),
+                    "compare": round(compare_seconds, 1)},
     }
 
 

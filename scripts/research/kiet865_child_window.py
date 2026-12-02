@@ -23,12 +23,9 @@ def verify_child_window(instrs, seed):
     if len(packet_loads) != frozen.VLEN:
         raise ValueError("group 0 no longer has exactly eight packet loads through D6")
     pointers = {donor["load_address"][token][1] for token in warm if token[:3] in packet_loads}
-    retained = {
-        token[:3]
-        for token in closure(
-            donor["parents"], roots, donor["deep_stops"] | pointers | (donor["parents"].keys() - warm_nodes)
-        )
-    }
+    retained = {token[:3] for token in closure(
+        donor["parents"], roots, donor["deep_stops"] | pointers | (donor["parents"].keys() - warm_nodes)
+    )}
     if work(retained) != {"alu": 24, "valu": 0, "load": 8, "store": 0, "flow": 2, "arith": 24}:
         raise ValueError("pinned group-0 physical issue shape changed")
     by_tick = defaultdict(list)
@@ -41,7 +38,7 @@ def verify_child_window(instrs, seed):
         reads[donor["pcs"][tick]].update(word for base, width in operands for word in range(base, base + width))
     for rnd in (5, 6):
         for item in range(frozen.VLEN):
-            (token,) = heads[rnd, item]
+            token, = heads[rnd, item]
             tick, engine, issue, lane = token
             [(base, _)], _ = slot_effects(engine, donor["slots"][token[:3]])
             refs = donor["reference"]
@@ -91,16 +88,10 @@ def verify_child_window(instrs, seed):
     if machine.mem != memory:
         raise ValueError("read-only child window changed memory")
 
-    return {
-        "seed": seed,
-        "issues": work(retained),
-        "packet_words": len(packet_frame),
-        "live_scratch_versions": len(live_versions),
-        "exported_mix_words": sum(map(len, expected.values())),
-        "occupied_original_ticks": len(by_tick),
-        "first_pc": donor["pcs"][min(by_tick)],
-        "last_pc": donor["pcs"][max(by_tick)],
-    }
+    return {"seed": seed, "issues": work(retained), "packet_words": len(packet_frame),
+            "live_scratch_versions": len(live_versions), "exported_mix_words": sum(map(len, expected.values())),
+            "occupied_original_ticks": len(by_tick), "first_pc": donor["pcs"][min(by_tick)],
+            "last_pc": donor["pcs"][max(by_tick)]}
 
 
 def main():

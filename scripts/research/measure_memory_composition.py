@@ -127,7 +127,10 @@ def captured(kernel, pc, seed):
     for i, addr in enumerate(sources):
         sel = selections[i % 2]
         actual = states[pc if sel == code[pc]["flow"][0] else pc + 1][0]
-        if scratch[addr : addr + 2] != actual[addr : addr + 2] or scratch[pred + i] != actual[pred + i]:
+        if (
+            scratch[addr : addr + 2] != actual[addr : addr + 2]
+            or scratch[pred + i] != actual[pred + i]
+        ):
             raise ValueError("captured pair or guard changed before second select")
         expected.append(actual[addr + bool(actual[pred + i])])
     pack = Port("source live-in scratch", "packed-region")
@@ -191,4 +194,6 @@ if __name__ == "__main__":
     if args.capture is not None:
         if args.select is None:
             parser.error("--capture requires --select")
-        print(json.dumps(captured(json.loads(args.capture.read_text()), args.select, 1)))
+        print(
+            json.dumps(captured(json.loads(args.capture.read_text()), args.select, 1))
+        )

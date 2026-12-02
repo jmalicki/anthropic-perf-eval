@@ -69,27 +69,12 @@ RULES: dict[str, Rule] = {
     # (tests/test_891_incumbent_pin.py, #291).
     "vector-constants": Rule(note="small constant vectors from one z == z (#258)"),
     "cached-pair": Rule(append=(), set={"cached_pair_high": "broadcast"}, note="#257"),
-    "r15-8": Rule(
-        append=(),
-        set=CHILD_FIRST,
-        extend={"packet_strided_selects": R15_8},
-        exclusive="r15",
-        note="W8 least-contended-8",
-    ),
-    "r15-16": Rule(
-        append=(),
-        set=CHILD_FIRST,
-        extend={"packet_strided_selects": R15_16},
-        exclusive="r15",
-        note="W8 least-contended-16",
-    ),
-    "w16": Rule(
-        append=(),
-        set=CHILD_FIRST,
-        extend={"packet_strided_selects": W16},
-        exclusive="r15",
-        note="W8 windowed chooser (window 32)",
-    ),
+    "r15-8": Rule(append=(), set=CHILD_FIRST, extend={"packet_strided_selects": R15_8}, exclusive="r15",
+                  note="W8 least-contended-8"),
+    "r15-16": Rule(append=(), set=CHILD_FIRST, extend={"packet_strided_selects": R15_16}, exclusive="r15",
+                   note="W8 least-contended-16"),
+    "w16": Rule(append=(), set=CHILD_FIRST, extend={"packet_strided_selects": W16}, exclusive="r15",
+                note="W8 windowed chooser (window 32)"),
     "r4-8": Rule(append=(), set=CHILD_FIRST, extend={"packet_strided_selects": R4_8}, note="W8 r4-8"),
 }
 # Order in which transform rules are appended (header-read after packet-grandchild-bank / pure-cse).
@@ -129,9 +114,8 @@ def score(rows: dict) -> tuple:
     return (best, min(r["lanes"] for r in good), -sum(r["cycles"] == best for r in good))
 
 
-def search(
-    plan: dict, names: list[str], rounds: int, out: Path, encoding: str | None, max_size: int | None = None
-) -> dict:
+def search(plan: dict, names: list[str], rounds: int, out: Path, encoding: str | None,
+           max_size: int | None = None) -> dict:
     base = dict(plan["build_options"])
     if encoding:  # same rule as greedy_neighbourhood.main: address forms imply a graded build
         base["execution_contract"] = "graded"
@@ -164,41 +148,25 @@ def search(
                     dead.add(name)
             for r in rows.values():
                 r.pop("instrs", None)
-            trials[tag] = {
-                "rules": list(subset),
-                "score": score(rows),
-                "cycles": {lab: r.get("cycles") for lab, r in rows.items()},
-            }
-            print(
-                f"{tag:45} min {trials[tag]['score'][0]}  lanes {trials[tag]['score'][1]}  "
-                f"points at min {-trials[tag]['score'][2]}",
-                flush=True,
-            )
+            trials[tag] = {"rules": list(subset), "score": score(rows),
+                           "cycles": {lab: r.get("cycles") for lab, r in rows.items()}}
+            print(f"{tag:45} min {trials[tag]['score'][0]}  lanes {trials[tag]['score'][1]}  "
+                  f"points at min {-trials[tag]['score'][2]}", flush=True)
     best = min(trials.values(), key=lambda t: (t["score"], len(t["rules"])))
-    return {
-        "rules_searched": names,
-        "dropped_zero_sites": sorted(zero),
-        "failed_trials": sorted(failed),
-        "trials": trials,
-        "best": best,
-    }
+    return {"rules_searched": names, "dropped_zero_sites": sorted(zero), "failed_trials": sorted(failed),
+            "trials": trials, "best": best}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--plan", type=Path, default=PLAN)
-    ap.add_argument(
-        "--rules",
-        nargs="*",
-        default=["header-read", "pointer-increments", "hash-tail-fold"],
-        help=f"axes to search (known: {', '.join(RULES)})",
-    )
+    ap.add_argument("--rules", nargs="*", default=["header-read", "pointer-increments", "hash-tail-fold"],
+                    help=f"axes to search (known: {', '.join(RULES)})")
     ap.add_argument("--rounds", type=int, default=16)
     ap.add_argument("--max-size", type=int, help="largest subset to try (2^k grows fast)")
     ap.add_argument("--address-encoding", default="aa" + "b" * 30)
-    ap.add_argument(
-        "--out", type=Path, default=ROOT / "artifacts" / "transform-axis" / time.strftime("run-%Y%m%d-%H%M%S")
-    )
+    ap.add_argument("--out", type=Path,
+                    default=ROOT / "artifacts" / "transform-axis" / time.strftime("run-%Y%m%d-%H%M%S"))
     ap.add_argument("--json", type=Path)
     args = ap.parse_args()
     unknown = [r for r in args.rules if r not in RULES]

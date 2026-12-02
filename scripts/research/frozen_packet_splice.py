@@ -50,57 +50,39 @@ def _boolean_version(tape, region, word, pc):
 
 def bind_packet(tape, region, spec):
     """Verify the pinned donor's physical def-use edges implement the warm ABI."""
-    (select,) = (ref for ref in region.refs if ref[1] == "flow")
+    select, = (ref for ref in region.refs if ref[1] == "flow")
     opcode, dst, bit, right, left = slot_at(tape, select)
     if opcode != "vselect":
         raise ValueError("the donor needs a single VSELECT")
     ports = {}
     loads = {}
     for i, pointer in enumerate(spec["pointer_words"]):
-        (load,) = (
-            ref
-            for ref in region.refs
-            if ref[1] == "load" and slot_at(tape, ref)[0] == "vload" and slot_at(tape, ref)[2] == pointer
-        )
+        load, = (ref for ref in region.refs if ref[1] == "load"
+                 and slot_at(tape, ref)[0] == "vload" and slot_at(tape, ref)[2] == pointer)
         loads[i] = load
         packet = slot_at(tape, load)[1]
         root = packet + 2
-        (x,) = (
-            ref
-            for ref in region.refs
-            if ref[1] == "alu"
-            and slot_at(tape, ref)[0] == "^"
-            and root in slot_at(tape, ref)[2:]
-            and region.source(root, ref[0]) == load
-        )
+        x, = (ref for ref in region.refs if ref[1] == "alu"
+              and slot_at(tape, ref)[0] == "^" and root in slot_at(tape, ref)[2:]
+              and region.source(root, ref[0]) == load)
         out, a, b = slot_at(tape, x)[1:]
         lane = 2 * i
-        if (
-            left + lane != packet
-            or right + lane != packet + 1
-            or any(region.source(word, select[0]) != load for word in (left + lane, right + lane))
-            or not _boolean_version(tape, region, bit + lane, select[0])
-        ):
+        if (left + lane != packet or right + lane != packet + 1
+                or any(region.source(word, select[0]) != load for word in (left + lane, right + lane))
+                or not _boolean_version(tape, region, bit + lane, select[0])):
             raise ValueError(f"warm child formula or Boolean proof failed for lane {i}")
-        ports.update(
-            {f"p{i}": pointer, f"s{i}": b if a == root else a, f"b{i}": bit + lane, f"x{i}": out, f"c{i}": dst + lane}
-        )
+        ports.update({f"p{i}": pointer, f"s{i}": b if a == root else a,
+                      f"b{i}": bit + lane, f"x{i}": out, f"c{i}": dst + lane})
     return ports, loads
 
 
 def _try_menu(kernel, values, inputs, outputs, issue, caps, seconds):
     result, plan = blind.schedule(
-        kernel,
-        caps,
-        seconds,
-        workers=1,
-        issue_window=issue,
-        input_windows={
-            next(values[name].words()): (port.first_issue, port.last_issue) for name, port in inputs.items()
-        },
-        output_windows={
-            next(values[name].words()): (port.first_issue, port.last_issue) for name, port in outputs.items()
-        },
+        kernel, caps, seconds, workers=1, issue_window=issue,
+        input_windows={next(values[name].words()): (port.first_issue, port.last_issue)
+                       for name, port in inputs.items()},
+        output_windows={next(values[name].words()): (port.first_issue, port.last_issue)
+                        for name, port in outputs.items()},
     )
     if plan is not None:
         result["last_issue"] = issue.start + result["cycles"] - 1
@@ -119,11 +101,13 @@ def _port_record(port, region, *, is_output=False):
     result = {
         **asdict(port),
         "anchored_issue_window": [first, last],
-        "slack": [{"slot": ref, "earlier": ref[0] - first, "later": last - ref[0]} for ref in native],
+        "slack": [{"slot": ref, "earlier": ref[0] - first, "later": last - ref[0]}
+                  for ref in native],
     }
     if is_output:
         result["same_bundle_old_readers"] = [
-            ref for ref in region.readers[port.word] if ref not in region.selected and ref[0] == port.producer[0]
+            ref for ref in region.readers[port.word]
+            if ref not in region.selected and ref[0] == port.producer[0]
         ]
     else:
         result["native_version_last_read_issue"] = min(
@@ -138,7 +122,8 @@ def _full_replay(original, splice, cases):
         raise ValueError("a frozen splice must preserve the bundle positions")
     machine = frozen_problem
     programs = (original, splice)
-    counted = [sum(any(engine != "debug" for engine in bundle) for bundle in tape) for tape in programs]
+    counted = [sum(any(engine != "debug" for engine in bundle) for bundle in tape)
+               for tape in programs]
     cycles = None
     for seed in range(cases):
         rng = Random(f"frozen packet splice {seed}")
@@ -159,7 +144,7 @@ def _full_replay(original, splice, cases):
             raise ValueError(f"full final memory differs at seed {seed}")
         machine.reference_kernel(tree, inputs)
         output = memory[6]
-        if memory_images[1][output : output + len(inputs.values)] != inputs.values:
+        if memory_images[1][output:output + len(inputs.values)] != inputs.values:
             raise ValueError(f"reference traversal differs at seed {seed}")
     return {"cases": cases, "cycles": cycles, "observable": "full final memory and reference values"}
 
@@ -167,15 +152,15 @@ def _full_replay(original, splice, cases):
 def study(tape, spec, seconds, *, start=None, stop=None, cases=0):
     refs = tuple(map(tuple, backward_slots(tape, spec)))
     original = [ref[0] for ref in refs]
-    region = FrozenRegion(
-        tape, refs, start=min(original) if start is None else start, stop=max(original) + 1 if stop is None else stop
-    )
+    region = FrozenRegion(tape, refs, start=min(original) if start is None else start,
+                          stop=max(original) + 1 if stop is None else stop)
     window = region.window
     ops, edges = extract(tape, spec)
     bounds = list(region.donor_bounds(tape))
 
     # Establish the native placement under actual capacities before offering alternatives.
-    donor_replay = solve(ops, edges, BASE, seconds, issue_window=window, bounds=bounds, fixed_times=original)
+    donor_replay = solve(ops, edges, BASE, seconds, issue_window=window,
+                         bounds=bounds, fixed_times=original)
     if donor_replay.get("times") != original:
         raise ValueError(f"native donor calendar failed: {donor_replay}")
     donor = solve(ops, edges, BASE, seconds, issue_window=window, bounds=bounds)
@@ -183,29 +168,26 @@ def study(tape, spec, seconds, *, start=None, stop=None, cases=0):
     fragment, _, _ = warm_word()
     ports, loads = bind_packet(tape, region, spec)
     all_inputs, all_outputs = list(region.live_ins()), list(region.live_outs())
-    inputs = {name: next(port for port in all_inputs if port.word == ports[name]) for name in fragment.inputs}
-    outputs = {name: next(port for port in all_outputs if port.word == ports[name]) for name in fragment.outputs}
+    inputs = {name: next(port for port in all_inputs if port.word == ports[name])
+              for name in fragment.inputs}
+    outputs = {name: next(port for port in all_outputs if port.word == ports[name])
+               for name in fragment.outputs}
     if set(outputs.values()) != set(all_outputs) or any(
         sum(other.word == port.word for other in all_inputs) != 1 for port in inputs.values()
     ):
         raise ValueError("warm ABI does not preserve every outside observation or input version")
 
     packet_kernel = blind.warm_packet()
-    values = {
-        f"{prefix}{i}": blind.Port(port, blind.PACKET_COUNT).lane(i)
-        for prefix, port in (("p", blind.PACKETS), ("s", blind.PARENT_STATE), ("b", blind.BRANCH))
-        for i in range(blind.PACKET_COUNT)
-    }
+    values = {f"{prefix}{i}": blind.Port(port, blind.PACKET_COUNT).lane(i)
+              for prefix, port in (("p", blind.PACKETS), ("s", blind.PARENT_STATE), ("b", blind.BRANCH))
+              for i in range(blind.PACKET_COUNT)}
     values.update(zip(fragment.outputs, packet_kernel.outputs, strict=True))
 
     # Each wide candidate is admitted at the donor's pointer and width. The timing
     # solve may move reads across store epochs, a relaxation for ruling out a splice.
     predicates = frozenset(name for name in inputs if name.startswith("b"))
     inferred, inferred_values, groups = lower_choices(
-        fragment,
-        ports,
-        warm_memory(ports),
-        boolean_inputs=predicates,
+        fragment, ports, warm_memory(ports), boolean_inputs=predicates,
     )
     if len(groups) != len(loads):
         raise ValueError("the compiler did not infer all donor packet alternatives")
@@ -219,23 +201,20 @@ def study(tape, spec, seconds, *, start=None, stop=None, cases=0):
         "four_flow_no_outside_issue": (empty, four_flow),
     }
     results = {
-        name: {
-            label: _try_menu(kernel, values, inputs, outputs, issue, caps, seconds)
-            for label, (issue, caps) in controls.items()
-        }
+        name: {label: _try_menu(kernel, values, inputs, outputs, issue, caps, seconds)
+               for label, (issue, caps) in controls.items()}
         for name, (kernel, values) in menus.items()
     }
     lanes = [
-        PacketLane(inputs[f"p{i}"], inputs[f"s{i}"], inputs[f"b{i}"], outputs[f"x{i}"], outputs[f"c{i}"], loads[i])
+        PacketLane(inputs[f"p{i}"], inputs[f"s{i}"], inputs[f"b{i}"],
+                   outputs[f"x{i}"], outputs[f"c{i}"], loads[i])
         for i in range(len(loads))
     ]
     vector, code = lower_packet_vector(region, lanes, BASE, seconds)
     if code is not None:
         splice, proof = verify_splice(tape, region, lanes, vector, code, BASE)
         vector["physical_proof"] = {
-            **proof,
-            "packet_reads": len(lanes),
-            "memory_order": "original pointer version and issue",
+            **proof, "packet_reads": len(lanes), "memory_order": "original pointer version and issue",
         }
         vector["replay"] = _full_replay(tape, splice, cases) if cases else {"cases": 0}
     if "view" in vector:
@@ -263,19 +242,16 @@ def study(tape, spec, seconds, *, start=None, stop=None, cases=0):
         },
         "scratch": {
             "whole_window_free_words": len(free_scratch),
-            "whole_window_vload_bases": sum(set(range(base, base + VLEN)) <= free_scratch for base in free_scratch),
+            "whole_window_vload_bases": sum(
+                set(range(base, base + VLEN)) <= free_scratch for base in free_scratch
+            ),
             "scalar_candidate_allocation": "unchecked",
         },
         "memory": {
-            "packet_read_permissions": [
-                {
-                    "pointer": ports[f"p{i}"],
-                    "offsets": [0, VLEN - 1],
-                    "native_issue": ref[0],
-                    "native_store_epoch": region.store_epochs[ref[0]],
-                }
-                for i, ref in loads.items()
-            ],
+            "packet_read_permissions": [{
+                "pointer": ports[f"p{i}"], "offsets": [0, VLEN - 1],
+                "native_issue": ref[0], "native_store_epoch": region.store_epochs[ref[0]],
+            } for i, ref in loads.items()],
             "outside_store_slots": sum(outside.get("store", 0) for outside in window.outside),
             "scalar_candidate_store_order": "relaxed",
         },
@@ -297,11 +273,8 @@ def main():
     data = json.loads(args.kernel.read_text())
     spec = json.loads(Path(__file__).with_name("reduced_880_even.json").read_text())
     verify_program(data, {"program_sha256": spec["program_sha256"]})
-    print(
-        json.dumps(
-            study(data["instrs"], spec, args.seconds, start=args.start, stop=args.stop, cases=args.cases), indent=2
-        )
-    )
+    print(json.dumps(study(data["instrs"], spec, args.seconds, start=args.start,
+                           stop=args.stop, cases=args.cases), indent=2))
 
 
 if __name__ == "__main__":

@@ -54,11 +54,8 @@ def d10_starts(capture, parents, hash_outputs):
     for item, hits in capture["d10_nodes"].items():
         address = capture["memory"][4] + capture["reference"][10, item, "idx"]
         cone = closure(parents, hits, hash_outputs)
-        sources = {
-            row[1]
-            for node in cone
-            if (row := capture["load_address"].get(node)) and row[0] == address and row[4] is None
-        }
+        sources = {row[1] for node in cone if (row := capture["load_address"].get(node))
+                   and row[0] == address and row[4] is None}
         if len(sources) == 1 and None not in sources:
             by_item[item] = next(iter(sources))
     if len(by_item) != 256 or len(set(by_item.values())) != 256:
@@ -84,7 +81,8 @@ def observe(code, score, seed, layout=7, *, operand_words=False):
     capture = {}
     replay = trace(code, score, seed, capture=capture, ledger_only=True, layout=layout, operand_words=operand_words)
     parents = capture["parents"] | {
-        node: tuple(p for p in operands if p is not None) for node, operands in capture["select_arms"].items()
+        node: tuple(p for p in operands if p is not None)
+        for node, operands in capture["select_arms"].items()
     }
     hashes, corrections = set(), defaultdict(set)
     core_per_cell = Counter()
@@ -112,7 +110,8 @@ def observe(code, score, seed, layout=7, *, operand_words=False):
     d10 = set(d10_starts(capture, parents, hash_outputs).values())
     value_start = capture["memory"][6]
     final = {capture["memory_versions"][address] for address in range(value_start, value_start + 256)}
-    roots = {name: set().union(*(round_roots[rnd] for rnd in rounds)) for name, rounds in REGIONS.items()}
+    roots = {name: set().union(*(round_roots[rnd] for rnd in rounds))
+             for name, rounds in REGIONS.items()}
     roots["deep5_9"].update(d10)
     roots["final_values"] = final
     roots["control"] = {node for node in parents if capture["slots"][node[:3]][0] in CONTROL}
@@ -122,8 +121,7 @@ def observe(code, score, seed, layout=7, *, operand_words=False):
         parent for node in internal_hash for parent in parents[node] if parent not in hash_family
     }
     roots["frame_effects"] = {
-        writer
-        for address, writer in capture["memory_versions"].items()
+        writer for address, writer in capture["memory_versions"].items()
         if address < capture["memory"][5] or address >= value_start + 256
     }
 
@@ -136,9 +134,8 @@ def observe(code, score, seed, layout=7, *, operand_words=False):
         for site in physical(cone):
             ownership[site].add(label)
 
-    return PathLedger(
-        capture, replay, parents, hashes, dict(corrections), roots, round_roots, cones, dict(ownership), d10
-    )
+    return PathLedger(capture, replay, parents, hashes, dict(corrections), roots, round_roots,
+                      cones, dict(ownership), d10)
 
 
 def partitions(ledger):
@@ -171,21 +168,14 @@ def partitions(ledger):
 def summarize(ledger, export_issues=False):
     rows = []
     for labels, slots in sorted(partitions(ledger).items(), key=lambda row: str(row[0])):
-        row = {
-            "owners": labels,
-            "work": work(slots),
-            "opcodes": dict(sorted(Counter(ledger.capture["slots"][slot][0] for slot in slots).items())),
-        }
+        row = {"owners": labels, "work": work(slots),
+               "opcodes": dict(sorted(Counter(ledger.capture["slots"][slot][0] for slot in slots).items()))}
         if export_issues:
             row["issues"] = sorted(slots)
         rows.append(row)
-    result = {
-        **ledger.replay,
-        "total": work(ledger.capture["slots"]),
-        "partition": rows,
-        "ports": {name: len(roots) for name, roots in ledger.roots.items()},
-        "gross_cones": {label: work(physical(nodes)) for label, nodes in ledger.cones.items()},
-    }
+    result = {**ledger.replay, "total": work(ledger.capture["slots"]), "partition": rows,
+              "ports": {name: len(roots) for name, roots in ledger.roots.items()},
+              "gross_cones": {label: work(physical(nodes)) for label, nodes in ledger.cones.items()}}
     if export_issues:
         result["pc_by_tick"] = ledger.capture["pcs"]
     return result
@@ -196,9 +186,8 @@ def woven_origin_map(graph, kernel, recipe):
     source = graph.model.sched
     program = kernel["instrs"]
     facts, pool = affine.families(source)
-    substitutions, retired = affine.cut(
-        facts, max(pool.values(), key=len), affine.fixed_slots(source, program), program
-    )
+    substitutions, retired = affine.cut(facts, max(pool.values(), key=len),
+                                         affine.fixed_slots(source, program), program)
     striped, _ = affine.materialize(kernel, source, recipe=recipe)
     woven, edits = scalar_witness(striped, *discover(striped))
     first_order = defaultdict(list)
@@ -206,9 +195,8 @@ def woven_origin_map(graph, kernel, recipe):
         first_order[site[:2]].append(site)
     for tick, index, _ in sorted(edits, reverse=True):
         retired.add(first_order[tick, "valu"].pop(index))
-    mapped = {
-        site: (tick, engine, pos) for (tick, engine), places in first_order.items() for pos, site in enumerate(places)
-    }
+    mapped = {site: (tick, engine, pos) for (tick, engine), places in first_order.items()
+              for pos, site in enumerate(places)}
     return mapped, retired, substitutions, woven
 
 
@@ -245,9 +233,8 @@ def own_nodes(ledger, names):
 
 
 def native_index(ledger):
-    dependent = {
-        site for labels, bucket in partitions(ledger).items() if labels[0] == "input-dependent" for site in bucket
-    }
+    dependent = {site for labels, bucket in partitions(ledger).items()
+                 if labels[0] == "input-dependent" for site in bucket}
     users, hash_port_users = defaultdict(set), defaultdict(set)
     ports = set().union(*ledger.round_roots.values())
     for dest, sources in ledger.parents.items():
@@ -265,14 +252,14 @@ def native_marginal(ledger, names, paid, indexed):
     selected = set(names)
     charged = selected | {"deep5_9"}
     dependent, users, port_users = indexed
-    candidates = {
-        site for site, owners in ledger.ownership.items() if owners and owners <= charged and owners & selected
-    } - paid
+    candidates = {site for site, owners in ledger.ownership.items()
+                  if owners and owners <= charged and owners & selected} - paid
     # Initialization and setup remain owned by the existing exterior. This
     # avoids taking startup literal credit a second time.
     candidates &= dependent
     while True:
-        outside = {site for site in candidates if (users[site] - candidates - paid) or port_users[site] - roots}
+        outside = {site for site in candidates
+                   if (users[site] - candidates - paid) or port_users[site] - roots}
         if not outside:
             return candidates
         candidates -= outside
@@ -284,7 +271,8 @@ def deep_entry(ledger, base):
     outputs = set().union(*ledger.capture["tails"].values())
     before = closure(active, set().union(*(ledger.round_roots[r] for r in range(5))), outputs)
     before.update(node for node, (_, r, _) in ledger.capture["branch_bits"].items() if r < 5)
-    return {p for child, ps in active.items() if child[:3] in base for p in ps if p in before and p[:3] not in base}
+    return {p for child, ps in active.items() if child[:3] in base
+            for p in ps if p in before and p[:3] not in base}
 
 
 def donor_demand(ledger, names, entry):
@@ -321,7 +309,8 @@ def site_digest(issues):
     return hashlib.sha256(json.dumps(sorted(issues), separators=(",", ":")).encode()).hexdigest()
 
 
-def trial(ledger, donor, names, native_deep, donor_new, indexed, *, include_sites=False, original_words=None):
+def trial(ledger, donor, names, native_deep, donor_new, indexed, *, include_sites=False,
+          original_words=None):
     old = native_marginal(ledger, names, native_deep, indexed)
     new, ports = donor_new
     before, after = work(old), work(new)
@@ -330,24 +319,19 @@ def trial(ledger, donor, names, native_deep, donor_new, indexed, *, include_site
     memory = donor.capture["memory"]
     for node, (addr, _, _) in donor.capture["stores"].items():
         if node[:3] in new:
-            effects[
-                "protected_write_words" if addr < memory[5] or addr >= memory[6] + 256 else "input_frame_write_words"
-            ] += 1
-    row = {
-        "sections": names,
-        "released_original": before,
-        "required_donor": after,
-        "credit": credit,
-        "observed_store_effect_words": dict(effects),
-        "incoming_ports": dict(sorted(Counter(port_kind(donor, p) for p in ports).items())),
-        "released_sha256": site_digest(old),
-        "donor_additional_sha256": site_digest(new),
-    }
+            effects["protected_write_words" if addr < memory[5] or addr >= memory[6] + 256
+                    else "input_frame_write_words"] += 1
+    row = {"sections": names, "released_original": before, "required_donor": after,
+           "credit": credit, "observed_store_effect_words": dict(effects),
+           "incoming_ports": dict(sorted(Counter(port_kind(donor, p) for p in ports).items())),
+           "released_sha256": site_digest(old), "donor_additional_sha256": site_digest(new)}
     if include_sites:
-        row.update(released_issues=sorted(old), donor_additional_issues=sorted(new), donor_incoming_ports=sorted(ports))
+        row.update(released_issues=sorted(old), donor_additional_issues=sorted(new),
+                   donor_incoming_ports=sorted(ports))
     if original_words:
         row["same_original_tree_vectors"] = [
-            {"donor": site, "retained_native": original_words[site]} for site in sorted(new & original_words.keys())
+            {"donor": site, "retained_native": original_words[site]}
+            for site in sorted(new & original_words.keys())
         ]
     late = "late14_15" in names
     # A whole-late choice replaces the provider component of the existing
@@ -362,12 +346,14 @@ def trial(ledger, donor, names, native_deep, donor_new, indexed, *, include_site
 def original_tree_matches(donor, coverage):
     """Match complete original eight-word windows independently of scratch location."""
     tree = donor.capture["memory"][4]
-    sources = {tuple(row["tree_words"]): tuple(row["slot"]) for row in coverage["loads"] if len(row["tree_words"]) == 8}
+    sources = {tuple(row["tree_words"]): tuple(row["slot"])
+               for row in coverage["loads"] if len(row["tree_words"]) == 8}
     donor_words = defaultdict(list)
     for token, (address, _, opcode, _, _, fixed) in donor.capture["load_address"].items():
         if fixed and opcode == "vload" and tree <= address < tree + 31:
             donor_words[token[:3]].append(address - tree)
-    return {key: sources[span] for key, words in donor_words.items() if (span := tuple(sorted(words))) in sources}
+    return {key: sources[span] for key, words in donor_words.items()
+            if (span := tuple(sorted(words))) in sources}
 
 
 def encode_membership(trials, field):
@@ -379,20 +365,16 @@ def encode_membership(trials, field):
     groups = defaultdict(list)
     for site, mask in sorted(by_issue.items()):
         groups[mask].append(site)
-    return [{"mask": f"{mask:x}", "issues": sites, "work": work(sites)} for mask, sites in sorted(groups.items())]
+    return [{"mask": f"{mask:x}", "issues": sites, "work": work(sites)}
+            for mask, sites in sorted(groups.items())]
 
 
 def paired_ports(native, donor):
     """Bind canonical observed output cells to both tapes without publishing contents."""
     heads = native.capture["heads"]
     return [
-        {
-            "round": rnd,
-            "item": item,
-            "kind": "u32 prehash word",
-            "native": next(iter(heads[rnd, item])),
-            "donor": next(iter(words)),
-        }
+        {"round": rnd, "item": item, "kind": "u32 prehash word",
+         "native": next(iter(heads[rnd, item])), "donor": next(iter(words))}
         for (rnd, item), words in sorted(donor.capture["heads"].items())
     ]
 
@@ -409,14 +391,10 @@ def main():
     parser.add_argument("--joint", action="store_true", help="price marginal exterior cuts")
     parser.add_argument("--budget", type=Path, help="existing D5–D9 budget receipt")
     parser.add_argument("--export-ports", action="store_true")
-    parser.add_argument("--export-membership", action="store_true", help="factor exact issue membership by trial mask")
-    parser.add_argument(
-        "--setup-coverage",
-        type=Path,
-        nargs=2,
-        metavar=("HEADER7", "HEADER8"),
-        help="per-arm original tree setup receipts from compare_d5_setup_loads",
-    )
+    parser.add_argument("--export-membership", action="store_true",
+                        help="factor exact issue membership by trial mask")
+    parser.add_argument("--setup-coverage", type=Path, nargs=2, metavar=("HEADER7", "HEADER8"),
+                        help="per-arm original tree setup receipts from compare_d5_setup_loads")
     parser.add_argument("--cut", action="append", default=[], help="report just these comma-separated sections")
     args = parser.parse_args()
     if len(set(args.seeds)) != len(args.seeds):
@@ -437,19 +415,19 @@ def main():
         coverage = {}
         for header in (7, 8):
             capture = {
-                f"{kind}_sha256": hashlib.sha256((args.arms / f"{header}.{kind}.json").read_bytes()).hexdigest()
+                f"{kind}_sha256": hashlib.sha256(
+                    (args.arms / f"{header}.{kind}.json").read_bytes()
+                ).hexdigest()
                 for kind in ("kernel", "ssa")
             }
-            if budget and any(budget["guarded"][str(header)][key] != value for key, value in capture.items()):
+            if budget and any(budget["guarded"][str(header)][key] != value
+                              for key, value in capture.items()):
                 raise ValueError("budget receipt belongs to a different native arm capture")
             if args.setup_coverage:
                 verified = json.loads(args.setup_coverage[header - 7].read_bytes())
                 native = verified["native"]
-                if (
-                    verified["instruction_sha256"] != donor_sha
-                    or native["header"] != header
-                    or any(native[key] != value for key, value in capture.items())
-                ):
+                if (verified["instruction_sha256"] != donor_sha or native["header"] != header
+                        or any(native[key] != value for key, value in capture.items())):
                     raise ValueError("setup receipt belongs to a different donor or native arm capture")
                 coverage[header] = native
         if args.cut:
@@ -460,10 +438,9 @@ def main():
         else:
             subsets = [names for width in range(1, len(EXTERIOR) + 1) for names in combinations(EXTERIOR, width)]
         choices = variants(public)
-        reads = {
-            pc: set().union(*(set(range(base, base + 8)) for bases in fields.values() for base in bases))
-            for pc, fields in choices.items()
-        }
+        reads = {pc: set().union(*(set(range(base, base + 8))
+                                   for bases in fields.values() for base in bases))
+                 for pc, fields in choices.items()}
         deep = {h: rebound_deep(args.arms / str(h), args.woven_recipes / f"header-{h}.json") for h in (7, 8)}
         trials = {}
         for seed in args.seeds:
@@ -471,42 +448,26 @@ def main():
             ownership = {}
             public_run(public, seed, choices, reads, ownership=ownership)
             entry = deep_entry(donor, ownership["deep"])
-            donor_sets = {
-                names: donor_marginal(donor, names, ownership["deep"], ownership["late"], entry) for names in subsets
-            }
+            donor_sets = {names: donor_marginal(donor, names, ownership["deep"], ownership["late"], entry)
+                          for names in subsets}
             trials[seed] = {}
             for layout in (7, 8):
                 incumbent = observe(woven, 895, seed, layout)
                 indexed = native_index(incumbent)
                 matches = original_tree_matches(donor, coverage[layout]) if coverage else None
-                rows = [
-                    trial(
-                        incumbent,
-                        donor,
-                        names,
-                        deep[layout],
-                        donor_sets[names],
-                        indexed,
-                        include_sites=args.export_issues or args.export_membership,
-                        original_words=matches,
-                    )
-                    for names in subsets
-                ]
-                row = {
-                    "trials": rows,
-                    "priced_deep": work(ownership["deep"]),
-                    "public_deep_sha256": site_digest(ownership["deep"]),
-                    "native_deep_sha256": site_digest(deep[layout]),
-                    "public_pre_d5_imports": len(entry),
-                }
+                rows = [trial(incumbent, donor, names, deep[layout], donor_sets[names], indexed,
+                              include_sites=args.export_issues or args.export_membership,
+                              original_words=matches) for names in subsets]
+                row = {"trials": rows, "priced_deep": work(ownership["deep"]),
+                       "public_deep_sha256": site_digest(ownership["deep"]),
+                       "native_deep_sha256": site_digest(deep[layout]),
+                       "public_pre_d5_imports": len(entry)}
                 if args.export_issues or args.export_membership:
-                    row.update(
-                        native_deep_issues=sorted(deep[layout]),
-                        public_deep_issues=sorted(ownership["deep"]),
-                        public_late_issues=sorted(ownership["late"]),
-                        native_pc_by_tick=incumbent.capture["pcs"],
-                        public_pc_by_tick=donor.capture["pcs"],
-                    )
+                    row.update(native_deep_issues=sorted(deep[layout]),
+                               public_deep_issues=sorted(ownership["deep"]),
+                               public_late_issues=sorted(ownership["late"]),
+                               native_pc_by_tick=incumbent.capture["pcs"],
+                               public_pc_by_tick=donor.capture["pcs"])
                 if args.export_membership:
                     row["membership"] = {
                         "released_original": encode_membership(rows, "released_issues"),
@@ -521,15 +482,14 @@ def main():
                     capacity = budget["guarded"][str(layout)]["woven_guarded_budget"]
                     # Relative to the woven tape, the prior alternative uses
                     # 27 fewer LOAD, 33 extra FLOW and 174 extra arithmetic.
-                    prices = {"arith": 174 + 512, "load": -27 - (3 if layout == 7 else 0), "flow": 33, "store": 0}
+                    prices = {"arith": 174 + 512, "load": -27 - (3 if layout == 7 else 0),
+                              "flow": 33, "store": 0}
                     row["initial_hybrid_slack_860"] = {
                         key: capacity[key] - row["priced_deep"][key] - add for key, add in prices.items()
                     }
                     for result in rows:
-                        slack = {
-                            key: amount + result["credit_vs_two_group_hybrid"][key]
-                            for key, amount in row["initial_hybrid_slack_860"].items()
-                        }
+                        slack = {key: amount + result["credit_vs_two_group_hybrid"][key]
+                                 for key, amount in row["initial_hybrid_slack_860"].items()}
                         result["hybrid_slack_860"] = slack
                         if coverage:
                             granted = len(result.get("same_original_tree_vectors", ()))
@@ -537,32 +497,16 @@ def main():
                                 "load": slack["load"] + granted,
                             }
                 trials[seed][layout] = row
-        print(
-            json.dumps(
-                {
-                    "schema": "sampled-whole-tape-exterior/v1",
-                    "seeds": args.seeds,
-                    "public_sha256": donor_sha,
-                    "woven_sha256": woven_sha,
-                    "trials": trials,
-                },
-                indent=2,
-            )
-        )
+        print(json.dumps({"schema": "sampled-whole-tape-exterior/v1", "seeds": args.seeds,
+                          "public_sha256": donor_sha, "woven_sha256": woven_sha, "trials": trials}, indent=2))
         return
-    report = {
-        "seeds": args.seeds,
-        "paths": {
-            name: {
-                "instruction_sha256": sha,
-                "runs": [
-                    {"seed": seed, **summarize(observe(code, cycles, seed, layout), args.export_issues)}
-                    for seed in args.seeds
-                ],
-            }
-            for name, (code, cycles, layout, sha) in cases.items()
-        },
-    }
+    report = {"seeds": args.seeds, "paths": {
+        name: {"instruction_sha256": sha, "runs": [
+            {"seed": seed, **summarize(observe(code, cycles, seed, layout), args.export_issues)}
+            for seed in args.seeds
+        ]}
+        for name, (code, cycles, layout, sha) in cases.items()
+    }}
     print(json.dumps(report, indent=2))
 
 

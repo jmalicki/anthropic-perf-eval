@@ -14,7 +14,9 @@ def materialize(base_pc=0, reverse_records=False):
     # Four pairs, each with 8*8 cases. 64 positions per pair.
     entries = [base_pc + 7 + 64 * j for j in range(4)]
     end = base_pc + 7 + 256
-    norm = [("&", 96 + j, 1 + 2 * j, 9) for j in range(4)] + [("&", 100 + j, 2 + 2 * j, 9) for j in range(4)]
+    norm = [("&", 96 + j, 1 + 2 * j, 9) for j in range(4)] + [
+        ("&", 100 + j, 2 + 2 * j, 9) for j in range(4)
+    ]
     code = [
         {"alu": norm, "load": [("const", 108, entries[0]), ("const", 109, entries[1])]},
         {

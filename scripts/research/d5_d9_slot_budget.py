@@ -35,22 +35,15 @@ def phase(graph, key):
 
 
 def select(graph, rounds, kind=None):
-    return {
-        key
-        for key in graph.slots
-        if (region := graph.region(key)).get("round") in rounds
-        and region.get("kind") != "hash"
-        and (kind is None or region.get("kind") == kind)
-    }
+    return {key for key in graph.slots if (region := graph.region(key)).get("round") in rounds
+            and region.get("kind") != "hash" and (kind is None or region.get("kind") == kind)}
 
 
 def fixed_cut(graph, rounds=ROUNDS, kind=None):
     boundary = select(graph, rounds, kind)
-    fixed = {
-        key
-        for key in graph.slots
-        if (graph.region(key).get("round") is not None and key not in boundary) or phase(graph, key) == "store_data"
-    }
+    fixed = {key for key in graph.slots
+             if (graph.region(key).get("round") is not None and key not in boundary)
+             or phase(graph, key) == "store_data"}
     return backward_cut(graph.parents, fixed, boundary)
 
 
@@ -61,11 +54,8 @@ def hash_input_cut(graph, rounds):
     outputs break the walk, and the D10 address and tree restore are free.
     """
     boundary = select(graph, rounds)
-    hashes = {
-        key
-        for key in graph.slots
-        if (region := graph.region(key)).get("round") in rounds and region.get("kind") == "hash"
-    }
+    hashes = {key for key in graph.slots if (region := graph.region(key)).get("round") in rounds
+              and region.get("kind") == "hash"}
     parents = {key: graph.parents[key] & boundary for key in hashes | boundary}
     return backward_cut(parents, hashes, boundary)
 
@@ -78,17 +68,11 @@ def grouped_exports(graph, cut):
     summary = []
     for (left, right), edges in sorted(groups.items(), key=lambda row: str(row[0])):
         example = min(edges)
-        summary.append(
-            {
-                "producer": left,
-                "consumer": right,
-                "edges": len(edges),
-                "words": sum(len(graph.scratch[edge]) for edge in edges),
-                "memory_edges": len(graph.memory & edges),
-                "example_physical": example,
-                "example_ssa": [graph.owner[key] for key in example],
-            }
-        )
+        summary.append({"producer": left, "consumer": right, "edges": len(edges),
+                        "words": sum(len(graph.scratch[edge]) for edge in edges),
+                        "memory_edges": len(graph.memory & edges),
+                        "example_physical": example,
+                        "example_ssa": [graph.owner[key] for key in example]})
     return summary
 
 
@@ -134,9 +118,9 @@ def witness(graph, kernel, cut, layouts=(7, 8)):
     d10_offsets = Counter()
     for producer, consumer in address_taps:
         group = graph.region(consumer)["group"]
-        (base,) = graph.scratch[producer, consumer]
+        base, = graph.scratch[producer, consumer]
         lane = base - graph.slots[producer][1]
-        (readout,) = later_reads[consumer]
+        readout, = later_reads[consumer]
         offset = readout - graph.slots[consumer][1]
         d10_offsets[offset] += 1
         observed_d10_ports.add((group, lane))
@@ -148,7 +132,7 @@ def witness(graph, kernel, cut, layouts=(7, 8)):
     for edge in state_taps:
         _, consumer = edge
         group = graph.region(consumer)["group"]
-        (base,) = graph.scratch[edge]
+        base, = graph.scratch[edge]
         dest = graph.model.ssa[graph.owner[consumer]]["dest"]
         _, lane = graph.model.values[dest].lane_of
         observed_d10_state.add((group, lane))
@@ -221,29 +205,20 @@ def witness(graph, kernel, cut, layouts=(7, 8)):
             machine.step = observing_step
             machine.run()
             indices, values = memory[5:7]
-            if (
-                machine.mem[:indices] != memory[:indices]
-                or machine.mem[values : values + count] != expected[values : values + count]
-                or machine.mem[values + count :] != memory[values + count :]
-            ):
+            if (machine.mem[:indices] != memory[:indices]
+                    or machine.mem[values:values + count] != expected[values:values + count]
+                    or machine.mem[values + count:] != memory[values + count:]):
                 raise ValueError(f"values or protected frame differs at {header}/{seed}")
             if stores != Counter(range(values, values + count)):
                 raise ValueError(f"wrong final store coverage at {header}/{seed}")
-            expected_counts = Counter(mix=len(ROUNDS) * count, address=count, state=len(observed_d10_state))
+            expected_counts = Counter(mix=len(ROUNDS) * count, address=count,
+                                      state=len(observed_d10_state))
             if counters != expected_counts:
                 raise ValueError(f"wrong tap coverage at {header}/{seed}")
-            reports.append(
-                {
-                    "header": header,
-                    "seed": seed,
-                    "cycles": machine.cycle,
-                    "mix_words": counters["mix"],
-                    "d10_addresses": counters["address"],
-                    "d10_restored_states": counters["state"],
-                    "d10_vload_offsets": d10_offsets,
-                    "final_words": len(stores),
-                }
-            )
+            reports.append({"header": header, "seed": seed, "cycles": machine.cycle,
+                            "mix_words": counters["mix"], "d10_addresses": counters["address"],
+                            "d10_restored_states": counters["state"], "d10_vload_offsets": d10_offsets,
+                            "final_words": len(stores)})
     return reports
 
 
@@ -278,12 +253,8 @@ def woven_setup_delta(graph, kernel, source, recipe, retained):
     added_work = {engine: receipt["construction"].get(engine, 0) for engine in CAPACITY}
     added_work["arith"] = added_work["alu"] + problem.VLEN * added_work["valu"]
     delta = {engine: added_work[engine] - removed_work[engine] for engine in ENGINES}
-    issued = work(
-        (tick, engine, slot)
-        for tick, bundle in enumerate(woven["instrs"])
-        for engine, slots in bundle.items()
-        for slot in range(len(slots))
-    )
+    issued = work((tick, engine, slot) for tick, bundle in enumerate(woven["instrs"])
+                  for engine, slots in bundle.items() for slot in range(len(slots)))
     total = work(graph.slots)
     if issued != {engine: total[engine] + delta[engine] for engine in ENGINES}:
         raise ValueError("woven constructor issue delta differs from the owned changes")
@@ -305,50 +276,38 @@ def analyze(prefix, horizon, *, require_graded=False, layouts=(7, 8), guarded=No
     cones = {}
     for end in (8, 9):
         closed = hash_input_cut(graph, range(5, end + 1))
-        cones[end] = {
-            "work": work(closed.replacement),
-            "by_round": {
-                rnd: work(k for k in closed.replacement if tag(graph, k)[0] == rnd) for rnd in range(5, end + 1)
-            },
-        }
+        cones[end] = {"work": work(closed.replacement),
+                      "by_round": {rnd: work(k for k in closed.replacement if tag(graph, k)[0] == rnd)
+                                   for rnd in range(5, end + 1)}}
     narrow = {}
     for rounds, kind in (((7,), "tree_access:gather"), ((7,), None), ((5, 7), None)):
         small = fixed_cut(graph, rounds, kind)
-        narrow[kind or ",".join(map(str, rounds))] = {
-            "replace": work(small.replacement),
-            "budget": budget(work(small.retained), horizon),
-        }
+        narrow[kind or ",".join(map(str, rounds))] = {"replace": work(small.replacement),
+                                                       "budget": budget(work(small.retained), horizon)}
 
     result = {
-        "kernel_sha256": kernel_sha,
-        "ssa_sha256": source_sha,
-        "total": work(graph.slots),
-        "retained": retained,
-        "replaced": replaced,
-        "untagged_setup_retained": work(
-            k for k in cut.retained if graph.region(k).get("round") is None and phase(graph, k) != "store_data"
-        ),
+        "kernel_sha256": kernel_sha, "ssa_sha256": source_sha,
+        "total": work(graph.slots), "retained": retained, "replaced": replaced,
+        "untagged_setup_retained": work(k for k in cut.retained if graph.region(k).get("round") is None
+                                        and phase(graph, k) != "store_data"),
         "untagged_setup_replaced": work(k for k in cut.replacement if graph.region(k).get("round") is None),
-        "replaced_by_round": {rnd: work(k for k in cut.replacement if tag(graph, k)[0] == rnd) for rnd in ROUNDS},
+        "replaced_by_round": {rnd: work(k for k in cut.replacement if tag(graph, k)[0] == rnd)
+                              for rnd in ROUNDS},
         "budget": remaining,
         "required_net_credit_at_fixed_binding": {
             engine: max(0, replaced[engine] - remaining[engine]) for engine in ENGINES
         },
         "memory_raw_edges": len(graph.memory),
-        "import_edges": len(cut.imports),
-        "import_memory_edges": len(cut.imports & graph.memory),
+        "import_edges": len(cut.imports), "import_memory_edges": len(cut.imports & graph.memory),
         "exports": grouped_exports(graph, cut),
         "witness_replays": witness(graph, kernel, cut, layouts),
-        "hash_input_cones": cones,
-        "narrow_cuts": narrow,
+        "hash_input_cones": cones, "narrow_cuts": narrow,
     }
     if guarded:
         delta = guarded["added_guard"]["arith"]
-        retained = retained | {
-            "alu": retained["alu"] + delta,
-            "arith": retained["arith"] + delta,
-            "flow": retained["flow"] + guarded["added_guard"]["flow"] - guarded["replaced_by_guard"]["flow"],
-        }
+        retained = retained | {"alu": retained["alu"] + delta, "arith": retained["arith"] + delta,
+                               "flow": retained["flow"] + guarded["added_guard"]["flow"]
+                               - guarded["replaced_by_guard"]["flow"]}
         result["guarded_retained"] = retained
         result["guarded_budget"] = budget(retained, horizon)
     if woven:
@@ -363,30 +322,23 @@ def analyze(prefix, horizon, *, require_graded=False, layouts=(7, 8), guarded=No
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("graded", type=Path, help="capture prefix before .kernel.json and .ssa.json")
-    parser.add_argument("--native", action="append", default=[], type=Path, help="candidate capture prefix, repeatable")
-    parser.add_argument("--guard-directory", type=Path, help="pinned fixed 7/8 arms and dual-coissued.kernel.json")
+    parser.add_argument("--native", action="append", default=[], type=Path,
+                        help="candidate capture prefix, repeatable")
+    parser.add_argument("--guard-directory", type=Path,
+                        help="pinned fixed 7/8 arms and dual-coissued.kernel.json")
     parser.add_argument("--woven-recipes", type=Path, help="woven recipes for the guarded arms")
     parser.add_argument("--horizon", type=int, default=860)
     args = parser.parse_args()
     if args.woven_recipes and not args.guard_directory:
         parser.error("--woven-recipes requires --guard-directory")
-    report = {
-        "horizon": args.horizon,
-        "graded": analyze(args.graded, args.horizon, require_graded=True),
-        "native": {str(prefix): analyze(prefix, args.horizon) for prefix in args.native},
-    }
+    report = {"horizon": args.horizon, "graded": analyze(args.graded, args.horizon, require_graded=True),
+              "native": {str(prefix): analyze(prefix, args.horizon) for prefix in args.native}}
     if args.guard_directory:
         guard = guard_receipt(args.guard_directory, args.horizon)
-        report["guarded"] = {
-            h: analyze(
-                args.guard_directory / h,
-                args.horizon,
-                layouts=(int(h),),
-                guarded=guard["paths"][h],
-                woven=read(args.woven_recipes / f"header-{h}.json")[0] if args.woven_recipes else None,
-            )
-            for h in ("7", "8")
-        }
+        report["guarded"] = {h: analyze(args.guard_directory / h, args.horizon, layouts=(int(h),),
+                                        guarded=guard["paths"][h],
+                                        woven=read(args.woven_recipes / f"header-{h}.json")[0]
+                                        if args.woven_recipes else None) for h in ("7", "8")}
     print(json.dumps(report, indent=2))
 
 

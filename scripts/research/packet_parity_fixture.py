@@ -126,7 +126,10 @@ def main():
     p.add_argument("--parity", choices=("even", "odd", "both"), default="even")
     args = p.parse_args()
     public = json.loads(args.public.read_text())["instrs"]
-    if hashlib.sha256(json.dumps(public, sort_keys=True, separators=(",", ":")).encode()).hexdigest() != PUBLIC:
+    if (
+        hashlib.sha256(json.dumps(public, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        != PUBLIC
+    ):
         raise ValueError("public fixture digest differs")
     native = json.loads(args.native.read_text())["instrs"]
     schedule = json.loads(args.ssa.read_text())

@@ -21,7 +21,6 @@ the frozen simulator for sampled inputs and checks every stored word against
 
 ``run(groups, stagger)`` returns the per-lowering record, for wrapping as a ladder rung.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -39,18 +38,9 @@ LOWERINGS = ("restore-after", "fold-before")
 
 # Vector constants of the merged hash (as the emitter's --merge-hash-stages writes it).
 CONSTS = {
-    "m4097": 4097,
-    "c0": C0,
-    "sh19": 19,
-    "c1": C1,
-    "m33": 33,
-    "c23": (C2 + C3) & MASK,
-    "m16896": 16896,
-    "c2s": (C2 << 9) & MASK,
-    "m9": 9,
-    "c4": C4,
-    "sh16": 16,
-    "c5": C5,
+    "m4097": 4097, "c0": C0, "sh19": 19, "c1": C1,
+    "m33": 33, "c23": (C2 + C3) & MASK, "m16896": 16896, "c2s": (C2 << 9) & MASK,
+    "m9": 9, "c4": C4, "sh16": 16, "c5": C5,
 }
 
 
@@ -150,13 +140,13 @@ def execute(bundles, addr, groups, cases: int, seed: int = 0) -> int:
         machine.enable_pause = machine.enable_debug = False
         sc = machine.cores[0].scratch
         for name, value in CONSTS.items():
-            sc[addr[name] : addr[name] + 8] = [value] * 8
+            sc[addr[name]:addr[name] + 8] = [value] * 8
         for g in range(groups):
-            sc[addr[f"x{g}"] : addr[f"x{g}"] + 8] = xs[g]
+            sc[addr[f"x{g}"]:addr[f"x{g}"] + 8] = xs[g]
             sc[addr[f"addr{g}"]] = 8 * g
         machine.run()
         want = [fp.myhash(x) for row in xs for x in row]
-        if machine.mem[: 8 * groups] != want:
+        if machine.mem[:8 * groups] != want:
             raise AssertionError(f"case {case}: stored words differ from myhash")
     return machine.cycle
 
@@ -169,12 +159,9 @@ def run(groups: int, stagger: int, cases: int = 64) -> dict:
         executed = execute(bundles, addr, groups, cases)
         assert executed == makespan
         rec[lowering] = {
-            "executed_cycles": executed,
-            "lower_bound": bound,
-            "cpsat_optimal": optimal,
+            "executed_cycles": executed, "lower_bound": bound, "cpsat_optimal": optimal,
             "proved_optimal": optimal or bound == makespan,
-            "valu": sum(op[1] != "vstore" for op in ops),
-            "store": groups,
+            "valu": sum(op[1] != "vstore" for op in ops), "store": groups,
             "checked": f"{cases} random inputs, every stored word == myhash(x)",
         }
     rec["saved"] = rec["restore-after"]["executed_cycles"] - rec["fold-before"]["executed_cycles"]
@@ -196,16 +183,12 @@ def main() -> None:
     print("|---:|---:|---:|---:|---:|---:|")
     for r in rows:
         ra, fb = r["restore-after"], r["fold-before"]
-        print(
-            f"| {r['groups']} | {r['stagger']} | {fb['valu']} | {ra['executed_cycles']} ({ra['lower_bound']}) "
-            f"| {fb['executed_cycles']} ({fb['lower_bound']}) | {r['saved']} |"
-        )
-    print(
-        "\nCycles: executed on the frozen simulator, CP-SAT schedule of each DAG "
-        f"({a.cases} random inputs per row, every stored word checked against myhash). "
-        "Bound: max(CP-SAT objective bound, last release + chain, ceil(VALU/6) + 1); equal (or CP-SAT OPTIMAL) "
-        "= optimal for that DAG."
-    )
+        print(f"| {r['groups']} | {r['stagger']} | {fb['valu']} | {ra['executed_cycles']} ({ra['lower_bound']}) "
+              f"| {fb['executed_cycles']} ({fb['lower_bound']}) | {r['saved']} |")
+    print("\nCycles: executed on the frozen simulator, CP-SAT schedule of each DAG "
+          f"({a.cases} random inputs per row, every stored word checked against myhash). "
+          "Bound: max(CP-SAT objective bound, last release + chain, ceil(VALU/6) + 1); equal (or CP-SAT OPTIMAL) "
+          "= optimal for that DAG.")
 
 
 if __name__ == "__main__":

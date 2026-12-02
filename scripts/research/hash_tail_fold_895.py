@@ -10,19 +10,12 @@ with the protected memory frame, and the machine-to-SSA dataflow replay must pro
 
 `--control` also builds the unchanged plan (a second 16-round build).
 """
-
 import argparse
 import json
 from pathlib import Path
 
 from scripts.research.graded_root_prefixes import (
-    BATCH,
-    GROUPS,
-    HEIGHT,
-    SEED,
-    archived_address_choices,
-    measure,
-    write,
+    BATCH, GROUPS, HEIGHT, SEED, archived_address_choices, measure, write,
 )
 from solver.emission_plan import expand_plan
 
@@ -48,12 +41,9 @@ def main():
         result = measure(access, options, 16, label, args.out, address_check)
         results["measurements"].append(result)
         write(args.out / "results.json", results)
-        print(
-            f"{label:16} {result['cycles']:4} cycles (scheduled {result['scheduled_cycles']}), "
-            f"{result['peak_live']} live, slots {result['slots']}, sites {result['transform_sites']}, "
-            f"{result['dataflow']}",
-            flush=True,
-        )
+        print(f"{label:16} {result['cycles']:4} cycles (scheduled {result['scheduled_cycles']}), "
+              f"{result['peak_live']} live, slots {result['slots']}, sites {result['transform_sites']}, "
+              f"{result['dataflow']}", flush=True)
 
 
 if __name__ == "__main__":

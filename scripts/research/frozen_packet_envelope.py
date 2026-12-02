@@ -10,10 +10,7 @@ from ortools.sat.python import cp_model
 
 from scripts.public_kernel_archive import canonical, sha256, verify_program
 from scripts.research.demanded_packet_select import (
-    packet_view_bases,
-    select_views,
-    verify_splices,
-    write_safe_select_issues,
+    packet_view_bases, select_views, verify_splices, write_safe_select_issues,
 )
 from scripts.research.frozen_packet_batch import bind, discover
 from scripts.research.frozen_packet_splice import _full_replay
@@ -34,10 +31,8 @@ class Site:
 
 def _anchors(lanes):
     # Releases and exterior deadlines, with no anchor at the first/last donor op.
-    return (
-        min(lane.pointer.first_issue for lane in lanes),
-        max(max(lane.root.last_issue, lane.child.last_issue) for lane in lanes) + 1,
-    )
+    return (min(lane.pointer.first_issue for lane in lanes),
+            max(max(lane.root.last_issue, lane.child.last_issue) for lane in lanes) + 1)
 
 
 def _collect(tape, index, keys, discovery_cases):
@@ -69,23 +64,14 @@ def _collect(tape, index, keys, discovery_cases):
 def load_domain(lane, region, outside, memory):
     """Intersect pointer/version, output-deadline and active issue constraints."""
     first = max(lane.pointer.first_issue, region.window.start)
-    last = min(
-        lane.pointer.last_issue,
-        lane.root.last_issue - 1,
-        lane.state.last_issue - 1,
-        lane.child.last_issue - 1,
-        lane.predicate.last_issue - 1,
-        region.window.stop - 2,
-    )
+    last = min(lane.pointer.last_issue, lane.root.last_issue - 1, lane.state.last_issue - 1,
+               lane.child.last_issue - 1, lane.predicate.last_issue - 1, region.window.stop - 2)
     lower, upper = memory.fences(lane.load)
     epoch_first = first if lower is None else max(first, lower.slot[0] + 1)
     epoch_last = last if upper is None else min(last, upper.slot[0])
     span = memory.loads[lane.load].words
-    times = tuple(
-        pc
-        for pc in range(epoch_first, epoch_last + 1)
-        if outside.outside[pc - outside.start].get("load", 0) < BASE["load"]
-    )
+    times = tuple(pc for pc in range(epoch_first, epoch_last + 1)
+                  if outside.outside[pc - outside.start].get("load", 0) < BASE["load"])
     return {
         "pointer_window": [lane.pointer.first_issue, lane.pointer.last_issue],
         "possible_packet_bases": sorted(memory.loads[lane.load].bases) if span is not None else None,
@@ -99,7 +85,8 @@ def load_domain(lane, region, outside, memory):
 
 
 def _may_issue(outside, engine, first, last):
-    return [pc for pc in range(first, last + 1) if outside.outside[pc - outside.start].get(engine, 0) < BASE[engine]]
+    return [pc for pc in range(first, last + 1)
+            if outside.outside[pc - outside.start].get(engine, 0) < BASE[engine]]
 
 
 def _ordered_dependencies(model, loads, roots, select, offsets):
@@ -134,7 +121,7 @@ def _keep_pin_versions(model, inputs, writes):
                     model.add(write >= read).only_enforce_if(on)
         ordered = sorted(entries, key=lambda entry: entry[0])
         for i, (origin, early, last_read, early_on) in enumerate(ordered):
-            for other, late, _, late_on in ordered[i + 1 :]:
+            for other, late, _, late_on in ordered[i + 1:]:
                 if origin == other:  # Multiple mutually exclusive views of the same instruction.
                     continue
                 model.add(late >= early + 1).only_enforce_if([early_on, late_on])
@@ -144,11 +131,8 @@ def _keep_pin_versions(model, inputs, writes):
 def _scope_pins(sites, views):
     result = {}
     for key, site in sites.items():
-        pins = {
-            getattr(lane, role).word
-            for lane in site.lanes
-            for role in ("pointer", "state", "predicate", "root", "child")
-        }
+        pins = {getattr(lane, role).word for lane in site.lanes
+                for role in ("pointer", "state", "predicate", "root", "child")}
         for view in views[key]:
             pins.update(range(view.dest, view.dest + VLEN))
             pins.update(range(view.predicate, view.predicate + VLEN))
@@ -163,10 +147,8 @@ def _decide(model, site, outside, memory, views, free, *, hint):
     domains = [load_domain(lane, region, outside, memory) for lane in lanes]
     if any(not entry["load_issues"] for entry in domains):
         return {"status": "EMPTY_LOAD_DOMAIN", "load_domains": domains}, None
-    loads = [
-        model.new_int_var_from_domain(cp_model.Domain.from_values(entry["load_issues"]), f"load:{key}:{i}")
-        for i, entry in enumerate(domains)
-    ]
+    loads = [model.new_int_var_from_domain(cp_model.Domain.from_values(entry["load_issues"]), f"load:{key}:{i}")
+             for i, entry in enumerate(domains)]
 
     roots = []
     for i, lane in enumerate(lanes):
@@ -194,14 +176,8 @@ def _decide(model, site, outside, memory, views, free, *, hint):
         view_times, blocked_word = write_safe_select_issues(region, lanes, view, times)
         bases = packet_view_bases(free, view)
         if not view_times or not bases:
-            excluded.append(
-                {
-                    "view": asdict(view),
-                    "blocked_word": blocked_word,
-                    "issue_times": view_times,
-                    "scratch_bases": len(bases),
-                }
-            )
+            excluded.append({"view": asdict(view), "blocked_word": blocked_word, "issue_times": view_times,
+                             "scratch_bases": len(bases)})
             continue
         present = model.new_bool_var(f"view:{key}:{j}")
         model.add_linear_expression_in_domain(select, cp_model.Domain.from_values(view_times)).only_enforce_if(present)
@@ -236,29 +212,23 @@ def solve(tape, index, sites, memory, seconds, *, hint=False):
     intervals = defaultdict(list)
     pin_inputs, pin_writes = defaultdict(list), defaultdict(list)
     scratch_windows, scratch_locations = [], []
-    views = {
-        key: tuple(select_views([lane.predicate.word for lane in site.lanes], [lane.child.word for lane in site.lanes]))
-        for key, site in sites.items()
-    }
+    views = {key: tuple(select_views([lane.predicate.word for lane in site.lanes],
+                                     [lane.child.word for lane in site.lanes]))
+             for key, site in sites.items()}
     pins = _scope_pins(sites, views)
     decisions = {}
     reports = {}
     for key, site in sites.items():
         win = site.region.window
-        protected = set().union(
-            *(
-                pins[other]
-                for other in sites
-                if other != key
-                and sites[other].region.window.start < win.stop
-                and win.start < sites[other].region.window.stop
-            )
-        )
+        protected = set().union(*(pins[other] for other in sites if other != key
+                                  and sites[other].region.window.start < win.stop
+                                  and win.start < sites[other].region.window.stop))
         free = set(site.region.outside_scratch(SCRATCH_SIZE)) - protected
         report, decision = _decide(model, site, region.window, memory, views[key], free, hint=hint)
         reports[key] = report
         if decision is None:
-            return {"status": "EMPTY_DOMAIN", "stream": key, "detail": report, "donor_timing_hints": hint}, None
+            return {"status": "EMPTY_DOMAIN", "stream": key, "detail": report,
+                    "donor_timing_hints": hint}, None
         decisions[key] = decision
         loads, roots, select, origin, relative, options = decision
         scratch_windows.append(model.new_fixed_size_interval_var(win.start, win.stop - win.start, f"anchor:{key}"))
@@ -268,9 +238,8 @@ def solve(tape, index, sites, memory, seconds, *, hint=False):
             intervals["alu"].append(model.new_fixed_size_interval_var(root, 1, f"root_slot:{key}:{i}"))
             for port, read in ((lane.pointer, load), (lane.state, root), (lane.predicate, select)):
                 pin_inputs[port.word].append((port, read))
-            pin_writes[lane.root.word].append(
-                (lane.root.producer, root, max(ref[0] for ref in lane.root.readers), True)
-            )
+            pin_writes[lane.root.word].append((lane.root.producer, root,
+                                              max(ref[0] for ref in lane.root.readers), True))
         intervals["flow"].append(model.new_fixed_size_interval_var(select, 1, f"select_slot:{key}"))
         observed = {lane.child.word: max(ref[0] for ref in lane.child.readers) for lane in site.lanes}
         for view, on, _ in options:
@@ -283,12 +252,8 @@ def solve(tape, index, sites, memory, seconds, *, hint=False):
     solver.parameters.num_workers = 1
     solver.parameters.max_time_in_seconds = seconds
     status = solver.solve(model)
-    result = {
-        "status": solver.status_name(status),
-        "donor_timing_hints": hint,
-        "streams": len(sites),
-        "timing_hint_count": len(model.proto.solution_hint.vars),
-    }
+    result = {"status": solver.status_name(status), "donor_timing_hints": hint, "streams": len(sites),
+              "timing_hint_count": len(model.proto.solution_hint.vars)}
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return result, None
 
@@ -297,53 +262,34 @@ def solve(tape, index, sites, memory, seconds, *, hint=False):
     moved_roots = moved_selects = crossed_stores = 0
     for key, site in sites.items():
         loads, roots, select, origin, relative, options = decisions[key]
-        (view,) = (view for view, on, _ in options if solver.value(on))
+        view, = (view for view, on, _ in options if solver.value(on))
         bases = [solver.value(origin) + offset for offset in relative]
         arm = solver.value(origin) - min(view.offsets)
         tl = [solver.value(load) for load in loads]
         tr = [solver.value(root) for root in roots]
         ts = solver.value(select)
-        code = [
-            (pc, "load", ("vload", base, lane.pointer.word))
-            for pc, base, lane in zip(tl, bases, site.lanes, strict=True)
-        ]
-        code += [
-            (pc, "alu", ("^", lane.root.word, lane.state.word, base + 2))
-            for pc, base, lane in zip(tr, bases, site.lanes, strict=True)
-        ]
+        code = [(pc, "load", ("vload", base, lane.pointer.word))
+                for pc, base, lane in zip(tl, bases, site.lanes, strict=True)]
+        code += [(pc, "alu", ("^", lane.root.word, lane.state.word, base + 2))
+                 for pc, base, lane in zip(tr, bases, site.lanes, strict=True)]
         code.append((ts, "flow", ("vselect", view.dest, view.predicate, arm + 1, arm)))
         form = {"view": view, "packet_bases": bases, "select_sources": [arm + 1, arm]}
         replacements.append((site.lanes, form, code))
         moved_roots += sum(pc != lane.root.producer[0] for pc, lane in zip(tr, site.lanes, strict=True))
         moved_selects += ts != site.lanes[0].child.producer[0]
-        touched = [
-            tuple(access.slot for access in memory.crossed(lane.load, pc))
-            for lane, pc in zip(site.lanes, tl, strict=True)
-        ]
+        touched = [tuple(access.slot for access in memory.crossed(lane.load, pc))
+                   for lane, pc in zip(site.lanes, tl, strict=True)]
         crossed_stores += sum(map(len, touched))
-        selected.append(
-            {
-                "group_parity": key,
-                **reports[key],
-                "load_issues": tl,
-                "root_issues": tr,
-                "select_issue": ts,
-                "memory_crossings": touched,
-                "donor_load_issues": [lane.load_issue for lane in site.lanes],
-                "placement": {**form, "view": asdict(view)},
-            }
-        )
+        selected.append({"group_parity": key, **reports[key], "load_issues": tl, "root_issues": tr,
+                         "select_issue": ts, "memory_crossings": touched,
+                         "donor_load_issues": [lane.load_issue for lane in site.lanes],
+                         "placement": {**form, "view": asdict(view)}})
     splice, proof = verify_splices(tape, region, replacements, BASE, load_permitted=memory.permits)
     domains = Counter(len(load["load_issues"]) for site in selected for load in site["load_domains"])
     return {
-        **result,
-        "physical_proof": proof,
-        "moved_roots": moved_roots,
-        "moved_selects": moved_selects,
-        "crossed_disjoint_store_slots": crossed_stores,
-        "load_domain_sizes": dict(domains),
-        "witness_sha256": sha256(canonical(splice)),
-        "selected": selected,
+        **result, "physical_proof": proof, "moved_roots": moved_roots, "moved_selects": moved_selects,
+        "crossed_disjoint_store_slots": crossed_stores, "load_domain_sizes": dict(domains),
+        "witness_sha256": sha256(canonical(splice)), "selected": selected,
     }, splice
 
 
@@ -367,12 +313,10 @@ def study(tape, layout, *, keys=None, discovery_cases=8, cases=32, seconds=30, c
         if not hint:
             witness = splice
     return {
-        "capture_sha256": sha256(canonical(tape)),
-        "inferred_d3_streams": inferred,
+        "capture_sha256": sha256(canonical(tape)), "inferred_d3_streams": inferred,
         "admissible_streams": len(sites),
         "address_analysis": {
-            "loads": len(memory.loads),
-            "stores": len(memory.stores),
+            "loads": len(memory.loads), "stores": len(memory.stores),
             "unknown_loads": sum(access.words is None for access in memory.loads.values()),
             "unknown_stores": sum(access.words is None for access in memory.stores),
         },
@@ -413,15 +357,9 @@ def main():
     data = json.loads(args.kernel.read_text())
     spec = json.loads(Path(__file__).with_name("reduced_880_even.json").read_text())
     tape = verify_program(data, {"program_sha256": spec["program_sha256"]})
-    report, witness = study(
-        tape,
-        MemLayout.from_metadata(data, require_complete=True),
-        keys=keys,
-        cases=args.cases,
-        discovery_cases=args.discovery_cases,
-        seconds=args.seconds,
-        compare_hints=not args.no_hint_only,
-    )
+    report, witness = study(tape, MemLayout.from_metadata(data, require_complete=True), keys=keys,
+                            cases=args.cases, discovery_cases=args.discovery_cases, seconds=args.seconds,
+                            compare_hints=not args.no_hint_only)
     if args.witness and witness is not None:
         with args.witness.open("x") as out:
             json.dump({**data, "instrs": witness}, out, separators=(",", ":"))

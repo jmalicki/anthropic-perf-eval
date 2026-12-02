@@ -76,8 +76,10 @@ class Versions:
             previous = slots[position - 1] if position else None
             if previous is not None:
                 first = max(first, previous[0] + 1)
-            first = max(first, *(reader[0] for reader in self.readers[dest, previous] if reader not in old), 0)
-            last = min(last, *(reader[0] - 1 for reader in self.readers[dest, lane] if reader not in old), horizon - 1)
+            first = max(first, *(reader[0] for reader in self.readers[dest, previous]
+                                 if reader not in old), 0)
+            last = min(last, *(reader[0] - 1 for reader in self.readers[dest, lane]
+                              if reader not in old), horizon - 1)
             if position + 1 < len(slots):
                 last = min(last, slots[position + 1][0] - 1)
         return range(first, last + 1)
@@ -92,13 +94,9 @@ def restore_load_literals(tape, slots):
     for slot in slots:
         tick, engine, instruction = slot
         opcode, dest, source, literal = instruction
-        if (
-            engine != "flow"
-            or opcode != "add_imm"
-            or versions.inputs[slot] != [(source, None)]
-            or 0 not in versions.window({slot}, len(tape))
-            or dest in destinations
-        ):
+        if (engine != "flow" or opcode != "add_imm"
+                or versions.inputs[slot] != [(source, None)]
+                or 0 not in versions.window({slot}, len(tape)) or dest in destinations):
             raise ValueError("literal cannot be restored before the pinned tape")
         destinations.add(dest)
         scalar_loads.append(["const", dest, literal])
@@ -106,7 +104,7 @@ def restore_load_literals(tape, slots):
         if not result[tick]["flow"]:
             del result[tick]["flow"]
     width = SLOT_LIMITS["load"]
-    prefix = [{"load": scalar_loads[i : i + width]} for i in range(0, len(scalar_loads), width)]
+    prefix = [{"load": scalar_loads[i:i + width]} for i in range(0, len(scalar_loads), width)]
     return prefix + result
 
 
@@ -127,10 +125,9 @@ def rebind(tape, graph, sites, count, *, insert_gaps=False):
     result = [bundle for row in linear for bundle in ({}, row)] if insert_gaps else linear
     matches = []
     for site in sites:
-        scalars = {
-            (2 * tick + 1 if insert_gaps else tick, engine, tuple(graph.slots[tick, engine, offset]))
-            for tick, engine, offset in site["control_slots"]
-        }
+        scalars = {(2 * tick + 1 if insert_gaps else tick, engine,
+                    tuple(graph.slots[tick, engine, offset]))
+                   for tick, engine, offset in site["control_slots"]}
         vector = vector_slot(scalars)
         matches.append((site["owner"], scalars, vector))
 
@@ -148,27 +145,17 @@ def rebind(tape, graph, sites, count, *, insert_gaps=False):
         if not available:
             rejected[owner] = "no_free_vector_issue_in_version_window"
             continue
-        target = min(
-            available,
-            key=lambda tick: (
-                insert_gaps and tick % 2 == 0 and not result[tick],
-                max(abs(tick - r[0]) for r in scalar),
-                tick,
-            ),
-        )
+        target = min(available, key=lambda tick: (
+            insert_gaps and tick % 2 == 0 and not result[tick],
+            max(abs(tick - r[0]) for r in scalar), tick,
+        ))
         for tick, _, slot in scalar:
             result[tick]["alu"].remove(list(slot))
             if not result[tick]["alu"]:
                 del result[tick]["alu"]
         result[target].setdefault("valu", []).append(list(vector))
-        moved.append(
-            {
-                "owner": owner,
-                "scalar_slots": sorted(scalar),
-                "valu_slot": (target, vector),
-                "version_window": [window.start, window.stop - 1],
-            }
-        )
+        moved.append({"owner": owner, "scalar_slots": sorted(scalar), "valu_slot": (target, vector),
+                      "version_window": [window.start, window.stop - 1]})
         versions = Versions(result)
     if insert_gaps:
         issue = {}
@@ -198,20 +185,15 @@ def main():
     old, _ = control
     woven_edits = woven_touched(old, Path(f"docs/studies/native-woven-recipes/header-{args.header}.json"))
     matched = audit(control, args.candidate, args.groups, woven_edits)["matched_vector_sites"]
-    patched, moved, rejected = rebind(old.model.instrs, old, matched, args.count, insert_gaps=args.insert_gaps)
+    patched, moved, rejected = rebind(old.model.instrs, old, matched, args.count,
+                                     insert_gaps=args.insert_gaps)
     proof(patched, old.model.sched, args.header)
     replays = replay(patched, args.header, [], 16)
     kernel = json.loads(Path(f"{args.control}.kernel.json").read_bytes())
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "rebound.kernel.json").write_text(json.dumps(kernel | {"instrs": patched}) + "\n")
-    receipt = {
-        "target": args.count,
-        "available_sites": len(matched),
-        "rebound_sites": moved,
-        "refused_sites": rejected,
-        "bundles": len(patched),
-        "replay": replays,
-    }
+    receipt = {"target": args.count, "available_sites": len(matched), "rebound_sites": moved,
+               "refused_sites": rejected, "bundles": len(patched), "replay": replays}
     (args.out / "rebound.report.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(json.dumps({"target": args.count, "rebound": len(moved), "bundles": len(patched)}))
 

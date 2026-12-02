@@ -32,10 +32,12 @@ class SelectView:
 
 def select_views(predicate_words, dest_words, *, width=VLEN, scratch_size=SCRATCH_SIZE):
     """Find full-width views in which each demanded input and output share a lane."""
-    if not dest_words or len(predicate_words) != len(dest_words) or len(set(dest_words)) != len(dest_words):
+    if (not dest_words or len(predicate_words) != len(dest_words)
+            or len(set(dest_words)) != len(dest_words)):
         return
     delta = predicate_words[0] - dest_words[0]
-    if any(predicate - dest != delta for predicate, dest in zip(predicate_words, dest_words, strict=True)):
+    if any(predicate - dest != delta
+           for predicate, dest in zip(predicate_words, dest_words, strict=True)):
         return
     for base in range(max(0, max(dest_words) - width + 1), min(dest_words) + 1):
         if min(base, base + delta) >= 0 and max(base, base + delta) + width <= scratch_size:
@@ -59,7 +61,7 @@ def _pin_hazards(model, lanes, roots, select, view):
     inputs += [(lane.predicate, select) for lane in lanes]
     for lane, clock in zip(lanes, roots, strict=True):
         writes[lane.root.word].append((lane.root.producer, clock, max(ref[0] for ref in lane.root.readers)))
-    (select_ref,) = {lane.child.producer for lane in lanes}
+    select_ref, = {lane.child.producer for lane in lanes}
     last_reads = {lane.child.word: max(ref[0] for ref in lane.child.readers) for lane in lanes}
     for word in range(view.dest, view.dest + VLEN):
         writes[word].append((select_ref, select, last_reads.get(word, 0)))
@@ -83,11 +85,10 @@ def write_safe_select_issues(region, lanes, view, allowed):
     for word in range(view.dest, view.dest + VLEN):
         last_read = live_through.get(word, 0)
         blocked = tuple(region.outside_lifetimes(word))
-        allowed = [
-            tick
-            for tick in allowed
-            if all(max(tick + 1, last_read) < first or tick + 1 > last for first, last in blocked)
-        ]
+        allowed = [tick for tick in allowed if all(
+            max(tick + 1, last_read) < first or tick + 1 > last
+            for first, last in blocked
+        )]
         if not allowed:
             return [], word
 
@@ -99,10 +100,10 @@ def _solve_view(region, lanes, view, bases, caps, seconds, fields):
     window = region.window
     model = cp_model.CpModel()
     scratch = model.new_int_var_from_domain(cp_model.Domain.from_values(bases), "packet_view")
-    earliest = max(
-        window.start, *(max(lane.load_issue + 1, lane.predicate.first_issue, lane.child.first_issue) for lane in lanes)
-    )
-    latest = min(window.stop - 1, *(min(lane.predicate.last_issue, lane.child.last_issue) for lane in lanes))
+    earliest = max(window.start, *(max(lane.load_issue + 1, lane.predicate.first_issue,
+                                       lane.child.first_issue) for lane in lanes))
+    latest = min(window.stop - 1, *(min(lane.predicate.last_issue, lane.child.last_issue)
+                                    for lane in lanes))
     allowed = list(range(earliest, latest + 1))
     if not allowed:
         return {"status": "NO_COMMON_SELECT_CYCLE"}, None
@@ -161,23 +162,15 @@ def _solve_view(region, lanes, view, bases, caps, seconds, fields):
     packet_bases = [arm + offset - left for offset in view.offsets]
     root_issues = [solver.value(clock) for clock in roots]
     select_issue = solver.value(select)
-    code = [
-        (lane.load_issue, "load", ("vload", base, lane.pointer.word))
-        for lane, base in zip(lanes, packet_bases, strict=True)
-    ]
-    code += [
-        (pc, "alu", ("^", lane.root.word, lane.state.word, base + root))
-        for lane, base, pc in zip(lanes, packet_bases, root_issues, strict=True)
-    ]
+    code = [(lane.load_issue, "load", ("vload", base, lane.pointer.word))
+            for lane, base in zip(lanes, packet_bases, strict=True)]
+    code += [(pc, "alu", ("^", lane.root.word, lane.state.word, base + root))
+             for lane, base, pc in zip(lanes, packet_bases, root_issues, strict=True)]
     code.append((select_issue, "flow", ("vselect", view.dest, view.predicate, arm + right - left, arm)))
     return {
-        **report,
-        "packet_bases": packet_bases,
-        "root_issues": root_issues,
-        "select_issue": select_issue,
-        "select_sources": [arm + right - left, arm],
-        "last_issue": solver.value(end) - 1,
-        "span": solver.value(end) - window.start,
+        **report, "packet_bases": packet_bases, "root_issues": root_issues,
+        "select_issue": select_issue, "select_sources": [arm + right - left, arm],
+        "last_issue": solver.value(end) - 1, "span": solver.value(end) - window.start,
         "packet_scratch_words": len({word for base in packet_bases for word in range(base, base + VLEN)}),
     }, code
 
@@ -189,8 +182,7 @@ def packet_view_bases(free, view, *, fields=(0, 1, 2)):
     unavailable.update(range(view.predicate, view.predicate + VLEN))
     available = set(free) - unavailable
     return [
-        base
-        for base in range(SCRATCH_SIZE - VLEN + 1)
+        base for base in range(SCRATCH_SIZE - VLEN + 1)
         if 0 <= base + right - left <= SCRATCH_SIZE - VLEN
         and all(base + offset - left + i in available for offset in view.offsets for i in range(VLEN))
     ]
@@ -208,7 +200,8 @@ def lower_packet_vector(region, lanes, caps, seconds, *, fields=(0, 1, 2), free=
         raise ValueError("three distinct fields must fit within one packet")
     if len({lane.child.producer for lane in lanes}) != 1:
         return {"status": "INCOMPATIBLE_CHILD_ORIGINS"}, None
-    views = tuple(select_views([lane.predicate.word for lane in lanes], [lane.child.word for lane in lanes]))
+    views = tuple(select_views([lane.predicate.word for lane in lanes],
+                               [lane.child.word for lane in lanes]))
     if not views:
         return {"status": "INCOMPATIBLE_PORT_VIEWS"}, None
     if free is None:
@@ -229,9 +222,8 @@ def lower_packet_vector(region, lanes, caps, seconds, *, fields=(0, 1, 2), free=
     if not solutions:
         return {"status": "NO_WITNESS", "views": failures}, None
     report, code = min(solutions, key=lambda pair: (pair[0]["span"], pair[0]["select_sources"][1]))
-    timed_out = any(result["status"] == "UNKNOWN" for result in failures) or any(
-        result["status"] != "OPTIMAL" for result, _ in solutions
-    )
+    timed_out = (any(result["status"] == "UNKNOWN" for result in failures)
+                 or any(result["status"] != "OPTIMAL" for result, _ in solutions))
     return {**report, "status": "FEASIBLE" if timed_out else "OPTIMAL", "rejected_views": failures}, code
 
 
@@ -260,8 +252,7 @@ def _verify_donor_lane(tape, region, lane, fields):
         and 0 <= offset < VLEN
         and bit_base + offset == lane.predicate.word
         and region.source(lane.predicate.word, select[0]) == lane.predicate.producer
-        and right_base + offset == base + right
-        and left_base + offset == base + left
+        and right_base + offset == base + right and left_base + offset == base + left
         and region.source(base + right, select[0]) == load
         and region.source(base + left, select[0]) == load
     ):
@@ -311,10 +302,10 @@ def verify_splices(tape, region, replacements, caps, *, fields=(0, 1, 2), load_p
     if donor_slots != region.selected:
         raise ValueError("substitution must account for all selected donor operations")
     new_refs = tuple(ref for _, _, _, refs in emitted for ref in refs)
-    new = FrozenRegion(
-        new_tape, new_refs, start=region.window.start, stop=region.window.stop, terminal_words=region.terminal_words
-    )
-    if any(not 0 <= word < SCRATCH_SIZE for ref in new_refs for words in new.effects[ref] for word in words):
+    new = FrozenRegion(new_tape, new_refs, start=region.window.start, stop=region.window.stop,
+                       terminal_words=region.terminal_words)
+    if any(not 0 <= word < SCRATCH_SIZE for ref in new_refs
+           for words in new.effects[ref] for word in words):
         raise ValueError("physical operand outside machine scratch")
 
     def target(word, origin):
@@ -337,15 +328,14 @@ def verify_splices(tape, region, replacements, caps, *, fields=(0, 1, 2), load_p
         for i, (lane, base, offset) in enumerate(zip(lanes, report["packet_bases"], view.offsets, strict=True)):
             vload, xor = refs[i], refs[n + i]
             required = ((lane.pointer, vload[0]), (lane.state, xor[0]), (lane.predicate, select[0]))
-            memory_safe = vload[0] == lane.load_issue if load_permitted is None else load_permitted(lane.load, vload[0])
+            memory_safe = (vload[0] == lane.load_issue if load_permitted is None
+                           else load_permitted(lane.load, vload[0]))
             if not (
                 memory_safe
                 and code[i][1:] == ("load", ("vload", base, lane.pointer.word))
                 and code[n + i][1:] == ("alu", ("^", lane.root.word, lane.state.word, base + root))
-                and view.dest + offset == lane.child.word
-                and view.predicate + offset == lane.predicate.word
-                and rhs + offset == base + right
-                and lhs + offset == base + left
+                and view.dest + offset == lane.child.word and view.predicate + offset == lane.predicate.word
+                and rhs + offset == base + right and lhs + offset == base + left
                 and all(new.source(port.word, pc) == target(port.word, port.producer) for port, pc in required)
                 and new.source(base + root, xor[0]) == vload
                 and new.source(rhs + offset, select[0]) == vload
@@ -365,8 +355,5 @@ def verify_splices(tape, region, replacements, caps, *, fields=(0, 1, 2), load_p
             if new.source(word, reader[0]) != target(word, origin):
                 raise ValueError(f"outside read of word {word} at {reader} changed scratch version")
             outside_reads += 1
-    return new_tape, {
-        "outside_reads": outside_reads,
-        "cross_candidate_inputs": cross_inputs,
-        "moved_loads": moved_loads,
-    }
+    return new_tape, {"outside_reads": outside_reads, "cross_candidate_inputs": cross_inputs,
+                      "moved_loads": moved_loads}

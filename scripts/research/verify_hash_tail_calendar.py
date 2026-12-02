@@ -51,7 +51,11 @@ class TailTerms(Terms):
     def select(self, c, t, f):
         if t == self.const(0) and f == self.const(1):
             atoms, n = self.xor_parts(c)
-            if len(atoms) == 1 and self.defs[next(iter(atoms))][0] == "low" and n in (0, 1):
+            if (
+                len(atoms) == 1
+                and self.defs[next(iter(atoms))][0] == "low"
+                and n in (0, 1)
+            ):
                 return self.form(atoms, n ^ 1)
         return super().select(c, t, f)
 
@@ -85,7 +89,9 @@ def exact(oldkernel, newkernel, base):
     pins = [[terms.const(0)] * SCRATCH_SIZE for _ in range(2)]
     count = [0, 0]
     seen_store = False
-    for t, pair in enumerate(zip(oldkernel["instrs"], newkernel["instrs"], strict=True)):
+    for t, pair in enumerate(
+        zip(oldkernel["instrs"], newkernel["instrs"], strict=True)
+    ):
         events = [[], []]
         for h, b in enumerate(pair):
             st = pins[h]
@@ -95,14 +101,21 @@ def exact(oldkernel, newkernel, base):
                     raise ValueError(f"{eng} issue limit at tick {t}")
                 for sl in slots:
                     if eng == "flow" and sl[0] not in ("vselect", "select", "add_imm"):
-                        raise ValueError("nonlinear or observable control in compared arm")
+                        raise ValueError(
+                            "nonlinear or observable control in compared arm"
+                        )
                     writes, reads = slot_effects(eng, sl)
-                    if any(a < 0 or a + width > SCRATCH_SIZE for a, width in writes + reads):
+                    if any(
+                        a < 0 or a + width > SCRATCH_SIZE for a, width in writes + reads
+                    ):
                         raise ValueError("out-of-range scratch access")
                     if eng == "store":
                         if sl[0] not in ("store", "vstore"):
                             raise ValueError("unrecognized write")
-                        values = tuple(st[sl[2] + i] for i in range(VLEN if sl[0] == "vstore" else 1))
+                        values = tuple(
+                            st[sl[2] + i]
+                            for i in range(VLEN if sl[0] == "vstore" else 1)
+                        )
                         events[h].append(("write", sl[0], st[sl[1]], values))
                         continue
 
@@ -119,7 +132,9 @@ def exact(oldkernel, newkernel, base):
                         addrs, vals, _ = res
                         for a, v in zip(addrs, vals, strict=True):
                             if a in pending:
-                                raise ValueError(f"conflicting scratch writes at tick {t} word {a}")
+                                raise ValueError(
+                                    f"conflicting scratch writes at tick {t} word {a}"
+                                )
                             pending[a] = v
             for a, v in pending.items():
                 st[a] = v

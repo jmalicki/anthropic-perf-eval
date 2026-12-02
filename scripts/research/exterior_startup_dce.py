@@ -14,12 +14,7 @@ from scripts.research.d5_d9_slot_budget import fixed_cut
 from scripts.research.prove_woven_native import decoded_linear
 from scripts.research.ssa_slot_cut import IssuedGraph, backward_reach, work
 from scripts.research.whole_tape_ownership import (
-    encode_membership,
-    observe,
-    partitions,
-    physical,
-    site_digest,
-    woven_origin_map,
+    encode_membership, observe, partitions, physical, site_digest, woven_origin_map,
 )
 from verification.kernel_dataflow import _execute, _WrittenMemory
 from verification.memory_alias import AliasTerms
@@ -70,7 +65,7 @@ def literal_support(graph, actual, bindings):
     support = set()
     for site in covered - new:
         owner = actual.owner[site]
-        (src,) = graph.by_owner[owner]
+        src, = graph.by_owner[owner]
         if literal_identity(graph, src) != literal_identity(actual, site):
             raise ValueError("literal dependency has no identical original producer")
         support.add(src)
@@ -78,12 +73,8 @@ def literal_support(graph, actual, bindings):
 
 
 def membership(row, field, index):
-    return {
-        tuple(site)
-        for group in row["membership"][field]
-        if int(group["mask"], 16) >> index & 1
-        for site in group["issues"]
-    }
+    return {tuple(site) for group in row["membership"][field] if int(group["mask"], 16) >> index & 1
+            for site in group["issues"]}
 
 
 def price_startup(parents, eligible, removed, protected):
@@ -93,13 +84,9 @@ def price_startup(parents, eligible, removed, protected):
     if removed - parents.keys():
         raise ValueError("old cut names a missing issue")
     eligible = eligible - removed - protected
-    roots = {
-        source
-        for site, sources in parents.items()
-        if site not in removed and site not in eligible
-        for source in sources
-        if source in eligible
-    }
+    roots = {source for site, sources in parents.items()
+             if site not in removed and site not in eligible
+             for source in sources if source in eligible}
     live, _ = backward_reach({site: parents[site] & eligible for site in eligible}, roots)
     return eligible - live
 
@@ -141,13 +128,11 @@ def check_store_effects(kernel, header, slots):
     zero = terms.const(0)
     scratch = {}
     result = {}
-    for tick, bundle in enumerate(kernel["instrs"][: max(site[0] for site in slots) + 1]):
+    for tick, bundle in enumerate(kernel["instrs"][:max(site[0] for site in slots) + 1]):
         writes = {}
         stores = []
-
         def source(word):
             return scratch.get(word, zero)
-
         for engine, row in bundle.items():
             for i, slot in enumerate(row):
                 if engine == "store":
@@ -194,18 +179,16 @@ def analyze(archive, woven, arms, recipes, literals, *, export_membership=False,
         if delta != receipt["audit"][key]["literals"]:
             raise ValueError("actual literal price disagrees with its earlier receipt")
         literals_kept = {mapping[site] for site in reserved | support}
-        deep_reuse = {mapping[35, "load", 0], mapping[35, "load", 1], mapping[36, "load", 0]} if h == 7 else set()
+        deep_reuse = ({mapping[35, "load", 0], mapping[35, "load", 1], mapping[36, "load", 0]}
+                      if h == 7 else set())
         for seed in archive["seeds"]:
             row = archive["trials"][str(seed)][str(h)]
             ledger = observe(woven, 895, seed, h)
             parents = join_native_parents(ledger, graph, mapping, scalar)
             control = physical(ledger.roots["control"])
             adapters = {
-                source[:3]
-                for r in (8, 9)
-                for node in ledger.corrections[r]
-                for source in ledger.parents[node]
-                if source not in ledger.hashes
+                source[:3] for r in (8, 9) for node in ledger.corrections[r]
+                for source in ledger.parents[node] if source not in ledger.hashes
             }
             partition = partitions(ledger)
             eligible = set().union(*(sites for names, sites in partition.items() if names[0] == "setup"))
@@ -215,7 +198,8 @@ def analyze(archive, woven, arms, recipes, literals, *, export_membership=False,
             raw_walks = []
             for index, trial in enumerate(row["trials"]):
                 removed = deep | membership(row, "released_original", index)
-                raw = {mapping[tuple(pair["retained_native"])] for pair in trial.get("same_original_tree_vectors", ())}
+                raw = {mapping[tuple(pair["retained_native"])]
+                       for pair in trial.get("same_original_tree_vectors", ())}
                 # Grant the original-word loan only when holding its producer.
                 kept = held | raw
                 released = price_startup(parents, eligible, removed, kept)
@@ -225,62 +209,43 @@ def analyze(archive, woven, arms, recipes, literals, *, export_membership=False,
                 remaining = parents.keys() - removed - released
                 if any(parents[user] & released for user in remaining):
                     raise ValueError("retired startup output still has a retained reader")
-                protected = [
-                    address
-                    for token, (address, _, _) in ledger.capture["stores"].items()
-                    if token[:3] in released
-                    and not ledger.capture["memory"][5] <= address < ledger.capture["memory"][6]
-                ]
+                protected = [address for token, (address, _, _) in ledger.capture["stores"].items()
+                             if token[:3] in released and not ledger.capture["memory"][5]
+                             <= address < ledger.capture["memory"][6]]
                 if protected:
                     raise ValueError("startup writer owns words outside the disposable Index array")
                 credit = work(released)
                 slack = trial["hybrid_slack_with_original_tree_reuse"]
-                result = {
-                    "sections": trial["sections"],
-                    "startup_credit": credit,
-                    "credit_without_shallow_reuse": work(without_shallow),
-                    "remaining": {name: value + credit[name] for name, value in slack.items()},
-                    "setup_sites_sha256": site_digest(released),
-                    "retired_by_owner_mask": [
-                        {"owners": names, "work": work(sites & released)}
-                        for names, sites in sorted(partition.items(), key=lambda item: str(item[0]))
-                        if sites & released
-                    ],
-                }
+                result = {"sections": trial["sections"], "startup_credit": credit,
+                          "credit_without_shallow_reuse": work(without_shallow),
+                          "remaining": {name: value + credit[name] for name, value in slack.items()},
+                          "setup_sites_sha256": site_digest(released),
+                          "retired_by_owner_mask": [
+                              {"owners": names, "work": work(sites & released)}
+                              for names, sites in sorted(partition.items(), key=lambda item: str(item[0]))
+                              if sites & released
+                          ]}
                 if export_membership:
                     result["setup_issues"] = sorted(released)
                     raw_walks.append({"site": index, "held_shallow_sources": sorted(raw)})
                 pairs.append(result)
                 if trial["sections"] == BEST:
                     stable[h].append(released)
-                    required_users[h].append(
-                        {
-                            (producer, reader)
-                            for reader, inputs in parents.items()
-                            if reader not in removed
-                            for producer in inputs & released
-                        }
-                    )
-            result = {
-                "literal_binding_reservations": sorted(literals_kept),
-                "held_adapter_producers": sorted(adapters),
-                "held_control": sorted(control),
-                "held_deep_raw_sources": sorted(deep_reuse),
-                "trials": pairs,
-            }
+                    required_users[h].append({
+                        (producer, reader) for reader, inputs in parents.items()
+                        if reader not in removed for producer in inputs & released
+                    })
+            result = {"literal_binding_reservations": sorted(literals_kept),
+                      "held_adapter_producers": sorted(adapters), "held_control": sorted(control),
+                      "held_deep_raw_sources": sorted(deep_reuse), "trials": pairs}
             if export_membership:
                 result["membership"] = encode_membership(pairs, "setup_issues")
                 result["raw"] = raw_walks
             answers.setdefault(seed, {})[h] = result
-        original_stores = {
-            original
-            for original, site in mapping.items()
-            if site[1] == "store" and any(site in scope for scope in stable[h])
-        }
-        store_proofs[h] = [
-            {"site": mapping[site], "addresses": targets}
-            for site, targets in check_store_effects(kernel, h, original_stores).items()
-        ]
+        original_stores = {original for original, site in mapping.items()
+                           if site[1] == "store" and any(site in scope for scope in stable[h])}
+        store_proofs[h] = [{"site": mapping[site], "addresses": targets}
+                           for site, targets in check_store_effects(kernel, h, original_stores).items()]
     intersection = {h: set.intersection(*rows) for h, rows in stable.items()}
     for h, result in intersection.items():
         # A common subset must still close dependencies when a word that
@@ -288,15 +253,11 @@ def analyze(archive, woven, arms, recipes, literals, *, export_membership=False,
         links = set().union(*required_users[h])
         while held := {producer for producer, reader in links if producer in result and reader not in result}:
             result.difference_update(held)
-    return {
-        "schema": "whole-tape-exterior-startup/v1",
-        "trials": answers,
-        "requires_frozen_scalar_d10": scalar_d10,
-        "best_store_effects": store_proofs,
-        "best_common_dce_sites": {h: sorted(sites) for h, sites in intersection.items()},
-        "best_common_setup_work": {h: work(sites) for h, sites in intersection.items()},
-        "best_per_path_setup_work": {h: [work(sites) for sites in rows] for h, rows in stable.items()},
-    }
+    return {"schema": "whole-tape-exterior-startup/v1", "trials": answers,
+            "requires_frozen_scalar_d10": scalar_d10, "best_store_effects": store_proofs,
+            "best_common_dce_sites": {h: sorted(sites) for h, sites in intersection.items()},
+            "best_common_setup_work": {h: work(sites) for h, sites in intersection.items()},
+            "best_per_path_setup_work": {h: [work(sites) for sites in rows] for h, rows in stable.items()}}
 
 
 def main():
@@ -314,20 +275,8 @@ def main():
     woven = json.loads(args.woven.read_bytes())["instrs"]
     if hashlib.sha256(json.dumps(woven, separators=(",", ":")).encode()).hexdigest() != archive["woven_sha256"]:
         raise ValueError("ownership receipt names a different woven tape")
-    print(
-        json.dumps(
-            analyze(
-                archive,
-                woven,
-                args.arms,
-                args.recipes,
-                args.literal_evidence,
-                export_membership=args.export_membership,
-                scalar_d10=args.scalar_d10,
-            ),
-            indent=2,
-        )
-    )
+    print(json.dumps(analyze(archive, woven, args.arms, args.recipes, args.literal_evidence,
+                             export_membership=args.export_membership, scalar_d10=args.scalar_d10), indent=2))
 
 
 if __name__ == "__main__":

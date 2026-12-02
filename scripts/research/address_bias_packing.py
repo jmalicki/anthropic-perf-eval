@@ -1,5 +1,4 @@
 """Choose reusable vector repairs and in-place rewrites for actual address readers."""
-
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -36,7 +35,7 @@ def intervals(tape, requests, instructions, usage, producers, ones, calendar, re
         versions, shifts = key
         if len(versions) != 1 or shifts != (1,):
             continue
-        (v,) = versions
+        v, = versions
         op = producers.get(v)
         if op is None or len(op.writes) != r.WIDTH:
             continue
@@ -59,7 +58,7 @@ def intervals(tape, requests, instructions, usage, producers, ones, calendar, re
             word = (starts & -starts).bit_length() - 1
             homes.append(word)
             # Diversify by disjoint homes.
-            starts &= ~((1 << (word + r.WIDTH)) - 1)
+            starts &= ~(((1 << (word + r.WIDTH)) - 1))
         return homes
 
     catalog = []
@@ -75,38 +74,30 @@ def intervals(tape, requests, instructions, usage, producers, ones, calendar, re
                 if last - first > 72:
                     continue
                 redirected = {id(user) for key in group for _, user in requests[key]}
-                use_after = max(
-                    (
-                        operands[id(user)].tick
-                        for lane in range(r.WIDTH)
-                        for user in usage[ready, source + lane]
-                        if id(user) not in redirected
-                    ),
-                    default=-1,
-                )
+                use_after = max((operands[id(user)].tick
+                    for lane in range(r.WIDTH) for user in usage[ready, source + lane]
+                    if id(user) not in redirected), default=-1)
                 for issue in range(first, max(first - 9, ready), -1):
                     inserted = issue == first
-                    if not inserted and len(tape[issue].get("valu", ())) >= r.CAPACITY["valu"]:
+                    if not inserted and len(tape[issue].get('valu', ())) >= r.CAPACITY['valu']:
                         continue
                     source_mask = mask(span(source))
                     old_use_finished = use_after < issue if inserted else use_after <= issue
-                    source_intact = all(
-                        not (source_mask & write_masks[tick]) for tick in range(ready + 1, issue + (not inserted))
-                    )
-                    unreserved = all(not (source_mask & reserved_masks[tick]) for tick in range(issue, last + 1))
+                    source_intact = all(not (source_mask & write_masks[tick])
+                                        for tick in range(ready + 1, issue + (not inserted)))
+                    unreserved = all(not (source_mask & reserved_masks[tick])
+                                     for tick in range(issue, last + 1))
                     if old_use_finished and source_intact and unreserved:
                         catalog.append(Placement(group, source, source, issue, last, inserted, True))
-                    catalog.extend(
-                        Placement(group, source, home, issue, last, inserted, False)
-                        for home in candidate_homes(issue, last, inserted)
-                    )
+                    catalog.extend(Placement(group, source, home, issue, last, inserted, False)
+                        for home in candidate_homes(issue, last, inserted))
     return catalog, by_producer
 
 
 def select(tape, requests, instructions, usage, producers, ones, calendar, reserved):
     options, groups = intervals(tape, requests, instructions, usage, producers, ones, calendar, reserved)
     model = cp_model.CpModel()
-    picked = [model.new_bool_var(f"p{i}") for i in range(len(options))]
+    picked = [model.new_bool_var(f'p{i}') for i in range(len(options))]
     by_word, by_key, by_issue = defaultdict(list), defaultdict(list), defaultdict(list)
     objective = []
     for i, (choice, use) in enumerate(zip(options, picked, strict=True)):
@@ -115,7 +106,7 @@ def select(tape, requests, instructions, usage, producers, ones, calendar, reser
         if not choice.inserted:
             by_issue[choice.issue].append(use)
         interval = model.new_optional_fixed_size_interval_var(
-            choice.issue, choice.last - choice.issue + 1, use, f"i{i}"
+            choice.issue, choice.last - choice.issue + 1, use, f'i{i}'
         )
         for word in span(choice.home):
             by_word[word].append(interval)
@@ -128,41 +119,33 @@ def select(tape, requests, instructions, usage, producers, ones, calendar, reser
     for memberships in by_word.values():
         model.add_no_overlap(memberships)
     for issue, members in by_issue.items():
-        model.add(sum(members) <= r.CAPACITY["valu"] - len(tape[issue].get("valu", ())))
+        model.add(sum(members) <= r.CAPACITY['valu'] - len(tape[issue].get('valu', ())))
     model.maximize(sum(objective))
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = 20
     solver.parameters.num_workers = 1
     status = solver.solve(model)
-    chosen = [
-        choice
-        for choice, use in zip(options, picked, strict=True)
-        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) and solver.value(use)
-    ]
-    report = {
-        "groups": len(groups),
-        "options": len(options),
-        "selected": len(chosen),
-        "folded_requests": sum(len(choice.keys) for choice in chosen),
-        "coissued": sum(not choice.inserted for choice in chosen),
-        "in_place": sum(choice.in_place for choice in chosen),
-        "status": solver.status_name(status),
-        "objective": solver.objective_value,
-        "bound": solver.best_objective_bound,
-    }
+    chosen = [choice for choice, use in zip(options, picked, strict=True)
+              if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) and solver.value(use)]
+    report = {'groups': len(groups), 'options': len(options), 'selected': len(chosen),
+              'folded_requests': sum(len(choice.keys) for choice in chosen),
+              'coissued': sum(not choice.inserted for choice in chosen),
+              'in_place': sum(choice.in_place for choice in chosen),
+              'status': solver.status_name(status), 'objective': solver.objective_value,
+              'bound': solver.best_objective_bound}
     return chosen, report
 
 
 def apply(tape, requests, choices, ones, splits, reserved):
     for p in choices:
         if p.inserted:
-            bundles = splits[p.issue].setdefault("extra", [])
-            if not bundles or len(bundles[-1].get("valu", ())) >= r.CAPACITY["valu"]:
+            bundles = splits[p.issue].setdefault('extra', [])
+            if not bundles or len(bundles[-1].get('valu', ())) >= r.CAPACITY['valu']:
                 bundles.append({})
             bundle = bundles[-1]
         else:
             bundle = tape[p.issue]
-        r.new_slot(bundle, "valu", ["+", p.home, p.source, ones])
+        r.new_slot(bundle, 'valu', ['+', p.home, p.source, ones])
         for key in p.keys:
             versions, _ = key
             (version,) = versions

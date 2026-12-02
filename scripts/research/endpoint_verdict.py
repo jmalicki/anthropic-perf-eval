@@ -57,7 +57,8 @@ def main() -> int:
     base = LaneDag.build(ops)
     progs["native"] = {"bound": price(base, args.width), "tape": tape_idle(ops, args.width)}
     for name in filter(None, args.candidates.split(",")):
-        progs[f"native+{name}"] = {"bound": price(apply(base, COMBOS.get(name, [name])), args.width), "tape": None}
+        progs[f"native+{name}"] = {"bound": price(apply(base, COMBOS.get(name, [name])), args.width),
+                                   "tape": None}
     refs = {}
     for item in args.reference:
         name, path = item.split("=", 1)
@@ -71,30 +72,19 @@ def main() -> int:
             nt = p["tape"][side] if p["tape"] else None
             for rname, r in refs.items():
                 rb, rt = r["bound"][f"{side}_idle"], r["tape"][side]
-                rows.append(
-                    {
-                        "fragment": f"{label}/window-{args.width}",
-                        "native": pname,
-                        "reference": rname,
-                        "native_bound": nb,
-                        "native_tape": nt,
-                        "ref_bound": rb,
-                        "ref_tape": rt,
-                        "bound_vs_bound": compare(nb, rb),
-                        "proved": f"LOSE by >= {nb - rt}" if nb > rt else "not proved",
-                        "tape_vs_tape": compare(nt, rt) if nt is not None else "-",
-                    }
-                )
-    print(
-        f"{'fragment':18} {'native':38} {'ref':4} {'n bound':>7} {'n tape':>6} {'r bound':>7} "
-        f"{'r tape':>6}  {'bound vs bound':15} {'proved':16} tape vs tape"
-    )
+                rows.append({
+                    "fragment": f"{label}/window-{args.width}", "native": pname, "reference": rname,
+                    "native_bound": nb, "native_tape": nt, "ref_bound": rb, "ref_tape": rt,
+                    "bound_vs_bound": compare(nb, rb),
+                    "proved": f"LOSE by >= {nb - rt}" if nb > rt else "not proved",
+                    "tape_vs_tape": compare(nt, rt) if nt is not None else "-",
+                })
+    print(f"{'fragment':18} {'native':38} {'ref':4} {'n bound':>7} {'n tape':>6} {'r bound':>7} "
+          f"{'r tape':>6}  {'bound vs bound':15} {'proved':16} tape vs tape")
     for x in rows:
-        print(
-            f"{x['fragment']:18} {x['native']:38} {x['reference']:4} {x['native_bound']:7} "
-            f"{'-' if x['native_tape'] is None else x['native_tape']:>6} {x['ref_bound']:7} {x['ref_tape']:6}  "
-            f"{x['bound_vs_bound']:15} {x['proved']:16} {x['tape_vs_tape']}"
-        )
+        print(f"{x['fragment']:18} {x['native']:38} {x['reference']:4} {x['native_bound']:7} "
+              f"{'-' if x['native_tape'] is None else x['native_tape']:>6} {x['ref_bound']:7} {x['ref_tape']:6}  "
+              f"{x['bound_vs_bound']:15} {x['proved']:16} {x['tape_vs_tape']}")
     if args.json:
         with open(args.json, "w") as f:
             json.dump({"width": args.width, "rows": rows}, f, indent=1)

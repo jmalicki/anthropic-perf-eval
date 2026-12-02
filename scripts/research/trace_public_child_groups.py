@@ -3,7 +3,6 @@
 Run with python -m scripts.research.trace_public_child_groups KERNEL.json.
 Round and group indices are zero-based. Counts refer to one frozen seed.
 """
-
 import argparse
 from collections import Counter, defaultdict
 import json
@@ -86,7 +85,7 @@ def main():
     machine.run()
     expected = list(f.reference_kernel2(memory.copy()))[-1]
     start = memory[6]
-    assert machine.mem[start : start + 256] == expected[start : start + 256]
+    assert machine.mem[start:start + 256] == expected[start:start + 256]
     assert len(machine.cells) == 1024
     print("cycles", machine.cycle)
     for r in (4, 6, 8, 15):

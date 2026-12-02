@@ -70,12 +70,9 @@ class FrozenRegion:
             self.readers[word].append(reader)
             self.versions[word, last_writer.get(word)].append(reader)
         # Loads at a store's own issue cycle still see the old memory image.
-        self.store_epochs = tuple(
-            accumulate(
-                (bool(bundle.get("store")) for bundle in tape),
-                initial=0,
-            )
-        )
+        self.store_epochs = tuple(accumulate(
+            (bool(bundle.get("store")) for bundle in tape), initial=0,
+        ))
 
         self._select(refs, start, stop)
 
@@ -92,17 +89,11 @@ class FrozenRegion:
         if not self.selected <= self.effects.keys():
             raise ValueError("unknown selected slot")
         removed = Counter((pc, engine) for pc, engine, _ in self.refs)
-        self.window = IssueWindow(
-            start,
-            tuple(
-                {
-                    engine: count - removed[pc, engine]
-                    for engine, count in self.issue[pc].items()
-                    if count > removed[pc, engine]
-                }
-                for pc in range(start, stop)
-            ),
-        )
+        self.window = IssueWindow(start, tuple(
+            {engine: count - removed[pc, engine] for engine, count in self.issue[pc].items()
+             if count > removed[pc, engine]}
+            for pc in range(start, stop)
+        ))
 
     def with_selection(self, refs, *, start, stop):
         """Filter the same physical tape index with independent anchors."""
@@ -123,7 +114,8 @@ class FrozenRegion:
         for (word, producer), uses in sorted(versions.items(), key=lambda item: (item[0][0], item[0][1] or ())):
             release = 0 if producer is None else producer[0] + 1
             limit = min(
-                (ref[0] for ref in self.writers[word] if ref not in self.selected and ref[0] >= release),
+                (ref[0] for ref in self.writers[word]
+                 if ref not in self.selected and ref[0] >= release),
                 default=len(self.store_epochs) - 1,
             )
             yield ScratchPort(word, producer, tuple(uses), release, limit)
@@ -136,10 +128,8 @@ class FrozenRegion:
                 writes = [ref[0] for ref in self.writers[word] if ref not in self.selected]
                 first = max(
                     max((pc + 1 for pc in writes if pc < producer[0]), default=0),
-                    max(
-                        (ref[0] for ref in self.readers[word] if ref not in self.selected and ref[0] <= producer[0]),
-                        default=0,
-                    ),
+                    max((ref[0] for ref in self.readers[word]
+                         if ref not in self.selected and ref[0] <= producer[0]), default=0),
                 )
                 next_write = min((pc for pc in writes if pc > producer[0]), default=uses[0][0])
                 last = min(uses[0][0], next_write) - 1
@@ -173,8 +163,10 @@ class FrozenRegion:
                             last = min(last, pc - 1)
             if engine == "load" and tape[original][engine][index][0] != "const":
                 epoch = self.store_epochs[original]
-                first = next((pc for pc in range(first, last + 1) if self.store_epochs[pc] == epoch), last + 1)
-                last = next((pc for pc in range(last, first - 1, -1) if self.store_epochs[pc] == epoch), first - 1)
+                first = next((pc for pc in range(first, last + 1)
+                              if self.store_epochs[pc] == epoch), last + 1)
+                last = next((pc for pc in range(last, first - 1, -1)
+                             if self.store_epochs[pc] == epoch), first - 1)
             yield first, last
 
     def outside_lifetimes(self, word):
@@ -182,7 +174,8 @@ class FrozenRegion:
         for writer in (None, *self.writers[word]):
             if writer in self.selected:
                 continue
-            external_reads = [ref[0] for ref in self.versions.get((word, writer), ()) if ref not in self.selected]
+            external_reads = [ref[0] for ref in self.versions.get((word, writer), ())
+                              if ref not in self.selected]
             if writer is not None:
                 birth = writer[0] + 1
                 yield birth, max(external_reads, default=birth)

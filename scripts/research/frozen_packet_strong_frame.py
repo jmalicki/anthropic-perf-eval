@@ -27,12 +27,9 @@ def audit_packet(donor, metadata, candidate, report, *, include_ownership=False)
     if sha256(canonical(donor)) != DONOR_SHA or report["capture_sha256"] != DONOR_SHA:
         raise ValueError("expected the pinned 880 archive")
     mode = report["modes"]["no_hint"]
-    if (
-        mode["donor_timing_hints"]
-        or mode["timing_hint_count"]
-        or mode["witness_sha256"] != PACKET_SHA
-        or sha256(canonical(candidate)) != PACKET_SHA
-    ):
+    if (mode["donor_timing_hints"] or mode["timing_hint_count"]
+            or mode["witness_sha256"] != PACKET_SHA
+            or sha256(canonical(candidate)) != PACKET_SHA):
         raise ValueError("expected the no-hint 62-stream packet witness")
     index = FrozenRegion(donor, (), start=0, stop=len(donor))
     sites, _, _ = _collect(donor, index, None, 8)
@@ -42,8 +39,7 @@ def audit_packet(donor, metadata, candidate, report, *, include_ownership=False)
     memory = Footprints(donor, layout, zero_indices=frame.INITIAL_INDEX_READS)
     refs = [ref for site in sites.values() for ref in site.region.refs]
     region = index.with_selection(
-        refs,
-        start=min(site.region.window.start for site in sites.values()),
+        refs, start=min(site.region.window.start for site in sites.values()),
         stop=max(site.region.window.stop for site in sites.values()),
     )
     replacements = []
@@ -56,21 +52,17 @@ def audit_packet(donor, metadata, candidate, report, *, include_ownership=False)
         view = form["view"]
         form["view"] = SelectView(view["dest"], view["predicate"], tuple(view["offsets"]))
         bases = form["packet_bases"]
-        code = [
-            (pc, "load", ("vload", base, lane.pointer.word))
-            for pc, base, lane in zip(record["load_issues"], bases, lanes, strict=True)
-        ]
-        code += [
-            (pc, "alu", ("^", lane.root.word, lane.state.word, base + 2))
-            for pc, base, lane in zip(record["root_issues"], bases, lanes, strict=True)
-        ]
-        code.append(
-            (record["select_issue"], "flow", ("vselect", view["dest"], view["predicate"], *form["select_sources"]))
-        )
+        code = [(pc, "load", ("vload", base, lane.pointer.word))
+                for pc, base, lane in zip(record["load_issues"], bases, lanes, strict=True)]
+        code += [(pc, "alu", ("^", lane.root.word, lane.state.word, base + 2))
+                 for pc, base, lane in zip(record["root_issues"], bases, lanes, strict=True)]
+        code.append((record["select_issue"], "flow",
+                     ("vselect", view["dest"], view["predicate"], *form["select_sources"])))
         replacements.append((lanes, form, code))
         generated.update((pc, engine) for pc, engine, _ in code)
         crossings += sum(
-            len(tuple(memory.crossed(lane.load, pc))) for lane, pc in zip(lanes, record["load_issues"], strict=True)
+            len(tuple(memory.crossed(lane.load, pc)))
+            for lane, pc in zip(lanes, record["load_issues"], strict=True)
         )
     rebuilt, proof = verify_splices(donor, region, replacements, BASE, load_permitted=memory.permits)
     if canonical(rebuilt) != canonical(candidate):
@@ -128,12 +120,10 @@ def apply_hash_plan(body, report):
     tape, proof, replaced = verify_recorded_plan(body.tape, report, include_replaced_slots=True)
     generated = Counter((row["tick"], row["engine"]) for row in report["plan"])
     return _replace_slots(
-        body,
-        tape,
-        replaced,
-        generated,
-        "hash",
-        {**proof, "bands": report["bands"], "issued_by_engine": dict(Counter(row["engine"] for row in report["plan"]))},
+        body, tape, replaced, generated, "hash",
+        {**proof, "bands": report["bands"], "issued_by_engine": dict(Counter(
+            row["engine"] for row in report["plan"]
+        ))},
     )
 
 
@@ -159,12 +149,7 @@ def _frame_in_logical_scratch(packet):
     # The packet uses some of the reserved frame words. Preserve the native
     # zero and move the one conflicting early spill pointer through its use.
     early_home = frame.scratch_home(
-        writes,
-        live,
-        3,
-        14,
-        1,
-        set(range(1200, 1345)) | set(range(1437, 1536)),
+        writes, live, 3, 14, 1, set(range(1200, 1345)) | set(range(1437, 1536)),
     )
     for tick, _, bundle in frame.calendar(schedule):
         for engine, slots in bundle.items():
@@ -185,10 +170,8 @@ def _frame_in_logical_scratch(packet):
     last_resident = resident_homes.stop
     logical_size = last_resident + len(frame.TAIL_HOME)
     schedule.donor = frame.rebind_loads(
-        packet,
-        frame.entry_loads(packet, events),
-        resident_homes=resident_homes,
-        scratch_size=logical_size,
+        packet, frame.entry_loads(packet, events),
+        resident_homes=resident_homes, scratch_size=logical_size,
     )
     residents = dict(zip(range(1440, 1536, 8), resident_homes, strict=True))
     tails = dict(zip(frame.TAIL_HOME, range(last_resident, logical_size), strict=True))
@@ -226,7 +209,9 @@ def _color(logical, logical_size):
             assignment[root] != component.origin for root, component in layout.components.items()
         ),
         "physical_scratch_words": physical_size,
-        "scratch_high_water": max(assignment[root] + component.width for root, component in layout.components.items()),
+        "scratch_high_water": max(
+            assignment[root] + component.width for root, component in layout.components.items()
+        ),
         "peak_scratch_versions": max(accumulate(changes)),
         "program_sha256": sha256(canonical(tape)),
     }
@@ -236,8 +221,7 @@ def compose(packet):
     logical, logical_size, pointer_home = _frame_in_logical_scratch(packet)
     tape, result = _color(logical, logical_size)
     return tape, {
-        **result,
-        "packet_slots": {"load": 248, "alu": 248, "flow": 62},
+        **result, "packet_slots": {"load": 248, "alu": 248, "flow": 62},
         "early_logical_spill_pointer_home": pointer_home,
     }
 
@@ -255,16 +239,10 @@ def compose_certified(body, *, repair_seconds=10):
         "resident_homes": resident_homes,
         "scratch_size": logical_size,
     }
-
     def build_verified_frame():
         schedule = frame.construct(
-            body.tape,
-            events,
-            last,
-            tail_homes=tail_homes,
-            pointer_base=pointer_base,
-            zero_word=zero_word,
-            **homes,
+            body.tape, events, last, tail_homes=tail_homes, pointer_base=pointer_base,
+            zero_word=zero_word, **homes,
         )
         moves = retime_arithmetic(schedule, seconds=repair_seconds)
         frame.verify(body.tape, schedule, **homes)
@@ -296,11 +274,11 @@ def compose_certified(body, *, repair_seconds=10):
     for (_, engine, _), owner in owners.items():
         counts.setdefault(owner, Counter())[engine] += 1
     return tape, {
-        **result,
-        "compiler_proofs": body.proofs,
-        "wrapper_issue_moves": moves,
+        **result, "compiler_proofs": body.proofs, "wrapper_issue_moves": moves,
         "owned_slots_by_engine": counts,
-        "ownership_sha256": sha256(canonical([(*ref, owner) for ref, owner in sorted(owners.items())])),
+        "ownership_sha256": sha256(canonical(
+            [(*ref, owner) for ref, owner in sorted(owners.items())]
+        )),
     }
 
 
@@ -312,10 +290,7 @@ def main():
     parser.add_argument("--emit", type=Path)
     parser.add_argument("--seeds", type=int, default=64)
     parser.add_argument(
-        "--hash-plan",
-        action="append",
-        type=Path,
-        default=[],
+        "--hash-plan", action="append", type=Path, default=[],
         help="re-certify this hash-stage or multi-stage tranche; repeat in order",
     )
     parser.add_argument("--expect-body", type=Path, help="verify the final pre-frame witness digest")
@@ -344,9 +319,11 @@ def main():
     if set(samples) != {888}:
         raise ValueError("expected every composed replay to take 888 cycles")
     if args.emit is not None:
-        artifact = {"forest_height": 10, "batch_size": 256, "rounds": 16, "values_only": True, "instrs": tape}
+        artifact = {"forest_height": 10, "batch_size": 256, "rounds": 16,
+                    "values_only": True, "instrs": tape}
         write_new_or_equal(args.emit, json.dumps(artifact, separators=(",", ":")).encode())
-    print(json.dumps({**result, "packet_proof": packet_proof, "validated_samples": len(samples)}, sort_keys=True))
+    print(json.dumps({**result, "packet_proof": packet_proof, "validated_samples": len(samples)},
+                     sort_keys=True))
 
 
 if __name__ == "__main__":

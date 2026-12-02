@@ -123,7 +123,9 @@ def main():
                         "samples": measured(code, header),
                         "groups": [p.group for p in selected],
                     }
-                    (folder / f"combined-{budget}.kernel.json").write_text(json.dumps(source | {"instrs": code}))
+                    (folder / f"combined-{budget}.kernel.json").write_text(
+                        json.dumps(source | {"instrs": code})
+                    )
     (args.out / f"{args.mode}.json").write_text(json.dumps(report, indent=2))
 
 

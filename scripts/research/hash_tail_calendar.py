@@ -28,7 +28,9 @@ class Calendar:
                         for word in range(base, base + width):
                             self.reads[word].append(key)
                             if word in reaching:
-                                self.users[reaching[word]].append((key, arg, base, width, word))
+                                self.users[reaching[word]].append(
+                                    (key, arg, base, width, word)
+                                )
                     for base, width in writes:
                         for word in range(base, base + width):
                             self.writes[word].append(key)
@@ -53,12 +55,19 @@ class Calendar:
         return self.graph.values[op["dest"]].addr
 
     def inputs(self, op):
-        return [self.graph.ssa[self.graph.values[n].definer] for n in self.graph.operand_names(op)]
+        return [
+            self.graph.ssa[self.graph.values[n].definer]
+            for n in self.graph.operand_names(op)
+        ]
 
     def immediate(self, op):
         if op["opcode"] == "vbroadcast":
             (op,) = self.inputs(op)
-        return op["srcs"][0].get("Imm") if op["opcode"] in ("const", "const_choice") else None
+        return (
+            op["srcs"][0].get("Imm")
+            if op["opcode"] in ("const", "const_choice")
+            else None
+        )
 
     def definition_ticks(self, op):
         lanes = {}
@@ -103,7 +112,11 @@ def match(c, fma):
     source, shift = c.inputs(lazy)
     if source["opcode"] == ">>":
         source, shift = shift, source
-    (restored,) = [c.graph.ssa[i] for i in c.graph.readers[lazy["dest"]] if c.graph.ssa[i]["opcode"] == "^"]
+    (restored,) = [
+        c.graph.ssa[i]
+        for i in c.graph.readers[lazy["dest"]]
+        if c.graph.ssa[i]["opcode"] == "^"
+    ]
     prior, mask = c.inputs(restored)
     pre_shift, amount = c.inputs(shift)
     if (
@@ -150,18 +163,28 @@ def allocate(c, jobs, removed, reserved, source_bases):
         for base in range(SCRATCH_SIZE - VLEN + 1):
             if any(abs(base - b) < VLEN for b in source_bases):
                 continue
-            if any(abs(base - b) < VLEN and earliest <= end and start <= latest for b, start, end in reserved):
+            if any(
+                abs(base - b) < VLEN and earliest <= end and start <= latest
+                for b, start, end in reserved
+            ):
                 continue
             for i, (start, last) in enumerate(windows):
                 word = base + i
                 overwrite = next(
-                    (key[0] for key in c.writes[word] if key not in removed and key[0] >= start),
+                    (
+                        key[0]
+                        for key in c.writes[word]
+                        if key not in removed and key[0] >= start
+                    ),
                     len(c.program) + 1,
                 )
                 if (
                     overwrite == start
                     or overwrite < last
-                    or any(start < key[0] <= overwrite and key not in removed for key in c.reads[word])
+                    or any(
+                        start < key[0] <= overwrite and key not in removed
+                        for key in c.reads[word]
+                    )
                 ):
                     break
             else:
@@ -198,12 +221,16 @@ def issue(c, cone, *, serial=False, seconds=3):
     lane_times = defaultdict(list)
     issues = {}
     by_resource = defaultdict(list)
-    source_ticks = {source["id"]: c.definition_ticks(source) for source in [cone.source, *cone.constants.values()]}
+    source_ticks = {
+        source["id"]: c.definition_ticks(source)
+        for source in [cone.source, *cone.constants.values()]
+    }
 
     def alive(op, lane, tick):
         written = source_ticks[op["id"]][lane]
         return written < tick and not any(
-            written < key[0] < tick and key not in removed for key in c.writes[c.address(op) + lane]
+            written < key[0] < tick and key not in removed
+            for key in c.writes[c.address(op) + lane]
         )
 
     names = ("shift", "first", "state", "bit")
@@ -223,13 +250,18 @@ def issue(c, cone, *, serial=False, seconds=3):
             eligible = [
                 i
                 for i in range(VLEN)
-                if (name == "bit" or t < deadline[i]) and all(alive(op, i, t) for op in external[name])
+                if (name == "bit" or t < deadline[i])
+                and all(alive(op, i, t) for op in external[name])
             ]
             for engine, groups in [
                 ("valu", [tuple(range(VLEN))] if len(eligible) == VLEN else []),
                 ("alu", [(i,) for i in eligible]),
             ]:
-                capacity = SLOT_LIMITS[engine] - len(c.program[t].get(engine, ())) + release[t, engine]
+                capacity = (
+                    SLOT_LIMITS[engine]
+                    - len(c.program[t].get(engine, ()))
+                    + release[t, engine]
+                )
                 if capacity <= 0:
                     continue
                 for group in groups:
@@ -239,7 +271,10 @@ def issue(c, cone, *, serial=False, seconds=3):
                     for i in group:
                         lane_times[name, i].append((t, choice))
     for (t, eng), variables in by_resource.items():
-        model.add(sum(variables) <= SLOT_LIMITS[eng] - len(c.program[t].get(eng, ())) + release[t, eng])
+        model.add(
+            sum(variables)
+            <= SLOT_LIMITS[eng] - len(c.program[t].get(eng, ())) + release[t, eng]
+        )
     for lane in range(VLEN):
         ticks = {}
         for name in names:
@@ -248,7 +283,9 @@ def issue(c, cone, *, serial=False, seconds=3):
             ticks[name] = sum(t * v for t, v in ops)
         for a, b in deps:
             model.add(ticks[a] < ticks[b])
-    model.minimize(sum(v for (name, t, eng, group), v in issues.items() if eng == "alu"))
+    model.minimize(
+        sum(v for (name, t, eng, group), v in issues.items() if eng == "alu")
+    )
     sl = cp_model.CpSolver()
     sl.parameters.num_workers = 1
     sl.parameters.max_time_in_seconds = seconds
@@ -309,5 +346,9 @@ def place(c, cone, solution, reserved):
         repl[arg + 2] = banks["state"] + base - c.address(cone.restored)
     (key,) = c.keys(cone.fma)
     replacements[key] = [*c.slot(key)[:4], banks["bit"]]
-    reserved.extend((banks[n], min(w[0] for w in jobs[n]), max(w[1] for w in jobs[n])) for n in jobs)
-    return dict(dead=sorted(removed), added=adds, replacements=list(replacements.items()))
+    reserved.extend(
+        (banks[n], min(w[0] for w in jobs[n]), max(w[1] for w in jobs[n])) for n in jobs
+    )
+    return dict(
+        dead=sorted(removed), added=adds, replacements=list(replacements.items())
+    )

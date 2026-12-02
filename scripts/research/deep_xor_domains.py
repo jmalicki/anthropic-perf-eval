@@ -66,25 +66,19 @@ def choices(boundary):
             continue
         # D9 already selects an addend, so lazy parity just swaps its arms.
         # D10 uses the parity itself as the FMA addend.
-        parity_options = ["true"] if state_mask == 0 else ["swap"] if boundary.level == 9 else ["xor-bit", "select-bit"]
+        parity_options = (["true"] if state_mask == 0 else
+                          ["swap"] if boundary.level == 9 else ["xor-bit", "select-bit"])
         for parity in parity_options:
             private = int(provider == "private")
             normalize = int(state_mask == 0 and not boundary.retained_normalization)
-            yield Choice(
-                state_mask,
-                state_mask,
-                provider,
-                parity,
-                Work(valu=private + normalize + int(parity == "xor-bit"), load=WIDTH, flow=int(parity == "select-bit")),
-                Work(
-                    valu=(2 << boundary.level) // WIDTH,
-                    load=(4 << boundary.level) // WIDTH,
-                    store=(2 << boundary.level) // WIDTH,
-                )
-                if provider == "in-place"
-                else Work(),
-                f"D{boundary.level}:encoded-tree" if provider == "in-place" else None,
-            )
+            yield Choice(state_mask, state_mask, provider, parity,
+                         Work(valu=private + normalize + int(parity == "xor-bit"),
+                              load=WIDTH, flow=int(parity == "select-bit")),
+                         Work(valu=(2 << boundary.level) // WIDTH,
+                              load=(4 << boundary.level) // WIDTH,
+                              store=(2 << boundary.level) // WIDTH)
+                         if provider == "in-place" else Work(),
+                         f"D{boundary.level}:encoded-tree" if provider == "in-place" else None)
 
 
 def select(boundaries, *, require_providers=None):
@@ -118,7 +112,8 @@ def select(boundaries, *, require_providers=None):
         model.Add(sum(counts) == 0).OnlyEnforceIf(active.Not())
         terms.append((setup_work[name], active))
 
-    objectives = [sum(cost.resources()[index] * count for cost, count in terms) for index in range(4)]
+    objectives = [sum(cost.resources()[index] * count for cost, count in terms)
+                  for index in range(4)]
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     for objective in objectives:
@@ -129,7 +124,8 @@ def select(boundaries, *, require_providers=None):
         if status != cp_model.OPTIMAL:
             raise ValueError("exact count search did not close")
         model.Add(objective == solver.Value(objective))
-    plan = [{choice: solver.Value(count) for choice, count in row.items() if solver.Value(count)} for row in selected]
+    plan = [{choice: solver.Value(count) for choice, count in row.items() if solver.Value(count)}
+            for row in selected]
     return {"status": "OPTIMAL", "plan": plan, "resources": tuple(solver.Value(x) for x in objectives)}
 
 
@@ -254,22 +250,17 @@ def replay(header, selected, cases, *, seeded_entries=(), warm_levels=()):
     model = frozen if header == 7 else problem
     rng = random.Random(123891)
     paths = Counter()
-    for tree, indices, words in (
-        *seeded_entries,
-        *(
-            (
-                [rng.getrandbits(32) for _ in range(2047)],
-                rng.sample(range(255, 511), WIDTH),
-                [rng.getrandbits(32) for _ in range(WIDTH)],
-            )
-            for _ in range(cases)
-        ),
-    ):
-        initial = [rng.getrandbits(32) for _ in range(header)] + tree + [rng.getrandbits(32) for _ in range(16)]
+    for tree, indices, words in (*seeded_entries, *(
+            ([rng.getrandbits(32) for _ in range(2047)],
+             rng.sample(range(255, 511), WIDTH), [rng.getrandbits(32) for _ in range(WIDTH)])
+            for _ in range(cases))):
+        initial = [rng.getrandbits(32) for _ in range(header)] + tree + [
+            rng.getrandbits(32) for _ in range(16)]
         for level in warm_levels:
             for index in range(START[level], START[level] + (1 << level)):
                 initial[header + index] ^= C5
-        leased = [level for level, choice in zip(LEVELS, selected) if choice.node_provider == "in-place"]
+        leased = [level for level, choice in zip(LEVELS, selected)
+                  if choice.node_provider == "in-place"]
 
         class FrameMachine(model.Machine):
             def step(self, bundle, core):
@@ -281,34 +272,29 @@ def replay(header, selected, cases, *, seeded_entries=(), warm_levels=()):
                             raise ValueError("read outside original tree and six disposable padding words")
                 for op in bundle.get("store", ()):
                     address = core.scratch[op[1]]
-                    if not any(
-                        header + START[level] <= address and address + WIDTH <= header + START[level] + (1 << level)
-                        for level in leased
-                    ):
+                    if not any(header + START[level] <= address and
+                               address + WIDTH <= header + START[level] + (1 << level)
+                               for level in leased):
                         raise ValueError("write outside the exact temporary tree lease")
                 super().step(bundle, core)
 
         m = FrameMachine(initial, e.program, model.DebugInfo({}))
         scratch = m.cores[0].scratch
         for address, values in zip(inputs, (indices, words)):
-            scratch[address : address + WIDTH] = values
+            scratch[address:address + WIDTH] = values
         m.run()
         expected = []
         for index, word in zip(indices, words):
             *ports, h8, h9 = oracle(tree, index, word)
             expected.append((*ports, h8 ^ selected[0].state_mask, h9 ^ selected[1].state_mask))
-        if list(zip(*(scratch[reg : reg + WIDTH] for reg in outputs))) != expected or m.mem != initial:
+        if list(zip(*(scratch[reg:reg + WIDTH] for reg in outputs))) != expected or m.mem != initial:
             raise ValueError("mixed word, address, final hash or protected frame differs")
         paths.update(((row[0] - 5) & 1, (row[1] - 8) & 1) for row in expected)
     if len(paths) != 4:
         raise ValueError("branch polarity coverage is incomplete")
-    return {
-        "cycles": len(e.program),
-        "scratch_extent": e.top,
-        "issued": dict(Counter(engine for bundle in e.program for engine in bundle)),
-        "cases": cases + len(seeded_entries),
-        "paths": {str(k): v for k, v in paths.items()},
-    }
+    return {"cycles": len(e.program), "scratch_extent": e.top,
+            "issued": dict(Counter(engine for bundle in e.program for engine in bundle)),
+            "cases": cases + len(seeded_entries), "paths": {str(k): v for k, v in paths.items()}}
 
 
 def trace_entry(path, *, header, seed, donor=False):
@@ -385,35 +371,22 @@ def trace_entry(path, *, header, seed, donor=False):
     if m.mem[values] != final[values] or m.cycle != (861 if donor else 895):
         raise ValueError("capture failed frozen reference replay")
     if watched != m.nodes.keys() or any(
-        not TRUE_TAILS.intersection(m.tails.get((level - 1, item), ())) for level, item in watched
-    ):
+            not TRUE_TAILS.intersection(m.tails.get((level - 1, item), ())) for level, item in watched):
         raise ValueError("missing true tails or an original raw node load")
     cells = []
     for depth, item in sorted(watched):
         if item < WIDTH:
-            cells.append(
-                {"depth": depth, "item": item, "tail": m.tails[depth - 1, item], "raw_node": m.nodes[depth, item]}
-            )
+            cells.append({"depth": depth, "item": item, "tail": m.tails[depth - 1, item],
+                          "raw_node": m.nodes[depth, item]})
     coverage = {}
     for depth in LEVELS:
         formats = Counter(f"{load[1]}:{load[2]}" for (rid, _), load in m.nodes.items() if rid == depth)
-        coverage[depth] = {
-            "raw_loads": formats,
-            "distinct_tree_words": len({load[3] for (rid, _), load in m.nodes.items() if rid == depth}),
-        }
-    entry = (
-        tree.values,
-        [reference[8, item, "idx"] for item in range(WIDTH)],
-        [reference[8, item, "val"] ^ reference[8, item, "node_val"] for item in range(WIDTH)],
-    )
-    return {
-        "capture_sha256": digest,
-        "seed": seed,
-        "header": header,
-        "cycles": m.cycle,
-        "coverage": coverage,
-        "group_0": cells,
-    }, entry
+        coverage[depth] = {"raw_loads": formats, "distinct_tree_words": len({
+            load[3] for (rid, _), load in m.nodes.items() if rid == depth})}
+    entry = (tree.values, [reference[8, item, "idx"] for item in range(WIDTH)],
+             [reference[8, item, "val"] ^ reference[8, item, "node_val"] for item in range(WIDTH)])
+    return {"capture_sha256": digest, "seed": seed, "header": header, "cycles": m.cycle, "coverage": coverage,
+            "group_0": cells}, entry
 
 
 def prove():
@@ -442,7 +415,8 @@ def prove():
 
     left, right, a, b, c, d = z3.Ints("left right a b c d")
     solver = z3.Solver()
-    solver.add(255 <= left, left < right, right < 511, *(z3.And(0 <= x, x <= 1) for x in (a, b, c, d)))
+    solver.add(255 <= left, left < right, right < 511,
+               *(z3.And(0 <= x, x <= 1) for x in (a, b, c, d)))
     l9, r9 = 2 * left + 1 + a, 2 * right + 1 + b
     solver.add(z3.Or(l9 == r9, (2 * l9 + 1 + c) == (2 * r9 + 1 + d)))
     if solver.check() != z3.unsat:
@@ -455,21 +429,10 @@ def prove():
     def boolword(value):
         return z3.If(value, z3.BitVecVal(1, 32), z3.BitVecVal(0, 32))
 
-    binary = (
-        lambda a, b: a + b,
-        lambda a, b: a - b,
-        lambda a, b: a * b,
-        z3.UDiv,
-        cdiv,
-        lambda a, b: a ^ b,
-        lambda a, b: a & b,
-        lambda a, b: a | b,
-        lambda a, b: a << b,
-        z3.LShR,
-        z3.URem,
-        lambda a, b: boolword(z3.ULT(a, b)),
-        lambda a, b: boolword(a == b),
-    )
+    binary = (lambda a, b: a + b, lambda a, b: a - b, lambda a, b: a * b,
+              z3.UDiv, cdiv, lambda a, b: a ^ b, lambda a, b: a & b,
+              lambda a, b: a | b, lambda a, b: a << b, z3.LShR, z3.URem,
+              lambda a, b: boolword(z3.ULT(a, b)), lambda a, b: boolword(a == b))
     ternary = (lambda a, b, c: a * b + c, lambda a, b, c: z3.If(a != 0, b, c))
     checked = 0
     samples = (1, 2, 3, 8)
@@ -481,17 +444,14 @@ def prove():
                 expression = operation(*args)
                 solver = z3.Solver()
                 for left, right in product(samples, repeat=2):
-                    value = z3.substitute(expression, (lazy, z3.BitVecVal(left, 32)), (node, z3.BitVecVal(right, 32)))
+                    value = z3.substitute(expression, (lazy, z3.BitVecVal(left, 32)),
+                                          (node, z3.BitVecVal(right, 32)))
                     solver.add(value == (left ^ right ^ C5))
                 if solver.check() != z3.unsat:
                     raise ValueError(f"raw join not ruled out for {expression}")
                 checked += 1
-    return {
-        "identities": list(equalities),
-        "single_slot_raw_join_forms_excluded": checked,
-        "nonzero_word_test_set": samples,
-        "distinct_D8_roots_have_disjoint_descendants": True,
-    }
+    return {"identities": list(equalities), "single_slot_raw_join_forms_excluded": checked,
+            "nonzero_word_test_set": samples, "distinct_D8_roots_have_disjoint_descendants": True}
 
 
 def main():
@@ -526,23 +486,14 @@ def main():
         choices_for_group = [next(iter(row)) for row in plan["plan"]]
         if any(len(row) != 1 for row in plan["plan"]):
             raise ValueError("expected a homogeneous plan for replay")
-        row = {
-            "solver": plan["status"],
-            "paid_arithmetic_load_store_flow": plan["resources"],
-            "choices": [
-                {
-                    "groups": count,
-                    "choice": choice.__dict__ | {"work": choice.work.__dict__, "setup": choice.setup.__dict__},
-                }
-                for chosen in plan["plan"]
-                for choice, count in chosen.items()
-            ],
-            "replay": {},
-        }
+        row = {"solver": plan["status"], "paid_arithmetic_load_store_flow": plan["resources"],
+               "choices": [{"groups": count, "choice": choice.__dict__ | {
+                   "work": choice.work.__dict__, "setup": choice.setup.__dict__}}
+                           for chosen in plan["plan"] for choice, count in chosen.items()],
+               "replay": {}}
         for header in (7, 8):
-            row["replay"][header] = replay(
-                header, choices_for_group, args.cases, seeded_entries=entries, warm_levels=warm
-            )
+            row["replay"][header] = replay(header, choices_for_group, args.cases,
+                                           seeded_entries=entries, warm_levels=warm)
         report["profiles"][name] = row
     # Even granting temporary modification, the solver can choose the fixed minimum.
     unrestricted = select(boundary_pair(256))

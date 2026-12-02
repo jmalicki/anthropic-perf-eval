@@ -6,7 +6,6 @@ lane and round of the reference walk, and walks the adjusted-node operand back t
 producers. Prints, per round, the histogram of producer chains (opcode/engine/"mem-init")
 so the cost of producing node ^ C5 can be read off. Observation on one seed only.
 """
-
 from collections import Counter, defaultdict
 import argparse
 import json
@@ -43,8 +42,8 @@ def run(kernel, seed, depth):
     mem = fp.build_mem_image(tree, inputs)
     want = walk(tree, inputs)
     events = []  # (desc, inputs:list[event id or None], value)
-    sprov = {}  # scratch addr -> event id
-    mprov = {}  # mem addr -> event id
+    sprov = {}   # scratch addr -> event id
+    mprov = {}   # mem addr -> event id
     hits = []
     c5xors = []
 
@@ -96,9 +95,7 @@ def run(kernel, seed, depth):
             elif slot[0] == "vload":
                 a = core.scratch[slot[2]]
                 for i in range(fp.VLEN):
-                    self._pend_s[slot[1] + i] = self._ev(
-                        ("load", "vload"), [mprov.get(a + i, ("mem", a + i))], self.mem[a + i]
-                    )
+                    self._pend_s[slot[1] + i] = self._ev(("load", "vload"), [mprov.get(a + i, ("mem", a + i))], self.mem[a + i])
             else:
                 o = slot[3]
                 a = core.scratch[slot[2] + o]
@@ -114,14 +111,10 @@ def run(kernel, seed, depth):
         def flow(self, core, *slot):
             super().flow(core, *slot)
             if slot[0] == "select":
-                self._pend_s[slot[1]] = self._ev(
-                    ("flow", "select"), [sprov.get(s) for s in slot[2:5]], self.scratch_write[slot[1]]
-                )
+                self._pend_s[slot[1]] = self._ev(("flow", "select"), [sprov.get(s) for s in slot[2:5]], self.scratch_write[slot[1]])
             elif slot[0] == "vselect":
                 for i in range(fp.VLEN):
-                    self._pend_s[slot[1] + i] = self._ev(
-                        ("flow", "vselect"), [sprov.get(s + i) for s in slot[2:5]], self.scratch_write[slot[1] + i]
-                    )
+                    self._pend_s[slot[1] + i] = self._ev(("flow", "vselect"), [sprov.get(s + i) for s in slot[2:5]], self.scratch_write[slot[1] + i])
             elif slot[0] == "add_imm":
                 self._pend_s[slot[1]] = self._ev(("flow", "add_imm"), [sprov.get(slot[2])], self.scratch_write[slot[1]])
 

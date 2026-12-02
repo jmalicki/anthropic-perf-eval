@@ -85,7 +85,8 @@ def prove_envelope(donor):
         last_touch.update(dict.fromkeys(reads | event.may_write, tick))
     protected = words(0, INDICES)
     require(entry_index_reads == INITIAL_INDEX_READS, "unexpected initial index reads")
-    require(must_write & protected == may_write & protected == words(0, 256), "unexpected protected write envelope")
+    require(must_write & protected == may_write & protected == words(0, 256),
+            "unexpected protected write envelope")
     require(not (may_read | may_write) & SPILL_WORDS, "donor can access the spill region")
     return events, last_touch, may_read, may_write
 
@@ -112,12 +113,8 @@ def entry_loads(donor, events):
 
 
 def rebind_loads(
-    donor,
-    sites,
-    *,
-    spilled_homes=range(1200, 1320, 8),
-    resident_homes=range(1440, 1536, 8),
-    scratch_size=machine.SCRATCH_SIZE,
+    donor, sites, *, spilled_homes=range(1200, 1320, 8),
+    resident_homes=range(1440, 1536, 8), scratch_size=machine.SCRATCH_SIZE,
 ):
     """Rehome intact vector definitions, then compare every donor operand version."""
     issues, uses, _, mixed, operands = trace(donor)
@@ -148,7 +145,7 @@ def rebind_loads(
 
 
 def scratch_home(writes, live, lo, hi, width, exclude=()):
-    conflict = set.union(live[lo], *writes[lo : hi + 1]) | set(exclude)
+    conflict = set.union(live[lo], *writes[lo:hi + 1]) | set(exclude)
     for start in range(512, SCRATCH_ZERO - width + 1):
         if not words(start, width) & conflict:
             return start
@@ -162,44 +159,36 @@ def issue(bundle, engine, *slot):
 
 
 def initial_value_pointer(tape):
-    candidates = [slot[1] for slot in tape[0].get("load", ()) if slot[0] == "const" and slot[2] == VALUES + 8]
+    candidates = [slot[1] for slot in tape[0].get("load", ())
+                  if slot[0] == "const" and slot[2] == VALUES + 8]
     require(len(candidates) == 1, "missing unique initial pointer constant")
     return candidates[0]
 
 
 def construct(
-    donor,
-    events,
-    last_touch,
-    *,
-    spilled_homes=range(1200, 1320, 8),
-    resident_homes=range(1440, 1536, 8),
-    tail_homes=TAIL_HOME,
-    pointer_base=1320,
-    zero_word=SCRATCH_ZERO,
-    scratch_size=machine.SCRATCH_SIZE,
+    donor, events, last_touch, *,
+    spilled_homes=range(1200, 1320, 8), resident_homes=range(1440, 1536, 8), tail_homes=TAIL_HOME,
+    pointer_base=1320, zero_word=SCRATCH_ZERO, scratch_size=machine.SCRATCH_SIZE,
 ):
     sites = entry_loads(donor, events)
     tape = rebind_loads(
-        donor,
-        sites,
-        spilled_homes=spilled_homes,
-        resident_homes=resident_homes,
+        donor, sites, spilled_homes=spilled_homes, resident_homes=resident_homes,
         scratch_size=scratch_size,
     )
     added = [{} for _ in tape]
     inserted = {}
-    placed = {base: tape[tick][engine][slot][1] for base, (tick, engine, slot) in sites.items()}
+    placed = {base: tape[tick][engine][slot][1]
+              for base, (tick, engine, slot) in sites.items()}
 
     # Build spill pointers from the fixed header values loaded by the donor.
     ptr = pointer_base
     step, offset, d2, d4, d8 = range(ptr + 20, ptr + 25)
     header = placed[0]
-    issue(added[1], "alu", "-", step, initial_value_pointer(tape), header + 6)  # 2318 - 2310
-    issue(added[1], "alu", "*", offset, header + 3, header + 4)  # 10 * 7
+    issue(added[1], "alu", "-", step, initial_value_pointer(tape), header + 6)         # 2318 - 2310
+    issue(added[1], "alu", "*", offset, header + 3, header + 4) # 10 * 7
     issue(added[1], "alu", "+", d2, header, zero_word)
     issue(added[1], "alu", "+", d4, header, header)
-    issue(added[2], "alu", "+", ptr, header + 5, offset)  # 2054 + 70
+    issue(added[2], "alu", "+", ptr, header + 5, offset)       # 2054 + 70
     issue(added[2], "alu", "+", d8, d4, d4)
     for j, source, stride in ((1, 0, step), (2, 0, d2), (4, 0, d4)):
         issue(added[3], "alu", "+", ptr + j, ptr + source, stride)
@@ -210,7 +199,8 @@ def construct(
     for j, tick in zip(range(10, 20), [7] * 2 + [12] * 8, strict=True):
         issue(added[tick], "alu", "+", ptr + j, ptr + j - 8, d8)
 
-    spill_ticks = (3, 6, 11, 13, 14, None, None, 62, 63, 63, 64, 64, 65, 65, 74, 74, 79, 79, 80, 80)
+    spill_ticks = (3, 6, 11, 13, 14, None, None, 62, 63, 63,
+                   64, 64, 65, 65, 74, 74, 79, 79, 80, 80)
     for i, (base, tick) in enumerate(zip(SPILLED, spill_ticks, strict=True)):
         issue(inserted if tick is None else added[tick], "store", "vstore", ptr + i, placed[base])
     for lane, home in enumerate(tail_homes):
@@ -220,14 +210,13 @@ def construct(
     resident = [(base, placed[base], 8) for base in RESIDENT]
     resident += [(word, home, 1) for word, home in zip(TAIL, tail_homes, strict=True)]
     first_restore = 1 + max(last_touch[word] for base, _, width in resident for word in words(base, width))
-    flow_ticks = [k for k in range(first_restore, 789) if not tape[k].get("flow")][: len(resident)]
+    flow_ticks = [k for k in range(first_restore, 789) if not tape[k].get("flow")][:len(resident)]
     require(len(flow_ticks) == len(resident), "insufficient pointer slots for resident restores")
     middle = scratch_home(writes, live, flow_ticks[0], 785, len(resident))
     for i, ((base, source, width), tick) in enumerate(zip(resident, flow_ticks, strict=True)):
         issue(added[tick], "flow", "add_imm", middle + i, zero_word, base)
-        target = next(
-            k for k in range(tick + 1, 786) if len(tape[k].get("store", ())) + len(added[k].get("store", ())) < 2
-        )
+        target = next(k for k in range(tick + 1, 786)
+                      if len(tape[k].get("store", ())) + len(added[k].get("store", ())) < 2)
         issue(added[target], "store", "vstore" if width == 8 else "store", middle + i, source)
 
     # Generate regular spill-load pointers and the shifted restore addresses.
@@ -240,22 +229,17 @@ def construct(
     ready = [k for k in range(789, 858) if not tape[k].get("flow")]
     for i, tick in enumerate(ready[:8]):
         issue(added[tick], "flow", "add_imm", offsets + i, zero_word, 8 * i)
-    for tick, addr, value in zip(
-        ready[8:], (spill_scalar, stride_scalar, shift_scalar, restore7), (SPILL_START, 64, -2, 7), strict=True
-    ):
+    for tick, addr, value in zip(ready[8:], (spill_scalar, stride_scalar, shift_scalar, restore7),
+                                 (SPILL_START, 64, -2, 7), strict=True):
         issue(added[tick], "flow", "add_imm", addr, zero_word, value)
     issue(added[858], "valu", "vbroadcast", spill_bias, spill_scalar)
     issue(added[858], "valu", "vbroadcast", stride, stride_scalar)
     issue(added[859], "valu", "vbroadcast", shift, shift_scalar)
     pointer_adds = (
-        (859, spill0, offsets, spill_bias),
-        (859, offsets1, offsets, stride),
-        (860, spill1, offsets1, spill_bias),
-        (864, offsets2, offsets1, stride),
-        (866, spill2, offsets2, spill_bias),
-        (867, restore0, offsets, shift),
-        (868, restore1, offsets1, shift),
-        (870, restore2, offsets2, shift),
+        (859, spill0, offsets, spill_bias), (859, offsets1, offsets, stride),
+        (860, spill1, offsets1, spill_bias), (864, offsets2, offsets1, stride),
+        (866, spill2, offsets2, spill_bias), (867, restore0, offsets, shift),
+        (868, restore1, offsets1, shift), (870, restore2, offsets2, shift),
     )
     for tick, dest, a, b in pointer_adds:
         issue(added[tick], "valu", "+", dest, a, b)
@@ -298,29 +282,19 @@ class SavedWord:
 
 
 def verify(
-    donor,
-    schedule,
-    *,
-    spilled_homes=range(1200, 1320, 8),
-    resident_homes=range(1440, 1536, 8),
-    scratch_size=machine.SCRATCH_SIZE,
+    donor, schedule, *, spilled_homes=range(1200, 1320, 8),
+    resident_homes=range(1440, 1536, 8), scratch_size=machine.SCRATCH_SIZE,
 ):
     """Recompute the donor proof and check the wrapper by entry-word provenance."""
     events, last_touch, _, _ = prove_envelope(donor)
     sites = entry_loads(donor, events)
     tape = schedule.donor
     expected_tape = rebind_loads(
-        donor,
-        sites,
-        spilled_homes=spilled_homes,
-        resident_homes=resident_homes,
+        donor, sites, spilled_homes=spilled_homes, resident_homes=resident_homes,
         scratch_size=scratch_size,
     )
     require(tape == expected_tape, "unexpected change to donor instructions")
-    require(
-        analyze(tape, abstract_entry(), scratch_size=scratch_size) == events,
-        "relocation changed the donor address envelope",
-    )
+    require(analyze(tape, abstract_entry(), scratch_size=scratch_size) == events, "relocation changed the donor address envelope")
     require(len(schedule.added) == len(tape), "missing donor bundles")
     writes, live = scratch_liveness(tape)
     snapshots = {}
@@ -335,12 +309,13 @@ def verify(
     spill: dict[int, SavedWord] = {}
     covered = set()
     expected_spill = dict(zip(BACKUPS, SPILLED, strict=True))
-    movable_spill_homes = {
-        base: tape[tick][engine][slot][1] for base in SPILLED[5:] for tick, engine, slot in (sites[base],)
-    }
+    movable_spill_homes = {base: tape[tick][engine][slot][1]
+                           for base in SPILLED[5:] for tick, engine, slot in (sites[base],)}
     # A dead native version can still overwrite a frame snapshot before its spill.
     spill_versions = {
-        (home + lane, SavedWord(base + lane)) for base, home in movable_spill_homes.items() for lane in range(8)
+        (home + lane, SavedWord(base + lane))
+        for base, home in movable_spill_homes.items()
+        for lane in range(8)
     }
     overwritten_spills = set()
 
@@ -355,10 +330,8 @@ def verify(
         conflict = live[tick + 1] | writes[tick] if native else live[min(tick, len(tape))]
         for engine, slots in bundle.items():
             native_slots = len(tape[tick].get(engine, ())) if native else 0
-            require(
-                len(slots) + native_slots <= machine.SLOT_LIMITS[engine],
-                f"{engine} issue capacity exceeded at donor boundary {tick}",
-            )
+            require(len(slots) + native_slots <= machine.SLOT_LIMITS[engine],
+                    f"{engine} issue capacity exceeded at donor boundary {tick}")
             for op, *args in slots:
                 destinations, sources = slot_effects(engine, [op, *args])
                 for base, width in destinations + sources:
@@ -394,28 +367,25 @@ def verify(
                 elif engine == "store" and op in {"store", "vstore"}:
                     base = numeric(scratch[args[0]])
                     width = 8 if op == "vstore" else 1
-                    payload = scratch[args[1] : args[1] + width]
+                    payload = scratch[args[1]:args[1] + width]
                     if base in expected_spill:
                         source = expected_spill[base]
                         expected = [SavedWord(source + i) for i in range(width)]
-                        if (
-                            width == 8
-                            and args[1] == movable_spill_homes.get(source)
-                            and payload != expected
-                            and any((args[1] + lane, word) in overwritten_spills for lane, word in enumerate(expected))
-                        ):
+                        if (width == 8 and args[1] == movable_spill_homes.get(source)
+                                and payload != expected
+                                and any((args[1] + lane, word) in overwritten_spills
+                                        for lane, word in enumerate(expected))):
                             raise ScratchClobber(f"scratch clobber of spill at donor boundary {tick}")
-                        require(width == 8 and payload == expected, f"spill stores the wrong entry words at {base}")
+                        require(width == 8 and payload == expected,
+                                f"spill stores the wrong entry words at {base}")
                         require(not words(base) & (spill.keys() | spills.keys()), f"duplicate spill at {base}")
                         spills.update(zip(range(base, base + width), payload, strict=True))
                     else:
                         cells = words(base, width)
                         require(cells <= words(0, 256), f"restore outside protected run at {base}")
                         require(all(tick > last_touch[word] for word in cells), f"early restore at {base}")
-                        require(
-                            payload == [SavedWord(base + i) for i in range(width)],
-                            f"restore has wrong entry words at {base}",
-                        )
+                        require(payload == [SavedWord(base + i) for i in range(width)],
+                                f"restore has wrong entry words at {base}")
                         covered.update(cells)
                 else:
                     raise FrameError(f"unsupported wrapper instruction {engine}.{op}")
@@ -489,11 +459,8 @@ def benchmark_entry(seed):
 def replay(tape, seeds):
     layout = Layout("frozen7", IMAGE_SIZE, {}, ((0, IMAGE_SIZE),))
     frame = FragmentMemory(
-        reads={
-            "header_tree": WordRegion(0, INDICES),
-            "values": WordRegion(VALUES, 256),
-            "known_zero_indices": WordRegion(min(INITIAL_INDEX_READS), len(INITIAL_INDEX_READS)),
-        },
+        reads={"header_tree": WordRegion(0, INDICES), "values": WordRegion(VALUES, 256),
+               "known_zero_indices": WordRegion(min(INITIAL_INDEX_READS), len(INITIAL_INDEX_READS))},
         writes={"values": WordRegion(VALUES, 256)},
         borrowed=(WordRegion(0, 256),),
         disposable=(WordRegion(INDICES, 256),),
@@ -501,7 +468,8 @@ def replay(tape, seeds):
     samples = []
     for seed in seeds:
         entry = benchmark_entry(seed)
-        require(len(entry) == IMAGE_SIZE and tuple(entry[: len(HEADER)]) == HEADER, "unexpected frozen7 memory layout")
+        require(len(entry) == IMAGE_SIZE and tuple(entry[:len(HEADER)]) == HEADER,
+                "unexpected frozen7 memory layout")
         require(not any(entry[INDICES:VALUES]), "benchmark reference requires all-zero initial indices")
         expected = list(machine.reference_kernel2(entry.copy(), {}))[-1]
         for perturb in (False, True):
@@ -509,19 +477,16 @@ def replay(tape, seeds):
             if perturb:
                 for word in words(INDICES, 256) - INITIAL_INDEX_READS:
                     image[word] = ((word + seed + 1) * 0x9E3779B9) & MASK
-            require(
-                all(image[word] == 0 for word in INITIAL_INDEX_READS),
-                "candidate requires the four entry indices to be zero",
-            )
+            require(all(image[word] == 0 for word in INITIAL_INDEX_READS),
+                    "candidate requires the four entry indices to be zero")
             resolved = frame.resolve(layout, image)
             simulator = AccessMachine(image, tape)
             simulator.run()
             require(simulator.cycle == len(tape), "concrete runtime differs from the schedule")
             resolved.check_accesses(simulator.accesses)
             resolved.check(image, simulator.mem, {"values": expected[VALUES:]})
-            require(
-                memory_matches(simulator.mem, expected, INDICES, VALUES, True), "native values-only memory mismatch"
-            )
+            require(memory_matches(simulator.mem, expected, INDICES, VALUES, True),
+                    "native values-only memory mismatch")
             samples.append(simulator.cycle)
     return samples
 
@@ -547,31 +512,18 @@ def main():
     tape = materialize(schedule)
     samples = replay(tape, (*SEEDS, *range(args.seeds)))
     if args.emit is not None:
-        kernel = {"forest_height": 10, "batch_size": 256, "rounds": 16, "values_only": True, "instrs": tape}
+        kernel = {"forest_height": 10, "batch_size": 256, "rounds": 16,
+                  "values_only": True, "instrs": tape}
         write_new_or_equal(args.emit, json.dumps(kernel, separators=(",", ":")).encode())
-    print(
-        json.dumps(
-            {
-                "donor_cycles": len(donor),
-                "cycles": len(tape),
-                "within_body": 1,
-                "suffix": len(schedule.suffix),
-                "extra": counts([schedule.inserted, *schedule.added, *schedule.suffix]),
-                "coissued": counts(schedule.added),
-                "validated_samples": len(samples),
-                "sample_cycles": sorted(set(samples)),
-                "donor_read_envelope": runs(reads),
-                "donor_write_envelope": runs(writes),
-                "spill_region": runs(SPILL_WORDS),
-                "scratch_cut": {
-                    "donor_bundle": 433,
-                    "free_words": sum(hi - lo for lo, hi in cut),
-                    "free_vector_spans": sum((hi - lo) // machine.VLEN for lo, hi in cut),
-                },
-            },
-            sort_keys=True,
-        )
-    )
+    print(json.dumps({
+        "donor_cycles": len(donor), "cycles": len(tape), "within_body": 1, "suffix": len(schedule.suffix),
+        "extra": counts([schedule.inserted, *schedule.added, *schedule.suffix]),
+        "coissued": counts(schedule.added), "validated_samples": len(samples),
+        "sample_cycles": sorted(set(samples)), "donor_read_envelope": runs(reads),
+        "donor_write_envelope": runs(writes), "spill_region": runs(SPILL_WORDS),
+        "scratch_cut": {"donor_bundle": 433, "free_words": sum(hi - lo for lo, hi in cut),
+                        "free_vector_spans": sum((hi - lo) // machine.VLEN for lo, hi in cut)},
+    }, sort_keys=True))
 
 
 if __name__ == "__main__":

@@ -210,18 +210,15 @@ def bank_route(handoff=False):
     return kernel
 
 
-def schedule(
-    kernel, caps, seconds, *, final_forms=None, workers=8, issue_window=None, input_windows=None, output_windows=None
-):
+def schedule(kernel, caps, seconds, *, final_forms=None, workers=8,
+             issue_window=None, input_windows=None, output_windows=None):
     """Joint native choice, conditional DCE, lane readiness and resource scheduling.
 
     The optional port bounds are inclusive absolute issue cycles. An input bound
     constrains each read. An output bound constrains the writer, whose value is
     visible from the next cycle. The returned span is measured from the anchor.
     """
-    from ortools.sat.python import (
-        cp_model,
-    )  # lazy: OR-Tools must not load at import (tests/test_no_toplevel_ortools.py)
+    from ortools.sat.python import cp_model  # lazy: OR-Tools must not load at import (tests/test_no_toplevel_ortools.py)
 
     model = cp_model.CpModel()
     input_windows = input_windows or {}
@@ -232,7 +229,8 @@ def schedule(
         raise ValueError("timing bounds must refer to declared input or output lanes")
     if issue_window is None:
         start = 0
-        releases = (first for windows in (input_windows, output_windows) for first, _ in windows.values())
+        releases = (first for windows in (input_windows, output_windows)
+                    for first, _ in windows.values())
         latest_release = max(0, max(releases, default=0))
         # Idle bundles at or after the last release can be removed without
         # breaking unit dependencies or port bounds.
@@ -242,8 +240,7 @@ def schedule(
     makespan = model.new_int_var(start + 1, stop, "finish")
     readiness = {
         word: model.new_int_var(start + 1, stop, f"ready:{word}")
-        for site in kernel.choices
-        for word in site.out.words()
+        for site in kernel.choices for word in site.out.words()
     }
     if output_windows.keys() - readiness.keys():
         raise ValueError("an output write window requires a fragment writer for that lane")
@@ -256,13 +253,16 @@ def schedule(
     for site in kernel.choices:
         name = site.out.value
         used[name] = model.new_bool_var(f"needed:{name}")
-        options = site.forms if name not in final_forms else {final_forms[name]: site.forms[final_forms[name]]}
+        options = site.forms if name not in final_forms else {
+            final_forms[name]: site.forms[final_forms[name]]
+        }
         selected = []
         for form, ops in options.items():
             alt = (name, form)
             chosen = model.new_bool_var(f"{name}.{form}")
             selected.append(chosen)
-            clocks = [model.new_int_var(start, stop - 1, f"{name}.{form}:{i}") for i in range(len(ops))]
+            clocks = [model.new_int_var(start, stop - 1, f"{name}.{form}:{i}")
+                      for i in range(len(ops))]
             candidates[alt] = chosen, list(zip(clocks, ops, strict=True))
             writers = {}
             for time, op in candidates[alt][1]:
@@ -273,14 +273,9 @@ def schedule(
             external = set()
             for time, op in candidates[alt][1]:
                 model.add(time + 1 <= makespan).only_enforce_if(chosen)
-                intervals[op.engine].append(
-                    model.new_optional_fixed_size_interval_var(
-                        time,
-                        1,
-                        chosen,
-                        f"slot:{time.name}",
-                    )
-                )
+                intervals[op.engine].append(model.new_optional_fixed_size_interval_var(
+                    time, 1, chosen, f"slot:{time.name}",
+                ))
                 external_words = set()
                 internal_clocks = set()
                 for port in op.args:
@@ -331,11 +326,8 @@ def schedule(
             result["lower"] = int(solver.best_objective_bound)
         return result, None
     result["lower"] = int(solver.best_objective_bound) - start
-    selected = {
-        alt: [(solver.value(t), op) for t, op in timed]
-        for alt, (chosen, timed) in candidates.items()
-        if solver.value(chosen)
-    }
+    selected = {alt: [(solver.value(t), op) for t, op in timed]
+                for alt, (chosen, timed) in candidates.items() if solver.value(chosen)}
     result["cycles"] = solver.value(makespan) - start
     return result, selected
 
@@ -344,11 +336,8 @@ def warm_layout(pointer=1, state=9, predicate=17, parent_xor=25, child=33):
     """Pin the five warm ABI ranges to even lanes of eight-word blocks."""
     pins = {}
     reserved = set()
-    for base, port in zip(
-        (pointer, state, predicate, parent_xor, child),
-        (PACKETS, PARENT_STATE, BRANCH, "parent_xor", "child"),
-        strict=True,
-    ):
+    for base, port in zip((pointer, state, predicate, parent_xor, child),
+                          (PACKETS, PARENT_STATE, BRANCH, "parent_xor", "child"), strict=True):
         reserved.update(range(base, base + VLEN))
         for i in range(PACKET_COUNT):
             word = (port, i) if port in (PACKETS, PARENT_STATE, BRANCH) else (f"{port}_{i}", 0)
@@ -369,9 +358,8 @@ def allocate(sizes, layout):
             continue
         if mapped:
             raise ValueError(f"partial scratch pinning of {name}")
-        base = next(
-            (base for base in range(SCRATCH_SIZE - width + 1) if occupied.isdisjoint(range(base, base + width))), None
-        )
+        base = next((base for base in range(SCRATCH_SIZE - width + 1)
+                     if occupied.isdisjoint(range(base, base + width))), None)
         if base is None:
             raise ValueError(f"cannot allocate {name} within {SCRATCH_SIZE} scratch words")
         block = range(base, base + width)
@@ -394,9 +382,7 @@ def allocate_warm_lifetimes(lifetimes, budget, seconds, layout=None, *, independ
     A caller may identify independently addressed scalar result words even
     when they share a logical choice with other results.
     """
-    from ortools.sat.python import (
-        cp_model,
-    )  # lazy: OR-Tools must not load at import (tests/test_no_toplevel_ortools.py)
+    from ortools.sat.python import cp_model  # lazy: OR-Tools must not load at import (tests/test_no_toplevel_ortools.py)
 
     model = cp_model.CpModel()
     abi, _ = warm_layout()
@@ -450,11 +436,13 @@ def allocate_warm_lifetimes(lifetimes, budget, seconds, layout=None, *, independ
     return {(ZERO, 0): 0, **{word: solver.value(place) for word, place in places.items()}}
 
 
-def compile_bundles(kernel, plan, caps, cycles, layout=None, scratch_budget=None, seconds=30, *, independent_words=()):
+def compile_bundles(kernel, plan, caps, cycles, layout=None, scratch_budget=None, seconds=30,
+                    *, independent_words=()):
     """Assign disjoint scratch slices and check issue/precedence before ISA replay."""
     ops = [(time, op) for timed in plan.values() for time, op in timed]
     sizes = {name: len(values) for name, values in kernel.inputs.items()}
-    writers = {word: -1 for name, values in kernel.inputs.items() for word in Port(name, len(values)).words()}
+    writers = {word: -1 for name, values in kernel.inputs.items()
+               for word in Port(name, len(values)).words()}
     for time, op in ops:
         if op.out.width:
             sizes[op.out.value] = max(sizes.get(op.out.value, 0), op.out.offset + op.out.width)
@@ -477,11 +465,9 @@ def compile_bundles(kernel, plan, caps, cycles, layout=None, scratch_budget=None
         if time >= 0 or word in last_read:
             commit = time + 1
             lifetimes[word] = (commit, max(commit + 1, last_read.get(word, -1) + 1))
-    addresses = (
-        allocate(sizes, layout)
-        if scratch_budget is None
-        else allocate_warm_lifetimes(lifetimes, scratch_budget, seconds, layout, independent_words=independent_words)
-    )
+    addresses = (allocate(sizes, layout) if scratch_budget is None else
+                 allocate_warm_lifetimes(lifetimes, scratch_budget, seconds, layout,
+                                         independent_words=independent_words))
     allocations = defaultdict(list)
     for word, interval in lifetimes.items():
         allocations[addresses[word]].append(interval)
@@ -498,9 +484,8 @@ def compile_bundles(kernel, plan, caps, cycles, layout=None, scratch_budget=None
     scratch = {
         "extent_words": max(allocations) + 1,
         "touched_words": len(allocations),
-        "peak_live_words": max(
-            sum(writers[word] < boundary <= read for word, read in last_read.items()) for boundary in range(cycles + 1)
-        ),
+        "peak_live_words": max(sum(writers[word] < boundary <= read for word, read in last_read.items())
+                               for boundary in range(cycles + 1)),
     }
     return bundles, addresses, scratch
 
@@ -560,12 +545,8 @@ def check_warm_packet(kernel, bundles, addresses, cases):
         if actual != roots + children:
             raise ValueError(f"warm packet replay failed on case {case}: {actual}")
         if example is None:
-            example = {
-                **inputs,
-                "packet_words": [memory[p : p + VLEN] for p in pointers],
-                "parent_xors": roots,
-                "selected_children": children,
-            }
+            example = {**inputs, "packet_words": [memory[p:p + VLEN] for p in pointers],
+                       "parent_xors": roots, "selected_children": children}
     return example
 
 
@@ -585,8 +566,8 @@ def check_bank_route(kernel, bundles, addresses, cases):
             inputs.update({BANK_ORIGIN: [base], COVER: cover})
             start = base - 1 + (h[0] & 1)
             writable = range(start, start + VLEN)
-            expected_memory[start : start + VLEN] = cover
-        (actual,) = replay(kernel, bundles, addresses, memory, inputs, (), writable, expected_memory)
+            expected_memory[start:start + VLEN] = cover
+        actual, = replay(kernel, bundles, addresses, memory, inputs, (), writable, expected_memory)
         expected = tuple(v ^ (right if v & 1 else left) for v, left, right in zip(h, l, r, strict=True))
         if actual != expected:
             raise ValueError(f"bank route replay failed on case {case}: {actual}")
@@ -606,18 +587,8 @@ BENCHMARKS = {
 }
 
 
-def run(
-    benchmark,
-    profile,
-    seconds,
-    cases,
-    *,
-    workers=8,
-    final_forms=None,
-    emit_program=False,
-    layout=None,
-    scratch_budget=None,
-):
+def run(benchmark, profile, seconds, cases, *, workers=8, final_forms=None, emit_program=False,
+        layout=None, scratch_budget=None):
     build, check = BENCHMARKS[benchmark]
     kernel = build()
     caps = PROFILES[profile]
@@ -626,9 +597,8 @@ def run(
     if plan is None:
         return result
     try:
-        bundles, addresses, scratch = compile_bundles(
-            kernel, plan, caps, result["cycles"], layout=layout, scratch_budget=scratch_budget, seconds=seconds
-        )
+        bundles, addresses, scratch = compile_bundles(kernel, plan, caps, result["cycles"], layout=layout,
+                                                      scratch_budget=scratch_budget, seconds=seconds)
     except ScratchPlacementError as exc:
         result["unplaced_cycles"] = result.pop("cycles")
         result["placement_status"] = exc.status
@@ -645,13 +615,11 @@ def run(
     if emit_program:
         result["program"] = {
             "bundles": bundles,
-            "scratch_inputs": {
-                name: {"addresses": [addresses[word] for word in Port(name, len(values)).words()], "default": values}
-                for name, values in kernel.inputs.items()
-            },
-            "scratch_outputs": [
-                {"name": port.value, "addresses": [addresses[word] for word in port.words()]} for port in kernel.outputs
-            ],
+            "scratch_inputs": {name: {"addresses": [addresses[word] for word in Port(name, len(values)).words()],
+                                      "default": values}
+                               for name, values in kernel.inputs.items()},
+            "scratch_outputs": [{"name": port.value, "addresses": [addresses[word] for word in port.words()]}
+                                for port in kernel.outputs],
         }
     return result
 
@@ -676,19 +644,10 @@ def main():
     if args.scratch_budget is not None and not 1 <= args.scratch_budget <= SCRATCH_SIZE:
         parser.error(f"--scratch-budget must be in 1..{SCRATCH_SIZE}")
     profiles = PROFILES if args.profile == "both" else (args.profile,)
-    result = {
-        profile: run(
-            args.benchmark,
-            profile,
-            args.seconds,
-            args.cases,
-            workers=args.workers,
-            emit_program=args.emit_program,
-            layout=warm_layout() if args.stride_two else None,
-            scratch_budget=args.scratch_budget,
-        )
-        for profile in profiles
-    }
+    result = {profile: run(args.benchmark, profile, args.seconds, args.cases, workers=args.workers,
+                           emit_program=args.emit_program, layout=warm_layout() if args.stride_two else None,
+                           scratch_budget=args.scratch_budget)
+              for profile in profiles}
     report = json.dumps(result, indent=2) + "\n"
     if args.out:
         args.out.write_text(report)

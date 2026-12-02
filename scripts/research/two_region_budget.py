@@ -27,12 +27,8 @@ def difference(left, right):
 
 def resources(row, pooled):
     if pooled:
-        return {
-            "arith": row["alu"] + VLEN * row["valu"],
-            "load": row["load"],
-            "store": row["store"],
-            "flow": row["flow"],
-        }
+        return {"arith": row["alu"] + VLEN * row["valu"], "load": row["load"],
+                "store": row["store"], "flow": row["flow"]}
     return {engine: row[engine] for engine in CAPACITY}
 
 
@@ -65,23 +61,22 @@ def budget_cover(covers, path_rows, setup_users, *, required=(), pooled, target)
 
     capacity = resources(CAPACITY, pooled)
     switches = selected | setups
-    if any(
-        set(row) != {"exterior", *switches} or any(row[name][e] < 0 for name in row for e in CAPACITY)
-        for row in path_rows.values()
-    ):
+    if any(set(row) != {"exterior", *switches} or
+           any(row[name][e] < 0 for name in row for e in CAPACITY)
+           for row in path_rows.values()):
         raise ValueError("incomplete or negative path budget")
     expressions = {
         path: {
-            engine: resources(rows["exterior"], pooled)[engine]
-            + sum(resources(rows[name], pooled)[engine] * switch for name, switch in switches.items())
+            engine: resources(rows["exterior"], pooled)[engine] +
+            sum(resources(rows[name], pooled)[engine] * switch
+                for name, switch in switches.items())
             for engine in capacity
         }
         for path, rows in path_rows.items()
     }
     conservative_limit = max(
         (sum(resources(row, pooled)[e] for row in rows.values()) + cap - 1) // cap
-        for rows in path_rows.values()
-        for e, cap in capacity.items()
+        for rows in path_rows.values() for e, cap in capacity.items()
     )
     horizon = model.NewIntVar(0, conservative_limit, "cycle_count_floor")
     for row in expressions.values():
@@ -93,19 +88,16 @@ def budget_cover(covers, path_rows, setup_users, *, required=(), pooled, target)
     status = solver.Solve(model)
     if status != cp_model.OPTIMAL:
         return {"status": solver.StatusName(status)}
-    issue_rows = {
-        path: {engine: solver.Value(expr) for engine, expr in row.items()} for path, row in expressions.items()
-    }
+    issue_rows = {path: {engine: solver.Value(expr) for engine, expr in row.items()}
+                  for path, row in expressions.items()}
     bound = solver.Value(horizon)
     return {
-        "status": solver.StatusName(status),
-        "cycle_count_floor": bound,
+        "status": solver.StatusName(status), "cycle_count_floor": bound,
         "at_target": "count-feasible" if bound <= target else "count-infeasible",
         "cover": [name for name, var in selected.items() if solver.Value(var)],
         "per_path": issue_rows,
-        "slack_at_target": {
-            engine: min(cap * target - row[engine] for row in issue_rows.values()) for engine, cap in capacity.items()
-        },
+        "slack_at_target": {engine: min(cap * target - row[engine] for row in issue_rows.values())
+                            for engine, cap in capacity.items()},
     }
 
 
@@ -115,21 +107,13 @@ def shallow_matches(run, native):
     matches = []
     for row in run["late_load_sites"]:
         nodes = [word["tree_word"] for word in row["words"]]
-        if (
-            row["opcode"] == "vload"
-            and not row["shared_with_deep"]
-            and len(nodes) == VLEN
-            and None not in nodes
-            and nodes == list(range(nodes[0], nodes[0] + VLEN))
-            and tuple(nodes) in raw_spans
-        ):
-            matches.append(
-                {
-                    "donor_site": row["issue"],
-                    "native_site": raw_spans[tuple(nodes)],
-                    "first_tree_word": nodes[0],
-                }
-            )
+        if (row["opcode"] == "vload" and not row["shared_with_deep"] and len(nodes) == VLEN
+                and None not in nodes and nodes == list(range(nodes[0], nodes[0] + VLEN))
+                and tuple(nodes) in raw_spans):
+            matches.append({
+                "donor_site": row["issue"], "native_site": raw_spans[tuple(nodes)],
+                "first_tree_word": nodes[0],
+            })
     return matches
 
 
@@ -140,16 +124,14 @@ def screen(audit, deep, native, observed, *, horizon, woven, splice_group=None):
     groups = set(late_groups)
     if splice_group is not None:
         groups.add(splice_group)
-    baseline = {group: observed["per_group"][str(group)]["through_r15_prehash"] for group in sorted(groups)}
+    baseline = {group: observed["per_group"][str(group)]["through_r15_prehash"]
+                for group in sorted(groups)}
     for cost in baseline.values():
         exterior = difference(exterior, cost)
 
     def ports(group):
-        return tuple(
-            Port(f"hash-input:{round_}:{group}:{lane}", "exact-prehash-word")
-            for round_ in (14, 15)
-            for lane in range(VLEN)
-        )
+        return tuple(Port(f"hash-input:{round_}:{group}:{lane}", "exact-prehash-word")
+                     for round_ in (14, 15) for lane in range(VLEN))
 
     deep_port = (
         *(Port(f"D{depth}:256-prehash-words", "exact-prehash-words") for depth in range(5, 10)),
@@ -171,9 +153,8 @@ def screen(audit, deep, native, observed, *, horizon, woven, splice_group=None):
         match = overlap_rows[run["seed"]]["original_word_overlaps"]
         exact_deep[run["seed"]] = sum(bool(row["covering_native_slots"]) for row in match)
     combined = ("861-deep", "861-packed")
-    joint_only = combined + (
-        (f"native:{splice_group}",) if splice_group is not None and splice_group not in late_groups else ()
-    )
+    joint_only = combined + ((f"native:{splice_group}",)
+                             if splice_group is not None and splice_group not in late_groups else ())
     shared_id = "shared-861-issues"
 
     def scenario(*, assumed_deficit=None, repacked=False, use_shallow=True, adapters=False):
@@ -197,9 +178,8 @@ def screen(audit, deep, native, observed, *, horizon, woven, splice_group=None):
                 late_donor["load"] -= len(shallow[seed])
             if repacked:
                 shared_loads = [load for load in run["late_load_sites"] if load["shared_with_deep"]]
-                if any(
-                    not site["words"] or any(word["writer"] is None for word in site["words"]) for site in shared_loads
-                ):
+                if any(not site["words"] or any(word["writer"] is None for word in site["words"])
+                       for site in shared_loads):
                     raise ValueError("optimistic written-version grant cannot cover a shared LOAD")
                 # At the repacked point these shared written-version reads are
                 # free for the joint cover, as in the D5 raw-cover lower bound.
@@ -222,19 +202,13 @@ def screen(audit, deep, native, observed, *, horizon, woven, splice_group=None):
         return by_path
 
     def solve(rows, required=()):
-        return {
-            kind: budget_cover(
-                covers, rows, {shared_id: combined}, required=required, pooled=(kind == "pooled"), target=horizon
-            )
-            for kind in ("pooled", "fixed_binding")
-        }
+        return {kind: budget_cover(covers, rows, {shared_id: combined}, required=required,
+                                   pooled=(kind == "pooled"), target=horizon)
+                for kind in ("pooled", "fixed_binding")}
 
     return {
-        "target": horizon,
-        "header": native["native"]["header"],
-        "woven": woven,
-        "deep_raw_reuse": exact_deep,
-        "late_raw_reuse": shallow,
+        "target": horizon, "header": native["native"]["header"], "woven": woven,
+        "deep_raw_reuse": exact_deep, "late_raw_reuse": shallow,
         "deep_alone": solve(scenario(), ("861-deep", *(f"native:{group}" for group in groups))),
         "optional_literal": solve(scenario()),
         "joint_literal": solve(scenario(), joint_only),
@@ -257,8 +231,7 @@ def screen(audit, deep, native, observed, *, horizon, woven, splice_group=None):
         },
         "native_splice_with_deep": (
             solve(scenario(), ("861-deep", "native-902-splice", *(f"native:{group}" for group in late_groups)))
-            if splice_group is not None and splice_group not in late_groups
-            else None
+            if splice_group is not None and splice_group not in late_groups else None
         ),
     }
 
@@ -270,11 +243,11 @@ def main():
     parser.add_argument("raw_load_overlap", type=Path)
     parser.add_argument("native_prefix")
     parser.add_argument("--woven", action="store_true")
-    parser.add_argument("--splice-group", type=int, help="optional measured #196 group, for the matching portable tape")
+    parser.add_argument("--splice-group", type=int,
+                        help="optional measured #196 group, for the matching portable tape")
     args = parser.parse_args()
-    audit, budget, overlap = (
-        json.loads(path.read_bytes()) for path in (args.path_audit, args.deep_budget, args.raw_load_overlap)
-    )
+    audit, budget, overlap = (json.loads(path.read_bytes()) for path in
+                              (args.path_audit, args.deep_budget, args.raw_load_overlap))
     deep = budget["guarded"][str(overlap["native"]["header"])] if args.woven else budget["graded"]
     if audit["instruction_sha256"] != PINS[861] or overlap["instruction_sha256"] != PINS[861]:
         raise ValueError("both receipts must describe the pinned public 861 donor")
@@ -283,17 +256,13 @@ def main():
             raise ValueError("raw-word matches refer to a different native capture")
     path_seeds = {row["seed"] for row in audit["public"]}
     setup_seeds = {row["seed"] for row in overlap["comparison"]}
-    if (
-        not path_seeds
-        or path_seeds != setup_seeds
-        or len(path_seeds) != len(audit["public"])
-        or len(setup_seeds) != len(overlap["comparison"])
-    ):
+    if (not path_seeds or path_seeds != setup_seeds
+            or len(path_seeds) != len(audit["public"])
+            or len(setup_seeds) != len(overlap["comparison"])):
         raise ValueError("path and setup receipts need the same unique seeds")
     if args.splice_group is not None and (
-        args.woven
-        or args.splice_group != NATIVE_902_GROUP
-        or audit["native_dispatch_input_sha256"] != [deep["kernel_sha256"], NATIVE_902_SHA]
+        args.woven or args.splice_group != NATIVE_902_GROUP or
+        audit["native_dispatch_input_sha256"] != [deep["kernel_sha256"], NATIVE_902_SHA]
     ):
         raise ValueError("the measured splice only belongs to its pinned portable image and group")
     observed = audit["native"][args.native_prefix]
@@ -301,20 +270,9 @@ def main():
         raise ValueError("late cut refers to a different native capture")
     if args.woven and not observed["woven_late_slot_changes_disjoint"]:
         raise ValueError("woven edits have not been checked against this late cut")
-    print(
-        json.dumps(
-            screen(
-                audit,
-                deep,
-                overlap,
-                observed,
-                horizon=budget["horizon"],
-                woven=args.woven,
-                splice_group=args.splice_group,
-            ),
-            indent=2,
-        )
-    )
+    print(json.dumps(screen(audit, deep, overlap, observed,
+                            horizon=budget["horizon"], woven=args.woven,
+                            splice_group=args.splice_group), indent=2))
 
 
 if __name__ == "__main__":

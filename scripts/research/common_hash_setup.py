@@ -84,7 +84,7 @@ def providers(ledger, scope):
         inputs = ledger.capture["operand_versions"][consumer]
         known = [(p, v) for p in inputs if p is not None and (v := evaluate(p)) is not None]
         if scope == "middle":
-            coefficient, bias = (33, 0xE9F8CC1D) if "merged FMA 33" in labels else (16896, 0xACCF6200)
+            coefficient, bias = (33, 0xe9f8cc1d) if "merged FMA 33" in labels else (16896, 0xaccf6200)
             if sorted(v for _, v in known) != sorted((coefficient, bias)):
                 raise ValueError("an affine operand was not a proven constant")
             pattern[consumer[:3]].append(coefficient)
@@ -100,12 +100,8 @@ def providers(ledger, scope):
 
 def standalone(ledger, scope):
     edges, cone, pattern = providers(ledger, scope)
-    return {
-        "operand_versions": len({p for p, _ in edges}),
-        "consumer_word_edges": len(edges),
-        "gross": work(physical(cone)),
-        "pool": {str(key): count for key, count in pattern.items()},
-    }
+    return {"operand_versions": len({p for p, _ in edges}), "consumer_word_edges": len(edges),
+            "gross": work(physical(cone)), "pool": {str(key): count for key, count in pattern.items()}}
 
 
 def private_native(ledger, edges, cone, excluded, reserved):
@@ -132,20 +128,11 @@ def analyze(public, woven, uniform, cuts, startup, seeds):
             dce = startup["trials"][str(seed)][str(h)]
             i = next(i for i, trial in enumerate(arm["trials"]) if trial["sections"] == BEST)
             retired = set(map(tuple, arm["native_deep_issues"])) | membership(arm, "released_original", i)
-            retired.update(
-                tuple(site) for row in dce["membership"] if int(row["mask"], 16) >> i & 1 for site in row["issues"]
-            )
-            held = set().union(
-                *(
-                    set(map(tuple, dce[k]))
-                    for k in (
-                        "literal_binding_reservations",
-                        "held_adapter_producers",
-                        "held_control",
-                        "held_deep_raw_sources",
-                    )
-                )
-            )
+            retired.update(tuple(site) for row in dce["membership"] if int(row["mask"], 16) >> i & 1
+                           for site in row["issues"])
+            held = set().union(*(set(map(tuple, dce[k])) for k in (
+                "literal_binding_reservations", "held_adapter_producers", "held_control", "held_deep_raw_sources"
+            )))
             held.update(map(tuple, dce["raw"][i]["held_shallow_sources"]))
             priced_donor = set(map(tuple, arm["public_deep_issues"])) | membership(arm, "required_donor", i)
             target = observe(woven, 895, seed, h, operand_words=True)
@@ -157,50 +144,35 @@ def analyze(public, woven, uniform, cuts, startup, seeds):
             alternate = constants(donor, (16, 2047, 256, 10, 8, 2055, 2311, 2567))
             donor_const = {evaluate(p) for p, _ in donor_uses if p[:3] in priced_donor}
             mismatched = {p: (evaluate(p), alternate(p)) for p, _ in donor_uses if evaluate(p) != alternate(p)}
-            header_words = sorted(
-                {
-                    row[0]
-                    for p, row in donor.capture["load_address"].items()
-                    if p in donor_cone and row[5] and row[0] < donor.capture["memory"][4]
-                }
-            )
+            header_words = sorted({row[0] for p, row in donor.capture["load_address"].items()
+                                   if p in donor_cone and row[5] and row[0] < donor.capture["memory"][4]})
             seed33 = {p for p, (a, b) in mismatched.items() if a == 33 and b == 28 and p[1] == "alu"}
-            native33 = {
-                p
-                for p in native_private
-                if target.capture["slots"][p][0] == "const" and target.capture["slots"][p][2] == 33
-            }
-            normalized = constants(donor, (16, 2047, 256, 10, 8, 2055, 2311, 2567), {p: 33 for p in seed33})
+            native33 = {p for p in native_private if target.capture["slots"][p][0] == "const"
+                        and target.capture["slots"][p][2] == 33}
+            normalized = constants(donor, (16, 2047, 256, 10, 8, 2055, 2311, 2567),
+                                   {p: 33 for p in seed33})
             normalized_ok = len(seed33) == len(native33) == 1 and all(
                 normalized(p) == evaluate(p) for p, _ in donor_uses
             )
-            row = {
-                "seed": seed,
-                "header": h,
-                "uniform": standalone(linear, "middle"),
-                "woven": standalone(target, "middle"),
-                "donor": standalone(donor, "middle"),
-                "native_exclusive_issue_credit": work(native_private),
-                "already_priced_donor_producers": work(physical(donor_cone) & priced_donor),
-                "already_priced_coefficient_word_values": sorted(donor_const),
-                "donor_added": work(donor_add),
-                "donor_original_header_words": header_words,
-                "mismatched_if_using_native_eight_word_header": [
-                    {"writer": p, "frozen7": a, "native8": b} for p, (a, b) in sorted(mismatched.items())
-                ],
-                "constant33_only_rebind": {
-                    "proves_all_eight_word_coefficient_outputs": normalized_ok,
-                    "donor_input_versions": sorted(seed33),
-                    "keep_native_literal_sites": sorted(native33),
-                    "net_credit": {
-                        key: work(native_private - native33)[key] - work(donor_add)[key] for key in work(donor_add)
-                    }
-                    if normalized_ok
-                    else None,
-                },
-                "native_credit_sites": sorted(native_private),
-                "donor_added_sites": sorted(donor_add),
-            }
+            row = {"seed": seed, "header": h, "uniform": standalone(linear, "middle"),
+                   "woven": standalone(target, "middle"),
+                   "donor": standalone(donor, "middle"),
+                   "native_exclusive_issue_credit": work(native_private),
+                   "already_priced_donor_producers": work(physical(donor_cone) & priced_donor),
+                   "already_priced_coefficient_word_values": sorted(donor_const),
+                   "donor_added": work(donor_add), "donor_original_header_words": header_words,
+                   "mismatched_if_using_native_eight_word_header": [
+                       {"writer": p, "frozen7": a, "native8": b} for p, (a, b) in sorted(mismatched.items())
+                   ],
+                   "constant33_only_rebind": {
+                       "proves_all_eight_word_coefficient_outputs": normalized_ok,
+                       "donor_input_versions": sorted(seed33),
+                       "keep_native_literal_sites": sorted(native33),
+                       "net_credit": {key: work(native_private - native33)[key] - work(donor_add)[key]
+                                      for key in work(donor_add)} if normalized_ok else None,
+                   },
+                   "native_credit_sites": sorted(native_private),
+                   "donor_added_sites": sorted(donor_add)}
             rows.append(row)
     return rows
 

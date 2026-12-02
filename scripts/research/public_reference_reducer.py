@@ -69,19 +69,13 @@ class Selection:
     preserve_stores: tuple[tuple[int, int], ...] = ()
 
 
-CHILD = Selection(
-    0,
-    (5, 6),
-    84,
-    92,
-    (
-        Observation("hash-input", "scratch", 85, 8),
-        Observation("following-owner", "store", 91, 1),
-    ),
-    reference_mix="hash-input",
-    preserve_stores=tuple(sorted((*EVEN, *DEFAULT, *OVERRIDE))),
-)
-NEXT_CHILD = Selection(1, (5, 6), 97, 99, (Observation("hash-input", "scratch", 162, 8),), reference_mix="hash-input")
+CHILD = Selection(0, (5, 6), 84, 92, (
+    Observation("hash-input", "scratch", 85, 8),
+    Observation("following-owner", "store", 91, 1),
+), reference_mix="hash-input", preserve_stores=tuple(sorted((*EVEN, *DEFAULT, *OVERRIDE))))
+NEXT_CHILD = Selection(1, (5, 6), 97, 99, (
+    Observation("hash-input", "scratch", 162, 8),
+), reference_mix="hash-input")
 PRESETS = {"d5-d6-group0": CHILD, "d5-d6-group1-tail": NEXT_CHILD}
 
 
@@ -136,15 +130,10 @@ class DonorTrace(frozen.Machine):
                 site = Site(self.step_index, pc, engine, slot)
                 reads, writes = accesses(engine, instruction, core.scratch)
                 if self.entry is not None:
-                    operations.append(
-                        Operation(
-                            site,
-                            instruction,
-                            {w: self.versions.get(w) for w in reads},
-                            writes,
-                            {w: (core.scratch if w[0] == "scratch" else self.mem)[w[1]] for w in reads},
-                        )
-                    )
+                    operations.append(Operation(
+                        site, instruction, {w: self.versions.get(w) for w in reads}, writes,
+                        {w: (core.scratch if w[0] == "scratch" else self.mem)[w[1]] for w in reads},
+                    ))
                 pending.update(dict.fromkeys(writes, site))
         super().step(bundle, core)
         self.versions.update(pending)
@@ -157,11 +146,8 @@ class DonorTrace(frozen.Machine):
 
 def store_at(trace, pc, slot):
     matches = [
-        op
-        for step in trace.steps
-        if step.pc == pc
-        for op in step.operations
-        if op.site.engine == "store" and op.site.slot == slot
+        op for step in trace.steps if step.pc == pc
+        for op in step.operations if op.site.engine == "store" and op.site.slot == slot
     ]
     if len(matches) != 1:
         raise ValueError(f"Expected one store at PC {pc} slot {slot}, found {len(matches)}")
@@ -217,12 +203,9 @@ def ordered_hazards(bundles):
                 if reader != first:
                     issue_constraints.append(edge(reader, first, "WAR", 0, word))
             for before, after in zip(writers, writers[1:]):
-                issue_constraints.append(
-                    {
-                        **edge(before, after, "WAW", 0, word),
-                        "ordered_if_coissued": True,
-                    }
-                )
+                issue_constraints.append({
+                    **edge(before, after, "WAW", 0, word), "ordered_if_coissued": True,
+                })
             last_write[word] = writers[-1]
         for word, sites in bundle_reads.items():
             readers[word].extend(sites)
@@ -271,17 +254,12 @@ def reduce_trace(trace, selection, *, roots=()):
                     edges.append(edge(producer, site, "RAW", 1, word))
                 else:
                     live_in[word] = producer
-            ops.append(
-                {
-                    "id": site.id,
-                    "origin": asdict(site),
-                    "instruction": op.instruction,
-                    "resource": site.engine,
-                    "duration": 1,
-                    "reads": [binding(w, p) for w, p in op.reads.items()],
-                    "writes": [binding(w, site) for w in op.writes],
-                }
-            )
+            ops.append({
+                "id": site.id, "origin": asdict(site), "instruction": op.instruction,
+                "resource": site.engine, "duration": 1,
+                "reads": [binding(w, p) for w, p in op.reads.items()],
+                "writes": [binding(w, site) for w in op.writes],
+            })
             bundle.setdefault(site.engine, []).append(op.instruction)
             scheduled.append(site.id)
         control = next_control
@@ -320,9 +298,8 @@ def replay(case, *, expected_reads=None, check_commit=None):
     """Run the projected kernel with the exported boundary and trace guards."""
     kernel, dag = case["kernel"], case["dag"]
     boundary = dag["boundary"]
-    machine = frozen.Machine(
-        [0] * boundary["memory_words"], kernel["instrs"], frozen.DebugInfo({}), scratch_size=boundary["scratch_words"]
-    )
+    machine = frozen.Machine([0] * boundary["memory_words"], kernel["instrs"],
+                             frozen.DebugInfo({}), scratch_size=boundary["scratch_words"])
     machine.enable_pause = machine.enable_debug = False
     core = machine.cores[0]
     state = {"scratch": core.scratch, "memory": machine.mem}
@@ -372,7 +349,7 @@ def reduce_seed(tape, selection, seed):
     trace = DonorTrace(memory, tape["instrs"], selection.start_pc, selection.end_pc)
     trace.run()
     values = memory[6]
-    if trace.cycle != 861 or trace.mem[values : values + batch] != expected[values : values + batch]:
+    if trace.cycle != 861 or trace.mem[values:values + batch] != expected[values:values + batch]:
         raise ValueError(f"Seed {seed}: full donor differs from the frozen reference")
     case, observed = reduce_trace(trace, selection)
     if selection.reference_mix is not None:
@@ -394,7 +371,9 @@ def parse_observation(text):
             raise ValueError
         return Observation(name, space, first, second)
     except ValueError:
-        raise argparse.ArgumentTypeError("Expected NAME:SPACE:ADDRESS:WIDTH or NAME:store:PC:SLOT") from None
+        raise argparse.ArgumentTypeError(
+            "Expected NAME:SPACE:ADDRESS:WIDTH or NAME:store:PC:SLOT"
+        ) from None
 
 
 def parse_locator(text):
@@ -425,14 +404,8 @@ def get_selection(parser, args, tape):
     names = [o.name for o in args.observe]
     if len(names) != len(set(names)) or (args.reference_mix is not None and args.reference_mix not in names):
         parser.error("Observation names must be unique and --reference-mix must name an observation")
-    return Selection(
-        args.group,
-        tuple(args.depths),
-        *args.pcs,
-        tuple(args.observe),
-        args.reference_mix,
-        tuple(sorted(set(args.preserve_store or ()))),
-    )
+    return Selection(args.group, tuple(args.depths), *args.pcs, tuple(args.observe),
+                     args.reference_mix, tuple(sorted(set(args.preserve_store or ()))))
 
 
 def main():

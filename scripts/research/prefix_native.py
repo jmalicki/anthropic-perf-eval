@@ -11,7 +11,7 @@ read from this process's output by the caller):
     base-transforms  base-graded plus the load/constant transforms the 891 recipe uses that apply
                      at any shape: header-read, coalesce-loads, vector-constants, pure-cse,
                      pointer-increments
-    recipe891        the 891 recipe (docs/studies/recipe891-options.json, the
+    recipe891        the 891 recipe (build_options of docs/studies/stage1-graded-891-plan.json, the
                      902 Stage 1 plan) truncated to k rounds and G groups: per-round prefixes cut
                      to k, group counts capped at G, strided selects outside the shape dropped,
                      shallow packets only at complete D3/D4 visits, the packet band's features
@@ -37,8 +37,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# The 891 kernel's build options (W2, 2026-12-01), copied from the frontier cache into the repo.
-RECIPE_891 = ROOT / "docs/studies/recipe891-options.json"
+# The 891 kernel's build options, read from its pinned plan (tests/test_891_incumbent_pin.py).
+RECIPE_891 = ROOT / "docs/studies/stage1-graded-891-plan.json"
 PLAN_902 = ROOT / "docs/studies/stage1-portable-address-902-plan.json"
 VARIANTS = ("base", "base-graded", "base-transforms", "recipe891")
 BASE = {
@@ -86,7 +86,7 @@ def access_names(rounds: int, groups: int) -> set[str]:
 
 def truncated_recipe(groups: int, rounds: int, height: int = 10) -> dict:
     """The 891 options cut to `rounds` rounds and `groups` groups (greedy settings dropped)."""
-    opts = json.loads(RECIPE_891.read_text())
+    opts = json.loads(RECIPE_891.read_text())["build_options"]
     out = {k: v for k, v in opts.items() if k not in GREEDY_ONLY and k != "rounds" and v is not None}
     for key, value in list(out.items()):
         if key.endswith("_prefix") and isinstance(value, list):

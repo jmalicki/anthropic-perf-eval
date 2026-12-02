@@ -62,8 +62,8 @@ def projected_max(engines, edges, distance, window, *, terminal, timeout=10):
 
     # Independent eligible leaves can fill the whole reverse projection.
     if terminal and all(
-        sum(engines[n] == engine and distance[n] == 0 for n in engines) >= window * SLOT_LIMITS[engine]
-        for engine in LANES
+        sum(engines[n] == engine and distance[n] == 0 for n in engines)
+        >= window * SLOT_LIMITS[engine] for engine in LANES
     ):
         return WIDTH * window
 
@@ -96,7 +96,8 @@ def projected_max(engines, edges, distance, window, *, terminal, timeout=10):
     for (_, resource), items in uses.items():
         limit = WIDTH if resource == "arithmetic" else SLOT_LIMITS[resource]
         model.add(sum(items) <= limit)
-    model.maximize(sum(term for (_, resource), items in uses.items() if resource == "arithmetic" for term in items))
+    model.maximize(sum(term for (_, resource), items in uses.items()
+                       if resource == "arithmetic" for term in items))
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.max_time_in_seconds = timeout
@@ -120,8 +121,7 @@ def inspect(engines, edges, windows=4, *, timeout=10):
             {
                 "bundles": window,
                 "modeled_max_upper_bound": projected_max(
-                    engines, edges, distance, window, terminal=name == "suffix", timeout=timeout
-                ),
+                    engines, edges, distance, window, terminal=name == "suffix", timeout=timeout),
             }
             for window in range(1, windows + 1)
         ]
@@ -135,14 +135,9 @@ def compare(report, *, cycles, opaque=0):
     start = [{"bundles": 0, "modeled_max_upper_bound": 0}, *report["prefix"]]
     end = [{"bundles": 0, "modeled_max_upper_bound": 0}, *report["suffix"]]
     best = max(
-        (
-            WIDTH * (a["bundles"] + b["bundles"]) - a["modeled_max_upper_bound"] - b["modeled_max_upper_bound"],
-            -a["bundles"],
-            -b["bundles"],
-        )
-        for a in start
-        for b in end
-        if a["bundles"] + b["bundles"] <= cycles
+        (WIDTH * (a["bundles"] + b["bundles"]) - a["modeled_max_upper_bound"]
+         - b["modeled_max_upper_bound"], -a["bundles"], -b["bundles"])
+        for a in start for b in end if a["bundles"] + b["bundles"] <= cycles
     )
     idle, prefix, suffix = best
     modeled = report["modeled_arithmetic"]
@@ -182,7 +177,9 @@ def control_graph(code, score, seed, header):
                     ident = (self.cycle, engine, i)
                     engines[ident] = engine
                     writes, reads = slot_effects(engine, slot)
-                    if engine == "flow" and slot[0] in {"jump_indirect", "cond_jump", "cond_jump_rel", "trace_write"}:
+                    if engine == "flow" and slot[0] in {
+                        "jump_indirect", "cond_jump", "cond_jump_rel", "trace_write"
+                    }:
                         reads = [(slot[1], 1)]
                     if engine == "flow" and slot[0] == "coreid":
                         writes = [(slot[1], 1)]
@@ -199,7 +196,7 @@ def control_graph(code, score, seed, header):
     machine = Capture(memory, code, frozen.DebugInfo({}))
     machine.enable_debug = machine.enable_pause = False
     machine.run()
-    if machine.cycle != score or machine.mem[start : start + 256] != reference[start : start + 256]:
+    if machine.cycle != score or machine.mem[start:start + 256] != reference[start:start + 256]:
         raise ValueError("score or final values differ from the reference")
     return engines, edges
 
@@ -209,7 +206,8 @@ ALL_SECTIONS = ["prefix012", "prefix34", "terminal10", "wrap11_13", "late14_15",
 
 
 def membership(groups, index):
-    return {tuple(site) for group in groups if (int(group["mask"], 16) >> index) & 1 for site in group["issues"]}
+    return {tuple(site) for group in groups if (int(group["mask"], 16) >> index) & 1
+            for site in group["issues"]}
 
 
 def mixed_graph(native, donor, row, setup, overlaps, index, literals=None):
@@ -219,20 +217,22 @@ def mixed_graph(native, donor, row, setup, overlaps, index, literals=None):
     trial = row["trials"][index]
     retired = membership(setup["membership"], index)
     original = set(native.capture["slots"]) - (
-        set(map(tuple, row["native_deep_issues"])) | membership(row["membership"]["released_original"], index) | retired
+        set(map(tuple, row["native_deep_issues"]))
+        | membership(row["membership"]["released_original"], index)
+        | retired
     )
-    donated = set(map(tuple, row["public_deep_issues"])) | membership(row["membership"]["required_donor"], index)
+    donated = set(map(tuple, row["public_deep_issues"])) | membership(
+        row["membership"]["required_donor"], index
+    )
     replacements = {
-        tuple(match["donor"]): tuple(match["retained_native"]) for match in trial["same_original_tree_vectors"]
+        tuple(match["donor"]): tuple(match["retained_native"])
+        for match in trial["same_original_tree_vectors"]
     }
-    replacements.update(
-        {
-            (match["donor_slot"][0], "load", match["donor_slot"][1]): tuple(match["covering_native_slots"][0])
-            for match in overlaps
-            if len(match["covering_native_slots"]) == 1
-        }
-    )
-
+    replacements.update({
+        (match["donor_slot"][0], "load", match["donor_slot"][1]):
+        tuple(match["covering_native_slots"][0])
+        for match in overlaps if len(match["covering_native_slots"]) == 1
+    })
     def original_windows(ledger):
         windows = defaultdict(dict)
         for token, record in ledger.capture["load_address"].items():
@@ -242,10 +242,8 @@ def mixed_graph(native, donor, row, setup, overlaps, index, literals=None):
         return windows
 
     native_windows, donor_windows = original_windows(native), original_windows(donor)
-    if any(
-        len(donor_windows[old]) != VLEN or donor_windows[old] != native_windows[new]
-        for old, new in replacements.items()
-    ):
+    if any(len(donor_windows[old]) != VLEN or donor_windows[old] != native_windows[new]
+           for old, new in replacements.items()):
         raise ValueError("the raw vector identity failed on this path")
     if not replacements.keys() <= donated or not set(replacements.values()) <= original:
         raise ValueError("a shared raw LOAD is absent from the donor or retained native selection")
@@ -260,7 +258,10 @@ def mixed_graph(native, donor, row, setup, overlaps, index, literals=None):
         **{("native", *site): "free" if site in literal else site[1] for site in original},
         **{("donor", *site): site[1] for site in donated - replacements.keys()},
     }
-    edges = {(("native", *src), ("native", *dst)) for src, dst in path_edges(native.parents, original)}
+    edges = {
+        (("native", *src), ("native", *dst))
+        for src, dst in path_edges(native.parents, original)
+    }
     if literals:
         literal_engines, literal_edges = literals
         if not literal_engines.keys() <= literal:
@@ -270,9 +271,9 @@ def mixed_graph(native, donor, row, setup, overlaps, index, literals=None):
         edges = {(src, dst) for src, dst in edges if dst not in rebound}
         edges.update((("native", *src), ("native", *dst)) for src, dst in literal_edges)
     edges |= {
-        (("native", *replacements[src]) if src in replacements else ("donor", *src), ("donor", *dst))
-        for src, dst in path_edges(donor.parents, donated)
-        if dst not in replacements
+        (("native", *replacements[src]) if src in replacements else ("donor", *src),
+         ("donor", *dst))
+        for src, dst in path_edges(donor.parents, donated) if dst not in replacements
     }
 
     # Add exactly one mandatory C5 XOR per item at each D8/D9 handoff.
@@ -280,28 +281,21 @@ def mixed_graph(native, donor, row, setup, overlaps, index, literals=None):
     # counted consumer relaxes its verified parity/packet payload use.
     for rnd in (8, 9):
         for item in range(256):
-            tails = {
-                site[:3]
-                for site in native.capture["tails"][rnd, item]
-                if ("tail lazy XOR", rnd, item) in native.capture["signatures"][site]
-            }
+            tails = {site[:3] for site in native.capture["tails"][rnd, item]
+                     if ("tail lazy XOR", rnd, item) in native.capture["signatures"][site]}
             if len(tails) != 1 or not tails <= original:
                 raise ValueError("the retained native lazy hash tail is absent or ambiguous")
-            (tail,) = tails
+            tail, = tails
             restore = ("restore", rnd, item)
             reader = ("restore reader", rnd, item)
             engines[restore], engines[reader] = "alu", "free"
             edges.update({(("native", *tail), restore), (restore, reader)})
-    return (
-        engines,
-        edges,
-        {
-            "native_arithmetic_after_dce": work(original)["arith"],
-            "donor_arithmetic": work(donated)["arith"],
-            "dce_arithmetic_credit": work(retired)["arith"],
-            "raw_load_donations": len(replacements),
-        },
-    )
+    return engines, edges, {
+        "native_arithmetic_after_dce": work(original)["arith"],
+        "donor_arithmetic": work(donated)["arith"],
+        "dce_arithmetic_credit": work(retired)["arith"],
+        "raw_load_donations": len(replacements),
+    }
 
 
 def literal_graph(folder, header):
@@ -316,7 +310,7 @@ def literal_graph(folder, header):
         raise ValueError("startup anchor reused")
     mapped.update({site: site for site in anchors})
     versions, incoming = {}, set()
-    for tick, bundle in enumerate(code[: 1 + max(site[0] for site in mapped)]):
+    for tick, bundle in enumerate(code[:1 + max(site[0] for site in mapped)]):
         pending = {}
         for engine, slots in bundle.items():
             for index, slot in enumerate(slots):
@@ -342,7 +336,8 @@ def literal_graph(folder, header):
     return engines, incoming
 
 
-def mixed_report(code, donor_code, receipt, dce, overlap, *, seeds, sections=MIX, windows=4, literal_dir=None):
+def mixed_report(code, donor_code, receipt, dce, overlap, *, seeds, sections=MIX, windows=4,
+                 literal_dir=None):
     from scripts.research.whole_tape_ownership import observe, site_digest
 
     def digest(instrs):
@@ -362,15 +357,14 @@ def mixed_report(code, donor_code, receipt, dce, overlap, *, seeds, sections=MIX
             actual = row["trials"][index]
             if setup["trials"][index]["sections"] != sections:
                 raise ValueError("startup DCE membership and main receipt use different trial order")
-            for field, digest in (
-                ("released_original", "released_sha256"),
-                ("required_donor", "donor_additional_sha256"),
-            ):
+            for field, digest in (("released_original", "released_sha256"),
+                                  ("required_donor", "donor_additional_sha256")):
                 if site_digest(membership(row["membership"][field], index)) != actual[digest]:
                     raise ValueError("ownership site set differs from its digest")
             overlap_rows = overlap[f"861-setup-vs-guard{header}-full"]["comparison"]
             matches = overlap_rows[0]["original_word_overlaps"]
-            engines, edges, counts = mixed_graph(native, donor, row, setup, matches, index, literals.get(header))
+            engines, edges, counts = mixed_graph(native, donor, row, setup, matches, index,
+                                                literals.get(header))
             report = inspect(engines, edges, windows, timeout=1)
             assumed_slack = setup["trials"][index]["remaining"]["arith"]
             opaque = 0 if literal_dir else 14
@@ -383,32 +377,22 @@ def mixed_report(code, donor_code, receipt, dce, overlap, *, seeds, sections=MIX
             # to wider windows and the projected tail.
             late_report = report | {
                 "modeled_arithmetic": report["modeled_arithmetic"] + 5,
-                "prefix": [
-                    span
-                    if span["bundles"] == 1
-                    else span
-                    | {"modeled_max_upper_bound": min(WIDTH * span["bundles"], span["modeled_max_upper_bound"] + 5)}
-                    for span in report["prefix"]
-                ],
-                "suffix": [
-                    span
-                    | {"modeled_max_upper_bound": min(WIDTH * span["bundles"], span["modeled_max_upper_bound"] + 5)}
-                    for span in report["suffix"]
-                ],
+                "prefix": [span if span["bundles"] == 1 else
+                           span | {"modeled_max_upper_bound": min(
+                               WIDTH * span["bundles"], span["modeled_max_upper_bound"] + 5)}
+                           for span in report["prefix"]],
+                "suffix": [span | {"modeled_max_upper_bound": min(
+                    WIDTH * span["bundles"], span["modeled_max_upper_bound"] + 5)}
+                           for span in report["suffix"]],
             }
-            result.append(
-                {
-                    "seed": seed,
-                    "header": header,
-                    **counts,
-                    **report,
-                    "pre_dce_slack": assumed_slack - counts["dce_arithmetic_credit"],
-                    "with_literal_rebindings": compare(report, cycles=860, opaque=opaque),
-                    "with_opaque_late_repair": compare(report, cycles=860, opaque=opaque + 5),
-                    "with_immediate_base_late_repair": compare(late_report, cycles=860, opaque=opaque),
-                    "load_slack_before_late_repair": setup["trials"][index]["remaining"]["load"],
-                }
-            )
+            result.append({
+                "seed": seed, "header": header, **counts, **report,
+                "pre_dce_slack": assumed_slack - counts["dce_arithmetic_credit"],
+                "with_literal_rebindings": compare(report, cycles=860, opaque=opaque),
+                "with_opaque_late_repair": compare(report, cycles=860, opaque=opaque + 5),
+                "with_immediate_base_late_repair": compare(late_report, cycles=860, opaque=opaque),
+                "load_slack_before_late_repair": setup["trials"][index]["remaining"]["load"],
+            })
     return result
 
 
@@ -430,15 +414,10 @@ def main():
         donor, ownership, dce, overlap = args.mix
         receipt = json.loads(gzip.decompress(ownership.read_bytes()))
         rows = mixed_report(
-            code,
-            json.loads(donor.read_bytes())["instrs"],
-            receipt,
-            json.loads(gzip.decompress(dce.read_bytes())),
-            json.loads(overlap.read_bytes()),
-            seeds=args.seeds or receipt["seeds"],
-            windows=args.windows,
-            sections=ALL_SECTIONS if args.all_sections else MIX,
-            literal_dir=args.literal_dir,
+            code, json.loads(donor.read_bytes())["instrs"], receipt,
+            json.loads(gzip.decompress(dce.read_bytes())), json.loads(overlap.read_bytes()),
+            seeds=args.seeds or receipt["seeds"], windows=args.windows,
+            sections=ALL_SECTIONS if args.all_sections else MIX, literal_dir=args.literal_dir,
         )
         print(json.dumps(rows, indent=2))
         return

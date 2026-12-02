@@ -10,7 +10,8 @@ from scripts.research.scratch_reuse_distance import trace
 def scratch_fields(engine, slot):
     """Return (slot field, scratch base offset) in write/read footprint order."""
     writes, reads = straight_line_slot_effects(engine, slot)
-    fields = (*((1,) if writes else ()), *(range(1, 3) if engine == "store" else range(2, 2 + len(reads))))
+    fields = (*((1,) if writes else ()),
+              *(range(1, 3) if engine == "store" else range(2, 2 + len(reads))))
     offset = slot[3] if slot[0] == "load_offset" else 0
     return tuple((field, offset) for field in fields)
 
@@ -131,13 +132,8 @@ def allocate(layout, scratch_size):
         def available(base):
             return not any(occupied[base + offset] & span for offset, span in spans)
 
-        base = (
-            preferred
-            if preferred >= 0 and available(preferred)
-            else next(
-                (base for base in range(latest + 1) if available(base)),
-                None,
-            )
+        base = preferred if preferred >= 0 and available(preferred) else next(
+            (base for base in range(latest + 1) if available(base)), None,
         )
         if base is None:
             raise ValueError(f"no physical scratch placement for component at {component.origin}")
@@ -154,7 +150,9 @@ def verify_versions(logical, physical, logical_size, physical_size):
     old_ops, _, _, _, old_reads = trace(logical, scratch_size=logical_size)
     new_ops, _, _, _, new_reads = trace(physical, scratch_size=physical_size)
     for old, new in zip(old_ops, new_ops, strict=True):
-        if (old.tick, old.engine, old.slot_number, old.width) != (new.tick, new.engine, new.slot_number, new.width):
+        if (old.tick, old.engine, old.slot_number, old.width) != (
+            new.tick, new.engine, new.slot_number, new.width
+        ):
             raise ValueError("scratch recoloring changed an issue position or width")
         fields = {field for field, _ in scratch_fields(old.engine, old.slot)}
         if [x for i, x in enumerate(old.slot) if i not in fields] != [

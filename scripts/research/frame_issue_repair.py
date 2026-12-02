@@ -82,7 +82,8 @@ def _retime_arithmetic(schedule, engines, seconds):
         for word, writer in pending.items():
             if word in last_writer:
                 edges.add((last_writer[word], writer, 1))
-            edges.update((reader, writer, 0) for reader in pending_readers.pop(word, ()) if reader != writer)
+            edges.update((reader, writer, 0) for reader in pending_readers.pop(word, ())
+                         if reader != writer)
             last_writer[word] = writer
 
     intervals, demands = defaultdict(list), defaultdict(list)
@@ -90,11 +91,9 @@ def _retime_arithmetic(schedule, engines, seconds):
         clock, engine, _, _ = ref
         # Keep the workload on its side of the original frame insertion.
         before_insertion = clock < frame.INSERT_BEFORE
-        allowed = [
-            c
-            for c in ticks
-            if (c < frame.INSERT_BEFORE) == before_insertion and fixed[c, engine] < frame.machine.SLOT_LIMITS[engine]
-        ]
+        allowed = [c for c in ticks
+                   if (c < frame.INSERT_BEFORE) == before_insertion
+                   and fixed[c, engine] < frame.machine.SLOT_LIMITS[engine]]
         if not allowed:
             raise _InfeasibleRepair(f"no free frame arithmetic issue for {ref}")
         issue = model.new_int_var_from_domain(cp_model.Domain.from_values(allowed), str(ref))
@@ -135,14 +134,8 @@ def _retime_arithmetic(schedule, engines, seconds):
         target = solver.value(movable[ref])
         frame.issue(schedule.added[ticks[target]], engine, *slot)
         if target != source:
-            moves.append(
-                {
-                    "engine": engine,
-                    "opcode": slot[0],
-                    "source_donor_cycle": ticks[source],
-                    "target_donor_cycle": ticks[target],
-                }
-            )
+            moves.append({"engine": engine, "opcode": slot[0],
+                          "source_donor_cycle": ticks[source], "target_donor_cycle": ticks[target]})
     if remaining := list(_conflicts(schedule)):
         raise ValueError(f"frame scheduling left issue conflicts {remaining}")
     return moves

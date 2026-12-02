@@ -17,7 +17,6 @@ from solver.dag_windows.verify import window_upper
 ARITH = {"alu": 1, "valu": 8}
 CAPACITY = {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1}
 
-
 def graph_input(engines, parents, pooled, relaxed, scope):
     caps = {e: cap for e, cap in CAPACITY.items() if e not in relaxed and not (pooled and e in ARITH)}
     caps["arith"] = 60
@@ -27,13 +26,8 @@ def graph_input(engines, parents, pooled, relaxed, scope):
         if e in ARITH:
             demand["arith"] = ARITH[e]
         nodes[str(i)] = demand
-    return {
-        "schema": "mandatory-unit-dag/1",
-        "scope": scope,
-        "capacities": caps,
-        "nodes": nodes,
-        "edges": [[str(p), str(i), 1] for i, ps in enumerate(parents) for p in sorted(ps)],
-    }
+    return {"schema": "mandatory-unit-dag/1", "scope": scope, "capacities": caps, "nodes": nodes,
+            "edges": [[str(p), str(i), 1] for i, ps in enumerate(parents) for p in sorted(ps)]}
 
 
 def upper_bound(engines, parents, order, width, pooled, objective, relaxed=()):
@@ -72,10 +66,8 @@ def lane_relaxation(graph, memory_raw, starts=None):
                 name, dest, *args = op["slot"]
                 if len(op["writes"]) != 8:
                     raise ValueError("unexpected vector write width")
-                atoms = [
-                    ("alu", [arg if name == "vbroadcast" else arg + lane for arg in args], [dest + lane])
-                    for lane in range(8)
-                ]
+                atoms = [("alu", [arg if name == "vbroadcast" else arg + lane for arg in args],
+                          [dest + lane]) for lane in range(8)]
             else:
                 atoms = [(op["engine"], op["reads"], op["writes"])]
             original[i] = len(engines)
@@ -101,21 +93,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("graph")
     parser.add_argument("--width", type=int)
-    parser.add_argument("--memory-raw", action="store_true", help="also retain ordered may-alias store->load edges")
-    parser.add_argument(
-        "--pooled", action="store_true", help="one pooled arithmetic resource, preserving instruction atoms"
-    )
-    parser.add_argument(
-        "--lanes", action="store_true", help="also relax vector instructions into eight independent lane atoms"
-    )
+    parser.add_argument("--memory-raw", action="store_true",
+                        help="also retain ordered may-alias store->load edges")
+    parser.add_argument("--pooled", action="store_true",
+                        help="one pooled arithmetic resource, preserving instruction atoms")
+    parser.add_argument("--lanes", action="store_true",
+                        help="also relax vector instructions into eight independent lane atoms")
     parser.add_argument("--resource", choices=["arith", *CAPACITY], default="arith")
-    parser.add_argument(
-        "--relax",
-        nargs="+",
-        choices=["load", "store", "flow"],
-        default=(),
-        help="drop these slot limits for a mechanism ablation",
-    )
+    parser.add_argument("--relax", nargs="+", choices=["load", "store", "flow"], default=(),
+                        help="drop these slot limits for a mechanism ablation")
     parser.add_argument("--export-dag", help="write the mandatory DAG for solver.dag_windows and exit")
     parser.add_argument("--export-witness", help="also export capture issue times, keyed by exported DAG node")
     args = parser.parse_args()

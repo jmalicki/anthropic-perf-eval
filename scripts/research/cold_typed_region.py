@@ -69,15 +69,11 @@ class Emitter:
             raise ValueError(f"unbound physical operands for {slot}")
         if any(self.owners.get(word.address) != word.version for word in inputs):
             raise ValueError(f"construction tried to read an overwritten SSA word in {slot}")
-        if (
-            not self.program
-            or self.fence
-            or len(self.program[-1].get(engine, ())) >= CAPACITY[engine]
-            or self.writes.intersection(read_words)
-            or (self.writes | self.reads).intersection(write_words)
-            or (engine in ("load", "store") and self.program[-1].get("store"))
-            or (engine == "store" and self.program[-1].get("load"))
-        ):
+        if (not self.program or self.fence or len(self.program[-1].get(engine, ())) >= CAPACITY[engine]
+                or self.writes.intersection(read_words)
+                or (self.writes | self.reads).intersection(write_words)
+                or (engine in ("load", "store") and self.program[-1].get("store"))
+                or (engine == "store" and self.program[-1].get("load"))):
             self.program.append({})
             self.reads.clear()
             self.writes.clear()
@@ -109,19 +105,15 @@ class Emitter:
 
     def vector(self, opcode, *args, dest=None):
         base = self.allocate() if dest is None else dest
-        return self.operation(
-            "valu", (opcode, base, *(v.address for v in args)), tuple(word for v in args for word in v.words)
-        )
+        return self.operation("valu", (opcode, base, *(v.address for v in args)),
+                              tuple(word for v in args for word in v.words))
 
     def fma(self, x, coefficient, bias):
         return self.vector("multiply_add", x, self.constant(coefficient), self.constant(bias))
 
     def choose(self, predicate, yes, no):
-        return self.operation(
-            "flow",
-            ("vselect", self.allocate(), predicate.address, yes.address, no.address),
-            predicate.words + yes.words + no.words,
-        )
+        return self.operation("flow", ("vselect", self.allocate(), predicate.address, yes.address, no.address),
+                              predicate.words + yes.words + no.words)
 
     def pointer(self, header_index):
         address = self.scalar(header_index)
@@ -175,7 +167,6 @@ class Emitter:
 
     def dispatch_fields(self, tree, index, group):
         """Emit 64 concrete operand cases per two lanes and bind their typed join."""
-
         def load_table(first):
             address = self.vector("+", tree, self.constants[first]).words[0]
             return self.operation("load", ("vload", self.allocate(), address.address), (address,)).words
@@ -187,7 +178,7 @@ class Emitter:
         fields = [self.allocate() for _ in range(3)]
         selected = [[] for _ in fields]
         for lane in range(0, VLEN, 2):
-            a, b = digits.words[lane : lane + 2]
+            a, b = digits.words[lane:lane + 2]
             key = self.scalar_op("+", self.scalar_op("*", a, self.constants[8].words[0]), b)
             doubled = self.scalar_op("+", key, key)
             base = self.scalar(0)
@@ -263,35 +254,9 @@ def compile_region(groups, header):
     if groups not in (2, 4, 32) or header not in (7, 8):
         raise ValueError("expected two, four or 32 groups and a fixed header layout")
     e = Emitter()
-    constants = {
-        0,
-        1,
-        2,
-        4,
-        5,
-        7,
-        8,
-        9,
-        15,
-        19,
-        16,
-        23,
-        33,
-        4097,
-        16896,
-        1022,
-        998,
-        -16,
-        MASK - 1,
-        C0,
-        C1,
-        (C2 + C3) & MASK,
-        (C2 << 9) & MASK,
-        C4,
-        C5,
-        *(1022 - 4 * n for n in (4, 6, 3, 5)),
-        *range(0, 256, VLEN),
-    }
+    constants = {0, 1, 2, 4, 5, 7, 8, 9, 15, 19, 16, 23, 33, 4097, 16896, 1022, 998, -16, MASK - 1,
+                 C0, C1, (C2 + C3) & MASK, (C2 << 9) & MASK, C4, C5,
+                 *(1022 - 4 * n for n in (4, 6, 3, 5)), *range(0, 256, VLEN)}
     for value in sorted(constants):
         e.constant(value)
     tree_p, indices_p, values_p = (e.pointer(word) for word in (4, 5, 6))
@@ -320,11 +285,8 @@ def compile_region(groups, header):
                 raw = [load_pass(e, tree, where) for where in (left_index, right_index, index)]
                 encoded = [e.vector("^", node, e.constant(C5)) for node in raw]
                 bases = [e.fma(index, -16, 1022 - 4 * n) for n in (4, 6, 3, 5)]
-                pointers = Value(
-                    tuple(
-                        e.vector("+", indices, e.constant((tile * VLEN + lane) * VLEN)).words[0] for lane in range(VLEN)
-                    )
-                )
+                pointers = Value(tuple(e.vector("+", indices, e.constant((tile * VLEN + lane) * VLEN)).words[0]
+                                       for lane in range(VLEN)))
                 left, right, root, _, anchor, _, _ = e.packet_roundtrip(pointers, [*encoded, *bases], group, 5)
                 left, right, anchor = e.copy(left_reg, left), e.copy(right_reg, right), e.copy(anchor_reg, anchor)
                 mixed = e.vector("^", state, root)
@@ -335,16 +297,14 @@ def compile_region(groups, header):
                 # Column 4 is 1022 - 4*(4*p+6); the two lazy parity
                 # bits add 8 and 4 to get the selected donor D7 base.
                 e.observe("d7-base", round_, group, anchor)
-                index = e.copy(index_reg, e.vector(">>", e.vector("-", e.constant(1022), anchor), e.constant(2)))
+                index = e.copy(index_reg, e.vector(">>",
+                                         e.vector("-", e.constant(1022), anchor), e.constant(2)))
                 left_index = e.fma(index, 2, 1)
                 right_index = e.vector("+", left_index, e.constant(1))
                 raw = [load_pass(e, tree, where) for where in (left_index, right_index, index)]
                 encoded = [e.vector("^", node, e.constant(C5)) for node in raw]
-                pointers = Value(
-                    tuple(
-                        e.vector("+", indices, e.constant((tile * VLEN + lane) * VLEN)).words[0] for lane in range(VLEN)
-                    )
-                )
+                pointers = Value(tuple(e.vector("+", indices, e.constant((tile * VLEN + lane) * VLEN)).words[0]
+                                       for lane in range(VLEN)))
                 left, right, root = e.packet_roundtrip(pointers, encoded, group, 7)
                 left, right = e.copy(left_reg, left), e.copy(right_reg, right)
                 mixed = e.vector("^", state, root)
@@ -393,9 +353,9 @@ def compile_region(groups, header):
             elif round_ == 9:
                 restored = e.vector("^", lazy, e.constant(C5))
                 e.observe("true-state", round_, group, restored)
-                start = e.copy(
-                    address_reg, e.vector("multiply_add", start, e.constant(2), e.vector("&", restored, e.constant(1)))
-                )
+                start = e.copy(address_reg,
+                               e.vector("multiply_add", start, e.constant(2),
+                                        e.vector("&", restored, e.constant(1))))
                 state = e.copy(state_reg, restored)
                 continue
             elif round_ == 10:
@@ -464,26 +424,17 @@ def audit(e, groups, header, seed):
                 for lane in range(VLEN):
                     item = group * VLEN + lane
                     index, mixed, output = oracle[round_, item]
-                    want.append(
-                        {
-                            "prehash": mixed,
-                            "true-state": output,
-                            "d7-base": 1022 - 4 * index,
-                            "d9-start": 4 + index,
-                            "d10-raw": 7 + index,
-                            "d10-output": output,
-                            "r4-signed-offset": (output ^ C5) | (MASK - 1),
-                            **(
-                                {
-                                    "r14-raw": tree.values[index],
-                                    "r14-left": tree.values[2 * index + 1],
-                                    "r14-right": tree.values[2 * index + 2],
-                                }
-                                if round_ == 14
-                                else {}
-                            ),
-                        }[label]
-                    )
+                    want.append({
+                        "prehash": mixed,
+                        "true-state": output,
+                        "d7-base": 1022 - 4 * index,
+                        "d9-start": 4 + index,
+                        "d10-raw": 7 + index,
+                        "d10-output": output,
+                        "r4-signed-offset": (output ^ C5) | (MASK - 1),
+                        **({"r14-raw": tree.values[index], "r14-left": tree.values[2 * index + 1],
+                            "r14-right": tree.values[2 * index + 2]} if round_ == 14 else {}),
+                    }[label])
                 if words != want:
                     raise ValueError(f"wrong {label} port in group {group}, round {round_} ({words}, {want})")
                 taps[label] += len(words)
@@ -515,11 +466,8 @@ def audit(e, groups, header, seed):
                             round_, group, lane, offset = e.leaves[site]
                             index, _, _ = oracle[round_, group * VLEN + lane]
                             selected = addr + offset
-                            if (
-                                selected != memory[4] + index
-                                or selected in written
-                                or self.mem[selected] != tree.values[index]
-                            ):
+                            if (selected != memory[4] + index or selected in written
+                                    or self.mem[selected] != tree.values[index]):
                                 raise ValueError("D9/D10 selected lane did not read its original raw tree version")
                             effects[f"raw_d{round_}_loads"] += 1
                         if site in e.records:
@@ -528,7 +476,7 @@ def audit(e, groups, header, seed):
                             versions = {written.get(word) for word in range(addr, top)}
                             if addr != want or None in versions or len(versions) != 1:
                                 raise ValueError("packet reload lacks one exact reaching memory version")
-                            (version,) = versions
+                            version, = versions
                             if epochs[version] != (group, epoch, lane):
                                 raise ValueError("packet reload read a record from the wrong epoch")
                             seen.add(version)
@@ -557,78 +505,43 @@ def audit(e, groups, header, seed):
     sim.enable_pause = sim.enable_debug = False
     sim.run()
     selected = groups * VLEN
-    if (
-        sim.mem[: first[5]] != first[: first[5]]
-        or sim.mem[first[6] : first[6] + selected] != expected.values[:selected]
-        or sim.mem[first[6] + selected :] != first[first[6] + selected :]
-    ):
+    if (sim.mem[:first[5]] != first[:first[5]]
+            or sim.mem[first[6]:first[6] + selected] != expected.values[:selected]
+            or sim.mem[first[6] + selected:] != first[first[6] + selected:]):
         raise ValueError("final Values or protected frame differs")
-    if (
-        taps["prehash"] != 16 * selected
-        or effects["versioned_packet_reloads"] != 2 * selected
-        or effects["raw_d9_loads"] != selected
-        or effects["raw_d10_loads"] != selected
-        or effects["indirect_targets_checked"] != selected // 2
-    ):
+    if (taps["prehash"] != 16 * selected or effects["versioned_packet_reloads"] != 2 * selected
+            or effects["raw_d9_loads"] != selected or effects["raw_d10_loads"] != selected
+            or effects["indirect_targets_checked"] != selected // 2):
         raise ValueError("incomplete observed deep-region path")
-    return {
-        "seed": seed,
-        "header": header,
-        "cycles": sim.cycle,
-        "ports": dict(taps),
-        "effects": dict(effects),
-        "case_keys": sorted(case_keys),
-    }
+    return {"seed": seed, "header": header, "cycles": sim.cycle, "ports": dict(taps),
+            "effects": dict(effects), "case_keys": sorted(case_keys)}
 
 
 def export_graph(emission, groups, header):
     """Expose the concrete word-version, memory-epoch and branch interface."""
-
     def word(value):
         return {"address": value.address, "writer": value.version}
 
     return {
-        "schema": "cold-typed-region/v1",
-        "header": header,
-        "groups": groups,
+        "schema": "cold-typed-region/v1", "header": header, "groups": groups,
         "scratch_words": emission.peak,
-        "frame": {
-            "owned_index_tiles": min(4, groups),
-            "index_tile_words": VLEN * VLEN,
-            "selected_values": groups * VLEN,
-            "other_words": "preserved",
-        },
-        "reads": [
-            {"issue": site, "operands": [word(value) for value in values]}
-            for site, values in sorted(emission.declared.items())
-        ],
-        "packet_epochs": [
-            {"issue": site, "group": group, "epoch": epoch, "lane": lane}
-            for site, (group, epoch, lane) in sorted(emission.records.items())
-        ],
-        "raw_reads": [
-            {"issue": site, "round": rnd, "group": group, "lane": lane, "offset": offset}
-            for site, (rnd, group, lane, offset) in sorted(emission.leaves.items())
-        ],
-        "indexed_branches": [
-            {
-                "issue": site,
-                "group": group,
-                "first_lane": lane,
-                "first_case": start,
-                "case_count": 64,
-                "bundles_per_case": 2,
-            }
-            for site, (group, lane, start) in sorted(emission.branches.items())
-        ],
-        "join_outputs": [
-            {"pc": pc, "ports": [{"output": word(value), "case_writers": sorted(writers)} for value, writers in ports]}
-            for pc, ports in sorted(emission.joins.items())
-        ],
+        "frame": {"owned_index_tiles": min(4, groups), "index_tile_words": VLEN * VLEN,
+                  "selected_values": groups * VLEN, "other_words": "preserved"},
+        "reads": [{"issue": site, "operands": [word(value) for value in values]}
+                  for site, values in sorted(emission.declared.items())],
+        "packet_epochs": [{"issue": site, "group": group, "epoch": epoch, "lane": lane}
+                          for site, (group, epoch, lane) in sorted(emission.records.items())],
+        "raw_reads": [{"issue": site, "round": rnd, "group": group, "lane": lane, "offset": offset}
+                      for site, (rnd, group, lane, offset) in sorted(emission.leaves.items())],
+        "indexed_branches": [{"issue": site, "group": group, "first_lane": lane,
+                              "first_case": start, "case_count": 64, "bundles_per_case": 2}
+                             for site, (group, lane, start) in sorted(emission.branches.items())],
+        "join_outputs": [{"pc": pc, "ports": [{"output": word(value), "case_writers": sorted(writers)}
+                                             for value, writers in ports]}
+                         for pc, ports in sorted(emission.joins.items())],
         "canonical_observations": [
             {"pc": pc, "role": role, "round": rnd, "group": group, "words": [word(w) for w in value.words]}
-            for pc, taps in sorted(emission.taps.items())
-            for role, rnd, group, value in taps
+            for pc, taps in sorted(emission.taps.items()) for role, rnd, group, value in taps
         ],
     }
 
@@ -645,34 +558,16 @@ def main():
     cases = [audit(e, args.groups, args.header, seed) for seed in args.seeds]
     canonical = json.dumps(e.program, separators=(",", ":"))
     if args.kernel:
-        args.kernel.write_text(
-            json.dumps(
-                {
-                    "instrs": e.program,
-                    "forest_height": 10,
-                    "batch_size": 256,
-                    "rounds": 16,
-                    "values_only": True,
-                    "selected_items": args.groups * VLEN,
-                    "header": args.header,
-                }
-            )
-        )
+        args.kernel.write_text(json.dumps({
+            "instrs": e.program, "forest_height": 10, "batch_size": 256, "rounds": 16,
+            "values_only": True, "selected_items": args.groups * VLEN, "header": args.header,
+        }))
     if args.graph:
         args.graph.write_text(json.dumps(export_graph(e, args.groups, args.header)))
-    print(
-        json.dumps(
-            {
-                "instruction_sha256": hashlib.sha256(canonical.encode()).hexdigest(),
-                "groups": args.groups,
-                "scratch_words": e.peak,
-                "static_bundles": len(e.program),
-                "covered_pair_keys": len({key for case in cases for key in case["case_keys"]}),
-                "cases": cases,
-            },
-            indent=2,
-        )
-    )
+    print(json.dumps({"instruction_sha256": hashlib.sha256(canonical.encode()).hexdigest(),
+                      "groups": args.groups, "scratch_words": e.peak, "static_bundles": len(e.program),
+                      "covered_pair_keys": len({key for case in cases for key in case["case_keys"]}),
+                      "cases": cases}, indent=2))
 
 
 if __name__ == "__main__":

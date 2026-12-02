@@ -1,5 +1,4 @@
 """Price bank substitutions in the public D5–D9 dependency cut."""
-
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import product
@@ -104,8 +103,8 @@ def bind_861(donor):
             packet7, pointer, start7 = donor.packet(7, i)
             child, state5 = donor.node_and_state(6, i)
             _, state6 = donor.node_and_state(7, i)
-            (flag5,) = branches[state5]
-            (flag6,) = branches[state6]
+            flag5, = branches[state5]
+            flag6, = branches[state6]
             anchor = (*packet, 4)
             child_store = donor.load_address[child][4]
             ptr_store = donor.load_address[pointer][4]
@@ -128,16 +127,12 @@ def bind_861(donor):
             load9, _ = donor.node_and_state(9, i)
             address9 = donor.load_address[load9][1]
             address10 = donor.root(10, i)
-            if (
-                donor.op(address9)[0] != "-"
-                or donor.operand(address9, 1) != pointer
-                or donor.operand(address10, 0) != address9
-                or donor.operands[address10][1][2] != 2
-            ):
+            if (donor.op(address9)[0] != "-" or donor.operand(address9, 1) != pointer
+                    or donor.operand(address10, 0) != address9
+                    or donor.operands[address10][1][2] != 2):
                 raise ValueError("D7 carry does not reach D9 and D10 as expected")
-            lanes.append(
-                Lane(i, packet, child, state5, flag5, flag6, pointer, anchor, donor.root(6, i), address9, address10)
-            )
+            lanes.append(Lane(i, packet, child, state5, flag5, flag6, pointer, anchor,
+                              donor.root(6, i), address9, address10))
         for field in ("child", "pointer", "mix6"):
             if len({getattr(lane, field)[:3] for lane in lanes}) != 1:
                 raise ValueError(f"R6/R7 group ports do not share {field}")
@@ -152,10 +147,8 @@ def census(donor):
             for token in closure(donor.parents, [donor.root(rnd, i)], donor.stops):
                 if token[1] == "load":
                     clients[token[:3]].add(rnd)
-    return {
-        "/".join(map(str, span)): count
-        for span, count in sorted(Counter(tuple(sorted(rounds)) for rounds in clients.values()).items())
-    }
+    return {"/".join(map(str, span)): count for span, count in sorted(Counter(
+        tuple(sorted(rounds)) for rounds in clients.values()).items())}
 
 
 def audit_864(donor):
@@ -170,11 +163,8 @@ def audit_864(donor):
         donor.check_child(child8, packet7, (1, 0))
         anchor = donor.operand(pointer, 2)
         writer = donor.load_address[anchor][4]
-        if (
-            donor.op(pointer)[0] != "multiply_add"
-            or donor.operand(writer, 1) != (*packet, 3)
-            or donor.values[pointer] != start7
-        ):
+        if (donor.op(pointer)[0] != "multiply_add" or donor.operand(writer, 1) != (*packet, 3)
+                or donor.values[pointer] != start7):
             raise ValueError("D7 anchor did not come from the D5 field-3 transpose")
         load9, _ = donor.node_and_state(9, i)
         address9 = donor.load_address[load9][1]
@@ -199,14 +189,10 @@ def static_words(donor, first, last, value):
 
 
 def scratch_outside(donor, first, last):
-    blocked = {word for token, word in donor.words.items() if token[1] != "store" and first <= token[0] <= last}
-    blocked.update(
-        word
-        for token, args in donor.operands.items()
-        if token[0] >= first
-        for word, producer, _ in args
-        if producer is None or producer[0] <= last
-    )
+    blocked = {word for token, word in donor.words.items()
+               if token[1] != "store" and first <= token[0] <= last}
+    blocked.update(word for token, args in donor.operands.items() if token[0] >= first
+                   for word, producer, _ in args if producer is None or producer[0] <= last)
     return set(range(f.SCRATCH_SIZE)) - blocked
 
 
@@ -225,7 +211,7 @@ def emit_lane_variants(lanes, donor):
         for base, token in ((56, lane.flag5), (64, lane.flag6), (72, lane.state5)):
             scratch[base + i] = donor.values[token]
     for base, constant in ((80, 0), (88, 4), (96, 8)):
-        scratch[base : base + WIDTH] = [constant] * WIDTH
+        scratch[base:base+WIDTH] = [constant] * WIDTH
 
     # The real packet inputs start as AoS so the copy operations have their
     # original role, even on fixtures where only the output identity matters.
@@ -240,17 +226,14 @@ def emit_lane_variants(lanes, donor):
         return {"flow": [("vselect", dest, pred, on_true, on_false)]}
 
     def copies(fields, dest):
-        rows = [
-            ("^", dest + j * WIDTH + i, 300 + i * WIDTH + field, 80 + i)
-            for j, field in enumerate(fields)
-            for i in range(WIDTH)
-        ]
-        return [
-            {"alu": rows[start : start + f.SLOT_LIMITS["alu"]]} for start in range(0, len(rows), f.SLOT_LIMITS["alu"])
-        ]
+        rows = [("^", dest + j * WIDTH + i, 300 + i * WIDTH + field, 80 + i)
+                for j, field in enumerate(fields) for i in range(WIDTH)]
+        return [{"alu": rows[start:start + f.SLOT_LIMITS["alu"]]}
+                for start in range(0, len(rows), f.SLOT_LIMITS["alu"])]
 
     def child_scalar():
-        return [{"flow": [("select", 224 + i, 56 + i, 300 + i * WIDTH, 301 + i * WIDTH)]} for i in range(WIDTH)]
+        return [{"flow": [("select", 224 + i, 56 + i, 300 + i * WIDTH, 301 + i * WIDTH)]}
+                for i in range(WIDTH)]
 
     variants = {
         "child_pack": copies((0, 1), 104) + [select(224, 56, 104, 112)],
@@ -261,8 +244,7 @@ def emit_lane_variants(lanes, donor):
             arithmetic("&", 112, 112, 104),
             {"alu": [("^", 224 + i, 301 + i * WIDTH, 112 + i) for i in range(WIDTH)]},
         ],
-        "anchor_vector": copies((4,), 136)
-        + [
+        "anchor_vector": copies((4,), 136) + [
             {"valu": [("multiply_add", 136, 56, 96, 136)]},
             {"valu": [("multiply_add", 240, 64, 88, 136)]},
         ],
@@ -273,9 +255,7 @@ def emit_lane_variants(lanes, donor):
             arithmetic("+", 240, 136, 144),
         ],
         "pointer_scalar": [
-            sta
-            for i in range(WIDTH)
-            for sta in (
+            sta for i in range(WIDTH) for sta in (
                 {"flow": [("select", 160 + i, 64 + i, 306 + i * WIDTH, 304 + i * WIDTH)]},
                 {"flow": [("select", 168 + i, 64 + i, 305 + i * WIDTH, 303 + i * WIDTH)]},
                 {"flow": [("select", 240 + i, 56 + i, 168 + i, 160 + i)]},
@@ -300,15 +280,12 @@ def check_group_variants(lanes, donor):
         machine.run()
         read = machine.cores[0].scratch
         base = 224 if child else 240
-        actual = read[base : base + WIDTH]
+        actual = read[base:base + WIDTH]
         expected = [donor.values[lane.mix6 if child else lane.pointer] for lane in lanes]
         if actual != expected:
             raise ValueError(f"{name} emits a different child mix or address port")
-        counts[name] = dict(
-            Counter(
-                {engine: sum(len(b.get(engine, ())) for b in code) for engine in f.SLOT_LIMITS if engine != "debug"}
-            )
-        )
+        counts[name] = dict(Counter({engine: sum(len(b.get(engine, ())) for b in code)
+                                     for engine in f.SLOT_LIMITS if engine != "debug"}))
     return counts
 
 
@@ -360,49 +337,34 @@ def physical_child_splice(donor, lanes, kind):
         arm1 = free_vector(free - set(range(arm0, arm0 + WIDTH)))
         flags = [donor.words[lane.flag5] for lane in lanes]
         pred = min(flags)
-        if set(flags) != set(range(pred, pred + WIDTH)):
+        if set(flags) != set(range(pred, pred+WIDTH)):
             raise ValueError("predicate does not admit a full-width view")
         one = next(static_words(donor, first, last, 1))
         pack = defaultdict(list)
         for lane in lanes:
             offset = donor.words[lane.flag5] - pred
-            pack[lane.packet[0]].extend(
-                [
-                    ("*", arm0 + offset, donor.words[(*lane.packet, 0)], one),
-                    ("*", arm1 + offset, donor.words[(*lane.packet, 1)], one),
-                ]
-            )
+            pack[lane.packet[0]].extend([
+                ("*", arm0 + offset, donor.words[(*lane.packet, 0)], one),
+                ("*", arm1 + offset, donor.words[(*lane.packet, 1)], one),
+            ])
         for tick, copies in pack.items():
             pending[tick, "after"].append({"alu": copies})
         pending[flag_ready - 1, "after"].append({"flow": [("vselect", arm0, pred, arm0, arm1)]})
-        pending[last, "after"].append(
-            {
-                "alu": [
-                    ("^", donor.words[lane.mix6], donor.words[lane.state5], arm0 + donor.words[lane.flag5] - pred)
-                    for lane in lanes
-                ]
-            }
-        )
+        pending[last, "after"].append({"alu": [
+            ("^", donor.words[lane.mix6], donor.words[lane.state5],
+             arm0 + donor.words[lane.flag5] - pred) for lane in lanes
+        ]})
         scratch_words = WIDTH * 2
     else:
         temp = free_vector(scratch_outside(donor, first, last))
         for lane in lanes:
-            pending[flag_ready - 1, "after"].append(
-                {
-                    "flow": [
-                        (
-                            "select",
-                            temp + lane.child[-1],
-                            donor.words[lane.flag5],
-                            donor.words[(*lane.packet, 0)],
-                            donor.words[(*lane.packet, 1)],
-                        )
-                    ]
-                }
-            )
+            pending[flag_ready - 1, "after"].append({"flow": [
+                ("select", temp + lane.child[-1], donor.words[lane.flag5],
+                 donor.words[(*lane.packet, 0)], donor.words[(*lane.packet, 1)])
+            ]})
         original = list(donor.op(lanes[0].mix6))
         bank = donor.words[lanes[0].child] - lanes[0].child[-1]
-        (index,) = [i for i in (2, 3) if original[i] == bank]
+        index, = [i for i in (2, 3) if original[i] == bank]
         original[index] = temp
         replacements[mix_issue] = original
         scratch_words = WIDTH
@@ -444,16 +406,13 @@ def replay_splice(donor, inserts, removed, replacements=None):
                         reads = [*reads, (slot[1], 1)]
                         original_reads = reads
                     for (original_word, original_width), (word, width) in zip(original_reads, reads, strict=True):
-                        if (
-                            original_width != width
-                            or old.scratch[original_word : original_word + width] != core.scratch[word : word + width]
-                        ):
+                        if original_width != width or old.scratch[original_word:original_word + width] != core.scratch[word:word + width]:
                             raise ValueError(f"outside scratch operand changed at {location}: {word}")
                         self.checked_words += width
                     if engine == "load" and slot[0] != "const":
                         start = old.scratch[slot[2] + (slot[3] if slot[0] == "load_offset" else 0)]
                         width = WIDTH if slot[0] == "vload" else 1
-                        if self.mem[start : start + width] != baseline.mem[start : start + width]:
+                        if self.mem[start:start+width] != baseline.mem[start:start+width]:
                             raise ValueError(f"outside loaded memory changed at {location}: {start}")
                         self.checked_memory_words += width
             baseline.step(bundle, old)
@@ -467,12 +426,10 @@ def replay_splice(donor, inserts, removed, replacements=None):
     machine.run()
     if machine.mem != baseline.mem or machine.cycle != donor.score:
         raise ValueError("splice changed final memory or the original PC path")
-    return {
-        "extra_bundles": sum(map(len, inserts.values())),
-        "checked_outside_scratch_word_reads": machine.checked_words,
-        "checked_outside_memory_word_reads": machine.checked_memory_words,
-        "final_memory_words": len(machine.mem),
-    }
+    return {"extra_bundles": sum(map(len, inserts.values())),
+            "checked_outside_scratch_word_reads": machine.checked_words,
+            "checked_outside_memory_word_reads": machine.checked_memory_words,
+            "final_memory_words": len(machine.mem)}
 
 
 def flag_permutation(donor, lanes, field):
@@ -490,8 +447,8 @@ def check_strided_group(lanes, donor):
     rail = {i: (order % 2, 2 * (order // 2)) for order, i in enumerate(item_order)}
     ptr_base, flags5, flags6, prev4, child_bit, root5 = 32, 40, 48, 56, 64, 80
     anchor, child, out6, out7, four, eight = 100, 112, 128, 152, 184, 192
-    scratch[four : four + WIDTH] = [4] * WIDTH
-    scratch[eight : eight + WIDTH] = [8] * WIDTH
+    scratch[four:four+WIDTH] = [4] * WIDTH
+    scratch[eight:eight+WIDTH] = [8] * WIDTH
     mix5, carry9, carry10, digit10 = 200, 208, 216, 224
     state5 = 232
     lane_offsets = flag_permutation(donor, lanes, "flag5")
@@ -511,7 +468,7 @@ def check_strided_group(lanes, donor):
     rails = (300, 320)
     code = []
     for first in range(0, WIDTH, 2):
-        pair = item_order[first : first + 2]
+        pair = item_order[first:first+2]
         load = {"load": [("vload", rails[rail[i][0]] + rail[i][1], ptr_base + i) for i in pair]}
         if first:
             code[-1].update(load)
@@ -521,25 +478,20 @@ def check_strided_group(lanes, donor):
         for i in pair:
             group, offset = rail[i]
             base = rails[group] + offset
-            consume += [
-                ("^", root5 + i, prev4 + i, base + 2),
-                ("^", anchor + lane_offsets[i], base + 4, 0),
-                ("^", child_bit + 8 * group + offset, flags5 + lane_offsets[i], 0),
-            ]
+            consume += [("^", root5+i, prev4+i, base+2),
+                        ("^", anchor+lane_offsets[i], base+4, 0),
+                        ("^", child_bit+8*group+offset, flags5+lane_offsets[i], 0)]
         code.append({"alu": consume})
     for group in (0, 1):
         base = rails[group]
-        code.append({"flow": [("vselect", child + 8 * group, child_bit + 8 * group, base, base + 1)]})
-    code.append(
-        {
-            "alu": [("^", out6 + i, state5 + i, child + 8 * rail[i][0] + rail[i][1]) for i in range(WIDTH)],
-            "valu": [("multiply_add", anchor, flags5, eight, anchor)],
-        }
-    )
+        code.append({"flow": [("vselect", child+8*group, child_bit+8*group, base, base+1)]})
+    code.append({"alu": [("^", out6+i, state5+i, child+8*rail[i][0]+rail[i][1])
+                         for i in range(WIDTH)],
+                 "valu": [("multiply_add", anchor, flags5, eight, anchor)]})
     code.append({"valu": [("multiply_add", out7, flags6, four, anchor)]})
-    code.append({"alu": [("-", mix5 + i, carry9 + i, out7 + lane_offsets[i]) for i in range(WIDTH)]})
+    code.append({"alu": [("-", mix5+i, carry9+i, out7+lane_offsets[i]) for i in range(WIDTH)]})
     code.append({"valu": [("multiply_add", carry10, mix5, 264, digit10)]})
-    scratch[264 : 264 + WIDTH] = [2] * WIDTH
+    scratch[264:264+WIDTH] = [2] * WIDTH
 
     machine = f.Machine(memory, code, f.DebugInfo({}))
     machine.enable_pause = machine.enable_debug = False
@@ -553,19 +505,14 @@ def check_strided_group(lanes, donor):
         carry10: [lane.address10 for lane in lanes],
     }
     for base, ports in expected.items():
-        if results[base : base + WIDTH] != [donor.values[port] for port in ports]:
+        if results[base:base+WIDTH] != [donor.values[port] for port in ports]:
             raise ValueError(f"strided packets fail group {lanes[0].item // WIDTH} port at {base}")
-    if any(results[out7 + off] != donor.values[lane.pointer] for off, lane in zip(lane_offsets, lanes, strict=True)):
+    if any(results[out7 + off] != donor.values[lane.pointer]
+           for off, lane in zip(lane_offsets, lanes, strict=True)):
         raise ValueError("strided packets fail permuted R7 addresses")
-    return {
-        "reproduced_ports": (len(expected) + 1) * WIDTH,
-        "cycles": machine.cycle,
-        "full_width_packet_reads": WIDTH,
-        "full_width_child_selects": 2,
-        "anchor_copies": WIDTH,
-        "child_flag_copies": WIDTH,
-        "address_VALU": 2,
-    }
+    return {"reproduced_ports": (len(expected) + 1) * WIDTH, "cycles": machine.cycle,
+            "full_width_packet_reads": WIDTH, "full_width_child_selects": 2,
+            "anchor_copies": WIDTH, "child_flag_copies": WIDTH, "address_VALU": 2}
 
 
 def variant_demands(lanes, child, pointer):
@@ -575,7 +522,8 @@ def variant_demands(lanes, child, pointer):
         if child != "bank":
             replacements[lane.child] = [lane.flag5, (*lane.packet, 0), (*lane.packet, 1)]
         if pointer != "bank":
-            fields = [lane.anchor] if pointer.startswith("anchor") else [(*lane.packet, field) for field in range(3, 7)]
+            fields = [lane.anchor] if pointer.startswith("anchor") else [
+                (*lane.packet, field) for field in range(3, 7)]
             replacements[lane.pointer] = [lane.flag5, lane.flag6, *fields]
     return replacements
 
@@ -596,7 +544,8 @@ POINTER_PRICE = {
 
 
 def add_counts(*inputs):
-    return {key: sum(obj.get(key, 0) for obj in inputs) for key in ("alu", "valu", "load", "store", "flow")}
+    return {key: sum(obj.get(key, 0) for obj in inputs)
+            for key in ("alu", "valu", "load", "store", "flow")}
 
 
 def pooled(counts):
@@ -655,18 +604,16 @@ def cover_options(donor, groups):
                 # Keep R9's arithmetic and rebind entirely vector issues as
                 # eight scalar operations with the original R9 output ports.
                 valu = {lane.address9[:3] for lane in lanes if lane.address9[1] == "valu"}
-                if any(issued_versions[pos] - {lane.address9 for lane in lanes} for pos in valu):
+                if any(issued_versions[pos] -
+                       {lane.address9 for lane in lanes} for pos in valu):
                     continue
                 changes = add_counts(changes, {"alu": WIDTH * len(valu), "valu": -len(valu)})
             replacements = variant_demands(lanes, child, pointer)
             parents = donor.parents | replacements
 
             def positions(stops):
-                return frozenset(
-                    token[:3]
-                    for token in closure(parents, roots, stops)
-                    if token not in replacements and token[:3] not in removed
-                )
+                return frozenset(token[:3] for token in closure(parents, roots, stops)
+                                 if token not in replacements and token[:3] not in removed)
 
             warm, literal = positions(donor.stops), positions(donor.setup_stops)
             # The old mix is removed via slot deletion and counted here in its
@@ -681,7 +628,8 @@ def setup_overlaps(donor, header):
     if header != 7:
         return set()
     matched = {(8, 1), (16, 0), (34, 0)}
-    return {pos for pos, (pc, _) in donor.slots.items() if pos[1] == "load" and (pc, pos[2]) in matched}
+    return {pos for pos, (pc, _) in donor.slots.items()
+            if pos[1] == "load" and (pc, pos[2]) in matched}
 
 
 def choose_groups(model, keys):
@@ -694,7 +642,8 @@ def choose_groups(model, keys):
     return choices
 
 
-def add_issue_budget(model, donor, covers, choices, budget, *, header, setup, load_savings=0, fixed_binding=False):
+def add_issue_budget(model, donor, covers, choices, budget, *, header, setup,
+                     load_savings=0, fixed_binding=False):
     """Charge the path-specific union of the slots reached by selected suppliers."""
     group_sizes = Counter(cover.group for cover in covers)
     overlap = setup_overlaps(donor, header)
@@ -731,15 +680,10 @@ def add_issue_budget(model, donor, covers, choices, budget, *, header, setup, lo
     active = model.new_bool_var("anchor_constants")
     broadcast = model.new_bool_var("anchor_vector_constants")
     for enabled, candidates in (
-        (active, [choice for choice, cover in zip(choices, covers, strict=True) if cover.pointer.startswith("anchor")]),
-        (
-            broadcast,
-            [
-                choice
-                for choice, cover in zip(choices, covers, strict=True)
-                if cover.pointer in {"anchor_vector", "anchor_rebind"}
-            ],
-        ),
+        (active, [choice for choice, cover in zip(choices, covers, strict=True)
+                  if cover.pointer.startswith("anchor")]),
+        (broadcast, [choice for choice, cover in zip(choices, covers, strict=True)
+                     if cover.pointer in {"anchor_vector", "anchor_rebind"}]),
     ):
         if candidates:
             model.add_max_equality(enabled, candidates)
@@ -747,7 +691,8 @@ def add_issue_budget(model, donor, covers, choices, budget, *, header, setup, lo
             model.add(enabled == 0)
     counts["alu"].append(2 * (active - broadcast))
     counts["valu"].append(2 * broadcast)
-    setup_allowance = {"warm": 0, "literal": 66 - len(overlap), "repacked": 55 if header == 7 else 58}[setup]
+    setup_allowance = {"warm": 0, "literal": 66 - len(overlap),
+                       "repacked": 55 if header == 7 else 58}[setup]
     if setup == "repacked":
         always["load"] += setup_allowance
     expressions = {engine: always[engine] + sum(counts[engine]) for engine in budget}
@@ -760,50 +705,36 @@ def add_issue_budget(model, donor, covers, choices, budget, *, header, setup, lo
     return expressions, max_load
 
 
-def solve_frontier(donor, covers, budget, *, header, setup, load_savings=0, seconds=10, fixed_binding=False):
+def solve_frontier(donor, covers, budget, *, header, setup, load_savings=0,
+                   seconds=10, fixed_binding=False):
     """Minimize full-width pooled arithmetic for one observed path."""
     model = cp_model.CpModel()
     by_cover = choose_groups(model, {(cover.group, cover.name) for cover in covers})
     choices = [by_cover[cover.group, cover.name] for cover in covers]
     expressions, max_load = add_issue_budget(
-        model,
-        donor,
-        covers,
-        choices,
-        budget,
-        header=header,
-        setup=setup,
-        load_savings=load_savings,
-        fixed_binding=fixed_binding,
+        model, donor, covers, choices, budget, header=header, setup=setup,
+        load_savings=load_savings, fixed_binding=fixed_binding,
     )
     model.minimize(pooled(expressions))
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = seconds
     status = solver.solve(model)
-    result = {
-        "status": solver.status_name(status),
-        "setup": setup,
-        "header": header,
-        "max_load": max_load,
-        "pooled_budget": pooled(budget),
-        "binding_constrained": fixed_binding,
-    }
+    result = {"status": solver.status_name(status), "setup": setup, "header": header,
+              "max_load": max_load, "pooled_budget": pooled(budget),
+              "binding_constrained": fixed_binding}
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         used = {engine: solver.value(expression) for engine, expression in expressions.items()}
-        result.update(
-            counts=used,
-            pooled=pooled(used),
-            pooled_room=pooled(budget) - pooled(used),
-            lower_bound=round(solver.best_objective_bound),
-            fixed_binding_fits=all(used[engine] <= budget[engine] for engine in budget),
-            choices=dict(
-                Counter(cover.name for choice, cover in zip(choices, covers, strict=True) if solver.value(choice))
-            ),
-            chosen_by_group={
-                cover.group: cover.name for choice, cover in zip(choices, covers, strict=True) if solver.value(choice)
-            },
-        )
+        result.update(counts=used, pooled=pooled(used),
+                      pooled_room=pooled(budget) - pooled(used),
+                      lower_bound=round(solver.best_objective_bound),
+                      fixed_binding_fits=all(used[engine] <= budget[engine] for engine in budget),
+                      choices=dict(Counter(cover.name for choice, cover in zip(choices, covers, strict=True)
+                                           if solver.value(choice))),
+                      chosen_by_group={cover.group: cover.name
+                                       for choice, cover in zip(choices, covers, strict=True)
+                                       if solver.value(choice)})
     return result
+
 
 
 def solve_joint(studies, budget, *, header, setup, seconds):
@@ -813,15 +744,11 @@ def solve_joint(studies, budget, *, header, setup, seconds):
     by_cover = choose_groups(model, set.intersection(*keys))
     zero = model.new_constant(0)
     all_counts = {}
-    for donor, covers in studies:
+    for (donor, covers) in studies:
         all_counts[donor.seed], _ = add_issue_budget(
-            model,
-            donor,
-            covers,
-            [by_cover.get((cover.group, cover.name), zero) for cover in covers],
-            budget,
-            header=header,
-            setup=setup,
+            model, donor, covers, [by_cover.get((cover.group, cover.name), zero)
+                                   for cover in covers],
+            budget, header=header, setup=setup,
         )
     worst = model.new_int_var(0, 860 * 60, "worst_pooled")
     model.add_max_equality(worst, [pooled(expressions) for expressions in all_counts.values()])
@@ -831,15 +758,12 @@ def solve_joint(studies, budget, *, header, setup, seconds):
     status = solver.solve(model)
     row = {"status": solver.status_name(status), "pooled_budget": pooled(budget)}
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        row.update(
-            worst_pooled=solver.value(worst),
-            lower_bound=round(solver.best_objective_bound),
-            chosen_by_group={group: name for (group, name), choice in by_cover.items() if solver.value(choice)},
-            counts_by_seed={
-                seed: {engine: solver.value(expression) for engine, expression in counts.items()}
-                for seed, counts in all_counts.items()
-            },
-        )
+        row.update(worst_pooled=solver.value(worst), lower_bound=round(solver.best_objective_bound),
+                   chosen_by_group={group: name for (group, name), choice in by_cover.items()
+                                      if solver.value(choice)},
+                   counts_by_seed={seed: {engine: solver.value(expression)
+                                          for engine, expression in counts.items()}
+                                   for seed, counts in all_counts.items()})
     return row
 
 
@@ -852,22 +776,27 @@ def physical_anchor_splice(donor, lanes):
     free = sorted(scratch_outside(donor, first, handoff[0]))
     if len(free) < 2 * WIDTH + 1:
         raise ValueError("no scratch lease for scalar address carry")
-    part5, part6 = free[:WIDTH], free[WIDTH : 2 * WIDTH]
-    eight = free[2 * WIDTH]
+    part5, part6 = free[:WIDTH], free[WIDTH:2*WIDTH]
+    eight = free[2*WIDTH]
     four = next(static_words(donor, stage5, stage6, 4))
     pending = defaultdict(list)
     pending[stage5, "after"] += [
         {"alu": [("+", eight, four, four)]},
-        {"alu": [("*", t, donor.words[lane.flag5], eight) for t, lane in zip(part5, lanes, strict=True)]},
-        {"alu": [("+", t, t, donor.words[lane.anchor]) for t, lane in zip(part5, lanes, strict=True)]},
+        {"alu": [("*", t, donor.words[lane.flag5], eight)
+                 for t, lane in zip(part5, lanes, strict=True)]},
+        {"alu": [("+", t, t, donor.words[lane.anchor])
+                 for t, lane in zip(part5, lanes, strict=True)]},
     ]
-    pending[stage6, "after"].append(
-        {"alu": [("*", t, donor.words[lane.flag6], four) for t, lane in zip(part6, lanes, strict=True)]}
-    )
-    pending[handoff[0], "after"].append(
-        {"alu": [("+", donor.words[lane.pointer], a, b) for a, b, lane in zip(part5, part6, lanes, strict=True)]}
-    )
-    return {"menu": "anchor_scalar", "additional_scratch": 2 * WIDTH + 1, **replay_splice(donor, pending, {handoff})}
+    pending[stage6, "after"].append({"alu": [
+        ("*", t, donor.words[lane.flag6], four)
+        for t, lane in zip(part6, lanes, strict=True)
+    ]})
+    pending[handoff[0], "after"].append({"alu": [
+        ("+", donor.words[lane.pointer], a, b)
+        for a, b, lane in zip(part5, part6, lanes, strict=True)
+    ]})
+    return {"menu": "anchor_scalar", "additional_scratch": 2 * WIDTH + 1,
+            **replay_splice(donor, pending, {handoff})}
 
 
 def direct_stride_spills(persistent):
@@ -879,14 +808,11 @@ def direct_stride_spills(persistent):
     model = cp_model.CpModel()
     offsets = [model.new_int_var(0, WIDTH - 1, f"offset_{i}") for i in range(4)]
     spills = []
-    placements = [
-        (a, b, *(int(b <= a + field < b + WIDTH) for field in persistent))
-        for a in range(WIDTH)
-        for b in range(WIDTH)
-        if abs(a - b) >= 2 and not any(b <= a + field < b + WIDTH for field in (0, 1))
-    ]
+    placements = [(a, b, *(int(b <= a + field < b + WIDTH) for field in persistent))
+                  for a in range(WIDTH) for b in range(WIDTH)
+                  if abs(a - b) >= 2 and not any(b <= a + field < b + WIDTH for field in (0, 1))]
     for i, earlier in enumerate(offsets):
-        for j, later in enumerate(offsets[i + 1 :], start=i + 1):
+        for j, later in enumerate(offsets[i + 1:], start=i + 1):
             fields = [model.new_bool_var(f"cover_{i}_{j}_{field}") for field in persistent]
             model.add_allowed_assignments([earlier, later, *fields], placements)
             spills.extend((i, field, clobber) for field, clobber in zip(persistent, fields, strict=True))
@@ -903,27 +829,23 @@ def direct_stride_spills(persistent):
     status = solver.solve(model)
     if status != cp_model.OPTIMAL:
         raise ValueError("no split packet rail arrangement")
-    return {
-        "four_packet_min_copies": solver.value(sum(copies)),
-        "load_order_offsets": [solver.value(off) for off in offsets],
-    }
+    return {"four_packet_min_copies": solver.value(sum(copies)),
+            "load_order_offsets": [solver.value(off) for off in offsets]}
 
 
 def group_report(donor, lanes):
-    return {
-        "items": [lane.item for lane in lanes],
-        "D5_packet_issues": [list(lane.packet) for lane in lanes],
-        "D5_packet_bases": [donor.words[(*lane.packet, 0)] for lane in lanes],
-        "D6_child_reload": list(lanes[0].child[:3]),
-        "D6_child_stores": [donor.load_address[lane.child][4] for lane in lanes],
-        "D6_mix": list(lanes[0].mix6[:3]),
-        "D7_pointer_reload": list(lanes[0].pointer[:3]),
-        "D7_pointer_stores": [donor.load_address[lane.pointer][4] for lane in lanes],
-        "D5_flag_permutation": flag_permutation(donor, lanes, "flag5"),
-        "D6_flag_permutation": flag_permutation(donor, lanes, "flag6"),
-        "D9_addresses": [list(lane.address9) for lane in lanes],
-        "D10_addresses": [list(lane.address10) for lane in lanes],
-    }
+    return {"items": [lane.item for lane in lanes],
+            "D5_packet_issues": [list(lane.packet) for lane in lanes],
+            "D5_packet_bases": [donor.words[(*lane.packet, 0)] for lane in lanes],
+            "D6_child_reload": list(lanes[0].child[:3]),
+            "D6_child_stores": [donor.load_address[lane.child][4] for lane in lanes],
+            "D6_mix": list(lanes[0].mix6[:3]),
+            "D7_pointer_reload": list(lanes[0].pointer[:3]),
+            "D7_pointer_stores": [donor.load_address[lane.pointer][4] for lane in lanes],
+            "D5_flag_permutation": flag_permutation(donor, lanes, "flag5"),
+            "D6_flag_permutation": flag_permutation(donor, lanes, "flag6"),
+            "D9_addresses": [list(lane.address9) for lane in lanes],
+            "D10_addresses": [list(lane.address10) for lane in lanes]}
 
 
 def main():
@@ -935,70 +857,58 @@ def main():
     parser.add_argument("--warm-savings", nargs="+", type=int, default=[18, 26, 29])
     args = parser.parse_args()
     studies = []
-    result = {
-        "single_rail_min_copies": {
-            "four_pointer": direct_stride_spills((3, 4, 5, 6)),
-            "single_anchor": direct_stride_spills((4,)),
-        },
-        "paths": [],
-    }
+    result = {"single_rail_min_copies": {
+        "four_pointer": direct_stride_spills((3, 4, 5, 6)),
+        "single_anchor": direct_stride_spills((4,)),
+    }, "paths": []}
     for seed in args.seeds:
         original = Donor(args.donor_861, 861, seed)
         compare = Donor(args.donor_864, 864, seed)
         groups = bind_861(original)
         group = groups[0]
-        validated = {
-            "isolated_counts": check_group_variants(group, original),
-            "strided": check_strided_group(group, original),
-            "whole_tape": [physical_child_splice(original, group, kind) for kind in ("child_pack", "child_scalar")],
-        }
+        validated = {"isolated_counts": check_group_variants(group, original),
+                     "strided": check_strided_group(group, original),
+                     "whole_tape": [physical_child_splice(original, group, kind)
+                                    for kind in ("child_pack", "child_scalar")]}
         validated["whole_tape"].append(physical_anchor_splice(original, group))
         covers = cover_options(original, groups)
         base = [cover for cover in covers if cover.name == "bank/bank"]
         if len(base) != len(groups):
             raise ValueError("missing bank control")
-        for mode, name in (("warm", "warm_with_d10_starts"), ("literal", "charged_with_setup_candidate")):
+        for mode, name in (("warm", "warm_with_d10_starts"),
+                           ("literal", "charged_with_setup_candidate")):
             slots = set.union(*(set(getattr(cover, mode)) for cover in base))
             issued = work(slots)
             if any(issued[engine] != original.counts[name][engine] for engine in FIXED_7):
                 raise ValueError(f"bank control differs from the published {mode} cone")
-        path = {
-            "seed": seed,
-            "load_clients_861": census(original),
-            "load_clients_864": census(compare),
-            "supplier_864": audit_864(compare),
-            "group": group_report(original, group),
-            "constructions": validated,
-            "frontier": [],
-        }
+        path = {"seed": seed, "load_clients_861": census(original), "load_clients_864": census(compare),
+                "supplier_864": audit_864(compare), "group": group_report(original, group),
+                "constructions": validated, "frontier": []}
         budgets = ((FIXED_7, 7), (FIXED_8, 8), (PORTABLE, 0))
         for savings in args.warm_savings:
-            row = solve_frontier(
-                original, covers, FIXED_7, header=7, setup="warm", load_savings=savings, seconds=args.seconds
-            )
+            row = solve_frontier(original, covers, FIXED_7, header=7, setup="warm",
+                                 load_savings=savings, seconds=args.seconds)
             path["frontier"].append(row | {"requested_savings": savings})
         for budget, header in budgets:
             for setup in ("repacked", "literal"):
-                path["frontier"].append(
-                    solve_frontier(original, covers, budget, header=header, setup=setup, seconds=args.seconds)
-                )
-            path["frontier"].append(
-                solve_frontier(
-                    original, covers, budget, header=header, setup="repacked", seconds=args.seconds, fixed_binding=True
-                )
-            )
+                path["frontier"].append(solve_frontier(
+                    original, covers, budget, header=header, setup=setup, seconds=args.seconds))
+            path["frontier"].append(solve_frontier(
+                original, covers, budget, header=header, setup="repacked",
+                seconds=args.seconds, fixed_binding=True))
         studies.append((original, covers))
         result["paths"].append(path)
-    joint = solve_joint(studies, FIXED_7, header=7, setup="repacked", seconds=max(20, args.seconds))
+    joint = solve_joint(studies, FIXED_7, header=7, setup="repacked",
+                        seconds=max(20, args.seconds))
     if "chosen_by_group" in joint:
-        strided_groups = [
-            group for group, choice in joint["chosen_by_group"].items() if choice.startswith("strided_child/")
-        ]
+        strided_groups = [group for group, choice in joint["chosen_by_group"].items()
+                          if choice.startswith("strided_child/")]
         joint["strided_ports_checked"] = {}
         for original, _ in studies:
             groups = bind_861(original)
             joint["strided_ports_checked"][original.seed] = sum(
-                check_strided_group(groups[group], original)["reproduced_ports"] for group in strided_groups
+                check_strided_group(groups[group], original)["reproduced_ports"]
+                for group in strided_groups
             )
     result["joint_repacked_7"] = joint
     print(json.dumps(result, indent=2))

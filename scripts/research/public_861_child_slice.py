@@ -28,7 +28,8 @@ SINKS = (176, 152, 200, 248)
 def geometry(indices, values, name, discard):
     bank = indices + 11
     owned = ((bank - 1, bank + 14), *((values + d, values + d + 1) for d in SINKS))
-    return Layout(name, values + 256, {"bank": bank, "values": values}, owned, discard=owned if discard else ())
+    return Layout(name, values + 256, {"bank": bank, "values": values}, owned,
+                  discard=owned if discard else ())
 
 
 def observe(code, seeds):
@@ -83,7 +84,7 @@ def observe(code, seeds):
                         else:
                             self.live.discard(word)
                     if (pc, j) in writes:
-                        self.chosen[pc, j] = (addr, tuple(words[slot[2] : slot[2] + width]))
+                        self.chosen[pc, j] = (addr, tuple(words[slot[2]:slot[2] + width]))
                 if pc == 84:
                     self.mask = tuple(bool(words[330 + lane]) for lane in SELECT_LANES)
                     self.addresses = tuple(words[967:980])
@@ -107,7 +108,7 @@ def observe(code, seeds):
         trace.live, trace.cover_live, trace.sinks = set(), set(), set()
         trace.chosen, trace.origin = {}, {}
         trace.run()
-        assert trace.cycle == 861 and trace.mem[values : values + 256] == expect[values : values + 256]
+        assert trace.cycle == 861 and trace.mem[values:values + 256] == expect[values:values + 256]
         assert not trace.sinks
         desired = []
         for i, flag in enumerate(trace.mask):
@@ -130,20 +131,16 @@ def observe(code, seeds):
         assert tuple(desired) == trace.payload
         actual_arms.add(tuple(a - indices for a in trace.addresses))
     assert len(actual_arms) == 1 and later == {(91, 1)}
-    return {
-        "seeds": len(seeds),
-        "address_table_relative_to_indices": next(iter(actual_arms)),
-        "later_observed_reads": sorted(later),
-        "following_owner_observed_reads": sorted(covered_reads),
-        "values_sink_next_writers": sorted(sink_successors),
-        "immediate_table_definitions": sorted(table_writers),
-    }
+    return {"seeds": len(seeds), "address_table_relative_to_indices": next(iter(actual_arms)),
+            "later_observed_reads": sorted(later),
+            "following_owner_observed_reads": sorted(covered_reads),
+            "values_sink_next_writers": sorted(sink_successors),
+            "immediate_table_definitions": sorted(table_writers)}
 
 
 def descriptor(sinks=SINKS):
     """Register exact overwrite order, including the cover in the reload packet."""
     bank = Base("bank")
-
     def where(off):
         return Base("bank", off)
 
@@ -159,7 +156,8 @@ def descriptor(sinks=SINKS):
     entry = Port("memory-entry", "memory-state")
     bases = Port("abi-bases", "u32x2:indices-and-values")
 
-    symbols = {f"{i}:{j}": Operand(p, j) for i, p in enumerate(packet) for j in range(8 if not i % 2 else 2)}
+    symbols = {f"{i}:{j}": Operand(p, j) for i, p in enumerate(packet)
+               for j in range(8 if not i % 2 else 2)}
     symbols.update({f"cover:{j}": Operand(data, j) for j in range(8)})
     addresses = {bank: Operand(table, 3)}
     events = {}
@@ -180,22 +178,19 @@ def descriptor(sinks=SINKS):
             events[OVERRIDE[i // 2]] = Store(f"override:{i}", address, (f"{i}:1",))
             result.append(Case(key, (f"{i}:0", f"{i}:1")))
     cover = Store("following-owner", events[85, 0].address, tuple(f"cover:{j}" for j in range(8)))
-    grouped = tuple(tuple(events[pc, slot] for slot in range(2) if (pc, slot) in events) for pc in range(85, 91))
+    grouped = tuple(tuple(events[pc, slot] for slot in range(2) if (pc, slot) in events)
+                    for pc in range(85, 91))
     if sinks[2] == sinks[3]:
         # Both PC90 routes can use the same false sink in a reduced frame.
         grouped = (*grouped[:-1], *((op,) for op in grouped[-1]))
     reload = Load("bank-output", bank, 8)
-    route = Route(
-        dict.fromkeys(axis, 2),
-        tuple(symbols),
-        Epoch((), (grouped + ((reload, cover),),), ()),
-        {"bank-output": tuple(result)},
-    )
+    route = Route(dict.fromkeys(axis, 2), tuple(symbols), Epoch((), (grouped + ((reload, cover),),), ()),
+                  {"bank-output": tuple(result)})
     return route, symbols, addresses, packet, table, flags, selected, data, payload, state, mixed, entry, bases
 
 
 def bundles(engine, slots, capacity):
-    return [{engine: slots[i : i + capacity]} for i in range(0, len(slots), capacity)]
+    return [{engine: slots[i:i + capacity]} for i in range(0, len(slots), capacity)]
 
 
 def expected_effects(memory, layout, items, mask, following, *, route):
@@ -213,38 +208,32 @@ def expected_effects(memory, layout, items, mask, following, *, route):
             events[EVEN[i // 2]] = bank + i - int(not flag), items[i]
     if route:
         for _, (address, payload) in sorted(events.items()):
-            result[address : address + len(payload)] = payload
+            result[address:address + len(payload)] = payload
     # At the boundary, the second owner writes after reading the old bank.
     cover = bank - int(not mask & 1)
-    result[cover : cover + 8] = following
+    result[cover:cover + 8] = following
     return result
 
 
 def run_lowerings(registration, packet, table, flags, selected, data, state, mixed, layouts):
     """Build separate bank and scratch witnesses with all local setup paid."""
     address_offsets = (2, 4, 6, 0, 7, 1, 3, 5, -1)
-    registers = {
-        **{p: i * 8 for i, p in enumerate(packet)},
-        flags: 72,
-        selected: 80,
-        table: 88,
-        data: 104,
-        state: 112,
-        mixed: 120,
-    }
+    registers = {**{p: i * 8 for i, p in enumerate(packet)}, flags: 72, selected: 80,
+                 table: 88, data: 104, state: 112, mixed: 120}
     bank_output, logical_flags, first, second, one = 128, 136, 144, 152, 160
     abi_base, offsets = 162, 168
     witnesses = {}
     for layout, isa in zip(layouts, (frozen, local)):
         relative_offsets = [11 + o for o in address_offsets] + [248, 176, 152, 200]
         constants = [("const", offsets + i, word) for i, word in enumerate(relative_offsets)]
-        addr_alu = [
-            ("+", registers[table] + i, abi_base + int(i >= 9), offsets + i) for i in range(len(relative_offsets))
-        ]
+        addr_alu = [("+", registers[table] + i, abi_base + int(i >= 9), offsets + i)
+                    for i in range(len(relative_offsets))]
         setup = [*bundles("load", constants + [("const", one, 1)], 2), *bundles("alu", addr_alu, 12)]
-        vselect = {"flow": [("vselect", registers[selected], registers[flags], registers[table], registers[table] + 5)]}
+        vselect = {"flow": [("vselect", registers[selected], registers[flags],
+                             registers[table], registers[table] + 5)]}
         route_slots = lower_frozen(registration, registers, {"bank-output": bank_output})
-        predicate = [("&", registers[flags] + lane, registers[state] + i, one) for i, lane in enumerate(SELECT_LANES)]
+        predicate = [("&", registers[flags] + lane, registers[state] + i, one)
+                     for i, lane in enumerate(SELECT_LANES)]
         final = {"valu": [("^", registers[mixed], registers[state], bank_output)]}
         bank_code = [*setup, {"alu": predicate}, vselect, *route_slots, final]
 
@@ -257,22 +246,15 @@ def run_lowerings(registration, packet, table, flags, selected, data, state, mix
         lane_flags = [("&", logical_flags + i, registers[state] + i, one) for i in range(8)]
         copies = first_arm + second_arm
         next_owner = route_slots[-1]["store"]
-        scratch_code = [
-            *setup,
-            {"alu": predicate},
-            vselect,
-            *bundles("alu", lane_flags + copies, 12),
-            {"flow": [("vselect", bank_output, logical_flags, first, second)], "store": next_owner},
-            final,
-        ]
+        scratch_code = [*setup, {"alu": predicate}, vselect,
+                        *bundles("alu", lane_flags + copies, 12),
+                        {"flow": [("vselect", bank_output, logical_flags, first, second)],
+                         "store": next_owner}, final]
         watch = 192
         watcher = {"load": [("vload", watch, registers[selected] + SELECT_LANES[0])]}
-        for name, instructions in (
-            ("pinned", bank_code),
-            ("scratch", scratch_code),
-            ("pinned-observed", [*bank_code, watcher]),
-            ("scratch-observed", [*scratch_code, watcher]),
-        ):
+        for name, instructions in (("pinned", bank_code), ("scratch", scratch_code),
+                                   ("pinned-observed", [*bank_code, watcher]),
+                                   ("scratch-observed", [*scratch_code, watcher])):
             work = Counter()
             for issue in instructions:
                 work.update({e: len(ops) for e, ops in issue.items()})
@@ -281,23 +263,23 @@ def run_lowerings(registration, packet, table, flags, selected, data, state, mix
                 memory = [1234 + i for i in range(layout.size)]
                 m = isa.Machine(memory.copy(), instructions, isa.DebugInfo({}))
                 words = m.cores[0].scratch
-                words[abi_base : abi_base + 2] = [layout.bases["bank"] - 11, layout.bases["values"]]
+                words[abi_base:abi_base + 2] = [layout.bases["bank"] - 11, layout.bases["values"]]
                 items = [[1000 + 8 * i + j for j in range(8)] for i in range(8)]
                 for i, p in enumerate(packet):
                     offset = registers[p]
-                    words[offset : offset + 8] = items[i]
+                    words[offset:offset + 8] = items[i]
                 following = list(range(2000, 2008))
-                words[registers[data] : registers[data] + 8] = following
+                words[registers[data]:registers[data] + 8] = following
                 live_state = [0x50505050 + ((mask >> i) & 1) for i in range(8)]
-                words[registers[state] : registers[state] + 8] = live_state
+                words[registers[state]:registers[state] + 8] = live_state
                 m.run()
-                expected = [items[i][int(bool(mask >> i & 1) == bool(i % 2))] ^ live_state[i] for i in range(8)]
-                assert words[registers[mixed] : registers[mixed] + 8] == expected
-                assert m.mem == expected_effects(
-                    memory, layout, items, mask, following, route=name.startswith("pinned")
-                )
+                expected = [items[i][int(bool(mask >> i & 1) == bool(i % 2))] ^ live_state[i]
+                            for i in range(8)]
+                assert words[registers[mixed]:registers[mixed] + 8] == expected
+                assert m.mem == expected_effects(memory, layout, items, mask, following,
+                                                 route=name.startswith("pinned"))
                 if name.endswith("-observed"):
-                    assert words[watch : watch + 8] == following
+                    assert words[watch:watch + 8] == following
     return witnesses
 
 
@@ -305,11 +287,11 @@ def compare():
     route, inputs, addr, packets, table, flags, ptr, cover, payload, state, mixed, entry, bases = descriptor()
     layouts = (geometry(2054, 2310, "frozen", True), geometry(2055, 2311, "eight-word", True))
     loose = Window("diagnostic-dead-bank-and-sinks", 0, 7, layouts, entry, "L")
-    strict_layouts = tuple(
-        geometry(i, v, name, False) for i, v, name in ((2054, 2310, "frozen"), (2055, 2311, "eight-word"))
-    )
+    strict_layouts = tuple(geometry(i, v, name, False) for i, v, name in
+                           ((2054, 2310, "frozen"), (2055, 2311, "eight-word")))
     strict = Window("protected-frame", 0, 7, strict_layouts, entry, "L")
-    kwargs = dict(inputs=inputs, addresses=addr, outputs={"bank-output": payload}, machine=NativeMemory((1, 8), 2, 2))
+    kwargs = dict(inputs=inputs, addresses=addr, outputs={"bank-output": payload},
+                  machine=NativeMemory((1, 8), 2, 2))
     pinned = checked_provider("public-route", route, window=loose, **kwargs)
     refusal = checked_provider("public-route", route, window=strict, **kwargs)
     assert pinned.provider and refusal.provider is None
@@ -317,14 +299,13 @@ def compare():
     # intermediate diagnostic preserves the four Values slots until a
     # separately established final output owner takes over.
     values_live_layouts = tuple(replace(layout, discard=(layout.owned[0],)) for layout in layouts)
-    values_live = checked_provider(
-        "public-values-live", route, window=replace(loose, layouts=values_live_layouts), **kwargs
-    )
+    values_live = checked_provider("public-values-live", route,
+                                  window=replace(loose, layouts=values_live_layouts), **kwargs)
     assert values_live.provider is None and "unrestored live memory" in values_live.check.detail
-    separated_epoch = replace(
-        route, epoch=Epoch((), (route.epoch.members[0][:-1] + ((route.epoch.members[0][-1][0],),),), ())
-    )
-    split = checked_provider("public-split", separated_epoch, window=replace(loose, cover_after=6), **kwargs)
+    separated_epoch = replace(route, epoch=Epoch((), (route.epoch.members[0][:-1]
+                                                       + ((route.epoch.members[0][-1][0],),),), ()))
+    split = checked_provider("public-split", separated_epoch,
+                             window=replace(loose, cover_after=6), **kwargs)
     assert split.provider is None and "pinned owner epoch" in split.check.detail
 
     mask = Setup("bit-mask-one", Work(load=1))
@@ -334,63 +315,42 @@ def compare():
     consumer = Provider("xor-consumer", (state, payload), (mixed,), Work(valu=1))
     # Keep the same boundary cover on the scratch alternative. It separately
     # extracts logical-order flags and copies the two child arms.
-    scratch = Provider(
-        "scratch-route",
-        (*packets, ptr, cover, state, entry),
-        (payload, loose.terminal("word")),
-        Work(alu=24, flow=1, store=1),
-    )
+    scratch = Provider("scratch-route", (*packets, ptr, cover, state, entry),
+                       (payload, loose.terminal("word")), Work(alu=24, flow=1, store=1))
     common = (address_table.id, predicate.id, route_address.id, consumer.id)
-    p = Problem(
-        (*packets, state, cover, entry, bases),
-        (mixed, loose.terminal("word")),
-        (address_table, predicate, route_address, pinned.provider, consumer, scratch),
-        (*common, scratch.id),
-        (mask,),
-    )
+    p = Problem((*packets, state, cover, entry, bases), (mixed, loose.terminal("word")),
+                (address_table, predicate, route_address, pinned.provider, consumer, scratch),
+                (*common, scratch.id), (mask,))
     requested = (*common, pinned.provider.id)
     validate_cover(p, requested)
     scored = solve(p)
     witnesses = run_lowerings(pinned, packets, table, flags, ptr, cover, state, mixed, layouts)
     following = Port("following-owner-observation", "u32x8:cover-data")
     observer = Provider("observe-following-owner", (ptr, loose.terminal("word")), (following,), Work(load=1))
-    expanded = replace(
-        p, demanded=(*p.demanded, following), providers=(*p.providers, observer), baseline=(*p.baseline, observer.id)
-    )
+    expanded = replace(p, demanded=(*p.demanded, following), providers=(*p.providers, observer),
+                       baseline=(*p.baseline, observer.id))
     extended = solve(expanded)
     by_id = {provider.id: provider for provider in expanded.providers}
     measured = {}
-    for name, providers in (
-        ("pinned", requested),
-        ("scratch", p.baseline),
-        ("pinned-observed", (*requested, observer.id)),
-        ("scratch-observed", expanded.baseline),
-    ):
+    for name, providers in (("pinned", requested), ("scratch", p.baseline),
+                            ("pinned-observed", (*requested, observer.id)),
+                            ("scratch-observed", expanded.baseline)):
         work = Counter(mask.work.__dict__)
         for identity in providers:
             work.update(by_id[identity].work.__dict__)
         cycles, emitted = witnesses[name]
         assert emitted == Work(**work)
         measured[name] = {"cycles": cycles, "work": emitted.__dict__, "realized": providers}
-    return {
-        "pinned_registration": pinned.check.status,
-        "symbolic_cases": pinned.check.cases,
-        "strict_registration": refusal.check.status,
-        "strict_detail": refusal.check.detail,
-        "values_live_registration": values_live.check.status,
-        "values_live_detail": values_live.check.detail,
-        "normalized_index_bank": [10, 25],
-        "normalized_values_sinks": sorted(SINKS),
-        "split_registration": split.check.status,
-        "split_detail": split.check.detail,
-        "requested": requested,
-        "boundary_effects": ("LOAD of old bank", "VSTORE by following owner"),
-        "witnesses": measured,
-        "route_work": pinned.provider.work.__dict__,
-        "common_setup_work": Work(load=14, alu=21, flow=1).__dict__,
-        "unpinned": scored,
-        "unpinned_with_following_owner_observer": extended,
-    }
+    return {"pinned_registration": pinned.check.status, "symbolic_cases": pinned.check.cases,
+            "strict_registration": refusal.check.status, "strict_detail": refusal.check.detail,
+            "values_live_registration": values_live.check.status, "values_live_detail": values_live.check.detail,
+            "normalized_index_bank": [10, 25], "normalized_values_sinks": sorted(SINKS),
+            "split_registration": split.check.status, "split_detail": split.check.detail,
+            "requested": requested,
+            "boundary_effects": ("LOAD of old bank", "VSTORE by following owner"),
+            "witnesses": measured, "route_work": pinned.provider.work.__dict__,
+            "common_setup_work": Work(load=14, alu=21, flow=1).__dict__,
+            "unpinned": scored, "unpinned_with_following_owner_observer": extended}
 
 
 def main():
