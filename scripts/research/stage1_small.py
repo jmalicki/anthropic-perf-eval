@@ -376,13 +376,15 @@ def solve_exported(pb: Path, dtime: float, workers: int) -> dict:
         "from ortools.sat.python import cp_model\n"
         "from ortools.sat import cp_model_pb2\n"
         "p=cp_model_pb2.CpModelProto(); p.ParseFromString(open(sys.argv[1],'rb').read())\n"
-        "m=cp_model.CpModel(); m.Proto().CopyFrom(p)\n"
+        # pip OR-Tools 9.15 wraps the C++ proto (no binary CopyFrom): go through text format.
+        "from google.protobuf import text_format\n"
+        "m=cp_model.CpModel(); m.proto.parse_text_format(text_format.MessageToString(p))\n"
         "s=cp_model.CpSolver(); s.parameters.max_deterministic_time=float(sys.argv[2])\n"
         "s.parameters.num_workers=int(sys.argv[3]); s.parameters.max_time_in_seconds=float(sys.argv[4])\n"
         "st=s.Solve(m)\n"
         "iv=sum(1 for c in p.constraints if c.WhichOneof('constraint')=='interval')\n"
         "print(json.dumps({'status':s.StatusName(st),'objective':s.ObjectiveValue() if st in (2,4) else None,"
-        "'bound':s.BestObjectiveBound(),'dtime_budget':float(sys.argv[2]),'dtime_consumed':s.DeterministicTime(),"
+        "'bound':s.BestObjectiveBound(),'dtime_budget':float(sys.argv[2]),'dtime_consumed':s.response_proto.deterministic_time,"
         "'wall_s':s.WallTime(),'workers':int(sys.argv[3]),'vars':len(p.variables),'constraints':len(p.constraints),"
         "'intervals':iv}))\n"
     )
@@ -392,8 +394,9 @@ def solve_exported(pb: Path, dtime: float, workers: int) -> dict:
         cwd=ROOT,
         capture_output=True,
         text=True,
-        check=True,
     )
+    if r.returncode != 0:
+        raise RuntimeError(f"re-solve of {pb} failed: {r.stderr.strip()[-800:]}")
     rec = json.loads(r.stdout.strip().splitlines()[-1])
     if rec["status"] == "OPTIMAL":
         rec["stop"] = "proved"
