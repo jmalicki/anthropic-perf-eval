@@ -4,6 +4,9 @@ model (solver/subprogram.py, scheduler_rs kernel_builder/subprogram.rs).
     # The chain cone (depth-5..9 tree access of groups [0, G), back to the hash outputs)
     uv run python -m scripts.subprogram cone SCHED.json --groups 1 --out cut.json
 
+    # Superset check: pin a control run's complete schedule in the (feature) model
+    uv run python -m scripts.subprogram reference CONTROL_CUT_SCHED.json --cut cut.json --out fixed_cut.json
+
     # Schedule it: same options as the build that wrote SCHED.json
     uv run python -m scripts.subprogram schedule --options OPTS.json [--plan PLAN.json] \\
         --cut cut.json --out-json cut_sched.json --save-kernel cut_kernel.json \\
@@ -38,8 +41,11 @@ def chain_cone(sched: dict, groups: int, rounds: range = range(5, 10)) -> list[i
         return si.get("round"), si.get("phase"), si.get("group")
 
     heads = [
-        o["id"] for o in ops.values()
-        if info(o)[0] in rounds and info(o)[1] == "tree_access" and info(o)[2] in range(groups)
+        o["id"]
+        for o in ops.values()
+        if info(o)[0] in rounds
+        and info(o)[1] == "tree_access"
+        and info(o)[2] in range(groups)
         and (o["opcode"] == "^" and o["engine"] in ("alu", "valu") or o["engine"] == "store")
     ]
     seen: set[int] = set()
@@ -69,6 +75,65 @@ def cmd_cone(args) -> int:
     return 0
 
 
+DERIVE_NAMES = {"+": "add", "-": "sub", "*": "mul", "<<": "shl"}
+
+
+def fixed_reference(sched: dict, cut_ops: list[int]) -> dict:
+    """The complete schedule a scheduler JSON records for the ops of `cut_ops`, as a cut's `fixed`
+    reference: cycles, shifted lanes, select and const encodings; cut ops the run did not keep
+    (dead) are listed as dead. Raises if an ALU-derived constant matches no single alternative."""
+    ssa = {o["id"]: o for o in sched["ssa_ops"]}
+    wanted = set(cut_ops)
+    fixed = {
+        "cycles": {},
+        "shifted_alu_cycles": {},
+        "select_fma": [],
+        "const_add_imm": [],
+        "const_alu_derive": {},
+        "dead": [],
+    }
+    for i in sorted(wanted):
+        o = ssa.get(i)
+        if o is None or o["cycle"] is None or o["cycle"] < 0:
+            fixed["dead"].append(i)
+        else:
+            fixed["cycles"][str(i)] = o["cycle"]
+    for i, lanes in (sched.get("shifted_alu_cycles") or {}).items():
+        if int(i) in wanted:
+            fixed["shifted_alu_cycles"][str(i)] = lanes
+    for op in sched.get("ops", ()):
+        sel, const = op.get("from_select_choice"), op.get("from_const_choice")
+        if sel in wanted and op["opcode"] == "multiply_add" and sel not in fixed["select_fma"]:
+            fixed["select_fma"].append(sel)
+        if const in wanted:
+            if op["engine"] == "flow":
+                fixed["const_add_imm"].append(const)
+            elif op["engine"] == "alu":
+                name = DERIVE_NAMES.get(op["opcode"])
+                alts = [
+                    e
+                    for e in ssa[const].get("const_encodings") or ()
+                    if e.get("enc") == "alu" and e.get("opcode") == name
+                ]
+                if len({tuple(e["producers"]) for e in alts}) != 1:
+                    raise ValueError(f"const op {const}: {len(alts)} ALU alternatives match {op['opcode']}")
+                left, right = alts[0]["producers"]
+                fixed["const_alu_derive"][str(const)] = {"left": left, "right": right, "opcode": op["opcode"]}
+    return fixed
+
+
+def cmd_reference(args) -> int:
+    sched = json.load(open(args.sched))
+    cut = json.load(open(args.cut))
+    cut["fixed"] = fixed_reference(sched, cut["ops"])
+    text = json.dumps(cut)
+    if args.out:
+        open(args.out, "w").write(text)
+    else:
+        print(text)
+    return 0
+
+
 def cmd_schedule(args) -> int:
     from solver.subprogram import schedule_ssa_subprogram
     from verification.kernel_dataflow import check, format_report
@@ -79,11 +144,16 @@ def cmd_schedule(args) -> int:
 
         plan = json.load(open(args.plan))
         options["emission_plan"] = expand_plan(
-            plan, options.get("rounds", 16), options.get("batch_size", 256) // 8, options.get("forest_height", 10))
+            plan, options.get("rounds", 16), options.get("batch_size", 256) // 8, options.get("forest_height", 10)
+        )
     cut = json.load(open(args.cut))
     if args.scratch_budget is not None:
         cut["scratch_budget"] = args.scratch_budget
-    tuning = json.loads(options.get("cpsat_tuning_json") or "{}") if isinstance(options.get("cpsat_tuning_json"), str) else {}
+    tuning = (
+        json.loads(options.get("cpsat_tuning_json") or "{}")
+        if isinstance(options.get("cpsat_tuning_json"), str)
+        else {}
+    )
     if args.workers is not None:
         tuning["workers"] = args.workers
     if tuning:
@@ -130,6 +200,11 @@ def main() -> int:
     c.add_argument("--last-round", type=int, default=9)
     c.add_argument("--out")
     c.set_defaults(func=cmd_cone)
+    r = sub.add_parser("reference", help="add a control run's complete schedule to a cut as its `fixed` reference")
+    r.add_argument("sched", help="scheduler JSON of the control run (same op ids)")
+    r.add_argument("--cut", required=True)
+    r.add_argument("--out")
+    r.set_defaults(func=cmd_reference)
     s = sub.add_parser("schedule", help="schedule a cut with the production CP-SAT model")
     s.add_argument("--options", help="build options JSON (build_kernel_with_args overrides)")
     s.add_argument("--plan", help="emission plan JSON (expanded with the options' shape)")

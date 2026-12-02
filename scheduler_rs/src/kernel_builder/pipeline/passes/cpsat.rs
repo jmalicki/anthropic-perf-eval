@@ -104,17 +104,45 @@ impl Pass for CpSatSchedulePass {
             .filter(|(_, e)| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
             .map(|(id, _)| *id)
             .collect();
+        // A cut with a fixed reference (`SubprogramSpec::fixed`): the window probe's all-fixed
+        // check, every op and encoding pinned to it, hinted with it, nothing to search.
+        let fixed_window = ctx.subprogram.as_ref().and_then(|b| b.fixed.as_ref()).map(|reference| {
+            crate::cpsat_scheduler::window::CpsatWindow {
+                start: 0,
+                len: 0,
+                fix_window_encodings: true,
+                reference: reference.clone(),
+                prune: false,
+            }
+        });
+        let (fixed_cycles, fixed_add_imm) = match &fixed_window {
+            Some(w) => {
+                cpsat_config.tuning.workers = 1;
+                let add_imm: HashSet<usize> = w
+                    .reference
+                    .const_choice_encoding
+                    .iter()
+                    .filter(|(_, e)| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
+                    .map(|(&id, _)| id)
+                    .collect();
+                (w.hint_cycles(), add_imm)
+            }
+            None => (Vec::new(), HashSet::new()),
+        };
+        let reference = fixed_window.as_ref().map(|w| &w.reference);
         let cpsat_result = schedule_ssa_cpsat(
             &ctx.ops,
             cpsat_config,
             SsaCpsatHints {
-                greedy_hints: Some(&greedy_hints),
-                shift_hints,
+                greedy_hints: Some(if reference.is_some() { &fixed_cycles } else { &greedy_hints }),
+                shift_hints: reference.map(|r| &r.shifted_ops).or(shift_hints),
                 shifted_lane_cycle_hints: Some(&ctx.greedy_decisions.shifted_alu_cycles)
-                    .filter(|lanes| !lanes.is_empty()),
+                    .filter(|lanes| !lanes.is_empty() && reference.is_none()),
+                alu_lane_hints: reference.map(|r| &r.shifted_alu_cycles),
+                window: fixed_window.as_ref(),
                 forced_shifts,
-                select_choice_hints: select_hints,
-                const_add_imm_hints: Some(&const_add_imm_hints),
+                select_choice_hints: reference.map(|r| &r.select_fma_ops).or(select_hints),
+                const_add_imm_hints: Some(if reference.is_some() { &fixed_add_imm } else { &const_add_imm_hints }),
                 eliminate_vbroadcast_hints: None,
                 initial_live: segment.as_ref().map(|(initial_live, _)| initial_live.as_slice()),
                 live_out_vregs: segment.as_ref().map(|(_, live_out)| live_out).filter(|s| !s.is_empty()),
@@ -128,7 +156,15 @@ impl Pass for CpSatSchedulePass {
             // read: its schedule is not known to fit then.
             Some(!greedy_budget_exceeded && ctx.subprogram.is_none()),
         )
-        .and_then(|o| o.ok_or_else(|| "CP-SAT scheduling failed".to_string()))?;
+        .and_then(|o| {
+            o.ok_or_else(|| {
+                if fixed_window.is_some() {
+                    "fixed reference: not a solution of this CP-SAT model (INFEASIBLE)".to_string()
+                } else {
+                    "CP-SAT scheduling failed".to_string()
+                }
+            })
+        })?;
 
         // Apply cycle assignments
         for (idx, op) in ctx.ops.iter_mut().enumerate() {

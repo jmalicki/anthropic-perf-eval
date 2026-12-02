@@ -65,6 +65,45 @@ pub struct SubprogramSpec {
     /// Scratch words (addresses `0..scratch_budget`); default: the build's scratch size.
     #[serde(default)]
     pub scratch_budget: Option<usize>,
+    /// A complete schedule to check instead of optimising (the window probe's all-fixed
+    /// check): every op is pinned to it, encodings included. The superset test: a control
+    /// solution fixed in a model with more alternatives must be feasible at its makespan.
+    #[serde(default)]
+    pub fixed: Option<FixedSchedule>,
+}
+
+/// A complete reference schedule of a cut (`SubprogramSpec::fixed`), by op id.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FixedSchedule {
+    /// Op id -> cycle (the last lane's for an op that runs shifted). Every op of the cut that
+    /// is not in `dead` must have one.
+    pub cycles: BTreeMap<usize, i32>,
+    /// Op id -> the eight lane cycles of an op that runs shifted to the scalar ALU.
+    #[serde(default)]
+    pub shifted_alu_cycles: BTreeMap<usize, Vec<i32>>,
+    /// SelectChoice ops in the multiply-add form (the others are vselects).
+    #[serde(default)]
+    pub select_fma: Vec<usize>,
+    /// ConstChoice ops materialised with add_imm (the others load, unless ALU-derived).
+    #[serde(default)]
+    pub const_add_imm: Vec<usize>,
+    /// ConstChoice ops derived on the scalar ALU: op id -> `{left, right, opcode}`.
+    #[serde(default)]
+    pub const_alu_derive: BTreeMap<usize, AluDeriveSpec>,
+    /// Ops the reference did not run (dead stores, alternatives not taken).
+    #[serde(default)]
+    pub dead: Vec<usize>,
+}
+
+/// An ALU derivation of a constant: `left opcode right`, from the values two producer ops write.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AluDeriveSpec {
+    pub left: usize,
+    pub right: usize,
+    /// ALU opcode as the kernel writes it (`+`, `-`, `*`, `<<`).
+    pub opcode: String,
 }
 
 /// A live-in of a cut: where it is and when it can be read.
@@ -83,6 +122,10 @@ pub struct SubprogramBoundary {
     pub live_ins: BTreeMap<VReg, LiveIn>,
     /// Values written by the cut and read after it.
     pub live_outs: BTreeSet<VReg>,
+    /// The reference to check instead of optimising (`SubprogramSpec::fixed`), indexed by the
+    /// cut's op positions; None = optimise.
+    #[cfg(feature = "cpsat")]
+    pub fixed: Option<crate::cpsat_scheduler::window::WindowReference>,
 }
 
 impl SubprogramBoundary {
@@ -277,8 +320,90 @@ pub fn cut_program(
     }
     let vreg_def: HashMap<VReg, usize> =
         cut_ops.iter().enumerate().filter_map(|(idx, op)| op.dest.map(|d| (d, idx))).collect();
+    #[cfg(feature = "cpsat")]
+    let fixed = spec.fixed.as_ref().map(|f| fixed_reference(&cut_ops, f)).transpose()?;
+    #[cfg(not(feature = "cpsat"))]
+    if spec.fixed.is_some() {
+        return Err("cut: a fixed reference needs the cpsat feature".to_string());
+    }
 
-    Ok(Cut { ops: cut_ops, vreg_def, boundary: SubprogramBoundary { live_ins, live_outs } })
+    Ok(Cut {
+        ops: cut_ops,
+        vreg_def,
+        boundary: SubprogramBoundary {
+            live_ins,
+            live_outs,
+            #[cfg(feature = "cpsat")]
+            fixed,
+        },
+    })
+}
+
+/// The window probe's reference for a complete fixed schedule of the cut.
+///
+/// # Arguments
+/// * `ops` - The cut's ops, in model order
+/// * `fixed` - The reference, by op id
+///
+/// # Returns
+/// The reference indexed by op position, or `Err` naming an op without a cycle, an id that is
+/// not in the cut, or a malformed entry.
+#[cfg(feature = "cpsat")]
+fn fixed_reference(
+    ops: &[SsaOp],
+    fixed: &FixedSchedule,
+) -> Result<crate::cpsat_scheduler::window::WindowReference, String> {
+    use crate::types::{AluDeriveInfo, ConstChoiceEncoding, VLEN};
+
+    let ids: HashSet<usize> = ops.iter().map(|op| op.id).collect();
+    let named = fixed
+        .cycles
+        .keys()
+        .chain(fixed.shifted_alu_cycles.keys())
+        .chain(&fixed.select_fma)
+        .chain(&fixed.const_add_imm)
+        .chain(fixed.const_alu_derive.keys())
+        .chain(&fixed.dead);
+    if let Some(stray) = named.into_iter().find(|id| !ids.contains(id)) {
+        return Err(format!("fixed: op {} is not in the cut", stray));
+    }
+    let dead: HashSet<usize> = fixed.dead.iter().copied().collect();
+    let mut cycles = Vec::with_capacity(ops.len());
+    let mut dead_idx = Vec::new();
+    for (idx, op) in ops.iter().enumerate() {
+        match fixed.cycles.get(&op.id) {
+            Some(&c) if c >= 0 => cycles.push(c),
+            _ if dead.contains(&op.id) => {
+                cycles.push(-1);
+                dead_idx.push(idx);
+            }
+            _ => return Err(format!("fixed: op {} ({:?}) has no cycle and is not dead", op.id, op.opcode)),
+        }
+    }
+    for (id, lanes) in &fixed.shifted_alu_cycles {
+        if lanes.len() != VLEN || lanes.iter().max() != fixed.cycles.get(id) {
+            return Err(format!("fixed: op {} needs {} lane cycles whose last is its cycle", id, VLEN));
+        }
+    }
+    let mut const_choice_encoding: HashMap<usize, ConstChoiceEncoding> =
+        fixed.const_add_imm.iter().map(|&id| (id, ConstChoiceEncoding::AddImm)).collect();
+    for (&id, d) in &fixed.const_alu_derive {
+        let opcode = crate::types::Opcode::from_str(&d.opcode)
+            .ok_or_else(|| format!("fixed: op {} has an unknown derive opcode {:?}", id, d.opcode))?;
+        let info = AluDeriveInfo { left_op_id: d.left, right_op_id: d.right, opcode };
+        if const_choice_encoding.insert(id, ConstChoiceEncoding::AluDerive(info)).is_some() {
+            return Err(format!("fixed: op {} has two const encodings", id));
+        }
+    }
+    Ok(crate::cpsat_scheduler::window::WindowReference {
+        cycles,
+        shifted_alu_cycles: fixed.shifted_alu_cycles.iter().map(|(&id, l)| (id, l.clone())).collect(),
+        shifted_ops: fixed.shifted_alu_cycles.keys().copied().collect(),
+        select_fma_ops: fixed.select_fma.iter().copied().collect(),
+        const_choice_encoding,
+        dead: dead_idx,
+        ..Default::default()
+    })
 }
 
 // ============================================================================

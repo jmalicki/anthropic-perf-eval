@@ -32,8 +32,9 @@ import json
 from typing import Any, Optional
 
 
-def subprogram_build_kwargs(cut: dict, args: Optional[Any] = None, *, output_json: Optional[str] = None,
-                            verbose: bool = False, **overrides: Any) -> dict:
+def subprogram_build_kwargs(
+    cut: dict, args: Optional[Any] = None, *, output_json: Optional[str] = None, verbose: bool = False, **overrides: Any
+) -> dict:
     """Keyword arguments for `scheduler_rs.build_tick_tock_kernel_ssa` that schedule `cut`.
 
     `args` / `overrides` are the build options, as for `kernel_build_args.build_kernel_with_args`.
@@ -44,15 +45,18 @@ def subprogram_build_kwargs(cut: dict, args: Optional[Any] = None, *, output_jso
     overrides = {"use_greedy": False, "emit_pauses": False, **overrides}
     overrides.pop("execution_contract", None)
     kwargs = args_to_build_kwargs(args, output_json=output_json, use_git_sha=False, **overrides)
-    kwargs.update(verbose=verbose, use_cpsat=True, execution_contract="graded",
-                  subprogram_json=json.dumps(cut, sort_keys=True))
+    kwargs.update(
+        verbose=verbose, use_cpsat=True, execution_contract="graded", subprogram_json=json.dumps(cut, sort_keys=True)
+    )
     return kwargs
 
 
-def schedule_ssa_subprogram(cut: dict, args: Optional[Any] = None, *, output_json: Optional[str] = None,
-                            verbose: bool = False, **overrides: Any):
+def schedule_ssa_subprogram(
+    cut: dict, args: Optional[Any] = None, *, output_json: Optional[str] = None, verbose: bool = False, **overrides: Any
+):
     """Schedule `cut` of the program the options describe; returns `(instrs, stats)`."""
     import scheduler_rs
 
     return scheduler_rs.build_tick_tock_kernel_ssa(
-        **subprogram_build_kwargs(cut, args, output_json=output_json, verbose=verbose, **overrides))
+        **subprogram_build_kwargs(cut, args, output_json=output_json, verbose=verbose, **overrides)
+    )
