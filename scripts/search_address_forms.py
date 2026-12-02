@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from problem import SLOT_LIMITS
-from scripts.address_forms_producer import _templates, implements, match_sites, materialise
+from scripts.address_forms_producer import _templates, address_forms_by_dest, implements, match_sites, materialise
 
 
 def project(schedule):
@@ -488,8 +488,9 @@ def main():
         with tempfile.TemporaryDirectory(dir=args.out) as tmp:
             incumbent_path = Path(tmp) / "incumbent.ssa.json"
             cycles, stats, _ = build(incumbent_options, incumbent_path)
-            ids = {str(s["dest"]): s["address"] for s in match_sites(source)}
-            picks = {ids[str(v)]: form for v, form in incumbent_choices.items()}
+            sites = match_sites(source)
+            by_dest = address_forms_by_dest(incumbent_choices, sites)
+            picks = {site["address"]: by_dest[site["dest"]] for site in sites if site["dest"] in by_dest}
             implements(incumbent_path, picks, source)
             if args.open_boundary == "successors":
                 feedback = json.loads(incumbent_path.read_text())

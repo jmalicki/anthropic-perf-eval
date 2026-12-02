@@ -578,6 +578,8 @@ pub struct SsaCpsatHints<'a> {
     /// an ALU-derived ConstChoice alternative read 0 without a producer (the model switches
     /// such an alternative off); otherwise a missing 0 is an error like any missing operand.
     pub zero_reserved: bool,
+    /// Alternative groups offered to the solver (alt_groups.rs); whole-kernel solves only.
+    pub alt_groups: Option<&'a [super::alt_groups::AltGroup]>,
 }
 
 /// Result from SSA CP-SAT scheduling with VALU shift decisions
@@ -617,6 +619,10 @@ pub struct SsaCpsatResult {
     pub cse_group_results: Vec<super::cse_groups::CseGroupResult>,
     /// Same constraints as the CP-SAT model (for bulk-move simulator and validation).
     pub schedule_constraints: Vec<crate::schedule_constraints::ScheduleConstraint>,
+    /// Alternative groups: the implementation chosen per group and the absent optional
+    /// producers (`None` without groups). `cycle_assignments` then covers the expanded op list
+    /// (program ops, then template ops); apply with [`super::alt_groups::resolve`].
+    pub alt_resolution: Option<super::alt_groups::AltResolution>,
     /// Vector-constant choice: sites that took their alternative and roots that are absent
     /// (empty without `--transform vector-constants-choice`). Apply it with
     /// [`super::vector_const_choice::resolve`] before address assignment.

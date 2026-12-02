@@ -109,6 +109,7 @@ impl Pass for CpSatSchedulePass {
                 cse_groups: cse_groups_ref,
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
                 zero_reserved: ctx.zero_vreg.is_some(),
+                alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
                 ..Default::default()
             },
             Some(!greedy_budget_exceeded),
@@ -121,6 +122,15 @@ impl Pass for CpSatSchedulePass {
                 op.cycle = cpsat_result.cycle_assignments[idx];
             }
         }
+        // Alternative groups: splice in the chosen implementations.
+        crate::cpsat_scheduler::alt_groups::apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &ctx.alt_groups,
+            Some(&ctx.vector_group_lanes),
+            &cpsat_result.cycle_assignments,
+            cpsat_result.alt_resolution.as_ref(),
+        )?;
 
         // Vector-constant choice: rewrite the sites that took their alternative and drop the
         // absent roots, so everything after the solve sees an ordinary program.
@@ -160,11 +170,13 @@ impl Pass for CpSatSchedulePass {
         };
 
         // Capture CP-SAT-specific extra results
-        // Indexed like `ctx.ops` (the resolved program when the choice removed roots)
-        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.vector_const_resolution.absent_roots.is_empty() {
-            cpsat_result.cycle_assignments.clone()
-        } else {
+        // Reindex cycles when a choice changed the program's operation list.
+        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some()
+            || !cpsat_result.vector_const_resolution.absent_roots.is_empty()
+        {
             ctx.ops.iter().map(|op| op.cycle).collect()
+        } else {
+            cpsat_result.cycle_assignments.clone()
         };
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx
             .ops

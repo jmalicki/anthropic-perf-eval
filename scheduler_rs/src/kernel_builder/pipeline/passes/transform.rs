@@ -479,13 +479,13 @@ impl Pass for TransformPass {
             let (program, summary, applied) = crate::kernel_builder::transform::address_forms::apply_address_forms(
                 program, layout, &ctx.config.compiler.address_forms)?;
             // Every requested non-baseline form must have been applied: never build silently
-            // without part of the plan (the map is keyed by SSA VReg ids, which earlier
-            // transforms can renumber or hide).
+            // without part of the plan (legacy keys are SSA VReg ids, which emission changes and
+            // earlier transforms can renumber or hide; site keys are not).
             let requested = ctx.config.compiler.address_forms.values().filter(|&&c| c != 'a').count();
             if applied != requested {
                 return Err(format!(
                     "address_forms: {requested} non-baseline forms requested, {applied} applied; the map's \
-                     VReg-id keys do not match this program's address sites"
+                     keys do not match this program's address sites"
                 ));
             }
             ctx.ops = program.ops;

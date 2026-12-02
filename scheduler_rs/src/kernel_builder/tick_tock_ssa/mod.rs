@@ -1906,6 +1906,7 @@ impl SsaTickTockKernelBuilder {
                 cse_groups: cse_groups_ref,
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
                 zero_reserved: ctx.zero_vreg.is_some(),
+                alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
                 ..Default::default()
             },
             Some(!greedy_budget_exceeded),
@@ -1929,6 +1930,20 @@ impl SsaTickTockKernelBuilder {
             if idx < cpsat_result.cycle_assignments.len() {
                 op.cycle = cpsat_result.cycle_assignments[idx];
             }
+        }
+        // Alternative groups: splice in the chosen implementations before anything reads the
+        // program (checks, address assignment, lowering).
+        if let Err(e) = crate::cpsat_scheduler::alt_groups::apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &ctx.alt_groups,
+            Some(&ctx.vector_group_lanes),
+            &cpsat_result.cycle_assignments,
+            cpsat_result.alt_resolution.as_ref(),
+        ) {
+            let error = KernelBuilderError::Other(e);
+            export_partial_result_on_error_safe(&ctx, &error);
+            return Err(error);
         }
         // Vector-constant choice: rewrite the sites that took their alternative and drop the
         // absent roots before anything reads the program (checks, address assignment, lowering).
@@ -2042,11 +2057,13 @@ impl SsaTickTockKernelBuilder {
         }
 
         // Capture CP-SAT extra results (bulk-move, constraints, etc.)
-        // Indexed like `ctx.ops` (the resolved program when the choice removed roots)
-        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.vector_const_resolution.absent_roots.is_empty() {
-            cpsat_result.cycle_assignments.clone()
-        } else {
+        // Reindex cycles when a choice changed the program's operation list.
+        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some()
+            || !cpsat_result.vector_const_resolution.absent_roots.is_empty()
+        {
             ctx.ops.iter().map(|op| op.cycle).collect()
+        } else {
+            cpsat_result.cycle_assignments.clone()
         };
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx.ops
             .iter()

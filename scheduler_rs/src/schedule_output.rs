@@ -193,6 +193,15 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                         2
                     }
                 }),
+                // The CP-SAT model's own predicate (op_times.rs `delayed_result`, model.rs 5d):
+                // the multiply-add form's result is visible 2 cycles after issue iff the op has a
+                // sub_temp_vreg; bounds must read this, not select_fma_vector_ops (a count).
+                select_result_latency: (op.opcode == crate::types::Opcode::SelectChoice)
+                    .then(|| if op.sub_temp_vreg.is_some() { 2 } else { 1 }),
+                // model.rs section 6c puts the FMA slot at issue for a precomputed delta and
+                // op_times.rs puts it at issue + 1 otherwise. This is independent of result delay.
+                select_fma_slot_offset: (op.opcode == crate::types::Opcode::SelectChoice)
+                    .then(|| u8::from(op.delta_vreg.is_none())),
                 const_alu_derivable: (op.opcode == crate::types::Opcode::ConstChoice)
                     .then(|| const_alu_derivable(op, &produced)),
                 const_encodings: (op.opcode == crate::types::Opcode::ConstChoice)
@@ -217,6 +226,57 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
             }
         })
         .collect()
+}
+
+#[cfg(all(test, feature = "cpsat"))]
+mod tests {
+    use super::serialize_ssa_ops;
+    use crate::cpsat_scheduler::{schedule_ssa_cpsat, CpsatObjective, CpsatTuning, SsaCpsatConfig, SsaCpsatHints};
+    use crate::types::{Engine, Opcode, Operand, SelectChoiceEncoding, SsaOp, VReg};
+
+    #[test]
+    fn terminal_delta_selects_charge_fma_at_issue_even_with_sub_temps() {
+        let cond = VReg::vector(0);
+        let true_arm = VReg::vector(1);
+        let base = VReg::vector(2);
+        let delta = VReg::vector(3);
+        let ops: Vec<_> = (0..2)
+            .map(|id| {
+                let mut op = SsaOp::new(
+                    id,
+                    Engine::Flow,
+                    Opcode::SelectChoice,
+                    Some(VReg::vector(4 + id as u32)),
+                    [cond, true_arm, base].map(Operand::VReg).to_vec(),
+                );
+                op.delta_vreg = Some(delta);
+                op.sub_temp_vreg = Some(VReg::vector(6 + id as u32));
+                op
+            })
+            .collect();
+        let live = [(cond, 0), (true_arm, 8), (base, 16), (delta, 24)];
+        let result = schedule_ssa_cpsat(
+            &ops,
+            SsaCpsatConfig {
+                enable_valu_shift: false,
+                verbose: false,
+                tuning: CpsatTuning { objective: CpsatObjective::Makespan, workers: 1, ..Default::default() },
+                ..Default::default()
+            },
+            SsaCpsatHints { initial_live: Some(&live), ..Default::default() },
+            None,
+        )
+        .expect("valid native select model")
+        .expect("feasible one-cycle schedule");
+        assert_eq!(result.cycle_assignments, [0, 0]);
+        assert_eq!(result.makespan, 1);
+        assert!(result.select_choice_encoding.values().any(|e| matches!(e, SelectChoiceEncoding::Fma)));
+        let encoded = serde_json::to_value(serialize_ssa_ops(&ops)).unwrap();
+        for exported in encoded.as_array().unwrap() {
+            assert_eq!(exported["select_result_latency"], 2);
+            assert_eq!(exported["select_fma_slot_offset"], 0);
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -245,6 +305,13 @@ struct SsaOpDebugOut {
     /// flow op either way.
     #[serde(skip_serializing_if = "Option::is_none")]
     select_fma_vector_ops: Option<u8>,
+    /// SelectChoice only: cycles from issue to visible result in the multiply-add encoding, as
+    /// the CP-SAT model has it (2 iff `sub_temp_vreg` is set, else 1; the vselect encoding is 1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    select_result_latency: Option<u8>,
+    /// SelectChoice only: cycles from issue to the multiply_add VALU slot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    select_fma_slot_offset: Option<u8>,
     /// ConstChoice only: true if the CP-SAT model can derive it on the scalar ALU, i.e. one of
     /// its ALU alternatives reads only values some op of the program produces (an alternative
     /// reading the hardware zero, which has no producing op, is kept but switched off).
