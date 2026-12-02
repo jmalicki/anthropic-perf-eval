@@ -280,6 +280,8 @@ def main():
         p.error("the padding and solve limits must be valid")
     if args.lane_envelope and args.free_shared_modes:
         p.error("the lane envelope requires shared shifted modes to stay fixed")
+    if args.lane_envelope and args.repair_hint:
+        p.error("OR-Tools 9.15.6755 can abort when repairing a hint with the lane envelope")
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / "report.json"
     if path.exists():

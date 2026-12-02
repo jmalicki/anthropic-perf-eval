@@ -42,8 +42,29 @@ Both parents are actual native schedules on the same pinned #357 emission with
 different greedy justification counts. The exact compiler reconstructed each
 input from all 71,148 fixed values. Both reconstructed inputs passed strict
 upstream checks, the frozen memory frame check and sampled replay on both
-layouts. The four matched solves returned UNKNOWN without producing a new
-witness. [Decision record](cpsat-schedule-crossover-results.json)
+layouts. All four matched solves returned UNKNOWN.
+[Decision record](cpsat-schedule-crossover-results.json)
+
+## Further diagnostics
+
+A deeper pair opened the shared mode choices and enabled CP-SAT hint repair
+for both envelopes. It retained the 884 target. With 1.6 deterministic units
+configured, the single-parent seed consumed 2.054565 and the mixed seed
+consumed 2.082807. Both returned UNKNOWN with the same neighborhood bound
+of 883 and zero response branches. OR-Tools overshot both configured limits.
+The two changes were tested together.
+
+The wider 922/886 input pair supplied the same graph with different complete
+hints. With target 885, both arms returned UNKNOWN. Full search consumed
+0.655610 deterministic units and reported bound 878. The envelope consumed
+0.650205 and reported neighborhood bound 884. These solves used the 922
+and 886 assignments exclusively.
+
+A diagnostic combined an envelope for scalar lanes active in both parents
+with hint repair. OR-Tools 9.15.6755 aborted in `MinimizeL1DistanceWithHint`
+on the `heuristics.fixed_search != nullptr` assertion. The process exited
+before reporting consumed deterministic time or a solver status. The driver
+rejects this combination. The lane-only retry is a separate arm.
 
 ## Reproduce
 
