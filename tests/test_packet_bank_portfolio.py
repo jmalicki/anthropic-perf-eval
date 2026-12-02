@@ -93,7 +93,6 @@ def test_portfolio_does_not_treat_other_errors_as_scratch_failures(tmp_path):
         )
 
 
-
 def test_scratch_diagnostic_is_opt_out_per_trial(tmp_path, monkeypatch):
     import scheduler_rs
 
