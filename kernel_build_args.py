@@ -1119,10 +1119,10 @@ def check_greedy_shape_combinations(get) -> None:
     `config::check_greedy_shape_combinations`, which guards direct binding calls).
 
     Raises:
-        ValueError: --greedy-select-overflow-limit without --greedy-select-overflow valu;
+        ValueError: --greedy-select-overflow-limit without --greedy-select-overflow valu or valu2;
             --greedy-load-priority or --greedy-flow-priority other than key without
             --greedy-priority wavefront;
-            --greedy-select-overflow valu when a fixed select encoding (--select-choice fma or
+            --greedy-select-overflow valu or valu2 when a fixed select encoding (--select-choice fma or
             vselect), the select-choice hint pass (--select-choice-hint-pass, --hint-passes) or
             --schedule-with-fixed-choices owns the select encoding.
     """
