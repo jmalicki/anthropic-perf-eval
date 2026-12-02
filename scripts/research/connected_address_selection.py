@@ -49,6 +49,29 @@ def kwargs(plan):
     return options | {"emission_plan": expand_plan(plan, rounds, batch // 8, height)}
 
 
+def resolve_seed(seed, out):
+    """Freeze the older three-bit choices before fitting two-bit forms."""
+    from scripts.research.greedy_neighbourhood import resolve_address_encoding
+
+    pin = seed.get("incumbent") or {}
+    if not pin.get("address_encoding") or seed["build_options"].get("address_forms"):
+        return seed
+    options = kwargs(seed)
+    emission = options.pop("emission_plan")
+    forms, requested = resolve_address_encoding(
+        emission, options, out / "seed-address-baseline.ssa.json", pin["address_encoding"]
+    )
+    if sum(form != "a" for form in forms.get("address_forms", {}).values()) != requested:
+        raise ValueError("the seed's three-bit address forms did not all resolve")
+    return seed | {"build_options": seed["build_options"] | forms}
+
+
+def check_pin(seed, control):
+    if pin := seed.get("incumbent"):
+        if control["cycles"] != pin["cycles"] or control["instr_sha256"] != pin["instr_sha256"]:
+            raise ValueError(f"paired control missed the seed pin: {control['cycles']}, {control['instr_sha256']}")
+
+
 def build(plan, out, tag, *, verify=False):
     from generate_ssa_kernel import save_kernel_to_json
     from kernel_build_args import build_kernel_with_args
@@ -64,7 +87,7 @@ def build(plan, out, tag, *, verify=False):
     row = {"issues": asdict(counts), "scratch_peak": stats["peak_live"]}
     if verify:
         schedule = json.loads(ssa_path.read_text())
-        if sorted(schedule["run_options"].get(SITE_OPTION) or []) != sorted(args[SITE_OPTION] or []):
+        if sorted(schedule["run_options"].get(SITE_OPTION) or []) != sorted(args.get(SITE_OPTION) or []):
             raise ValueError(f"{tag}: emitted address-form sites differ from the requested plan")
         report = check({"instrs": instrs}, schedule)
         if not report.ok:
@@ -134,6 +157,10 @@ def local_flow(schedule, sites):
 def collect(seed, out):
     from scripts.emission_encoded_gather_choices import unplaced_graph
 
+    seed_hash = fingerprint(seed)
+    seed = resolve_seed(seed, out)
+    check_pin(seed, build(seed, out, "collect-control", verify=True))
+    write(out / "resolved-seed.json", seed)
     basic = with_sites(seed, ())
     graph = unplaced_graph(kwargs(basic), out / "basic-unplaced.ssa.json")
     groups = by_round(graph["packet_address_full_bias_candidates"])
@@ -170,7 +197,8 @@ def collect(seed, out):
             "local_flow": flow_rows,
             "reduced": reduced,
             "oracle": oracle,
-            "seed_sha256": fingerprint(seed),
+            "seed_sha256": seed_hash,
+            "resolved_seed_sha256": fingerprint(seed),
             "compiler_revision": schedule["git_sha"],
         },
     )
@@ -273,21 +301,34 @@ def run_solver(seed, out, dtime, top):
         for row in profile["oracle"]
         if Work(**row["issues"]).resources() != Work(**projected_counts(profile, row["sites"])).resources()
     ]
-    result = solve(
-        problem, paths=paths, selection_bounds=bounds, selection_costs=costs, tie_limit=top, deterministic_time=dtime
-    )
-    if result["status"] != "OPTIMAL":
-        raise ValueError(f"full Stage 1 ranking did not prove optimality within budget: {result['status']}")
+    rankings, candidates = {}, []
+    for ranking in ("pooled", "window"):
+        result = solve(
+            problem,
+            paths=paths,
+            selection_bounds=bounds,
+            selection_costs=costs,
+            cost_first=ranking == "window",
+            tie_limit=top,
+            deterministic_time=dtime,
+        )
+        if result["status"] != "OPTIMAL":
+            raise ValueError(f"{ranking} Stage 1 ranking did not prove optimality: {result['status']}")
+        rankings[ranking] = result
+        for cover in result["covers"]:
+            sites = chosen_sites(cover, profile)
+            if not any(candidate["sites"] == sites for candidate in candidates):
+                candidates.append({"ranking": ranking, "sites": sites})
     write(
         out / "decision.json",
         {
-            "solver": result,
+            "rankings": rankings,
             "reduced_solver": check,
             "reduced_native_floor": expected,
             "reduced_profile_mismatches": reduced_profile_errors,
             "seed_sha256": profile["seed_sha256"],
             "deterministic_budget_per_solve": dtime,
-            "candidates": [chosen_sites(cover, profile) for cover in result["covers"]],
+            "candidates": candidates,
         },
     )
 
@@ -299,13 +340,15 @@ def evaluate(seed, out):
     if fingerprint(seed) != decision["seed_sha256"]:
         raise ValueError("the selected plan was solved against a different seed")
     profile = json.loads((out / "profile.json").read_text())
+    seed = json.loads((out / "resolved-seed.json").read_text())
+    if fingerprint(seed) != profile["resolved_seed_sha256"]:
+        raise ValueError("the resolved seed differs from the profiled native options")
     control = build(seed, out, "control", verify=True)
-    if pin := seed.get("incumbent"):
-        if control["cycles"] != pin["cycles"] or control["instr_sha256"] != pin["instr_sha256"]:
-            raise ValueError(f"paired control missed the seed pin: {control['cycles']}, {control['instr_sha256']}")
+    check_pin(seed, control)
     control_ssa = json.loads((out / "control.ssa.json").read_text())
     rows = []
-    for i, sites in enumerate(decision["candidates"]):
+    for i, candidate in enumerate(decision["candidates"]):
+        sites = candidate["sites"]
         tag = f"pick-{i}"
         plan = with_sites(seed, sites)
         write(out / f"{tag}-plan.json", plan)
@@ -326,6 +369,7 @@ def evaluate(seed, out):
             | {
                 "tag": tag,
                 "sites": sites,
+                "ranking": candidate["ranking"],
                 "native_work_floor": floor(row["issues"]),
                 "projected_issues": projected,
                 "projected_work_floor": floor(projected),
