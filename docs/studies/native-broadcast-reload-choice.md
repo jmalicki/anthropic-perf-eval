@@ -63,9 +63,10 @@ kernel-to-SSA proof.
 
 All three use one worker and a budget of two deterministic time. The forced
 model removes the complete baseline hint because it uses the original
-broadcasts. Its `UNKNOWN` result leaves the cost of forcing the full
-rewrite unresolved. The 884-cycle greedy replay uses the pinned greedy
-pipeline and remains a separate control.
+broadcasts. A follow-up with a budget of ten and a wall backstop also finished
+`UNKNOWN`, incomplete at 15.1807 deterministic time with no incumbent. The
+cost of forcing the full rewrite remains unresolved. The 884-cycle greedy
+replay uses the pinned greedy pipeline and remains a separate control.
 
 ## Reproduce
 
