@@ -143,6 +143,8 @@ pub(crate) fn makespan_lower_bound(best_objective_bound: f64, objective_scale: O
 
 #[cfg(feature = "cpsat")]
 const WALL_BACKSTOP: &str = "wall-clock backstop";
+#[cfg(feature = "cpsat")]
+const EARLY_STOP: &str = "early stop";
 
 #[cfg(feature = "cpsat")]
 fn solve_stop(status: CpsatStatus, used: f64, budget: Option<f64>, elapsed: f64, backstop: f64) -> &'static str {
@@ -153,13 +155,15 @@ fn solve_stop(status: CpsatStatus, used: f64, budget: Option<f64>, elapsed: f64,
         // case the response cannot establish a completed deterministic-budget run.
         _ if elapsed >= backstop => WALL_BACKSTOP,
         _ if budget.is_some_and(|budget| used >= budget) => "deterministic budget",
-        _ => "other",
+        // The solver can stop below the configured wall limit. Without an explicit
+        // stop reason, an unexplained unproved response is still incomplete.
+        _ => EARLY_STOP,
     }
 }
 
 #[cfg(all(test, feature = "cpsat"))]
 mod stop_tests {
-    use super::{solve_stop, CpsatStatus, WALL_BACKSTOP};
+    use super::{solve_stop, CpsatStatus, EARLY_STOP, WALL_BACKSTOP};
 
     #[test]
     fn simultaneous_batch_overshoot_is_an_incomplete_wall_stop() {
@@ -167,7 +171,12 @@ mod stop_tests {
         assert_eq!(classify(CpsatStatus::Feasible, 950.59, 99.7733), WALL_BACKSTOP);
         assert_eq!(classify(CpsatStatus::Unknown, 900.0, 19.0), WALL_BACKSTOP);
         assert_eq!(classify(CpsatStatus::Feasible, 899.9, 21.0), "deterministic budget");
-        assert_eq!(classify(CpsatStatus::Unknown, 899.9, 19.0), "other");
+        assert_eq!(classify(CpsatStatus::Unknown, 899.9, 19.0), EARLY_STOP);
+        assert_eq!(
+            solve_stop(CpsatStatus::Unknown, 0.143989887, Some(100.0), 0.098901, 0.1),
+            EARLY_STOP
+        );
+        assert_eq!(solve_stop(CpsatStatus::Feasible, 1.0, None, 0.09, 0.1), EARLY_STOP);
         assert_eq!(classify(CpsatStatus::Infeasible, 950.59, 99.7733), "proved");
     }
 }
@@ -4969,7 +4978,8 @@ pub fn schedule_ssa_cpsat(
         );
     }
     let (num_variables, num_constraints) = (model.proto().variables.len(), model.proto().constraints.len());
-    let response = if let Some(path) = std::env::var_os("CPSAT_REPLAY_DIR") {
+    let replay_dir = std::env::var_os("CPSAT_REPLAY_DIR");
+    let response = if let Some(path) = replay_dir.as_ref() {
         let path = std::path::Path::new(&path);
         let exported = std::fs::read(path.join("model.pb")).map_err(|e| format!("CP-SAT replay model: {e}"))?;
         if exported != prost::Message::encode_to_vec(model.proto()) {
@@ -5009,13 +5019,20 @@ pub fn schedule_ssa_cpsat(
         model.solve_with_parameters(&params)
     };
     let status: CpsatStatus = response.status().into();
-    let stop = solve_stop(
+    let reported_stop = solve_stop(
         status,
         response.deterministic_time,
         deterministic_budget,
         response.wall_time,
         time_limit_secs,
     );
+    let stop = if replay_dir.is_some() {
+        "fixed replay"
+    } else if reported_stop == EARLY_STOP && stop_after_first_solution && status == CpsatStatus::Feasible {
+        "first solution"
+    } else {
+        reported_stop
+    };
     if window.is_some() {
         eprintln!("[window probe]   solve: {} at {} deterministic time", stop, response.deterministic_time);
         *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(super::window::WindowSolveStats {
@@ -5027,13 +5044,11 @@ pub fn schedule_ssa_cpsat(
         });
     }
     let solve_time = start_time.elapsed().as_secs_f64();
-    if stop == WALL_BACKSTOP {
-        if let Some(dtime) = deterministic_budget {
-            eprintln!(
-                "  WARNING: CP-SAT reached the wall-clock backstop. Run incomplete at {} deterministic time (budget {}).",
-                response.deterministic_time, dtime
-            );
-        }
+    if matches!(stop, WALL_BACKSTOP | EARLY_STOP) {
+        eprintln!(
+            "  WARNING: CP-SAT {status}, incomplete at {} deterministic time ({stop}).",
+            response.deterministic_time
+        );
     }
 
     match status {

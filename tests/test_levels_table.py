@@ -11,6 +11,7 @@ from scripts.research.solver_budget import budget_stop
 def test_stop_reason_uses_actual_limits():
     assert budget_stop("FEASIBLE", 29.9996, 30, 100.001, 100) == "wall-clock backstop"
     assert budget_stop("FEASIBLE", 99.7733, 20, 950.59, 900) == "wall-clock backstop"
+    assert budget_stop("UNKNOWN", 0.143989887, 100, 0.098901, 0.1) == "early stop"
     assert budget_stop("FEASIBLE", 29.9996, 30, 40, 100) == "early stop"
     assert budget_stop("FEASIBLE", 31, 30, 40, 100) == "dtime"
     assert budget_stop("INFEASIBLE", 0.5, 30, 100.001, 100) == "proof"
