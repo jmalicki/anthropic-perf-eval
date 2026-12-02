@@ -91,7 +91,9 @@ ledger):
   unconditionally in every literal; the lane rows ``shift_alu_prec_*`` (model.rs:1300) are
   unconditional in o's shift literal and give ``L_k(o) >= L_k(p) + 1`` when p is shifted and
   ``>= c(p) + 1`` otherwise (``OpTimes::lane_ready``, op_times.rs:467; same lane index,
-  ``element_dep_map``). More rows only remove solutions.
+  ``element_dep_map``). The exported-model checks in ``tests/test_cpsat_lane_model.py`` verify
+  these issue and lane inequalities for every edge of the exercised models against the
+  scheduler's dependency list. More rows only remove solutions.
 * A2. Every slot the model creates is in its engine's cumulative (section 8, model.rs:1872).
   Not true of a window probe's pruned ops (``CpsatWindow::pruned_ops``): the claim covers the
   whole-program and section models, not window probes.

@@ -5,6 +5,8 @@ when shifted). ``sorted`` orders them, ``pinned`` sets an unshifted op's lanes t
 ``verification/lane_model.py`` proves, per row shape, that neither loses a schedule. These
 tests tie the proof to the real model: every row of an exported model that mentions a lane
 must have one of the proved shapes, and the rows the pinning proof relies on must exist.
+The same model export also checks the issue and lane edge premises of the energetic
+resource bounds against the scheduler's SSA dependency list.
 
 Shapes (see the Z3 module for why each is safe):
 
@@ -19,6 +21,7 @@ own scalar producer, which per-op sorting would break) fails the test.
 """
 
 import collections
+import json
 import os
 import re
 import subprocess
@@ -39,6 +42,7 @@ CYCLE_VAR = re.compile(r"c(\d+)$")
 
 def _export(tmp_path, tag, extra):
     model_path = tmp_path / f"model_{tag}.pb"
+    schedule_path = tmp_path / f"sched_{tag}.json"
     env = dict(os.environ, CPSAT_EXPORT_MODEL=str(model_path))
     env.pop("CPSAT_MAX_DETERMINISTIC_TIME", None)
     cmd = [
@@ -47,7 +51,7 @@ def _export(tmp_path, tag, extra):
         "-q",
         "--no-validate",
         "--output-json",
-        str(tmp_path / f"sched_{tag}.json"),
+        str(schedule_path),
         "--save-kernel",
         str(tmp_path / f"kernel_{tag}.json"),
         *BASE,
@@ -55,7 +59,12 @@ def _export(tmp_path, tag, extra):
     ]
     result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=500)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
-    return diff_cpsat_models.load(str(model_path))
+    model = diff_cpsat_models.load(str(model_path))
+    schedule = json.loads(schedule_path.read_text())
+    # The bulk-move list records the model index order. Use the full SSA records for
+    # dependencies because the bulk-move edges may describe the selected encoding only.
+    ssa_by_id = {op["id"]: op for op in schedule["ssa_ops"]}
+    return model, [ssa_by_id[op["id"]] for op in schedule["ssa_ops_bulk_move"]]
 
 
 def _vars_in(message) -> set:
@@ -237,6 +246,48 @@ class LaneRows:
                     return True
         return False
 
+    def resource_bound_edge_gaps(self, ops, pinned):
+        """Missing rows assumed by _edge_rows in verification/resource_bounds_class.py."""
+        gaps = []
+        index_by_id = {op["id"]: idx for idx, op in enumerate(ops)}
+        cycle = [self.var(f"c{idx}") for idx in range(len(ops))]
+        assert all(v is not None for v in cycle), "SSA export and model index spaces differ"
+        assert len(cycle) == sum(bool(CYCLE_VAR.fullmatch(name)) for name in self.index)
+
+        def require_ge(lhs, rhs, minimum, description, enforcement=()):
+            if lhs is None or rhs is None or not self.has_row([(lhs, 1), (rhs, -1)], minimum, enforcement):
+                gaps.append(description)
+
+        shiftable = set(self.ops)
+        for reader, op in enumerate(ops):
+            vselect_only = set(op.get("vselect_only_deps", ()))
+            for dep_id in op["dep_ids"]:
+                if dep_id in vselect_only:
+                    continue
+                if dep_id not in index_by_id:
+                    continue
+                producer = index_by_id[dep_id]
+                c_p = cycle[producer]
+                end = self.var(f"completion_c{producer}") if producer in shiftable else c_p
+                require_ge(cycle[reader], end, 1, ("issue", reader, producer))
+                if reader not in shiftable:
+                    continue
+                for k in range(LANES):
+                    lane = self.var(f"alu_c{reader}_{k}")
+                    description = (reader, producer, k)
+                    if producer not in shiftable:
+                        require_ge(lane, c_p, 1, ("unshiftable producer", *description))
+                        continue
+                    lane_p = self.var(f"alu_c{producer}_{k}")
+                    if pinned:
+                        require_ge(lane, lane_p, 1, ("pinned", *description))
+                    else:
+                        shift = self.var(f"shift_{producer}")
+                        assert shift is not None, f"missing shift literal for op {producer}"
+                        require_ge(lane, lane_p, 1, ("shift on", *description), [shift])
+                        require_ge(lane, c_p, 1, ("shift off", *description), [-shift - 1])
+        return gaps
+
     def pinning_gaps(self):
         """Uniform lane rows whose twin on the op's cycle is missing (see LANE-pin-dag)."""
         gaps = []
@@ -308,7 +359,7 @@ CASES += [
 @pytest.mark.timeout(600)
 @pytest.mark.parametrize("cfg,lane_model", CASES, ids=[f"{c}-{m}" for c, m in CASES])
 def test_every_lane_row_has_a_proved_shape(tmp_path, cfg, lane_model):
-    model = _export(tmp_path, "m", [*CONFIGS[cfg], "--cpsat-lane-model", lane_model])
+    model, ops = _export(tmp_path, "m", [*CONFIGS[cfg], "--cpsat-lane-model", lane_model])
     rows = LaneRows(model)
     assert rows.ops, "no shiftable op: the test checks nothing"
     assert not rows.unverified, "\n".join(rows.unverified[:20])
@@ -318,6 +369,8 @@ def test_every_lane_row_has_a_proved_shape(tmp_path, cfg, lane_model):
     n_on_off = sum(bool(re.match(r"shift_alu_prec_\d+_\d+_dep_\d+_(on|off)$", name)) for name in names)
     n_single = sum(bool(re.match(r"shift_alu_prec_\d+_\d+_dep_\d+$", name)) for name in names)
     sorted_, pinned = "sorted" in lane_model, "pinned" in lane_model
+    gaps = rows.resource_bound_edge_gaps(ops, pinned)
+    assert not gaps, gaps[:20]
     assert n_order == (LANES - 1) * len(rows.ops) * sorted_
     assert sum(len(v) for v in rows.order.values()) == n_order
     assert n_pin == LANES * len(rows.ops) * pinned
@@ -338,9 +391,26 @@ def test_every_lane_row_has_a_proved_shape(tmp_path, cfg, lane_model):
 @pytest.mark.deep
 @pytest.mark.timeout(600)
 def test_free_is_the_default_model(tmp_path):
-    default = _export(tmp_path, "default", ["--rounds", "3"])
-    explicit = _export(tmp_path, "free", ["--rounds", "3", "--cpsat-lane-model", "free"])
+    default, _ = _export(tmp_path, "default", ["--rounds", "3"])
+    explicit, _ = _export(tmp_path, "free", ["--rounds", "3", "--cpsat-lane-model", "free"])
     assert not diff_cpsat_models.compare(default, explicit)
+
+
+def test_resource_bounds_require_unconditional_issue_precedence():
+    from ortools.sat import cp_model_pb2
+
+    model = cp_model_pb2.CpModelProto()
+    for name, upper in [("c0", 10), ("c1", 10), ("choice", 1)]:
+        model.variables.add(name=name, domain=[0, upper])
+    ops = [{"id": 5, "dep_ids": []}, {"id": 23, "dep_ids": [5]}]
+    row = model.constraints.add(enforcement_literal=[2])
+    row.linear.vars.extend([1, 0])
+    row.linear.coeffs.extend([1, -1])
+    row.linear.domain.extend([1, 2**62])
+
+    assert LaneRows(model).resource_bound_edge_gaps(ops, pinned=False) == [("issue", 1, 0)]
+    row.ClearField("enforcement_literal")
+    assert not LaneRows(model).resource_bound_edge_gaps(ops, pinned=False)
 
 
 def test_lane_specific_producer_would_be_rejected():
