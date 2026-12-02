@@ -35,7 +35,9 @@ Lemmas (expected UNSAT unless marked SAT):
 * MRC4-op-work: ``op_work`` (makespan_rows.rs:331) is at most the units the op occupies on
   each engine for every literal value: a shiftable op, a SelectChoice on any path (Flow
   only; VALU work is left out), a ConstChoice in every mode (binary Load/AddImm, N-way Load,
-  AddImm, ALU derivations, forced), everything else by ``min_work``.
+  AddImm, ALU derivations, forced), and ordinary ops on their own engine. The joint
+  VALU+ALU row uses ``min_work`` and the weighted capacity (RBC3 and RBC4 of
+  resource_bounds_class.py).
 * MRC5-prefix-end: each finish term ``v`` of an op (issue, completion: ``early = 0``;
   ``fma``: ``early = 1``) satisfies ``M >= v + 1 + max(0, tail - early)``, so ``prefix_end_k =
   max of the finish terms`` satisfies ``makespan_ge_prefix_end_k`` (the term of the op that
@@ -44,8 +46,10 @@ Lemmas (expected UNSAT unless marked SAT):
 * MRC5-fma-without-early (SAT): the same row with ``early = 0`` for the multiply_add term is
   violated (a select on the vselect path at ``M - 1 - tail``), so the check can tell.
 * MRC6-suffix-start: ``suffix_start_k = min start`` (lanes when shifted, issue otherwise) is
-  in its domain ``[k * BUCKET_CYCLES, horizon - 1]`` because every start is ``>= head``, and every
-  slot of a suffix op is in ``[suffix_start_k, M - 1]``.
+  in its domain ``[k * BUCKET_CYCLES, horizon - 1]`` because every candidate start is at
+  least its head and at most ``M - 1 <= horizon - 1``. The suffix minimum is at most every
+  such start and therefore at most every occupied slot (a select's later FMA slot also
+  follows its issue cycle).
 
 Composition (ARGUED): (1) heads by induction over the topological order with MRC1, tails by
 induction over the reverse order with MRC2: every slot of o lies in ``[head(o), M - 1 -
@@ -66,7 +70,8 @@ Assumed, not derived (file:line at the commit of this file):
   (model.rs:1300); memory edges ``c(o) >= c(p) + lat`` between memory ops, which are never
   shifted or selects (model.rs:1083, op_times.rs ``memory_access``).
 * A2. ``max_cycle >= c, comp, fma`` for every op, unconditionally, and ``M = max_cycle + 1``
-  (model.rs:3651-3667); ``fma = c + 1`` (``select_fma_end``); ``comp >= c, L``.
+  (model.rs:3651-3667); ``M <= horizon`` in the same section; ``fma = c + 1``
+  (``select_fma_end``); ``comp >= c, L``.
 * A3. Every interval op_work counts is in its engine's cumulative (model.rs:1872-2177,
   ALU derivations at 1995). Not true of a window probe's pruned ops.
 * A4. The classes passed (model.rs:4379) are the model's shiftable and eliminable sets, and
@@ -243,6 +248,7 @@ def check_op_work(ctx=None):
         + If(
             kind == 3, If(const_mode == 0, 1, If(const_mode == 2, If(add_imm, 0, 1), If(const_mode == 3, n_load, 0))), 0
         ),
+        "store": If(And(kind == 0, engine == 3), 1, 0),
         "flow": If(And(kind == 0, engine == 4), 1, 0)
         + If(And(kind == 2, Not(on_fma)), 1, 0)
         + If(
@@ -258,6 +264,7 @@ def check_op_work(ctx=None):
         + If(
             kind == 3, If(const_mode == 0, 1, If(const_mode == 2, If(add_imm, 0, 1), If(const_mode == 3, n_load, 0))), 0
         ),
+        "store": If(And(kind == 0, engine == 3), 1, 0),
         "flow": If(And(kind == 0, engine == 4), 1, 0)
         + If(kind == 2, If(sel_mode == 0, 1, If(sel_mode == 2, If(fma_lit, 0, 1), 0)), 0)
         + If(
@@ -298,18 +305,18 @@ def check_prefix_end_without_early(ctx=None):
 
 
 def check_suffix_start(ctx=None):
-    """MRC6: the start of a suffix op is >= head >= the bucket's lower end, and its slots are
-    in [start, M - 1]."""
+    """MRC6: each candidate start is in the suffix domain and bounds any later FMA slot."""
     start = time.time()
     s = Solver(ctx=ctx)
     o = _Op("o", ctx)
-    makespan, head, lo = Int("M", ctx), Int("head", ctx), Int("lo", ctx)
-    s.add(o.invariants(), head >= lo, lo >= 0)
+    makespan, horizon, head, lo = (Int(n, ctx) for n in ("M", "H", "head", "lo"))
+    s.add(o.invariants(), head >= lo, lo >= 0, makespan <= horizon)
     s.add(o.c >= head, o.comp >= head, Implies(o.shiftable, o.lane >= head))  # MRC1 composed
-    s.add(o.c <= makespan - 1, o.comp <= makespan - 1)
-    start_v = If(And(o.shiftable, o.shifted), o.lane, o.c)
-    slot = If(And(o.shiftable, o.shifted), o.lane, o.c)
-    goal = And(start_v >= lo, slot >= start_v, slot <= makespan - 1)
+    s.add(o.c < makespan, o.comp < makespan, Implies(o.select, o.fma < makespan))
+    # For a shifted op, lane stands for an arbitrary one of its lanes. For a select,
+    # the issue is the start on both paths, and any separate FMA slot follows that start.
+    candidate = If(And(o.shiftable, o.shifted), o.lane, o.c)
+    goal = And(lo <= candidate, candidate < horizon, candidate < makespan, Implies(o.select, o.fma >= candidate))
     return _prove("MRC6-suffix-start", s, goal, start)
 
 
