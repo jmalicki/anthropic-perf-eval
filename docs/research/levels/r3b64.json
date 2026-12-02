@@ -126,8 +126,8 @@
  },
  {
   "level": 4,
-  "step": "8a. Stage 1 control: the 902 base plan reduced to r3b64 (a different program from rows 0-7)",
-  "pending": "no Stage 1 base at b64: the 902 base plan needs batch >= 256 (packet tables in the index region); r3b256 next in W2's slot",
+  "step": "8a. Stage 1 control: packet-free 902 base reduced to r3b64 (stage1_base; a different program from rows 0-7)",
+  "pending": "W2's r3-b64 session running; base.cpsat.pb + base.greedy.ssa.json to come",
   "restrictions": [
    {
     "name": "capacity_valu / capacity_load off",
@@ -143,8 +143,8 @@
  },
  {
   "level": 4,
-  "step": "8b. Stage 1 pick on the same base, same settings as 8a",
-  "pending": "no Stage 1 base at b64: the 902 base plan needs batch >= 256 (packet tables in the index region); r3b256 next in W2's slot",
+  "step": "8b. Stage 1 pick on the packet-free base, same settings as 8a",
+  "pending": "W2's r3-b64 session running; pick.cpsat.pb + pick.greedy.ssa.json to come",
   "restrictions": [
    {
     "name": "capacity_valu / capacity_load off",
