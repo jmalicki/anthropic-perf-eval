@@ -308,6 +308,7 @@ EMISSION_DEFAULTS = {
     "child_arm_banks": None,
     "packet_grandchild_bank_limit": None,
     "packet_grandchild_bank_sites": None,
+    "packet_grandchild_shared_sink": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -556,6 +557,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-grandchild-shared-sink", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Share a leased discard window across grandchild banks.")
     group.add_argument("--packet-grandchild-bank-sites", type=json.loads, metavar="JSON",
                        help="Explicit grandchild bank sites as an array of [round, group] pairs")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
@@ -707,6 +710,14 @@ def emission_options(get) -> dict:
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
         options["pack_xor_prefix"] = plan.get("pack_xor_prefix")
+    share_sink = get("packet_grandchild_shared_sink", None)
+    if share_sink is None and isinstance(plan, dict):
+        share_sink = plan.get("packet_grandchild_shared_sink", plan.get("build_options", {}).get("packet_grandchild_shared_sink"))
+    if share_sink is not None and type(share_sink) is not bool:
+        raise ValueError("packet_grandchild_shared_sink must be a boolean")
+    if share_sink and "packet-grandchild-bank" not in (options["transform"] or []):
+        raise ValueError("packet_grandchild_shared_sink requires packet-grandchild-bank")
+    options["packet_grandchild_shared_sink"] = bool(share_sink)
     bank_limit = options["packet_grandchild_bank_limit"]
     if bank_limit is None and isinstance(plan, dict):
         bank_limit = plan.get("packet_grandchild_bank_limit")

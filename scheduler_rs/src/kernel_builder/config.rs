@@ -1881,6 +1881,8 @@ pub struct CompilerConfig {
     pub route_lane_sites: Option<Vec<usize>>,
     /// Maximum number of eligible grandchild bank sites in discovery order.
     pub packet_grandchild_bank_limit: Option<usize>,
+    /// Reuse the same leased discard window across disjoint packet reload banks.
+    pub packet_grandchild_shared_sink: bool,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
     pub packet_grandchild_bank_sites: Option<Vec<(usize, usize)>>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
@@ -2142,6 +2144,7 @@ impl Default for CompilerConfig {
             transform_access_plan: None,
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
+            packet_grandchild_shared_sink: false,
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,
             pack_xor_prefix: None,
@@ -2406,6 +2409,9 @@ impl KernelConfig {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
             }
+        }
+        if self.compiler.packet_grandchild_shared_sink && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
+            return Err("packet_grandchild_shared_sink requires packet-grandchild-bank".into());
         }
         if self.compiler.packet_grandchild_bank_limit.is_some()
             && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
