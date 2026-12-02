@@ -20,7 +20,7 @@ coefficient table is priced in a child process (OR-Tools and the extension must 
 `solve` minimises the joint valid bound at the shape (sites limited to the shape's groups and
 rounds) and writes the pick as a plan (solver.stage1_plan). `cpsat` builds that plan with the
 greedy and with CP-SAT on the open model (makespan objective, no ALAP cap, no declared symmetry
-rows, capacity_valu/capacity_load disabled until fixed), both PROVED/PASSED. It also solves the
+rows, all capacity constraints enabled), both PROVED/PASSED. It also solves the
 exported model again in Python for the cost record WORKER_RULES asks for: budget (floored at 10
 and stated per shape in BUDGETS), consumed deterministic time, wall time, workers, stop reason,
 status, objective, bound and model size. Results are greedy or CP-SAT measurements at a
@@ -213,17 +213,24 @@ def build_shape(plan: dict, options: dict, shape: str, out: Path, tag: str, enco
         forest_height=s["height"],
         n_nodes=(1 << (s["height"] + 1)) - 1,
     )
-    t0 = time.time()
+    t0 = time.monotonic()
+    requested_forms = 0
     try:
         if encoding:
             base_path = out / f"{tag}.baseline.ssa.json"
-            build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **options)
-            sites = sorted(match_sites(json.loads(base_path.read_text())), key=lambda x: x["region"]["group"])
+            baseline_options = dict(options, use_greedy=True)
+            baseline_options["transform"] = [
+                transform for transform in options.get("transform", []) if transform != "vector-constants"
+            ]
+            build_kernel_with_args(
+                emission_plan=emission, output_json=str(base_path), verbose=False, **baseline_options
+            )
+            baseline = json.loads(base_path.read_text())
+            sites = sorted(match_sites(baseline), key=lambda x: x["region"]["group"])
             enc = encoding[: len(sites)]
+            requested_forms = sum(form != "a" for form in enc)
             if sites:
-                options.update(
-                    materialise({str(x["address"]): f for x, f in zip(sites, enc)}, json.loads(base_path.read_text()))
-                )
+                options.update(materialise({str(x["address"]): f for x, f in zip(sites, enc)}, baseline))
             base_path.unlink()
         ssa = out / f"{tag}.ssa.json"
         instrs, stats = build_kernel_with_args(emission_plan=emission, output_json=str(ssa), verbose=False, **options)
@@ -231,7 +238,10 @@ def build_shape(plan: dict, options: dict, shape: str, out: Path, tag: str, enco
         return {"error": f"build: {err}"}
     kernel = out / f"{tag}.kernel.json"
     save_kernel_to_json(instrs, str(kernel), s["height"], s["batch"], s["rounds"], 123)
-    row = {"build_s": round(time.time() - t0, 1), "transform_sites": dict(stats.get("transform_sites") or {})}
+    row = {"build_s": round(time.monotonic() - t0, 1), "transform_sites": dict(stats.get("transform_sites") or {})}
+    applied_forms = row["transform_sites"].get("address-forms", 0)
+    if requested_forms and applied_forms != requested_forms:
+        row["error"] = f"address-forms applied {applied_forms} of {requested_forms} requested"
     try:
         k = {"instrs": instrs, "forest_height": s["height"], "batch_size": s["batch"], "rounds": s["rounds"]}
         row.update(cycles=simulate_samples({**k, "values_only": True})["cycles"], passed=True)
@@ -317,6 +327,8 @@ def solve(shape: str, out: Path, memory_contract: str, top: int) -> list[dict]:
             str(top),
             "--memory-contract",
             memory_contract,
+            "--deterministic-time",
+            str(MIN_BUDGET),
         ],
         cwd=ROOT,
         capture_output=True,
@@ -331,6 +343,9 @@ def solve(shape: str, out: Path, memory_contract: str, top: int) -> list[dict]:
     from solver.stage1_plan import plan_from_literals
 
     best = results[0]
+    if best["solver_cost"]["stop"] == "wall-clock backstop":
+        consumed = best["solver_cost"]["deterministic_time"]
+        raise RuntimeError(f"Stage 1 pick incomplete after {consumed:.3f} deterministic time")
     plan = shape_plan(shape)
     lits = {
         "globals": {g: g in best["globals"] for g in GLOBALS},
@@ -344,6 +359,7 @@ def solve(shape: str, out: Path, memory_contract: str, top: int) -> list[dict]:
         "execution_contract": "graded",
         **{k: best[k] for k in best if k.startswith("predicted_")},
         "restrictions": best["uncalibrated_fixed"],
+        "solver_cost": best["solver_cost"],
     }
     (out / "pick_plan.json").write_text(json.dumps(pick, indent=1))
     for x in results:
@@ -353,13 +369,12 @@ def solve(shape: str, out: Path, memory_contract: str, top: int) -> list[dict]:
 
 # CP-SAT settings for small-shape rungs (WORKER_RULES "Small references first", 2026-12-02):
 # the open model (no ALAP cap, no declared symmetry rows), objective makespan, greedy hint,
-# capacity_valu / capacity_load disabled until fixed, budgets floored at 10 deterministic time.
+# all capacity constraints enabled; budgets floored at 10 deterministic time.
 CPSAT_OPEN = {
     "use_greedy": False,
     "cpsat_objective": "makespan",
     "cpsat_greedy_alap_slack": "none",
     "cpsat_symmetry_rows": "none",
-    "disable_cpsat_constraints": "capacity_valu,capacity_load",
     "cpsat_split_shift_hint": True,
     "cpsat_greedy_bounds": "policy-only",
 }
@@ -380,7 +395,8 @@ def solve_exported(pb: Path, dtime: float, workers: int) -> dict:
         "from google.protobuf import text_format\n"
         "m=cp_model.CpModel(); m.proto.parse_text_format(text_format.MessageToString(p))\n"
         "s=cp_model.CpSolver(); s.parameters.max_deterministic_time=float(sys.argv[2])\n"
-        "s.parameters.num_workers=int(sys.argv[3]); s.parameters.max_time_in_seconds=float(sys.argv[4])\n"
+        "s.parameters.num_workers=int(sys.argv[3]); s.parameters.interleave_search=True\n"
+        "s.parameters.max_time_in_seconds=float(sys.argv[4])\n"
         "st=s.Solve(m)\n"
         "iv=sum(1 for c in p.constraints if c.WhichOneof('constraint')=='interval')\n"
         "print(json.dumps({'status':s.StatusName(st),'objective':s.ObjectiveValue() if st in (2,4) else None,"
@@ -400,10 +416,14 @@ def solve_exported(pb: Path, dtime: float, workers: int) -> dict:
     rec = json.loads(r.stdout.strip().splitlines()[-1])
     if rec["status"] == "OPTIMAL":
         rec["stop"] = "proved"
+    elif rec["status"] == "INFEASIBLE":
+        rec["stop"] = "proved infeasible"
     elif rec["dtime_consumed"] >= dtime:
         rec["stop"] = "deterministic budget"
+    elif rec["wall_s"] >= wall:
+        rec["stop"] = "wall-clock backstop"
     else:
-        rec["stop"] = "wall-clock backstop (not reproducible)"
+        rec["stop"] = "other"
     rec["within_stated_budget"] = rec["status"] == "OPTIMAL" and rec["dtime_consumed"] <= rec["dtime_budget"]
     return rec
 
@@ -422,6 +442,8 @@ def cpsat(
     res = {"arm": arm, "budget": {"dtime": dtime, "workers": workers, "stated": BUDGETS[shape]}}
     res["greedy"] = build_shape(pick, opts, shape, out, f"{arm}.greedy", encoding)
     pb = out / f"{arm}.cpsat.pb"
+    pb.unlink(missing_ok=True)
+    previous_export = os.environ.get("CPSAT_EXPORT_MODEL")
     os.environ["CPSAT_EXPORT_MODEL"] = str(pb)
     try:
         cp = dict(
@@ -433,21 +455,28 @@ def cpsat(
         )
         res["cpsat_kernel"] = build_shape(pick, cp, shape, out, f"{arm}.cpsat", encoding)
     finally:
-        del os.environ["CPSAT_EXPORT_MODEL"]
-    if pb.exists():
+        if previous_export is None:
+            del os.environ["CPSAT_EXPORT_MODEL"]
+        else:
+            os.environ["CPSAT_EXPORT_MODEL"] = previous_export
+    if pb.exists() and res["cpsat_kernel"].get("proved") and res["cpsat_kernel"].get("passed"):
         res["cost"] = solve_exported(pb, dtime, workers)
-    joint = subprocess.run(
-        [sys.executable, "-m", "scripts.research.stage1_features", "joint", res["greedy"]["ssa"]],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-    )
-    res["joint_bound_of_built_graph"] = joint.stdout.strip().splitlines()[-1] if joint.stdout.strip() else None
+    if res["greedy"].get("ssa"):
+        joint = subprocess.run(
+            [sys.executable, "-m", "scripts.research.stage1_features", "joint", res["greedy"]["ssa"]],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        res["joint_bound_of_built_graph"] = joint.stdout.strip().splitlines()[-1] if joint.returncode == 0 else None
     (out / ("cpsat.json" if arm == "pick" else f"cpsat.{arm}.json")).write_text(json.dumps(res, indent=1))
     keep = ("cycles", "proved", "passed", "error")
-    print(
-        json.dumps({k: ({x: v.get(x) for x in keep} if k in ("greedy", "cpsat_kernel") else v) for k, v in res.items()})
-    )
+    summary = dict(res)
+    for key in ("greedy", "cpsat_kernel"):
+        row = res[key]
+        if isinstance(row, dict):
+            summary[key] = {field: row.get(field) for field in keep}
+    print(json.dumps(summary))
     return res
 
 
@@ -479,7 +508,13 @@ def main(argv=None) -> int:
     elif args.cmd == "solve":
         solve(args.shape, args.out, args.memory_contract, args.top)
     else:
-        cpsat(args.shape, args.out, args.dtime, args.workers, arm=args.arm)
+        result = cpsat(args.shape, args.out, args.dtime, args.workers, arm=args.arm)
+        for key in ("greedy", "cpsat_kernel"):
+            row = result[key]
+            if row.get("error") or not row.get("proved") or not row.get("passed"):
+                return 1
+        if result.get("cost", {}).get("stop") not in ("proved", "deterministic budget"):
+            return 1
     return 0
 
 
