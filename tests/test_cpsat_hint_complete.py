@@ -41,9 +41,17 @@ def unhinted_variables(model):
 def _export_model(tmp_path, extra):
     model_path = tmp_path / "model.pb"
     env = dict(os.environ, CPSAT_EXPORT_MODEL=str(model_path))
-    cmd = [sys.executable, os.path.join(ROOT, "generate_ssa_kernel.py"), "--no-validate",
-           "--output-json", str(tmp_path / "sched.json"), "--save-kernel", str(tmp_path / "kernel.json"),
-           *BASE, *extra]
+    cmd = [
+        sys.executable,
+        os.path.join(ROOT, "generate_ssa_kernel.py"),
+        "--no-validate",
+        "--output-json",
+        str(tmp_path / "sched.json"),
+        "--save-kernel",
+        str(tmp_path / "kernel.json"),
+        *BASE,
+        *extra,
+    ]
     result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
     return diff_cpsat_models.load(str(model_path)), result.stdout + result.stderr
@@ -76,6 +84,41 @@ def _export_model(tmp_path, extra):
         pytest.param(["--rounds", "3", "--cpsat-makespan-rows", "static"], marks=pytest.mark.deep),
         # Five rounds: static heads span more than one bucket.
         pytest.param(["--rounds", "5", "--cpsat-makespan-rows", "bucketed"], marks=pytest.mark.deep),
+        # Guard for the redundant capacity rows (BUGS.md, capacity_valu and delta selects): the
+        # default emission's depth-1 selects carry a precomputed delta, and select overflow puts
+        # them on the multiply-add path when FLOW is taken, with every redundant group enabled.
+        # Split shifts too (ALU-derived constants cannot be hinted to CP-SAT: --greedy-const-policy
+        # is greedy-only).
+        pytest.param(
+            [
+                "--rounds",
+                "3",
+                "--greedy-barriers",
+                "none",
+                "--greedy-priority",
+                "wavefront",
+                "--greedy-select-overflow",
+                "valu",
+                "--greedy-split-shift",
+                "--cpsat-split-shift-hint",
+                "--cpsat-greedy-bounds",
+                "policy-only",
+            ],
+            marks=pytest.mark.deep,
+        ),
+        pytest.param(
+            [
+                "--rounds",
+                "4",
+                "--greedy-barriers",
+                "none",
+                "--greedy-priority",
+                "wavefront",
+                "--greedy-select-overflow",
+                "valu",
+            ],
+            marks=pytest.mark.deep,
+        ),
     ],
     ids=lambda extra: " ".join(extra).replace("--", ""),
 )
@@ -84,9 +127,8 @@ def test_greedy_hint_is_complete(tmp_path, extra):
     assert len(model.solution_hint.vars) > 0, "the model carries no hint at all"
     missing = unhinted_variables(model)
     families = collections.Counter(re.sub(r"\d+", "N", name) for name in missing)
-    assert not missing, (
-        f"{len(missing)} of {len(model.variables)} variables have no hint; by family: "
-        + ", ".join(f"{count} x {family}" for family, count in families.most_common(8))
+    assert not missing, f"{len(missing)} of {len(model.variables)} variables have no hint; by family: " + ", ".join(
+        f"{count} x {family}" for family, count in families.most_common(8)
     )
     # For checked symmetry, test the exported full-kernel model directly. A section solve
     # can also report a feasible hint before these rows are applied.
@@ -123,8 +165,16 @@ LANE_MODEL_CASES = [
     for rounds in (["--rounds", "3"], ["--rounds", "5"])
     for lane_model in ("free", "sorted", "pinned", "sorted-pinned")
 ] + [
-    ["--rounds", "5", "--scratch-model", "pools", "--cpsat-makespan-rows", "bucketed",
-     "--cpsat-lane-model", "sorted-pinned"],
+    [
+        "--rounds",
+        "5",
+        "--scratch-model",
+        "pools",
+        "--cpsat-makespan-rows",
+        "bucketed",
+        "--cpsat-lane-model",
+        "sorted-pinned",
+    ],
 ]
 
 

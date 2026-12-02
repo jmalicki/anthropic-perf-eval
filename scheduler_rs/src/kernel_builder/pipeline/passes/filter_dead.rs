@@ -29,11 +29,6 @@ impl Pass for FilterDeadStoresPass {
             }
         }
         let after = ctx.ops.len();
-        Ok(format!(
-            "{} → {} ops (removed {} dead stores)",
-            before,
-            after,
-            before - after
-        ))
+        Ok(format!("{} → {} ops (removed {} dead stores)", before, after, before - after))
     }
 }

@@ -125,13 +125,17 @@ impl Wavefront {
         let mut routing_consumers: Option<Vec<Vec<usize>>> = None;
         for (target, op) in ops.iter().enumerate() {
             let Some(bank) = op.mem_loc.filter(|bank| {
-                op.opcode == Opcode::Vload && bank.width == VLEN as u32
-                    && matches!(bank.offset, MemOffset::Const(_)) && !skipped.contains(&target)
+                op.opcode == Opcode::Vload
+                    && bank.width == VLEN as u32
+                    && matches!(bank.offset, MemOffset::Const(_))
+                    && !skipped.contains(&target)
             }) else {
                 continue;
             };
             let (start, _) = bank.word_range();
-            let mut sources: Vec<_> = op.mem_deps.iter()
+            let mut sources: Vec<_> = op
+                .mem_deps
+                .iter()
                 .filter(|(_, edge)| *edge == MemEdgeKind::Raw)
                 .filter_map(|(id, _)| id_to_idx.get(id).copied())
                 .filter(|source| !skipped.contains(source))
@@ -141,7 +145,9 @@ impl Wavefront {
             let mut conditional = false;
             let mut rank_sources = Vec::new();
             for source in sources {
-                let Some(location) = ops[source].mem_loc else { continue; };
+                let Some(location) = ops[source].mem_loc else {
+                    continue;
+                };
                 if !location.may_alias(&bank) {
                     continue;
                 }
@@ -193,22 +199,19 @@ impl Wavefront {
         // Whether a load is reachable from the op (through at least one consumer).
         let mut feeds_load = vec![false; n];
         for &idx in order.iter().rev() {
-            feeds_load[idx] = consumers[idx]
-                .iter()
-                .any(|&c| feeds_load[c] || ops[c].engine == crate::types::Engine::Load);
+            feeds_load[idx] =
+                consumers[idx].iter().any(|&c| feeds_load[c] || ops[c].engine == crate::types::Engine::Load);
         }
         // Whether a non-final load (a load with `feeds_load`) is reachable from the op.
         let mut feeds_nonfinal_load = vec![false; n];
         for &idx in order.iter().rev() {
-            feeds_nonfinal_load[idx] = consumers[idx].iter().any(|&c| {
-                feeds_nonfinal_load[c] || (ops[c].engine == crate::types::Engine::Load && feeds_load[c])
-            });
+            feeds_nonfinal_load[idx] = consumers[idx]
+                .iter()
+                .any(|&c| feeds_nonfinal_load[c] || (ops[c].engine == crate::types::Engine::Load && feeds_load[c]));
         }
 
         // Which sinks each op reaches, as a bitset over sinks.
-        let sinks: Vec<usize> = (0..n)
-            .filter(|i| consumers[*i].is_empty() && !skipped.contains(i))
-            .collect();
+        let sinks: Vec<usize> = (0..n).filter(|i| consumers[*i].is_empty() && !skipped.contains(i)).collect();
         let words = sinks.len().div_ceil(64).max(1);
         let mut reach = vec![0u64; n * words];
         for (k, &sink) in sinks.iter().enumerate() {
@@ -386,8 +389,7 @@ fn rank_chains(parent: &mut [usize], private: &[bool], shared: usize) -> (Vec<Op
     let mut roots: Vec<usize> = chain_root.iter().flatten().copied().collect();
     roots.sort_unstable();
     roots.dedup();
-    let rank_of_root: HashMap<usize, usize> =
-        roots.iter().enumerate().map(|(rank, &root)| (root, rank)).collect();
+    let rank_of_root: HashMap<usize, usize> = roots.iter().enumerate().map(|(rank, &root)| (root, rank)).collect();
     let chain: Vec<Option<usize>> = chain_root.iter().map(|root| root.map(|r| rank_of_root[&r])).collect();
 
     (chain, roots.len())
@@ -428,11 +430,7 @@ fn topological_order(consumers: &[Vec<usize>]) -> Result<Vec<usize>, String> {
         }
     }
     if order.len() != n {
-        return Err(format!(
-            "wavefront priority: dependency cycle ({} of {} ops ordered)",
-            order.len(),
-            n
-        ));
+        return Err(format!("wavefront priority: dependency cycle ({} of {} ops ordered)", order.len(), n));
     }
     Ok(order)
 }

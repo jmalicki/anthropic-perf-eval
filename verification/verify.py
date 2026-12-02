@@ -39,8 +39,14 @@ from .theorems import (
     check_t11_dead_single_cycle_end,
     check_t12_shifted_valu_with_consumer_end,
     check_t13_occupied_semantics,
+    check_t14_capacity_floor_nway,
     check_t14_capacity_lower_bound,
+    check_t15_load_row_binary_only_counterexample,
+    check_t15_load_row_nway,
     check_t15_optional_capacity_redundant,
+    check_t15_valu_row_delta_selects,
+    check_t15_valu_row_two_per_select_counterexample,
+    check_t14_capacity_floor_delta_selects,
     check_t16_counter_agreement,
     check_t16_per_operand_decrement_counterexample,
     check_t16_write_group_per_lane_counterexample,
@@ -66,6 +72,7 @@ from .temporary_memory import TEMPORARY_MEMORY_CHECKS, EXPECT_SAT as TEMPORARY_M
 from .makespan_rows import MAKESPAN_ROW_CHECKS, EXPECT_SAT as MAKESPAN_ROW_EXPECT_SAT
 from .group_symmetry import GROUP_SYMMETRY_CHECKS, EXPECT_SAT as GROUP_SYMMETRY_EXPECT_SAT
 from .resource_bounds import RESOURCE_BOUND_CHECKS, EXPECT_SAT as RESOURCE_BOUND_EXPECT_SAT
+from .const_alt_dominance import CONST_ALT_CHECKS, EXPECT_SAT as CONST_ALT_EXPECT_SAT
 
 THEOREM_CHECKS = [
     ("T2", "Overlap definition", check_t2_overlap_definition),
@@ -153,6 +160,20 @@ THEOREM_CHECKS = [
     ("T13", "Occupied interval semantics", check_t13_occupied_semantics),
     ("T14", "Capacity lower bound", check_t14_capacity_lower_bound),
     ("T15", "Optional capacity constraints redundant", check_t15_optional_capacity_redundant),
+    (
+        "T15-load-row-binary-only",
+        "capacity_load counting only binary AddImm literals cuts schedules (SAT = counterexample)",
+        check_t15_load_row_binary_only_counterexample,
+    ),
+    ("T15-load-row-nway", "capacity_load with N-way ConstChoices implied by the cumulative", check_t15_load_row_nway),
+    ("T14-capacity-floor-nway", "Capacity floor with N-way ConstChoices is a lower bound", check_t14_capacity_floor_nway),
+    (
+        "T15-valu-row-two-per-select",
+        "capacity_valu charging 2 VALU ops per delta select cuts schedules (SAT = counterexample)",
+        check_t15_valu_row_two_per_select_counterexample,
+    ),
+    ("T15-valu-row-delta-selects", "capacity_valu with per-select VALU ops implied by the cumulative", check_t15_valu_row_delta_selects),
+    ("T14-capacity-floor-delta-selects", "Capacity floor VALU term with delta selects is a lower bound", check_t14_capacity_floor_delta_selects),
     ("T16", "Greedy counter agrees with interval liveness (one value, 3 readers)", check_t16_counter_agreement),
     (
         "T16-per-operand-decrement",
@@ -227,6 +248,9 @@ THEOREM_CHECKS += MAKESPAN_ROW_CHECKS
 THEOREM_CHECKS += GROUP_SYMMETRY_CHECKS
 # Resource-aware issue-cycle bounds of energetic tightening (verification/resource_bounds.py).
 THEOREM_CHECKS += RESOURCE_BOUND_CHECKS
+# Dominance among ALU-derived ConstChoice alternatives (verification/const_alt_dominance.py,
+# docs/DOMINANCE_PRUNING.md).
+THEOREM_CHECKS += CONST_ALT_CHECKS
 
 
 def _spec_url(theorem_id: str) -> str:
@@ -277,6 +301,8 @@ def run_verification(
             "T7-undercount-chain-preserves-witness",
             "T16-per-operand-decrement",
             "T16-write-group-per-lane",
+            "T15-load-row-binary-only",
+            "T15-valu-row-two-per-select",
             "fixpoint-convergence",
             "fixpoint-with-fanout",
             "fixpoint-iteration-bounded",
@@ -288,6 +314,7 @@ def run_verification(
             *MAKESPAN_ROW_EXPECT_SAT,
             *GROUP_SYMMETRY_EXPECT_SAT,
             *RESOURCE_BOUND_EXPECT_SAT,
+            *CONST_ALT_EXPECT_SAT,
             *TEMPORARY_MEMORY_EXPECT_SAT,
         )
         # Special handling for multi-result theorems

@@ -270,7 +270,9 @@ def rewrite(sched: dict, cse: bool = True, xor: bool = True) -> dict:
         definer = {_dest_id(op): op["id"] for op in ops if op.get("dest") is not None}
         vn_of_vreg = value_numbers(ops)[1]
         broadcast_dest = {
-            vn_of_vreg[op["srcs"][0]["VReg"]["id"]]: _dest_id(op) for op in reversed(ops) if op["opcode"] == "vbroadcast"
+            vn_of_vreg[op["srcs"][0]["VReg"]["id"]]: _dest_id(op)
+            for op in reversed(ops)
+            if op["opcode"] == "vbroadcast"
         }
         next_op = max(by_id) + 1
         next_vreg = max(definer) + 1
@@ -339,7 +341,12 @@ def _floor(rep: dict, vector_removed: int = 0, non_shiftable_removed: int = 0, s
     if emission["non_shiftable_vector_ops"] is not None:
         max_shift = max(0, vector_ops - (emission["non_shiftable_vector_ops"] - non_shiftable_removed))
     floor = emission_floor(
-        vector_ops, emission["native_scalar_ops"] - scalar_removed, counts["load"], counts["flow"], counts["store"], max_shift
+        vector_ops,
+        emission["native_scalar_ops"] - scalar_removed,
+        counts["load"],
+        counts["flow"],
+        counts["store"],
+        max_shift,
     )
     return {
         "cycles": floor["cycles"],
@@ -463,7 +470,9 @@ def render(result: dict, markdown: bool, show_ids: bool) -> list[str]:
         if markdown:
             lines.append(f"| `{label}` | {row['ops']} | {row['lowered']} | {row['equivalents']:.3f} |")
         else:
-            lines.append(f"  {label:<48} {row['ops']:>5} ops, {row['lowered']:>5} lowered, {row['equivalents']:>8.3f} veq")
+            lines.append(
+                f"  {label:<48} {row['ops']:>5} ops, {row['lowered']:>5} lowered, {row['equivalents']:>8.3f} veq"
+            )
         if show_ids:
             lines.append(f"      ids: {row['ids'][:12]}{' ...' if len(row['ids']) > 12 else ''}")
     if not result["redundant"]:

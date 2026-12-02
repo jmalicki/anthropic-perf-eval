@@ -71,13 +71,15 @@ def main():
         end = v.get("interval_end")
         if start is None or end is None:
             continue
-        by_addr.setdefault(addr, []).append({
-            "id": v.get("id"),
-            "width": v.get("width", "?"),
-            "phase": v.get("phase", ""),
-            "start": start,
-            "end": end,
-        })
+        by_addr.setdefault(addr, []).append(
+            {
+                "id": v.get("id"),
+                "width": v.get("width", "?"),
+                "phase": v.get("phase", ""),
+                "start": start,
+                "end": end,
+            }
+        )
 
     addrs = [args.addr] if args.addr is not None else sorted(by_addr.keys())
     any_conflict = False
@@ -95,8 +97,10 @@ def main():
                 a, b = items[i], items[j]
                 if intervals_conflict(a["start"], a["end"], b["start"], b["end"]):
                     any_conflict = True
-                    print(f"CONFLICT addr {addr}: id={a['id']} [{a['start']},{a['end']}] "
-                          f"overlaps id={b['id']} [{b['start']},{b['end']}]")
+                    print(
+                        f"CONFLICT addr {addr}: id={a['id']} [{a['start']},{a['end']}] "
+                        f"overlaps id={b['id']} [{b['start']},{b['end']}]"
+                    )
 
     if not any_conflict:
         print("No overlapping intervals found.")

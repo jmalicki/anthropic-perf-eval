@@ -29,8 +29,12 @@ def run(scheduler_path, address, output_dir=None):
     ops = sched.get("ops", [])
 
     vregs_at_addr = [v for v in vregs if v.get("address") == address]
-    reads = [(op.get("id"), op.get("cycle"), "read", op.get("reads", [])) for op in ops if address in op.get("reads", [])]
-    writes = [(op.get("id"), op.get("cycle"), "write", op.get("writes", [])) for op in ops if address in op.get("writes", [])]
+    reads = [
+        (op.get("id"), op.get("cycle"), "read", op.get("reads", [])) for op in ops if address in op.get("reads", [])
+    ]
+    writes = [
+        (op.get("id"), op.get("cycle"), "write", op.get("writes", [])) for op in ops if address in op.get("writes", [])
+    ]
 
     report = [
         f"Scheduler: {scheduler_path}",
@@ -65,9 +69,7 @@ def run(scheduler_path, address, output_dir=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="List VRegs and ops at a scratch address from scheduler JSON."
-    )
+    parser = argparse.ArgumentParser(description="List VRegs and ops at a scratch address from scheduler JSON.")
     parser.add_argument("--scheduler", "-s", required=True, help="Path to scheduler JSON")
     parser.add_argument("--address", "-a", type=int, required=True, help="Scratch address")
     parser.add_argument(

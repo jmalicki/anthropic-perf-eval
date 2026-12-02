@@ -120,7 +120,12 @@ pub(super) fn outputs(p: &SsaProgram, spec: &ProblemSpec, seeds: &[u64]) -> Vec<
 }
 
 /// `outputs` following one `SelectChoice` lowering (see `interp::SelectLowering`).
-pub(super) fn outputs_with(p: &SsaProgram, spec: &ProblemSpec, seeds: &[u64], select: super::interp::SelectLowering) -> Vec<(Outputs, Outputs)> {
+pub(super) fn outputs_with(
+    p: &SsaProgram,
+    spec: &ProblemSpec,
+    seeds: &[u64],
+    select: super::interp::SelectLowering,
+) -> Vec<(Outputs, Outputs)> {
     seeds
         .iter()
         .map(|&seed| {
@@ -164,7 +169,12 @@ fn test_index_transforms_preserve_outputs() {
     use TransformKind::*;
     for rounds in [2, 12, 16] {
         for (label, spec) in configs(rounds) {
-            for ts in [vec![PruneIndex], vec![ValuesOnly], vec![PruneIndex, ValuesOnly], vec![HashMerge, PruneIndex, ValuesOnly]] {
+            for ts in [
+                vec![PruneIndex],
+                vec![ValuesOnly],
+                vec![PruneIndex, ValuesOnly],
+                vec![HashMerge, PruneIndex, ValuesOnly],
+            ] {
                 check_semantics(&spec, &ts, &label);
             }
         }
@@ -172,7 +182,11 @@ fn test_index_transforms_preserve_outputs() {
 }
 
 /// A program from `ops` (dest ids as given), with the lane map `lanes`.
-fn tiny(ops: Vec<crate::types::SsaOp>, lanes: Vec<(crate::types::VReg, Vec<crate::types::VReg>)>, vreg_count: u32) -> SsaProgram {
+fn tiny(
+    ops: Vec<crate::types::SsaOp>,
+    lanes: Vec<(crate::types::VReg, Vec<crate::types::VReg>)>,
+    vreg_count: u32,
+) -> SsaProgram {
     let mut ops = ops;
     for (i, op) in ops.iter_mut().enumerate() {
         op.id = i;
@@ -229,7 +243,13 @@ fn test_interp_reads_the_select_delta_only_for_the_multiply_add_lowering() {
     let (one, five, nine, delta) = (VReg::scalar(0), VReg::scalar(1), VReg::scalar(2), VReg::scalar(3));
     let (c, t, f, r) = (VReg::vector(4), VReg::vector(5), VReg::vector(6), VReg::vector(7));
     let bc = |d: VReg, s: VReg| SsaOp::new(0, Engine::Valu, Opcode::Vbroadcast, Some(d), vec![Operand::VReg(s)]);
-    let mut sel = SsaOp::new(0, Engine::Flow, Opcode::SelectChoice, Some(r), vec![Operand::VReg(c), Operand::VReg(t), Operand::VReg(f)]);
+    let mut sel = SsaOp::new(
+        0,
+        Engine::Flow,
+        Opcode::SelectChoice,
+        Some(r),
+        vec![Operand::VReg(c), Operand::VReg(t), Operand::VReg(f)],
+    );
     sel.delta_vreg = Some(delta);
     let p = tiny(
         vec![konst(one, 1), konst(five, 5), konst(nine, 9), konst(delta, 4), bc(c, one), bc(t, five), bc(f, nine), sel],

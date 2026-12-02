@@ -55,9 +55,17 @@ def prices(window):
 
 
 def prove(graph, resource, horizon, head, tail, witness=None):
-    certificate = {"schema": "dag-window-certificate/1", "graph_sha256": graph.digest,
-                   "resource": resource, "horizon": horizon, "head": head, "tail": tail,
-                   "scale": SCALE, "prices": {}, "witness": witness}
+    certificate = {
+        "schema": "dag-window-certificate/1",
+        "graph_sha256": graph.digest,
+        "resource": resource,
+        "horizon": horizon,
+        "head": head,
+        "tail": tail,
+        "scale": SCALE,
+        "prices": {},
+        "witness": witness,
+    }
     for side, width in (("head", head), ("tail", tail)):
         window = Window(graph, resource, side, width)
         certificate["prices"][side] = prices(window)

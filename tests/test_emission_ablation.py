@@ -13,20 +13,28 @@ from scripts import emission_ablation as ea  # noqa: E402
 
 
 def _report(vector_op_equivalents, flow, load_floor=0, store_floor=0):
-    return {"emission": {"vector_op_equivalents": vector_op_equivalents},
-            "engines": {"flow": {"ops": flow}},
-            "floor": {"terms": {"load": load_floor, "store": store_floor}}}
+    return {
+        "emission": {"vector_op_equivalents": vector_op_equivalents},
+        "engines": {"flow": {"ops": flow}},
+        "floor": {"terms": {"load": load_floor, "store": store_floor}},
+    }
 
 
 def _select(op_id, true_val, base):
-    return {"id": op_id, "opcode": "select_choice", "dest": f"v{op_id}_v",
-            "srcs": [{"VReg": {"id": 1}}, {"VReg": {"id": true_val}}, {"VReg": {"id": base}}]}
+    return {
+        "id": op_id,
+        "opcode": "select_choice",
+        "dest": f"v{op_id}_v",
+        "srcs": [{"VReg": {"id": 1}}, {"VReg": {"id": true_val}}, {"VReg": {"id": base}}],
+    }
 
 
 def _sched(n_delta, n_plain, on_flow=True):
     """n_delta selects whose true value is base + delta, n_plain without; all lowered to flow or to valu."""
-    ssa = [{"id": 900, "opcode": "+", "dest": "v50_v", "srcs": [{"VReg": {"id": 40}}, {"VReg": {"id": 41}}]},
-           {"id": 901, "opcode": "vbroadcast", "dest": "v60_v", "srcs": [{"VReg": {"id": 7}}]}]
+    ssa = [
+        {"id": 900, "opcode": "+", "dest": "v50_v", "srcs": [{"VReg": {"id": 40}}, {"VReg": {"id": 41}}]},
+        {"id": 901, "opcode": "vbroadcast", "dest": "v60_v", "srcs": [{"VReg": {"id": 7}}]},
+    ]
     lowered = []
     for i in range(n_delta + n_plain):
         delta = i < n_delta
@@ -43,12 +51,15 @@ def test_select_costs_distinguish_precomputed_deltas():
     assert sorted(costs.values()) == [1, 1, 2, 2, 2]
 
 
-@pytest.mark.parametrize("veq, n_delta, n_plain, expected", [
-    (75, 0, 0, 10),     # no selects: 75 vector-op equivalents at 7.5 per cycle
-    (75, 10, 0, 10),    # ten selects fit on the ten flow slots
-    (75, 0, 100, 29),   # T flow slots take T selects, the other 100 - T cost 2 each: 75 + 2(100 - T) <= 7.5 T
-    (0, 100, 0, 12),    # 1-op selects: 100 - T <= 7.5 T
-])
+@pytest.mark.parametrize(
+    "veq, n_delta, n_plain, expected",
+    [
+        (75, 0, 0, 10),  # no selects: 75 vector-op equivalents at 7.5 per cycle
+        (75, 10, 0, 10),  # ten selects fit on the ten flow slots
+        (75, 0, 100, 29),  # T flow slots take T selects, the other 100 - T cost 2 each: 75 + 2(100 - T) <= 7.5 T
+        (0, 100, 0, 12),  # 1-op selects: 100 - T <= 7.5 T
+    ],
+)
 def test_best_select_split_floor(veq, n_delta, n_plain, expected):
     sched = _sched(n_delta, n_plain)
     assert ea.best_select_split_floor(sched, _report(veq, flow=n_delta + n_plain)) == expected
@@ -78,8 +89,19 @@ def test_every_configuration_names_real_build_options():
 
 def test_cli_builds_proves_and_validates(tmp_path, capsys):
     out = tmp_path / "rows.json"
-    status = ea.main(["--rounds", "3", "--batch-size", "16", "--markdown", "--json", str(out),
-                      "--only", "baseline,all-safe-bits,all-bits+values-only"])
+    status = ea.main(
+        [
+            "--rounds",
+            "3",
+            "--batch-size",
+            "16",
+            "--markdown",
+            "--json",
+            str(out),
+            "--only",
+            "baseline,all-safe-bits,all-bits+values-only",
+        ]
+    )
     assert status == 0
     rows = json.loads(out.read_text())
     assert [r["name"] for r in rows] == ["baseline", "all-safe-bits", "all-bits+values-only"]
@@ -103,8 +125,24 @@ def test_build_options_override_validation_and_saved_kernel(tmp_path):
     """A --build-option that changes the shape or values_only is validated as built, and --keep
     keeps the kernel (CodeRabbit on #48: validation used the configuration and args instead)."""
     out = tmp_path / "rows.json"
-    status = ea.main(["--rounds", "3", "--batch-size", "16", "--json", str(out), "--keep", str(tmp_path),
-                      "--only", "baseline", "--build-option", "rounds=2", "--build-option", "values_only=true"])
+    status = ea.main(
+        [
+            "--rounds",
+            "3",
+            "--batch-size",
+            "16",
+            "--json",
+            str(out),
+            "--keep",
+            str(tmp_path),
+            "--only",
+            "baseline",
+            "--build-option",
+            "rounds=2",
+            "--build-option",
+            "values_only=true",
+        ]
+    )
     assert status == 0
     (row,) = json.loads(out.read_text())
     assert row["shape"] == {"forest_height": 10, "batch_size": 16, "rounds": 2}

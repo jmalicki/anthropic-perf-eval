@@ -51,7 +51,8 @@ def baseline_source(repo: str = REPO, commit: str = BASELINE_COMMIT) -> str:
     """Text of the original baseline builder file, read from git and checked by sha256."""
     data = subprocess.run(
         ["git", "-C", repo, "show", f"{commit}:{BASELINE_PATH}"],
-        check=True, capture_output=True,
+        check=True,
+        capture_output=True,
     ).stdout
     digest = hashlib.sha256(data).hexdigest()
     if digest != BASELINE_SHA256:
@@ -143,8 +144,7 @@ def measure(rounds: int, batch_size: int, seed: int = 123) -> tuple[dict, list[d
                 per_engine[engine] += 1
                 per_opcode[f"{engine}:{slot[0]}"] += 1
 
-    machine = problem.Machine(list(mem), kb.instrs, kb.debug_info(), n_cores=problem.N_CORES,
-                              value_trace={})
+    machine = problem.Machine(list(mem), kb.instrs, kb.debug_info(), n_cores=problem.N_CORES, value_trace={})
     machine.enable_pause = False
     machine.enable_debug = False
     machine.run()
@@ -164,8 +164,8 @@ def measure(rounds: int, batch_size: int, seed: int = 123) -> tuple[dict, list[d
         "ops_per_engine": dict(sorted(per_engine.items())),
         "ops_per_opcode": dict(sorted(per_opcode.items())),
         "scratch_words_used": kb.scratch_ptr,
-        "values_match_reference": machine.mem[val_p:val_p + batch_size] == ref[val_p:val_p + batch_size],
-        "indices_match_reference": machine.mem[idx_p:idx_p + batch_size] == ref[idx_p:idx_p + batch_size],
+        "values_match_reference": machine.mem[val_p : val_p + batch_size] == ref[val_p : val_p + batch_size],
+        "indices_match_reference": machine.mem[idx_p : idx_p + batch_size] == ref[idx_p : idx_p + batch_size],
     }
     return report, kb.instrs
 
@@ -178,8 +178,7 @@ def save_kernel(instrs: list[dict], path: str, rounds: int, batch_size: int) -> 
         if kept:
             bundles.append(kept)
     with open(path, "w") as f:
-        json.dump({"instrs": bundles, "rounds": rounds, "batch_size": batch_size,
-                   "forest_height": FOREST_HEIGHT}, f)
+        json.dump({"instrs": bundles, "rounds": rounds, "batch_size": batch_size, "forest_height": FOREST_HEIGHT}, f)
 
 
 def main(argv: list[str] | None = None) -> int:

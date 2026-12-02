@@ -1,5 +1,6 @@
 """scripts/cycle_metric.py: format-2 records carry the simulator count under "cycles"; format-1
 records are read with the meaning their producer gave "cycles", never guessed."""
+
 import os
 import sys
 
@@ -20,7 +21,12 @@ def test_legacy_scheduled_rows():
     """emission_structure.measure / emission_loop / justify sweep rows: "cycles" was the schedule."""
     old = {"name": "x", "cycles": 1012, "simulator_cycles": 1014}
     new = migrate(old, legacy="scheduled")
-    assert (new["cycles"], new["simulator_cycles"], new["scheduled_cycles"], new["cycle_format"]) == (1014, 1014, 1012, 2)
+    assert (new["cycles"], new["simulator_cycles"], new["scheduled_cycles"], new["cycle_format"]) == (
+        1014,
+        1014,
+        1012,
+        2,
+    )
     # No simulator count recorded: none is invented from the schedule.
     assert migrate({"cycles": 1012}, legacy="scheduled")["cycles"] is None
     assert migrate({"cycles": None, "simulator_cycles": None}, legacy="scheduled")["scheduled_cycles"] is None

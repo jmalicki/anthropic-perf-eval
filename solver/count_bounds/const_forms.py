@@ -26,6 +26,7 @@ lifetimes; Stage 1 drops scratch, which keeps it a relaxation.
 
 Value relations are checked on 32-bit words (``check_relation``), never trusted from the list.
 """
+
 from __future__ import annotations
 
 from .instance import SITE_PRED
@@ -102,7 +103,9 @@ def const_alternatives(op, resolve):
                 if name not in preds:
                     preds.append(name)
             alts[f"alu:{e['opcode']}:{wrap(a)}:{wrap(b)}"] = {
-                "ops": [{"id": "op", "engine": "alu", "preds": preds}], "out": "op"}
+                "ops": [{"id": "op", "engine": "alu", "preds": preds}],
+                "out": "op",
+            }
         else:
             raise ValueError(f"const {op['id']}: unknown encoding {e}")
     if BASELINE not in alts:
@@ -132,6 +135,7 @@ def source_alu_encoding(op, lowered, d):
     word is not the producer's.
     """
     from .from_ssa import CutRefused  # local: from_ssa imports this module
+
     opcode = LOWERED_OPCODE.get(lowered["opcode"])
     try:
         _, _, left, right = lowered["slot"]
@@ -152,10 +156,12 @@ def source_alu_encoding(op, lowered, d):
         if (wa, wb) == (left, right) or (opcode in COMMUTATIVE and (wb, wa) == (left, right)):
             matches.add(f"alu:{e['opcode']}:{a}:{b}")
     if len(matches) != 1:
-        raise CutRefused(f"const {op['id']}: the source's ALU derivation ({lowered['opcode']} of words "
-                         f"{left}, {right}) is not one of the model's listed derivations "
-                         f"({'ambiguous' if matches else 'none match'}); the greedy's own derivations of live "
-                         "constants are outside the scheduler's alternatives")
+        raise CutRefused(
+            f"const {op['id']}: the source's ALU derivation ({lowered['opcode']} of words "
+            f"{left}, {right}) is not one of the model's listed derivations "
+            f"({'ambiguous' if matches else 'none match'}); the greedy's own derivations of live "
+            "constants are outside the scheduler's alternatives"
+        )
     return matches.pop()
 
 

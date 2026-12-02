@@ -40,7 +40,8 @@ def verify_lookup_edges(schedule, choices):
         return
     sources = {
         r["anchor"]["target_depth"]: r["anchor"]["field"] + (8 - len(r["fields"]) - 1 if r.get("lookbehind") else 0)
-        for r in choices if r.get("anchor")
+        for r in choices
+        if r.get("anchor")
     }
     definitions, loads = {}, defaultdict(list)
     ops = {op["id"]: op for op in schedule["ssa_ops"]}
@@ -75,10 +76,13 @@ def verify_lookup_edges(schedule, choices):
         anchor = lane_id(str(input_id(fma, 2)), lane)
         addend = definitions.get(f"v{anchor}_s", {})
         return (
-            address is not None and address == input_id(load, 0)
-            and source is not None and addend.get("opcode") == "+"
+            address is not None
+            and address == input_id(load, 0)
+            and source is not None
+            and addend.get("opcode") == "+"
             and addend.get("dep_ids") == [prior["id"]]
-            and source == input_id(addend, 0) and input_id(addend, 1) == 0
+            and source == input_id(addend, 0)
+            and input_id(addend, 1) == 0
         )
 
     height = schedule["run_options"]["forest_height"]
@@ -90,9 +94,13 @@ def verify_lookup_edges(schedule, choices):
         for group in target.get("anchor_users") or target.get("users") or range(groups):
             prior = loads[rnd - 2, depth - 2, group]
             current = loads[rnd, depth, group]
-            if len(prior) != 8 or len(current) != 8 or any(
-                not uses_anchor(load, prev, sources[depth], lane)
-                for lane, (load, prev) in enumerate(zip(current, prior))
+            if (
+                len(prior) != 8
+                or len(current) != 8
+                or any(
+                    not uses_anchor(load, prev, sources[depth], lane)
+                    for lane, (load, prev) in enumerate(zip(current, prior))
+                )
             ):
                 raise ReplayFailure(f"round {rnd} group {group}: selected anchor field is absent from the lookup")
 
@@ -106,7 +114,12 @@ def verify(schedule, source, choices, instrs, ctx, options):
     report = check(instrs, materialized)
     if not report.ok:
         raise ReplayFailure(report.findings[0].message)
-    return simulate_samples({
-        "instrs": instrs, "forest_height": ctx.forest_height, "batch_size": 8 * ctx.n_groups,
-        "rounds": ctx.rounds, "values_only": options.get("values_only", True),
-    })
+    return simulate_samples(
+        {
+            "instrs": instrs,
+            "forest_height": ctx.forest_height,
+            "batch_size": 8 * ctx.n_groups,
+            "rounds": ctx.rounds,
+            "values_only": options.get("values_only", True),
+        }
+    )

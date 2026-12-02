@@ -44,34 +44,34 @@ def trace_kernel_step_by_step(instrs, mem, batch_idx):
     machine.enable_pause = False
     machine.enable_debug = True
     machine.prints = False
-    
+
     core = machine.cores[0]
     scratch_history = []
-    
+
     for cycle_idx in range(len(instrs)):
         if core.state != CoreState.RUNNING:
             break
-        
+
         if core.pc >= len(instrs):
             break
-        
+
         old_scratch = list(core.scratch)
         instr = instrs[core.pc]
-        
+
         core.pc += 1
         machine.step(instr, core)
         if any(name != "debug" for name in instr.keys()):
             machine.cycle += 1
-        
+
         # Record scratch changes
         scratch_changes = {}
         for addr in range(len(core.scratch)):
             if core.scratch[addr] != old_scratch[addr]:
                 scratch_changes[addr] = core.scratch[addr]
-        
+
         if scratch_changes:
             scratch_history.append((cycle_idx, dict(scratch_changes)))
-    
+
     return scratch_history, core.scratch
 
 
@@ -111,11 +111,11 @@ def main():
 
     # Trace kernel execution
     scratch_history, final_scratch = trace_kernel_step_by_step(instrs, mem, args.batch_idx)
-    
+
     batch_idx = args.batch_idx
     print(f"\nTracing batch index {batch_idx}:")
     print("=" * 80)
-    
+
     # Show reference trace
     print("\nReference kernel trace:")
     for h in range(args.rounds):
@@ -124,15 +124,15 @@ def main():
         hashed = trace_ref.get((h, batch_idx, "hashed_val"), "?")
         next_idx = trace_ref.get((h, batch_idx, "next_idx"), "?")
         print(f"  Round {h}: idx={idx}, val={val}, hashed={hashed}, next_idx={next_idx}")
-    
+
     # Load scheduler JSON to map addresses to VRegs
     vreg_to_addr = {}
     if args.scheduler_json:
         with open(args.scheduler_json) as f:
             sched_data = json.load(f)
-        vreg_to_addr = sched_data.get('vreg_to_addr', {})
+        vreg_to_addr = sched_data.get("vreg_to_addr", {})
         print(f"\nLoaded {len(vreg_to_addr)} VReg address mappings")
-    
+
     # Show scratch changes at key cycles
     print("\nScratch changes (showing cycles with vector writes):")
     for cycle, changes in scratch_history[:50]:  # First 50 cycles

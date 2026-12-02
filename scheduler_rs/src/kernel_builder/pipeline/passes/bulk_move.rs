@@ -48,12 +48,8 @@ impl Pass for BulkMoveCompactionPass {
         let verbose = ctx.config.verbose;
         let total_cycles = ctx.final_metrics.cycles as i32;
         let mut cycle_assignments: Vec<i32> = ctx.ops.iter().map(|op| op.cycle).collect();
-        let mut shifted_alu_cycles: HashMap<usize, Vec<i32>> = ctx
-            .final_decisions
-            .shifted_alu_cycles
-            .iter()
-            .map(|(k, v)| (*k, v.clone()))
-            .collect();
+        let mut shifted_alu_cycles: HashMap<usize, Vec<i32>> =
+            ctx.final_decisions.shifted_alu_cycles.iter().map(|(k, v)| (*k, v.clone())).collect();
         let constraints = &extra.schedule_constraints;
 
         let bulk_result = run_bulk_move_simulator(
@@ -66,25 +62,17 @@ impl Pass for BulkMoveCompactionPass {
         );
 
         match &bulk_result {
-            BulkMoveResult::ReachedEnd {
-                original_max_cycle_plus_one,
-                final_max_cycle_plus_one,
-                steps,
-            } if *final_max_cycle_plus_one < *original_max_cycle_plus_one => {
-                let constraints_ok = check_schedule_constraints(
-                    &ctx.ops,
-                    &cycle_assignments,
-                    &shifted_alu_cycles,
-                    constraints,
-                );
+            BulkMoveResult::ReachedEnd { original_max_cycle_plus_one, final_max_cycle_plus_one, steps }
+                if *final_max_cycle_plus_one < *original_max_cycle_plus_one =>
+            {
+                let constraints_ok =
+                    check_schedule_constraints(&ctx.ops, &cycle_assignments, &shifted_alu_cycles, constraints);
                 let op_idx_to_cse_group: HashMap<usize, usize> = ctx
                     .final_decisions
                     .cse_groups
                     .iter()
                     .enumerate()
-                    .flat_map(|(g, group)| {
-                        group.consumer_indices.iter().map(move |&idx| (idx, g))
-                    })
+                    .flat_map(|(g, group)| group.consumer_indices.iter().map(move |&idx| (idx, g)))
                     .collect();
                 let capacity_ok = try_validate_ssa_slot_limits(
                     &ctx.ops,
@@ -123,16 +111,10 @@ impl Pass for BulkMoveCompactionPass {
                 }
                 if verbose {
                     if let Err(v) = &constraints_ok {
-                        eprintln!(
-                            "  [BulkMoveCompaction] Compacted schedule violates constraints: {}",
-                            v.message
-                        );
+                        eprintln!("  [BulkMoveCompaction] Compacted schedule violates constraints: {}", v.message);
                     }
                     if let Err(e) = &capacity_ok {
-                        eprintln!(
-                            "  [BulkMoveCompaction] Compacted schedule violates capacity: {}",
-                            e
-                        );
+                        eprintln!("  [BulkMoveCompaction] Compacted schedule violates capacity: {}", e);
                     }
                 }
                 return Ok(format!(

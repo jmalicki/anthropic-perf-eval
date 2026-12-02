@@ -376,8 +376,10 @@ def exp_a(tl):
     for g, s in [(4, 6), (8, 8), (16, 6), (32, 6)]:
         ops = make_instance(g, s)
         n_vec = sum(o.kind == "vec" for o in ops)
-        print(f"\nInstance G={g} S={s}: {len(ops)} ops, critical path {2 * s + 1}, "
-              f"capacity floor free lanes {math.ceil(n_vec / 7.5)}, co-scheduled {math.ceil(n_vec / 7)}\n")
+        print(
+            f"\nInstance G={g} S={s}: {len(ops)} ops, critical path {2 * s + 1}, "
+            f"capacity floor free lanes {math.ceil(n_vec / 7.5)}, co-scheduled {math.ceil(n_vec / 7)}\n"
+        )
         print(HEADER)
         row("current (8 free lanes, per-mode precedence)", solve(ops, build(ops, "current"), tl))
         for k in (8, 2, 1):
@@ -400,10 +402,16 @@ def exp_c(tl):
     for budget in (8 * 3 * g, 8 * 2 * g + 16):
         print(f"\nG={g} S={s}, budget {budget} words (a model is unsound if true peak > budget)\n")
         print(HEADER)
-        row("current + single designated reader", solve(ops, build(ops, "current", liveness="single", budget=budget), tl))
+        row(
+            "current + single designated reader",
+            solve(ops, build(ops, "current", liveness="single", budget=budget), tl),
+        )
         row("current + all readers (>=)", solve(ops, build(ops, "current", liveness="all", budget=budget), tl))
         row("unified k=2 + all readers (>=)", solve(ops, build(ops, "unified", 2, liveness="all", budget=budget), tl))
-        row("unified k=2 + all readers (max eq)", solve(ops, build(ops, "unified", 2, liveness="allmax", budget=budget), tl))
+        row(
+            "unified k=2 + all readers (max eq)",
+            solve(ops, build(ops, "unified", 2, liveness="allmax", budget=budget), tl),
+        )
         row("unified k=1 + all readers (>=)", solve(ops, build(ops, "unified", 1, liveness="all", budget=budget), tl))
 
 
@@ -450,8 +458,7 @@ def exp_e(tl):
     b0 = build(ops, "current", tiebreak=True)
     r0 = solve(ops, b0, tl)
     s0 = r0["solver"]
-    vals = {v.index: s0.value(v) for v in
-            [b0.makespan, *b0.main.values(), *b0.shift.values(), *b0.aux]}
+    vals = {v.index: s0.value(v) for v in [b0.makespan, *b0.main.values(), *b0.shift.values(), *b0.aux]}
     aux_idx = {v.index for v in b0.aux}
     print("| hint | solver message | first solution line |\n|---|---|---|")
     for label, drop in (("complete", set()), ("auxiliary vars (lanes, completion, chosen) unhinted", aux_idx)):

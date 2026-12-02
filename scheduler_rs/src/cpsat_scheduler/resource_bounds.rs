@@ -238,8 +238,7 @@ pub(crate) fn resource_bounds(
         (0..n).filter(|&i| ops[i].opcode == Opcode::Vbroadcast).collect()
     };
     let classes = OpClasses { shiftable, eliminable_vbs: &optional_vbs };
-    let work: Vec<[i64; ENGINES]> =
-        (0..n).map(|i| RowEngine::ALL.map(|e| min_work(ops, i, e, &classes))).collect();
+    let work: Vec<[i64; ENGINES]> = (0..n).map(|i| RowEngine::ALL.map(|e| min_work(ops, i, e, &classes))).collect();
     let has_work: Vec<bool> = work.iter().map(|w| w.iter().any(|&x| x > 0)).collect();
     let mut window = WindowBound::new(caps);
 

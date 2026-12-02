@@ -33,6 +33,31 @@ What the 864 does differently is where the restore sits on the dependency chain,
 
 The fold saves exactly one cycle in every row proved optimal, all latency-bound. With 8 groups released together, both forms schedule at 17 against a bound of 16, unproved, and the fold saves nothing there. Bound is the largest of the CP-SAT objective bound (1 worker, 10 s), the last release plus the chain, and `ceil(VALU / 6) + 1` (the last store reads the last VALU result). A row is optimal when it equals the cycles or CP-SAT reports OPTIMAL.
 
+## In the compiler
+
+Independent cross-checks (draft PRs at the time of writing): W8's per-tree-word lane audit reaches the same conclusion, +23 net lanes against 864 for C5 repair plus tree preprocessing (#236). W2's drain-window certificate for this rewrite ("c5-reassoc", #241) takes idle lanes in the last 6 cycles from 144 to 116 on the graded 895 graph, the bound of the 880/864/865 tapes.
+
+`--transform hash-tail-fold` (or `"hash-tail-fold"` in a plan's `transform` list) is a finished-SSA rule in `transform/critical_path.rs`. Readers that dead code elimination removes do not count against the guard. Under the values-only contract it rewrites the 32 final restores. At rounds 7–9 the branch bit reads the lazy word, so the rule leaves those alone ([hash-tail-calendar](hash-tail-calendar.md) is the true-bit route there). Op counts are unchanged.
+
+| Build (greedy, values-only; one build per arm at one setting; both PASSED, dataflow PROVED in local runs) | Without | With the fold |
+|---|---:|---:|
+| 4 rounds, batch 256, shaped greedy, `--cached-select bits`, justify 10 | 271 | 270 |
+| 6 rounds, same | 416 | 415 |
+| 16 rounds, the 895 plan (`stage1-graded-address-895-plan.json`) | 895 | 896 |
+
+**Neighbourhood comparison (W2, integration branch study/integration2, which merges this PR's head 6582167e; logs not in the repo).** Same configuration as the pinned test, over the justified greedy neighbourhood: 5 settings (plan, stagger ±1, groups-in-flight one step down, inflation 0.98). Every build PROVED and PASSED.
+
+| Rounds | Control, min [all] | Fold, min [all] | Verdict |
+|---:|---|---|---|
+| 4 | 270 [270, 270, 271, 271, 271] | **269** [269, 270, 270, 270, 272] | pays by 1 |
+| 6 | 414 [414, 415, 415, 416, 416] | **413** [413, 414, 415, 415, 418] | pays by 1 |
+
+At 16 rounds the fold's own contribution is not isolated. (Logs: `~/.cache/anthropic-perf-eval/frontier/892/small/fold_r{4,6}.json`; not in the repo.)
+
+Each row of the table above it is a single greedy build per arm at the plan's own settings, so a one-cycle difference is within the greedy's noise. The 4- and 6-round rows are pinned as regression checks, not claimed as gains. A gain needs the control-versus-variant minimum over a greedy-settings neighbourhood (W2's transform axis, #273). The 16-round kernels were checked with `./scripts/check_upstream.sh --strict` locally, not in CI.
+
+At 16 rounds the folded SSA program changes the greedy's whole schedule: bundle counts differ from cycle 1. The run lands one cycle worse, ALU 10,630 / VALU 5,330 against 10,614 / 5,332, with peak live 1,469 against 1,533. Folding only some groups' restores gives 895 (groups 16–31 and subsets of them) or 896 (groups 0–15, 0–7, 0 alone), never less than 895. With every op before cycle 870 fixed, a CP-SAT re-solve of the incumbent's tail is OPTIMAL at 895 (`scripts/research/tail_window_fold.py`). The incumbent's last cycles are full of vector and scalar work up to cycle 889, so its drain is five cycles long. Folding the last restores at the scratch level within that window gives 895 for one site and 896 for three, OPTIMAL in both cases. The splice keeps the allocator's addresses, so a fold has to take a free scratch block and inherit its false dependencies. A 16-round gain therefore needs a schedule whose last groups finish latency-bound with room for one extra vector or 8 scalar issues per fold a cycle earlier. The rule alone does not deliver that.
+
 ## Reproduce
 
 ```sh
@@ -40,4 +65,6 @@ The fold saves exactly one cycle in every row proved optimal, all latency-bound.
 uv run python -m scripts.research.node_c5_provenance artifacts/public-kernels/864.kernel.json --rounds 7,8,9 --seed 9241
 uv run python -m verification.rewrites            # R28-hash-tail-fold, R28-hash-tail-fold-general
 uv run python -m scripts.research.hash_tail_fragment --groups 1,2,4,8 --stagger 0,1,2,4
+uv run python -m scripts.research.hash_tail_fold_895 --out OUT --control   # 16 rounds, about 15 s
+uv run python -m scripts.research.tail_window_fold OUT/r16-incumbent.kernel.json --start 870 [--fold --over-capacity]
 ```

@@ -99,6 +99,7 @@ from verification.kernel_dataflow import _FOLD, VLEN, Terms, _execute
 SLOT_LIMITS = {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1, "debug": 64}
 CONTROL = ("jump", "cond_jump", "cond_jump_rel", "jump_indirect")
 HALT = -1  # pc of a state whose path executed halt (never a real pc: negative pcs are rejected)
+ENGINES = ("alu", "valu", "load", "store", "flow")
 MAX_TARGETS = 4096
 ASSUMPTION_D = "distinct address terms denote distinct words (Assumption D, not proved)"
 ALIAS_SAMPLE = 256
@@ -129,9 +130,10 @@ class Encoder:
     reads one array ``mem`` at the encoded address and is never cut itself.
     """
 
-    def __init__(self, terms: Terms, cut: bool | frozenset = False) -> None:
+    def __init__(self, terms: Terms, cut: bool | frozenset = False, domains: Mapping[int, Iterable[int]] | None = None) -> None:
         self.terms = terms
         self.cut = cut
+        self.domains = {a: frozenset(v) for a, v in (domains or {}).items()}
         self.cache: dict[int, z3.BitVecRef] = {}
         self.top: dict[int, z3.BitVecRef] = {}  # roots that are cut as subterms
         self.vs: dict[int, frozenset | None] = {}
@@ -151,7 +153,13 @@ class Encoder:
                 stack.extend(kids)
                 continue
             stack.pop()
-            self.vs[cur] = _value_set(term, [self.vs[k] for k in _kids(term)])
+            if term[0] == "in":
+                # A declared domain larger than VALUE_CAP is treated as unbounded, like any
+                # other value set: memory, alias tracking and splits then agree (review of #274).
+                domain = self.domains.get(term[1])
+                self.vs[cur] = domain if domain is not None and len(domain) <= VALUE_CAP else None
+            else:
+                self.vs[cur] = _value_set(term, [self.vs[k] for k in _kids(term)])
         return self.vs[t]
 
     def _is_cut(self, t: int) -> bool:
@@ -310,11 +318,15 @@ def _fold(op: str, vals) -> int:
 class Prover:
     """Z3 queries over one Terms store, with a cut encoding first and the full one second."""
 
-    def __init__(self, terms: Terms, timeout_ms: int = 20_000, premises: Iterable[z3.BoolRef] = ()) -> None:
+    def __init__(self, terms: Terms, timeout_ms: int = 20_000, premises: Iterable[z3.BoolRef] = (),
+                 domains: Mapping[int, Iterable[int]] | None = None) -> None:
         self.terms = terms
-        self.premises = list(premises)
-        self.cut = Encoder(terms, True)
-        self.full = Encoder(terms, False)
+        self.domains = {a: tuple(sorted(set(v))) for a, v in (domains or {}).items()}
+        # A declared domain is also a premise, so Z3 knows it in every query.
+        self.premises = list(premises) + [
+            z3.Or(*(z3.BitVec(f"s{a}", 32) == v for v in vals)) for a, vals in self.domains.items()]
+        self.cut = Encoder(terms, True, self.domains)
+        self.full = Encoder(terms, False, self.domains)
         self.timeout_ms = timeout_ms
         self.queries = 0
         self._sizes: dict[int, int] = {}
@@ -372,10 +384,32 @@ class Prover:
         projected = {k for t in sa | sb | set().union(*(_subterms(self.terms, c) for c in cond))
                      if self.terms.defs[t][0] not in ("const", "in", "mem") and vs(t) is not None
                      for k in _kids(self.terms.defs[t]) if vs(k) is None and self.terms.defs[k][0] != "mem"}
+        # Live-in words with a declared domain that both sides read: decide each assignment
+        # separately (multiplications by a known 0/1 are easy for Z3, unknown ones are not).
+        atoms = sorted(t for t in sa & sb if self.terms.defs[t][0] == "in" and self.terms.defs[t][1] in self.domains)
+        n = 1
+        for t in atoms:
+            n *= len(self.domains[self.terms.defs[t][1]])
+        if atoms and n <= 256:
+            enc = Encoder(self.terms, frozenset(t for t in shared if self._tree_size(t) > 8) | projected, self.domains)
+            goal = z3.And(*self.premises, *(enc.truth(c) for c in cond), enc(a) != enc(b))
+            for values in product(*(self.domains[self.terms.defs[t][1]] for t in atoms)):
+                self.queries += 1
+                # Substitute, then simplify: products with a known 0/1 disappear before Z3
+                # bit-blasts anything.
+                case = z3.simplify(z3.substitute(goal, *((enc(t), z3.BitVecVal(v, 32))
+                                                         for t, v in zip(atoms, values))))
+                s = z3.SolverFor("QF_ABV")
+                s.set(timeout=self.timeout_ms)
+                s.add(case)
+                if s.check() != z3.unsat:
+                    break
+            else:
+                return True, None
         for threshold in (64, 8):
             cut = frozenset(t for t in shared if self._tree_size(t) > threshold) | projected
             self.queries += 1
-            enc = Encoder(self.terms, cut)
+            enc = Encoder(self.terms, cut, self.domains)
             s = z3.SolverFor("QF_ABV")
             s.set(timeout=self.timeout_ms)
             s.add(*self.premises)
@@ -567,6 +601,7 @@ class State:
     trail: tuple[tuple[int, int], ...] = ()  # (jump pc, chosen target) per fork on this path
     writer: dict = field(default_factory=dict)  # ("s", word) | ("m", addr term) -> (cycle term, pc, engine, slot)
     steps: int = 0  # fewest counted bundles of any path in this state (scheduling key)
+    issues: frozenset = frozenset({(0, 0, 0, 0, 0)})  # executed alu/valu/load/store/flow per path
 
 
 @dataclass
@@ -595,6 +630,7 @@ class Final:
     cond: tuple[int, ...]
     cycles: int
     trail: tuple[tuple[int, int], ...] = ()
+    issues: frozenset = frozenset()
 
 
 @dataclass
@@ -611,6 +647,7 @@ class CfgReport:
     unproven_bool_conds: list[str]
     cycles_exact: bool = True  # every cycle value has a witness input (else: an upper bound)
     assumed_distinct: int = 0  # address pairs that rely on Assumption D (0: memory model exact)
+    path_issues: tuple = ()  # distinct (alu, valu, load, store, flow) vectors over the paths
 
     @property
     def ok(self) -> bool:
@@ -695,12 +732,11 @@ class CfgMachine:
         result = memory[addr] if addr in memory else self.initial_memory(addr)
         if not memory:
             return result
-        if terms.const_value(addr) is None:
-            vs = self.prover.cut.value_set(addr)
-            if vs is not None:
-                for word in sorted(self._const_words(memory, vs)):
-                    key = terms.const(word)
-                    result = terms.select(terms.binop("==", addr, key), memory[key], result)
+        if terms.const_value(addr) is None and self._bounded(addr):
+            vs = self.prover.cut.value_set(addr) or frozenset()
+            for word in sorted(self._const_words(memory, vs)):
+                key = terms.const(word)
+                result = terms.select(terms.binop("==", addr, key), memory[key], result)
         self._note_alias(addr, memory)
         return result
 
@@ -717,16 +753,14 @@ class CfgMachine:
             taken, other = self.truth(c), terms.binop("==", c, self.zero)
             return (self.store(memory, yes, value, self.conj(guard, taken))
                     + self.store(memory, no, value, self.conj(guard, other)))
-        if terms.const_value(addr) is None:
-            vs = self.prover.cut.value_set(addr)
-            if vs is not None and len(vs) <= MAX_TARGETS:
-                touched = []
-                for word in sorted(vs):
-                    key = terms.const(word)
-                    hit = terms.binop("==", addr, key)
-                    self._write(memory, key, value, self.conj(guard, hit))
-                    touched.append(key)
-                return touched
+        if terms.const_value(addr) is None and self._bounded(addr):
+            touched = []
+            for word in sorted(self.prover.cut.value_set(addr) or ()):
+                key = terms.const(word)
+                hit = terms.binop("==", addr, key)
+                self._write(memory, key, value, self.conj(guard, hit))
+                touched.append(key)
+            return touched
         self._write(memory, addr, value, guard)
         return [addr]
 
@@ -743,6 +777,17 @@ class CfgMachine:
             return [w for w in vs if self.terms.const(w) in memory]
         return [c for k in memory if (c := const(k)) is not None and c in vs]
 
+    def _bounded(self, addr: int) -> bool:
+        """Whether the memory model handles addr exactly (constant, or few enough values).
+
+        store() and load() split exactly these addresses into their candidate words; any other
+        address is a symbolic key, and its pairs rely on Assumption D. One predicate for both.
+        """
+        if self.terms.const_value(addr) is not None:
+            return True
+        vs = self.prover.cut.value_set(addr)
+        return vs is not None and len(vs) <= MAX_TARGETS
+
     def _note_alias(self, addr: int, memory: dict[int, int]) -> None:
         """Record the address pairs whose distinctness the model assumes (Assumption D).
 
@@ -750,14 +795,13 @@ class CfgMachine:
         different key in memory that it might equal.
         """
         terms = self.terms
-        vs = self.prover.cut.value_set
-        a_vs = None if terms.const_value(addr) is None and vs(addr) is None else True
+        a_vs = True if self._bounded(addr) else None
         for key in self.symbolic_keys if a_vs else memory:
             if key == addr or key not in memory:
                 continue
             if terms.const_value(key) is not None and a_vs:
                 continue
-            if a_vs is None or vs(key) is None:
+            if a_vs is None or not self._bounded(key):
                 pair = (min(addr, key), max(addr, key))
                 if pair not in self.alias_pairs:
                     self.alias_count += 1
@@ -814,7 +858,7 @@ class CfgMachine:
                         heapq.heappush(heap, (self._key(nxt), seq, nxt))
                         seq += 1
         self.last_states = self._close(finals)
-        return [Final(s.scratch, s.memory, s.cond, s.cycles, s.trail) for s in self.last_states]
+        return [Final(s.scratch, s.memory, s.cond, s.cycles, s.trail, s.issues) for s in self.last_states]
 
     def _key(self, state: State) -> tuple:
         # "pc": exact for forward-only code (every state that can reach a PC is processed
@@ -886,9 +930,11 @@ class CfgMachine:
         cycles = terms.binop("+", state.cycles, self.one) if counted else state.cycles
 
         steps = state.steps + counted
+        used = tuple(len(bundle.get(e, ())) for e in ENGINES)
+        issues = frozenset(tuple(a + b for a, b in zip(v, used)) for v in state.issues)
 
         def child(next_pc, extra=(), trail=state.trail):
-            return State(next_pc, scratch, memory, state.cond + tuple(extra), cycles, trail, writer, steps)
+            return State(next_pc, scratch, memory, state.cond + tuple(extra), cycles, trail, writer, steps, issues)
 
         if flow is None:
             return [child(pc + 1)]
@@ -1011,7 +1057,8 @@ class CfgMachine:
         writer = {}
         for s in states:
             writer.update(s.writer)
-        return State(states[0].pc, scratch, memory, cond, cycles, (), writer, min(s.steps for s in states))
+        return State(states[0].pc, scratch, memory, cond, cycles, (), writer, min(s.steps for s in states),
+                     frozenset().union(*(s.issues for s in states)))
 
 
 def _show(terms: Terms, tid: int, depth: int = 3) -> str:
@@ -1110,7 +1157,7 @@ def verify(code: list[dict], spec: Spec | Callable[[CfgMachine], Spec] | None, *
            scratch_constants: Mapping[int, int] | None = None, header: Iterable[int] = (),
            tables: Mapping[int, Iterable[int]] | None = None, merge: bool = True, order: str = "pc",
            terms: Terms | None = None, timeout_ms: int = 20_000,
-           premises: Iterable[z3.BoolRef] = ()) -> CfgReport:
+           premises: Iterable[z3.BoolRef] = (), domains: Mapping[int, Iterable[int]] | None = None) -> CfgReport:
     """Prove that every feasible path of `code` ends with the effects of `spec`.
 
     # Arguments
@@ -1126,18 +1173,26 @@ def verify(code: list[dict], spec: Spec | Callable[[CfgMachine], Spec] | None, *
       case tables are interleaved in code; see CfgMachine._key)
     * `premises` - Z3 facts about the inputs (live-in word ``a`` is ``z3.BitVec(f"s{a}", 32)``),
       assumed in every query; e.g. that output addresses are distinct
+    * `domains` - finite value sets of live-in words (e.g. ``{a: (0, 1)}`` for a Boolean
+      input); premises in every query, and known to the value-set domain, so targets that
+      depend on them split without Z3 and equalities case-split on them
 
     # Returns
     A CfgReport: PROVED only if every path's effects equal the spec, every indirect target
     is in its declared table, and the cycle count of every path is known.
     """
     terms = terms or Terms()
-    prover = Prover(terms, timeout_ms, premises)
+    premises = list(premises)
+    prover = Prover(terms, timeout_ms, premises, domains)
     machine = CfgMachine(terms, prover, live_ins=live_ins, scratch_constants=scratch_constants, header=header,
                          tables=tables, merge=merge, order=order)
     spec_machine = None
     # A PROVED rests on everything here, so every caller premise is listed too.
-    assumptions = [ASSUMPTION_ARITH] + [f"premise: {p}" for p in prover.premises]
+    assumptions = [ASSUMPTION_ARITH] + [f"premise: {p}" for p in premises]
+    if domains:
+        sizes = sorted({len(set(v)) for v in domains.values()})
+        assumptions.append(f"premise: {len(domains)} live-in word(s) restricted to declared finite domains "
+                           f"(sizes {sizes})")
     cycles_exact = True
     try:
         finals = machine.run(code)
@@ -1187,7 +1242,7 @@ def verify(code: list[dict], spec: Spec | Callable[[CfgMachine], Spec] | None, *
         assumptions.append(f"{len(unproven)} select condition(s) lowered to multiply_add are 0/1 (not proved)")
     return CfgReport(status, findings, sorted(machine.forks.values(), key=lambda f: f.pc), tuple(sorted(all_cycles)),
                      path_cycles, machine.bundles, machine.merged, prover.queries, assumptions, unproven,
-                     cycles_exact, report_alias)
+                     cycles_exact, report_alias, tuple(sorted(set().union(*(f.issues for f in finals)))))
 
 
 def _undischarged(prover: Prover, pairs, limit: int = 64) -> list[tuple[int, int, int]]:
@@ -1259,6 +1314,29 @@ def _explain(machine, code, where, label, model, tables) -> Finding:
                    pc=pc, cycle=cycle, keys=keys, witness=witness)
 
 
+def report_json(report: CfgReport) -> dict:
+    """The machine-readable form of a report (the per-path cycle report a branching kernel's
+    --validate prints; docs/research/cfg-emitter-interface.md)."""
+    return {
+        "status": report.status,
+        "cycles": {"worst": report.cycles_max, "best": report.cycles_min, "values": list(report.cycle_values),
+                   "exact": report.cycles_exact,
+                   "meaning": ("worst and best are lengths of paths some input takes" if report.cycles_exact
+                               else "bounds: worst <= and best >= (some values not confirmed feasible)")},
+        "issues_per_path": [dict(zip(ENGINES, v)) for v in report.path_issues],
+        "sites": [{"pc": f.pc, "cycle": list(f.cycle_values), "targets": len(f.targets),
+                   "first": f.targets[0] if f.targets else None, "last": f.targets[-1] if f.targets else None,
+                   "table": None if f.table is None else len(f.table), "into_padding": f.padding}
+                  for f in report.forks],
+        "path_cycles": [{"keys": [list(k) for k in trail], "cycles": c} for trail, c in report.path_cycles],
+        "findings": [{"kind": f.kind, "message": f.message, "pc": f.pc, "cycle": f.cycle,
+                      "keys": [list(k) for k in f.keys], "witness": f.witness} for f in report.findings],
+        "assumptions": report.assumptions,
+        "assumed_distinct_address_pairs": report.assumed_distinct,
+        "unproven_bool_conds": report.unproven_bool_conds,
+    }
+
+
 def format_report(report: CfgReport, limit: int = 5) -> str:
     lines = [f"cfg dataflow replay: {report.bundles_executed} bundle executions, "
              f"{len(report.forks)} indirect jump site(s), {report.states_merged} merges, {report.z3_queries} Z3 queries"]
@@ -1303,6 +1381,7 @@ def main() -> int:
     ap.add_argument("--frozen-header", action="store_true",
                     help="initial memory starts with the frozen 7-word header of the kernel's shape")
     ap.add_argument("--limit", type=int, default=5, help="max jump sites and findings to print")
+    ap.add_argument("--json", help="also write the machine-readable report (report_json) here")
     args = ap.parse_args()
 
     def bundles(path):
@@ -1332,6 +1411,9 @@ def main() -> int:
     report = verify(code, spec, live_ins=args.live_in, tables=tables, merge=not args.no_merge, order=args.order,
                     terms=terms, header=header)
     print(format_report(report, args.limit))
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump(report_json(report), f, indent=1)
     return 0 if report.status in ("PROVED", "EXPLORED") else 1
 
 

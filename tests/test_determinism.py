@@ -25,8 +25,17 @@ def _build(tmp_path, tag, extra):
     sched = tmp_path / f"sched_{tag}.json"
     model = tmp_path / f"model_{tag}.pb"
     env = dict(os.environ, CPSAT_EXPORT_MODEL=str(model))
-    cmd = [sys.executable, os.path.join(ROOT, "generate_ssa_kernel.py"), "-q", "--no-validate",
-           "--output-json", str(sched), "--save-kernel", str(kernel), *extra]
+    cmd = [
+        sys.executable,
+        os.path.join(ROOT, "generate_ssa_kernel.py"),
+        "-q",
+        "--no-validate",
+        "--output-json",
+        str(sched),
+        "--save-kernel",
+        str(kernel),
+        *extra,
+    ]
     result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=110)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
     return kernel, model
@@ -45,8 +54,20 @@ def _sha(path):
         ["--rounds", "5", "--batch-size", "16", "--cpsat-deterministic-time", "0.5"],
         ["--rounds", "3", "--batch-size", "16", "--cpsat-deterministic-time", "0.5", "--valu-shift", "alu"],
         # Wavefront greedy with split shifts, handed to CP-SAT as per-lane hints.
-        ["--rounds", "3", "--batch-size", "64", "--cpsat-deterministic-time", "0.5", "--greedy-barriers", "none",
-         "--greedy-priority", "wavefront", "--greedy-split-shift", "--cpsat-split-shift-hint"],
+        [
+            "--rounds",
+            "3",
+            "--batch-size",
+            "64",
+            "--cpsat-deterministic-time",
+            "0.5",
+            "--greedy-barriers",
+            "none",
+            "--greedy-priority",
+            "wavefront",
+            "--greedy-split-shift",
+            "--cpsat-split-shift-hint",
+        ],
     ],
     ids=["2r16", "5r16", "3r16-force-alu", "3r64-split-shift-hint"],
 )
@@ -69,10 +90,32 @@ def test_greedy_build_is_reproducible(tmp_path):
 @pytest.mark.parametrize(
     "extra",
     [
-        ["--rounds", "3", "--batch-size", "64", "--use-greedy", "--greedy-barriers", "none",
-         "--greedy-priority", "wavefront", "--greedy-split-shift"],
-        ["--rounds", "3", "--batch-size", "64", "--cpsat-deterministic-time", "0.5", "--greedy-barriers", "none",
-         "--greedy-priority", "wavefront", "--greedy-split-shift", "--cpsat-split-shift-hint"],
+        [
+            "--rounds",
+            "3",
+            "--batch-size",
+            "64",
+            "--use-greedy",
+            "--greedy-barriers",
+            "none",
+            "--greedy-priority",
+            "wavefront",
+            "--greedy-split-shift",
+        ],
+        [
+            "--rounds",
+            "3",
+            "--batch-size",
+            "64",
+            "--cpsat-deterministic-time",
+            "0.5",
+            "--greedy-barriers",
+            "none",
+            "--greedy-priority",
+            "wavefront",
+            "--greedy-split-shift",
+            "--cpsat-split-shift-hint",
+        ],
     ],
     ids=["greedy-split-shift", "cpsat-split-shift-hint"],
 )
@@ -127,9 +170,14 @@ def test_deterministic_budget_reaches_the_solver_through_kwargs(tmp_path, monkey
     sched = tmp_path / "sched.json"
     budget = 0.2
     kwargs = kernel_build_args.args_to_build_kwargs(
-        None, output_json=str(sched), use_git_sha=False,
-        rounds=2, batch_size=32, cpsat_workers=1,
-        cpsat_time_limit=300.0, cpsat_deterministic_time=budget,
+        None,
+        output_json=str(sched),
+        use_git_sha=False,
+        rounds=2,
+        batch_size=32,
+        cpsat_workers=1,
+        cpsat_time_limit=300.0,
+        cpsat_deterministic_time=budget,
     )
     assert kwargs["cpsat_deterministic_time"] == budget
     kwargs["verbose"] = True
@@ -179,6 +227,11 @@ def test_binding_rejects_invalid_deterministic_budget(bad):
 
     with pytest.raises(ValueError, match="cpsat_deterministic_time"):
         scheduler_rs.build_tick_tock_kernel_ssa(
-            forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False,
-            use_cpsat=True, cpsat_deterministic_time=bad,
+            forest_height=10,
+            n_nodes=2047,
+            batch_size=16,
+            rounds=2,
+            verbose=False,
+            use_cpsat=True,
+            cpsat_deterministic_time=bad,
         )

@@ -31,13 +31,16 @@ class Holder:
         self.started = tmp_path / f"{name}.started"
         self.release = tmp_path / f"{name}.release"
         self.log = tmp_path / f"{name}.stderr"
-        code = ("import os, time, pathlib; "
-                f"pathlib.Path({str(self.started)!r}).write_text(str(os.getpid())); "
-                f"r = pathlib.Path({str(self.release)!r})\n"
-                "while not r.exists(): time.sleep(0.05)")
+        code = (
+            "import os, time, pathlib; "
+            f"pathlib.Path({str(self.started)!r}).write_text(str(os.getpid())); "
+            f"r = pathlib.Path({str(self.release)!r})\n"
+            "while not r.exists(): time.sleep(0.05)"
+        )
         with open(self.log, "w") as log:  # a file, so the wrapper's messages can be polled
-            self.proc = subprocess.Popen([sys.executable, SLOT, name, "--", sys.executable, "-c", code],
-                                         env=_env(lock_dir, slots), stderr=log)
+            self.proc = subprocess.Popen(
+                [sys.executable, SLOT, name, "--", sys.executable, "-c", code], env=_env(lock_dir, slots), stderr=log
+            )
 
     def stderr(self):
         return self.log.read_text()
@@ -93,15 +96,23 @@ def test_a_killed_holder_releases_its_slot(tmp_path):
 
 def test_exit_code_is_passed_through_and_zero_slots_takes_none(tmp_path):
     for slots in (0, 1):
-        r = subprocess.run([sys.executable, SLOT, "t", "--", sys.executable, "-c", "raise SystemExit(3)"],
-                           env=_env(tmp_path / str(slots), slots), timeout=WAIT)
+        r = subprocess.run(
+            [sys.executable, SLOT, "t", "--", sys.executable, "-c", "raise SystemExit(3)"],
+            env=_env(tmp_path / str(slots), slots),
+            timeout=WAIT,
+        )
         assert r.returncode == 3
     assert not (tmp_path / "0").exists(), "PERF_EVAL_TEST_SLOTS=0 must not create lock files"
 
 
 def test_missing_command_is_reported(tmp_path):
-    r = subprocess.run([sys.executable, SLOT, "t", "--", "no-such-command-xyz"], env=_env(tmp_path, 1),
-                       capture_output=True, text=True, timeout=WAIT)
+    r = subprocess.run(
+        [sys.executable, SLOT, "t", "--", "no-such-command-xyz"],
+        env=_env(tmp_path, 1),
+        capture_output=True,
+        text=True,
+        timeout=WAIT,
+    )
     assert r.returncode == 127 and "cannot run" in r.stderr
 
 

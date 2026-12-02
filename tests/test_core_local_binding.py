@@ -6,8 +6,10 @@ from verification.memory_alias import MemLayout
 def test_joint_binding_can_make_room_for_a_witnessed_pack():
     code = [
         {"load": [["const", 1, 7]]},
-        {"alu": [["^", 200 + lane, 20 + lane, 40 + lane] for lane in range(8)],
-         "valu": [["+", 100, 60, 80], *[["vbroadcast", 112 + 8 * i, 1] for i in range(5)]]},
+        {
+            "alu": [["^", 200 + lane, 20 + lane, 40 + lane] for lane in range(8)],
+            "valu": [["+", 100, 60, 80], *[["vbroadcast", 112 + 8 * i, 1] for i in range(5)]],
+        },
     ]
     sites = [[(1, "alu", i) for i in range(8)]]
     binding = expand(lift_tape(code, [MemLayout()]), {1}, sites, direct=False)

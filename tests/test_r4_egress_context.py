@@ -26,8 +26,12 @@ def test_mask_broadcast_retirement_accounts_for_all_readers_and_the_scalar_sourc
     source = (7, "flow", 0)
     old_bit = (23, "alu", 0)
     other_reader = (30, "valu", 0)
-    witness = {"retired_issue": broadcast, "reserved_scalar_source": source,
-               "all_readers": [old_bit, other_reader], "work": work({broadcast})}
+    witness = {
+        "retired_issue": broadcast,
+        "reserved_scalar_source": source,
+        "all_readers": [old_bit, other_reader],
+        "work": work({broadcast}),
+    }
 
     assert extra_mask_retirement(witness, {old_bit, other_reader}, {source}) == {broadcast}
     assert not extra_mask_retirement(witness, {old_bit}, {source})

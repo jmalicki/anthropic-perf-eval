@@ -1,4 +1,5 @@
 """Regenerate/check the offline Stage 2 -> Stage 1 interval-energy proof manifest."""
+
 from __future__ import annotations
 
 import argparse
@@ -21,9 +22,14 @@ def obligations():
     # collection (operations, engines, cycles), starting from 0 <= 0.
     return {
         "mode-lower-charge": If(a <= b, a, b) > If(selected, a, b),
-        "eligible-issue-contained": And(head <= start, start + 1 + tail <= m,
-                                        m <= upper, r <= head, q <= tail,
-                                        Not(And(r <= start, start < upper - q))),
+        "eligible-issue-contained": And(
+            head <= start,
+            start + 1 + tail <= m,
+            m <= upper,
+            r <= head,
+            q <= tail,
+            Not(And(r <= start, start < upper - q)),
+        ),
         "drop-unselected-charge": And(a >= 0, If(selected, a, 0) > a),
         "weighted-capacity": And(price >= 0, a + bg <= cap, price * a > price * (cap - bg)),
         "sum-induction": And(a <= b, c <= d, a + c > b + d),
@@ -68,7 +74,9 @@ def main():
         PATH.write_bytes(raw)
     elif PATH.read_bytes() != raw:
         raise SystemExit("checked proof differs from registered manifest")
-    print(f"{len(record['counterexample_sha256_unsat'])} obligations UNSAT; manifest sha256 {hashlib.sha256(raw).hexdigest()}")
+    print(
+        f"{len(record['counterexample_sha256_unsat'])} obligations UNSAT; manifest sha256 {hashlib.sha256(raw).hexdigest()}"
+    )
 
 
 if __name__ == "__main__":

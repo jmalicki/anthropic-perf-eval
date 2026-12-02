@@ -104,17 +104,23 @@ def main():
         else:
             # total = 0.95 * cap * C  =>  C = total / (0.95 * cap)
             min_cycles_95[eng] = math.ceil(totals[eng] / (target_util * cap))
-    print(f"Theoretical minimum makespan at {target_util*100:.0f}% utilization (capacity-bound only):")
+    print(f"Theoretical minimum makespan at {target_util * 100:.0f}% utilization (capacity-bound only):")
     for eng in slots:
         print(f"  {eng}: {min_cycles_95[eng]} cycles")
     bottleneck_95 = max(min_cycles_95.values()) if any(min_cycles_95.values()) else 0
     print(f"  -> Bottleneck: {bottleneck_95} cycles")
     print()
     if bottleneck_95 <= n:
-        print(f"  So {target_util*100:.0f}% utilization is capacity-wise feasible: need at least {bottleneck_95} cycles, we have {n}.")
-        print("  (Precedence and other constraints will raise the actual minimum; this is an upper bound on feasibility.)")
+        print(
+            f"  So {target_util * 100:.0f}% utilization is capacity-wise feasible: need at least {bottleneck_95} cycles, we have {n}."
+        )
+        print(
+            "  (Precedence and other constraints will raise the actual minimum; this is an upper bound on feasibility.)"
+        )
     else:
-        print(f"  So {target_util*100:.0f}% utilization is not achievable: would need at least {bottleneck_95} cycles, we have {n}.")
+        print(
+            f"  So {target_util * 100:.0f}% utilization is not achievable: would need at least {bottleneck_95} cycles, we have {n}."
+        )
     print()
     # What utilization is "max" we could have at current makespan?
     print("If we kept makespan at current level, max achievable utilization (capacity-bound):")
@@ -133,7 +139,9 @@ def main():
             total_eng = totals[eng] - cycle0[eng]
             need_cycles = math.ceil(total_eng / (target_util * cap)) if total_eng else 0
             ok = need_cycles <= n_no0
-            print(f"  {eng}: need {need_cycles} packable cycles at 95%, have {n_no0} -> {'feasible' if ok else 'not feasible'} (capacity-bound)")
+            print(
+                f"  {eng}: need {need_cycles} packable cycles at 95%, have {n_no0} -> {'feasible' if ok else 'not feasible'} (capacity-bound)"
+            )
     return 0
 
 

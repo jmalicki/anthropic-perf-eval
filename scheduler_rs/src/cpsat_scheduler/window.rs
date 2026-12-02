@@ -77,12 +77,7 @@ impl WindowReference {
             return None;
         }
         let cycle = *self.cycles.get(idx)?;
-        Some(
-            self.shifted_alu_cycles
-                .get(&op.id)
-                .cloned()
-                .unwrap_or_else(|| vec![cycle; VLEN]),
-        )
+        Some(self.shifted_alu_cycles.get(&op.id).cloned().unwrap_or_else(|| vec![cycle; VLEN]))
     }
 
     /// First and last cycle at which op `idx` occupies a slot in the reference schedule.
@@ -112,11 +107,7 @@ impl WindowReference {
 
     /// Last cycle any op occupies, plus one (the reference makespan).
     pub fn makespan(&self, ops: &[SsaOp]) -> i32 {
-        ops.iter()
-            .enumerate()
-            .filter_map(|(idx, op)| self.slot_span(idx, op).map(|(_, hi)| hi + 1))
-            .max()
-            .unwrap_or(0)
+        ops.iter().enumerate().filter_map(|(idx, op)| self.slot_span(idx, op).map(|(_, hi)| hi + 1)).max().unwrap_or(0)
     }
 }
 
@@ -255,8 +246,8 @@ pub(crate) fn apply_window_constraints(
     vars: &super::op_times::OpVariables,
     const_choice_alu_encoding_info: &HashMap<usize, Vec<Option<(usize, usize, Opcode)>>>,
 ) -> WindowRegionCounts {
-    use cp_sat::builder::{BoolVar, IntVar, LinearExpr};
     use super::op_times::ConstChoiceVars;
+    use cp_sat::builder::{BoolVar, IntVar, LinearExpr};
 
     let reference = &window.reference;
     let start = window.start as i64;
@@ -814,8 +805,7 @@ pub fn restrict_to_window(
     let mut sub_groups = Vec::new();
     let mut cse_global = Vec::new();
     for (g, group) in cse_groups.iter().enumerate() {
-        let consumers: Vec<usize> =
-            group.consumer_indices.iter().filter(|&&c| keep[c]).map(|&c| local_of[c]).collect();
+        let consumers: Vec<usize> = group.consumer_indices.iter().filter(|&&c| keep[c]).map(|&c| local_of[c]).collect();
         if consumers.is_empty() {
             continue;
         }
@@ -929,7 +919,10 @@ pub fn expand_window_solution(
             let shift = if cycle >= window.start + window.len { delta } else { 0 };
             groups.push(super::cse_groups::CseGroupResult {
                 // Dropped groups have no kept consumer; their consumers keep their encodings.
-                sub_active: cse_groups[g].consumer_indices.iter().any(|&c| reference.select_fma_ops.contains(&ops[c].id)),
+                sub_active: cse_groups[g]
+                    .consumer_indices
+                    .iter()
+                    .any(|&c| reference.select_fma_ops.contains(&ops[c].id)),
                 sub_cycle: cycle - shift,
             });
         }
@@ -1005,10 +998,8 @@ fn encoding_changes(ops: &[SsaOp], window: &CpsatWindow, result: &super::SsaCpsa
             changes.0 += 1;
         }
         if op.opcode == Opcode::SelectChoice {
-            let fma = matches!(
-                result.select_choice_encoding.get(&op.id),
-                Some(crate::types::SelectChoiceEncoding::Fma)
-            );
+            let fma =
+                matches!(result.select_choice_encoding.get(&op.id), Some(crate::types::SelectChoiceEncoding::Fma));
             if fma != reference.select_fma_ops.contains(&op.id) {
                 changes.1 += 1;
             }
@@ -1101,12 +1092,8 @@ pub fn run_window_probe(
             return Err(format!("window probe: all-fixed check failed: {}", e));
         }
     };
-    report.base_check_status = format!(
-        "{} (makespan {}, {:.1}s)",
-        base_result.status,
-        base_result.makespan,
-        started.elapsed().as_secs_f64()
-    );
+    report.base_check_status =
+        format!("{} (makespan {}, {:.1}s)", base_result.status, base_result.makespan, started.elapsed().as_secs_f64());
     eprintln!(
         "[window probe] {} ops, reference makespan {}, all-fixed check: {}",
         ops.len(),
@@ -1309,10 +1296,7 @@ mod tests {
             op(3, Opcode::Add, Engine::Alu),
             op(4, Opcode::Xor, Engine::Valu),
         ];
-        let mut reference = WindowReference {
-            cycles: vec![1, 5, 9, -1, 9],
-            ..Default::default()
-        };
+        let mut reference = WindowReference { cycles: vec![1, 5, 9, -1, 9], ..Default::default() };
         // Op 4 runs shifted with lanes 4..=9: it starts before the window [5, 9).
         reference.shifted_ops.insert(4);
         reference.shifted_alu_cycles.insert(4, vec![4, 5, 6, 7, 8, 9, 9, 9]);
@@ -1443,7 +1427,13 @@ mod tests {
         .expect("full model solution");
         assert_eq!(full.status, crate::cpsat_scheduler::CpsatStatus::Optimal);
 
-        let window = CpsatWindow { start: 0, len: reference.makespan(&ops), fix_window_encodings: false, reference, prune: false };
+        let window = CpsatWindow {
+            start: 0,
+            len: reference.makespan(&ops),
+            fix_window_encodings: false,
+            reference,
+            prune: false,
+        };
         let windowed = solve_window(&ops, &config, &ctx, &window).expect("window model").expect("window solution");
         assert_eq!(windowed.status, crate::cpsat_scheduler::CpsatStatus::Optimal);
         assert_eq!(windowed.makespan, full.makespan, "whole-schedule window must reach the full model's optimum");
@@ -1456,7 +1446,8 @@ mod tests {
     fn empty_window_reproduces_reference() {
         let ops = small_program();
         let reference = loose_reference(&ops);
-        let window = CpsatWindow { start: 0, len: 0, fix_window_encodings: true, reference: reference.clone(), prune: false };
+        let window =
+            CpsatWindow { start: 0, len: 0, fix_window_encodings: true, reference: reference.clone(), prune: false };
         let result = solve_window(&ops, &probe_config(), &WindowProbeContext::default(), &window)
             .expect("model")
             .expect("solution");
@@ -1495,7 +1486,8 @@ mod tests {
         let lanes = vec![c - 1, c - 1, c - 1, c - 1, c, c, c, c];
         reference.shifted_ops.insert(ops[idx].id);
         reference.shifted_alu_cycles.insert(ops[idx].id, lanes.clone());
-        let window = CpsatWindow { start: 0, len: 0, fix_window_encodings: true, reference: reference.clone(), prune: false };
+        let window =
+            CpsatWindow { start: 0, len: 0, fix_window_encodings: true, reference: reference.clone(), prune: false };
         let result = solve_window(&ops, &probe_config(), &WindowProbeContext::default(), &window)
             .expect("model")
             .expect("solution");
@@ -1511,7 +1503,8 @@ mod tests {
         let ops = small_program();
         let reference = loose_reference(&ops);
         let base = reference.makespan(&ops);
-        let window = CpsatWindow { start: 6, len: 10, fix_window_encodings: false, reference: reference.clone(), prune: false };
+        let window =
+            CpsatWindow { start: 6, len: 10, fix_window_encodings: false, reference: reference.clone(), prune: false };
         let result = solve_window(&ops, &probe_config(), &WindowProbeContext::default(), &window)
             .expect("model")
             .expect("solution");

@@ -17,23 +17,30 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Every uv command (sync, run) uses uv.lock as is (hash-checked) and fails if it is out of date.
+  UV_LOCKED: "1"
   BUILD_FROM_PROJECT_ROOT: "1"
   # Report the slowest tests so a slow test that should be deep is visible in the log.
   PYTEST_ADDOPTS: "--durations=30"
 
 jobs:
-  # Static checks (ruff, ty): seconds, no OR-Tools, no build. Not a required check (main has no
-  # branch protection); see CLAUDE.md "Lint, format, type check" for when checks become blocking.
-  # Format checks (ruff format, cargo fmt) join this job with the one-off reformat commit.
+  # Static checks (ruff, ty, formatting ratchet): seconds, no OR-Tools, no build. Not a required
+  # check (main has no branch protection); see CLAUDE.md "Lint, format, type check" for when
+  # checks become blocking.
   lint:
-    name: Lint (ruff, ty)
+    name: Lint (ruff, ty, format)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          # uv itself, pinned and checksum-verified (the release's uv-x86_64-unknown-linux-gnu.tar.gz.sha256).
+          version: "0.13.9"
+          checksum: "a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5"
           enable-cache: true
           # Explicit path: the default '**/uv.lock' glob walks the tree and dies with ELOOP on
           # the self-referential symlink .claude/.cursor.
@@ -42,7 +49,7 @@ jobs:
       # ty resolves third-party imports (numpy, z3, ortools) from the project venv. No Rust:
       # scheduler_rs is typed as Any ([tool.ty.analysis] in pyproject.toml).
       - name: Create project venv
-        run: uv sync
+        run: uv sync --locked
 
       - name: ruff check
         run: uv run ruff check --output-format github .
@@ -51,37 +58,56 @@ jobs:
         # Concise, not GitHub annotations: the baseline's warnings would annotate every PR.
         run: uv run ty check --output-format concise
 
+      # rustfmt only (no OR-Tools, no compile), for the formatting ratchet below. Pinned: a newer
+      # rustfmt can format differently, which would fail the ratchet on files nobody changed.
+      # Bump on purpose, together with any reformat the new version asks for.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1
+        with:
+          toolchain: "1.98.0"
+          components: rustfmt
+
+      # ruff format + cargo fmt on every file not listed in .format-pending; a listed file that
+      # is already formatted fails too, so the list only shrinks.
+      - name: Formatting ratchet
+        run: uv run python scripts/check_format.py
+
   # scheduler_rs unit tests (debug profile, --features cpsat; deep-tests tests are ignored).
   rust:
     name: Rust tests (scheduler_rs)
     runs-on: ubuntu-24.04  # must match the OR-Tools archive (setup-ortools)
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       # Prebuilt C++ archive (bundles protobuf and abseil); cached between runs.
       - name: Install OR-Tools
         uses: ./.github/actions/setup-ortools
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
+          # uv itself, pinned and checksum-verified (the release's uv-x86_64-unknown-linux-gnu.tar.gz.sha256).
+          version: "0.13.9"
+          checksum: "a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5"
           enable-cache: true
           # Explicit path: the default '**/uv.lock' glob walks the tree and dies with ELOOP on
           # the self-referential symlink .claude/.cursor.
           cache-dependency-glob: uv.lock
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1
         with:
+          toolchain: "1.98.0"
           components: clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: scheduler_rs -> target
           key: test
 
       # Creates .venv with the pinned Python (.python-version); the scripts point PYO3_PYTHON at it.
       - name: Create project venv
-        run: uv sync
+        run: uv sync --locked
 
       - name: Rust tests (shallow)
         run: ./scripts/test.sh rust-shallow
@@ -98,8 +124,9 @@ jobs:
     runs-on: ubuntu-24.04  # must match the OR-Tools archive (setup-ortools)
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
           # scripts/measure_baseline.py reads the original baseline builder from an old commit
           fetch-depth: 0
 
@@ -107,22 +134,27 @@ jobs:
       - name: Install OR-Tools
         uses: ./.github/actions/setup-ortools
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
+          # uv itself, pinned and checksum-verified (the release's uv-x86_64-unknown-linux-gnu.tar.gz.sha256).
+          version: "0.13.9"
+          checksum: "a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5"
           enable-cache: true
           # Explicit path: the default '**/uv.lock' glob walks the tree and dies with ELOOP on
           # the self-referential symlink .claude/.cursor.
           cache-dependency-glob: uv.lock
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1
+        with:
+          toolchain: "1.98.0"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: scheduler_rs -> target
           key: release
 
       - name: Create project venv
-        run: uv sync
+        run: uv sync --locked
 
       - name: Build scheduler_rs (release)
         run: ./scripts/build_scheduler_rs.sh --release

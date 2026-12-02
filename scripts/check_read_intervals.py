@@ -51,15 +51,16 @@ def run(scheduler_path, output_dir=None):
             vregs_at_addr = addr_to_vregs.get(addr, [])
             any_live = any(vreg_covers_cycle(v, cycle) for v in vregs_at_addr)
             if not any_live:
-                violations.append({
-                    "op_id": op_id,
-                    "cycle": cycle,
-                    "address": addr,
-                    "vregs_at_addr": [
-                        (v.get("id"), v.get("interval_start"), v.get("interval_end"))
-                        for v in vregs_at_addr
-                    ],
-                })
+                violations.append(
+                    {
+                        "op_id": op_id,
+                        "cycle": cycle,
+                        "address": addr,
+                        "vregs_at_addr": [
+                            (v.get("id"), v.get("interval_start"), v.get("interval_end")) for v in vregs_at_addr
+                        ],
+                    }
+                )
     report_lines = [
         f"Scheduler: {scheduler_path}",
         f"Ops: {len(ops)}, VRegs in JSON: {len(vregs)}",
@@ -68,8 +69,7 @@ def run(scheduler_path, output_dir=None):
     ]
     for v in violations[:50]:
         report_lines.append(
-            f"  op id={v['op_id']} cycle={v['cycle']} reads addr={v['address']} "
-            f"(VRegs at addr: {v['vregs_at_addr']})"
+            f"  op id={v['op_id']} cycle={v['cycle']} reads addr={v['address']} (VRegs at addr: {v['vregs_at_addr']})"
         )
     if len(violations) > 50:
         report_lines.append(f"  ... and {len(violations) - 50} more")
@@ -85,9 +85,7 @@ def run(scheduler_path, output_dir=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Check that every read has a live VReg at that address at op.cycle."
-    )
+    parser = argparse.ArgumentParser(description="Check that every read has a live VReg at that address at op.cycle.")
     parser.add_argument("--scheduler", "-s", required=True, help="Path to scheduler JSON")
     parser.add_argument(
         "--output-dir",

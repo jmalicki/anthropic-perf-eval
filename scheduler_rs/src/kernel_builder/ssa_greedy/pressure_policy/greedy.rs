@@ -10,11 +10,7 @@ use super::{PressurePolicy, SchedulingCandidate, SchedulingContext};
 pub struct GreedyPolicy;
 
 impl PressurePolicy for GreedyPolicy {
-    fn sort_ready(
-        &self,
-        candidates: &mut [SchedulingCandidate],
-        _ctx: &SchedulingContext,
-    ) {
+    fn sort_ready(&self, candidates: &mut [SchedulingCandidate], _ctx: &SchedulingContext) {
         // Sort by LUC descending
         candidates.sort_by(|a, b| b.luc.cmp(&a.luc));
     }

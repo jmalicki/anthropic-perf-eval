@@ -86,7 +86,11 @@ fn discover(program: &SsaProgram, layout: &MemoryLayout) -> Vec<AddressSite> {
         let Some(base_op) = graph.def_index(base) else { continue };
         let bop = &graph.ops[base_op];
         let [Operand::VReg(base_scalar)] = bop.srcs.as_slice() else { continue };
-        if bop.engine != Engine::Valu || bop.opcode != Opcode::Vbroadcast || !base_scalar.is_scalar() || base_op >= address {
+        if bop.engine != Engine::Valu
+            || bop.opcode != Opcode::Vbroadcast
+            || !base_scalar.is_scalar()
+            || base_op >= address
+        {
             continue;
         }
         let bits = match paths.form(&graph, &values, path) {
@@ -154,13 +158,16 @@ fn eval(graph: &SsaGraph, values: &ValueFacts, v: VReg, env: &[(VReg, u32)]) -> 
         return Some(c as u32);
     }
     let op = &graph.ops[graph.def_index(v)?];
-    let s: Vec<u32> = op
-        .srcs
-        .iter()
-        .map(|x| x.as_vreg().and_then(|w| eval(graph, values, w, env)))
-        .collect::<Option<_>>()?;
+    let s: Vec<u32> =
+        op.srcs.iter().map(|x| x.as_vreg().and_then(|w| eval(graph, values, w, env))).collect::<Option<_>>()?;
     Some(match (op.opcode, s.as_slice()) {
-        (Opcode::Vselect, [c, a, b]) => if *c != 0 { *a } else { *b },
+        (Opcode::Vselect, [c, a, b]) => {
+            if *c != 0 {
+                *a
+            } else {
+                *b
+            }
+        }
         (Opcode::MultiplyAdd, [a, b, c]) => a.wrapping_mul(*b).wrapping_add(*c),
         (Opcode::Add, [a, b]) => a.wrapping_add(*b),
         (Opcode::Sub, [a, b]) => a.wrapping_sub(*b),
@@ -168,8 +175,20 @@ fn eval(graph: &SsaGraph, values: &ValueFacts, v: VReg, env: &[(VReg, u32)]) -> 
         (Opcode::Xor, [a, b]) => a ^ b,
         (Opcode::And, [a, b]) => a & b,
         (Opcode::Or, [a, b]) => a | b,
-        (Opcode::Shl, [a, b]) => if *b < 32 { a << b } else { 0 },
-        (Opcode::Shr, [a, b]) => if *b < 32 { a >> b } else { 0 },
+        (Opcode::Shl, [a, b]) => {
+            if *b < 32 {
+                a << b
+            } else {
+                0
+            }
+        }
+        (Opcode::Shr, [a, b]) => {
+            if *b < 32 {
+                a >> b
+            } else {
+                0
+            }
+        }
         _ => return None,
     })
 }
@@ -199,7 +218,14 @@ fn exhaustive_bits(graph: &SsaGraph, values: &ValueFacts, path: VReg) -> Option<
 
 /// An existing vector equal to base + word (broadcast of an ALU +/- of the base scalar and a
 /// constant) defined before `before`, or None.
-fn existing_offset(program: &SsaProgram, graph: &SsaGraph, values: &ValueFacts, base_scalar: VReg, word: u32, before: usize) -> Option<VReg> {
+fn existing_offset(
+    program: &SsaProgram,
+    graph: &SsaGraph,
+    values: &ValueFacts,
+    base_scalar: VReg,
+    word: u32,
+    before: usize,
+) -> Option<VReg> {
     for (i, op) in program.ops.iter().enumerate().take(before) {
         if op.engine != Engine::Alu || !matches!(op.opcode, Opcode::Add | Opcode::Sub) {
             continue;
@@ -228,7 +254,7 @@ pub(crate) fn apply_address_forms(
     program: SsaProgram,
     layout: MemoryLayout,
     choices: &BTreeMap<u32, char>,
-) -> Result<(SsaProgram, String), String> {
+) -> Result<(SsaProgram, String, usize), String> {
     if let Some((k, c)) = choices.iter().find(|(_, c)| !"abc".contains(**c)) {
         return Err(format!("address_forms: site v{k}: unknown form {c:?} (expected a, b or c)"));
     }
@@ -242,19 +268,22 @@ pub(crate) fn apply_address_forms(
         return Err(format!("address_forms: v{k} is not the destination of a matched three-bit address site"));
     }
     if choices.values().all(|&form| form == 'a') {
-        return Ok((program, format!("address forms: {} sites, baseline forms retained", sites.len())));
+        return Ok((program, format!("address forms: {} sites, baseline forms retained", sites.len()), 0));
     }
     let offsets_existing: Vec<[Option<VReg>; 4]> = {
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         let values = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
-        sites.iter().map(|site| {
-            let mut offsets = [Some(site.base), None, None, None];
-            for (index, offset) in offsets.iter_mut().enumerate().skip(1) {
-                let word = site.stride_value.wrapping_mul(2 * index as u32);
-                *offset = existing_offset(&program, &graph, &values, site.base_scalar, word, site.address);
-            }
-            offsets
-        }).collect()
+        sites
+            .iter()
+            .map(|site| {
+                let mut offsets = [Some(site.base), None, None, None];
+                for (index, offset) in offsets.iter_mut().enumerate().skip(1) {
+                    let word = site.stride_value.wrapping_mul(2 * index as u32);
+                    *offset = existing_offset(&program, &graph, &values, site.base_scalar, word, site.address);
+                }
+                offsets
+            })
+            .collect()
     };
     let mut surgery = Surgery::new(program)?;
     let mut counts: BTreeMap<char, usize> = BTreeMap::new();
@@ -328,7 +357,10 @@ pub(crate) fn apply_address_forms(
         created_offsets
     );
     match surgery.finish_or_refuse()? {
-        Finished::Done(program, _) => Ok((program, summary)),
+        Finished::Done(program, _) => {
+            let applied = counts.iter().filter(|(&form, _)| form != 'a').map(|(_, &n)| n).sum();
+            Ok((program, summary, applied))
+        }
         Finished::Refused(_, why) => Err(format!("joint packet address refused: {why}")),
     }
 }

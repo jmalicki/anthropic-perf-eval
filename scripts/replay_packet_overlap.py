@@ -1,4 +1,5 @@
 """Replay standalone packet consumers with the local and frozen VLIW simulators."""
+
 import argparse
 import json
 import random
@@ -78,9 +79,10 @@ def run_sim(machine_cls, debug_cls, seed, overlap, value_ready, bit_ready, *, wr
     randomizer = random.Random(seed)
     memory = [randomizer.getrandbits(32) for _ in range(128)]
     records = [[randomizer.getrandbits(32) for _ in range(3)] for _ in range(16)]
-    table = [word for root, lo, hi in records
-             for word in ((lo, hi, root) if overlap and not wrong_order else (root, lo, hi))]
-    memory[TABLE:TABLE + len(table)] = table
+    table = [
+        word for root, lo, hi in records for word in ((lo, hi, root) if overlap and not wrong_order else (root, lo, hi))
+    ]
+    memory[TABLE : TABLE + len(table)] = table
     parents = [randomizer.randrange(len(records)) for _ in range(WIDTH)]
     parent_values = [randomizer.getrandbits(32) for _ in range(WIDTH)]
     child_values = [randomizer.getrandbits(32) for _ in range(WIDTH)]
@@ -94,10 +96,10 @@ def run_sim(machine_cls, debug_cls, seed, overlap, value_ready, bit_ready, *, wr
     machine = machine_cls(memory, bundles, debug_cls({}))
     scratch = machine.cores[0].scratch
     scratch[1], scratch[2] = PARENT_OUT, CHILD_OUT
-    scratch[ADDRESS:ADDRESS + WIDTH] = [TABLE + parent * STRIDE for parent in parents]
-    scratch[PARENT:PARENT + WIDTH] = parent_values
-    scratch[CHILD:CHILD + WIDTH] = child_values
-    scratch[BIT:BIT + WIDTH] = bits
+    scratch[ADDRESS : ADDRESS + WIDTH] = [TABLE + parent * STRIDE for parent in parents]
+    scratch[PARENT : PARENT + WIDTH] = parent_values
+    scratch[CHILD : CHILD + WIDTH] = child_values
+    scratch[BIT : BIT + WIDTH] = bits
     machine.run()
     return machine.mem == expected, machine.cycle, bundles
 
@@ -137,13 +139,13 @@ def audit_schedule(path):
         times = []
         for hi_lane, lo_lane in zip(lanes[hi], lanes[lo], strict=True):
             high, low = sources(defs[hi_lane]), sources(defs[lo_lane])
-            common, = high & low
+            (common,) = high & low
             arms = (high | low) - {common}
             assert len(arms) == 2
-            load, = [load for load in loads if arms <= set(lanes[int(load["dest"][1:].split("_")[0])])]
+            (load,) = [load for load in loads if arms <= set(lanes[int(load["dest"][1:].split("_")[0])])]
             root, child0, child1, *_ = lanes[int(load["dest"][1:].split("_")[0])]
             assert arms == {child0, child1}
-            xor, = [xor for xor in parent_xors if root in sources(xor)]
+            (xor,) = [xor for xor in parent_xors if root in sources(xor)]
             earliest = 1 + max(by_id[dep]["cycle"] for dep in xor["dep_ids"])
             times.append((load["cycle"], xor["cycle"], earliest))
 
@@ -183,9 +185,20 @@ def replay():
                 counts = Counter()
                 for bundle in bundles:
                     counts.update({engine: len(ops) for engine, ops in bundle.items()})
-                print(machine_cls.__module__, value_ready, bit_ready, "overlap" if overlap else "pack-xor",
-                      "cycles", cycles, "bundles", len(bundles), "slots", dict(counts),
-                      "packet scratch span", max(placements(overlap)) - PACKET + WIDTH)
+                print(
+                    machine_cls.__module__,
+                    value_ready,
+                    bit_ready,
+                    "overlap" if overlap else "pack-xor",
+                    "cycles",
+                    cycles,
+                    "bundles",
+                    len(bundles),
+                    "slots",
+                    dict(counts),
+                    "packet scratch span",
+                    max(placements(overlap)) - PACKET + WIDTH,
+                )
         for mutation in ("wrong_order", "delayed_root"):
             correct, _, _ = run_sim(machine_cls, debug_cls, 0, True, 4, 4, **{mutation: True})
             assert not correct, (machine_cls, mutation)

@@ -21,9 +21,18 @@ const BATCH: usize = 256;
 fn bit_configs(rounds: usize) -> Vec<(String, ProblemSpec)> {
     let mut out = Vec::new();
     for (form, fname) in [(IndexForm::ZeroBased, "zero-based"), (IndexForm::Mirrored, "mirrored")] {
-        for (mode, mname) in [(CachedSelect::Bits, "bits"), (CachedSelect::BitsFlow, "bits-flow"), (CachedSelect::Mobius, "mobius")] {
+        for (mode, mname) in
+            [(CachedSelect::Bits, "bits"), (CachedSelect::BitsFlow, "bits-flow"), (CachedSelect::Mobius, "mobius")]
+        {
             for depth in [3u32, 4] {
-                let spec = ProblemSpec { rounds, index_form: form, cached_select: mode, tree_reduce_max_depth: depth, values_only: false, ..Default::default() };
+                let spec = ProblemSpec {
+                    rounds,
+                    index_form: form,
+                    cached_select: mode,
+                    tree_reduce_max_depth: depth,
+                    values_only: false,
+                    ..Default::default()
+                };
                 out.push((format!("{}r {} {} d{}", rounds, fname, mname, depth), spec));
             }
         }
@@ -72,12 +81,15 @@ fn test_select_bits_parity_16_rounds() {
 #[test]
 fn test_select_bits_composes_with_the_other_transforms_16_rounds() {
     use TransformKind::*;
-    let specs: Vec<(String, ProblemSpec)> = bit_configs(16)
-        .into_iter()
-        .filter(|(l, _)| l.contains("bits d4") || l.contains("flow90"))
-        .collect();
+    let specs: Vec<(String, ProblemSpec)> =
+        bit_configs(16).into_iter().filter(|(l, _)| l.contains("bits d4") || l.contains("flow90")).collect();
     for (label, spec) in specs {
-        for set in [vec![SelectBitsPath, ValuesOnly], vec![PruneIndex, SelectBitsPath], vec![HashMerge, PruneIndex, ValuesOnly, SelectBitsPath], vec![SelectBitsPath, HashMerge, ValuesOnly, PruneIndex]] {
+        for set in [
+            vec![SelectBitsPath, ValuesOnly],
+            vec![PruneIndex, SelectBitsPath],
+            vec![HashMerge, PruneIndex, ValuesOnly, SelectBitsPath],
+            vec![SelectBitsPath, HashMerge, ValuesOnly, PruneIndex],
+        ] {
             check_parity(&spec, &set, &label);
         }
     }
@@ -87,7 +99,13 @@ fn test_select_bits_composes_with_the_other_transforms_16_rounds() {
 fn test_select_bits_site_counts() {
     // Depth 3: 2 older bits (AND, SHR); depth 4: 3 (AND, AND, SHR). Rounds 3, 4, 14, 15.
     for form in [IndexForm::ZeroBased, IndexForm::Mirrored] {
-        let spec = ProblemSpec { index_form: form, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, values_only: false, ..Default::default() };
+        let spec = ProblemSpec {
+            index_form: form,
+            cached_select: CachedSelect::Bits,
+            tree_reduce_max_depth: 4,
+            values_only: false,
+            ..Default::default()
+        };
         let p = raw_program(&spec);
         let (found, rejected) = sites(&p, &rule());
         assert_eq!(found.len(), 32 * (2 + 3 + 2 + 3), "{:?}: {:?}", form, rejected);
@@ -112,15 +130,45 @@ fn test_select_bits_finds_nothing_without_bit_extraction() {
     // Standard selection, path bits, and depth <= 2 bit-driven access extract nothing.
     let none = [
         ProblemSpec::default(),
-        ProblemSpec { index_form: IndexForm::Mirrored, tree_reduce_max_depth: 4, values_only: false, ..Default::default() },
-        ProblemSpec { cached_select: CachedSelect::Bits, tree_reduce_max_depth: 2, values_only: false, ..Default::default() },
-        ProblemSpec { cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, select_bit_source: SelectBitSource::Path, values_only: false, ..Default::default() },
-        ProblemSpec { index_form: IndexForm::Mirrored, cached_select: CachedSelect::Mobius, tree_reduce_max_depth: 4, select_bit_source: SelectBitSource::Path, values_only: false, ..Default::default() },
+        ProblemSpec {
+            index_form: IndexForm::Mirrored,
+            tree_reduce_max_depth: 4,
+            values_only: false,
+            ..Default::default()
+        },
+        ProblemSpec {
+            cached_select: CachedSelect::Bits,
+            tree_reduce_max_depth: 2,
+            values_only: false,
+            ..Default::default()
+        },
+        ProblemSpec {
+            cached_select: CachedSelect::Bits,
+            tree_reduce_max_depth: 4,
+            select_bit_source: SelectBitSource::Path,
+            values_only: false,
+            ..Default::default()
+        },
+        ProblemSpec {
+            index_form: IndexForm::Mirrored,
+            cached_select: CachedSelect::Mobius,
+            tree_reduce_max_depth: 4,
+            select_bit_source: SelectBitSource::Path,
+            values_only: false,
+            ..Default::default()
+        },
     ];
     for spec in none {
         let p = raw_program(&spec);
         let (found, _) = sites(&p, &rule());
-        assert!(found.is_empty(), "{:?} {:?} {:?}: {:?}", spec.index_form, spec.cached_select, spec.select_bit_source, &found[..1]);
+        assert!(
+            found.is_empty(),
+            "{:?} {:?} {:?}: {:?}",
+            spec.index_form,
+            spec.cached_select,
+            spec.select_bit_source,
+            &found[..1]
+        );
         let (q, report) = apply_select_bits(clone_program(&p), &rule(), |_| true).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert_eq!(canonical_ops(&q), canonical_ops(&p));
@@ -129,7 +177,12 @@ fn test_select_bits_finds_nothing_without_bit_extraction() {
 
 #[test]
 fn test_select_bits_finds_the_same_sites_without_tags() {
-    let spec = ProblemSpec { cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, values_only: false, ..Default::default() };
+    let spec = ProblemSpec {
+        cached_select: CachedSelect::Bits,
+        tree_reduce_max_depth: 4,
+        values_only: false,
+        ..Default::default()
+    };
     let tagged = raw_program(&spec);
     let mut bare = clone_program(&tagged);
     for op in &mut bare.ops {
@@ -179,7 +232,12 @@ fn assert_unchanged_outputs(before: &SsaProgram, after: &SsaProgram, spec: &Prob
 }
 
 /// Apply the rule to a perturbed program and check the rewrite kept its outputs.
-fn apply_and_compare(p: &SsaProgram, spec: &ProblemSpec, rule: &SelectBitsRule, label: &str) -> super::report::RuleReport {
+fn apply_and_compare(
+    p: &SsaProgram,
+    spec: &ProblemSpec,
+    rule: &SelectBitsRule,
+    label: &str,
+) -> super::report::RuleReport {
     let (after, report) = apply_select_bits(clone_program(p), rule, |_| true).unwrap();
     assert!(report.refused.is_none(), "{}: {:?}", label, report.refused);
     assert_unchanged_outputs(p, &after, spec, label);
@@ -204,7 +262,14 @@ fn test_select_bits_preserves_outputs() {
 
 /// The 5-round program the perturbations start from.
 fn spec5(form: IndexForm) -> ProblemSpec {
-    ProblemSpec { rounds: 5, index_form: form, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, values_only: false, ..Default::default() }
+    ProblemSpec {
+        rounds: 5,
+        index_form: form,
+        cached_select: CachedSelect::Bits,
+        tree_reduce_max_depth: 4,
+        values_only: false,
+        ..Default::default()
+    }
 }
 
 /// Index of the op defining `v`.
@@ -369,7 +434,12 @@ fn test_select_bits_refuses_a_wrong_mirroring_constant() {
 
 #[test]
 fn test_select_bits_needs_initial_indices_zero_for_the_first_zero_based_pass() {
-    let spec = ProblemSpec { cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, values_only: false, ..Default::default() };
+    let spec = ProblemSpec {
+        cached_select: CachedSelect::Bits,
+        tree_reduce_max_depth: 4,
+        values_only: false,
+        ..Default::default()
+    };
     let p = raw_program(&spec);
     let unassumed = SelectBitsRule { assumptions: vec![], ..rule() };
     let (found, rejected) = sites(&p, &unassumed);
@@ -396,10 +466,13 @@ fn test_select_bits_with_an_extra_reader_of_an_intermediate() {
     let inter = p
         .ops
         .iter()
-        .position(|o| o.opcode == Opcode::Shr && r4.iter().any(|s| p.ops[s.op].srcs.first().and_then(|x| x.as_vreg()) == o.dest))
+        .position(|o| {
+            o.opcode == Opcode::Shr && r4.iter().any(|s| p.ops[s.op].srcs.first().and_then(|x| x.as_vreg()) == o.dest)
+        })
         .expect("depth-4 intermediate shift");
     let y = p.ops[inter].dest.unwrap();
-    let xor = (inter + 1..p.ops.len()).find(|&i| p.ops[i].opcode == Opcode::Xor && p.ops[i].engine == Engine::Valu).unwrap();
+    let xor =
+        (inter + 1..p.ops.len()).find(|&i| p.ops[i].opcode == Opcode::Xor && p.ops[i].engine == Engine::Valu).unwrap();
     let a = p.ops[xor].srcs[0].as_vreg().unwrap();
     let (z, w) = (VReg::vector(p.vreg_count), VReg::vector(p.vreg_count + 1));
     p.vreg_count += 2;
@@ -413,7 +486,8 @@ fn test_select_bits_with_an_extra_reader_of_an_intermediate() {
     }
     p.vreg_def = p.ops.iter().filter_map(|o| o.dest.map(|d| (d, o.id))).collect();
     let v1 = vconst(&p, 1);
-    let shifts_by_one = |q: &SsaProgram| q.ops.iter().filter(|o| o.opcode == Opcode::Shr && o.srcs[1].as_vreg() == Some(v1)).count();
+    let shifts_by_one =
+        |q: &SsaProgram| q.ops.iter().filter(|o| o.opcode == Opcode::Shr && o.srcs[1].as_vreg() == Some(v1)).count();
     assert_eq!(shifts_by_one(&p), 32 * 3);
     let (after, report) = rewrite_and_check(&p, &spec, "extra reader");
     assert_eq!(report.n_sites(), 160);
@@ -479,14 +553,18 @@ fn test_select_bits_on_some_sites_keeps_the_extraction() {
     assert!(left.iter().all(|s| s.round == Some(4)));
 }
 
-
 // ----------------------------------------------------------------------------
 // Review of #80: assumptions, nonzero inputs, cost, candidates, entry points, lanes, keep_live
 // ----------------------------------------------------------------------------
 
 /// Final (indices, values) of `p` on the problem.py image with random input values and
 /// initial indices drawn from {0, 1} (nonzero: the input precondition does not hold).
-fn outputs_nonzero_indices(p: &SsaProgram, spec: &ProblemSpec, seed: u64, select: super::interp::SelectLowering) -> (Vec<u32>, Vec<u32>) {
+fn outputs_nonzero_indices(
+    p: &SsaProgram,
+    spec: &ProblemSpec,
+    seed: u64,
+    select: super::interp::SelectLowering,
+) -> (Vec<u32>, Vec<u32>) {
     let (mut mem, ip, vp) = memory(spec, seed);
     let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     for k in 0..spec.batch_size {
@@ -539,9 +617,14 @@ fn test_select_bits_constant_relying_on_the_assumption_is_recorded() {
     let mut front: Vec<SsaOp> = Vec::new();
     let mut fresh = |vector: bool| {
         p.vreg_count += 1;
-        if vector { VReg::vector(p.vreg_count - 1) } else { VReg::scalar(p.vreg_count - 1) }
+        if vector {
+            VReg::vector(p.vreg_count - 1)
+        } else {
+            VReg::scalar(p.vreg_count - 1)
+        }
     };
-    let (c5, ptr, idx, c1, sum, one) = (fresh(false), fresh(false), fresh(false), fresh(false), fresh(false), fresh(true));
+    let (c5, ptr, idx, c1, sum, one) =
+        (fresh(false), fresh(false), fresh(false), fresh(false), fresh(false), fresh(true));
     let mut k5 = SsaOp::new(0, Engine::Load, Opcode::ConstChoice, Some(c5), vec![Operand::Imm(5)]);
     k5.produces_constant = Some(5);
     let mut k1 = SsaOp::new(0, Engine::Load, Opcode::ConstChoice, Some(c1), vec![Operand::Imm(1)]);
@@ -560,7 +643,8 @@ fn test_select_bits_constant_relying_on_the_assumption_is_recorded() {
         op.id = i;
     }
     p.vreg_def = p.ops.iter().filter_map(|o| o.dest.map(|d| (d, o.id))).collect();
-    let site = sites(&p, &rule()).0.into_iter().find(|s| s.op == and.op + shift).expect("still a site under the assumption");
+    let site =
+        sites(&p, &rule()).0.into_iter().find(|s| s.op == and.op + shift).expect("still a site under the assumption");
     assert!(site.facts.iter().any(|f| f.name == "initial-indices-zero"), "{:?}", site.facts);
     let unassumed = SelectBitsRule { assumptions: vec![], ..rule() };
     assert!(!sites(&p, &unassumed).0.iter().any(|s| s.op == and.op + shift));
@@ -579,7 +663,13 @@ fn test_bit_paths_are_linear_and_reasons_name_no_vreg() {
     for _ in 0..200 {
         let d = VReg::vector(p.vreg_count);
         p.vreg_count += 1;
-        let mut op = SsaOp::new(0, Engine::Valu, Opcode::MultiplyAdd, Some(d), vec![Operand::VReg(v), Operand::VReg(two), Operand::VReg(v)]);
+        let mut op = SsaOp::new(
+            0,
+            Engine::Valu,
+            Opcode::MultiplyAdd,
+            Some(d),
+            vec![Operand::VReg(v), Operand::VReg(two), Operand::VReg(v)],
+        );
         op.id = p.ops.len();
         p.ops.push(op);
         v = d;
@@ -603,7 +693,12 @@ fn test_select_bits_rejections_are_about_index_derived_ops() {
         let p = raw_program(&spec);
         let (_, rejected) = sites(&p, &rule());
         for key in rejected.keys() {
-            assert!(!key.contains("Some(19)") && !key.contains("Some(16)") && !key.contains("Some(4097)"), "{}: {}", label, key);
+            assert!(
+                !key.contains("Some(19)") && !key.contains("Some(16)") && !key.contains("Some(4097)"),
+                "{}: {}",
+                label,
+                key
+            );
         }
         eprintln!("{}: rejections {:?}", label, rejected);
     }
@@ -613,7 +708,12 @@ fn test_select_bits_rejections_are_about_index_derived_ops() {
 fn test_select_bits_match_site_agrees_with_find_sites() {
     use super::rule::{Proposal, Rule};
     // Zero-based, 16 rounds: the sites after the wrap start at broadcasts of the zero register.
-    let spec = ProblemSpec { cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, values_only: false, ..Default::default() };
+    let spec = ProblemSpec {
+        cached_select: CachedSelect::Bits,
+        tree_reduce_max_depth: 4,
+        values_only: false,
+        ..Default::default()
+    };
     let p = raw_program(&spec);
     let found = sites(&p, &rule()).0;
     assert!(found.iter().any(|s| s.round == Some(15)));
@@ -629,7 +729,13 @@ fn test_select_bits_match_site_agrees_with_find_sites() {
 fn test_surgery_refuses_a_lane_written_separately() {
     // A decomposed vector (gather address) whose lane is also written by a scalar op: its value
     // is two things. Every rule's surgery refuses the program, which is left unchanged.
-    let spec = ProblemSpec { rounds: 6, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 3, values_only: false, ..Default::default() };
+    let spec = ProblemSpec {
+        rounds: 6,
+        cached_select: CachedSelect::Bits,
+        tree_reduce_max_depth: 3,
+        values_only: false,
+        ..Default::default()
+    };
     let mut p = raw_program(&spec);
     let defined: std::collections::HashSet<VReg> = p.ops.iter().filter_map(|o| o.dest).collect();
     let mut keys: Vec<VReg> = p.vector_group_lanes.keys().copied().filter(|k| defined.contains(k)).collect();
@@ -657,7 +763,9 @@ fn test_select_bits_keeps_an_intermediate_named_in_keep_live() {
     let inter = p
         .ops
         .iter()
-        .position(|o| o.opcode == Opcode::Shr && r4.iter().any(|s| p.ops[s.op].srcs.first().and_then(|x| x.as_vreg()) == o.dest))
+        .position(|o| {
+            o.opcode == Opcode::Shr && r4.iter().any(|s| p.ops[s.op].srcs.first().and_then(|x| x.as_vreg()) == o.dest)
+        })
         .unwrap();
     let y = p.ops[inter].dest.unwrap();
     p.ops.last_mut().unwrap().keep_live = Some(vec![y]);
@@ -691,7 +799,13 @@ fn test_select_bits_keeps_a_kept_live_constant() {
     // The rewrite makes the L_2 vector dead (only the extraction SUBs read it). Named in
     // another op's keep_live, it is kept (the surgery's liveness counts keep_live), and the
     // rewrite goes ahead.
-    let spec = ProblemSpec { rounds: 5, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 3, values_only: false, ..Default::default() };
+    let spec = ProblemSpec {
+        rounds: 5,
+        cached_select: CachedSelect::Bits,
+        tree_reduce_max_depth: 3,
+        values_only: false,
+        ..Default::default()
+    };
     let mut p = raw_program(&spec);
     let (c, only_subs) = mirroring_constant(&p);
     assert!(only_subs, "the L_2 vector has other readers; the test needs one only the extraction reads");
@@ -705,7 +819,13 @@ fn test_select_bits_keeps_a_kept_live_constant() {
 
 #[test]
 fn test_select_bits_refuses_an_edit_that_drops_a_traced_op() {
-    let spec = ProblemSpec { rounds: 5, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 3, values_only: false, ..Default::default() };
+    let spec = ProblemSpec {
+        rounds: 5,
+        cached_select: CachedSelect::Bits,
+        tree_reduce_max_depth: 3,
+        values_only: false,
+        ..Default::default()
+    };
     let mut p = raw_program(&spec);
     let (c, _) = mirroring_constant(&p);
     let d = def(&p, c);

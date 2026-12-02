@@ -15,7 +15,8 @@ def test_four_pointers_reach_every_target_and_continue_from_shifted_reads(bank):
     target["lookbehind"] = True
     groups = batch // 8
     options = _options(depth, batch) | {
-        "forest_height": 8, "rounds": rounds,
+        "forest_height": 8,
+        "rounds": rounds,
         "packet_records": [source, target],
         "deep_pointer_mode": "window-flow",
         "deep_pointer_prefix": [groups if r == 7 else 0 for r in range(rounds)],
@@ -23,9 +24,7 @@ def test_four_pointers_reach_every_target_and_continue_from_shifted_reads(bank):
         "transform": ["packet-grandchild-bank"] if bank else [],
         "packet_grandchild_bank_limit": 1 if bank else None,
     }
-    instructions, stats = build_tick_tock_kernel_ssa(
-        **(args_to_build_kwargs(**options) | {"verbose": False})
-    )
+    instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
     assert not stats["budget_exceeded"]
     _replay(instructions, options, path_depth=5)
 

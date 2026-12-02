@@ -3,6 +3,7 @@
 Results are recomputed in memory. JSON reports are evidence for inspection, not trusted
 input. The independent coverage generator handles zero- and one-instruction programs.
 """
+
 from dataclasses import asdict, dataclass, field, replace
 from itertools import product
 from types import MappingProxyType
@@ -146,8 +147,11 @@ class Ledger:
         status = fit.check()
         if status == z3.unsat:
             core = tuple(sorted(sample_labels[label] for label in fit.unsat_core()))
-            result = Result("UNSAT", f"all parameter assignments excluded on the low {bits} bits of declared samples",
-                            sample_core=core)
+            result = Result(
+                "UNSAT",
+                f"all parameter assignments excluded on the low {bits} bits of declared samples",
+                sample_core=core,
+            )
         elif status == z3.unknown:
             result = Result("UNKNOWN", "sample query: " + fit.reason_unknown())
         else:
@@ -186,18 +190,28 @@ class Ledger:
         for program in required:
             rows.setdefault(program, Result("UNVISITED", "missing required lower-cost shape"))
         max_cheaper_length = (upper - 1) // cheapest_op if upper is not None else None
-        covered = upper is not None and max_cheaper_length < 2 and all(
-            rows[p].status == "UNSAT" for p in required
-        )
+        covered = upper is not None and max_cheaper_length < 2 and all(rows[p].status == "UNSAT" for p in required)
         return {
-            "task": self.name, "solver": f"Z3 {z3.get_version_string()}", "word_bits": self.width, "arithmetic": "unsigned modular word results",
-            "inputs": self.inputs, "domain": "all independent words", "output": self.specification,
-            "consumer": self.consumer, "cost_unit": "sum of declared instruction costs",
+            "task": self.name,
+            "solver": f"Z3 {z3.get_version_string()}",
+            "word_bits": self.width,
+            "arithmetic": "unsigned modular word results",
+            "inputs": self.inputs,
+            "domain": "all independent words",
+            "output": self.specification,
+            "consumer": self.consumer,
+            "cost_unit": "sum of declared instruction costs",
             "constant_policy": "arbitrary prepared words are free; no setup or memory effects",
             "grammar": "single live output, straight-line DAG, operands may reuse inputs, literals, and earlier results",
-            "operations": {k: {"arity": v.arity, "cost": v.cost, "semantics": v.semantics} for k, v in self.ops.items()},
+            "operations": {
+                k: {"arity": v.arity, "cost": v.cost, "semantics": v.semantics} for k, v in self.ops.items()
+            },
             "coverage_generator": "all zero- and one-instruction forms; larger DAGs only when individually listed",
             "unexpanded_cheaper_lengths": [2, max_cheaper_length] if upper and max_cheaper_length >= 2 else None,
-            "sample_inputs": self.samples, "verified_upper": upper, "certified_minimum": upper if covered else None,
-            "rows": [{"steps": p.steps, "output": p.output, "cost": self.cost(p), **asdict(r)} for p, r in rows.items()],
+            "sample_inputs": self.samples,
+            "verified_upper": upper,
+            "certified_minimum": upper if covered else None,
+            "rows": [
+                {"steps": p.steps, "output": p.output, "cost": self.cost(p), **asdict(r)} for p, r in rows.items()
+            ],
         }

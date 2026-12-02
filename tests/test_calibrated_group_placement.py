@@ -1,4 +1,5 @@
 """A fixed-count proposal combines measured edits and obeys the move budget."""
+
 from collections import Counter
 import multiprocessing
 
@@ -7,8 +8,7 @@ from scripts.calibrated_group_placement import propose
 
 def test_placement_optimizes_effects_jointly_and_preserves_counts():
     rows = [["bits", "bits", "gather", "gather"]]
-    costs = {0: [{"bits": 0, "gather": -4}, {"bits": 0},
-                 {"gather": 0, "bits": -2}, {"gather": 0, "bits": 1}]}
+    costs = {0: [{"bits": 0, "gather": -4}, {"bits": 0}, {"gather": 0, "bits": -2}, {"gather": 0, "bits": 1}]}
     with multiprocessing.get_context("spawn").Pool(1) as pool:
         candidates = pool.apply(propose, (rows, costs, [2, 4], 4))
 
@@ -26,8 +26,7 @@ def test_placement_replays_legacy_seed_and_records_selected_contract(monkeypatch
     from scripts.emission_structure import Context, baseline_rows
     from solver.emission_plan import plan_document
 
-    plan = plan_document(baseline_rows(Context()), 10,
-                         build_options={"values_only": False, "packet_groups": 3})
+    plan = plan_document(baseline_rows(Context()), 10, build_options={"values_only": False, "packet_groups": 3})
     builds = []
 
     def build(**opts):
@@ -50,10 +49,8 @@ def test_sampled_placement_trace_keeps_score_provenance(monkeypatch):
     from scripts.emission_structure import Context, baseline_rows
     from solver.emission_plan import plan_document
 
-    sample = {"cycles": 4, "score_kind": "sampled_max_not_proven_worst",
-              "samples": [{"seed": 123, "cycles": 4}]}
-    monkeypatch.setattr(kernel_build_args, "build_kernel_with_args",
-                        lambda **kwargs: ([], {"budget_exceeded": False}))
+    sample = {"cycles": 4, "score_kind": "sampled_max_not_proven_worst", "samples": [{"seed": 123, "cycles": 4}]}
+    monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", lambda **kwargs: ([], {"budget_exceeded": False}))
     monkeypatch.setattr(generate_ssa_kernel, "scored_cycle_counts", lambda *args, **kwargs: sample)
     _, trace = placement.search(plan_document(baseline_rows(Context()), 10), (), 0, 0)
     assert trace["seed_score"] == trace["best_score"] == sample

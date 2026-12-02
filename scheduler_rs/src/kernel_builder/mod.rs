@@ -22,6 +22,7 @@ pub mod barrier_elision;
 pub mod config;
 pub mod context_ssa;
 pub mod emit_ssa;
+pub mod memory_contract;
 pub mod memory_deps;
 pub(crate) mod packet_select;
 mod packet_setup;
