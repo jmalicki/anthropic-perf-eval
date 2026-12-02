@@ -1135,8 +1135,11 @@ mod cpsat_tests {
         let last = emit.fresh_vector();
         let first_id = emit.peek_op_id();
         let last_id = first_id + 1;
-        let add = |id, dest, src| {
-            SsaOp::new(id, Engine::Valu, Opcode::Add, Some(dest), vec![Operand::VReg(src), Operand::VReg(src)])
+        let add = |id, dest, src, dep_id| {
+            let mut op =
+                SsaOp::new(id, Engine::Valu, Opcode::Add, Some(dest), vec![Operand::VReg(src), Operand::VReg(src)]);
+            op.dep_ids.insert(dep_id);
+            op
         };
         let groups = vec![AltGroup {
             inline_ops: [a, b, c].iter().map(|reg| emit.ops[emit.vreg_def[reg]].id).collect(),
@@ -1145,7 +1148,7 @@ mod cpsat_tests {
                 AltImpl { name: "redundant-or".into(), ops: vec![], outputs: vec![c] },
                 AltImpl {
                     name: "two-adds".into(),
-                    ops: vec![add(first_id, first, vector), add(last_id, last, first)],
+                    ops: vec![add(first_id, first, vector, vector_id), add(last_id, last, first, first_id)],
                     outputs: vec![last],
                 },
             ],
