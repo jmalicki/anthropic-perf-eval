@@ -21,6 +21,10 @@
 //! of the program `--transform vector-constants` writes (every derivation of that rule is an
 //! alternative here when its operands are broadcast in the program).
 //!
+//! With alternative groups, Broadcast and Derive exist only when the site does. Each
+//! Derive operand selects an available expanded producer. The same literal controls
+//! that producer's presence, the RAW edge, and its scratch lifetime.
+//!
 //! The choice is resolved after the solve by [`resolve`]: each site that took its alternative
 //! is rewritten to that op and absent roots are removed, so address assignment, lowering, the
 //! scheduler JSON and the dataflow replay see an ordinary SSA program.
@@ -68,6 +72,8 @@ pub(crate) struct Plan {
     /// Root index -> positions in `sites` of the broadcasts that read it. Only ConstChoice
     /// roots whose every reader is one of these sites.
     pub(crate) optional_roots: BTreeMap<usize, Vec<usize>>,
+    /// Ordinary readers of a scalar root that can themselves be absent.
+    group_root_reads: BTreeMap<usize, Vec<usize>>,
 }
 
 impl Plan {
@@ -102,7 +108,7 @@ impl Plan {
             Some(word(op.produces_constant.or_else(|| op.srcs.first()?.as_imm())?))
         };
         // First broadcast of each constant value: the vector a Derive operand names.
-        let mut vector_of: BTreeMap<i64, usize> = BTreeMap::new();
+        let mut vector_of: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
         for (i, op) in ops.iter().enumerate() {
             if op.opcode != Opcode::Vbroadcast {
                 continue;
@@ -111,7 +117,7 @@ impl Plan {
                 continue;
             };
             if let Some(v) = constant_of(root) {
-                vector_of.entry(v).or_insert(i);
+                vector_of.entry(v).or_default().push(i);
             }
         }
         let mut sites = Vec::new();
@@ -133,7 +139,7 @@ impl Plan {
                 VecConstEncoding::Ones => AltOperands::Ones,
                 VecConstEncoding::Derive { opcode, operands } => {
                     let found: Option<Vec<usize>> =
-                        operands.iter().map(|v| vector_of.get(&word(*v)).copied()).collect();
+                        operands.iter().map(|v| vector_of.get(&word(*v))?.iter().copied().find(|&o| o != i)).collect();
                     match found {
                         Some(operands) if !operands.contains(&i) => AltOperands::Derive { opcode: *opcode, operands },
                         // An operand is not broadcast here (dead code elimination removed it):
@@ -153,7 +159,7 @@ impl Plan {
             .unwrap_or_default();
         let mut readers: HashMap<VReg, Vec<usize>> = HashMap::new();
         for (i, op) in ops.iter().enumerate() {
-            for v in op.reads().chain(op.keep_live.iter().flatten().copied()) {
+            for v in op.reads().chain(op.keep_live.iter().flatten().copied()).chain(op.delta_vreg) {
                 readers.entry(v).or_default().push(i);
             }
         }
@@ -164,7 +170,11 @@ impl Plan {
         for root in roots {
             let op = &ops[root];
             let Some(dest) = op.dest else { continue };
-            if op.opcode != Opcode::ConstChoice || op.keep_live.is_some() || lanes.contains(&dest) {
+            if op.opcode != Opcode::ConstChoice
+                || op.keep_live.is_some()
+                || op.trace_id.is_some()
+                || lanes.contains(&dest)
+            {
                 continue;
             }
             let rs = readers.get(&dest).map_or(&[] as &[usize], Vec::as_slice);
@@ -173,7 +183,63 @@ impl Plan {
                 optional_roots.insert(root, positions);
             }
         }
-        Ok(Plan { sites, optional_roots })
+        Ok(Plan { sites, optional_roots, ..Default::default() })
+    }
+
+    /// In a grouped model a scalar reader that exists only on some implementations keeps
+    /// its root only when that reader is present.
+    pub(crate) fn include_group_readers(
+        &mut self,
+        exp: &super::alt_groups::Expansion,
+        vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+        roots_optional: bool,
+    ) {
+        if !roots_optional {
+            return;
+        }
+        for root in self.sites.iter().map(|site| site.root).collect::<BTreeSet<_>>() {
+            let op = &exp.ops[root];
+            if op.opcode != Opcode::ConstChoice || op.keep_live.is_some() || op.trace_id.is_some() {
+                continue;
+            }
+            let Some(dest) = op.dest else { continue };
+            if vector_group_lanes
+                .is_some_and(|groups| groups.iter().any(|(v, lanes)| *v == dest || lanes.contains(&dest)))
+            {
+                continue;
+            }
+            let mut positions = Vec::new();
+            let mut readers = Vec::new();
+            let mut mandatory = false;
+            for (r, user) in exp.ops.iter().enumerate() {
+                let reads_value = user
+                    .reads()
+                    .chain(user.keep_live.iter().flatten().copied())
+                    .chain(user.delta_vreg)
+                    .any(|v| v == dest);
+                if !reads_value {
+                    if user.dep_ids.contains(&op.id) {
+                        mandatory = true;
+                        break;
+                    }
+                    continue;
+                }
+                if let Some(p) = self.sites.iter().position(|site| site.idx == r && site.root == root) {
+                    positions.push(p);
+                } else if exp.optional[r].is_some() {
+                    readers.push(r);
+                } else {
+                    mandatory = true;
+                    break;
+                }
+            }
+            if mandatory {
+                self.optional_roots.remove(&root);
+            } else if !readers.is_empty() {
+                self.optional_roots.insert(root, positions);
+                self.group_root_reads.insert(root, readers);
+            }
+        }
     }
 
     /// True when the RAW edge `dep_idx -> idx` is a site's read of its root, which only the
@@ -308,15 +374,25 @@ impl Plan {
         model: &mut CpModelBuilder,
         vars: &Vars,
         other_needs: &BTreeMap<usize, Vec<(usize, BoolVar)>>,
+        joint: Option<&GroupOperands>,
     ) {
         for (&root, positions) in &self.optional_roots {
             let present = vars.present[&root];
             let mut needs: Vec<LinearExpr> = Vec::new();
-            for &p in positions {
-                // present >= !alt
-                let c = model.add_ge(LinearExpr::from(present) + LinearExpr::from(vars.alt[p]), 1);
-                model.set_constraint_name(c, &format!("vc_root_needed_{}_{}", root, self.sites[p].idx));
-                needs.push(LinearExpr::from(1) - LinearExpr::from(vars.alt[p]));
+            if let Some(joint) = joint {
+                for (_, uses) in joint.reads.range((root, 0)..=(root, usize::MAX)) {
+                    for &(read, _) in uses {
+                        model.add_implication(read, present);
+                        needs.push(LinearExpr::from(read));
+                    }
+                }
+            } else {
+                for &p in positions {
+                    // present >= !alt
+                    let c = model.add_ge(LinearExpr::from(present) + LinearExpr::from(vars.alt[p]), 1);
+                    model.set_constraint_name(c, &format!("vc_root_needed_{}_{}", root, self.sites[p].idx));
+                    needs.push(LinearExpr::from(1) - LinearExpr::from(vars.alt[p]));
+                }
             }
             for (k, &(_, need)) in other_needs.get(&root).into_iter().flatten().enumerate() {
                 let c = model.add_implication(need, present);
@@ -354,13 +430,171 @@ impl Plan {
     }
 
     /// Hint today's encoding: every site on `Broadcast`, every root present.
-    pub(crate) fn add_hints(&self, model: &mut CpModelBuilder, vars: &Vars) {
+    pub(crate) fn add_hints(&self, model: &mut CpModelBuilder, vars: &Vars, joint: Option<&GroupOperands>) {
         for &a in &vars.alt {
             model.add_hint(a, 0);
         }
-        for &p in vars.present.values() {
-            model.add_hint(p, 1);
+        for (&root, &p) in &vars.present {
+            let hinted = joint.is_none_or(|j| j.root_hinted(root));
+            model.add_hint(p, i64::from(hinted));
         }
+    }
+}
+
+/// A conditional read in the expanded model, keyed by (producer, reader).
+#[cfg(feature = "cpsat")]
+pub(crate) type GroupReads = BTreeMap<(usize, usize), Vec<(BoolVar, bool)>>;
+
+/// Joint operand choices. Producer indices name the expanded graph, including templates.
+#[cfg(feature = "cpsat")]
+#[derive(Default)]
+pub(crate) struct GroupOperands {
+    /// Replaces these ordinary reads (including every implementation of an inline output).
+    pub(crate) replaced: BTreeSet<(usize, usize)>,
+    pub(crate) reads: GroupReads,
+    /// Per Derive site and operand: producer index and selection literal.
+    derivations: BTreeMap<usize, Vec<Vec<(usize, BoolVar)>>>,
+}
+
+#[cfg(feature = "cpsat")]
+impl GroupOperands {
+    pub(crate) fn build(
+        model: &mut CpModelBuilder,
+        plan: &Plan,
+        vars: &Vars,
+        groups: &super::alt_groups::Expansion,
+        group_vars: &super::alt_groups::AltVars,
+        times: &[OpTimes],
+    ) -> Self {
+        let mut out = Self::default();
+        let ops = &groups.ops;
+        let defs: HashMap<VReg, usize> = ops.iter().enumerate().filter_map(|(i, op)| Some((op.dest?, i))).collect();
+        let mut defs_for_output = BTreeMap::new();
+        for group in &groups.groups {
+            for (j, &output) in group.outputs.iter().enumerate() {
+                defs_for_output.insert(
+                    defs[&output],
+                    group.implementations.iter().map(|imp| defs[&imp.outputs[j]]).collect::<Vec<_>>(),
+                );
+            }
+        }
+        let equivalents = |producer| defs_for_output.get(&producer).cloned().unwrap_or_else(|| vec![producer]);
+        let mut broadcasts: BTreeMap<i64, BTreeSet<usize>> = BTreeMap::new();
+        for (i, op) in ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Vbroadcast) {
+            let Some(root) = op.srcs.first().and_then(Operand::as_vreg).and_then(|v| defs.get(&v)) else { continue };
+            let scalar = &ops[*root];
+            if !matches!(scalar.opcode, Opcode::Const | Opcode::ConstChoice) {
+                continue;
+            }
+            if let Some(value) = scalar.produces_constant.or_else(|| scalar.srcs.first()?.as_imm()) {
+                broadcasts.entry(word(value)).or_default().extend(equivalents(i));
+            }
+        }
+        for (p, site) in plan.sites.iter().enumerate() {
+            let r = site.idx;
+            let derive = vars.alt[p];
+            let broadcast = if let Some(present) = group_vars.presence[r] {
+                let b = model.new_bool_var_with_name(format!("vc_broadcast_{}", r));
+                let both = LinearExpr::from(b) + LinearExpr::from(derive);
+                model.add_eq(both, LinearExpr::from(present));
+                model.add_hint(b, i64::from(group_vars.hinted[r]));
+                b
+            } else {
+                !derive
+            };
+            let roots = equivalents(site.root);
+            out.replaced.extend(roots.iter().map(|&producer| (producer, r)));
+            out.add_operand(model, &roots, r, 0, broadcast, group_vars.hinted[r], group_vars, times);
+            if let AltOperands::Derive { .. } = &site.alt {
+                let Some(VecConstEncoding::Derive { operands, .. }) =
+                    ops[r].vector_const_alternatives.as_ref().and_then(|a| a.get(1))
+                else {
+                    unreachable!("a derivation has an annotated operand list")
+                };
+                let mut inputs = Vec::new();
+                for (j, value) in operands.iter().enumerate() {
+                    let candidates: Vec<_> = broadcasts[&word(*value)].iter().copied().filter(|&i| i != r).collect();
+                    inputs.push(out.add_operand(model, &candidates, r, j + 1, derive, false, group_vars, times));
+                }
+                out.derivations.insert(r, inputs);
+            }
+        }
+        for (&root, readers) in &plan.group_root_reads {
+            for &reader in readers {
+                let read = group_vars.presence[reader].expect("conditional group reader");
+                out.reads.entry((root, reader)).or_default().push((read, group_vars.hinted[reader]));
+                out.replaced.insert((root, reader));
+            }
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_operand(
+        &mut self,
+        model: &mut CpModelBuilder,
+        candidates: &[usize],
+        reader: usize,
+        operand: usize,
+        encoding: BoolVar,
+        hinted: bool,
+        groups: &super::alt_groups::AltVars,
+        times: &[OpTimes],
+    ) -> Vec<(usize, BoolVar)> {
+        let mut choices = Vec::new();
+        let mut hint_available = hinted;
+        for &producer in candidates {
+            let on = hint_available && groups.hinted[producer];
+            let read = if candidates.len() == 1 {
+                encoding
+            } else {
+                let lit = model.new_bool_var_with_name(format!("vc_read_{}_{}_{}", reader, operand, producer));
+                model.add_hint(lit, i64::from(on));
+                lit
+            };
+            hint_available &= !on;
+            if let Some(present) = groups.presence[producer] {
+                model.add_implication(read, present);
+            }
+            let c = model.add_ge(times[reader].issue(), times[producer].visible());
+            model.only_enforce_if(c, [read]);
+            model.set_constraint_name(c, &format!("vc_group_prec_{}_{}_{}", reader, operand, producer));
+            self.reads.entry((producer, reader)).or_default().push((read, on));
+            choices.push((producer, read));
+        }
+        if choices.len() != 1 {
+            let total = choices.iter().fold(LinearExpr::default(), |sum, &(_, read)| sum + LinearExpr::from(read));
+            let c = model.add_eq(total, LinearExpr::from(encoding));
+            model.set_constraint_name(c, &format!("vc_group_operand_{}_{}", reader, operand));
+        }
+        choices
+    }
+
+    pub(crate) fn root_hinted(&self, root: usize) -> bool {
+        self.reads.range((root, 0)..=(root, usize::MAX)).any(|(_, uses)| uses.iter().any(|&(_, h)| h))
+    }
+
+    pub(crate) fn derivation_readers(&self, producer: usize) -> impl Iterator<Item = BoolVar> + '_ {
+        self.derivations.values().flatten().flatten().filter_map(move |&(i, chosen)| (i == producer).then_some(chosen))
+    }
+
+    pub(crate) fn chosen_inputs(
+        &self,
+        ops: &[SsaOp],
+        response: &cp_sat::proto::CpSolverResponse,
+    ) -> BTreeMap<usize, Vec<usize>> {
+        self.derivations
+            .iter()
+            .filter_map(|(&site, inputs)| {
+                let ids: Option<Vec<_>> = inputs
+                    .iter()
+                    .map(|choices| {
+                        choices.iter().find(|(_, read)| read.solution_value(response)).map(|(i, _)| ops[*i].id)
+                    })
+                    .collect();
+                Some((ops[site].id, ids?))
+            })
+            .collect()
     }
 }
 
@@ -371,6 +605,8 @@ pub struct Resolution {
     pub alternative_taken: BTreeSet<usize>,
     /// Op ids of the roots that are absent
     pub absent_roots: BTreeSet<usize>,
+    /// Chosen producer IDs for each Derive site when its inputs came from an expanded graph.
+    pub derive_inputs: BTreeMap<usize, Vec<usize>>,
 }
 
 impl Resolution {
@@ -420,56 +656,111 @@ pub fn apply_resolution(
     cse_groups: &mut [super::cse_groups::CseGroup],
     constraints: &mut Vec<crate::schedule_constraints::ScheduleConstraint>,
 ) -> Result<(), String> {
-    use crate::schedule_constraints::ScheduleConstraint;
-
     if resolution.is_empty() {
         return Ok(());
     }
     let resolved = resolve_program(ops, resolution, zero)?;
     if !resolution.absent_roots.is_empty() {
-        let mut next = 0;
-        let indices: Vec<_> = ops
-            .iter()
-            .map(|op| {
-                if resolution.absent_roots.contains(&op.id) {
-                    if let Some(dest) = op.dest {
-                        vreg_def.remove(&dest);
-                    }
-                    None
-                } else {
-                    let new = next;
-                    next += 1;
-                    Some(new)
-                }
-            })
-            .collect();
-        let remap = |old: usize| indices[old];
-        for group in cse_groups {
-            for idx in &mut group.consumer_indices {
-                *idx = remap(*idx).expect("an absent scalar root cannot be a SelectChoice");
+        project_indexed_results(ops, &resolved, cse_groups, constraints)?;
+        for op in ops.iter().filter(|op| resolution.absent_roots.contains(&op.id)) {
+            if let Some(dest) = op.dest {
+                vreg_def.remove(&dest);
             }
-            group.producer_true_idx = group.producer_true_idx.and_then(remap);
-            group.producer_false_idx = group.producer_false_idx.and_then(remap);
         }
-        constraints.retain_mut(|constraint| match constraint {
-            ScheduleConstraint::Precedence { consumer_idx, dep_idx, .. } => {
-                let (Some(consumer), Some(dep)) = (remap(*consumer_idx), remap(*dep_idx)) else { return false };
-                (*consumer_idx, *dep_idx) = (consumer, dep);
-                true
-            }
-            ScheduleConstraint::Ordering { before_idx, after_idx } => {
-                let (Some(before), Some(after)) = (remap(*before_idx), remap(*after_idx)) else { return false };
-                (*before_idx, *after_idx) = (before, after);
-                true
-            }
-            ScheduleConstraint::Domain { idx, .. } => {
-                let Some(new) = remap(*idx) else { return false };
-                *idx = new;
-                true
-            }
-        });
     }
     *ops = resolved;
+    Ok(())
+}
+
+/// Resolve both choice families against their common expanded indices. Rewrite the chosen
+/// vector instructions before splicing group templates, so no selected operand can change
+/// when the final program assigns the group outputs their original VReg names.
+pub(crate) fn apply_solver_result(
+    ops: &mut Vec<SsaOp>,
+    vreg_def: &mut HashMap<VReg, usize>,
+    groups: &[super::alt_groups::AltGroup],
+    lanes: &HashMap<VReg, Vec<VReg>>,
+    zero: Option<VReg>,
+    cse_groups: &mut [super::cse_groups::CseGroup],
+    result: &mut super::SsaCpsatResult,
+) -> Result<(), String> {
+    let vc = &result.vector_const_resolution;
+    let Some(group_result) = &result.alt_resolution else {
+        return apply_resolution(ops, vreg_def, vc, zero, cse_groups, &mut result.schedule_constraints);
+    };
+    use super::alt_groups::{self, Expansion, Optional};
+    let has_offers = ops
+        .iter()
+        .chain(groups.iter().flat_map(|g| g.implementations.iter().flat_map(|implementation| &implementation.ops)))
+        .any(|op| op.vector_const_alternatives.is_some());
+    if !has_offers && vc.is_empty() {
+        return alt_groups::apply_resolution(
+            ops,
+            vreg_def,
+            groups,
+            Some(lanes),
+            &result.cycle_assignments,
+            Some(group_result),
+            &mut result.schedule_constraints,
+        );
+    }
+    let roots = |op: &SsaOp| matches!(op.engine, crate::types::Engine::Store) || op.trace_id.is_some();
+    let mut expanded = Expansion::build(ops, groups, &roots, Some(lanes))?;
+    let absent: HashSet<_> = expanded
+        .ops
+        .iter()
+        .zip(&expanded.optional)
+        .enumerate()
+        .filter_map(|(i, (op, kind))| {
+            let is_absent = match kind {
+                Some(Optional::Impl { g, k }) => group_result.chosen.get(*g) != Some(k),
+                Some(Optional::Producer { .. }) => group_result.absent_producers.contains(&i),
+                None => false,
+            };
+            is_absent.then_some(op.id)
+        })
+        .collect();
+    let rewritten = resolve_in_place_with_absent(&expanded.ops, vc, zero, &absent)?;
+    if zero.is_none()
+        && rewritten
+            .iter()
+            .any(|op| vc.alternative_taken.contains(&op.id) && op.opcode == Opcode::Eq && op.srcs.is_empty())
+    {
+        return Err("a Ones alternative was taken but the program has no zero VReg".into());
+    }
+    expanded.ops = rewritten;
+    let mut resolved = alt_groups::resolve(&expanded, &result.cycle_assignments, group_result)?;
+    resolved.retain(|op| !vc.absent_roots.contains(&op.id));
+    project_indexed_results(&expanded.ops, &resolved, cse_groups, &mut result.schedule_constraints)?;
+    let present: HashSet<_> = resolved.iter().map(|op| op.id).collect();
+    vreg_def.retain(|_, id| present.contains(id));
+    for op in &resolved {
+        if let Some(dest) = op.dest {
+            vreg_def.insert(dest, op.id);
+        }
+    }
+    *ops = resolved;
+    Ok(())
+}
+
+fn project_indexed_results(
+    before: &[SsaOp],
+    after: &[SsaOp],
+    cse_groups: &mut [super::cse_groups::CseGroup],
+    constraints: &mut Vec<crate::schedule_constraints::ScheduleConstraint>,
+) -> Result<(), String> {
+    let rows = crate::schedule_constraints::remap_resolved_constraints(constraints, before, after)?;
+
+    let by_id: HashMap<_, _> = after.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+    let remap = |old: usize| before.get(old).and_then(|op| by_id.get(&op.id).copied());
+    for group in cse_groups {
+        for idx in &mut group.consumer_indices {
+            *idx = remap(*idx).expect("an absent scalar root cannot be a SelectChoice");
+        }
+        group.producer_true_idx = group.producer_true_idx.and_then(remap);
+        group.producer_false_idx = group.producer_false_idx.and_then(remap);
+    }
+    *constraints = rows;
     Ok(())
 }
 
@@ -480,6 +771,15 @@ pub(crate) fn resolve_in_place(
     ops: &[SsaOp],
     resolution: &Resolution,
     zero: Option<VReg>,
+) -> Result<Vec<SsaOp>, String> {
+    resolve_in_place_with_absent(ops, resolution, zero, &HashSet::new())
+}
+
+pub(crate) fn resolve_in_place_with_absent(
+    ops: &[SsaOp],
+    resolution: &Resolution,
+    zero: Option<VReg>,
+    absent: &HashSet<usize>,
 ) -> Result<Vec<SsaOp>, String> {
     let plan = Plan::find(ops, None, true, false)?;
     let by_id: HashMap<usize, usize> = ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
@@ -502,14 +802,21 @@ pub(crate) fn resolve_in_place(
             }
             AltOperands::Derive { opcode, operands } => {
                 op.opcode = *opcode;
-                op.srcs = operands.iter().map(|&o| Operand::VReg(ops[o].dest.expect("vector operand"))).collect();
-                op.dep_ids = operands.iter().map(|&o| ops[o].id).collect();
+                let producers: Vec<_> = if let Some(ids) = resolution.derive_inputs.get(&op.id) {
+                    ids.iter()
+                        .map(|id| by_id.get(id).copied().ok_or_else(|| format!("missing vector producer {id}")))
+                        .collect::<Result<_, _>>()?
+                } else {
+                    operands.clone()
+                };
+                op.srcs = producers.iter().map(|&o| Operand::VReg(ops[o].dest.expect("vector operand"))).collect();
+                op.dep_ids = producers.iter().map(|&o| ops[o].id).collect();
             }
         }
     }
     for op in &mut out {
         op.vector_const_alternatives = None;
-        if resolution.absent_roots.contains(&op.id) {
+        if resolution.absent_roots.contains(&op.id) || absent.contains(&op.id) {
             op.dep_ids.clear();
             op.mem_deps.clear();
         }
@@ -519,6 +826,7 @@ pub(crate) fn resolve_in_place(
         let dest = ops[i].dest;
         if let Some(reader) = out.iter().find(|op| {
             !resolution.absent_roots.contains(&op.id)
+                && !absent.contains(&op.id)
                 && (op.reads().any(|v| Some(v) == dest) || op.dep_ids.contains(id))
         }) {
             return Err(format!("absent root {} is still read by op {}", id, reader.id));
@@ -596,7 +904,7 @@ mod tests {
     #[test]
     fn resolve_rewrites_taken_sites_and_drops_absent_roots() {
         let (ops, zero) = program();
-        let res = Resolution { alternative_taken: [2, 4].into(), absent_roots: [1, 3].into() };
+        let res = Resolution { alternative_taken: [2, 4].into(), absent_roots: [1, 3].into(), ..Default::default() };
         let out = resolve(ops, &res, Some(zero)).unwrap();
         assert_eq!(out.iter().map(|o| o.id).collect::<Vec<_>>(), vec![2, 4, 5]);
         assert_eq!(out[0].opcode, Opcode::Eq);
@@ -610,7 +918,7 @@ mod tests {
     #[test]
     fn resolve_refuses_an_absent_root_that_is_still_read() {
         let (ops, zero) = program();
-        let res = Resolution { alternative_taken: BTreeSet::new(), absent_roots: [1].into() };
+        let res = Resolution { alternative_taken: BTreeSet::new(), absent_roots: [1].into(), ..Default::default() };
         assert!(resolve(ops, &res, Some(zero)).unwrap_err().contains("still read"));
     }
 }
@@ -797,6 +1105,271 @@ mod cpsat_tests {
         assert_eq!(result.makespan, 3);
         assert!(result.vector_const_resolution.alternative_taken.contains(&derived));
         assert!(result.vector_const_resolution.absent_roots.contains(&second_root));
+    }
+
+    #[test]
+    fn joint_choices_schedule_and_lower_the_shortest_implementation() {
+        use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+        use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
+        use crate::kernel_builder::ssa_program::SsaProgram;
+        use crate::kernel_builder::transform::interp;
+        use crate::types::{Engine, MemLocation, MemRegion, SlotVal};
+
+        let mut emit = SsaEmitContext::new();
+        emit.reserve_zero_vreg();
+        let root = emit.emit_const_choice(1);
+        let vector = emit.emit_vbroadcast(root);
+        let a = emit.emit_valu(Opcode::Add, vector, vector);
+        let b = emit.emit_valu(Opcode::Add, a, a);
+        let c = emit.emit_valu(Opcode::Or, b, b);
+        let address = emit.emit_const_choice(16);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
+        emit.emit_vstore(address, c);
+        let root_id = emit.ops[emit.vreg_def[&root]].id;
+        let vector_index = emit.vreg_def[&vector];
+        let vector_id = emit.ops[vector_index].id;
+        emit.ops[vector_index].vector_const_alternatives =
+            Some(vec![VecConstEncoding::Broadcast, VecConstEncoding::Ones]);
+        let first = emit.fresh_vector();
+        let last = emit.fresh_vector();
+        let first_id = emit.peek_op_id();
+        let last_id = first_id + 1;
+        let add = |id, dest, src, dep_id| {
+            let mut op =
+                SsaOp::new(id, Engine::Valu, Opcode::Add, Some(dest), vec![Operand::VReg(src), Operand::VReg(src)]);
+            op.dep_ids.insert(dep_id);
+            op
+        };
+        let groups = vec![AltGroup {
+            inline_ops: [a, b, c].iter().map(|reg| emit.ops[emit.vreg_def[reg]].id).collect(),
+            outputs: vec![c],
+            implementations: vec![
+                AltImpl { name: "redundant-or".into(), ops: vec![], outputs: vec![c] },
+                AltImpl {
+                    name: "two-adds".into(),
+                    ops: vec![add(first_id, first, vector, vector_id), add(last_id, last, first, first_id)],
+                    outputs: vec![last],
+                },
+            ],
+        }];
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+        let program = SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        };
+        let mut reference = [0; 32];
+        interp::run(&program, &mut reference).unwrap();
+        assert_eq!(&reference[16..24], &[4; 8]);
+
+        // Prove all four objectives with a one-worker deterministic budget.
+        for (group, vector_choice, makespan) in [(false, false, 6), (false, true, 5), (true, false, 5), (true, true, 4)]
+        {
+            let mut ops = program.ops.clone();
+            if !vector_choice {
+                ops[vector_index].vector_const_alternatives = None;
+            }
+            let mut config = SsaCpsatConfig { scratch_budget: 32, ..SsaCpsatConfig::default() };
+            config.tuning.workers = 1;
+            let result = solve_with_options(
+                &ops,
+                config,
+                SsaCpsatHints { alt_groups: group.then_some(groups.as_slice()), ..Default::default() },
+            );
+            assert_eq!(
+                (result.makespan, result.lb_cycles),
+                (makespan, Some(makespan)),
+                "group={group}, vector choice={vector_choice}",
+            );
+            if group && vector_choice {
+                assert_eq!(result.alt_resolution.as_ref().unwrap().chosen, [1]);
+                assert!(result.vector_const_resolution.alternative_taken.contains(&vector_id));
+                assert!(result.vector_const_resolution.absent_roots.contains(&root_id));
+            }
+        }
+
+        let mut cpsat = CpSatPipelineConfig {
+            deterministic_time_limit: Some(1.0),
+            force_zero_gap: true,
+            enable_cse_groups: false,
+            ..Default::default()
+        };
+        cpsat.tuning.workers = 1;
+        let mut context = PipelineContext::new(
+            program,
+            PipelineConfig { cpsat: Some(cpsat), scratch_budget: 32, verbose: false, ..Default::default() },
+        );
+        context.alt_groups = groups;
+        context.run_cpsat_pipeline(false).unwrap();
+        assert!(context.ops.iter().any(|op| op.id == vector_id && op.opcode == Opcode::Eq));
+        assert!(context.ops.iter().any(|op| op.id == first_id && op.cycle == 1));
+        assert!(context.ops.iter().any(|op| op.id == last_id && op.cycle == 2));
+        assert!(context.ops.iter().all(|op| op.id != root_id));
+        let mut cycles = vec![BTreeMap::<&str, Vec<Vec<serde_json::Value>>>::new(); 4];
+        for op in context.lowered_ops.unwrap() {
+            cycles[op.cycle as usize].entry(op.engine.as_str()).or_default().push(
+                op.slot
+                    .iter()
+                    .map(|value| match value {
+                        SlotVal::Str(value) => serde_json::json!(value),
+                        SlotVal::Int(value) => serde_json::json!(value),
+                    })
+                    .collect(),
+            );
+        }
+        assert_eq!(cycles[3]["store"][0][0], "vstore");
+        if let Some(path) = std::env::var_os("APE_TEST_JOINT_BUNDLES") {
+            std::fs::write(path, serde_json::to_vec(&cycles).unwrap()).unwrap();
+        }
+    }
+
+    #[test]
+    fn joint_derivation_reads_the_chosen_groups_output() {
+        use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+        use crate::kernel_builder::ssa_program::SsaProgram;
+        use crate::kernel_builder::transform::interp;
+        use crate::types::Engine;
+
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let root_1 = emit.emit_const_choice(1);
+        let one = emit.emit_vbroadcast(root_1);
+        let root_2 = emit.emit_const_choice(2);
+        let two = emit.emit_vbroadcast(root_2);
+        let address = emit.emit_const_choice(16);
+        emit.emit_vstore(address, two);
+        let root_1_index = emit.vreg_def[&root_1];
+        let root_2_index = emit.vreg_def[&root_2];
+        let one_index = emit.vreg_def[&one];
+        let two_index = emit.vreg_def[&two];
+        let one_id = emit.ops[one_index].id;
+        let two_id = emit.ops[two_index].id;
+        let root_1_id = emit.ops[root_1_index].id;
+        let root_2_id = emit.ops[root_2_index].id;
+        emit.ops[two_index].vector_const_alternatives = Some(vec![
+            VecConstEncoding::Broadcast,
+            VecConstEncoding::Derive { opcode: Opcode::Add, operands: vec![1, 1] },
+        ]);
+        let alt_id = emit.peek_op_id();
+        let alt_output = emit.fresh_vector();
+        let groups = vec![AltGroup {
+            inline_ops: vec![one_id],
+            outputs: vec![one],
+            implementations: vec![
+                AltImpl { name: "broadcast".into(), ops: vec![], outputs: vec![one] },
+                AltImpl {
+                    name: "ones".into(),
+                    ops: vec![SsaOp::new(
+                        alt_id,
+                        Engine::Valu,
+                        Opcode::Eq,
+                        Some(alt_output),
+                        vec![Operand::VReg(zero), Operand::VReg(zero)],
+                    )],
+                    outputs: vec![alt_output],
+                },
+            ],
+        }];
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+        // Give the scalar 2 path one more readiness edge, so its Broadcast cannot
+        // finish in the 3 cycles the template + Derive path requires.
+        emit.ops[root_2_index].dep_ids.insert(root_1_id);
+        let mut config = SsaCpsatConfig { scratch_budget: 32, ..SsaCpsatConfig::default() };
+        config.tuning.workers = 1;
+        let mut result =
+            solve_with_options(&emit.ops, config, SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() });
+        assert_eq!((result.makespan, result.lb_cycles), (3, Some(3)));
+        assert_eq!(result.alt_resolution.as_ref().unwrap().chosen, [1]);
+        assert_eq!(result.vector_const_resolution.derive_inputs[&two_id], [alt_id, alt_id]);
+        assert!(result.vector_const_resolution.absent_roots.contains(&root_2_id));
+        apply_solver_result(
+            &mut emit.ops,
+            &mut emit.vreg_def,
+            &groups,
+            &emit.vector_group_lanes,
+            emit.zero_vreg,
+            &mut [],
+            &mut result,
+        )
+        .unwrap();
+        let derivation = emit.ops.iter().find(|op| op.id == two_id).unwrap();
+        assert_eq!(derivation.opcode, Opcode::Add);
+        assert_eq!(derivation.srcs, vec![Operand::VReg(one), Operand::VReg(one)]);
+        assert_eq!(derivation.dep_ids, [alt_id].into());
+        assert!(emit.ops.iter().all(|op| op.id != root_2_id && op.id != one_id));
+        let cycles: Vec<_> = emit.ops.iter().map(|op| op.cycle).collect();
+        crate::schedule_constraints::check_schedule_constraints(
+            &emit.ops,
+            &cycles,
+            &HashMap::new(),
+            &result.schedule_constraints,
+        )
+        .unwrap();
+        let program = SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        };
+        let mut memory = [0; 32];
+        interp::run(&program, &mut memory).unwrap();
+        assert_eq!(&memory[16..24], &[2; 8]);
+    }
+
+    #[test]
+    fn absent_implementation_does_not_keep_an_optional_scalar_live() {
+        use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+        use crate::types::Engine;
+
+        let (ops, _) = program(&[1], true);
+        let root = ops.iter().find(|op| op.opcode == Opcode::ConstChoice).unwrap();
+        let site = ops.iter().find(|op| op.opcode == Opcode::Vbroadcast).unwrap();
+        let scalar_copy = VReg::scalar(100);
+        let template_out = VReg::vector(101);
+        let inline_out = site.dest.unwrap();
+        let scalar_id = ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let mut copy = SsaOp::new(
+            scalar_id,
+            Engine::Alu,
+            Opcode::Or,
+            Some(scalar_copy),
+            vec![Operand::VReg(root.dest.unwrap()), Operand::VReg(root.dest.unwrap())],
+        );
+        copy.dep_ids.insert(root.id);
+        let groups = [AltGroup {
+            inline_ops: vec![site.id],
+            outputs: vec![inline_out],
+            implementations: vec![
+                AltImpl { name: "site".into(), ops: vec![], outputs: vec![inline_out] },
+                AltImpl {
+                    name: "copy-then-broadcast".into(),
+                    ops: vec![
+                        copy,
+                        SsaOp::new(
+                            scalar_id + 1,
+                            Engine::Valu,
+                            Opcode::Vbroadcast,
+                            Some(template_out),
+                            vec![Operand::VReg(scalar_copy)],
+                        ),
+                    ],
+                    outputs: vec![template_out],
+                },
+            ],
+        }];
+        let mut config = SsaCpsatConfig { scratch_budget: 16, ..SsaCpsatConfig::default() };
+        config.tuning.workers = 1;
+        let result =
+            solve_with_options(&ops, config, SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() });
+        assert_eq!((result.makespan, result.lb_cycles), (2, Some(2)));
+        assert_eq!(result.alt_resolution.unwrap().chosen, [0]);
+        assert!(result.vector_const_resolution.alternative_taken.contains(&site.id));
+        assert!(result.vector_const_resolution.absent_roots.contains(&root.id));
     }
 
     /// The model with offers contains the model without them: never a longer schedule.
