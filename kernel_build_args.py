@@ -143,6 +143,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_symmetry_rows", "symmetry_rows"),
     ("cpsat_random_seed", "random_seed"),
     ("choice_restrictions", "choice_restrictions"),
+    ("cpsat_makespan_lower_bound", "makespan_lower_bound"),
 ]
 
 # Tuning keys whose value "none" is an enum variant, not "switched off" (JSON null).
@@ -170,6 +171,27 @@ def _choice_restrictions_file(path: str) -> dict:
     if unknown:
         raise argparse.ArgumentTypeError(f"{path}: unknown keys {sorted(unknown)}")
     return {**data, "scope": "manual forcing (not certified)"}
+
+
+def certified_lower_bound(path: str) -> dict:
+    """Read a time-indexed bound certificate (scripts/research/time_indexed_bound.py --certify
+    --json PATH) into CpsatTuning's makespan_lower_bound. Only a certificate whose exact check
+    passed (infeasibility at bound - 1 shown with integer Farkas multipliers) is accepted; the
+    LP's own float solve is never trusted for the value."""
+    import hashlib
+
+    try:
+        raw = open(path, "rb").read()
+        data = json.loads(raw)
+    except (OSError, ValueError) as e:
+        raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
+    cert = data.get("certificate") or {}
+    bound, at = data.get("lp_bound"), data.get("certificate_at")
+    if not (cert.get("valid") is True and isinstance(bound, int) and at == bound - 1 and data.get("ssa_sha256")):
+        raise argparse.ArgumentTypeError(
+            f"{path}: not a checked certificate (need lp_bound, certificate_at = lp_bound - 1, a valid "
+            "certificate and ssa_sha256; run time_indexed_bound.py with --certify)")
+    return {"value": bound, "certificate_sha256": hashlib.sha256(raw).hexdigest(), "ssa_sha256": data["ssa_sha256"]}
 
 
 def _propagator_list(text: str) -> list:
@@ -894,6 +916,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "energy rows from static longest-path heads and tails. bucketed: static plus "
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
                             "See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
+    group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",
+                       help="Certified makespan lower bound for the full-kernel CP-SAT model: a certificate JSON from "
+                            "scripts/research/time_indexed_bound.py --certify (the time-indexed relaxation of the same "
+                            "op graph, infeasibility at bound - 1 checked exactly). Raises the makespan domain; removes "
+                            "no schedule. --cpsat-bound-stage computes it. docs/research/cpsat-bound-stage.md")
     group.add_argument("--choice-restrictions", type=_choice_restrictions_file, default=None, metavar="PATH",
                        help="Manual encoding restrictions for the full-kernel CP-SAT (JSON with 'fix_not' or "
                             "'count_rows'). Use --count-bounds to derive certified restrictions. Forbidden encodings "

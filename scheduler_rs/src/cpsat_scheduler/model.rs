@@ -3604,11 +3604,29 @@ pub fn schedule_ssa_cpsat(
     // so it never overestimates the true minimum and does not exclude feasible makespans. We pass 0
     // for the dependency floor so the domain is not inflated by ASAP-based critical path (that
     // would overestimate and incorrectly exclude feasible solutions).
-    let max_cycle_lb = (capacity_lower_bound - 1).max(0);
+    // Certified lower bound from outside the model (tuning.makespan_lower_bound): the makespan
+    // domain starts there. Every schedule of the model is a point of the relaxation the bound
+    // was proved on, so no schedule is removed; a value above the horizon (above the greedy
+    // makespan) can only come from a certificate for a different op graph.
+    let certified_lb = tuning.makespan_lower_bound.as_ref().map_or(0, |b| b.value);
+    if certified_lb > horizon {
+        return Err(format!(
+            "certified makespan lower bound {} exceeds the horizon {} (a certificate for another op graph?)",
+            certified_lb, horizon
+        ));
+    }
+    let makespan_lb = capacity_lower_bound.max(certified_lb);
+    if verbose && certified_lb > 0 {
+        eprintln!(
+            "  Certified makespan lower bound: {} (capacity floor {})",
+            certified_lb, capacity_lower_bound
+        );
+    }
+    let max_cycle_lb = (makespan_lb - 1).max(0);
     let max_cycle =
         model.new_int_var_with_name([(max_cycle_lb, (horizon - 1) as i64)], "max_cycle".to_string());
     let makespan =
-        model.new_int_var_with_name([(capacity_lower_bound, horizon)], "makespan".to_string());
+        model.new_int_var_with_name([(makespan_lb, horizon)], "makespan".to_string());
     let c = model.add_eq(LinearExpr::from(makespan), LinearExpr::from(max_cycle) + 1);
     model.set_constraint_name(c, "makespan_eq_max_cycle");
     for (cv_idx, t) in times.iter().enumerate() {

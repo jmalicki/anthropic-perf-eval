@@ -1,0 +1,72 @@
+"""Bound stage: a time-indexed LP bound, checked exactly, as the CP-SAT makespan domain's floor.
+
+docs/research/cpsat-bound-stage.md. The LP and its certificate run in subprocesses (pip OR-Tools
+and scheduler_rs cannot share a process).
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+# The 3-round / batch-64 benchmark instance of docs/research/cpsat-bound-diagnosis.md.
+R3B64 = ["--rounds", "3", "--batch-size", "64", "--values-only", "--execution-contract", "graded",
+         "--merge-hash-stages", "--index-form", "mirrored", "--cached-select", "bits", "--select-bit-source", "path",
+         "--greedy-barriers", "none", "--greedy-priority", "wavefront", "--greedy-split-shift",
+         "--pressure-inflation-threshold", "0.95", "--greedy-justify", "10",
+         "--cpsat-greedy-bounds", "policy-only", "--cpsat-split-shift-hint", "--cpsat-objective", "makespan",
+         "--no-dataflow-check", "-q"]
+
+
+def _run(args, timeout=600):
+    r = subprocess.run([sys.executable, *args], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    return r.stdout
+
+
+def test_certified_lower_bound_accepts_only_checked_certificates(tmp_path):
+    import argparse
+
+    from kernel_build_args import certified_lower_bound
+
+    good = {"lp_bound": 53, "certificate_at": 52, "certificate": {"valid": True}, "ssa_sha256": "ab"}
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps(good))
+    assert certified_lower_bound(str(path))["value"] == 53
+    for bad in ({**good, "certificate": {"valid": False}}, {**good, "certificate_at": 51},
+                {k: v for k, v in good.items() if k != "ssa_sha256"}, {**good, "lp_bound": None}):
+        path.write_text(json.dumps(bad))
+        with pytest.raises(argparse.ArgumentTypeError):
+            certified_lower_bound(str(path))
+
+
+def test_graph_digest_ignores_order_and_sees_alternatives():
+    from scripts.research.time_indexed_bound import graph_sha256
+
+    a = [(1, [(0, 1)], [{"valu": 1}, {"alu": 8}]), (0, [], [{"load": 1}])]
+    b = [(0, [], [{"load": 1}]), (1, [(0, 1)], [{"alu": 8}, {"valu": 1}])]
+    assert graph_sha256(a) == graph_sha256(b)
+    assert graph_sha256(a) != graph_sha256([(0, [], [{"load": 1}]), (1, [(0, 1)], [{"valu": 1}])])
+
+
+@pytest.mark.deep
+def test_bound_stage_at_three_rounds(tmp_path):
+    """r3b64: the LP bound is 53, certified at 52; the CP-SAT model starts from it (its own
+    capacity floor is 46) and records the certificate."""
+    sched = tmp_path / "sched.json"
+    out = _run(["generate_ssa_kernel.py", *R3B64, "--cpsat-bound-stage", "--cpsat-deterministic-time", "2",
+                "--cpsat-workers", "1", "--output-json", str(sched), "--save-kernel", str(tmp_path / "k.json")],
+               timeout=900)
+    assert "certified makespan lower bound 53" in out, out[-3000:]
+    cert = json.loads((tmp_path / "sched.bound.json").read_text())
+    assert cert["lp_bound"] == 53 and cert["certificate_at"] == 52 and cert["certificate"]["valid"]
+    d = json.loads(sched.read_text())
+    bound = d["run_options"]["cpsat_tuning"]["makespan_lower_bound"]
+    assert bound["value"] == 53 and len(bound["certificate_sha256"]) == 64
+    assert d["lb_cycles"] >= 53
+    assert d["total_cycles"] >= 53
