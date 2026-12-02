@@ -38,11 +38,12 @@ def test_shared_sub_waits_for_assembled_vectors_in_the_export_and_machine(tmp_pa
 
     checked = 0
     for select in sched["ssa_ops"]:
-        if select.get("select_fma_slot_offset") != 1 or select["id"] not in lowered_fmas:
+        if select.get("select_fma_vector_ops") != 2 or select["id"] not in lowered_fmas:
             continue
         lanes = [
             lane
             for source in select["srcs"][1:3]
+            if f"v{source['VReg']['id']}_v" not in definitions
             for lane in sched["vector_group_lanes"].get(str(source["VReg"]["id"]), ())
         ]
         if not lanes:
