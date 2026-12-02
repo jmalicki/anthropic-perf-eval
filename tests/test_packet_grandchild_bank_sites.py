@@ -191,3 +191,24 @@ def test_cpsat_bank_choice_replays_in_the_fixed_native_emitter(tmp_path, seed_bo
 def test_cpsat_bank_choice_requires_the_native_transform():
     with pytest.raises(ValueError, match="packet_grandchild_cpsat_choice"):
         args_to_build_kwargs(packet_grandchild_cpsat_choice=True)
+
+
+def test_dedicated_child_and_sink_options_replay():
+    plan = {
+        "access": ["bits-flow"] * 5 + ["gather"] * 3,
+        "transform": ["packet-grandchild-bank"],
+        "packet_grandchild_shared_sink": True,
+        "packet_child_shared_bank_sites": [[6, 1]],
+        "packet_child_dedicated_bank": True,
+        "relax_dead_sink_waw": True,
+        "packet_grandchild_reload_banks": 1,
+    }
+    seed = seed_memory_options(plan, EMISSION_DEFAULTS, TRANSFORM_RULES)
+    kwargs = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan)
+    recorded = json.loads(kwargs["run_options_json"])
+    for key in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+        assert seed[key] is kwargs[key] is recorded[key] is True
+    cap = "packet_grandchild_reload_banks"
+    assert seed[cap] == kwargs[cap] == recorded[cap] == 1
+    with pytest.raises(ValueError, match="requires"):
+        args_to_build_kwargs(packet_child_dedicated_bank=True)

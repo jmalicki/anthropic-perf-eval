@@ -22,6 +22,7 @@ use crate::types::SlotVal;
 use super::config::{fma_multiplier, AccessEncoding, KernelConfig};
 use super::context_ssa::SsaScratchContext;
 use super::emit_ssa::SsaEmitContext;
+use super::ssa_greedy::is_two_op_select;
 use super::ssa_program::SsaProgram;
 
 /// Unroll factor - process 8 groups per iteration
@@ -178,14 +179,17 @@ pub struct SsaTickTockKernelBuilder {
 /// Scratch write size in words for an op (1 for scalar, 8 for vector). Store writes to mem, not scratch.
 /// First and last cycle a section occupies: the cycles of its scheduled ops (barriers
 /// excluded) and the lane cycles of its split shifts, whose earlier lanes precede the op's
-/// cycle (its last lane). Returns `(i32::MAX, i32::MIN)` when nothing is scheduled.
+/// cycle (its last lane), and through the last slot of any two-op FMA select. Returns
+/// `(i32::MAX, i32::MIN)` when nothing is scheduled.
 ///
 /// # Arguments
 /// * `ops` - The section's ops
 /// * `shifted_lane_cycles` - Per-lane cycles of split shifts, keyed by op id
+/// * `select_fma_ops` - SelectChoice op ids scheduled as multiply_add
 pub(crate) fn section_cycle_range(
     ops: &[SsaOp],
     shifted_lane_cycles: &HashMap<usize, Vec<i32>>,
+    select_fma_ops: &HashSet<usize>,
 ) -> (i32, i32) {
     let mut range = (i32::MAX, i32::MIN);
     for op in ops {
@@ -193,6 +197,9 @@ pub(crate) fn section_cycle_range(
             let lanes = shifted_lane_cycles.get(&op.id).map_or(&[][..], |l| l.as_slice());
             for c in std::iter::once(op.cycle).chain(lanes.iter().copied()) {
                 range = (range.0.min(c), range.1.max(c));
+            }
+            if is_two_op_select(op) && select_fma_ops.contains(&op.id) {
+                range.1 = range.1.max(op.cycle + 1);
             }
         }
     }
@@ -1342,6 +1349,7 @@ impl SsaTickTockKernelBuilder {
                 let (min_c, max_c) = section_cycle_range(
                     &ctx.ops[start..end],
                     &ctx.greedy_decisions.shifted_alu_cycles,
+                    &greedy_select_fma_ops,
                 );
                 let span = if min_c <= max_c {
                     max_c - min_c + 1
@@ -1365,6 +1373,7 @@ impl SsaTickTockKernelBuilder {
                 let (greedy_min_c, greedy_max_c) = section_cycle_range(
                     &ctx.ops[start..end],
                     &ctx.greedy_decisions.shifted_alu_cycles,
+                    &greedy_select_fma_ops,
                 );
                 let greedy_section_makespan = if greedy_min_c <= greedy_max_c {
                     greedy_max_c - greedy_min_c + 1
@@ -1892,7 +1901,7 @@ impl SsaTickTockKernelBuilder {
             None
         };
 
-        let cpsat_result = if let Some(result) = probe_result {
+        let mut cpsat_result = if let Some(result) = probe_result {
             result
         } else {
             match schedule_ssa_cpsat(
@@ -1946,6 +1955,7 @@ impl SsaTickTockKernelBuilder {
             Some(&ctx.vector_group_lanes),
             &cpsat_result.cycle_assignments,
             cpsat_result.alt_resolution.as_ref(),
+            &mut cpsat_result.schedule_constraints,
         ) {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);
@@ -2057,7 +2067,10 @@ impl SsaTickTockKernelBuilder {
         };
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx.ops
             .iter()
-            .map(|o| (o.id, o.dep_ids.iter().copied().collect()))
+            .map(|o| {
+                let on_fma = cpsat_result.select_choice_encoding.get(&o.id) == Some(&crate::types::SelectChoiceEncoding::Fma);
+                (o.id, o.deps_of_chosen_form(on_fma).collect())
+            })
             .collect();
 
         // Populate final decisions and metrics from CP-SAT result

@@ -3,7 +3,8 @@
 `--packet-grandchild-cpsat-choice` proposes checked reload allocations and
 shared children before native lowering. The explicit reload cap bounds the
 tested allocation catalogue, and every allocation covers the same grandchild
-sites as the ordinary allocation.
+sites as the ordinary allocation. The selector models the shared child route.
+Fixed plans can also select a dedicated child bank.
 
 The native allocator constructs a palette for each considered cap. A child
 is eligible when the matcher finds its packet arms, both assigned windows have
@@ -26,8 +27,9 @@ different resource tradeoffs to evaluate. They are a shortlist of exact plans,
 and the projection alone cannot certify a schedule or a scratch allocation.
 
 The normal Python compiler entry point evaluates the seed and each distinct
-profile with the requested scheduler and allocator. A scratch-budget or contiguous-window allocation failure
-records a refusal for that exact reload cap and child set under those settings.
+profile with the requested scheduler and allocator. A scratch-budget or
+contiguous-window allocation failure records a refusal for that exact reload
+cap and child set under those settings.
 The compiler considers the remaining profiles without changing their bounds.
 It returns the fastest allocated schedule among the trials and keeps the seed
 on ties. A different compiler error surfaces to the caller. A full CP-SAT

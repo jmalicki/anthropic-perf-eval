@@ -135,7 +135,7 @@ pub(super) fn choose(
             })
             .collect();
         let fixed = allocation.selected.iter().map(|&(site, bank)| (candidates[site].0.clone(), bank, None)).collect();
-        let (finished, _) = lower_allocation(program.clone(), &allocation.pairs, fixed)?;
+        let (finished, _) = lower_allocation(program.clone(), &allocation.pairs, fixed, None)?;
         if let Finished::Done(base, _) = finished {
             palettes.push(Palette { cap, allocation, children, work: Work::count(&base) });
         }

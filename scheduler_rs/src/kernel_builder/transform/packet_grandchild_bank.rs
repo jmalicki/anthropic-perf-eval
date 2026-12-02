@@ -437,14 +437,14 @@ fn check_child_lease(
     memory: &TemporaryMemory,
     pair: BankPair,
     child: &ChildChoice,
-    grandchild_at: usize,
+    end: usize,
 ) -> Result<(), String> {
     let start = child.select.index;
     for window in [pair.bank, pair.sink] {
         if graph.def_index(window.base).is_none_or(|d| d >= start) {
             return Err(format!("packet child {} needs an earlier bank base", child.select.dest.id));
         }
-        let lease = memory.lease(window.location, start..grandchild_at).map_err(|e| e.0)?;
+        let lease = memory.lease(window.location, start..end).map_err(|e| e.0)?;
         if graph.ops[lease.overwrite_index].mem_loc != Some(window.location) {
             return Err(format!("packet child {} has no exact covering restore", child.select.dest.id));
         }
@@ -456,12 +456,18 @@ fn lower_allocation(
     program: SsaProgram,
     pairs: &[BankPair],
     joint: Vec<(PacketChoice, usize, Option<ChildChoice>)>,
+    private_window: Option<Window>,
 ) -> Result<(Finished, usize), String> {
+    let mut private_first = usize::MAX;
     let mut bank_earliest = BTreeMap::<usize, usize>::new();
     let mut sink_earliest = BTreeMap::<(VReg, i64), usize>::new();
     for (site, i, child) in &joint {
         let start = child.as_ref().map_or(site.root.index, |c| c.select.index);
-        bank_earliest.entry(*i).and_modify(|a| *a = (*a).min(start)).or_insert(start);
+        if let Some(child) = child {
+            private_first = private_first.min(child.select.index);
+        }
+        let bank_start = if private_window.is_some() { site.root.index } else { start };
+        bank_earliest.entry(*i).and_modify(|a| *a = (*a).min(bank_start)).or_insert(bank_start);
         let sink = pairs[*i].sink;
         let key = (sink.base, sink.location.word_range().0);
         sink_earliest.entry(key).and_modify(|a| *a = (*a).min(start)).or_insert(start);
@@ -469,6 +475,7 @@ fn lower_allocation(
     let mut edit = Surgery::new(program)?;
     let mut shared = BTreeMap::new();
     let mut sinks = BTreeMap::new();
+    let mut private_addresses = None;
     for (site, i, child) in joint {
         let pair = pairs[i];
         let pointers = shared.entry(i).or_insert_with(|| {
@@ -483,7 +490,19 @@ fn lower_allocation(
             });
             Addresses { bank, bank_lanes, sink_lanes }
         });
-        let child_route = child.map(|c| lower_child(&mut edit, c, pair, pointers));
+        let child_route = match (child, private_window) {
+            (Some(c), Some(bank)) => {
+                let (bank_pointer, bank_lanes) = *private_addresses.get_or_insert_with(|| {
+                    let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[private_first]) };
+                    addresses(&mut edit, bank, private_first, &stamp)
+                });
+                let addresses = Addresses { bank: bank_pointer, bank_lanes, sink_lanes: pointers.sink_lanes };
+                lower_child(&mut edit, c, BankPair { bank, sink: pair.sink }, &addresses);
+                None
+            }
+            (Some(c), None) => Some(lower_child(&mut edit, c, pair, pointers)),
+            (None, _) => None,
+        };
         lower(&mut edit, site, pair, pointers, child_route);
     }
     Ok((edit.finish_or_refuse()?, shared.len()))
@@ -505,9 +524,13 @@ pub(crate) fn apply(
     share_sink: bool,
     reload_banks: Option<usize>,
     configured_child_sites: &[(usize, usize)],
+    dedicated: bool,
     choose_with_cpsat: bool,
     seed_bounded: bool,
 ) -> Result<(SsaProgram, TransformOutcome, Option<BankSelectionReport>), String> {
+    if dedicated && choose_with_cpsat {
+        return Err("CP-SAT packet bank selection models shared child routing".into());
+    }
     #[cfg(not(feature = "cpsat"))]
     if choose_with_cpsat || seed_bounded {
         return Err("CP-SAT packet bank selection needs the cpsat feature".into());
@@ -629,6 +652,7 @@ pub(crate) fn apply(
             }
         }
     }
+    let mut private_window: Option<Window> = None;
     let mut joint = Vec::new();
     for (index, i) in selected {
         let site = candidates[index].take().expect("unique selected packet site");
@@ -645,7 +669,33 @@ pub(crate) fn apply(
             })
         };
         if let Some(c) = &child {
-            check_child_lease(&graph, &memory, pair, c, at)?;
+            let start = c.select.index;
+            let (child_bank, end) = if dedicated {
+                let bank = match private_window {
+                    Some(bank) => bank,
+                    None => {
+                        let bank = checked_windows(&graph, &facts, &memory, &layout, start)
+                            .filter_map(Result::ok)
+                            .find(|w| {
+                                w.base == pair.sink.base
+                                    && pairs.iter().all(|p| {
+                                        !w.location.may_alias(&p.bank.location)
+                                            && !w.location.may_alias(&p.sink.location)
+                                    })
+                            })
+                            .ok_or("no dedicated child bank disjoint from grandchild banks and sinks")?;
+                        private_window = Some(bank);
+                        bank
+                    }
+                };
+                if bank.base != pair.sink.base {
+                    return Err("dedicated child bank and sink require the same array base".into());
+                }
+                (bank, start)
+            } else {
+                (pair.bank, at)
+            };
+            check_child_lease(&graph, &memory, BankPair { bank: child_bank, sink: pair.sink }, c, end)?;
         }
         joint.push((site, i, child));
     }
@@ -655,7 +705,7 @@ pub(crate) fn apply(
         return Err(format!("no matching banked packet children at {missing:?}"));
     }
     let original_count = program.vreg_count;
-    let (finished, bank_count) = lower_allocation(program, &pairs, joint)?;
+    let (finished, bank_count) = lower_allocation(program, &pairs, joint, private_window)?;
     match finished {
         Finished::Done(program, report) => Ok((
             program,
@@ -709,6 +759,7 @@ mod tests {
                 &[],
                 false,
                 false,
+                false,
             )
             .unwrap();
             assert_eq!(report.sites, 4, "{}", report.summary);
@@ -757,6 +808,7 @@ mod tests {
             &[],
             false,
             false,
+            false,
         )
         .unwrap();
         assert_eq!(report.sites, 2, "{}", report.summary);
@@ -778,7 +830,7 @@ mod tests {
             .root;
         pinned.ops.last_mut().unwrap().keep_live = Some(vec![root.when_true]);
         let (_, report, _) =
-            apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false, false).unwrap();
+            apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false, false, false).unwrap();
         assert_eq!(report.sites, 1, "{}", report.summary);
     }
 }

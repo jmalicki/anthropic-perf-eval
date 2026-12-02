@@ -19,7 +19,7 @@ read from this process's output by the caller):
                      materialised address forms (they are matched on a 32-group baseline).
 
 Every build is scheduled by CP-SAT with the ladder's NativeCpsat settings (open model, makespan
-objective, checked symmetry rows, capacity_valu/capacity_load disabled), checked by the dataflow
+objective, checked symmetry rows and all constraint groups by default), checked by the dataflow
 replay (PROVED) and by simulate_samples (values vs the reference, both layouts).
 
     uv run python -m scripts.research.prefix_native --groups 1 --rounds 3 --variant base --dtime 10 --out DIR
@@ -32,10 +32,14 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+if TYPE_CHECKING:
+    from scripts.reduced_ladder import NativeCpsat
 
 # The 891 kernel's build options, read from its pinned plan (tests/test_891_incumbent_pin.py).
 RECIPE_891 = ROOT / "docs/studies/stage1-graded-891-plan.json"
@@ -117,7 +121,7 @@ def options_for(variant: str, groups: int, rounds: int) -> tuple[dict, object]:
         from solver.emission_plan import expand_plan
 
         return truncated_recipe(groups, rounds), expand_plan(truncated_plan(groups, rounds), rounds, groups, 10)
-    opts = dict(BASE)
+    opts: dict = dict(BASE)
     if variant in ("base-graded", "base-transforms"):
         opts["memory_contract"] = "graded"
     if variant == "base-transforms":
@@ -125,17 +129,15 @@ def options_for(variant: str, groups: int, rounds: int) -> tuple[dict, object]:
     return opts, None
 
 
-def build(groups: int, rounds: int, variant: str, dtime: float, out: Path, workers: int = 4) -> dict:
+def build(groups: int, rounds: int, variant: str, out: Path, solver: NativeCpsat) -> dict:
     from generate_ssa_kernel import save_kernel_to_json
     from kernel_build_args import build_kernel_with_args
-    from scripts.reduced_ladder import NativeCpsat
     from solver.count_bounds.replay import simulate_samples
 
     opts, plan = options_for(variant, groups, rounds)
-    solver = NativeCpsat(dtime, workers=workers).build_overrides()
     stem = f"h10-b{8 * groups}-r{rounds}-{variant}"
     ssa, kernel = out / f"{stem}.ssa.json", out / f"{stem}.kernel.json"
-    extra = {"emission_plan": plan} if plan is not None else {}
+    extra: dict = {"emission_plan": plan} if plan is not None else {}
     instrs, stats = build_kernel_with_args(
         forest_height=10,
         batch_size=8 * groups,
@@ -144,7 +146,7 @@ def build(groups: int, rounds: int, variant: str, dtime: float, out: Path, worke
         verbose=True,
         **extra,
         **opts,
-        **solver,
+        **solver.build_overrides(),
     )
     save_kernel_to_json(instrs, str(kernel), 10, 8 * groups, rounds, 123)
     measured = simulate_samples(
@@ -174,6 +176,8 @@ def build(groups: int, rounds: int, variant: str, dtime: float, out: Path, worke
 
 
 def main(argv=None) -> int:
+    from scripts.reduced_ladder import NativeCpsat
+
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--groups", type=int, required=True)
     parser.add_argument("--rounds", type=int, required=True)
@@ -183,7 +187,7 @@ def main(argv=None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
-    row = build(args.groups, args.rounds, args.variant, args.dtime, args.out, args.workers)
+    row = build(args.groups, args.rounds, args.variant, args.out, NativeCpsat(args.dtime, workers=args.workers))
     print("PREFIX_NATIVE " + json.dumps(row), flush=True)
     return 0
 
