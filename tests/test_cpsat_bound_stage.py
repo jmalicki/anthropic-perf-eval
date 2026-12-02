@@ -139,6 +139,40 @@ def test_fma_latency_sees_flow_contention(tmp_path):
     assert got == {False: 4, True: 5}
 
 
+def test_fma_latency_is_per_select():
+    """--fma-latency: latency 2 only for a select whose multiply-add form needs the subtract; a
+    select with a precomputed delta is one multiply_add that never reads the true arm, so its
+    true-arm edge is dropped (a relaxation, valid with or without that edge in the model)."""
+    from scripts.research.time_indexed_bound import ops_with_alternatives
+
+    def vr(i):
+        return {"VReg": {"id": i, "width": "vector"}}
+
+    def sched(fma_ops):
+        return {
+            "ssa_ops": [
+                {"id": 0, "engine": "load", "opcode": "vload", "dep_ids": [], "dest": "v0_v"},
+                {"id": 1, "engine": "valu", "opcode": "+", "dep_ids": [0], "dest": "v1_v"},
+                {
+                    "id": 2,
+                    "engine": "flow",
+                    "opcode": "select_choice",
+                    "dep_ids": [0, 1],
+                    "dest": "v2_v",
+                    "srcs": [vr(0), vr(1), vr(0)],
+                    "select_fma_vector_ops": fma_ops,
+                },
+            ],
+            "run_options": {"enable_valu_shift": False},
+        }
+
+    for fma_ops, deps, fma_alt in ((2, [(0, 1), (1, 1)], {"valu": 1, "_lat": 2}), (1, [(0, 1)], {"valu": 1})):
+        sel = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops), fma_latency=True)}[2]
+        assert sorted(sel[0]) == deps and sel[1] == [{"flow": 1}, fma_alt]
+        plain = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops))}[2]
+        assert sorted(plain[0]) == [(0, 1), (1, 1)] and plain[1] == [{"flow": 1}, {"valu": 1}]
+
+
 @pytest.mark.deep
 def test_bound_stage_at_three_rounds(tmp_path):
     """r3b64: the LP bound is 53, certified at 52; the CP-SAT model starts from it (its own

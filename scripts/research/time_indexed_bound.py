@@ -66,9 +66,11 @@ CAP = {"valu": 6, "alu": 12, "load": 2, "store": 2, "flow": 1}
 def ops_with_alternatives(d, fma_latency=False):
     """[(id, deps [(pred, lat)], alts [ {engine: slots} ])] for the SSA ops of a scheduler JSON.
 
-    fma_latency: a SelectChoice without a precomputed delta has latency 2 on its multiply-add
-    path (sub then multiply_add; model.rs section 5d), recorded as the key "_lat" of that
-    alternative (not an engine). Without it every latency is the minimum over encodings (1)."""
+    fma_latency: the per-select rule. A SelectChoice without a precomputed delta has latency 2 on
+    its multiply-add path (sub then multiply_add; model.rs section 5d), recorded as the key "_lat"
+    of that alternative (not an engine). A select with a precomputed delta is one multiply_add
+    (latency 1) that does not read the true arm: its true-arm edge is dropped. Without the flag
+    every latency is the minimum over encodings (1) and every edge is kept."""
     ssa = {o["id"]: o for o in d.get("ssa_ops") or [] if o["engine"] != "barrier"}
     opts = d.get("run_options") or {}
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
@@ -79,6 +81,12 @@ def ops_with_alternatives(d, fma_latency=False):
             consumers[p].append(o["id"])
     elim_on = shift_on and opts.get("enable_vbroadcast_elimination", True)
     eliminable = _eliminable_vbroadcasts(ssa, consumers, shiftable) if elim_on else set()
+    # VReg id -> SSA op that writes it (dest "v<id>_v" / "v<id>_s").
+    producer_of = {}
+    for i, o in ssa.items():
+        dest = str(o.get("dest") or "")
+        if dest.startswith("v") and "_" in dest and dest[1 : dest.index("_")].isdigit():
+            producer_of[int(dest[1 : dest.index("_")])] = i
     out = []
     for i, o in ssa.items():
         e, opc = o["engine"], o["opcode"]
@@ -112,6 +120,15 @@ def ops_with_alternatives(d, fma_latency=False):
                 seen.add(k)
                 uniq.append(a)
         deps = [(p, 0 if p in eliminable else 1) for p in o["dep_ids"] if p in ssa]
+        if fma_latency and opc == "select_choice" and o.get("select_fma_vector_ops", 2) == 1:
+            # A select with a precomputed delta: its multiply-add form (one op) never reads the true
+            # arm (srcs = [cond, true, base], emit_select_choice_shared_delta), so that edge holds
+            # only for the vselect form. Dropping it for both forms relaxes; the delta's own edge
+            # (delta_vreg, not in dep_ids) is dropped with it.
+            srcs = o.get("srcs") or []
+            true_v = srcs[1].get("VReg", {}).get("id") if len(srcs) > 1 and isinstance(srcs[1], dict) else None
+            true_op = producer_of.get(true_v)
+            deps = [(p, lat) for p, lat in deps if p != true_op]
         for md in o.get("mem_deps") or []:
             # Memory edges (schedule_output.rs MemDepOut: {source, kind, latency}); RAW/WAW latency
             # 1, WAR latency 0; take the latency given, else 0.
