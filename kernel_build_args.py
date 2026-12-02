@@ -541,7 +541,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
     group.add_argument("--pointer-immediate-limit", type=_non_negative_int, metavar="COUNT",
                        default=argparse.SUPPRESS,
                        help="Use FLOW add_imm at the first COUNT eligible Values addresses in pointer-increments.")
-    group.add_argument("--retain-index-header-lane", action="store_true", default=argparse.SUPPRESS,
+    group.add_argument("--retain-index-header-lane", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Let index store addresses keep using the header-read vector lane.")
     group.add_argument("--pure-cse-classes", type=_non_negative_int, nargs="*",
                        help="IDs of expression classes to share. Supply an empty list to discover "
@@ -767,7 +767,9 @@ def emission_options(get) -> dict:
     ):
         value = get(option, missing)
         if value is missing:
-            value = plan.get("build_options", {}).get(option, default) if isinstance(plan, dict) else default
+            value = default
+            if isinstance(plan, dict):
+                value = plan.get(option, plan.get("build_options", {}).get(option, default))
         if type(value) is not type(default) or value < 0:
             raise ValueError(f"invalid {option}: {value!r}")
         if value and (options["transform"] or []).count(transform) != 1:
