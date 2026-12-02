@@ -37,6 +37,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::cse_groups::CseGroup;
+use crate::kernel_builder::round_budget::ScratchAliases;
 use crate::types::{MemEdgeKind, Opcode, Operand, SsaOp, VReg};
 
 /// Structural groups and the orbits of identical ones.
@@ -166,12 +167,8 @@ struct Context<'a> {
     /// Read-group key (defined vector) -> lanes; write-group lanes (sorted) -> alias
     lanes_of: HashMap<VReg, Vec<VReg>>,
     alias_of_lanes: HashMap<Vec<VReg>, VReg>,
-    /// Ops reading each op's values, with how they read them (bit 0: an operand in `srcs`,
-    /// bit 1: `delta_vreg`, bit 2: `keep_live`), vector-group lanes and aliases resolved. These
-    /// are the reads the model's scratch rows count (`scratch_readers_by_vreg`), not only the
-    /// `dep_ids` edges, which come from `srcs` alone: a `keep_live` or delta read of one group's
-    /// value by an op outside both groups changes that value's lifetime and nothing in the
-    /// other group's (verification/group_symmetry_class.py, GSC-keep-live-reader).
+    /// Readers of each op's destination, with operand, delta, keep_live, and data-edge
+    /// roles tracked separately. Scratch owners are resolved the same way as in the model.
     readers: Vec<BTreeMap<usize, u8>>,
     /// Targets and kinds of each op's outgoing main-memory ordering edges.
     memory_successors: Vec<Vec<(usize, MemEdgeKind)>>,
@@ -199,39 +196,27 @@ impl<'a> Context<'a> {
                 }
             }
         }
-        // Defining ops of a read value: its own definer, the definers of a write group's lanes
-        // (alias), or the definer of a read group's key (lane).
-        let mut key_of_lane: HashMap<VReg, VReg> = HashMap::new();
-        for (key, l) in &lanes_of {
-            for lane in l {
-                key_of_lane.insert(*lane, *key);
-            }
-        }
-        let alias_lanes: HashMap<VReg, &Vec<VReg>> = alias_of_lanes.iter().map(|(l, a)| (*a, l)).collect();
-        let definers = |v: VReg| -> Vec<usize> {
-            if let Some(&d) = vreg_def.get(&v) {
-                return vec![d];
-            }
-            if let Some(&key) = key_of_lane.get(&v) {
-                return vreg_def.get(&key).copied().into_iter().collect();
-            }
-            if let Some(lanes) = alias_lanes.get(&v) {
-                return lanes.iter().filter_map(|l| vreg_def.get(l).copied()).collect();
-            }
-            Vec::new()
-        };
+        const OPERAND: u8 = 1;
+        const DELTA: u8 = 2;
+        const KEEP_LIVE: u8 = 4;
+        const DATA_EDGE: u8 = 8;
+        let aliases = lanes.map_or_else(ScratchAliases::default, |groups| {
+            ScratchAliases::new(groups, |v| vreg_def.contains_key(v))
+        });
         let mut readers: Vec<BTreeMap<usize, u8>> = vec![BTreeMap::new(); ops.len()];
         let mut memory_successors = vec![Vec::new(); ops.len()];
         for (i, op) in ops.iter().enumerate() {
             for dep in &op.dep_ids {
                 if let Some(&d) = id_to_idx.get(dep) {
-                    *readers[d].entry(i).or_default() |= 1;
+                    *readers[d].entry(i).or_default() |= DATA_EDGE;
                 }
             }
-            let reads = op.delta_vreg.iter().map(|v| (*v, 2u8)).chain(op.keep_live.iter().flatten().map(|v| (*v, 4u8)));
-            for (v, role) in reads {
-                for d in definers(v) {
-                    if d != i {
+            let operands = op.reads().map(|v| (v, OPERAND));
+            let deltas = op.delta_vreg.iter().map(|&v| (v, DELTA));
+            let kept_live = op.keep_live.iter().flatten().map(|&v| (v, KEEP_LIVE));
+            for (v, role) in operands.chain(deltas).chain(kept_live) {
+                for owner in aliases.resolve_owned(v) {
+                    if let Some(&d) = vreg_def.get(&owner) {
                         *readers[d].entry(i).or_default() |= role;
                     }
                 }
@@ -302,14 +287,14 @@ fn check_identical(cx: &Context<'_>, groups: &[Vec<usize>], a: usize, b: usize) 
     }
     let defined: Vec<VReg> = vmap.keys().copied().collect();
     for key in defined {
-        if let Some(la) = cx.lanes_of.get(&key) {
-            let lb = cx.lanes_of.get(&vmap[&key]).ok_or_else(|| format!("lanes of {:?}", key))?;
-            if la.len() != lb.len() {
-                return Err("lane count".into());
+        match (cx.lanes_of.get(&key), cx.lanes_of.get(&vmap[&key])) {
+            (Some(la), Some(lb)) if la.len() == lb.len() => {
+                for (x, y) in la.iter().zip(lb) {
+                    vmap.insert(*x, *y);
+                }
             }
-            for (x, y) in la.iter().zip(lb) {
-                vmap.insert(*x, *y);
-            }
+            (None, None) => {}
+            _ => return Err(format!("lanes of {:?} and {:?} differ", key, vmap[&key])),
         }
     }
     // A swap must preserve write aliases on both sides, including aliases that no op
@@ -318,6 +303,14 @@ fn check_identical(cx: &Context<'_>, groups: &[Vec<usize>], a: usize, b: usize) 
     let mut alias_images = HashSet::new();
     let mut mapped_aliases = Vec::new();
     for (lanes, &alias) in &cx.alias_of_lanes {
+        // A pool containing both a swapped lane and a lane outside that group has a
+        // scratch interval coupled to an op the group-local mapping cannot account for.
+        for belongs in [lanes.iter().filter(|v| vmap.contains_key(v)).count(),
+                        lanes.iter().filter(|v| mapped_values.contains(v)).count()] {
+            if belongs > 0 && belongs < lanes.len() {
+                return Err(format!("alias {:?} spans a group boundary", alias));
+            }
+        }
         if lanes.iter().all(|v| vmap.contains_key(v)) {
             let mapped: Vec<VReg> = lanes.iter().map(|v| vmap[v]).collect();
             let &other = cx.alias_of_lanes.get(&mapped)
@@ -685,6 +678,46 @@ mod tests {
         aliases.insert(VReg::vector(101), write_lanes(0));
         let cx = Context::new(&ops, &group_of, Some(&aliases), &[]);
         assert_eq!(check_identical(&cx, &groups, 0, 1), Ok(()));
+    }
+
+    #[test]
+    fn test_a_write_alias_spanning_group_and_shared_lanes_breaks_the_symmetry() {
+        let lanes = crate::types::VLEN;
+        let ops: Vec<_> = (0..=lanes)
+            .map(|i| SsaOp::new(i, Engine::Alu, Opcode::Add, Some(VReg::scalar(i as u32)), vec![]))
+            .collect();
+        let groups = [vec![0], vec![1]];
+        let mut group_of = vec![None; ops.len()];
+        group_of[0] = Some(0);
+        group_of[1] = Some(1);
+
+        // Pool one group's lane with shared lanes. The other group's lane has its own interval.
+        let write_lanes = std::iter::once(0)
+            .chain(2..=lanes)
+            .map(|i| VReg::scalar(i as u32))
+            .collect();
+        let aliases = HashMap::from([(VReg::vector(100), write_lanes)]);
+        let cx = Context::new(&ops, &group_of, Some(&aliases), &[]);
+        for (a, b) in [(0, 1), (1, 0)] {
+            assert!(check_identical(&cx, &groups, a, b).unwrap_err().contains("spans a group boundary"));
+        }
+    }
+
+    #[test]
+    fn test_a_delta_reader_of_one_group_lane_breaks_the_symmetry() {
+        let mut ops = program(2, |_, _| {});
+        let lane_a = VReg::scalar(100);
+        let lane_b = VReg::scalar(101);
+        let aliases = HashMap::from([
+            (ops[1].dest.unwrap(), vec![lane_a]),
+            (ops[4].dest.unwrap(), vec![lane_b]),
+        ]);
+        let mut reader = SsaOp::new(100, Engine::Flow, Opcode::SelectChoice, Some(VReg::vector(99)), vec![]);
+        reader.delta_vreg = Some(lane_a);
+        ops.push(reader);
+
+        let orbits = group_orbits(&ops, Some(&aliases), &[]);
+        assert!(orbits.orbits.is_empty(), "{:?}", orbits.orbits);
     }
 
     #[test]

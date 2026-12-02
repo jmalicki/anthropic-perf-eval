@@ -27,7 +27,7 @@ Proved for the class (Z3, every size symbolic), given P:
   groups, so sorting the orbits one after another keeps the earlier chains.
 
 Premise P (ARGUED, per row family of model.rs, against the data check_identical compares):
-this is a code audit, not a Z3 query, and it is where the implementation fails:
+the row audit is a written argument. The counterexample below applies to the previous check:
 
 * GSC-keep-live-reader (COUNTEREXAMPLE, an instance; expected SAT then UNSAT): the check
   compares the readers of a group's ops only over ``dep_ids`` (group_symmetry.rs:189-194),
@@ -58,10 +58,13 @@ check_identical compares it or why it is symmetric):
 * ConstChoice derivations -> encodings with producers mapped, and derivation users.
 * CSE groups -> mapped position by position.
 * scratch -> destination widths, vector-group lanes and aliases, and every reader with its
-  role (operand, delta, keep_live): the readers part is what the fix adds.
+  role (operand, delta, keep_live), resolved with the model's scratch alias resolver.
+  Write aliases spanning a candidate group boundary are rejected because they could couple
+  a moved value to a fixed lane in a scratch-pool interval.
 * objective -> makespan and a sum of completion cycles with equal weights: symmetric.
 * excluded by the gate at model.rs:909 (no checked rows at all): window probes, forced
-  shifts, live-ins, live-outs, live-throughs, dead-store hints.
+  shifts, live-ins, live-outs, live-throughs, dead-store hints. The tuning validator also
+  requires symmetry mode ``none`` when any per-site encoding restrictions are present.
 
 Run:
     uv run python -m verification.group_symmetry_class
