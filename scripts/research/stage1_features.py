@@ -399,6 +399,12 @@ def solve(
                 m.AddImplication(x[name], o[(r, gg)])
         for s in SITES:
             m.AddImplication(o[s], x["CF"])  # overlap needs child-first packets
+        # A reduced shape lists the sites that exist there (scripts/research/stage1_small.py).
+        if "allowed_sites" in table:
+            allowed = {tuple(x) for x in table["allowed_sites"]}
+            for s in SITES:
+                if s not in allowed:
+                    m.Add(o[s] == 0)
         # Records (v1 structure). A record user cannot also take the family strided select
         # (overlap) for that group: the forms cannot coexist (an exclusion, not a cut).
         rec = {k: m.NewBoolVar(f"record:d{k[0]}:{k[1]}") for k in RECORDS}
