@@ -197,7 +197,7 @@ class Context:
 WHOLE_KERNEL_FAMILIES = frozenset({"cold-kernel", "batch-slice"})
 # nwa-child-select: nwa/* replay tape slices with memory immutable, nwa-loaded/* compare values in
 # scratch with a Python oracle; neither has a memory output, so both are fragments.
-FRAGMENT_FAMILIES = frozenset({"warm-fragment", "public-fragment", "fragment", "nwa-child-select"})
+FRAGMENT_FAMILIES = frozenset({"warm-fragment", "public-fragment", "fragment", "nwa-child-select", "setup-fragment"})
 EXTERNAL_FAMILIES = frozenset({"external"})
 
 RUNGS: dict[str, Rung] = {}
@@ -1270,8 +1270,14 @@ for _frag, _ref, _kind, _modes in (
                 family="setup-fragment",
                 interface=f"live-outs: {_frag} vectors of the 895 (scratch); live-ins: frozen memory image, scratch zero",
                 machine="full 12/6/2/2/1",
-                contract="live-outs equal the 895's own broadcast values (replay); memory unchanged outside "
-                "declared staging words; seeds 123, 9241",
+                contract=(
+                    "FragmentMemory: memory immutable except one writable staging window, the last 8 words "
+                    "of the index array (legal only under values-only output); live-outs equal the 895's "
+                    "own broadcast values (replay); seeds 123, 9241"
+                    if _frag == "addr-arms"
+                    else "FragmentMemory: memory immutable, scratch live-outs equal the 895's own broadcast "
+                    "values (replay); seeds 123, 9241"
+                ),
                 native_how="895 SSA cone of the live-outs, op for op, 895 const/add_imm encodings; list-scheduled",
                 reference_how=f"{_ref} lowering (scripts/research/setup_fragment.py); list-scheduled",
                 reference_kind=_kind,
@@ -1375,7 +1381,7 @@ register(
         family="setup-fragment",
         interface="live-outs: base and high vectors of the 3 depth-1/2 leaf pairs (scratch); live-ins: frozen memory image",
         machine="full 12/6/2/2/1",
-        contract="live-outs equal the 895's pair values (replay, both seeds); memory unchanged",
+        contract="FragmentMemory: memory immutable, scratch live-outs equal the 895's pair values (replay, both seeds)",
         native_how="pair-arm cone of a reduced compiler build (r4/b64 bits-flow, coalesce-loads), PROVED and PASSED",
         reference_how="pair-high-bcast hand lowering of the 895's arms",
         reference_kind="semantic-spec",
@@ -1469,9 +1475,6 @@ EXTERNAL = (
     ),
     ("startup/8", "W2", "PR #241 / #252", "R30 header read, R35 pointer increments", "not started"),
     ("drain/8", "W3", "PR #254 + tail reallocation", "R28 hash-tail fold, tail scratch reallocation", "not started"),
-    ("setup/cached-pairs", "NW-B", "PR #257", "cached-pair setup fix", "compiler emits it"),
-    ("setup/all-broadcasts", "NW-B", "PR #251", "R32 vector constants from a ones vector", "not started"),
-    ("setup/addr-arms", "NW-B", "PR #251", "", "not started"),
     ("hash-tail/fragment", "W3", "PR #253", "R28 hash-tail fold", "not started"),
 )
 
