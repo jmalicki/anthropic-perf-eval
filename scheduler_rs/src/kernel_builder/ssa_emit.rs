@@ -793,6 +793,22 @@ impl SsaTickTockKernelBuilder {
         self.emit.emit_select_choice(cond, true_val, false_val)
     }
 
+    /// `cond ? t : f` over two constants as one SelectChoice: flow VSELECT, or one multiply_add
+    /// `cond * (t - f) + f`. The pair's vectors are emitted once and shared.
+    fn select_constants(&mut self, cond: crate::types::VReg, t: i64, f: i64) -> crate::types::VReg {
+        let (true_val, delta, base) = match self.ctx.constant_select_pairs.get(&(t, f)) {
+            Some(&pair) => pair,
+            None => {
+                let base = self.v_constant(f);
+                let delta = self.v_constant(t.wrapping_sub(f));
+                let true_val = self.emit.emit_valu(Opcode::Add, base, delta);
+                self.ctx.constant_select_pairs.insert((t, f), (true_val, delta, base));
+                (true_val, delta, base)
+            }
+        };
+        self.emit.emit_select_choice_shared_delta(cond, true_val, delta, base)
+    }
+
     /// 2-way selection with precomputed delta: cond ? (base + delta) : base (one SelectChoice).
     fn select_2way_with_delta(
         &mut self,
@@ -1811,13 +1827,19 @@ impl SsaTickTockKernelBuilder {
             self.config.spec.packet_strided_parity(round + 1, g).is_some()
         });
         let bank_anchors = self.config.spec.packet_anchor_bank(table.depth, g).is_some();
+        let single_bank = table.anchor.filter(|_| !bank_anchors).and_then(|anchor| {
+            let count = self.config.spec.packet_records.iter()
+                .find(|r| r.depth == table.depth)?.anchor_bank_count?;
+            Some((anchor.field, g % count))
+        });
+        let bank_words = single_bank.map(|(_, bank)| self.single_anchor_bank(bank));
         let mut packets = Vec::new();
         let descendants: Vec<_> = if strided {
             Vec::new()
         } else {
             (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect()
         };
-        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors)
+        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors && single_bank.is_none())
             .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
@@ -1833,6 +1855,11 @@ impl SsaTickTockKernelBuilder {
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
             }
+            if let (Some((field, bank)), Some(addresses)) = (single_bank, bank_words.as_ref()) {
+                // Right after the load, before the next overlapping one (packet_select).
+                self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, (VLEN * bank + lane) as i64));
+                self.emit.emit_store(addresses[lane], words[table.read_prefix() + field]);
+            }
             if strided {
                 packets.push((packet, words));
             }
@@ -1844,9 +1871,35 @@ impl SsaTickTockKernelBuilder {
             self.ctx.packet_select_inputs[g] = packets;
         }
         self.ctx.packet_anchors[g] = pointers.into_iter().map(|(_, (vector, _))| vector).collect();
+        if let (Some((_, bank)), Some(addresses)) = (single_bank, bank_words) {
+            // Read the bank back at once, so a later group may reuse it (exact memory edges
+            // order the next group's stores after this load).
+            self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, (VLEN * bank) as i64, VLEN as u32));
+            self.ctx.packet_anchors[g] = vec![self.emit.emit_vload(addresses[0])];
+        }
         self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
         self.ctx.packet_mixed[g] = true;
         self.ctx.all_val[g] = Some(mixed);
+    }
+
+    /// The eight word addresses of single-anchor bank `bank` (value block `bank`), shared by
+    /// every group that uses it.
+    fn single_anchor_bank(&mut self, bank: usize) -> Vec<VReg> {
+        if let Some(words) = self.ctx.single_anchor_banks.get(&bank) {
+            return words.clone();
+        }
+        let values = self.ctx.val_p.unwrap();
+        let words: Vec<_> = (0..VLEN).map(|lane| {
+            let offset = (VLEN * bank + lane) as i64;
+            if offset == 0 {
+                values
+            } else {
+                let constant = self.emit.emit_const_choice(offset);
+                self.emit.emit_alu(Opcode::Add, values, constant)
+            }
+        }).collect();
+        self.ctx.single_anchor_banks.insert(bank, words.clone());
+        words
     }
 
     fn emit_packet_child_xor(&mut self, group: usize, bit: VReg, selected: usize) {
@@ -2254,7 +2307,16 @@ impl SsaTickTockKernelBuilder {
                                     self.emit.emit_fma(right, step, half)
                                 }
                                 [anchor] => {
-                                    let digit = self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right);
+                                    let digit_flow = self.config.spec.packet_records.iter()
+                                        .any(|r| r.depth == tree_depth && r.digit_flow);
+                                    let digit = if digit_flow {
+                                        // 2b + b' for bits b, b' in {0, 1}.
+                                        // SelectChoices: flow VSELECT or the multiply_add form, the solver's pick.
+                                        let high = self.select_constants(right, 3, 2);
+                                        self.select_2way(left, high, right)
+                                    } else {
+                                        self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right)
+                                    };
                                     let negative_stride = self.v_constant(-(table.stride() as i64));
                                     self.emit.emit_fma(digit, negative_stride, *anchor)
                                 }
@@ -2276,6 +2338,18 @@ impl SsaTickTockKernelBuilder {
                                 }
                                 _ => unreachable!("validated source record must supply its configured pointers"),
                             }
+                        } else if let Some(placement) = table.bilinear {
+                            // Chain part C: p = FMA(select(b, s1, s0), lazy | !1, p_grandparent)
+                            // (R31: lazy | !1 = b' - 2; R38: equals BilinearPlacement::start).
+                            let (visited, grandparent) = self.ctx.packet_address[g]
+                                .expect("a bilinear record's users visit the record two levels up");
+                            debug_assert_eq!(visited + 2, round);
+                            let first = self.ctx.path_bits[g][tree_depth - 2];
+                            let step = self.select_constants(first, placement.strides[1], placement.strides[0]);
+                            let not_one = self.v_constant(!1i64);
+                            let lazy = self.ctx.all_val[g].unwrap();
+                            let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
+                            self.emit.emit_fma(step, signed, grandparent)
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix && self.config.spec.in_family(g))
                         {
@@ -2328,6 +2402,36 @@ impl SsaTickTockKernelBuilder {
                         == crate::kernel_builder::config::IndexEarlyTerms::FirstGather;
                 let v_addr = if let Some(pointer) = self.ctx.deep_pointer[g].filter(|_| carried) {
                     pointer
+                } else if let Some(table) = round.and_then(|r| self.config.spec.record_pointer_source(r, g)) {
+                    // Chain part B: heap-ordered 4-word records at heap h put node m at
+                    // forest_p + h + 4 (m - first_d); its grandchild 4m + 6 - 2b - b' is then
+                    // p - 2b - b' + (6 - h + 4 first_d), less the window lane when carried.
+                    let (visited, record_address) = self.ctx.packet_address[g]
+                        .expect("a continue_pointer record visit sets the group's address");
+                    debug_assert_eq!(Some(visited + 2), round);
+                    let path = &self.ctx.path_bits[g];
+                    let (first, second) = (path[tree_depth - 2], path[tree_depth - 1]);
+                    let lane = if carried { mode.window_lane().unwrap_or(0) } else { 0 };
+                    let first_index = (1i64 << (tree_depth - 2)) - 1;
+                    let k = 6 - table.offset as i64 + 4 * first_index - lane as i64;
+                    let flow = self.config.spec.packet_records.iter()
+                        .any(|r| r.depth == tree_depth - 2 && r.continue_pointer_flow);
+                    if flow {
+                        // K - 2b - b' as a select tree over four constants (bits are 1 on the left).
+                        // SelectChoices: flow VSELECT or the multiply_add form, the solver's pick.
+                        let right_first = self.select_constants(second, k - 1, k);
+                        let left_first = self.select_constants(second, k - 3, k - 2);
+                        let offset = self.select_2way(first, left_first, right_first);
+                        self.emit.set_next_var_type(VarType::Address);
+                        self.emit.emit_valu(Opcode::Add, record_address, offset)
+                    } else {
+                        let tail = self.v_constant(k);
+                        let tail = self.emit.emit_valu(Opcode::Sub, tail, second);
+                        let minus_two = self.v_constant(-2);
+                        let head = self.emit.emit_fma(first, minus_two, record_address);
+                        self.emit.set_next_var_type(VarType::Address);
+                        self.emit.emit_valu(Opcode::Add, head, tail)
+                    }
                 } else if let Some((prior, depth, _, terms)) =
                     packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && visit.is_none() && self.config.spec.in_family(g))
                 {

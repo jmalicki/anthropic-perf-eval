@@ -589,7 +589,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -600,7 +600,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -807,6 +807,19 @@ impl ProblemSpec {
             && (mode == CachedSelect::BitsFlow || (mode == CachedSelect::Bits && tree_depth >= 2))
     }
 
+    /// The record table whose address group `group` continues from in `round` (part B of the
+    /// chain): a `continue_pointer` record two levels up, visited two rounds earlier by this
+    /// group, with `round` a raw gather.
+    pub(super) fn record_pointer_source(&self, round: usize, group: usize) -> Option<PacketTable> {
+        let depth = self.round_depth(round).checked_sub(2)?;
+        let record = self.packet_records.iter().find(|r| r.depth == depth && r.continue_pointer)?;
+        let table = record.table(self.batch_size);
+        (round >= 2 && self.round_depth(round - 2) == depth
+            && self.packet_group_reads(table, depth, group)
+            && self.raw_gather_site(round, group))
+            .then_some(table)
+    }
+
     /// Gather operands that come directly from a tree lookup instead of a packet.
     /// The same predicate drives representation validation and discovery.
     pub(crate) fn raw_gather_site(&self, round: usize, group: usize) -> bool {
@@ -842,7 +855,8 @@ impl ProblemSpec {
             let cap = self.deep_pointer_prefix.as_ref().map_or(self.n_groups(), |p| p[start]);
             for group in 0..self.n_groups() {
                 // A group outside the packet family has no family address to carry from.
-                let legal = self.in_family(group) && (start..end).all(|round| self.raw_gather_site(round, group));
+                let legal = (self.in_family(group) || self.record_pointer_source(start, group).is_some())
+                    && (start..end).all(|round| self.raw_gather_site(round, group));
                 if !legal {
                     continue;
                 }
@@ -1142,7 +1156,10 @@ impl ProblemSpec {
                         && self.packet_levels_for_group(levels, group) == 2
                         && self.packet_group_reads(table, table.depth, group)
                         && table.shared.is_none()
-                        && table.anchor.is_none()
+                        // Anchor words are read by ALU ops right after each packet load, which
+                        // packet_select::scratch_edges orders before the next overlapping load;
+                        // an anchor bank reads the whole packet vector and cannot overlap.
+                        && (table.anchor.is_none() || self.packet_anchor_bank(table.depth, group).is_none())
                         && table.read_prefix() == 0
                         && [table.field(0), table.field(1), table.field(2)] == [2, 0, 1]
                 });
@@ -1238,6 +1255,125 @@ impl ProblemSpec {
         Ok(())
     }
 
+    /// A record table resident in tree memory (`PacketRecord::tree_resident`) overwrites tree
+    /// words for good. Legal only when the contract may write the tree, and only over words
+    /// nothing reads after the table's setup: every visit to a level the table covers is
+    /// served without a raw tree read, every earlier setup that reads those words is emitted
+    /// before this one, and no encoded gather stages that level.
+    fn check_tree_resident_record(&self, index: usize, record: &PacketRecord, table: PacketTable) -> Result<(), String> {
+        use crate::kernel_builder::memory_contract::benchmark::TREE;
+        if !self.memory_contract.may_write(TREE) {
+            return Err(format!(
+                "tree-resident packet record at depth {} overwrites the tree; the memory contract does not allow it \
+                 (use the graded contract)", record.depth));
+        }
+        if record.offset != 0 || record.lease_values || record.tree_lease.is_some() || record.lookbehind
+            || record.shared.is_some()
+        {
+            return Err(format!("tree-resident packet record at depth {} must have offset 0 and no lease, \
+                lookbehind or shared layout", record.depth));
+        }
+        let lo = table.offset;
+        if table.read_end() > self.n_nodes {
+            return Err(format!("tree-resident packet record at depth {} reads past the tree", record.depth));
+        }
+        // Words past the table's own levels may only be padding, written back unchanged.
+        let written = lo + table.stored_words();
+        if (table.level_limit().max(lo)..written).any(|heap| !table.writes_through(heap - lo)) {
+            return Err(format!("tree-resident packet record at depth {} writes record words past its levels",
+                record.depth));
+        }
+        let hi = written.min(table.level_limit());
+        let level = |depth: usize| ((1usize << depth) - 1, (1usize << (depth + 1)) - 1);
+        let overlaps = |(a, b): (usize, usize)| a < hi && lo < b;
+        for rnd in 0..self.rounds {
+            let depth = self.round_depth(rnd);
+            if !overlaps(level(depth)) {
+                continue;
+            }
+            for g in 0..self.n_groups() {
+                if self.raw_gather_site(rnd, g) {
+                    return Err(format!(
+                        "tree-resident packet record at depth {} covers heap [{lo}, {hi}), which round {rnd} \
+                         group {g} still gathers from", record.depth));
+                }
+            }
+        }
+        if self.encoded_gather_depth.is_some_and(|depth| overlaps(level(depth))) {
+            return Err(format!("tree-resident packet record at depth {} covers the encoded gather level", record.depth));
+        }
+        for later in &self.packet_records[index + 1..] {
+            let source = later.table(self.batch_size);
+            let parents = 1usize << source.depth;
+            let band = (parents - 1, parents - 1 + source.record_words() * parents);
+            if overlaps(band) {
+                return Err(format!(
+                    "packet record at depth {} reads tree words that the tree-resident record at depth {} \
+                     overwrites; list the tree-resident record after it", later.depth, record.depth));
+            }
+        }
+        Ok(())
+    }
+
+    /// A bilinear record table (`PacketRecord::bilinear`, chain part C): placed around its
+    /// grandparent table, so it needs that table (same region, linear, no lease), every user of
+    /// it to read that table too, records that fit the region without overlapping each other
+    /// or the grandparent's, and stored blocks that touch no other table's words.
+    fn check_bilinear_record(&self, record: &PacketRecord, table: PacketTable, capacity: usize) -> Result<(), String> {
+        let placement = record.bilinear.unwrap();
+        let fail = |why: &str| Err(format!("bilinear packet record at depth {}: {why}", record.depth));
+        let Some(source) = self.packet_records.iter().find(|r| r.depth + 2 == record.depth) else {
+            return fail("needs a packet record two levels up");
+        };
+        let source_table = source.table(self.batch_size);
+        if self.family_active() {
+            return fail("not beside the packet family");
+        }
+        if record.shared.is_some() || record.lookbehind || record.tree_lease.is_some() || record.tree_resident.is_some()
+            || record.lookup != RecordLookup::Mirrored || record.anchor_users.is_some()
+            || source.shared.is_some() || source.lookbehind || source.tree_lease.is_some()
+            || source.tree_resident.is_some() || source.bilinear.is_some() || source.lease_values != record.lease_values
+            || source.anchor.is_some_and(|anchor| anchor.target_depth == record.depth)
+        {
+            return fail("needs plain mirrored records here and two levels up, in the same region, with no anchor into it");
+        }
+        if placement.source_offset != source_table.offset || placement.source_stride != source_table.stride() {
+            return fail("source_offset and source_stride must name the record table two levels up");
+        }
+        if (0..self.n_groups()).any(|g| record.uses_group(g) && !source.uses_group(g)) {
+            return fail("every user must also read the table two levels up (its address is the base)");
+        }
+        let starts = table.bilinear_starts().unwrap();
+        if starts.iter().any(|&s| s < 0) || table.read_end() > capacity {
+            return fail("records leave the region");
+        }
+        let mut ours = std::collections::BTreeSet::new();
+        for &start in &starts {
+            for field in 0..table.stride() {
+                if !ours.insert(start as usize + field) {
+                    return fail("two records overlap");
+                }
+            }
+        }
+        // Words of every other record table in this region.
+        let mut others = std::collections::BTreeSet::new();
+        for other in self.packet_records.iter().filter(|r| r.depth != record.depth) {
+            let t = other.table(self.batch_size);
+            if t.region != table.region {
+                continue;
+            }
+            match t.bilinear_starts() {
+                Some(s) => others.extend(s.iter().flat_map(|&a| (0..t.stride()).map(move |f| a as usize + f))),
+                None => others.extend(t.offset..t.offset + t.stored_words()),
+            }
+        }
+        let touched: std::collections::BTreeSet<usize> = ours.iter().map(|w| w / VLEN).collect();
+        if others.iter().any(|w| touched.contains(&(w / VLEN))) {
+            return fail("a stored block would overwrite another record table");
+        }
+        Ok(())
+    }
+
     fn check_packet_records(&self) -> Result<(), String> {
         if self.packet_records.is_empty() {
             return Ok(());
@@ -1295,6 +1431,35 @@ impl ProblemSpec {
                 }
             }
             let table = record.table(self.batch_size);
+            if record.tree_resident.is_some() {
+                self.check_tree_resident_record(i, record, table)?;
+            }
+            if record.bilinear.is_some() {
+                self.check_bilinear_record(record, table, capacity)?;
+            }
+            if let Some(count) = record.anchor_bank_count {
+                let single = record.anchor.is_some_and(|a| a.width() == 1);
+                let values_observer = self.packet_records.iter().any(|r| r.lease_values || !r.anchor_banks.is_empty())
+                    || self.encoded_gather_depth.is_some();
+                if !single || count == 0 || count > self.n_groups() || values_observer {
+                    return Err(format!("anchor_bank_count needs a single anchor, 1..=groups banks and no other \
+                        value-block tenant, at depth {}", record.depth));
+                }
+            }
+            if record.digit_flow && record.lookup != RecordLookup::Anchor {
+                return Err(format!("digit_flow needs an anchor lookup at depth {}", record.depth));
+            }
+            if record.continue_pointer_flow && !record.continue_pointer {
+                return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
+            }
+            if record.continue_pointer
+                && (table.stride() != 4 || table.read_prefix() != 0 || record.shared.is_some()
+                    || record.tree_resident.is_none()
+                    || record.depth + 2 > self.forest_height)
+            {
+                return Err(format!("continue_pointer needs an unshared tree-resident 4-word record with no \
+                    lookbehind and a level two below, at depth {}", record.depth));
+            }
             if let Some(lease) = record.tree_lease {
                 use crate::types::VLEN;
                 if !record.lease_values || (!record.lookbehind && !lease.tree_first)
@@ -1320,8 +1485,9 @@ impl ProblemSpec {
                         record.depth));
                 }
             }
-            if (table.offset < table.read_prefix() && !record.tree_lease.is_some_and(|lease| lease.tree_first))
-                || table.read_end() > capacity
+            if record.tree_resident.is_none() && record.bilinear.is_none()
+                && ((table.offset < table.read_prefix() && !record.tree_lease.is_some_and(|lease| lease.tree_first))
+                    || table.read_end() > capacity)
             {
                 return Err(format!("full vector read for packet record at depth {} escapes its {}-word input lease",
                     table.depth, capacity));
@@ -1340,6 +1506,9 @@ impl ProblemSpec {
                         return Err("encoded gather values overlap the packet record input lease".into());
                     }
                 }
+            }
+            if record.shared.is_some() && record.stride.is_some() {
+                return Err(format!("a shared packet record sets its own row width; drop stride: {record:?}"));
             }
             if record.shared.is_none() {
                 let mut fields = record.fields.to_vec();
@@ -1368,8 +1537,13 @@ impl ProblemSpec {
                     }
                 }
                 fields.sort_unstable();
-                if fields != (0..table.stride()).collect::<Vec<_>>() {
+                let width = fields.len();
+                if fields != (0..width).collect::<Vec<_>>() {
                     return Err(format!("packet record fields must cover the record exactly: {record:?}"));
+                }
+                // A padded stride only appends unread words after the record.
+                if record.stride.is_some_and(|stride| stride < width || stride > VLEN) {
+                    return Err(format!("packet record stride must be between its width {width} and {VLEN}: {record:?}"));
                 }
             }
             for other in &self.packet_records[..i] {
@@ -1379,9 +1553,13 @@ impl ProblemSpec {
                 let tree_overlap = table.tree_lease.zip(other_table.tree_lease).is_some_and(|(a, b)| {
                     a.offset < b.offset + other_table.tree_words() && b.offset < a.offset + table.tree_words()
                 });
+                // A tree-resident table lives in tree memory, apart from the index-side tables.
+                let same_space = (table.region == crate::types::MemRegion::Tree)
+                    == (other_table.region == crate::types::MemRegion::Tree);
+                let linear = record.bilinear.is_none() && other.bilinear.is_none();
                 if other.depth.abs_diff(record.depth) < depth_span
-                    || (table.offset < other.offset + other_table.input_words()
-                        && other.offset < table.offset + table.input_words())
+                    || (same_space && linear && table.offset < other_table.offset + other_table.input_words()
+                        && other_table.offset < table.offset + table.input_words())
                     || tree_overlap
                 {
                     return Err(format!("packet records overlap at depths {} and {}", other.depth, record.depth));

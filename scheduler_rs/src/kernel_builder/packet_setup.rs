@@ -17,6 +17,37 @@ pub(super) struct PacketTable {
     pub anchor: Option<PacketAnchor>,
     pub shared: Option<SharedRecord>,
     pub tree_lease: Option<TreePacketLease>,
+    /// Pad each record to this many words (`PacketRecord::stride`); `None` = natural width.
+    pub pad_stride: Option<usize>,
+    /// Records placed relative to their grandparent's record (`PacketRecord::bilinear`).
+    pub bilinear: Option<BilinearPlacement>,
+}
+
+/// Chain part C (docs/research/chain-layout-plan.md): the record of the level-d node below the
+/// level-(d-2) record at `source_offset + source_stride * P` (P its index in level order),
+/// reached by branch bits b (at d-2) and b' (at d-1, 1 on the left), starts at
+/// `source_offset + source_stride * P + strides[b] * (b' - 2)`. The emitted address is
+/// `FMA(select(b, strides[1], strides[0]), lazy | !1, p)` from the grandparent's address p
+/// (R31: `lazy | !1 = b' - 2`; R38: the address equals the placement).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BilinearPlacement {
+    pub strides: [i64; 2],
+    pub source_offset: usize,
+    pub source_stride: usize,
+}
+
+impl BilinearPlacement {
+    /// Start (region offset) of the record of level-order node `parent` at `depth`.
+    pub(super) fn start(self, depth: usize, parent: usize) -> i64 {
+        let node = (1usize << depth) - 1 + parent;
+        let child = (node - 1) / 2;
+        let grand = (child - 1) / 2;
+        let left = |n: usize| i64::from(n % 2 == 1);
+        let source = grand - ((1usize << (depth - 2)) - 1);
+        (self.source_offset + self.source_stride * source) as i64
+            + self.strides[left(child) as usize] * (left(node) - 2)
+    }
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
@@ -149,6 +180,38 @@ pub struct PacketRecord {
     pub tree_lease: Option<TreePacketLease>,
     #[serde(default)]
     pub anchor_banks: Vec<AnchorBank>,
+    /// Record stride in words, at least the record's own width (fields + anchor); the extra
+    /// words are padding. A 4-word D3 record table lets bilinear D5 placements exist
+    /// (docs/research/chain-layout-plan.md, stage 1).
+    pub stride: Option<usize>,
+    /// Store the whole table in tree memory at this heap offset (`offset` must then be 0),
+    /// overwriting tree words that only setup reads, and never restore them. Needs a memory
+    /// contract that may write the tree (graded); the 864 layout keeps its depth-7 records
+    /// there (docs/research/chain-layout-plan.md, part A).
+    pub tree_resident: Option<usize>,
+    /// Users of this table continue two levels down with a pointer computed from the record's
+    /// address instead of the index: `forest_p + node` from `p - 2 b_d - b_{d+1} + K`. Needs a
+    /// 4-word stride (heap-ordered records make the offset independent of the node) and a raw
+    /// gather two rounds after the visit (docs/research/chain-layout-plan.md, part B).
+    #[serde(default)]
+    pub continue_pointer: bool,
+    /// With `continue_pointer`: form the offset K - 2b - b' with three selects over constants
+    /// and one add (the 864 form) rather than FMA + sub + add. Each select is a SelectChoice
+    /// (flow VSELECT or one multiply_add), so the scheduler places it.
+    #[serde(default)]
+    pub continue_pointer_flow: bool,
+    /// Place records relative to the grandparent record table instead of by stride (part C).
+    pub bilinear: Option<BilinearPlacement>,
+    /// Move a single anchor into a vector through one of this many 8-word banks (the
+    /// first value blocks; group g uses bank g mod count): eight scalar stores right after the
+    /// record loads, then one vload, instead of an 8-lane ALU transpose (the 864 form). The
+    /// output stores rewrite the value blocks afterwards.
+    pub anchor_bank_count: Option<usize>,
+    /// With an anchor lookup from a single anchor: form the digit 2b + b' as
+    /// `select(b, select(b', 3, 2), b')` (the 864 form) instead of a multiply_add. Both selects
+    /// are SelectChoices (flow VSELECT or the multiply_add form), so the scheduler places them.
+    #[serde(default)]
+    pub digit_flow: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -162,10 +225,17 @@ pub enum RecordLookup {
 impl PacketRecord {
     pub(super) fn table(&self, batch_size: usize) -> PacketTable {
         PacketTable {
-            depth: self.depth, levels: if self.shared.is_some() { 3 } else { 2 }, offset: self.offset, aligned: false,
+            depth: self.depth, levels: if self.shared.is_some() { 3 } else { 2 },
+            offset: self.tree_resident.unwrap_or(self.offset), aligned: false,
             fields: self.fields, anchor: self.anchor, shared: self.shared, lookbehind: self.lookbehind,
-            region: if self.lease_values { MemRegion::InputStorage { batch_size } } else { MemRegion::Indices },
+            region: match (self.tree_resident, self.lease_values) {
+                (Some(_), _) => MemRegion::Tree,
+                (None, true) => MemRegion::InputStorage { batch_size },
+                (None, false) => MemRegion::Indices,
+            },
             tree_lease: self.tree_lease,
+            pad_stride: self.stride,
+            bilinear: self.bilinear,
         }
     }
 
@@ -184,8 +254,21 @@ impl PacketTable {
         1 << self.depth
     }
 
-    fn record_words(self) -> usize {
+    pub(super) fn record_words(self) -> usize {
         if self.shared.is_some() { 15 } else { (1 << self.levels) - 1 }
+    }
+
+    /// Heap words from this one on belong to levels the table does not hold.
+    pub(super) fn level_limit(self) -> usize {
+        (1 << (self.depth + self.levels)) - 1
+    }
+
+    /// A padding word of a tree-resident table that lies on a level the table does not hold
+    /// (a deeper node another round still reads): setup writes the tree's own word back.
+    pub(super) fn writes_through(self, word: usize) -> bool {
+        let natural = self.record_words() + self.anchor.map_or(0, PacketAnchor::width);
+        self.region == MemRegion::Tree && self.tree_lease.is_none() && self.shared.is_none()
+            && word % self.stride() >= natural && self.offset + word >= self.level_limit()
     }
 
     pub fn stride(self) -> usize {
@@ -193,6 +276,8 @@ impl PacketTable {
             layout.row_words
         } else if self.aligned {
             VLEN
+        } else if let Some(stride) = self.pad_stride {
+            stride
         } else {
             self.record_words() + self.anchor.map_or(0, PacketAnchor::width)
         }
@@ -210,7 +295,16 @@ impl PacketTable {
         if self.lookbehind { VLEN - self.stride() } else { 0 }
     }
 
+    /// Region offsets of every record start of a bilinear table.
+    pub(super) fn bilinear_starts(self) -> Option<Vec<i64>> {
+        let placement = self.bilinear?;
+        Some((0..self.parents()).map(|parent| placement.start(self.depth, parent)).collect())
+    }
+
     pub fn read_end(self) -> usize {
+        if let Some(starts) = self.bilinear_starts() {
+            return (starts.iter().max().unwrap() + VLEN as i64) as usize;
+        }
         if self.shared.is_some() {
             self.offset + self.stored_words()
         } else {
@@ -230,6 +324,10 @@ impl PacketTable {
     }
 
     pub(super) fn storage_at(self, word: usize) -> (MemRegion, usize) {
+        if let Some(placement) = self.bilinear {
+            let start = placement.start(self.depth, word / self.stride());
+            return (self.region, (start + (word % self.stride()) as i64) as usize);
+        }
         if let Some(lease) = self.tree_lease {
             let boundary = lease.first_parent * self.stride();
             match (lease.tree_first, word < boundary) {
@@ -269,6 +367,13 @@ impl PacketTable {
             return MemLocation {
                 region: MemRegion::SplitPacket { batch_size, tree_start, tree_end },
                 offset: MemOffset::Range { lo, hi }, width,
+            };
+        }
+        if let Some(starts) = self.bilinear_starts() {
+            return MemLocation {
+                region: self.region,
+                offset: MemOffset::Range { lo: *starts.iter().min().unwrap(), hi: starts.iter().max().unwrap() + 1 },
+                width,
             };
         }
         let lo = self.start_offset();
@@ -402,14 +507,39 @@ impl SsaTickTockKernelBuilder {
 
         let shared_fields = table.shared.map(SharedRecord::field_map);
         let mut saved = Vec::with_capacity(table.tree_words() / VLEN);
-        for offset in (0..table.stored_words()).step_by(VLEN) {
+        // (block, table word of each lane): a linear table stores its words in order; a
+        // bilinear table stores the aligned blocks that hold its records, other lanes zero
+        // (`check_bilinear_record` keeps those blocks clear of every other table).
+        let blocks: Vec<(usize, [Option<usize>; VLEN])> = if let Some(starts) = table.bilinear_starts() {
+            let mut blocks = std::collections::BTreeMap::<usize, [Option<usize>; VLEN]>::new();
+            for (parent, &start) in starts.iter().enumerate() {
+                for field in 0..table.stride() {
+                    let position = start as usize + field;
+                    blocks.entry(position / VLEN * VLEN).or_insert([None; VLEN])[position % VLEN] =
+                        Some(parent * table.stride() + field);
+                }
+            }
+            blocks.into_iter().collect()
+        } else {
+            (0..table.stored_words()).step_by(VLEN)
+                .map(|offset| (offset, std::array::from_fn(|i| Some(offset + i)))).collect()
+        };
+        for (offset, block_words) in blocks {
             let (packet_block, lanes) = self.emit.fresh_vector_group();
             for (i, lane) in lanes.iter().copied().enumerate() {
-                let word = offset + i;
+                let Some(word) = block_words[i] else {
+                    self.emit.emit_alu_into(Opcode::Xor, mask, mask, lane);
+                    continue;
+                };
                 let parent = word / table.stride();
                 let field = word % table.stride();
                 let pointer = table.anchor.and_then(|anchor| anchor.target_child(field));
-                if let Some((target, child)) = target.zip(pointer) {
+                if table.writes_through(word) {
+                    let heap = (table.offset + word) as i64;
+                    let address = self.emit.emit_add_imm(forest, heap);
+                    self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Tree, heap, heap + 1));
+                    self.emit.emit_load_into(address, lane);
+                } else if let Some((target, child)) = target.zip(pointer) {
                     let (region, offset) = target.storage_at(target.stride() * (4 * parent + child));
                     let offset = offset as i64 - target.read_prefix() as i64;
                     let constant = self.emit.emit_const_choice(offset);
@@ -428,7 +558,7 @@ impl SsaTickTockKernelBuilder {
             if table.depth == 3 && !self.config.spec.shallow_scratch_groups.is_empty() {
                 self.ctx.shallow_packet_words.extend(lanes);
             }
-            let (region, offset) = table.storage_at(offset);
+            let (region, offset) = if table.bilinear.is_some() { (table.region, offset) } else { table.storage_at(offset) };
             let base = self.packet_storage_base(region);
             let address = if offset == 0 {
                 base
@@ -437,7 +567,8 @@ impl SsaTickTockKernelBuilder {
                 self.emit.emit_alu(Opcode::Add, base, off)
             };
             let location = MemLocation::block(region, offset as i64, VLEN as u32);
-            if region == MemRegion::Tree {
+            // A tree lease saves the words it borrows; a tree-resident table never restores.
+            if region == MemRegion::Tree && table.tree_lease.is_some() {
                 self.emit.set_next_mem_loc(location);
                 let original = self.emit.emit_vload(address);
                 saved.push((offset, address, original));
