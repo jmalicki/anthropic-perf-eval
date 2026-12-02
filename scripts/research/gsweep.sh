@@ -24,7 +24,7 @@ for g in $GS; do
   lb=$(python3 -c "import json;print(json.load(open('$d/ti_lp.json'))['lp_bound'])")
   echo "lb $lb"
   cd $ME
-  uv run python scripts/research/make_variant.py $d/open-dom.pb $d/dom.lb.pb --lb $lb | tail -1
+  uv run python scripts/research/make_variant.py $d/open-dom.pb $d/dom.lb.pb --variants ${VARIANTS:-no-capacity-load} --lb $lb | tail -1
   uv run python scripts/research/cpsat_plain.py $d/dom.lb.pb --preset prod --dtime $DT --workers 4 --wall 3600 \
     --report $d/dom.json --save-solution $d/dom.sol.json 2>&1 | tail -2 | sed 's/"model": "[^"]*", //' | cut -c1-420
 done

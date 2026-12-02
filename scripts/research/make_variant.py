@@ -61,6 +61,10 @@ def main() -> None:
         notes.append(f"{n} lane-order rows")
     if "no-scratch" in vs:
         notes.append(f"dropped {drop_named_constraints(m, ('cumul_scratch',))} scratch cumulative")
+    if "no-capacity-load" in vs:
+        # capacity_load is a redundant row; before #297 it over-counted constants that need no load
+        # and could cut valid schedules. Neutralising it only removes that (possibly invalid) cut.
+        notes.append(f"neutralised {drop_named_constraints(m, ('capacity_load',))} capacity_load row")
     if "merge-valu-alu" in vs:
         # RELAXATION: one cumulative of capacity 6*8 + 12 = 60 lane-slots, a vector op demanding 8 and a
         # scalar lane 1, replaces the VALU and ALU cumulatives (every schedule of the model satisfies it).
