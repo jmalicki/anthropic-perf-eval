@@ -1226,10 +1226,11 @@ def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
             m = lw[mode]
             late = f", {len(m['late'])} live-outs later than the 895's first use" if m.get("late") else ""
             met = " (met)" if m["cycles"] == m["lower_bound"] else ""
-            return Program(
-                m["cycles"],
-                m["issues"],
+            return Program.from_bundles(
+                m["bundles"],
+                ctx,
                 m["checked"],
+                cycles=m["cycles"],
                 note=f"{lw['lanes']} arithmetic lanes; {lw['note']}; bound {m['lower_bound']}{met}{late}",
             )
 
@@ -1345,10 +1346,11 @@ def _setup_pairs_build(ctx: Context) -> Outcome:
     def prog(name):
         lw = lows[name]
         m = lw["lane-bound"]
-        return Program(
-            m["cycles"],
-            m["issues"],
+        return Program.from_bundles(
+            m["bundles"],
+            ctx,
             m["checked"],
+            cycles=m["cycles"],
             note=f"{lw['lanes']} arithmetic lanes; {lw['note']}; bound {m['lower_bound']}",
         )
 
@@ -1537,6 +1539,7 @@ annotate(
     fix="overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287)",
 )
 annotate("nwa-loaded/", fix="R29 bilinear address, R31 signed offset, R33")
+annotate("setup/", owner="NW-B", fix="per-constant vector-constant choice in CP-SAT (#290, #293)")
 for _name, _rung in RUNGS.items():
     if "/generic-vs-" in _name:
         _rung.fix = "Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan)"

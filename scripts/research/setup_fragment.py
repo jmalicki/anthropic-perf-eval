@@ -1178,6 +1178,7 @@ def evaluate(lowering, window, expected, deadlines=None, cpsat=False):
             "optimal": s.makespan == s.lower_bound,
             "bound_parts": s.bound_parts,
             "issues": issue_counts(bundles),
+            "bundles": bundles,  # the executed program (the ladder checks it against the machine)
             "scratch_words": words,
             "late": sorted(
                 v for v, c in s.ready_by.items() if deadlines and c > deadlines.get(lowering.live_outs[v], 10**9)
