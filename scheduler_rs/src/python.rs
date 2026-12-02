@@ -801,9 +801,12 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 "valu" => crate::kernel_builder::ssa_greedy::SelectOverflow::Valu {
                     limit: greedy_select_overflow_limit,
                 },
+                "valu2" => crate::kernel_builder::ssa_greedy::SelectOverflow::Valu2 {
+                    limit: greedy_select_overflow_limit,
+                },
                 other => {
                     return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                        "Invalid greedy_select_overflow '{}': must be 'never' or 'valu'",
+                        "Invalid greedy_select_overflow '{}': must be 'never', 'valu' or 'valu2'",
                         other
                     )))
                 }
