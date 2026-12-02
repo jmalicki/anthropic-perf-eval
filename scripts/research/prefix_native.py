@@ -121,7 +121,7 @@ def options_for(variant: str, groups: int, rounds: int) -> tuple[dict, object]:
         from solver.emission_plan import expand_plan
 
         return truncated_recipe(groups, rounds), expand_plan(truncated_plan(groups, rounds), rounds, groups, 10)
-    opts = dict(BASE)
+    opts: dict = dict(BASE)
     if variant in ("base-graded", "base-transforms"):
         opts["memory_contract"] = "graded"
     if variant == "base-transforms":
@@ -137,7 +137,7 @@ def build(groups: int, rounds: int, variant: str, out: Path, solver: NativeCpsat
     opts, plan = options_for(variant, groups, rounds)
     stem = f"h10-b{8 * groups}-r{rounds}-{variant}"
     ssa, kernel = out / f"{stem}.ssa.json", out / f"{stem}.kernel.json"
-    extra = {"emission_plan": plan} if plan is not None else {}
+    extra: dict = {"emission_plan": plan} if plan is not None else {}
     instrs, stats = build_kernel_with_args(
         forest_height=10,
         batch_size=8 * groups,

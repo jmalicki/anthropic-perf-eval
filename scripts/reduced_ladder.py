@@ -2150,6 +2150,12 @@ FAMILY_NOTES = {
         "throughput-bound. A batch-slice verdict therefore compares per-group dependence depth plus setup, not "
         "the work-lane gap that separates 895 from 880 at full size."
     ),
+    "round-prefix": (
+        "Reproduce the full-model CP-SAT comparison with "
+        "`uv run python -m scripts.reduced_ladder --family round-prefix --native-cpsat 10`. "
+        "The native and reference solves each have a budget of 10 deterministic time units and use four workers. "
+        "The native builds use the makespan objective, checked symmetry rows and every capacity constraint group."
+    ),
     "public-fragment": (
         "Retained slices of public tapes replayed in their original bundles. Their spans are not compacted "
         "programs and are never compared."
