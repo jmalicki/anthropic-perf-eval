@@ -246,8 +246,10 @@ def joint_bound(rows: dict[str, int]) -> tuple[int, int]:
         ),
         default=0,
     )
-    best = (math.inf, 0)
-    for x in range(total + 1):
+    if total < 0:
+        raise ValueError(f"negative predicted SelectChoice count {total}")
+
+    def bound_for(x: int) -> tuple[int, int]:
         bound = rest
         for key, n in rows.items():
             e, t, u = key.split(":")
@@ -259,8 +261,9 @@ def joint_bound(rows: dict[str, int]) -> tuple[int, int]:
                 bound = max(bound, t + u + math.ceil((n + 8 * max(0, x - (total - s))) / 60))
             else:
                 bound = max(bound, t + u + n + max(0, s - x))
-        best = min(best, (bound, x))
-    return best
+        return bound, x
+
+    return min(bound_for(x) for x in range(total + 1))
 
 
 def load_json(path):
@@ -343,19 +346,21 @@ def add_offer(table: dict, name: str, ssa_path: str, kernel_path: str | None = N
     }
 
 
-def predict(table: dict, literals: set, sites: list) -> dict[str, int]:
+def predict(table: dict, literals: set, sites: list, *, records=(), banks_off=()) -> dict[str, int]:
+    """Evaluate the calibrated rows of a concrete implementation assignment."""
     rows = collections.Counter(table["base"])
-    for g in literals:
-        for k, v in table["coef"].get(g, {}).items():
-            rows[k] += v
+    selected = collections.Counter(literals)
+    selected.update(f"site:{r}" for r, _ in sites)
+    selected.update(f"record:d{d}" for d, _ in records)
+    selected["bank_off"] = len(banks_off)
+    for name, count in selected.items():
+        if count:
+            for key, delta in table["coef"].get(name, {}).items():
+                rows[key] += count * delta
     for name, d in table["interactions"].items():
         a, b = name.split("+")
         if a in literals and b in literals:
-            for k, v in d.items():
-                rows[k] += v
-    for r, _ in sites:
-        for k, v in table["coef"].get(f"site:{r}", {}).items():
-            rows[k] += v
+            rows.update(d)
     return dict(rows)
 
 
@@ -371,7 +376,7 @@ def solve(
     memory_contract: str = "graded",
 ) -> list[dict]:
     """Minimise the valid row bound over all literals; return the `top` best distinct
-    assignments (no-good cuts exclude ones already returned: dominated by construction)."""
+    assignments. Each cut excludes exactly one previously returned implementation."""
     from ortools.sat.python import cp_model
 
     rows_keys = sorted(
@@ -455,11 +460,11 @@ def solve(
                     m.Add(extra >= sel - xs)
                     expr = expr + extra
             m.Add(CAP[e] * (T - int(t) - int(u)) >= expr)
+        # Only primary decisions distinguish implementations. Excluding a global/site
+        # prefix would also discard every other record layout and bank mask sharing it.
+        decisions = [*x.values(), *o.values(), *rec.values(), *bank.values()]
         for cut in cuts:
-            m.AddBoolOr(
-                [x[g].Not() if cut["g"][g] else x[g] for g in x]
-                + [o[s].Not() if s in cut["s"] else o[s] for s in SITES]
-            )
+            m.AddBoolOr([var.Not() if value else var for var, value in zip(decisions, cut, strict=True)])
         m.Minimize(T)
         solver = cp_model.CpSolver()
         solver.parameters.num_workers = 1
@@ -470,7 +475,9 @@ def solve(
         g = {k: bool(solver.Value(v)) for k, v in x.items()}
         s = {k for k, v in o.items() if solver.Value(v)}
         lits = {k for k, v in g.items() if v}
-        pred = predict(table, lits, sorted(s))
+        records = sorted(k for k, v in rec.items() if solver.Value(v))
+        banks_off = sorted(k for k, v in bank.items() if not solver.Value(v))
+        pred = predict(table, lits, sorted(s), records=records, banks_off=banks_off)
         bound, row = row_bound({k: v for k, v in pred.items() if not k.startswith("cert")})
         jb, jx = joint_bound(pred)
         restricted = [RESTRICTIONS[n] for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
@@ -490,12 +497,13 @@ def solve(
                 "predicted_rows_bound": bound,
                 "predicted_binding_row": row,
                 "cert_estimate": row_bound({k: v for k, v in pred.items() if k.startswith("cert")})[0],
-                "records": sorted(k for k, v in rec.items() if solver.Value(v)),
+                "records": records,
+                "banks_off": banks_off,
                 "optimal_for_restricted_model": status == cp_model.OPTIMAL,
                 "uncalibrated_fixed": restricted,
             }
         )
-        cuts.append({"g": g, "s": s})
+        cuts.append([solver.Value(var) for var in decisions])
     return results
 
 
@@ -638,6 +646,8 @@ def main() -> int:
     c.add_argument("ssa")
     c.add_argument("--literals", default="")
     c.add_argument("--sites", default="", help="r:g,r:g,...")
+    c.add_argument("--records", default="", help="selected record depth:group pairs, comma-separated")
+    c.add_argument("--banks-off", default="", help="disabled bank groups, comma-separated")
     k = sub.add_parser("calibrate", help="build the probes (needs a build slot) and write table.json")
     k.add_argument("--out", type=Path, required=True)
     k.add_argument("--plan", type=Path, default=Path("docs/studies/stage1-portable-address-902-plan.json"))
@@ -697,7 +707,9 @@ def main() -> int:
         table = json.loads(Path(args.table).read_text())
         lits = set(filter(None, args.literals.split(",")))
         sites = [tuple(map(int, x.split(":"))) for x in filter(None, args.sites.split(","))]
-        pred = predict(table, lits, sites)
+        records = [tuple(map(int, x.split(":"))) for x in filter(None, args.records.split(","))]
+        banks_off = list(map(int, filter(None, args.banks_off.split(","))))
+        pred = predict(table, lits, sites, records=records, banks_off=banks_off)
         got = graph_rows(load_json(args.ssa))
         keys = set(pred) | set(got)
         off = {k: got.get(k, 0) - pred.get(k, 0) for k in keys if got.get(k, 0) != pred.get(k, 0)}
