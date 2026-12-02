@@ -252,9 +252,15 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
         raise ValueError("scheduler JSON lacks ssa_ops/vector_group_lanes; regenerate it with the "
                          "current scheduler_rs (--output-json)")
     groups = {int(k): v for k, v in sched["vector_group_lanes"].items()}
+    assembled_live_ins = {
+        group
+        for group, lanes in groups.items()
+        if group in live_in_width and group not in outer_def and all(lane in outer_def for lane in lanes)
+    }
     lane_of: dict[int, tuple[int, int]] = {}
     for group, lanes in groups.items():
-        if group in def_op or group in live_in_width or group in outer_def:  # read group: lane = slice
+        if group not in assembled_live_ins and (group in def_op or group in live_in_width or group in outer_def):
+            # Read group: each lane is a slice of an input or a vector definition.
             for k, lane in enumerate(lanes):
                 lane_of[lane] = (group, k)
 
@@ -287,6 +293,8 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
             result = compute(outer_def[vid])
             for k, tid in enumerate(result):
                 out.names.setdefault(tid, f"v{vid}[{k}] (outside the cut)" if len(result) > 1 else f"v{vid} (outside)")
+        elif vid in assembled_live_ins:
+            result = [value(lane)[0] for lane in groups[vid]]
         elif vid in live_in_width:  # cut sub-program: an input in scratch at the start
             result = [terms.live_in(vid, k) for k in range(live_in_width[vid])]
             for k, tid in enumerate(result):
