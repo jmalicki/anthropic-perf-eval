@@ -11,7 +11,7 @@ read from this process's output by the caller):
     base-transforms  base-graded plus the load/constant transforms the 891 recipe uses that apply
                      at any shape: header-read, coalesce-loads, vector-constants, pure-cse,
                      pointer-increments
-    recipe891        the 891 recipe (~/.cache/anthropic-perf-eval/frontier/891/options.json, the
+    recipe891        the 891 recipe (docs/studies/recipe891-options.json, the
                      902 Stage 1 plan) truncated to k rounds and G groups: per-round prefixes cut
                      to k, group counts capped at G, strided selects outside the shape dropped,
                      shallow packets only at complete D3/D4 visits, the packet band's features
@@ -37,7 +37,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-RECIPE_891 = Path.home() / ".cache/anthropic-perf-eval/frontier/891/options.json"
+# The 891 kernel's build options (W2, 2026-12-01), copied from the frontier cache into the repo.
+RECIPE_891 = ROOT / "docs/studies/recipe891-options.json"
 PLAN_902 = ROOT / "docs/studies/stage1-portable-address-902-plan.json"
 VARIANTS = ("base", "base-graded", "base-transforms", "recipe891")
 BASE = {

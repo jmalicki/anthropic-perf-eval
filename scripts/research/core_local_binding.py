@@ -1,4 +1,5 @@
 """Jointly retime issue and switch arithmetic encodings near a shift-core boundary."""
+
 from __future__ import annotations
 
 import argparse
@@ -113,8 +114,9 @@ def expand(graph: Graph, local: set[int], site_slots: Iterable, direct: bool) ->
 
 def core_windows(report, source_ticks, side, radius, other_radius):
     core = next(row["support"] for row in report["rounds"] if row["mode"] == "cut_core")
-    ticks = {name: Counter(item["source_tick"] for item in core if item["side"] == name)
-             for name in ("earlier", "later")}
+    ticks = {
+        name: Counter(item["source_tick"] for item in core if item["side"] == name) for name in ("earlier", "later")
+    }
 
     def window(name, width):
         tick = ticks[name].most_common(1)[0][0]
@@ -127,8 +129,19 @@ def core_windows(report, source_ticks, side, radius, other_radius):
     return center, sorted(windows)
 
 
-def schedule(binding: BindingGraph, local: set[int], center: int, source_ticks: int, horizon: int,
-             slack: int, seconds: float, *, require_rebind=False, keep_counts=False, explain=False):
+def schedule(
+    binding: BindingGraph,
+    local: set[int],
+    center: int,
+    source_ticks: int,
+    horizon: int,
+    slack: int,
+    seconds: float,
+    *,
+    require_rebind=False,
+    keep_counts=False,
+    explain=False,
+):
     graph = binding.graph
     groups = condense(graph)
     ticks = [graph.ops[members[0]].cycle for members in groups.members]
@@ -224,9 +237,14 @@ def schedule(binding: BindingGraph, local: set[int], center: int, source_ticks: 
     solver.parameters.max_time_in_seconds = seconds
     solver.parameters.num_workers = 1 if explain else 8
     status = solver.solve(model)
-    report = {"status": solver.status_name(status), "seconds": solver.wall_time,
-              "variables": len(model.proto.variables), "constraints": len(model.proto.constraints),
-              "viable_packings": dict(viable), "movable_groups": sum(a != b for a, b in zip(lo, hi))}
+    report = {
+        "status": solver.status_name(status),
+        "seconds": solver.wall_time,
+        "variables": len(model.proto.variables),
+        "constraints": len(model.proto.constraints),
+        "viable_packings": dict(viable),
+        "movable_groups": sum(a != b for a, b in zip(lo, hi)),
+    }
     if status == cp_model.MODEL_INVALID:
         raise RuntimeError(solver.solution_info())
     if status == cp_model.INFEASIBLE and explain:
@@ -260,13 +278,17 @@ def schedule(binding: BindingGraph, local: set[int], center: int, source_ticks: 
             code[tick].setdefault(engine, []).append(list(slot))
             if packing is not None:
                 chosen.append((tick, packing))
-    report["new_packings"] = [{"tick": t, "slot": p.slot, "source": p.source,
-                               "original_ticks": [graph.ops[i].cycle for i in p.atoms]}
-                              for t, p in chosen if p.source != "incumbent"]
+    report["new_packings"] = [
+        {"tick": t, "slot": p.slot, "source": p.source, "original_ticks": [graph.ops[i].cycle for i in p.atoms]}
+        for t, p in chosen
+        if p.source != "incumbent"
+    ]
     kept = {packing for _, packing in chosen}
-    lowerings = [{"slot": p.slot, "source_tick": graph.ops[p.atoms[0]].cycle,
-                  "scalar_ticks": [issue[i] for i in p.atoms]}
-                 for p in binding.packings if p.source == "incumbent" and p not in kept]
+    lowerings = [
+        {"slot": p.slot, "source_tick": graph.ops[p.atoms[0]].cycle, "scalar_ticks": [issue[i] for i in p.atoms]}
+        for p in binding.packings
+        if p.source == "incumbent" and p not in kept
+    ]
     report["lowered_packs"] = len(lowerings)
     report["lowerings"] = lowerings
     decode(code, split_binary=False)
@@ -276,8 +298,10 @@ def schedule(binding: BindingGraph, local: set[int], center: int, source_ticks: 
 def counters(code):
     ops = decode(code, split_binary=False)
     issues = Counter(op.engine for op in ops)
-    return dict(issues) | {"arith_lanes": issues["alu"] + VLEN * issues["valu"],
-                           "scratch_words": 1 + max(w for op in ops for w in (*op.reads, *op.writes))}
+    return dict(issues) | {
+        "arith_lanes": issues["alu"] + VLEN * issues["valu"],
+        "scratch_words": 1 + max(w for op in ops for w in (*op.reads, *op.writes)),
+    }
 
 
 def main():
@@ -306,9 +330,12 @@ def main():
     cut = json.loads(args.cut_report.read_bytes())
     if digest != cut["tape_sha256"] or cut["header_words"] != [args.header]:
         raise ValueError("cut report must refer to this tape and header")
-    if (not len(code) - 1 <= args.horizon <= len(code) or
-            min(args.radius, args.other_radius, args.slack) < 0 or args.seconds <= 0
-            or not math.isfinite(args.seconds)):
+    if (
+        not len(code) - 1 <= args.horizon <= len(code)
+        or min(args.radius, args.other_radius, args.slack) < 0
+        or args.seconds <= 0
+        or not math.isfinite(args.seconds)
+    ):
         p.error("expected nonnegative windows, a positive solve limit and the source horizon or one fewer")
     if "relaxed_scratch" in kernel:
         raise ValueError("expected physical scratch addresses")
@@ -329,11 +356,29 @@ def main():
     meta = MemLayout.from_metadata(kernel)
     layout = meta if args.header == 7 else ExtendedHeader(meta.forest_height, meta.batch_size, meta.rounds)
     binding = expand(lift_tape(code, [layout]), local, sites, args.direct)
-    candidate, result = schedule(binding, local, center, len(code), args.horizon, args.slack, args.seconds,
-                                 require_rebind=args.require_rebind, keep_counts=args.keep_counts, explain=args.explain)
-    report = {"tape_sha256": digest, "header": args.header, "horizon": args.horizon, "phase_tick": center,
-              "source_windows": windows, "shift_slack": args.slack, "source_counts": counters(code),
-              "packings": dict(Counter(pack.source for pack in binding.packings)), **result}
+    candidate, result = schedule(
+        binding,
+        local,
+        center,
+        len(code),
+        args.horizon,
+        args.slack,
+        args.seconds,
+        require_rebind=args.require_rebind,
+        keep_counts=args.keep_counts,
+        explain=args.explain,
+    )
+    report = {
+        "tape_sha256": digest,
+        "header": args.header,
+        "horizon": args.horizon,
+        "phase_tick": center,
+        "source_windows": windows,
+        "shift_slack": args.slack,
+        "source_counts": counters(code),
+        "packings": dict(Counter(pack.source for pack in binding.packings)),
+        **result,
+    }
     if candidate is not None:
         report["candidate_sha256"] = tape_key(candidate)
         report["frame_replay"] = check_frame(candidate, layout, [123, 9241])

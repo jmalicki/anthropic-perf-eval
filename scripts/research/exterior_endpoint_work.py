@@ -13,8 +13,13 @@ from scripts.research.whole_tape_ownership import observe, physical, read
 
 def without_successor(ledger, issued, exports=(), *, active_only=False):
     edges = ledger.capture["parents"] if active_only else ledger.parents
-    strict = {source[:3] for dest, parents in edges.items() if dest[:3] in issued
-              for source in parents if source[:3] in issued and source[0] < dest[0]}
+    strict = {
+        source[:3]
+        for dest, parents in edges.items()
+        if dest[:3] in issued
+        for source in parents
+        if source[:3] in issued and source[0] < dest[0]
+    }
     strict.update(physical(exports))
     return {site for site in issued - strict if site[1] in {"alu", "valu"}}
 
@@ -32,8 +37,12 @@ def run(donor, woven, cuts, startups, *, r4=None, late_repair=False):
             native_observed = observe(woven, 895, seed, h)
             retired = set(map(tuple, arm["native_deep_issues"]))
             retired.update(membership(arm, "released_original", i))
-            retired.update(tuple(site) for group in startup["membership"] if int(group["mask"], 16) >> i & 1
-                           for site in group["issues"])
+            retired.update(
+                tuple(site)
+                for group in startup["membership"]
+                if int(group["mask"], 16) >> i & 1
+                for site in group["issues"]
+            )
             r4_row = r4.get((seed, h), {})
             extra_r4 = {tuple(slot["issue"]) for slot in r4_row.get("retired_issues", ())}
             if r4_row.get("additional_mask_broadcast"):
@@ -59,8 +68,9 @@ def run(donor, woven, cuts, startups, *, r4=None, late_repair=False):
                 public -= set().union(*origins.values())
             kept_adapter_inputs = set(map(tuple, startup["held_adapter_producers"]))
             bridged = {node for node in native_observed.parents if node[:3] in kept_adapter_inputs}
-            public_operands = {p for node, parents in donor_observed.parents.items()
-                               if node[:3] in public for p in parents}
+            public_operands = {
+                p for node, parents in donor_observed.parents.items() if node[:3] in public for p in parents
+            }
             for cell, tails in donor_observed.capture["tails"].items():
                 if tails & public_operands:
                     # For D8/D9 the new restoration is a strict later user of
@@ -85,19 +95,25 @@ def run(donor, woven, cuts, startups, *, r4=None, late_repair=False):
             slack = startup["trials"][i]["remaining"]["arith"] + work(extra_r4)["arith"] - frame_cost
             if slack != 51600 - arithmetic:
                 raise ValueError("strict successor census and startup price disagree")
-            yield {"seed": seed, "header": h, "priced_arithmetic": arithmetic,
-                   "native_without_known_successor": work(uncertain_native)["arith"],
-                   "donor_without_known_successor": work(uncertain_donor)["arith"],
-                   "donor_without_known_active_successor": work(inactive_donor)["arith"],
-                   "active_only_last_bundle_idle": max(0, 60 - work(uncertain_native)["arith"]
-                                                      - work(inactive_donor)["arith"] - 14),
-                   "unbound_literal_arithmetic": 14, "late_frame_arithmetic": frame_cost,
-                   "max_last_bundle_arithmetic": available,
-                   "minimum_last_bundle_idle": 60 - available,
-                   "slack_after_last_bundle": slack - (60 - available),
-                   "shortfall_at_860": max(0, 60 - available - slack),
-                   "native_unclassified_issues": sorted(uncertain_native),
-                   "donor_unclassified_issues": sorted(uncertain_donor)}
+            yield {
+                "seed": seed,
+                "header": h,
+                "priced_arithmetic": arithmetic,
+                "native_without_known_successor": work(uncertain_native)["arith"],
+                "donor_without_known_successor": work(uncertain_donor)["arith"],
+                "donor_without_known_active_successor": work(inactive_donor)["arith"],
+                "active_only_last_bundle_idle": max(
+                    0, 60 - work(uncertain_native)["arith"] - work(inactive_donor)["arith"] - 14
+                ),
+                "unbound_literal_arithmetic": 14,
+                "late_frame_arithmetic": frame_cost,
+                "max_last_bundle_arithmetic": available,
+                "minimum_last_bundle_idle": 60 - available,
+                "slack_after_last_bundle": slack - (60 - available),
+                "shortfall_at_860": max(0, 60 - available - slack),
+                "native_unclassified_issues": sorted(uncertain_native),
+                "donor_unclassified_issues": sorted(uncertain_donor),
+            }
 
 
 def main():
@@ -118,8 +134,10 @@ def main():
     r4 = None
     if args.r4:
         r4 = json.loads(gzip.decompress(args.r4.read_bytes()))
-        if (r4["ownership_sha256"] != hashlib.sha256(args.ownership.read_bytes()).hexdigest()
-                or r4["startup_sha256"] != hashlib.sha256(args.startup.read_bytes()).hexdigest()):
+        if (
+            r4["ownership_sha256"] != hashlib.sha256(args.ownership.read_bytes()).hexdigest()
+            or r4["startup_sha256"] != hashlib.sha256(args.startup.read_bytes()).hexdigest()
+        ):
             raise ValueError("R4 receipt names a different paid trial")
     print(json.dumps(list(run(donor, woven, cuts, startup, r4=r4, late_repair=args.late_repair)), indent=2))
 

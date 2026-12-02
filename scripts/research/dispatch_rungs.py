@@ -219,10 +219,14 @@ class Consts:
 def table_load(consts, table):
     """3 VLOADs of the 24 record words P-21 .. P+2 into table .. table+23 (record k at table + 21 - 3k)."""
     a0, a1, a2 = P_WORD + 1, P_WORD + 2, P_WORD + 3
-    ops = [("alu", ("-", a0, P_WORD, consts.scalar(21))),
-           ("alu", ("-", a1, P_WORD, consts.scalar(13))),
-           ("alu", ("-", a2, P_WORD, consts.scalar(5))),
-           ("load", ("vload", table, a0)), ("load", ("vload", table + 8, a1)), ("load", ("vload", table + 16, a2))]
+    ops = [
+        ("alu", ("-", a0, P_WORD, consts.scalar(21))),
+        ("alu", ("-", a1, P_WORD, consts.scalar(13))),
+        ("alu", ("-", a2, P_WORD, consts.scalar(5))),
+        ("load", ("vload", table, a0)),
+        ("load", ("vload", table + 8, a1)),
+        ("load", ("vload", table + 16, a2)),
+    ]
     return ops
 
 
@@ -247,8 +251,10 @@ def build_861_dispatch(groups, children="scratch"):
     for g in range(groups):
         inp = group_inputs(g)
         k1, k = TMP_BASE + 32 + 32 * g, TMP_BASE + 40 + 32 * g
-        ops += [("valu", ("multiply_add", k1, inp["b0"], two_v, inp["b1"])),
-                ("valu", ("multiply_add", k, k1, two_v, inp["b2"]))]
+        ops += [
+            ("valu", ("multiply_add", k1, inp["b0"], two_v, inp["b1"])),
+            ("valu", ("multiply_add", k, k1, two_v, inp["b2"])),
+        ]
         keys[g] = k
     # Target of pair j (lanes 2j, 2j+1) = family base + 16 k[2j] + 2 k[2j+1]: lane 2j of
     # t = 2 k[+1] + (16 k + bases). The family bases depend on the prologue length, which
@@ -262,8 +268,10 @@ def build_861_dispatch(groups, children="scratch"):
         for g in range(groups):
             bases = [family_pc[(g, lane // 2)] if lane % 2 == 0 else 0 for lane in range(8)]
             u, t = TMP_BASE + 48 + 32 * g, TMP_BASE + 56 + 32 * g
-            target_ops += [("valu", ("multiply_add", u, keys[g], sixteen_v, consts.vector(bases, slot=g))),
-                           ("valu", ("multiply_add", t, keys[g] + 1, two_v, u))]
+            target_ops += [
+                ("valu", ("multiply_add", u, keys[g], sixteen_v, consts.vector(bases, slot=g))),
+                ("valu", ("multiply_add", t, keys[g] + 1, two_v, u)),
+            ]
             tvec[g] = t
         code = list_schedule(list(ops) + target_ops)
         code = append_jump(code, ("jump_indirect", tvec[0]), ready_cycle(code, [tvec[0]]))
@@ -274,8 +282,11 @@ def build_861_dispatch(groups, children="scratch"):
     out = OUT_BASE
     ports = {}
     for g in range(groups):
-        ports[g] = {"x": [out + l for l in range(8)], "c1": [out + 8 + l for l in range(8)],
-                    "c2": [out + 16 + l for l in range(8)]}
+        ports[g] = {
+            "x": [out + l for l in range(8)],
+            "c1": [out + 8 + l for l in range(8)],
+            "c2": [out + 16 + l for l in range(8)],
+        }
         if children == "memory":
             ports[g]["c1"] = [("m", MEM_OUT + 24 * g + 3 * l + 1) for l in range(8)]
             ports[g]["c2"] = [("m", MEM_OUT + 24 * g + 3 * l + 2) for l in range(8)]
@@ -292,6 +303,7 @@ def build_861_dispatch(groups, children="scratch"):
                 consts.words[address_word[port[1]]] = port[1]
             return "store", ("store", address_word[port[1]], record_word(table, kk, f))
         return "alu", ("+", port, record_word(table, kk, f), 0)
+
     tables = {n_pro - 1: [family_pc[pairs[0]] + 2 * c for c in range(64)]}
     v_of = {g: group_inputs(g)["v"] for g in range(groups)}
     for idx, (g, j) in enumerate(pairs):
@@ -302,8 +314,12 @@ def build_861_dispatch(groups, children="scratch"):
             for kb in range(8):
                 pc = pc0 + 16 * ka + 2 * kb
                 p = ports[g]
-                b1 = {"alu": [("^", p["x"][la], v_of[g] + la, record_word(table, ka, 0)),
-                              ("^", p["x"][lb], v_of[g] + lb, record_word(table, kb, 0))]}
+                b1 = {
+                    "alu": [
+                        ("^", p["x"][la], v_of[g] + la, record_word(table, ka, 0)),
+                        ("^", p["x"][lb], v_of[g] + lb, record_word(table, kb, 0)),
+                    ]
+                }
                 for port, f in ((p["c1"][la], 1), (p["c2"][la], 2)):
                     engine, slot = child(port, ka, f)
                     b1.setdefault(engine, []).append(slot)
@@ -326,9 +342,11 @@ def build_861_dispatch(groups, children="scratch"):
     code.append({})
     stages.append([exit_pc])
     name = "861-dispatch" if children == "scratch" else "861-dispatch-store"
-    how = ("861 case encoding: 64-way family per lane pair, two-bundle cases, XORs fused"
-           + ("; children stored to memory like the 861 (a later VLOAD reloads them, not charged)"
-              if children == "memory" else "; children copied to scratch"))
+    how = "861 case encoding: 64-way family per lane pair, two-bundle cases, XORs fused" + (
+        "; children stored to memory like the 861 (a later VLOAD reloads them, not charged)"
+        if children == "memory"
+        else "; children copied to scratch"
+    )
     return Program(name, code, ports, consts.words, stages, tables, how)
 
 
@@ -357,8 +375,12 @@ def build_native_dispatch(groups):
         stages += [[base_pc + i] for i in range(n_straight)]
         entries = [base_pc + n_straight + 64 * j for j in range(4)]
         stages += [[e + c for c in range(64)] for e in entries]
-        ports[g] = {"x": [None] * 8, "c1": [fout + 3 * l + 1 for l in range(8)],
-                    "c2": [fout + 3 * l + 2 for l in range(8)], "node": [fout + 3 * l for l in range(8)]}
+        ports[g] = {
+            "x": [None] * 8,
+            "c1": [fout + 3 * l + 1 for l in range(8)],
+            "c2": [fout + 3 * l + 2 for l in range(8)],
+            "node": [fout + 3 * l for l in range(8)],
+        }
         out += 24
     # epilogue: x = V ^ node
     epi = []
@@ -372,8 +394,15 @@ def build_native_dispatch(groups):
     tail = list_schedule(epi)
     stages += [[len(code) + i] for i in range(len(tail))]
     code += tail
-    return Program("native-dispatch", code, ports, consts.words, stages, {},
-                   "native_dispatch_pair.materialize_from_bits as checked in, per group; table load and XOR epilogue")
+    return Program(
+        "native-dispatch",
+        code,
+        ports,
+        consts.words,
+        stages,
+        {},
+        "native_dispatch_pair.materialize_from_bits as checked in, per group; table load and XOR epilogue",
+    )
 
 
 def _remap(bundle, remap):
@@ -425,12 +454,22 @@ def build_select_vselect(groups):
                 level = nxt
             fields.append(level[0])
         ops.append(("valu", ("^", out, inp["v"], fields[0])))
-        ports[g] = {"x": [out + l for l in range(8)], "c1": [out + 8 + l for l in range(8)],
-                    "c2": [out + 16 + l for l in range(8)]}
+        ports[g] = {
+            "x": [out + l for l in range(8)],
+            "c1": [out + 8 + l for l in range(8)],
+            "c2": [out + 16 + l for l in range(8)],
+        }
         out += 24
     code = list_schedule(ops)
-    return Program("select-vselect", code, ports, consts.words, [[pc] for pc in range(len(code))], {},
-                   "vselect trees over broadcast records (bits-flow)")
+    return Program(
+        "select-vselect",
+        code,
+        ports,
+        consts.words,
+        [[pc] for pc in range(len(code))],
+        {},
+        "vselect trees over broadcast records (bits-flow)",
+    )
 
 
 def build_select_mobius(groups):
@@ -469,21 +508,33 @@ def build_select_mobius(groups):
             # One set of six temporaries (TMP + 288..335) and the node (TMP + 336) for all.
             u1, u2, u3, u4, u5, u6 = (TMP_BASE + 288 + 8 * i for i in range(6))
             dest = out + 8 * f if f else TMP_BASE + 336
-            ops += [("valu", ("multiply_add", u1, inp["b2"], c[7], c[6])),
-                    ("valu", ("multiply_add", u2, inp["b2"], c[5], c[4])),
-                    ("valu", ("multiply_add", u3, inp["b2"], c[3], c[2])),
-                    ("valu", ("multiply_add", u4, inp["b2"], c[1], c[0])),
-                    ("valu", ("multiply_add", u5, inp["b1"], u1, u2)),
-                    ("valu", ("multiply_add", u6, inp["b1"], u3, u4)),
-                    ("valu", ("multiply_add", dest, inp["b0"], u5, u6))]
+            ops += [
+                ("valu", ("multiply_add", u1, inp["b2"], c[7], c[6])),
+                ("valu", ("multiply_add", u2, inp["b2"], c[5], c[4])),
+                ("valu", ("multiply_add", u3, inp["b2"], c[3], c[2])),
+                ("valu", ("multiply_add", u4, inp["b2"], c[1], c[0])),
+                ("valu", ("multiply_add", u5, inp["b1"], u1, u2)),
+                ("valu", ("multiply_add", u6, inp["b1"], u3, u4)),
+                ("valu", ("multiply_add", dest, inp["b0"], u5, u6)),
+            ]
             res.append(dest)
         ops.append(("valu", ("^", out, inp["v"], res[0])))
-        ports[g] = {"x": [out + l for l in range(8)], "c1": [out + 8 + l for l in range(8)],
-                    "c2": [out + 16 + l for l in range(8)]}
+        ports[g] = {
+            "x": [out + l for l in range(8)],
+            "c1": [out + 8 + l for l in range(8)],
+            "c2": [out + 16 + l for l in range(8)],
+        }
         out += 24
     code = list_schedule(ops)
-    return Program("select-mobius", code, ports, consts.words, [[pc] for pc in range(len(code))], {},
-                   "multiply-adds over Mobius coefficients (mobius)")
+    return Program(
+        "select-mobius",
+        code,
+        ports,
+        consts.words,
+        [[pc] for pc in range(len(code))],
+        {},
+        "multiply-adds over Mobius coefficients (mobius)",
+    )
 
 
 def build_native_gather(groups):
@@ -505,20 +556,32 @@ def build_native_gather(groups):
         inp = group_inputs(g)
         hi, lo, top, addr = TMP_BASE + 32, TMP_BASE + 40, TMP_BASE + 48, TMP_BASE + 56  # shared
         pkt = OUT_BASE + 64 * g  # packets stay live: their lanes 1, 2 are the child ports
-        ops += [("flow", ("vselect", hi, inp["b1"], off[18], off[12])),
-                ("flow", ("vselect", lo, inp["b1"], off[6], off[0])),
-                ("flow", ("vselect", top, inp["b0"], hi, lo)),
-                ("valu", ("multiply_add", addr, inp["b2"], neg3, top))]
+        ops += [
+            ("flow", ("vselect", hi, inp["b1"], off[18], off[12])),
+            ("flow", ("vselect", lo, inp["b1"], off[6], off[0])),
+            ("flow", ("vselect", top, inp["b0"], hi, lo)),
+            ("valu", ("multiply_add", addr, inp["b2"], neg3, top)),
+        ]
         for l in range(8):
             ops.append(("load", ("vload", pkt + 8 * l, addr + l)))
         x = OUT_BASE + 256 + 8 * g
         for l in range(8):
             ops.append(("alu", ("^", x + l, inp["v"] + l, pkt + 8 * l)))
-        ports[g] = {"x": [x + l for l in range(8)], "c1": [pkt + 8 * l + 1 for l in range(8)],
-                    "c2": [pkt + 8 * l + 2 for l in range(8)]}
+        ports[g] = {
+            "x": [x + l for l in range(8)],
+            "c1": [pkt + 8 * l + 1 for l in range(8)],
+            "c2": [pkt + 8 * l + 2 for l in range(8)],
+        }
     code = list_schedule(ops)
-    return Program("native-gather", code, ports, consts.words, [[pc] for pc in range(len(code))], {},
-                   "895 site: 3 vselects + FMA address, 8 VLOADs, 8 scalar XORs")
+    return Program(
+        "native-gather",
+        code,
+        ports,
+        consts.words,
+        [[pc] for pc in range(len(code))],
+        {},
+        "895 site: 3 vselects + FMA address, 8 VLOADs, 8 scalar XORs",
+    )
 
 
 BUILDERS = {
@@ -544,8 +607,7 @@ def background_ops(n_alu: int, n_valu: int, n_load: int = 0, n_flow: int = 0):
     """
     return {
         "alu": [("+", BG_ALU + i % N_BG_ALU, BG_ALU + i % N_BG_ALU, ONE) for i in range(n_alu)],
-        "valu": [("+", BG_VALU + 8 * (i % N_BG_VALU), BG_VALU + 8 * (i % N_BG_VALU), ONE_VEC)
-                 for i in range(n_valu)],
+        "valu": [("+", BG_VALU + 8 * (i % N_BG_VALU), BG_VALU + 8 * (i % N_BG_VALU), ONE_VEC) for i in range(n_valu)],
         "load": [("const", BG_LOAD + i % N_BG_LOAD, i + 1) for i in range(n_load)],
         "flow": [("add_imm", BG_FLOW, BG_FLOW, 1) for _ in range(n_flow)],
     }
@@ -574,11 +636,11 @@ def add_background(program: Program, n_alu: int, n_valu: int, n_load: int = 0, n
         b = {}
         for engine, ops in pending.items():
             if ops:
-                b[engine], ops[:] = ops[:CAPS[engine]], ops[CAPS[engine]:]
+                b[engine], ops[:] = ops[: CAPS[engine]], ops[CAPS[engine] :]
         extra.append(b)
     if dispatch:
         # Dispatch programs end in an empty exit bundle: the extra work goes there and after.
-        code = code[:program.stages[-1][0]] + (extra or [{}])
+        code = code[: program.stages[-1][0]] + (extra or [{}])
     else:
         code += extra
     return code
@@ -589,8 +651,9 @@ def add_background(program: Program, n_alu: int, n_valu: int, n_load: int = 0, n
 # =============================================================================
 
 
-def spec(terms: Terms, program: Program, groups: int, n_alu: int, n_valu: int, n_load: int = 0,
-         n_flow: int = 0) -> Spec:
+def spec(
+    terms: Terms, program: Program, groups: int, n_alu: int, n_valu: int, n_load: int = 0, n_flow: int = 0
+) -> Spec:
     inp = lambda a: terms._intern(("in", a))  # noqa: E731
     P = inp(P_WORD)
     scratch, memory = {}, {}
@@ -598,8 +661,9 @@ def spec(terms: Terms, program: Program, groups: int, n_alu: int, n_valu: int, n
         w = group_inputs(g)
         for l in range(8):
             b0, b1, b2 = (inp(w[b] + l) for b in ("b0", "b1", "b2"))
-            k = terms.binop("+", terms.binop("*", terms.const(4), b0),
-                            terms.binop("+", terms.binop("*", terms.const(2), b1), b2))
+            k = terms.binop(
+                "+", terms.binop("*", terms.const(4), b0), terms.binop("+", terms.binop("*", terms.const(2), b1), b2)
+            )
             base = terms.binop("-", P, terms.binop("*", terms.const(3), k))
             field_ = [terms.mem(terms.binop("+", base, terms.const(f)) if f else base) for f in range(3)]
             port = program.ports[g]
@@ -650,25 +714,42 @@ def run(name: str, groups: int, n_alu: int = 0, n_valu: int = 0, n_load: int = 0
         code = add_background(program, n_alu, n_valu, n_load, n_flow)
     terms = Terms()
     bits = {group_inputs(g)[b] + l: (0, 1) for g in range(groups) for b in ("b0", "b1", "b2") for l in range(8)}
-    report = verify(code, spec(terms, program, groups, n_alu, n_valu, n_load, n_flow), live_ins=live_ins(groups),
-                    scratch_constants=consts, domains=bits, terms=terms,
-                    tables=program.tables or None, order="time")
+    report = verify(
+        code,
+        spec(terms, program, groups, n_alu, n_valu, n_load, n_flow),
+        live_ins=live_ins(groups),
+        scratch_constants=consts,
+        domains=bits,
+        terms=terms,
+        tables=program.tables or None,
+        order="time",
+    )
     issues = [dict(zip(ENGINES, v)) for v in report.path_issues]
     return {
-        "program": name, "groups": groups,
+        "program": name,
+        "groups": groups,
         "background": {"alu": n_alu, "valu": n_valu, "load": n_load, "flow": n_flow},
-        "status": report.status, "findings": [f.message for f in report.findings[:3]],
-        "cycles_worst": report.cycles_max, "cycles_best": report.cycles_min,
+        "status": report.status,
+        "findings": [f.message for f in report.findings[:3]],
+        "cycles_worst": report.cycles_max,
+        "cycles_best": report.cycles_min,
         "issues_per_path": issues,
-        "code_bundles": len(code), "resident_constants": len(consts) - 1,
-        "indirect_sites": len(report.forks), "assumptions": report.assumptions[1:],
+        "code_bundles": len(code),
+        "resident_constants": len(consts) - 1,
+        "indirect_sites": len(report.forks),
+        "assumptions": report.assumptions[1:],
         "how": program.how,
     }
 
 
 LADDER_VARIANTS = (
     ("g1", 1, (0, 0, 0, 0), "one group, unloaded (latency)"),
-    ("g4-895mix", 4, (480, 240, 80, 40), "four groups (the 861's 16-stage cohort) under 40 cycles of background at the 895's average issue rates"),
+    (
+        "g4-895mix",
+        4,
+        (480, 240, 80, 40),
+        "four groups (the 861's 16-stage cohort) under 40 cycles of background at the 895's average issue rates",
+    ),
     ("g4-loadbound", 4, (480, 240, 80, 20), "four groups, background with FLOW at half: LOAD binds"),
     ("g4-flowbound", 4, (480, 240, 40, 40), "four groups, background with LOAD at half: FLOW binds"),
 )
@@ -685,6 +766,7 @@ def register_ladder(api) -> list:
     registered = []
     for native in ("native-gather", "native-dispatch"):
         for tag, groups, mix, what in LADDER_VARIANTS:
+
             def run_rung(ctx, native=native, groups=groups, mix=mix):
                 sides = {}
                 for role, name in (("native", native), ("reference", "861-dispatch-store")):
@@ -694,17 +776,32 @@ def register_ladder(api) -> list:
                         cycles=row["cycles_worst"] if row["status"] == "PROVED" else None,
                         issues=issues,
                         checked=f"cfg_dataflow {row['status']} on every path, all inputs with Boolean bits",
-                        note=row["how"])
-                return api.Outcome(native=sides["native"], reference=sides["reference"],
-                                   note="worst-case path cycles; background placed in free slots, then appended")
-            registered.append(api.register(api.Rung(
-                name=f"dispatch-route-{native.split('-')[1]}-{tag}", family="dispatch",
-                interface="depth-3 record routing per lane: x = V ^ node[k], child1[k], child2[k]; "
-                          "k = 4 b0 + 2 b1 + b2 from Boolean bit vectors; records in memory at P - 3k",
-                machine="full 12/6/2/2/1", contract=f"{what}; outputs in scratch (861 form: children in memory)",
-                native_how=BUILDERS[native](1).how, reference_how=BUILDERS["861-dispatch-store"](1).how,
-                reference_kind="public-motif", run=run_rung, cost="light",
-                doc="docs/research/dispatch-rungs.md")))
+                        note=row["how"],
+                    )
+                return api.Outcome(
+                    native=sides["native"],
+                    reference=sides["reference"],
+                    note="worst-case path cycles; background placed in free slots, then appended",
+                )
+
+            registered.append(
+                api.register(
+                    api.Rung(
+                        name=f"dispatch-route-{native.split('-')[1]}-{tag}",
+                        family="dispatch",
+                        interface="depth-3 record routing per lane: x = V ^ node[k], child1[k], child2[k]; "
+                        "k = 4 b0 + 2 b1 + b2 from Boolean bit vectors; records in memory at P - 3k",
+                        machine="full 12/6/2/2/1",
+                        contract=f"{what}; outputs in scratch (861 form: children in memory)",
+                        native_how=BUILDERS[native](1).how,
+                        reference_how=BUILDERS["861-dispatch-store"](1).how,
+                        reference_kind="public-motif",
+                        run=run_rung,
+                        cost="light",
+                        doc="docs/research/dispatch-rungs.md",
+                    )
+                )
+            )
     return registered
 
 
@@ -712,10 +809,16 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--groups", type=int, nargs="+", default=[1, 4])
     ap.add_argument("--programs", nargs="+", default=list(BUILDERS))
-    ap.add_argument("--background", type=int, nargs=4, action="append", metavar=("ALU", "VALU", "LOAD", "FLOW"),
-                    help="a background mix for a loaded variant (repeatable). Default: 40 cycles at the "
-                         "895's average issue rates (480 240 80 40), and the same with FLOW (480 240 80 20) "
-                         "or LOAD (480 240 40 40) at half, so that LOAD or FLOW binds")
+    ap.add_argument(
+        "--background",
+        type=int,
+        nargs=4,
+        action="append",
+        metavar=("ALU", "VALU", "LOAD", "FLOW"),
+        help="a background mix for a loaded variant (repeatable). Default: 40 cycles at the "
+        "895's average issue rates (480 240 80 40), and the same with FLOW (480 240 80 20) "
+        "or LOAD (480 240 40 40) at half, so that LOAD or FLOW binds",
+    )
     ap.add_argument("--json", type=Path)
     args = ap.parse_args()
     mixes = [tuple(m) for m in (args.background or [(480, 240, 80, 40), (480, 240, 80, 20), (480, 240, 40, 40)])]
@@ -726,9 +829,13 @@ def main() -> int:
                 row = run(name, g, *load)
                 rows.append(row)
                 i = row["issues_per_path"][0] if row["issues_per_path"] else {}
-                print(f"G={g} bg={load} {name:16s} {row['status']:8s} worst {row['cycles_worst']} "
-                      f"best {row['cycles_best']}  per path " + " ".join(f"{e}={i.get(e)}" for e in ENGINES)
-                      + f"  paths-vectors={len(row['issues_per_path'])} bundles={row['code_bundles']}", flush=True)
+                print(
+                    f"G={g} bg={load} {name:16s} {row['status']:8s} worst {row['cycles_worst']} "
+                    f"best {row['cycles_best']}  per path "
+                    + " ".join(f"{e}={i.get(e)}" for e in ENGINES)
+                    + f"  paths-vectors={len(row['issues_per_path'])} bundles={row['code_bundles']}",
+                    flush=True,
+                )
     if args.json:
         args.json.write_text(json.dumps(rows, indent=1) + "\n")
     return 0 if all(r["status"] == "PROVED" for r in rows) else 1

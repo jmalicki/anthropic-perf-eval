@@ -34,10 +34,9 @@ def cases(schedule, round_id):
         if len(fields) != 8 or children[vid(row)]:
             continue
         users = [children[f] for f in fields]
-        if any(
-            len(u) != 1 or u[0][0]["opcode"] != "^" or u[0][0]["engine"] != "alu"
-            for u in users[:3]
-        ) or any(users[3:]):
+        if any(len(u) != 1 or u[0][0]["opcode"] != "^" or u[0][0]["engine"] != "alu" for u in users[:3]) or any(
+            users[3:]
+        ):
             continue
         groups[tag["group"]].append((row, [u[0] for u in users[:3]]))
     result = []
@@ -62,9 +61,7 @@ def cases(schedule, round_id):
                 (o["opcode"], *map(int, o["slot"][1:])),
             )
 
-        result.append(
-            (group, [(meta(p), [(meta(u), i) for u, i in users]) for p, users in rows])
-        )
+        result.append((group, [(meta(p), [(meta(u), i) for u, i in users]) for p, users in rows]))
     return result
 
 
@@ -151,9 +148,7 @@ class Calendar:
                 _, e, raw = key
                 s = list(raw)
                 for pos, (first, tokens) in zip(positions, reads, strict=True):
-                    physical = [
-                        move.get(token, first + i) for i, token in enumerate(tokens)
-                    ]
+                    physical = [move.get(token, first + i) for i, token in enumerate(tokens)]
                     if any(a != physical[0] + i for i, a in enumerate(physical)):
                         return None, "a vector input would be scattered"
                     if any(state[a] != token for a, token in zip(physical, tokens)):
@@ -198,9 +193,7 @@ def pack_starts(records, slot_order, frozen_overwrite):
     model.add(span >= 29)
     if solver.solve(model) != cp_model.OPTIMAL:
         raise RuntimeError("packet footprint minimization did not prove optimality")
-    return solver.value(span), {
-        row[0]: solver.value(s) for row, s in zip(ordered, starts)
-    }
+    return solver.value(span), {row[0]: solver.value(s) for row, s in zip(ordered, starts)}
 
 
 def study(kernel, schedule, round_id):
@@ -248,8 +241,7 @@ def study(kernel, schedule, round_id):
         destinations = {users[0][0][2][1] for _, users in recs}
         original_extent = len(packet_words | incoming | destinations)
         alias_gain = sum(
-            users[0][0][2][1] != home
-            for (_, users), home in zip(recs, physical_home.values(), strict=True)
+            users[0][0][2][1] != home for (_, users), home in zip(recs, physical_home.values(), strict=True)
         )
         if edits is not None:
             witnesses.append(
@@ -265,11 +257,7 @@ def study(kernel, schedule, round_id):
         loose, _ = pack_starts(recs, cal.order, True)
         a = cal.free_block(min(k[0] for k in loads), last_child, strict)
         if a is not None:
-            moves = {
-                tok: a + placements[k] + i
-                for k in loads
-                for i, tok in enumerate(cal.effects[k][0])
-            }
+            moves = {tok: a + placements[k] + i for k in loads for i, tok in enumerate(cal.effects[k][0])}
             packed, _failed = cal.rehome(moves)
             if packed is not None:
                 packed_words = set(moves.values())
@@ -324,16 +312,8 @@ def select(plans, objective):
     # All candidates have the baseline's engine counts and bundle times.
     # On ties prefer the baseline, then the earliest candidate in the list.
     n = len(options)
-    credits = [
-        0 if objective == "time" else p[3 if objective == "footprint" else 4]
-        for p in options
-    ]
-    model.maximize(
-        sum(
-            (n * credit - i) * flag
-            for i, (credit, flag) in enumerate(zip(credits, flags))
-        )
-    )
+    credits = [0 if objective == "time" else p[3 if objective == "footprint" else 4] for p in options]
+    model.maximize(sum((n * credit - i) * flag for i, (credit, flag) in enumerate(zip(credits, flags))))
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     if solver.solve(model) != cp_model.OPTIMAL:
@@ -358,9 +338,7 @@ def compare(original, candidate, seed_count):
                 cpu.run()
                 outputs.append((cpu.cycle, cpu.mem))
             if outputs[0] != outputs[1]:
-                raise ValueError(
-                    f"differential full-memory replay failed for {machine.__name__}, seed {seed}"
-                )
+                raise ValueError(f"differential full-memory replay failed for {machine.__name__}, seed {seed}")
 
 
 if __name__ == "__main__":
@@ -370,9 +348,7 @@ if __name__ == "__main__":
     p.add_argument("--round", type=int, default=14)
     p.add_argument("--out", type=Path)
     p.add_argument("--report", type=Path)
-    p.add_argument(
-        "--objective", choices=["time", "footprint", "state-alias"], default="time"
-    )
+    p.add_argument("--objective", choices=["time", "footprint", "state-alias"], default="time")
     p.add_argument("--compare-memory-seeds", type=int, default=0)
     args = p.parse_args()
     kernel = json.loads(args.kernel.read_bytes())

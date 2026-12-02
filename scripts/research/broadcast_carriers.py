@@ -1,4 +1,5 @@
 """Find and check straight-line fixed-schedule broadcast substitutions."""
+
 import argparse
 from collections import defaultdict
 from copy import deepcopy
@@ -31,7 +32,7 @@ def discover(kernel):
                 slots[key] = slot
                 _, reads = slot_effects(engine, slot)
                 for operand, (address, size) in enumerate(reads):
-                    readers = set(owners[address:address + size])
+                    readers = set(owners[address : address + size])
                     for owner in readers - {None}:
                         uses[owner].append((key, operand, address, size, len(readers) == 1))
                     touched.update(range(address, address + size))
@@ -69,20 +70,41 @@ def discover(kernel):
         # A disjoint uniform vector already present at production remains
         # useful only if all its needed lanes are available for every reader.
         snap = before[pc]
-        roots = [a for a in range(SCRATCH_SIZE - VLEN + 1)
-                 if (a + VLEN <= dest or dest + VLEN <= a) and snap[a:a + VLEN] == [token] * VLEN]
+        roots = [
+            a
+            for a in range(SCRATCH_SIZE - VLEN + 1)
+            if (a + VLEN <= dest or dest + VLEN <= a) and snap[a : a + VLEN] == [token] * VLEN
+        ]
         witnesses = []
         if all(exclusive for _, _, _, _, exclusive in readers):
             for a in roots:
-                if all(before[reader[0]][a+addr-dest:a+addr-dest+size] == [token] * size
-                       for reader, _, addr, size, _ in readers):
+                if all(
+                    before[reader[0]][a + addr - dest : a + addr - dest + size] == [token] * size
+                    for reader, _, addr, size, _ in readers
+                ):
                     witnesses.append(a)
-        scalar = bool(producer and producer[1] == "alu" and len(uses[producer]) == 1
-                      and all(reader[1] == "alu" and size == 1 for reader, _, _, size, _ in readers))
-        covered.append(dict(pc=pc, slot=key[2], dest=dest, source=source, producer=producer,
-                            last=last, source_value=terms.const_value(token), vector_reads=full,
-                            scalar_reads=len(readers) - full, resident_candidates=witnesses,
-                            scalar_eligible=scalar, reads=readers))
+        scalar = bool(
+            producer
+            and producer[1] == "alu"
+            and len(uses[producer]) == 1
+            and all(reader[1] == "alu" and size == 1 for reader, _, _, size, _ in readers)
+        )
+        covered.append(
+            dict(
+                pc=pc,
+                slot=key[2],
+                dest=dest,
+                source=source,
+                producer=producer,
+                last=last,
+                source_value=terms.const_value(token),
+                vector_reads=full,
+                scalar_reads=len(readers) - full,
+                resident_candidates=witnesses,
+                scalar_eligible=scalar,
+                reads=readers,
+            )
+        )
     return covered, free
 
 
@@ -91,9 +113,15 @@ def reuse_resident(kernel):
     new, replacements = deepcopy(kernel), []
     while True:
         sites, _ = discover(new)
-        chosen = next((s for s in sites if s["resident_candidates"] and all(
-            new["instrs"][t][engine][i][0] != "load_offset" for (t, engine, i), *_ in s["reads"]
-        )), None)
+        chosen = next(
+            (
+                s
+                for s in sites
+                if s["resident_candidates"]
+                and all(new["instrs"][t][engine][i][0] != "load_offset" for (t, engine, i), *_ in s["reads"])
+            ),
+            None,
+        )
         if chosen is None:
             return new, replacements
         base = chosen["resident_candidates"][0]
@@ -141,11 +169,23 @@ def main():
         raise SystemExit(format_report(report))
     from solver.count_bounds.replay import simulate
 
-    print(json.dumps({"resident_replacements": resident_edits, "broadcasts_with_readers": len(sites), "globally_unused_words": free,
-                      "resident_vectors": [(s["pc"], s["slot"], s["resident_candidates"]) for s in sites
-                                           if s["resident_candidates"]],
-                      "scalar_only": [(s["pc"], s["slot"], s["scalar_reads"]) for s in sites if not s["vector_reads"]],
-                      "edits": edits, "cycles": simulate(new), "dataflow": format_report(report)}, indent=2))
+    print(
+        json.dumps(
+            {
+                "resident_replacements": resident_edits,
+                "broadcasts_with_readers": len(sites),
+                "globally_unused_words": free,
+                "resident_vectors": [
+                    (s["pc"], s["slot"], s["resident_candidates"]) for s in sites if s["resident_candidates"]
+                ],
+                "scalar_only": [(s["pc"], s["slot"], s["scalar_reads"]) for s in sites if not s["vector_reads"]],
+                "edits": edits,
+                "cycles": simulate(new),
+                "dataflow": format_report(report),
+            },
+            indent=2,
+        )
+    )
     if args.out:
         args.out.write_text(json.dumps(new) + "\n")
 

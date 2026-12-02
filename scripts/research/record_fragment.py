@@ -25,6 +25,7 @@ simulator with more scratch words and says so.
 
     uv run python -m scripts.research.record_fragment --groups 1 [--digit flow]
 """
+
 from __future__ import annotations
 
 from collections import defaultdict
@@ -128,8 +129,7 @@ def program(groups, digit_form, slots=None):
     def temps(g):
         key = g if slots is None else g % slots
         if key not in blocks:
-            blocks[key] = dict(vec=[al(8) for _ in range(9)], streams=[al(16) for _ in range(4)],
-                               sel=(al(8), al(16)))
+            blocks[key] = dict(vec=[al(8) for _ in range(9)], streams=[al(16) for _ in range(4)], sel=(al(8), al(16)))
         return blocks[key]
 
     for g in range(groups):
@@ -268,10 +268,19 @@ def run(groups=1, digit_form="valu", seeds=(123, 9241), limit=10.0, slots=None):
     for b in instrs:
         for e in b:
             counts[e] += 1
-    return {"groups": groups, "digit": digit_form, "temp_slots": slots, "cycles": m.cycle, "bound": bound, "cpsat": status,
-            "issues": dict(counts), "arith_lanes": counts["alu"] + 8 * counts["valu"],
-            "scratch_words": size, "relaxed_scratch": size > fp.SCRATCH_SIZE,
-            "checked": f"every round-5/6/7 mixed word of {8 * groups} lanes vs the reference, seeds {list(seeds)}"}
+    return {
+        "groups": groups,
+        "digit": digit_form,
+        "temp_slots": slots,
+        "cycles": m.cycle,
+        "bound": bound,
+        "cpsat": status,
+        "issues": dict(counts),
+        "arith_lanes": counts["alu"] + 8 * counts["valu"],
+        "scratch_words": size,
+        "relaxed_scratch": size > fp.SCRATCH_SIZE,
+        "checked": f"every round-5/6/7 mixed word of {8 * groups} lanes vs the reference, seeds {list(seeds)}",
+    }
 
 
 def main():

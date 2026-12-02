@@ -7,15 +7,19 @@ import json
 from pathlib import Path
 
 from solver.count_bounds.composed_resources import (
-    Alternative, cover_problem, derive_credit, kernel_atoms, verify_credit, _sum,
+    Alternative,
+    cover_problem,
+    derive_credit,
+    kernel_atoms,
+    verify_credit,
+    _sum,
 )
 from solver.count_bounds.providers import Setup, Work, solve
 
 
 _SOURCE_SHA = "44c955eca6bc894580834b9df1a7bedc2d1615772e908f86e0a3bb052f6ffb23"
 # Independently matched in the woven representation study on this exact tape.
-_WOVEN = ("4:valu:0", "6:valu:1", "7:valu:0", "5:valu:1", "3:flow:0",
-          "5:load:0", "6:load:0", "4:flow:0")
+_WOVEN = ("4:valu:0", "6:valu:1", "7:valu:0", "5:valu:1", "3:flow:0", "5:load:0", "6:load:0", "4:flow:0")
 _SCALAR = ("7:valu:1", "8:valu:1")
 
 
@@ -25,8 +29,7 @@ def _key(op, instructions, allocation):
     address = allocation[f"VReg {{ id: {number}, width: {width} }}"]
     cycle, engine = op["cycle"], op["engine"]
     opcode = {"select_choice": "vselect"}.get(op["opcode"], op["opcode"])
-    matches = [i for i, slot in enumerate(instructions[cycle].get(engine, ()))
-               if slot[:2] == [opcode, address]]
+    matches = [i for i, slot in enumerate(instructions[cycle].get(engine, ())) if slot[:2] == [opcode, address]]
     if len(matches) != 1:
         raise ValueError(f"unmatched physical operation for SSA operation {op['id']}")
     return f"{cycle}:{engine}:{matches[0]}"
@@ -58,8 +61,9 @@ def grammar(kernel, source):
         if before["id"] not in after["dep_ids"] or len(high) != 1:
             raise ValueError("round-five carry is not the documented two-bit chain")
         owns = tuple(_key(op, instructions, allocation) for op in (*high, before, after))
-        choices.append(Alternative(f"address:{group}", "two-bit bias", owns,
-                                   Work(valu=1, flow=3), ("two-bit-round-5",)))
+        choices.append(
+            Alternative(f"address:{group}", "two-bit bias", owns, Work(valu=1, flow=3), ("two-bit-round-5",))
+        )
 
     for rnd in (4, 6, 15):
         for group in range(kernel["batch_size"] // 8):
@@ -69,8 +73,7 @@ def grammar(kernel, source):
             if len(arms) != 16 or len(mux) != 1 or not {op["id"] for op in arms} <= set(mux[0]["dep_ids"]):
                 raise ValueError("child mux no longer owns two full input XOR arms")
             owns = tuple(_key(op, instructions, allocation) for op in (*arms, *mux))
-            choices.append(Alternative(f"child:{rnd}:{group}", "optimistic child-first",
-                                       owns, Work(alu=8)))
+            choices.append(Alternative(f"child:{rnd}:{group}", "optimistic child-first", owns, Work(alu=8)))
     return atoms, tuple(choices), setups
 
 
@@ -101,7 +104,13 @@ def route_pareto(atoms, alternatives, setups, horizon, *, baseline=None):
             for kids in range(len(children) + 1):
                 for addr in range(len(carries) + 1):
                     setup = bool(addr)
-                    flow = base_flow - credit[3] + (child_flow - child_free_flow) * kids - carry_flow * addr + setup_flow * setup
+                    flow = (
+                        base_flow
+                        - credit[3]
+                        + (child_flow - child_free_flow) * kids
+                        - carry_flow * addr
+                        + setup_flow * setup
+                    )
                     loads = base_load - credit[1] - child_load * kids - carry_load * addr + setup_load * setup
                     stores = base_store - credit[2] - child_store * kids - carry_store * addr + setup_store * setup
                     if flow > horizon or loads > 2 * horizon or stores > 2 * horizon:
@@ -110,10 +119,17 @@ def route_pareto(atoms, alternatives, setups, horizon, *, baseline=None):
                     candidates.append((arith, loads, stores, flow, kids, addr))
             if candidates:
                 remaining, loads, stores, flow, kids, addr = min(candidates)
-                yield {"replacement_flow_per_child": child_flow, "arith": remaining,
-                       "load": loads, "store": stores, "flow": flow, "children": kids,
-                       "address": addr, "constructor": constructor.id,
-                       "uncovered_arith": max(0, remaining - 60 * horizon)}
+                yield {
+                    "replacement_flow_per_child": child_flow,
+                    "arith": remaining,
+                    "load": loads,
+                    "store": stores,
+                    "flow": flow,
+                    "children": kids,
+                    "address": addr,
+                    "constructor": constructor.id,
+                    "uncovered_arith": max(0, remaining - 60 * horizon),
+                }
 
 
 def main():
@@ -123,8 +139,9 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--check", type=Path)
     parser.add_argument("--horizon", type=int, default=860)
-    parser.add_argument("--coissued-captures", type=Path,
-                        help="reprice disjoint alternatives against the pinned guarded paths")
+    parser.add_argument(
+        "--coissued-captures", type=Path, help="reprice disjoint alternatives against the pinned guarded paths"
+    )
     args = parser.parse_args()
     raw = args.kernel.read_bytes()
     if hashlib.sha256(raw).hexdigest() != _SOURCE_SHA:
@@ -134,13 +151,11 @@ def main():
     if args.check:
         certificates = json.loads(args.check.read_text())
     else:
-        certificates = [derive_credit(atoms, choices, setups, price=price)
-                        for price in ((1, 0, 0, 0), (1, 0, 0, 4))]
+        certificates = [derive_credit(atoms, choices, setups, price=price) for price in ((1, 0, 0, 0), (1, 0, 0, 4))]
         if args.out:
             args.out.write_text(json.dumps(certificates, indent=2) + "\n")
     for cert in certificates:
-        print(json.dumps({"price": cert["price"],
-                          **verify_credit(atoms, choices, setups, cert, horizon=args.horizon)}))
+        print(json.dumps({"price": cert["price"], **verify_credit(atoms, choices, setups, cert, horizon=args.horizon)}))
     if not args.check:
         cover = solve(cover_problem(atoms, choices, setups), tie_limit=1)
         print(json.dumps({k: cover[k] for k in ("status", "objective", "objective_lower")}))

@@ -34,7 +34,7 @@ def digest(obj):
 
 
 def all_six(rows):
-    index, = (i for i, row in enumerate(rows) if set(row["sections"]) == SECTIONS)
+    (index,) = (i for i, row in enumerate(rows) if set(row["sections"]) == SECTIONS)
     return index, rows[index]
 
 
@@ -58,8 +58,7 @@ def published_counts(ownership, startup, authority, tape, header, seeds):
     adapters = authority["restoration"]
     if sum(row["arith"] for row in adapters.values()) != 512 or authority["header"] != header:
         raise ValueError("expected the two priced, header-bound C5 restorations")
-    anchors = {tuple(row["site"]): row["slot"]
-               for row in authority["scratch_two_anchor_authority"]["literal_sites"]}
+    anchors = {tuple(row["site"]): row["slot"] for row in authority["scratch_two_anchor_authority"]["literal_sites"]}
     for seed in seeds:
         seed = str(seed)
         original = ownership["trials"][seed][str(header)]
@@ -69,18 +68,25 @@ def published_counts(ownership, startup, authority, tape, header, seeds):
         released = member_sites(original["membership"]["released_original"], index)
         donor_new = member_sites(original["membership"]["required_donor"], index)
         dead = member_sites(dce["membership"], dce_index)
-        if (digest(sorted(released)) != trial["released_sha256"]
-                or digest(sorted(donor_new)) != trial["donor_additional_sha256"]):
+        if (
+            digest(sorted(released)) != trial["released_sha256"]
+            or digest(sorted(donor_new)) != trial["donor_additional_sha256"]
+        ):
             raise ValueError("all-six physical membership does not match the pinned union")
-        if (work(released) != trial["released_original"] or work(donor_new) != trial["required_donor"]
-                or work(dead) != dce_trial["startup_credit"]):
+        if (
+            work(released) != trial["released_original"]
+            or work(donor_new) != trial["required_donor"]
+            or work(dead) != dce_trial["startup_credit"]
+        ):
             raise ValueError("all-six issue membership is mispriced")
 
         native_deep = set(map(tuple, original["native_deep_issues"]))
         public_deep = set(map(tuple, original["public_deep_issues"]))
-        if (digest(sorted(native_deep)) != original["native_deep_sha256"]
-                or digest(sorted(public_deep)) != original["public_deep_sha256"]
-                or work(public_deep) != original["priced_deep"]):
+        if (
+            digest(sorted(native_deep)) != original["native_deep_sha256"]
+            or digest(sorted(public_deep)) != original["public_deep_sha256"]
+            or work(public_deep) != original["priced_deep"]
+        ):
             raise ValueError("deep issues do not match the pinned cut")
         if len(released | native_deep | dead) != len(released) + len(native_deep) + len(dead):
             raise ValueError("native release and startup retirements overlap")
@@ -90,10 +96,13 @@ def published_counts(ownership, startup, authority, tape, header, seeds):
         pc_by_tick = original["native_pc_by_tick"]
         pcs = [pc_by_tick[str(tick)] for tick in range(len(pc_by_tick))]
         paths.append(pcs)
-        actual = {(tick, engine, index): slot
-                  for tick, pc in enumerate(pcs)
-                  for engine, row in tape[pc].items()
-                  for index, slot in enumerate(row) if engine in CAPACITY}
+        actual = {
+            (tick, engine, index): slot
+            for tick, pc in enumerate(pcs)
+            for engine, row in tape[pc].items()
+            for index, slot in enumerate(row)
+            if engine in CAPACITY
+        }
         excluded = native_deep | released | dead
         if excluded - actual.keys():
             raise ValueError("native removal a site outside the witnessed tape")
@@ -101,15 +110,23 @@ def published_counts(ownership, startup, authority, tape, header, seeds):
         deep_sources = set(map(tuple, dce["held_deep_raw_sources"]))
         shallow = trial["same_original_tree_vectors"]
         shallow_sources = {tuple(row["retained_native"]) for row in shallow}
-        reserved = (deep_sources | shallow_sources | anchors.keys()
-                    | set(map(tuple, dce["held_adapter_producers"]))
-                    | set(map(tuple, dce["held_control"]))
-                    | set(map(tuple, dce["literal_binding_reservations"])))
+        reserved = (
+            deep_sources
+            | shallow_sources
+            | anchors.keys()
+            | set(map(tuple, dce["held_adapter_producers"]))
+            | set(map(tuple, dce["held_control"]))
+            | set(map(tuple, dce["literal_binding_reservations"]))
+        )
         raw_authority = authority["raw_origin_and_public_carry"][seed]
-        if (deep_sources & shallow_sources or len(deep_sources) != raw_authority["deep_raw_reuse"]
-                or len(shallow) != raw_authority["late_raw_reuse"]
-                or any(tuple(row["donor"]) not in donor_new for row in shallow)
-                or reserved - remaining or any(actual[key] != slot for key, slot in anchors.items())):
+        if (
+            deep_sources & shallow_sources
+            or len(deep_sources) != raw_authority["deep_raw_reuse"]
+            or len(shallow) != raw_authority["late_raw_reuse"]
+            or any(tuple(row["donor"]) not in donor_new for row in shallow)
+            or reserved - remaining
+            or any(actual[key] != slot for key, slot in anchors.items())
+        ):
             raise ValueError("native raw, literal or adapter source no longer retained")
 
         native = work(remaining)
@@ -121,8 +138,7 @@ def published_counts(ownership, startup, authority, tape, header, seeds):
         counts["load"] -= len(deep_sources) + len(shallow)
         counts["arith"] = counts["alu"] + VLEN * counts["valu"]
         caps = CAPACITY | {"arith": CAPACITY["alu"] + VLEN * CAPACITY["valu"]}
-        if any(RECEIPT_HORIZON * caps[key] - counts[key] != budget
-               for key, budget in dce_trial["remaining"].items()):
+        if any(RECEIPT_HORIZON * caps[key] - counts[key] != budget for key, budget in dce_trial["remaining"].items()):
             raise ValueError("reconstructed totals disagree with the DCE budget")
         totals[seed] = counts
         excluded_all.update(excluded | reserved)
@@ -136,8 +152,9 @@ def woven_projection(graph, recipe):
     source = graph.model.sched
     kernel = {"instrs": graph.model.instrs}
     facts, pool = affine.families(source)
-    _, removed = affine.cut(facts, max(pool.values(), key=len),
-                            affine.fixed_slots(source, kernel["instrs"]), kernel["instrs"])
+    _, removed = affine.cut(
+        facts, max(pool.values(), key=len), affine.fixed_slots(source, kernel["instrs"]), kernel["instrs"]
+    )
     striped, _ = affine.materialize(kernel, source, recipe=recipe)
     woven, edits = scalar_witness(striped, *discover(striped))
     order = defaultdict(list)
@@ -146,9 +163,7 @@ def woven_projection(graph, recipe):
     for tick, index, _ in sorted(edits, reverse=True):
         order[tick, "valu"].pop(index)
     projection = {
-        issue: (tick, engine, index)
-        for (tick, engine), issues in order.items()
-        for index, issue in enumerate(issues)
+        issue: (tick, engine, index) for (tick, engine), issues in order.items() for index, issue in enumerate(issues)
     }
     return projection, woven["instrs"]
 
@@ -175,10 +190,17 @@ def alternatives(arms, alt_prefix, recipe_path, chosen_tape, pcs, excluded, head
         row = control.model.ssa[owner]
         tag = row.get("region") or {}
         new = alternate.by_owner.get(owner, ())
-        if (row["engine"] != "valu" or row["opcode"] not in OPS or tag.get("kind") != "hash"
-                or tag.get("round") not in HASH_ROUNDS or len(old) != 1 or old[0][1] != "valu"
-                or old[0] not in control_retained or len(new) != VLEN
-                or any(key[1] != "alu" or key not in alt_retained for key in new)):
+        if (
+            row["engine"] != "valu"
+            or row["opcode"] not in OPS
+            or tag.get("kind") != "hash"
+            or tag.get("round") not in HASH_ROUNDS
+            or len(old) != 1
+            or old[0][1] != "valu"
+            or old[0] not in control_retained
+            or len(new) != VLEN
+            or any(key[1] != "alu" or key not in alt_retained for key in new)
+        ):
             continue
         other = alternate.model.ssa[owner]
         identity = "opcode", "engine", "srcs", "dest", "region"
@@ -197,12 +219,19 @@ def alternatives(arms, alt_prefix, recipe_path, chosen_tape, pcs, excluded, head
             continue
         scalars = scalarize(physical)
         if scalars:
-            candidates[owner] = {"op": row["opcode"], "round": tag["round"], "group": tag["group"],
-                                 "inputs": row["srcs"], "result": row["dest"], "site": site,
-                                 "pc": pcs[tick], "valu": physical, "alu": scalars,
-                                 "cost_delta": {"alu": VLEN, "valu": -1, "load": 0,
-                                                "store": 0, "flow": 0},
-                                 "witnessed_alu_issue_sites": sorted(scalar_issues)}
+            candidates[owner] = {
+                "op": row["opcode"],
+                "round": tag["round"],
+                "group": tag["group"],
+                "inputs": row["srcs"],
+                "result": row["dest"],
+                "site": site,
+                "pc": pcs[tick],
+                "valu": physical,
+                "alu": scalars,
+                "cost_delta": {"alu": VLEN, "valu": -1, "load": 0, "store": 0, "flow": 0},
+                "witnessed_alu_issue_sites": sorted(scalar_issues),
+            }
     return candidates
 
 
@@ -233,10 +262,13 @@ def envelope(choices, arms, horizon, *, maximize=False):
     sites = [owner for owner, decision in select.items() if solver.boolean_value(decision)]
     peak = []
     for arm in arms:
-        vectors = {seed: {
-            engine: row[engine] + sum(arm.alternatives[site]["cost_delta"][engine] for site in sites)
-            for engine in CAPACITY
-        } for seed, row in arm.totals.items()}
+        vectors = {
+            seed: {
+                engine: row[engine] + sum(arm.alternatives[site]["cost_delta"][engine] for site in sites)
+                for engine in CAPACITY
+            }
+            for seed, row in arm.totals.items()
+        }
         peak.append({engine: max(row[engine] for row in vectors.values()) for engine in CAPACITY})
     return {"status": solver.status_name(status), "sites": sites, "count": len(sites), "peak": peak}
 
@@ -268,29 +300,49 @@ def main():
             original, startup, authority["authority"], program, header, original["seeds"]
         )
         candidates = alternatives(
-            args.arms, args.alternative_captures / f"{header}-0,1-fma0-alu-first",
-            args.recipes / f"header-{header}.json", program, pcs, excluded, header
+            args.arms,
+            args.alternative_captures / f"{header}-0,1-fma0-alu-first",
+            args.recipes / f"header-{header}.json",
+            program,
+            pcs,
+            excluded,
+            header,
         )
         arms[header] = Arm(totals, candidates)
     a, b = arms[7].alternatives, arms[8].alternatives
-    common = [owner for owner in sorted(a.keys() & b.keys())
-              if all(a[owner][key] == b[owner][key] for key in ("op", "round", "group", "inputs", "result"))]
-    print(json.dumps({
-        "sections": sorted(SECTIONS), "horizon": args.horizon,
-        "source_sha256": original["woven_sha256"], "donor_sha256": original["public_sha256"],
-        "arms": {header: {
-            "fixed": arm.totals, "alternative_count": len(arm.alternatives),
-            "opcodes": Counter(row["op"] for row in arm.alternatives.values()),
-            "minimum": envelope(sorted(arm.alternatives), [arm], args.horizon),
-            "maximum": envelope(sorted(arm.alternatives), [arm], args.horizon, maximize=True),
-            "alternatives": arm.alternatives,
-        } for header, arm in arms.items()},
-        "both_layouts": {
-            "alternative_count": len(common), "common_sites": common,
-            "minimum": envelope(common, list(arms.values()), args.horizon),
-            "maximum": envelope(common, list(arms.values()), args.horizon, maximize=True),
-        },
-    }, indent=2))
+    common = [
+        owner
+        for owner in sorted(a.keys() & b.keys())
+        if all(a[owner][key] == b[owner][key] for key in ("op", "round", "group", "inputs", "result"))
+    ]
+    print(
+        json.dumps(
+            {
+                "sections": sorted(SECTIONS),
+                "horizon": args.horizon,
+                "source_sha256": original["woven_sha256"],
+                "donor_sha256": original["public_sha256"],
+                "arms": {
+                    header: {
+                        "fixed": arm.totals,
+                        "alternative_count": len(arm.alternatives),
+                        "opcodes": Counter(row["op"] for row in arm.alternatives.values()),
+                        "minimum": envelope(sorted(arm.alternatives), [arm], args.horizon),
+                        "maximum": envelope(sorted(arm.alternatives), [arm], args.horizon, maximize=True),
+                        "alternatives": arm.alternatives,
+                    }
+                    for header, arm in arms.items()
+                },
+                "both_layouts": {
+                    "alternative_count": len(common),
+                    "common_sites": common,
+                    "minimum": envelope(common, list(arms.values()), args.horizon),
+                    "maximum": envelope(common, list(arms.values()), args.horizon, maximize=True),
+                },
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

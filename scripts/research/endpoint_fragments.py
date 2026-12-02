@@ -53,9 +53,16 @@ def images(seed: int = SEED):
     random.seed(seed)
     forest = frozen.Tree.generate(10)
     inp = frozen.Input.generate(forest, 256, 16)
-    return forest, inp, {"frozen7": frozen.build_mem_image(forest, inp),
-                         "local8": local.build_mem_image(local.Tree(forest.height, forest.values),
-                                                         local.Input(inp.indices, inp.values, inp.rounds))}
+    return (
+        forest,
+        inp,
+        {
+            "frozen7": frozen.build_mem_image(forest, inp),
+            "local8": local.build_mem_image(
+                local.Tree(forest.height, forest.values), local.Input(inp.indices, inp.values, inp.rounds)
+            ),
+        },
+    )
 
 
 def run(bundles, mem, scratch_init=None):
@@ -139,10 +146,11 @@ def edges(ops: list[Op]) -> dict[tuple[int, int], int]:
     # Main memory: store -> later load latency 1, load -> later store and store -> later
     # store latency 0 (program order), between ops whose resolved footprints overlap
     # (every pair when a footprint is unknown).
-    mem_ops = sorted((o for o in ops if o.engine in ("load", "store") and o.slot[0] != "const"),
-                     key=lambda o: (o.cycle, o.index))
+    mem_ops = sorted(
+        (o for o in ops if o.engine in ("load", "store") and o.slot[0] != "const"), key=lambda o: (o.cycle, o.index)
+    )
     for i, a in enumerate(mem_ops):
-        for b in mem_ops[i + 1:]:
+        for b in mem_ops[i + 1 :]:
             if not (a.engine == "store" or b.engine == "store") or not _may_alias(a, b):
                 continue
             if a.engine == "store" and b.engine == "load":
@@ -221,13 +229,13 @@ def closure(ops: list[Op], targets: set[int]) -> list[Op]:
 def find_vec(scratch, values) -> int | None:
     n = len(values)
     for a in range(len(scratch) - n + 1):
-        if scratch[a:a + n] == values:
+        if scratch[a : a + n] == values:
             return a
     return None
 
 
 def startup_roles(forest, inp, groups: int) -> dict[str, list[int]]:
-    roles = {f"values[{g}]": inp.values[8 * g:8 * g + 8] for g in range(groups)}
+    roles = {f"values[{g}]": inp.values[8 * g : 8 * g + 8] for g in range(groups)}
     consts = {s[1] for s in frozen.HASH_STAGES} | {s[4] for s in frozen.HASH_STAGES}
     consts |= {1 + (1 << s[4]) for s in frozen.HASH_STAGES if s[0] == "+" and s[2] == "+"}
     for c in sorted(consts):
@@ -295,9 +303,16 @@ def header_read(frag: list[Op]) -> list[Op]:
     final, forward = [], {}
     for o in renamed:
         s = o.slot
-        if o.engine == "alu" and s[0] == "+" and s[3] == 0 and readers[s[1]] and all(
+        if (
+            o.engine == "alu"
+            and s[0] == "+"
+            and s[3] == 0
+            and readers[s[1]]
+            and all(
                 (r.slot[0] in ("load", "vload") and pos == 2) or (r.slot[0] in ("store", "vstore") and pos == 1)
-                for r, pos in readers[s[1]]):
+                for r, pos in readers[s[1]]
+            )
+        ):
             forward[s[1]] = s[2]
             continue
         final.append(o)
@@ -332,8 +347,7 @@ def vector_constants_ops(frag: list[Op]) -> list[Op]:
 
     prod = producers(frag)
     value = {o.index: literal_of(frag, prod, o, o.slot[2]) for o in frag if o.slot[0] == "vbroadcast"}
-    bcs = [o for o in frag if o.slot[0] == "vbroadcast" and value[o.index] is not None
-           and abs(value[o.index]) <= 1024]
+    bcs = [o for o in frag if o.slot[0] == "vbroadcast" and value[o.index] is not None and abs(value[o.index]) <= 1024]
     deriv = _cheap_derivations({value[o.index] for o in bcs}, True, zero=False)
     used = {a for o in frag for a in o.reads + o.writes}
     nxt = [max(used) + 1]
@@ -431,9 +445,11 @@ def read_positions(o: Op) -> list[int]:
 
 def startup(groups: int, timeout: float, exact_memory: bool = True) -> list[dict]:
     forest, inp, mems = images()
-    tapes = {"native": ROOT / "artifacts/endpoint/895.kernel.json",
-             "880": ROOT / "artifacts/public-kernels/880.kernel.json",
-             "864": ROOT / "artifacts/public-kernels/864.kernel.json"}
+    tapes = {
+        "native": ROOT / "artifacts/endpoint/895.kernel.json",
+        "880": ROOT / "artifacts/public-kernels/880.kernel.json",
+        "864": ROOT / "artifacts/public-kernels/864.kernel.json",
+    }
     roles = startup_roles(forest, inp, groups)
     found = {}
     for name, path in tapes.items():
@@ -460,8 +476,12 @@ def startup(groups: int, timeout: float, exact_memory: bool = True) -> list[dict
             derived = vector_constants_ops(header)
             alone = vector_constants_ops(frag)
             present_alone = {o.index for o in alone}
-            variants.append(("native+vconst (NW-B)", closure(alone, (targets | {o.index for o in alone
-                                                                             if o.index <= -1000}) & present_alone)))
+            variants.append(
+                (
+                    "native+vconst (NW-B)",
+                    closure(alone, (targets | {o.index for o in alone if o.index <= -1000}) & present_alone),
+                )
+            )
             present = {o.index for o in derived}
             keep = (targets | {-1} | {o.index for o in derived if o.index <= -1000}) & present
             variants.append(("native+header+vconst (NW-B)", closure(derived, keep)))
@@ -478,11 +498,21 @@ def startup(groups: int, timeout: float, exact_memory: bool = True) -> list[dict
                 scratch, _, _ = run(prog, mems[lay])
                 checks[lay] = all(find_vec(scratch, roles[r]) is not None for r in common)
             lanes = sum(LANES.get(o.engine, 0) for o in vops)
-            rows.append({"fragment": f"startup/{groups}", "program": vname, "ops": len(vops),
-                         "cycles": len(prog), "optimal": optimal, "tape_ready": max(f[r][0] for r in common),
-                         "arith_lanes": lanes, "idle_lanes": WIDTH * len(prog) - lanes,
-                         "loads": sum(o.engine == "load" for o in vops),
-                         "flows": sum(o.engine == "flow" for o in vops), "checked": checks})
+            rows.append(
+                {
+                    "fragment": f"startup/{groups}",
+                    "program": vname,
+                    "ops": len(vops),
+                    "cycles": len(prog),
+                    "optimal": optimal,
+                    "tape_ready": max(f[r][0] for r in common),
+                    "arith_lanes": lanes,
+                    "idle_lanes": WIDTH * len(prog) - lanes,
+                    "loads": sum(o.engine == "load" for o in vops),
+                    "flows": sum(o.engine == "flow" for o in vops),
+                    "checked": checks,
+                }
+            )
     return rows, sorted(common)
 
 
@@ -632,10 +662,22 @@ def fold(frag: list[Op]) -> list[Op]:
                 continue
             if set(readers[y.slot[1]]) != {x.index}:  # sole reader
                 continue
-            out[y.index] = Op(y.index, y.cycle, y.engine, [y.slot[0], y.slot[1], a_reg, k_reg],
-                              list(dict.fromkeys(_words(y.engine, a_reg) + _words(y.engine, k_reg))), y.writes)
-            out[x.index] = Op(x.index, x.cycle, x.engine, [x.slot[0], xd, y_reg, t_reg],
-                              list(dict.fromkeys(_words(x.engine, y_reg) + _words(x.engine, t_reg))), x.writes)
+            out[y.index] = Op(
+                y.index,
+                y.cycle,
+                y.engine,
+                [y.slot[0], y.slot[1], a_reg, k_reg],
+                list(dict.fromkeys(_words(y.engine, a_reg) + _words(y.engine, k_reg))),
+                y.writes,
+            )
+            out[x.index] = Op(
+                x.index,
+                x.cycle,
+                x.engine,
+                [x.slot[0], xd, y_reg, t_reg],
+                list(dict.fromkeys(_words(x.engine, y_reg) + _words(x.engine, t_reg))),
+                x.writes,
+            )
             n += 1
             break
     return list(out.values()), n
@@ -647,9 +689,11 @@ def _words(engine: str, a: int) -> list[int]:
 
 def drain(groups: int, timeout: float) -> list[dict]:
     _, _, mems = images()
-    tapes = {"native": ROOT / "artifacts/endpoint/895.kernel.json",
-             "880": ROOT / "artifacts/public-kernels/880.kernel.json",
-             "864": ROOT / "artifacts/public-kernels/864.kernel.json"}
+    tapes = {
+        "native": ROOT / "artifacts/endpoint/895.kernel.json",
+        "880": ROOT / "artifacts/public-kernels/880.kernel.json",
+        "864": ROOT / "artifacts/public-kernels/864.kernel.json",
+    }
     rows = []
     for name, path in tapes.items():
         bundles = [b for b in json.loads(path.read_text())["instrs"] if b.get("flow") != [["pause"]]]
@@ -673,13 +717,21 @@ def drain(groups: int, timeout: float) -> list[dict]:
                 start, optimal, _ = result
                 prog = bundles_of(vops, start)
                 _, out_mem, _ = run(prog, [0] * len(final_mem), init)
-                checks[lay] = all(a is not None and out_mem[a:a + 8] == final_mem[a:a + 8] for a in addrs)
+                checks[lay] = all(a is not None and out_mem[a : a + 8] == final_mem[a : a + 8] for a in addrs)
             vops = result[2]
             lanes = sum(LANES.get(o.engine, 0) for o in vops)
-            rows.append({"fragment": f"drain/{groups}", "program": vname + (f" ({sites} sites)" if sites else ""),
-                         "ops": len(vops),
-                         "cycles": 1 + max(result[0].values()), "optimal": result[1], "arith_lanes": lanes,
-                         "idle_lanes": WIDTH * (1 + max(result[0].values())) - lanes, "checked": checks})
+            rows.append(
+                {
+                    "fragment": f"drain/{groups}",
+                    "program": vname + (f" ({sites} sites)" if sites else ""),
+                    "ops": len(vops),
+                    "cycles": 1 + max(result[0].values()),
+                    "optimal": result[1],
+                    "arith_lanes": lanes,
+                    "idle_lanes": WIDTH * (1 + max(result[0].values())) - lanes,
+                    "checked": checks,
+                }
+            )
     return rows
 
 
@@ -691,8 +743,10 @@ def verdicts(rows: list[dict]) -> list[str]:
         for r in refs:
             d = n["cycles"] - r["cycles"]
             v = "MATCH" if d == 0 else (f"LOSE by {d}" if d > 0 else f"BEAT by {-d}")
-            out.append(f"{n['fragment']}: {n['program']} vs {r['program']}: {v} "
-                       f"(cycles {n['cycles']} vs {r['cycles']}, idle lanes {n['idle_lanes']} vs {r['idle_lanes']})")
+            out.append(
+                f"{n['fragment']}: {n['program']} vs {r['program']}: {v} "
+                f"(cycles {n['cycles']} vs {r['cycles']}, idle lanes {n['idle_lanes']} vs {r['idle_lanes']})"
+            )
     return out
 
 
@@ -702,8 +756,11 @@ def main() -> int:
     ap.add_argument("--groups", type=int, default=4)
     ap.add_argument("--timeout", type=float, default=10.0)
     ap.add_argument("--json")
-    ap.add_argument("--conservative-memory", action="store_true",
-                    help="startup: order every store before every later load (no address resolution)")
+    ap.add_argument(
+        "--conservative-memory",
+        action="store_true",
+        help="startup: order every store before every later load (no address resolution)",
+    )
     args = ap.parse_args()
     if args.which == "startup":
         rows, common = startup(args.groups, args.timeout, not args.conservative_memory)

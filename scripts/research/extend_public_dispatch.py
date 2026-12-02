@@ -63,10 +63,7 @@ def prefix_values(kernel, stop, lookup_register):
                         for address in locations:
                             for i in range(8 if op == "vstore" else 1):
                                 word = tokens[slot[2] + i]
-                                if (
-                                    len(locations) == 1
-                                    or next_memory.get(address + i) == word
-                                ):
+                                if len(locations) == 1 or next_memory.get(address + i) == word:
                                     next_memory[address + i] = word
                                 else:
                                     next_memory.pop(address + i, None)
@@ -83,11 +80,7 @@ def prefix_values(kernel, stop, lookup_register):
                         offset = slot[3] if op == "load_offset" else 0
                         possible = values[slot[2] + offset]
                         delta = i - offset
-                        words = (
-                            {memory.get(a + delta) for a in possible}
-                            if possible is not None
-                            else {None}
-                        )
+                        words = {memory.get(a + delta) for a in possible} if possible is not None else {None}
                         token = (
                             next(iter(words))
                             if len(words) == 1 and None not in words
@@ -129,9 +122,7 @@ def live_fields(code, layers, dest, width):
                     if slot[0] == "jump_indirect":
                         r = [(slot[1], 1)]
                     live.update(q for q in pending if any(a <= q < a + n for a, n in r))
-                    local.update(
-                        q for q in pending if any(a <= q < a + n for a, n in w)
-                    )
+                    local.update(q for q in pending if any(a <= q < a + n for a, n in w))
             written &= local
         pending -= written
         if not pending:
@@ -149,21 +140,11 @@ def layout_options(old, third, known, program_length, cap, bundle_count, borrowe
     low = max(1, (program_length + 2 - min(old) + min(third) - 1) // min(third))
     high = (cap - 1 - max(old) - bundle_count + 1) // max(third)
     available = {
-        next(iter(v)): a
-        for a, v in enumerate(known[:-7])
-        if v is not None and len(v) == 1 and a not in borrowed
+        next(iter(v)): a for a, v in enumerate(known[:-7]) if v is not None and len(v) == 1 and a not in borrowed
     }
     for scale in range(low, high + 1):
-        addrs = {
-            pc + scale * key + i
-            for pc in old
-            for key in third
-            for i in range(bundle_count)
-        }
-        if (
-            len(addrs) == len(old) * len(third) * bundle_count
-            and min(addrs) >= program_length + 2
-        ):
+        addrs = {pc + scale * key + i for pc in old for key in third for i in range(bundle_count)}
+        if len(addrs) == len(old) * len(third) * bundle_count and min(addrs) >= program_length + 2:
             candidates.append((scale, available.get(scale), max(addrs) + 1))
     if not candidates:
         raise ValueError("no feasible expansion under code-extent cap")
@@ -179,25 +160,15 @@ def layout_options(old, third, known, program_length, cap, bundle_count, borrowe
     solver.parameters.num_workers = 1
     assert solver.solve(model) == cp_model.OPTIMAL and solver.value(keep)
     model.add(keep == 0)
-    model.minimize(
-        sum(
-            (size + (cap + 1) * (reg is None)) * on
-            for (_, reg, size), on in zip(candidates, opts)
-        )
-    )
+    model.minimize(sum((size + (cap + 1) * (reg is None)) * on for (_, reg, size), on in zip(candidates, opts)))
     assert solver.solve(model) == cp_model.OPTIMAL
-    return next(v for v, on in zip(candidates, opts) if solver.value(on)), len(
-        candidates
-    )
+    return next(v for v, on in zip(candidates, opts) if solver.value(on)), len(candidates)
 
 
 def expand(kernel, certificate, cap):
     p = kernel["instrs"]
     domain = verify(p, certificate, header=frozen_header(kernel))
-    assert (
-        domain["instruction_sha256"]
-        == "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4"
-    )
+    assert domain["instruction_sha256"] == "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4"
     events = domain["indirect"]
     stage = events[0]["step"]
     old = events[0]["targets"]
@@ -226,17 +197,11 @@ def expand(kernel, certificate, cap):
         # Exclude every word in the borrowed VLOAD destination. Those words
         # differ after its replacement by optional setup and the target FMA.
         positions = {
-            i: next(
-                a
-                for a, word in enumerate(tokens)
-                if word == v and not dest <= a < dest + 8
-            )
+            i: next(a for a, word in enumerate(tokens) if word == v and not dest <= a < dest + 8)
             for i, v in zip(fields, wanted)
         }
         sources[key] = positions
-    (scale, reg, size), count = layout_options(
-        old, third, values, len(p), cap, 3, set(range(dest, dest + 8))
-    )
+    (scale, reg, size), count = layout_options(old, third, values, len(p), cap, 3, set(range(dest, dest + 8)))
     q = list(p)
     q[stage] = {**original, "load": original["load"][1:], "flow": [["jump", len(p)]]}
     if reg is None:
@@ -252,9 +217,7 @@ def expand(kernel, certificate, cap):
     )
     q.extend([{}] * (size - len(q)))
     for pc in old:
-        assert all(
-            s[0] in ("select", "vselect", "add_imm") for s in p[pc].get("flow", [])
-        )
+        assert all(s[0] in ("select", "vselect", "add_imm") for s in p[pc].get("flow", []))
         assert p[pc + 1].get("flow") == [["jump_indirect", 802]]
         for key, locations in sources.items():
             at = pc + scale * key

@@ -68,20 +68,13 @@ def trace(code, seed):
                                     address,
                                 )
                             )
-                            if (
-                                op == "multiply_add"
-                                and key(op, *values) not in known_hash
-                            ):
+                            if op == "multiply_add" and key(op, *values) not in known_hash:
                                 nonhash.add(token)
                             if op == "^":
-                                for rnd, item, node in triples.get(
-                                    tuple(sorted(values)), ()
-                                ):
+                                for rnd, item, node in triples.get(tuple(sorted(values)), ()):
                                     if values[0] == values[1]:
                                         raise ValueError("ambiguous node operand")
-                                    observations[rnd, item].add(
-                                        parents[values.index(node)]
-                                    )
+                                    observations[rnd, item].add(parents[values.index(node)])
                             pending[dest + lane] = token
             mem_versions.update(memory_writes)
             for a, tok in pending.items():
@@ -92,10 +85,7 @@ def trace(code, seed):
     sim.enable_pause = False
     sim.run()
     start = memory[6]
-    if (
-        sim.mem[start : start + 256] != expected[start : start + 256]
-        or len(observations) != 4096
-    ):
+    if sim.mem[start : start + 256] != expected[start : start + 256] or len(observations) != 4096:
         raise ValueError("missing output or node observations")
     if any(len(p) != 1 for p in observations.values()):
         raise ValueError("a lane/round has ambiguous node provenance")
@@ -109,9 +99,7 @@ def trace(code, seed):
             return payload(parents[1 if values[0] else 2])
         if op == "vbroadcast":
             return payload(parents[0])
-        biases = (
-            (0, machine.HASH_STAGES[-1][1]) if op == "^" else (0,) if op == "+" else ()
-        )
+        biases = (0, machine.HASH_STAGES[-1][1]) if op == "^" else (0,) if op == "+" else ()
         for i, value in enumerate(values):
             if value in biases:
                 return payload(parents[1 - i])
@@ -157,9 +145,7 @@ def trace(code, seed):
                         }
 
         if rnd in (3, 5, 14) and words[pointer][1] == "multiply_add":
-            table_maps[rnd][reference[rnd, item, "idx"]].add(
-                words[load][3][0] - memory[5]
-            )
+            table_maps[rnd][reference[rnd, item, "idx"]].add(words[load][3][0] - memory[5])
         if item == 0:
             examples[rnd] = {
                 "load": location,
@@ -174,10 +160,7 @@ def trace(code, seed):
         "direct_memory_pointer_lanes": dict(directly_from_memory),
         "lane0_examples": examples,
         "routed_pointer_packet_fields": dict(pointer_fields),
-        "physical_record_offsets": {
-            r: {i: sorted(offs) for i, offs in row.items()}
-            for r, row in table_maps.items()
-        },
+        "physical_record_offsets": {r: {i: sorted(offs) for i, offs in row.items()} for r, row in table_maps.items()},
     }
 
 
@@ -186,8 +169,4 @@ if __name__ == "__main__":
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
-    print(
-        json.dumps(
-            trace(json.loads(args.kernel.read_bytes())["instrs"], args.seed), indent=2
-        )
-    )
+    print(json.dumps(trace(json.loads(args.kernel.read_bytes())["instrs"], args.seed), indent=2))

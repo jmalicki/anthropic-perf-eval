@@ -8,7 +8,15 @@ from pathlib import Path
 
 from scripts.inspect_schedule import slot_effects
 from scripts.kernel_lift import (
-    CAP, NON_SHIFTABLE, VLEN, Graph, asap, check_schedule, condense, heights, scratch_edges,
+    CAP,
+    NON_SHIFTABLE,
+    VLEN,
+    Graph,
+    asap,
+    check_schedule,
+    condense,
+    heights,
+    scratch_edges,
 )
 from scripts.research.check_public_target_families import check
 from verification.memory_alias import KOp
@@ -84,8 +92,7 @@ def independent_lanes(graph):
                 reads = [lhs + lane, rhs + lane]
                 if not set(reads).issubset(op.reads):
                     raise ValueError("cannot split variant-dependent VALU operands")
-                ops.append(KOp(len(ops), op.cycle, "alu", [opcode, dest + lane, *reads],
-                               reads, [dest + lane]))
+                ops.append(KOp(len(ops), op.cycle, "alu", [opcode, dest + lane, *reads], reads, [dest + lane]))
         else:
             ops.append(KOp(len(ops), op.cycle, op.engine, op.slot, op.reads, op.writes))
     edges, raw = scratch_edges(ops)
@@ -158,13 +165,14 @@ def suffix_probe(code, layers):
     """Try a 55-bundle suffix with its boundary fixed and memory constraints relaxed."""
     from scripts.reschedule_kernel import cpsat
 
-    suffix = guaranteed_graph(code, layers[-(len(code) - REJOIN):])
+    suffix = guaranteed_graph(code, layers[-(len(code) - REJOIN) :])
     horizon = max(op.cycle for op in suffix.ops)
     # The original schedule is one bundle too long for this target decision.
     hint = [min(op.cycle, horizon - 1) for op in suffix.ops]
     return {
-        label: cpsat(suffix, hint, deterministic_time=5.0, time_limit=8.0,
-                     workers=1, valu_shift=shift, log=False)[2]["status"]
+        label: cpsat(suffix, hint, deterministic_time=5.0, time_limit=8.0, workers=1, valu_shift=shift, log=False)[2][
+            "status"
+        ]
         for label, shift in (("fixed_encoding", False), ("whole_vector_shift", True))
     }
 
@@ -172,9 +180,7 @@ def suffix_probe(code, layers):
 def prove(kernel, certificate, *, probe_suffix=False):
     layers = certified_layers(kernel, certificate)
     result = summarize_schedule(kernel["instrs"], layers, probe_suffix=probe_suffix)
-    result["original_drain_stores"] = original_drain_stores(
-        kernel, layers, certificate["indirect"][0]["step"]
-    )
+    result["original_drain_stores"] = original_drain_stores(kernel, layers, certificate["indirect"][0]["step"])
     return result
 
 
@@ -229,9 +235,7 @@ def summarize_schedule(code, layers, *, probe_suffix=False):
         },
         "available_idle_at_860": 860 * ARITHMETIC_WIDTH - work,
         "first_maximum": first,
-        "terminal_candidate_store_slots": sum(
-            op.engine == "store" and height[op.index] == 1 for op in graph.ops
-        ),
+        "terminal_candidate_store_slots": sum(op.engine == "store" and height[op.index] == 1 for op in graph.ops),
         "terminal_maxima_by_window_size": tail,
         "forced_idle_with_fixed_scratch_binding": loss,
         "lane_deficit_at_860": work + loss - 860 * ARITHMETIC_WIDTH,
@@ -248,8 +252,9 @@ def main():
     parser.add_argument("--certificate", type=Path, default=CERTIFICATE)
     parser.add_argument("--probe-suffix", action="store_true")
     args = parser.parse_args()
-    result = prove(json.loads(args.kernel.read_text()), json.loads(args.certificate.read_text()),
-                   probe_suffix=args.probe_suffix)
+    result = prove(
+        json.loads(args.kernel.read_text()), json.loads(args.certificate.read_text()), probe_suffix=args.probe_suffix
+    )
     print(json.dumps(result, indent=2))
 
 

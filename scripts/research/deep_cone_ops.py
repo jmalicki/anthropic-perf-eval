@@ -6,6 +6,7 @@ already pay). Prints, per depth, (engine, opcode) counts and each slot with its 
 
     uv run python -m scripts.research.deep_cone_ops TAPE.json --cycles N [--group 0] [--seed 123]
 """
+
 from collections import Counter
 import argparse
 import json
@@ -43,8 +44,9 @@ def main():
     ap.add_argument("--group", type=int, default=0)
     ap.add_argument("--seed", type=int, default=123)
     ap.add_argument("--slots", action="store_true", help="also print every slot")
-    ap.add_argument("--values", action="store_true",
-                    help="with --slots: lane-0 operand values of vector slots, labelled (T/E/A/@)")
+    ap.add_argument(
+        "--values", action="store_true", help="with --slots: lane-0 operand values of vector slots, labelled (T/E/A/@)"
+    )
     a = ap.parse_args()
     data = json.load(open(a.tape))
     instrs = data["instrs"] if isinstance(data, dict) else data

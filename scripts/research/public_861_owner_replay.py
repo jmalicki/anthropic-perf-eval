@@ -9,7 +9,11 @@ import random
 
 from scripts.research.literal_fragment import FULL
 from scripts.research.public_reference_reducer import (
-    DonorTrace, Observation, Selection, reduce_trace, replay,
+    DonorTrace,
+    Observation,
+    Selection,
+    reduce_trace,
+    replay,
 )
 from scripts.research.trace_public_861_layer_mix import PIN
 from solver.count_bounds.literal_fragment import Fragment, Statement, compile_literal, evaluate
@@ -28,10 +32,22 @@ HANDOFFS = (
     ((99, "valu", 4), (98, "load", 0), (99, "store", 1), (135, "load", 0)),
 )
 D7_XORS = (
-    (119, 1), (118, 1), (120, 11), (119, 9),
-    (125, 1), (120, 10), (126, 11), (124, 10),
-    (137, 1), (137, 0), (138, 2), (139, 3),
-    (139, 6), (140, 5), (140, 6), (153, 0),
+    (119, 1),
+    (118, 1),
+    (120, 11),
+    (119, 9),
+    (125, 1),
+    (120, 10),
+    (126, 11),
+    (124, 10),
+    (137, 1),
+    (137, 0),
+    (138, 2),
+    (139, 3),
+    (139, 6),
+    (140, 5),
+    (140, 6),
+    (153, 0),
 )
 
 
@@ -66,8 +82,9 @@ def expected_mixes(logical):
 
 def literal(logical):
     """Materialize both logical checkpoint vectors in canonical memory."""
-    entry = {f"{field}/{lane}": value for field in ("d5_parent", "d5_state")
-             for lane, value in enumerate(logical[field])}
+    entry = {
+        f"{field}/{lane}": value for field in ("d5_parent", "d5_state") for lane, value in enumerate(logical[field])
+    }
     initial = logical["tree"] + [0] * (2 * LANES)
     statements = []
 
@@ -88,8 +105,7 @@ def literal(logical):
             parent = emit(name + "/child", "add", base, bit)
             node = emit(name + "/node", "load", parent)
             mix = emit(name + "/mix", "xor", state, node)
-            output = emit(name + "/output", "constant",
-                          immediate=TREE_WORDS + round_offset * LANES + lane)
+            output = emit(name + "/output", "constant", immediate=TREE_WORDS + round_offset * LANES + lane)
             emit(None, "store", output, mix)
             if round_offset == 1:
                 continue
@@ -157,7 +173,7 @@ def prepare(tape):
     trace = DonorTrace(memory, code, ENTRY_PC, EXIT_PC)
     trace.run()
     values = memory[6]
-    if trace.cycle != 861 or trace.mem[values:values + 256] != final[values:values + 256]:
+    if trace.cycle != 861 or trace.mem[values : values + 256] != final[values : values + 256]:
         raise ValueError("full donor replay differs from the frozen grader")
 
     by_site = {op.site: op for step in trace.steps for op in step.operations}
@@ -173,19 +189,29 @@ def prepare(tape):
         new_words = [word for word in successor.reads if word[0] == "memory"]
         survivors = [word[1] for word in new_words if successor.reads[word] == cover.site]
         expected_address = memory[5] + 11 + group * 2 * WIDTH
-        if (address != expected_address or tuple(old_words) != cover.writes
-                or tuple(new_words) != cover.writes or survivors != [address]):
+        if (
+            address != expected_address
+            or tuple(old_words) != cover.writes
+            or tuple(new_words) != cover.writes
+            or survivors != [address]
+        ):
             raise ValueError(f"group {group} cover does not supply the expected word")
         observations.append(Observation(f"physical-bank-{group}-exit", "memory", address, WIDTH))
-        handoffs.append({
-            "group": group, "old": list(old_site), "cover": list(cover_site),
-            "successor": list(successor_site), "address": address, "survivors": survivors,
-            "cover_payload": [cover.read_values["scratch", cover.instruction[2] + lane]
-                              for lane in range(WIDTH)],
-            "old_payload": [old.read_values[word] for word in old_words],
-            "successor_payload": [successor.read_values[word] for word in new_words],
-            "old_scratch": old.instruction[1], "successor_scratch": successor.instruction[1],
-        })
+        handoffs.append(
+            {
+                "group": group,
+                "old": list(old_site),
+                "cover": list(cover_site),
+                "successor": list(successor_site),
+                "address": address,
+                "survivors": survivors,
+                "cover_payload": [cover.read_values["scratch", cover.instruction[2] + lane] for lane in range(WIDTH)],
+                "old_payload": [old.read_values[word] for word in old_words],
+                "successor_payload": [successor.read_values[word] for word in new_words],
+                "old_scratch": old.instruction[1],
+                "successor_scratch": successor.instruction[1],
+            }
+        )
         for offset in range(WIDTH):
             lane = group * WIDTH + offset
             pc, slot = D7_XORS[lane]
@@ -193,8 +219,10 @@ def prepare(tape):
             roots.append(d7.site)
             for depth, op, vector_lane in ((6, d6, offset), (7, d7, 0)):
                 name, dst, left, right = op.instruction
-                entering = {word: op.read_values[word] for word in
-                            (("scratch", left + vector_lane), ("scratch", right + vector_lane))}
+                entering = {
+                    word: op.read_values[word]
+                    for word in (("scratch", left + vector_lane), ("scratch", right + vector_lane))
+                }
                 node = ref[depth, lane, "node_val"] ^ BIAS
                 state = ref[depth, lane, "val"] ^ BIAS
                 if name != "^" or sorted(entering.values()) != sorted((node, state)) or node == state:
@@ -211,13 +239,19 @@ def prepare(tape):
                     state_ancestors = ancestry(by_site, by_site[op.reads[state_word]], state_word)
                     if d6.site not in state_ancestors:
                         raise ValueError(f"D7 item {lane} state does not consume D6")
-                mixes.append({"depth": depth, "lane": lane, "pc": op.site.pc,
-                              "scratch": dst + vector_lane})
+                mixes.append({"depth": depth, "lane": lane, "pc": op.site.pc, "scratch": dst + vector_lane})
 
     selection = Selection(0, (5, 7), ENTRY_PC, EXIT_PC, tuple(observations))
     reduced, _ = reduce_trace(trace, selection, roots=roots)
-    return {"format": FORMAT, "seed": SEED, "instruction_sha256": digest, "logical": logical,
-            "mixes": mixes, "handoffs": handoffs, "reduced": reduced}
+    return {
+        "format": FORMAT,
+        "seed": SEED,
+        "instruction_sha256": digest,
+        "logical": logical,
+        "mixes": mixes,
+        "handoffs": handoffs,
+        "reduced": reduced,
+    }
 
 
 def check_cover_versions(reduced, handoffs):
@@ -233,8 +267,11 @@ def check_cover_versions(reduced, handoffs):
             site = origin["pc"], origin["engine"], origin["slot"]
             if site in by_reload:
                 row = by_reload.pop(site)
-                from_cover = [word["address"] for word in op["reads"] if word["space"] == "memory"
-                              and latest.get(word["address"]) == tuple(row["cover"])]
+                from_cover = [
+                    word["address"]
+                    for word in op["reads"]
+                    if word["space"] == "memory" and latest.get(word["address"]) == tuple(row["cover"])
+                ]
                 if from_cover != row["survivors"]:
                     raise ValueError(f"PC {site[0]} reload cover versions differ")
             pending.update({word["address"]: site for word in op["writes"] if word["space"] == "memory"})
@@ -259,12 +296,11 @@ def run_artifact(artifact):
     for handoff in artifact["handoffs"]:
         checks[handoff["old"][0]].append(("scratch", handoff["old_scratch"], handoff["old_payload"]))
         checks[handoff["cover"][0]].append(("memory", handoff["address"], handoff["cover_payload"]))
-        checks[handoff["successor"][0]].append(("scratch", handoff["successor_scratch"],
-                                                handoff["successor_payload"]))
+        checks[handoff["successor"][0]].append(("scratch", handoff["successor_scratch"], handoff["successor_payload"]))
 
     def check_commit(pc, state):
         for space, address, expected in checks.pop(pc, ()):
-            if state[space][address:address + len(expected)] != expected:
+            if state[space][address : address + len(expected)] != expected:
                 raise ValueError(f"PC {pc} {space}[{address}] checkpoint mismatch")
 
     physical = replay(reduced, check_commit=check_commit)
@@ -273,13 +309,18 @@ def run_artifact(artifact):
         raise ValueError("one or more checkpoints did not execute")
     live_in = reduced["dag"]["boundary"]["live_in"]
     return {
-        "matched_logical_mix_words": len(outputs), "literal_cycles": literal_cycles,
-        "donor_pc_range": [ENTRY_PC, EXIT_PC], "donor_retained_slots": len(reduced["dag"]["ops"]),
-        "donor_warm_live_ins": {space: sum(word["space"] == space for word in live_in)
-                                for space in ("scratch", "memory")},
+        "matched_logical_mix_words": len(outputs),
+        "literal_cycles": literal_cycles,
+        "donor_pc_range": [ENTRY_PC, EXIT_PC],
+        "donor_retained_slots": len(reduced["dag"]["ops"]),
+        "donor_warm_live_ins": {
+            space: sum(word["space"] == space for word in live_in) for space in ("scratch", "memory")
+        },
         "donor_physical_bank_exit_words": sum(map(len, physical.values())),
-        "handoffs": [{key: row[key] for key in ("group", "old", "cover", "successor", "survivors")}
-                     for row in artifact["handoffs"]],
+        "handoffs": [
+            {key: row[key] for key in ("group", "old", "cover", "successor", "survivors")}
+            for row in artifact["handoffs"]
+        ],
     }
 
 

@@ -1,4 +1,5 @@
 """Lower a framed, linear kernel from frozen logical coordinates onto header8."""
+
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from copy import deepcopy
@@ -18,8 +19,9 @@ CAPACITY = f.SLOT_LIMITS
 
 def footprint(engine, slot):
     writes, reads = slot_effects(engine, slot)
-    return tuple({word for base, width in intervals for word in range(base, base + width)}
-                 for intervals in (reads, writes))
+    return tuple(
+        {word for base, width in intervals for word in range(base, base + width)} for intervals in (reads, writes)
+    )
 
 
 @dataclass
@@ -42,32 +44,32 @@ class Instruction:
 
 def addresses(slot, engine):
     op = slot[0]
-    if engine == 'load' and op != 'const':
-        if op == 'load_offset':
-            raise ValueError('load_offset needs distinct destination/address lane lowering')
+    if engine == "load" and op != "const":
+        if op == "load_offset":
+            raise ValueError("load_offset needs distinct destination/address lane lowering")
         return 2
-    if engine == 'store':
+    if engine == "store":
         return 1
     return None
 
 
 def inputs(engine, slot):
     op = slot[0]
-    if engine == 'alu':
+    if engine == "alu":
         return ((2, 1), (3, 1))
-    if engine == 'valu':
-        if op == 'vbroadcast':
+    if engine == "valu":
+        if op == "vbroadcast":
             return ((2, 1),)
         return tuple((p, WIDTH) for p in range(2, len(slot)))
-    if engine == 'load':
-        return () if op == 'const' else ((2, 1),)
-    if engine == 'store':
-        return ((1, 1), (2, WIDTH if op == 'vstore' else 1))
-    if engine == 'flow':
-        if op == 'add_imm':
+    if engine == "load":
+        return () if op == "const" else ((2, 1),)
+    if engine == "store":
+        return ((1, 1), (2, WIDTH if op == "vstore" else 1))
+    if engine == "flow":
+        if op == "add_imm":
             return ((2, 1),)
-        width = WIDTH if op == 'vselect' else 1
-        if op in {'select', 'vselect'}:
+        width = WIDTH if op == "vselect" else 1
+        if op in {"select", "vselect"}:
             return tuple((p, width) for p in (2, 3, 4))
     raise ValueError((engine, slot))
 
@@ -75,7 +77,7 @@ def inputs(engine, slot):
 def new_slot(bundle, engine, slot):
     slots = bundle.setdefault(engine, [])
     if len(slots) >= CAPACITY[engine]:
-        raise ValueError(('full engine', engine, slot))
+        raise ValueError(("full engine", engine, slot))
     slots.append(slot)
 
 
@@ -92,7 +94,7 @@ def split_uses(tape, skip, native_addresses=frozenset()):
                 reads, writes = footprint(engine, slot)
                 assert reads == {slot[p] + i for p, width in specs for i in range(width)}
                 address = addresses(slot, engine)
-                if (tick, engine, index) in native_addresses or (engine == 'load' and (tick, index) in skip):
+                if (tick, engine, index) in native_addresses or (engine == "load" and (tick, index) in skip):
                     address = None
                 operands = []
                 for position, width in specs:
@@ -125,19 +127,20 @@ def fold_bias(instructions, usage, producers, blocked):
         op = instr.slot[0]
         if (instr.tick, instr.engine, instr.slot[1]) in blocked:
             continue
-        if op in {'const', 'add_imm'}:
+        if op in {"const", "add_imm"}:
             instr.slot[-1] += 1
         else:
             options = {
-                '+': ((0,), (1,)),
-                '-': ((0,),),
-                'multiply_add': ((2,),),
-                'select': ((1, 2),),
-                'vselect': ((1, 2),),
-                'vbroadcast': ((0,),),
+                "+": ((0,), (1,)),
+                "-": ((0,),),
+                "multiply_add": ((2,),),
+                "select": ((1, 2),),
+                "vselect": ((1, 2),),
+                "vbroadcast": ((0,),),
             }.get(op)
             if options is None:
                 continue
+
             # Prefer versions with no existing unshifted consumers and whose
             # producer can cheaply materialize the shifted word.
             def price(indices):
@@ -145,11 +148,10 @@ def fold_bias(instructions, usage, producers, blocked):
                 cost = 0
                 for operand in selected:
                     for version in operand.defs:
-                        others = [other for other in usage[version]
-                                  if all(other is not item for item in selected)]
+                        others = [other for other in usage[version] if all(other is not item for item in selected)]
                         producer = producers.get(version)
                         cost += 4 * any(other.bias == 0 for other in others)
-                        cost += producer is None or producer.slot[0] not in {'const', 'add_imm', 'vbroadcast'}
+                        cost += producer is None or producer.slot[0] not in {"const", "add_imm", "vbroadcast"}
                 return cost
 
             for index in min(options, key=price):
@@ -165,12 +167,11 @@ def readback_lanes(tape):
     needed = defaultdict(set)
     live = set()
     for instr in reversed(instructions):
-        if instr.engine in {'load', 'store'}:
+        if instr.engine in {"load", "store"}:
             lane_reads = [range(op.width) for op in instr.operands]
         else:
             lanes = [lane for lane, version in enumerate(instr.writes) if version in live]
-            lane_reads = [([0] if lanes else []) if op.width == 1 else lanes
-                          for op in instr.operands]
+            lane_reads = [([0] if lanes else []) if op.width == 1 else lanes for op in instr.operands]
         for operand, lanes in zip(instr.operands, lane_reads, strict=True):
             needed[id(operand)].update(lanes)
             live.update(operand.defs[lane] for lane in lanes)
@@ -188,13 +189,14 @@ def lane_shift(tape):
             writes_at[word].append(tick)
     for user in instructions:
         for operand in user.operands:
-            reached = {id(producers[operand.defs[lane]]) for lane in needed[id(operand)]
-                       if operand.defs[lane] in producers}
+            reached = {
+                id(producers[operand.defs[lane]]) for lane in needed[id(operand)] if operand.defs[lane] in producers
+            }
             for producer in reached:
                 uses[producer].append((user, operand))
     changed = set()
     for instr in instructions:
-        if instr.engine != 'load' or instr.slot[0] != 'vload':
+        if instr.engine != "load" or instr.slot[0] != "vload":
             continue
         tick, slot, produced = instr.tick, instr.slot, set(instr.writes)
         if instr.writes[-1] in live:
@@ -213,7 +215,7 @@ def lane_shift(tape):
                 continue
             break
         else:
-            changed.add((tick, next(i for i, s in enumerate(tape[tick]['load']) if s is slot)))
+            changed.add((tick, next(i for i, s in enumerate(tape[tick]["load"]) if s is slot)))
             for user, operand in consumers:
                 user.slot[operand.pos] += 1
     return changed
@@ -225,8 +227,8 @@ def slide_destination(tape, rebound):
     shifted = set()
     for tick, bundle in enumerate(tape):
         occupied = set(writes[tick])
-        for index, slot in enumerate(bundle.get('load', ())):
-            if slot[0] != 'vload' or (tick, index) in rebound:
+        for index, slot in enumerate(bundle.get("load", ())):
+            if slot[0] != "vload" or (tick, index) in rebound:
                 continue
             dest = slot[1]
             following = live[tick + 1]
@@ -242,16 +244,17 @@ def shadow_requests(instructions, producers, ones):
     requests = defaultdict(list)
     for instr in instructions:
         for operand in instr.operands:
-            ready = [producers[v].bias if v in producers else 0
-                     for v in operand.defs]
+            ready = [producers[v].bias if v in producers else 0 for v in operand.defs]
             if all(bias == operand.bias for bias in ready):
                 continue
-            if (operand.width == 1 and operand.bias == 1
-                    and operand.defs[0] == (-1, ZERO)):
+            if operand.width == 1 and operand.bias == 1 and operand.defs[0] == (-1, ZERO):
                 instr.slot[operand.pos] = ONE
                 continue
-            if ones is not None and operand.bias == 1 and all(tick == -1 and word < WIDTH
-                                                                for tick, word in operand.defs):
+            if (
+                ones is not None
+                and operand.bias == 1
+                and all(tick == -1 and word < WIDTH for tick, word in operand.defs)
+            ):
                 instr.slot[operand.pos] = ONE if operand.width == 1 else ones
                 continue
             shifts = tuple(operand.bias - bias for bias in ready)
@@ -278,13 +281,14 @@ def place_shadows(tape, requests, ones, inserted, reserved, calendar):
     for (versions, shifts), uses in requests.items():
         queue(versions, shifts, sorted(uses, key=lambda pair: pair[0].tick))
 
-
     def locate(width, issue, last, before=False):
         # At issue the old source may still be read, then the new destination
         # must remain isolated through every consuming bundle.
         conflict = constants | set.union(
-            set(), *writes[issue:last + 1], *live[issue + (0 if before else 1):last + 1],
-            *reserved[issue:last + 1],
+            set(),
+            *writes[issue : last + 1],
+            *live[issue + (0 if before else 1) : last + 1],
+            *reserved[issue : last + 1],
         )
         for base in WORDS:
             if base + width > len(WORDS):
@@ -295,9 +299,9 @@ def place_shadows(tape, requests, ones, inserted, reserved, calendar):
 
     def coissue(first, last, ready, width, vectorable):
         for issue in range(first - 1, ready - 1, -1):
-            options = [('alu', width)] + ([('flow', 1)] if width == 1 else [])
+            options = [("alu", width)] + ([("flow", 1)] if width == 1 else [])
             if vectorable:
-                options.insert(0, ('valu', 1))
+                options.insert(0, ("valu", 1))
             for engine, slots in options:
                 if len(tape[issue].get(engine, ())) + slots > CAPACITY[engine]:
                     continue
@@ -318,32 +322,32 @@ def place_shadows(tape, requests, ones, inserted, reserved, calendar):
             uses = uses[:cutoff]
             last = first
             chosen = coissue(first, last, ready, width, vectorable)
-            placement['split_lifetimes'] += 1
+            placement["split_lifetimes"] += 1
         if chosen is None:
             assert ready <= first
             # A bundle placed before the consumer observes all reaching defs.
             dest = locate(width, first, last, before=True)
             if dest is None:
                 raise NoShadowSpace({(u.tick, u.engine, u.slot[1]) for u, _ in uses})
-            groups = inserted[first].setdefault('extra', [])
-            engine, cost = ('valu', 1) if vectorable else ('alu', width)
+            groups = inserted[first].setdefault("extra", [])
+            engine, cost = ("valu", 1) if vectorable else ("alu", width)
             if not groups or len(groups[-1].get(engine, ())) + cost > CAPACITY[engine]:
                 groups.append({})
             chosen = first, dest, groups[-1], engine
-            placement['inserted_ops'] += cost
+            placement["inserted_ops"] += cost
         else:
-            placement['coissued_ops'] += 1 if chosen[3] != 'alu' else width
+            placement["coissued_ops"] += 1 if chosen[3] != "alu" else width
         issue, dest, bundle, engine = chosen
-        if engine == 'valu':
-            new_slot(bundle, engine, ['+', dest, versions[0][1], ones])
+        if engine == "valu":
+            new_slot(bundle, engine, ["+", dest, versions[0][1], ones])
             assert all(word == versions[0][1] + lane for lane, (_, word) in enumerate(versions))
-            placement['vector_shadows'] += 1
+            placement["vector_shadows"] += 1
         else:
             for relative, ((_, source), bias) in enumerate(zip(versions, shifts, strict=True)):
-                if engine == 'alu':
-                    new_slot(bundle, engine, ['+', dest + relative, source, ONE if bias else ZERO])
+                if engine == "alu":
+                    new_slot(bundle, engine, ["+", dest + relative, source, ONE if bias else ZERO])
                 else:
-                    new_slot(bundle, engine, ['add_imm', dest + relative, source, bias])
+                    new_slot(bundle, engine, ["add_imm", dest + relative, source, bias])
         for tick in range(issue, last + 1):
             reserved[tick].update(span(dest, width))
         for use, operand in uses:
@@ -355,10 +359,10 @@ def find_address_carriers(tape, moved, image, initial_scratch):
     """Find unchanged reaching versions proved equal to a singleton address plus one."""
     sites = defaultdict(list)
     for tick, bundle in enumerate(tape):
-        for engine in ('load', 'store'):
+        for engine in ("load", "store"):
             for index, slot in enumerate(bundle.get(engine, ())):
                 field = addresses(slot, engine)
-                if field is not None and not (engine == 'load' and (tick, index) in moved):
+                if field is not None and not (engine == "load" and (tick, index) in moved):
                     sites[tick].append((engine, index, field, slot[field]))
 
     candidates = {}
@@ -379,8 +383,7 @@ def find_address_carriers(tape, moved, image, initial_scratch):
             if pool[target]:
                 candidates[tick, engine, index] = (field, pool[target])
 
-    analyze(tape, image, scratch_entry=initial_scratch, observe_scratch=observe,
-            prior_lane_loads=frozenset(moved))
+    analyze(tape, image, scratch_entry=initial_scratch, observe_scratch=observe, prior_lane_loads=frozenset(moved))
 
     _, usage, producers = split_uses(tape, moved)
     writes, _ = scratch_liveness(tape)
@@ -398,7 +401,13 @@ def find_address_carriers(tape, moved, image, initial_scratch):
                     version = current.get(word, (-1, word))
                     maker = producers.get(version)
                     can_fold = maker is not None and maker.slot[0] in {
-                        'const', '+', '-', 'add_imm', 'multiply_add', 'vselect', 'vbroadcast',
+                        "const",
+                        "+",
+                        "-",
+                        "add_imm",
+                        "multiply_add",
+                        "vselect",
+                        "vbroadcast",
                     }
                     ordinary_use = any(operand.bias == 0 for operand in usage[version])
                     return can_fold, not ordinary_use, -len(usage[version]), word
@@ -420,7 +429,7 @@ def lower(tape, ones, image, initial_scratch):
         try:
             return lower_with_blocklist(tape, blocked, ones, moves, carriers)
         except NoShadowSpace as exc:
-            newly_blocked, = exc.args
+            (newly_blocked,) = exc.args
             if newly_blocked <= blocked:
                 raise
             blocked.update(newly_blocked)
@@ -444,16 +453,25 @@ def lower_with_blocklist(tape, blocked, ones, move, carriers):
     placement.update(place_shadows(tape, scalars, ones, inserted, reserved, calendar))
     result, source_pcs = [], []
     for tick, bundle in enumerate(tape):
-        result.extend(inserted.get(tick, {}).get('extra', ()))
+        result.extend(inserted.get(tick, {}).get("extra", ()))
         source_pcs.append(len(result))
         result.append(bundle)
     assert all(len(slots) <= CAPACITY[e] for b in result for e, slots in b.items())
-    return result, source_pcs, {
-        'folded': {f'{engine}/{opcode}': n for (engine, opcode), n in sorted(folded.items())},
-        'blocked_folds': len(blocked), 'lane_skips': len(move), 'lane_sites': sorted(move),
-        'existing_carriers': dict(Counter(e for _, e, _ in carriers)), 'packing': packing_stats, 'shadow_versions': len(requests), **placement,
-        'added_body_bundles': len(result) - len(tape),
-    }
+    return (
+        result,
+        source_pcs,
+        {
+            "folded": {f"{engine}/{opcode}": n for (engine, opcode), n in sorted(folded.items())},
+            "blocked_folds": len(blocked),
+            "lane_skips": len(move),
+            "lane_sites": sorted(move),
+            "existing_carriers": dict(Counter(e for _, e, _ in carriers)),
+            "packing": packing_stats,
+            "shadow_versions": len(requests),
+            **placement,
+            "added_body_bundles": len(result) - len(tape),
+        },
+    )
 
 
 def adapt_entry(tape, source_events, ones=None):
@@ -469,8 +487,8 @@ def adapt_entry(tape, source_events, ones=None):
                     if slot[pos] == ONE and width == 1:
                         slot[pos] = ZERO
                     assert not slot[pos] <= ONE < slot[pos] + width
-    first = tape[0]['load'][0]
-    assert first[0] == 'vload' and first[2] == ZERO
+    first = tape[0]["load"][0]
+    assert first[0] == "vload" and first[2] == ZERO
     header = first[1]
     seen = set()
     entry_reads = []
@@ -483,22 +501,27 @@ def adapt_entry(tape, source_events, ones=None):
     # Match the one operation carrying this entry snapshot to the frame's
     # spill cell. The donor's own consumers still see the synthetic header.
     write, live = scratch_liveness(tape)
-    uses = [(tick, slot) for tick, bundle in enumerate(tape) for slot in bundle.get('store', ())
-            if slot[0] == 'vstore' and slot[2] == header and 0 < tick < 6]
-    (spill_tick, spill), = uses
-    unavailable = set.union(live[0], *live[:spill_tick+1], *write[:spill_tick+1], {ZERO, ONE})
-    backup = next(base for base in WORDS if base + WIDTH <= len(WORDS)
-                  and not span(base) & unavailable)
+    uses = [
+        (tick, slot)
+        for tick, bundle in enumerate(tape)
+        for slot in bundle.get("store", ())
+        if slot[0] == "vstore" and slot[2] == header and 0 < tick < 6
+    ]
+    ((spill_tick, spill),) = uses
+    unavailable = set.union(live[0], *live[: spill_tick + 1], *write[: spill_tick + 1], {ZERO, ONE})
+    backup = next(base for base in WORDS if base + WIDTH <= len(WORDS) and not span(base) & unavailable)
     rounds = next(word for word in WORDS if word not in unavailable | span(backup))
     spill[2] = backup
-    tape[0]['load'].pop(0)
-    new_slot(tape[0], 'alu', ['+', header, rounds, ZERO])
+    tape[0]["load"].pop(0)
+    new_slot(tape[0], "alu", ["+", header, rounds, ZERO])
     for lane in range(1, 7):
-        new_slot(tape[0], 'alu', ['-' if lane in (4, 5, 6) else '+',
-                                  header + lane, backup + lane - 1, ONE if lane >= 4 else ZERO])
-    new_slot(tape[0], 'alu', ['+', header + 7, backup + 7, ZERO])
-    prefix = [{'load': [['const', ONE, 1], ['load', rounds, ZERO]]},
-              {'load': [['vload', backup, ONE]]}]
+        new_slot(
+            tape[0],
+            "alu",
+            ["-" if lane in (4, 5, 6) else "+", header + lane, backup + lane - 1, ONE if lane >= 4 else ZERO],
+        )
+    new_slot(tape[0], "alu", ["+", header + 7, backup + 7, ZERO])
+    prefix = [{"load": [["const", ONE, 1], ["load", rounds, ZERO]]}, {"load": [["vload", backup, ONE]]}]
     if ones is not None:
-        new_slot(prefix[1], 'valu', ['vbroadcast', ones, ONE])
-    return prefix, tape, {'backup_scratch': backup, 'rounds_scratch': rounds, 'spill_tick': spill_tick}
+        new_slot(prefix[1], "valu", ["vbroadcast", ones, ONE])
+    return prefix, tape, {"backup_scratch": backup, "rounds_scratch": rounds, "spill_tick": spill_tick}

@@ -68,9 +68,7 @@ def woven_touched(graph, recipe_path):
     kernel = {"instrs": graph.model.instrs}
     facts, pool = affine.families(source)
     pairs = max(pool.values(), key=len)
-    substitutions, removed = affine.cut(
-        facts, pairs, affine.fixed_slots(source, kernel["instrs"]), kernel["instrs"]
-    )
+    substitutions, removed = affine.cut(facts, pairs, affine.fixed_slots(source, kernel["instrs"]), kernel["instrs"])
     striped, receipt = affine.materialize(kernel, source, recipe=json.loads(recipe_path.read_bytes()))
     if receipt["additional_bundles"]:
         raise ValueError("the source slot map needs a zero-gap woven constructor")
@@ -96,9 +94,13 @@ def matched_vector_sites(old, base, new, retained, woven_edits):
     for owner, old_slots in old.by_owner.items():
         original = old.model.ssa[owner]
         tag = original.get("region") or {}
-        if (tag.get("kind") != "hash" or tag.get("round") not in (0, 1, 2, 3, 4, 11, 12, 13)
-                or len(old_slots) != 8 or any(k[1] != "alu" for k in old_slots)
-                or set(old_slots) - available):
+        if (
+            tag.get("kind") != "hash"
+            or tag.get("round") not in (0, 1, 2, 3, 4, 11, 12, 13)
+            or len(old_slots) != 8
+            or any(k[1] != "alu" for k in old_slots)
+            or set(old_slots) - available
+        ):
             continue
         new_slots = new.by_owner.get(owner, ())
         if len(new_slots) != 1 or new_slots[0][1] != "valu" or new_slots[0] not in retained:
@@ -107,9 +109,16 @@ def matched_vector_sites(old, base, new, retained, woven_edits):
         identity = "opcode", "engine", "srcs", "dest", "region"
         if any(current[k] != original[k] for k in identity) or original["engine"] != "valu":
             continue
-        sites.append({"owner": owner, "round": tag["round"], "group": tag["group"],
-                      "opcode": original["opcode"], "control_slots": old_slots,
-                      "candidate_slot": new_slots[0]})
+        sites.append(
+            {
+                "owner": owner,
+                "round": tag["round"],
+                "group": tag["group"],
+                "opcode": original["opcode"],
+                "control_slots": old_slots,
+                "candidate_slot": new_slots[0],
+            }
+        )
     return sorted(sites, key=lambda site: site["owner"])
 
 
@@ -117,14 +126,14 @@ def audit(control, candidate, groups, woven_edits):
     old, base = control
     new, retained = load_cut(candidate)
     actual_delta = delta(work(retained), work(base))
-    packet = delta(constructor_and_consumers(new, retained, groups),
-                   constructor_and_consumers(old, base, groups))
+    packet = delta(constructor_and_consumers(new, retained, groups), constructor_and_consumers(old, base, groups))
     old_literals = literal_bindings(old, base)
     new_literals = literal_bindings(new, retained)
     if new_literals.keys() != old_literals.keys():
         raise ValueError("the retained literal definitions changed")
     changed = [
-        (name, old_literals[name], new_literals[name]) for name in sorted(old_literals, key=str)
+        (name, old_literals[name], new_literals[name])
+        for name in sorted(old_literals, key=str)
         if old_literals[name][1] != new_literals[name][1]
     ]
     literals = delta(work(row[2] for row in changed), work(row[1] for row in changed))
@@ -133,9 +142,16 @@ def audit(control, candidate, groups, woven_edits):
         raise ValueError(f"unaccounted pooled or non-arithmetic delta: {actual_delta}, {scoped}")
     if any(old_slot in woven_edits for _, old_slot, _ in changed):
         raise ValueError("the literal credit overlaps woven setup edits")
-    return {"groups": groups, "packet": packet, "literals": literals, "literal_bindings": changed,
-            "scoped": scoped, "actual_retained_delta": actual_delta, "retained": work(retained),
-            "matched_vector_sites": matched_vector_sites(old, base, new, retained, woven_edits)}
+    return {
+        "groups": groups,
+        "packet": packet,
+        "literals": literals,
+        "literal_bindings": changed,
+        "scoped": scoped,
+        "actual_retained_delta": actual_delta,
+        "retained": work(retained),
+        "matched_vector_sites": matched_vector_sites(old, base, new, retained, woven_edits),
+    }
 
 
 def packet_menu():
@@ -146,14 +162,27 @@ def packet_menu():
             alu = fma_leaves - 24 * groups
             valu = 24 + (1 + fma_leaves) * groups
             options[f"{groups} groups, {fma_leaves} FMA leaves"] = {
-                "alu": alu, "valu": valu, "arith": alu + 8 * valu,
-                "load": -8 * groups, "store": 0, "flow": (18 - fma_leaves) * groups,
+                "alu": alu,
+                "valu": valu,
+                "arith": alu + 8 * valu,
+                "load": -8 * groups,
+                "store": 0,
+                "flow": (18 - fma_leaves) * groups,
             }
     return options
 
 
-def fit(options, budget, runs, target, *, load_reacquisition=0, arithmetic_reacquisition=0,
-        flow_reacquisition=0, native_sites=None):
+def fit(
+    options,
+    budget,
+    runs,
+    target,
+    *,
+    load_reacquisition=0,
+    arithmetic_reacquisition=0,
+    flow_reacquisition=0,
+    native_sites=None,
+):
     """Select one exterior candidate for all observed traces and charge all vector lanes.
 
     The direct packet menu grants ideal donor packs. The measured mixed choices
@@ -184,14 +213,13 @@ def fit(options, budget, runs, target, *, load_reacquisition=0, arithmetic_reacq
         model.add(row["valu"] + credit("valu") + vectorized <= budget["valu"])
         model.add(row["flow"] + credit("flow") + flow_reacquisition <= budget["flow"])
         model.add(row["store"] + credit("store") <= budget["store"])
-    model.minimize(10000 * credit("arith") + 100 * (sum(donor_packs) + native_pack_count)
-                   + credit("flow"))
+    model.minimize(10000 * credit("arith") + 100 * (sum(donor_packs) + native_pack_count) + credit("flow"))
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     status = solver.solve(model)
     result = {"status": solver.status_name(status)}
     if status == cp_model.OPTIMAL:
-        selected, = (name for name, choice in choices.items() if solver.boolean_value(choice))
+        (selected,) = (name for name, choice in choices.items() if solver.boolean_value(choice))
         result.update(choice=selected, exterior_delta=options[selected])
         if native_sites is None:
             result["required_donor_alu_packs"] = [solver.value(pack) for pack in donor_packs]
@@ -204,12 +232,14 @@ def fit(options, budget, runs, target, *, load_reacquisition=0, arithmetic_reacq
 def setup_overlap(donor, candidate, header):
     original = retained_tree_loads(candidate, header)
     rows = [compare(run, original) for run in donor]
-    return [{
-        "seed": row["seed"],
-        "shared_loads": sum(bool(match["covering_native_slots"])
-                            for match in row["original_word_overlaps"]),
-        "optimistic_minimum_extra_loads": row.get("minimum_extra_original_tree_loads"),
-    } for row in rows]
+    return [
+        {
+            "seed": row["seed"],
+            "shared_loads": sum(bool(match["covering_native_slots"]) for match in row["original_word_overlaps"]),
+            "optimistic_minimum_extra_loads": row.get("minimum_extra_original_tree_loads"),
+        }
+        for row in rows
+    ]
 
 
 def restore_loads(path, candidate, image, header):
@@ -231,10 +261,8 @@ def restore_loads(path, candidate, image, header):
     scope = image["scoped"]
     if len(slots) != 3 or scope["arith"] != 208:
         raise ValueError("restored literal variant needs three LOAD forms and two FMA leaves")
-    image["post_restore_scope"] = scope | {"load": scope["load"] + len(slots),
-                                          "flow": scope["flow"] - len(slots)}
-    image["restored_literal_loads"] = {"from_flow": slots, "replay": measurements,
-                                      "bundles": len(patched)}
+    image["post_restore_scope"] = scope | {"load": scope["load"] + len(slots), "flow": scope["flow"] - len(slots)}
+    image["restored_literal_loads"] = {"from_flow": slots, "replay": measurements, "bundles": len(patched)}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(kernel | {"instrs": patched}) + "\n")
 
@@ -247,8 +275,9 @@ def main():
     parser.add_argument("--public", type=Path, required=True, help="public 861 --setup-loads report")
     parser.add_argument("--header", type=int, required=True, choices=(7, 8))
     parser.add_argument("--recipes", type=Path, default=Path("docs/studies/native-woven-recipes"))
-    parser.add_argument("--restored-kernel", type=Path,
-                        help="restore LOAD modes in a two-FMA-leaf three-group candidate")
+    parser.add_argument(
+        "--restored-kernel", type=Path, help="restore LOAD modes in a two-FMA-leaf three-group candidate"
+    )
     args = parser.parse_args()
     donor = json.loads(args.public.read_bytes())["runs"]
     runs = [row["charged_with_setup_candidate"] for row in donor]
@@ -265,17 +294,21 @@ def main():
     models = {
         "scratch_only": (packet_menu(), {}),
         "staged_reload": (packet_menu(), {"load_reacquisition": 3}),
-        "fresh_tree": (packet_menu(), {"load_reacquisition": 3, "arithmetic_reacquisition": 26,
-                                       "flow_reacquisition": 1}),
+        "fresh_tree": (
+            packet_menu(),
+            {"load_reacquisition": 3, "arithmetic_reacquisition": 26, "flow_reacquisition": 1},
+        ),
         "materialized_with_startup_const_lowering": (
             {name: image.get("post_restore_scope", image["scoped"]) for name, image in images.items()},
-            {"native_sites": {name: image["matched_vector_sites"] for name, image in images.items()}}),
+            {"native_sites": {name: image["matched_vector_sites"] for name, image in images.items()}},
+        ),
     }
     result = {
-        "header": args.header, "woven_budget": budget, "audit": images,
+        "header": args.header,
+        "woven_budget": budget,
+        "audit": images,
         "count_relaxations": {
-            name: {target: fit(options, budget, runs, target, **acquisition)
-                   for target in (18, 19, 26, 27, 28, 29)}
+            name: {target: fit(options, budget, runs, target, **acquisition) for target in (18, 19, 26, 27, 28, 29)}
             for name, (options, acquisition) in models.items()
         },
     }

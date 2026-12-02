@@ -8,7 +8,13 @@ from random import Random
 from scripts.public_kernel_archive import verify_program
 from scripts.research import blind_reduced_kernel as blind
 from scripts.research.literal_fragment import (
-    FULL, HALF, ReplayMachine, memory_contract, sample, warm_packet, warm_word,
+    FULL,
+    HALF,
+    ReplayMachine,
+    memory_contract,
+    sample,
+    warm_packet,
+    warm_word,
 )
 from scripts.research.reduced_exact import bundles, extract, solve
 from solver.count_bounds.literal_fragment import compile_literal, evaluate
@@ -30,10 +36,7 @@ def donor_program(path, capacities):
     if touched != mapping.keys() or set(mapping.values()) != set(range(39)):
         raise ValueError("donor compaction must bijectively preserve all 39 scratch words")
     # Only scratch operands occur in the pinned nine-operation fragment.
-    compact = [
-        {**op, "slot": (op["slot"][0], *(mapping[word] for word in op["slot"][1:]))}
-        for op in operations
-    ]
+    compact = [{**op, "slot": (op["slot"][0], *(mapping[word] for word in op["slot"][1:]))} for op in operations]
     schedule = solve(operations, edges, capacities, 10)
     if schedule["status"] != "OPTIMAL":
         raise ValueError(f"donor schedule did not close: {schedule['status']}")
@@ -47,10 +50,16 @@ def programs(path, capacities, profile):
     result, plan = blind.schedule(kernel, capacities, 10, workers=1)
     if result["status"] != "OPTIMAL":
         raise ValueError(f"{profile} optimized schedule did not close: {result['status']}")
-    layout = blind.warm_layout(pointer=ports["p0"], state=ports["s0"], predicate=ports["b0"],
-                              parent_xor=ports["x0"], child=ports["c0"])
+    layout = blind.warm_layout(
+        pointer=ports["p0"], state=ports["s0"], predicate=ports["b0"], parent_xor=ports["x0"], child=ports["c0"]
+    )
     optimized, _, _ = blind.compile_bundles(
-        kernel, plan, capacities, result["cycles"], layout=layout, scratch_budget=size,
+        kernel,
+        plan,
+        capacities,
+        result["cycles"],
+        layout=layout,
+        scratch_budget=size,
     )
     code = {
         "reference": compile_literal(fragment, ports, size, capacities),

@@ -45,8 +45,7 @@ def lane_window(versions, original, alu, horizon):
     previous = writers[index - 1] if index else None
     if previous is not None:
         begin = max(begin, previous[0] + 1)
-    begin = max(begin, *(reader[0] for reader in versions.readers[dest, previous]
-                         if reader != original), 0)
+    begin = max(begin, *(reader[0] for reader in versions.readers[dest, previous] if reader != original), 0)
     end = min(end, *(reader[0] - 1 for reader in versions.readers[dest, original]), horizon - 1)
     if index + 1 < len(writers):
         end = min(end, writers[index + 1][0] - 1)
@@ -58,9 +57,11 @@ def fits_fixed(path, versions, option):
     tick, engine, _ = option["site"]
     original = (tick, engine, tuple(option["valu"]))
     open_slots = [
-        [(issue, ordinal)
-         for issue in lane_window(versions, original, lane, len(path))
-         for ordinal in range(SLOT_LIMITS["alu"] - len(path[issue].get("alu", ())))]
+        [
+            (issue, ordinal)
+            for issue in lane_window(versions, original, lane, len(path))
+            for ordinal in range(SLOT_LIMITS["alu"] - len(path[issue].get("alu", ())))
+        ]
         for lane in option["alu"]
     ]
     owned = {}
@@ -85,8 +86,7 @@ def gap_side(versions, tick, option):
     for _, dest, *inputs in option["alu"]:
         writers, index = versions.neighbors(dest, tick)
         previous = writers[index - 1] if index else None
-        if any(reader[0] == tick and reader != original
-               for reader in versions.readers[dest, previous]):
+        if any(reader[0] == tick and reader != original for reader in versions.readers[dest, previous]):
             before = False
         for source in inputs:
             writers, index = versions.neighbors(source, tick)
@@ -100,8 +100,7 @@ def gap_side(versions, tick, option):
 def timed_controls(paths, variants, common, count):
     versions = {header: Versions(path) for header, path in paths.items()}
     fixed = {
-        header: [owner for owner, option in variants[header].items()
-                 if fits_fixed(path, versions[header], option)]
+        header: [owner for owner, option in variants[header].items() if fits_fixed(path, versions[header], option)]
         for header, path in paths.items()
     }
     indices = {header: list(range(len(path))) for header, path in paths.items()}
@@ -109,8 +108,7 @@ def timed_controls(paths, variants, common, count):
     for owner in common:
         options = {header: variants[header][str(owner)] for header in paths}
         ticks = {header: indices[header][option["site"][0]] for header, option in options.items()}
-        sides = {header: gap_side(versions[header], ticks[header], option)
-                 for header, option in options.items()}
+        sides = {header: gap_side(versions[header], ticks[header], option) for header, option in options.items()}
         if None in sides.values():
             continue
         for header, option in options.items():
@@ -156,10 +154,17 @@ def main():
         output = args.out / f"control-{header}.kernel.json"
         output.write_text(json.dumps(baseline | {"instrs": path}) + "\n")
         receipt[header] = {
-            "cycles": len(path), "replay": checks, "machine_to_ssa_proved": True,
-            "individually_feasible_fixed_sites": fixed[header], "rebound_owners": selected,
-            "work": work((tick, engine, index) for tick, bundle in enumerate(path)
-                         for engine, slots in bundle.items() for index in range(len(slots))),
+            "cycles": len(path),
+            "replay": checks,
+            "machine_to_ssa_proved": True,
+            "individually_feasible_fixed_sites": fixed[header],
+            "rebound_owners": selected,
+            "work": work(
+                (tick, engine, index)
+                for tick, bundle in enumerate(path)
+                for engine, slots in bundle.items()
+                for index in range(len(slots))
+            ),
         }
     (args.out / "control-replay.json").write_text(json.dumps(receipt, indent=2) + "\n")
 

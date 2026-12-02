@@ -71,9 +71,16 @@ def load_ops(path: str) -> list[Op]:
                 if engine == "flow" and slot[0] not in ("add_imm", "select", "vselect"):
                     raise ValueError(f"control flow is not straight-line: {slot}")
                 writes, reads = slot_effects(engine, slot)
-                ops.append(Op(len(ops), cycle, engine, list(slot),
-                              [a + i for a, n in reads for i in range(n)],
-                              [a + i for a, n in writes for i in range(n)]))
+                ops.append(
+                    Op(
+                        len(ops),
+                        cycle,
+                        engine,
+                        list(slot),
+                        [a + i for a, n in reads for i in range(n)],
+                        [a + i for a, n in writes for i in range(n)],
+                    )
+                )
     return ops
 
 
@@ -109,8 +116,9 @@ class LaneDag:
                         d.writer_of_read[op.index, a] = writer_op[a]
                 if op.engine == "valu":
                     name, dest, *args = op.slot
-                    atoms = [([a if name == "vbroadcast" else a + lane for a in args], [dest + lane])
-                             for lane in range(VLEN)]
+                    atoms = [
+                        ([a if name == "vbroadcast" else a + lane for a in args], [dest + lane]) for lane in range(VLEN)
+                    ]
                     eng = "alu"
                 else:
                     atoms = [(op.reads, op.writes)]
@@ -172,8 +180,16 @@ class LaneDag:
         return ([self.engine[n] for n in live], [{index[p] for p in self.parents[n]} for n in live], live)
 
     def copy(self) -> "LaneDag":
-        d = LaneDag(self.ops, list(self.engine), [set(p) for p in self.parents], list(self.owner),
-                    list(self.lane), self.op_nodes, self.writer_of_read, list(self.notes))
+        d = LaneDag(
+            self.ops,
+            list(self.engine),
+            [set(p) for p in self.parents],
+            list(self.owner),
+            list(self.lane),
+            self.op_nodes,
+            self.writer_of_read,
+            list(self.notes),
+        )
         return d
 
 
@@ -245,14 +261,19 @@ def exact_window(window: Window, timeout: float) -> tuple[int, bool]:
     return int(solver.ObjectiveValue()), status == cp_model.OPTIMAL
 
 
-def price(dag: LaneDag, width: int, exact: bool = False, timeout: float = 10.0, relax=(),
-          sides=("head", "tail")) -> dict:
+def price(
+    dag: LaneDag, width: int, exact: bool = False, timeout: float = 10.0, relax=(), sides=("head", "tail")
+) -> dict:
     engines, parents, _ = dag.compact()
     data = graph_input(engines, [sorted(p) for p in parents], True, tuple(relax), "endpoint lane DAG")
     graph = Graph(data)
     total = sum(LANES.get(e, 0) for e in engines)
-    out = {"work_lanes": total, "loads": engines.count("load"), "flows": engines.count("flow"),
-           "stores": engines.count("store")}
+    out = {
+        "work_lanes": total,
+        "loads": engines.count("load"),
+        "flows": engines.count("flow"),
+        "stores": engines.count("store"),
+    }
     idle = 0
     for side in sides:
         win = Window(graph, "arith", side, width)
@@ -279,8 +300,15 @@ def characterise(dag: LaneDag, depth: int = 6) -> dict:
         for prof, key in ((head, asap), (tail, height)):
             sel = [i for i in range(len(engines)) if key[i] == t]
             c = Counter(engines[i] for i in sel)
-            prof.append({"level": t, "arith_lanes": sum(LANES.get(engines[i], 0) for i in sel),
-                         "load": c.get("load", 0), "flow": c.get("flow", 0), "store": c.get("store", 0)})
+            prof.append(
+                {
+                    "level": t,
+                    "arith_lanes": sum(LANES.get(engines[i], 0) for i in sel),
+                    "load": c.get("load", 0),
+                    "flow": c.get("flow", 0),
+                    "store": c.get("store", 0),
+                }
+            )
     ops = dag.ops
     # Chains: first value/tree vector loads (by tape cycle), last final vector stores.
     node_of = {n: i for i, n in enumerate(live)}
@@ -306,12 +334,30 @@ def characterise(dag: LaneDag, depth: int = 6) -> dict:
     return {
         "head_profile": head,
         "tail_profile": tail,
-        "first_vload_chains": [{"op": o.slot, "cycle": o.cycle, "asap": asap[node_of[dag.op_nodes[o.index][0]]],
-                                "chain": chain(dag.op_nodes[o.index][0], True)} for o in vloads],
-        "last_vstore_chains": [{"op": o.slot, "cycle": o.cycle,
-                                "chain": chain(max(dag.parents[dag.op_nodes[o.index][0]],
-                                                   key=lambda p: height[node_of[p]] if p in node_of else -1), False)
-                                if dag.parents[dag.op_nodes[o.index][0]] else []} for o in vstores],
+        "first_vload_chains": [
+            {
+                "op": o.slot,
+                "cycle": o.cycle,
+                "asap": asap[node_of[dag.op_nodes[o.index][0]]],
+                "chain": chain(dag.op_nodes[o.index][0], True),
+            }
+            for o in vloads
+        ],
+        "last_vstore_chains": [
+            {
+                "op": o.slot,
+                "cycle": o.cycle,
+                "chain": chain(
+                    max(
+                        dag.parents[dag.op_nodes[o.index][0]], key=lambda p: height[node_of[p]] if p in node_of else -1
+                    ),
+                    False,
+                )
+                if dag.parents[dag.op_nodes[o.index][0]]
+                else [],
+            }
+            for o in vstores
+        ],
     }
 
 
@@ -338,16 +384,21 @@ def header_vload(dag: LaneDag) -> None:
     literal header position (0..6). Words 4, 5, 6 are the forest, index and value pointers on
     both the frozen seven-word and local eight-word layouts; words 0..7 are in bounds on both.
     """
-    loads = [o for o in dag.ops if o.slot[0] == "load"
-             and (v := literal(dag, o, o.slot[2])) is not None and 0 <= v < HEADER_WORDS]
+    loads = [
+        o
+        for o in dag.ops
+        if o.slot[0] == "load" and (v := literal(dag, o, o.slot[2])) is not None and 0 <= v < HEADER_WORDS
+    ]
     if not loads:
         dag.notes.append("header-vload: no literal header loads")
         return
     vec = dag.add("load", set())
     for o in loads:
         dag.bypass(dag.op_nodes[o.index][0], {vec})
-    dag.notes.append(f"header-vload: {len(loads)} scalar header loads -> 1 vload "
-                     f"(fields {sorted(literal(dag, o, o.slot[2]) for o in loads)})")
+    dag.notes.append(
+        f"header-vload: {len(loads)} scalar header loads -> 1 vload "
+        f"(fields {sorted(literal(dag, o, o.slot[2]) for o in loads)})"
+    )
 
 
 def address_copies(dag: LaneDag) -> None:
@@ -366,9 +417,14 @@ def address_copies(dag: LaneDag) -> None:
             continue
         src = b if zero[0] == a else a
         rs = readers[o.index, dest]
-        ok = rs and all(dag.ops[r].slot[0] in ("load", "vload") and dag.ops[r].slot[2] == dest
-                        or dag.ops[r].slot[0] in ("store", "vstore") and dag.ops[r].slot[1] == dest
-                        and dag.ops[r].slot[2] != dest for r in rs)
+        ok = rs and all(
+            dag.ops[r].slot[0] in ("load", "vload")
+            and dag.ops[r].slot[2] == dest
+            or dag.ops[r].slot[0] in ("store", "vstore")
+            and dag.ops[r].slot[1] == dest
+            and dag.ops[r].slot[2] != dest
+            for r in rs
+        )
         if not ok:
             continue
         node = dag.op_nodes[o.index][0]
@@ -395,8 +451,7 @@ def _derivations(targets: set[int], limit: int = 1024, max_level: int = 8, zero:
             for b in pool:
                 if a not in fresh and b not in fresh:
                     continue
-                for name, v in (("+", a + b), ("-", a - b), ("*", a * b),
-                                ("<<", a << b if 0 <= b < 16 else None)):
+                for name, v in (("+", a + b), ("-", a - b), ("*", a * b), ("<<", a << b if 0 <= b < 16 else None)):
                     if v is None or abs(v) > limit or v in known or v in new:
                         continue
                     new[v] = (level, name, a, b)
@@ -436,7 +491,9 @@ def offset_chains(dag: LaneDag) -> None:
                 break
     pow_node: dict[int, int] = {}
     for o in dag.ops:  # existing literal producers of powers of two
-        if o.slot[0] in ("const", "add_imm") and (o.slot[0] == "const" or dag.writer_of_read.get((o.index, o.slot[2])) is None):
+        if o.slot[0] in ("const", "add_imm") and (
+            o.slot[0] == "const" or dag.writer_of_read.get((o.index, o.slot[2])) is None
+        ):
             v = o.slot[2] if o.slot[0] == "const" else o.slot[3]
             if v > 0 and v & (v - 1) == 0:
                 pow_node.setdefault(v, dag.op_nodes[o.index][0])
@@ -457,8 +514,9 @@ def offset_chains(dag: LaneDag) -> None:
             prev = dag.op_nodes[offs[k - p].index][0]
             dag.parents[node] = {prev, pow_node[p]}
             rebased += 1
-    dag.notes.append(f"offset-chains: {rebased} address adds rebased on an earlier address, "
-                     f"{added} power-of-two literals added")
+    dag.notes.append(
+        f"offset-chains: {rebased} address adds rebased on an earlier address, {added} power-of-two literals added"
+    )
 
 
 def _cheap_derivations(targets: set[int], madd: bool, limit: int = 1024, zero: bool = True) -> dict[int, tuple]:
@@ -480,15 +538,22 @@ def _cheap_derivations(targets: set[int], madd: bool, limit: int = 1024, zero: b
             best = None
             for a in avail:
                 for b in avail:
-                    for name, r in (("+", a + b), ("-", a - b), ("*", a * b),
-                                    ("<<", a << b if 0 <= b < 32 else None)):
+                    for name, r in (("+", a + b), ("-", a - b), ("*", a * b), ("<<", a << b if 0 <= b < 32 else None)):
                         if r == v:
                             lv = 1 + max(built[a][0], built[b][0])
                             if best is None or lv < best[0]:
                                 best = (lv, name, a, b)
             if best is None and madd:  # one multiply_add, only when no binary op reaches v
-                best = min(((1 + max(built[a][0], built[b][0], built[c][0]), "multiply_add", a, b, c)
-                            for a in avail for b in avail for c in avail if a * b + c == v), default=None)
+                best = min(
+                    (
+                        (1 + max(built[a][0], built[b][0], built[c][0]), "multiply_add", a, b, c)
+                        for a in avail
+                        for b in avail
+                        for c in avail
+                        if a * b + c == v
+                    ),
+                    default=None,
+                )
             if best is not None:
                 found[v] = best
         if not found:
@@ -554,21 +619,27 @@ def vector_constants(dag: LaneDag, limit: int = 1024, lane_alias: bool = False) 
         for (r, w), p in dag.writer_of_read.items():
             readers[p].append(r)
         for o in dag.ops:
-            if not (o.slot[0] == "const" or o.slot[0] == "add_imm"
-                    and dag.writer_of_read.get((o.index, o.slot[2])) is None):
+            if not (
+                o.slot[0] == "const" or o.slot[0] == "add_imm" and dag.writer_of_read.get((o.index, o.slot[2])) is None
+            ):
                 continue
             v = o.slot[2] if o.slot[0] == "const" else o.slot[3]
             node = dag.op_nodes[o.index][0]
             rs = [dag.ops[r] for r in readers[o.index]]
-            scalar = all(r.engine in ("alu", "load", "store") or r.slot[0] in ("add_imm", "select")
-                         for r in rs if r.slot[0] != "vbroadcast")
+            scalar = all(
+                r.engine in ("alu", "load", "store") or r.slot[0] in ("add_imm", "select")
+                for r in rs
+                if r.slot[0] != "vbroadcast"
+            )
             if v in lanes_for and dag.engine[node] is not None and scalar:
                 dag.bypass(node, {lanes_for[v][0]})
                 aliased += 1
     extra = len(lanes_for) - len([v for v in targets if v in deriv])
-    dag.notes.append(f"vector-constants: {replaced} broadcasts of {sorted(v for v in targets if v in deriv)} "
-                     f"-> {len(lanes_for)} VALU ops from a first-ready ones vector ({extra} intermediates)"
-                     + (f", {aliased} scalar literals read from lane 0" if lane_alias else ""))
+    dag.notes.append(
+        f"vector-constants: {replaced} broadcasts of {sorted(v for v in targets if v in deriv)} "
+        f"-> {len(lanes_for)} VALU ops from a first-ready ones vector ({extra} intermediates)"
+        + (f", {aliased} scalar literals read from lane 0" if lane_alias else "")
+    )
 
 
 # NW-B (docs/research/broadcast-constant-setup, section 3a, PR #251): literals from the header
@@ -581,14 +652,22 @@ def header_constants(dag: LaneDag, values=HEADER_DERIVED) -> None:
     """Literals derived on the scalar ALU from header-vector lanes (requires header-vload
     first): depth 0 reads the lane, depth d costs d ALU atoms in a chain from the header
     vload. Replaces the `const` / `add_imm` of those values."""
-    vec = next((n for n in range(len(dag.engine) - 1, -1, -1)
-                if dag.owner[n] < 0 and dag.engine[n] == "load" and not dag.parents[n]), None)
+    vec = next(
+        (
+            n
+            for n in range(len(dag.engine) - 1, -1, -1)
+            if dag.owner[n] < 0 and dag.engine[n] == "load" and not dag.parents[n]
+        ),
+        None,
+    )
     if vec is None:
         dag.notes.append("header-constants: needs header-vload first")
         return
     node_for, moved = {}, 0
     for o in dag.ops:
-        if not (o.slot[0] == "const" or o.slot[0] == "add_imm" and dag.writer_of_read.get((o.index, o.slot[2])) is None):
+        if not (
+            o.slot[0] == "const" or o.slot[0] == "add_imm" and dag.writer_of_read.get((o.index, o.slot[2])) is None
+        ):
             continue
         v = o.slot[2] if o.slot[0] == "const" else o.slot[3]
         if v not in values:
@@ -600,16 +679,21 @@ def header_constants(dag: LaneDag, values=HEADER_DERIVED) -> None:
             node_for[v] = prev
         dag.bypass(dag.op_nodes[o.index][0], {node_for[v]})
         moved += 1
-    dag.notes.append(f"header-constants: {moved} literals of {sorted(node_for)} from header lanes "
-                     f"({sum(values[v] for v in node_for)} ALU atoms)")
+    dag.notes.append(
+        f"header-constants: {moved} literals of {sorted(node_for)} from header lanes "
+        f"({sum(values[v] for v in node_for)} ALU atoms)"
+    )
 
 
 def alu_constants(dag: LaneDag, limit: int = 1024, keep=lambda v: True) -> None:
     """Derive every small literal (|v| <= limit) on the scalar ALU from a first-ready seed
     1 = (s0 == s0) instead of a `const` load or a flow `add_imm` from zero. Large literals
     (hash constants) keep their load or immediate. Derivation atoms are shared by value."""
-    sites = [o for o in dag.ops if (o.slot[0] == "const" or o.slot[0] == "add_imm"
-                                    and dag.writer_of_read.get((o.index, o.slot[2])) is None)]
+    sites = [
+        o
+        for o in dag.ops
+        if (o.slot[0] == "const" or o.slot[0] == "add_imm" and dag.writer_of_read.get((o.index, o.slot[2])) is None)
+    ]
     value = {o.index: (o.slot[2] if o.slot[0] == "const" else o.slot[3]) for o in sites}
     small = {o.index: v for o, v in ((o, value[o.index]) for o in sites) if abs(v) <= limit and keep(v)}
     deriv = _cheap_derivations(set(small.values()), False, limit)
@@ -631,9 +715,11 @@ def alu_constants(dag: LaneDag, limit: int = 1024, keep=lambda v: True) -> None:
         dag.bypass(dag.op_nodes[idx][0], {node(v)} - {None})
         moved[dag.ops[idx].engine] += 1
     deepest = max((deriv[v][0] for v in small.values() if v in deriv), default=0)
-    dag.notes.append(f"alu-constants: {sum(moved.values())} literals moved off {dict(moved)} onto "
-                     f"{len(node_for)} ALU atoms, deepest derivation level {deepest}; "
-                     f"{len(sites) - len(small)} large literals kept")
+    dag.notes.append(
+        f"alu-constants: {sum(moved.values())} literals moved off {dict(moved)} onto "
+        f"{len(node_for)} ALU atoms, deepest derivation level {deepest}; "
+        f"{len(sites) - len(small)} large literals kept"
+    )
 
 
 def _c5_words(dag: LaneDag) -> set[int]:
@@ -641,8 +727,7 @@ def _c5_words(dag: LaneDag) -> set[int]:
     for o in dag.ops:
         if o.slot[0] == "vbroadcast":
             src = dag.writer_of_read.get((o.index, o.slot[2]))
-            if src is not None and dag.ops[src].slot[0] in ("const", "add_imm") \
-                    and dag.ops[src].slot[-1] % 2**32 == C5:
+            if src is not None and dag.ops[src].slot[0] in ("const", "add_imm") and dag.ops[src].slot[-1] % 2**32 == C5:
                 words.add((o.index))
     return words
 
@@ -714,8 +799,13 @@ COMBOS = {
     "header+copies+vconst+c5-reassoc": ["header-vload", "address-copies", "vector-constants", "c5-reassoc"],
     "hcv+alu-constants": ["header-vload", "address-copies", "vector-constants", "alu-constants"],
     "hcv+large-to-flow": ["header-vload", "address-copies", "vector-constants", "large-to-flow"],
-    "hcv+alu-constants+large-to-flow": ["header-vload", "address-copies", "vector-constants", "alu-constants",
-                                        "large-to-flow"],
+    "hcv+alu-constants+large-to-flow": [
+        "header-vload",
+        "address-copies",
+        "vector-constants",
+        "alu-constants",
+        "large-to-flow",
+    ],
     "header+copies+hdrconst": ["header-vload", "address-copies", "header-constants"],
     "hcv+hdrconst": ["header-vload", "address-copies", "vector-constants", "header-constants"],
     "hcva": ["header-vload", "address-copies", "vector-constants-alias"],
@@ -777,13 +867,17 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("kernel")
     ap.add_argument("--width", type=int, default=6)
-    ap.add_argument("--candidates", default="all",
-                    help="comma list of candidate or combo names, 'all' or 'none'")
+    ap.add_argument("--candidates", default="all", help="comma list of candidate or combo names, 'all' or 'none'")
     ap.add_argument("--exact", action="store_true", help="also solve each window integrally (CP-SAT)")
     ap.add_argument("--timeout", type=float, default=10.0)
     ap.add_argument("--characterise", action="store_true")
-    ap.add_argument("--relax", nargs="+", choices=["load", "store", "flow"], default=(),
-                    help="drop these slot limits (mechanism ablation, not a schedule)")
+    ap.add_argument(
+        "--relax",
+        nargs="+",
+        choices=["load", "store", "flow"],
+        default=(),
+        help="drop these slot limits (mechanism ablation, not a schedule)",
+    )
     ap.add_argument("--json", help="write the results here")
     args = ap.parse_args()
 
@@ -792,8 +886,13 @@ def main() -> int:
     if args.characterise:
         result["characterise"] = characterise(base)
         print(json.dumps(result["characterise"], indent=1))
-    names = (list(CANDIDATES) + list(COMBOS) if args.candidates == "all"
-             else [] if args.candidates == "none" else args.candidates.split(","))
+    names = (
+        list(CANDIDATES) + list(COMBOS)
+        if args.candidates == "all"
+        else []
+        if args.candidates == "none"
+        else args.candidates.split(",")
+    )
     rows = {"base": price(base, args.width, args.exact, args.timeout, args.relax)}
     notes = {}
     for name in names:
@@ -802,16 +901,22 @@ def main() -> int:
         notes[name] = dag.notes
     result["rows"], result["notes"] = rows, notes
     b = rows["base"]
-    print(f"{'variant':24} {'work':>6} {'load':>5} {'flow':>4} {'head idle':>9} {'tail idle':>9} "
-          f"{'floor':>5} {'d idle':>6} {'d net':>6} {'d floor':>7}" + ("  exact head/tail" if args.exact else ""))
+    print(
+        f"{'variant':24} {'work':>6} {'load':>5} {'flow':>4} {'head idle':>9} {'tail idle':>9} "
+        f"{'floor':>5} {'d idle':>6} {'d net':>6} {'d floor':>7}" + ("  exact head/tail" if args.exact else "")
+    )
     for name, r in rows.items():
         di = r["head_idle"] + r["tail_idle"] - b["head_idle"] - b["tail_idle"]
         dn = di + r["work_lanes"] - b["work_lanes"]
-        line = (f"{name:24} {r['work_lanes']:6} {r['loads']:5} {r['flows']:4} {r['head_idle']:9} "
-                f"{r['tail_idle']:9} {r['floor']:5} {di:6} {dn:6} {r['floor'] - b['floor']:7}")
+        line = (
+            f"{name:24} {r['work_lanes']:6} {r['loads']:5} {r['flows']:4} {r['head_idle']:9} "
+            f"{r['tail_idle']:9} {r['floor']:5} {di:6} {dn:6} {r['floor'] - b['floor']:7}"
+        )
         if args.exact:
-            line += (f"  {WIDTH * args.width - r['head_exact']}{'' if r['head_exact_optimal'] else '?'}"
-                     f"/{WIDTH * args.width - r['tail_exact']}{'' if r['tail_exact_optimal'] else '?'}")
+            line += (
+                f"  {WIDTH * args.width - r['head_exact']}{'' if r['head_exact_optimal'] else '?'}"
+                f"/{WIDTH * args.width - r['tail_exact']}{'' if r['tail_exact_optimal'] else '?'}"
+            )
         print(line)
         for note in notes.get(name, []):
             print(f"    {note}")

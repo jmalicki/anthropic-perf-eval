@@ -11,16 +11,14 @@ from scripts.research.whole_tape_ownership import EXTERIOR
 
 
 def membership(groups, index):
-    return {tuple(site) for group in groups if int(group["mask"], 16) & (1 << index)
-            for site in group["issues"]}
+    return {tuple(site) for group in groups if int(group["mask"], 16) & (1 << index) for site in group["issues"]}
 
 
 def physical(words):
     return {tuple(word[:3]) for word in words}
 
 
-def check_selected_egress(retirement, old_readers, native_inputs, donor_inputs,
-                          removed_native, charged_donor):
+def check_selected_egress(retirement, old_readers, native_inputs, donor_inputs, removed_native, charged_donor):
     """Use exact witnessed readers and versions, independent of SSA region names."""
     if retirement & removed_native:
         raise ValueError("R4 parity is already retired by the selected cut")
@@ -52,16 +50,17 @@ def apply_egress(arm, startup_arm, witness, sections):
     indices = [i for i, trial in enumerate(arm["trials"]) if set(trial["sections"]) == sections]
     if len(indices) != 1:
         raise ValueError("selected exterior sections do not identify one trial")
-    index, = indices
+    (index,) = indices
     startup_trial = startup_arm["trials"][index]
     if set(startup_trial["sections"]) != sections:
         raise ValueError("startup retirement belongs to a different selection")
 
-    removed_native = (set(map(tuple, arm["native_deep_issues"]))
-                      | membership(arm["membership"]["released_original"], index)
-                      | membership(startup_arm["membership"], index))
-    charged_donor = (set(map(tuple, arm["public_deep_issues"]))
-                     | membership(arm["membership"]["required_donor"], index))
+    removed_native = (
+        set(map(tuple, arm["native_deep_issues"]))
+        | membership(arm["membership"]["released_original"], index)
+        | membership(startup_arm["membership"], index)
+    )
+    charged_donor = set(map(tuple, arm["public_deep_issues"])) | membership(arm["membership"]["required_donor"], index)
 
     retirement = {tuple(row["issue"]) for row in witness["retired_issues"]}
     old_readers = set(map(tuple, witness["native_old_readers_all_retired"]))
@@ -73,28 +72,42 @@ def apply_egress(arm, startup_arm, witness, sections):
     if not old_readers or any(not row["paid_donor_consumers"] for row in ports):
         raise ValueError("R4 witness has incomplete reader evidence")
     native_inputs = physical(row["native_full_lazy_state"] for row in ports)
-    donor_inputs = (physical(row["donor_paid_signed_offset"] for row in ports)
-                    | physical(reader for row in ports for reader in row["paid_donor_consumers"])
-                    | physical(witness["known_replaced_deep_entries"]))
-    check_selected_egress(retirement, old_readers, native_inputs, donor_inputs,
-                         removed_native, charged_donor)
+    donor_inputs = (
+        physical(row["donor_paid_signed_offset"] for row in ports)
+        | physical(reader for row in ports for reader in row["paid_donor_consumers"])
+        | physical(witness["known_replaced_deep_entries"])
+    )
+    check_selected_egress(retirement, old_readers, native_inputs, donor_inputs, removed_native, charged_donor)
     credit = work(retirement)
     if credit != witness["native_only_credit"]:
         raise ValueError("R4 issue price differs from the witnessed retirement")
-    held = set().union(*(set(map(tuple, startup_arm[field])) for field in (
-        "literal_binding_reservations", "held_adapter_producers", "held_control", "held_deep_raw_sources"
-    )))
+    held = set().union(
+        *(
+            set(map(tuple, startup_arm[field]))
+            for field in (
+                "literal_binding_reservations",
+                "held_adapter_producers",
+                "held_control",
+                "held_deep_raw_sources",
+            )
+        )
+    )
     held.update(map(tuple, startup_arm["raw"][index]["held_shallow_sources"]))
-    mask_retirement = extra_mask_retirement(witness.get("additional_mask_broadcast"),
-                                             removed_native | retirement, held)
+    mask_retirement = extra_mask_retirement(witness.get("additional_mask_broadcast"), removed_native | retirement, held)
     credit = work(retirement | mask_retirement)
     before = startup_trial["remaining"]
-    return {"seed": witness["seed"], "header": witness["header"], "trial": index,
-            "native_only_credit": credit, "before": before,
-            "remaining_before_frame_and_calendar": {key: value + credit[key] for key, value in before.items()},
-            "retired_native_issues": sorted(retirement | mask_retirement),
-            "retired_mask_broadcast": sorted(mask_retirement),
-            "verified_native_readers": len(old_readers), "verified_donor_ports": len(ports)}
+    return {
+        "seed": witness["seed"],
+        "header": witness["header"],
+        "trial": index,
+        "native_only_credit": credit,
+        "before": before,
+        "remaining_before_frame_and_calendar": {key: value + credit[key] for key, value in before.items()},
+        "retired_native_issues": sorted(retirement | mask_retirement),
+        "retired_mask_broadcast": sorted(mask_retirement),
+        "verified_native_readers": len(old_readers),
+        "verified_donor_ports": len(ports),
+    }
 
 
 def load_receipt(path):
@@ -126,12 +139,27 @@ def main():
         if (seed, header) in covered:
             raise ValueError("duplicate layout/seed egress witness")
         covered.add((seed, header))
-        rows.append(apply_egress(ownership["trials"][str(seed)][str(header)],
-                                 startup["trials"][str(seed)][str(header)], witness, sections))
+        rows.append(
+            apply_egress(
+                ownership["trials"][str(seed)][str(header)],
+                startup["trials"][str(seed)][str(header)],
+                witness,
+                sections,
+            )
+        )
     if covered != {(seed, header) for seed in ownership["seeds"] for header in (7, 8)}:
         raise ValueError("R4 egress coverage differs from the selected ownership paths")
-    print(json.dumps({"schema": "r4-selected-egress/v1", "selection": sorted(sections),
-                      "egress_sha256": egress_sha, "rows": rows}, indent=2))
+    print(
+        json.dumps(
+            {
+                "schema": "r4-selected-egress/v1",
+                "selection": sorted(sections),
+                "egress_sha256": egress_sha,
+                "rows": rows,
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ The kernel supplies physical slots and scratch RAW edges. The scheduler export
 supplies SSA labels and retained memory RAW edges. Callers choose the fixed
 roots, the nodes at which to stop walking, and any additional required effects.
 """
+
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -138,8 +139,9 @@ class IssuedGraph:
 
     def reconstruct(self, kernel, cut):
         """Reassemble the witnessed calendar by slot coordinates."""
-        bundles = [{engine: slots if engine == "debug" else {}
-                    for engine, slots in b.items()} for b in kernel["instrs"]]
+        bundles = [
+            {engine: slots if engine == "debug" else {} for engine, slots in b.items()} for b in kernel["instrs"]
+        ]
         groups = (cut.retained, cut.replacement, cut.unused)
         if set().union(*groups) != self.slots.keys() or sum(map(len, groups)) != len(self.slots):
             raise ValueError("cut is not an exhaustive partition of the tape")

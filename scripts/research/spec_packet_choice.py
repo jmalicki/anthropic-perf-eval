@@ -11,7 +11,12 @@ from solver.count_bounds.literal_fragment import Fragment, Statement, Word, comp
 from solver.count_bounds.memory_effects import Base, Case
 
 from .blind_reduced_kernel import (
-    Form, Kernel, Port, ScratchPlacementError, compile_bundles, schedule,
+    Form,
+    Kernel,
+    Port,
+    ScratchPlacementError,
+    compile_bundles,
+    schedule,
 )
 
 
@@ -35,10 +40,7 @@ def _permitted(memory, ports, packet, case_limit):
             return any(references_base(arm) for arm in address.arms)
         return isinstance(address, Base) and address.name == packet.base
 
-    regions = tuple(
-        region for region in (*memory.reads.values(), *memory.readable)
-        if references_base(region.address)
-    )
+    regions = tuple(region for region in (*memory.reads.values(), *memory.readable) if references_base(region.address))
     axes = {}
 
     def register(address):
@@ -78,8 +80,12 @@ def _live_words(fragment):
 
 
 def infer_packets(
-    fragment: Fragment, ports: dict[Word, int], memory: FragmentMemory, *,
-    boolean_inputs: frozenset[Word] = frozenset(), case_limit: int = 4096,
+    fragment: Fragment,
+    ports: dict[Word, int],
+    memory: FragmentMemory,
+    *,
+    boolean_inputs: frozenset[Word] = frozenset(),
+    case_limit: int = 4096,
 ) -> tuple[Packet, ...]:
     """Find live load pairs using the declared Boolean scratch inputs."""
     if any(op.opcode == "store" for op in fragment.statements):
@@ -102,8 +108,12 @@ def infer_packets(
                 if fixed is selected or fixed.outputs[0] in used:
                     continue
                 offset = definitions.get(fixed.inputs[0])
-                if (offset is None or offset.opcode != "offset" or offset.inputs != (base,)
-                        or not 0 <= offset.immediate < VLEN):
+                if (
+                    offset is None
+                    or offset.opcode != "offset"
+                    or offset.inputs != (base,)
+                    or not 0 <= offset.immediate < VLEN
+                ):
                     continue
                 packet = Packet(selected.outputs[0], fixed.outputs[0], base, bit, offset.immediate)
                 if _permitted(memory, ports, packet, case_limit):
@@ -118,7 +128,7 @@ def infer_packets(
 
 def _native(form, op, values):
     args = tuple(values[word] for word in op.inputs)
-    out, = (values[word] for word in op.outputs)
+    (out,) = (values[word] for word in op.outputs)
     match op.opcode:
         case "constant":
             form.emit("load", "const", out=out, immediate=op.immediate)
@@ -142,8 +152,13 @@ def lower_choices(fragment, ports, memory, *, boolean_inputs, allow_packet=True)
     if len(defined) != len(fragment.inputs) or not fragment.outputs:
         raise ValueError("fragment requires distinct inputs and at least one output")
     for op in fragment.statements:
-        if (len(op.outputs) != 1 or op.opcode not in arity or len(op.inputs) != arity[op.opcode]
-                or not set(op.inputs) <= defined or op.outputs[0] in defined):
+        if (
+            len(op.outputs) != 1
+            or op.opcode not in arity
+            or len(op.inputs) != arity[op.opcode]
+            or not set(op.inputs) <= defined
+            or op.outputs[0] in defined
+        ):
             raise ValueError(f"invalid scalar SSA statement {op}")
         definitions[op.outputs[0]] = op
         defined.add(op.outputs[0])
@@ -216,15 +231,17 @@ def compile_choices(
     Timing is optimized before scratch allocation. Results are exact for the
     inferred candidates when the bound closes and that witness fits.
     """
-    if (set(ports) != set(fragment.inputs + fragment.outputs)
-            or len(set(ports.values())) != len(ports)
-            or type(scratch_size) is not int or not 0 < scratch_size <= SCRATCH_SIZE
-            or any(type(addr) is not int or not 0 <= addr < scratch_size for addr in ports.values())):
+    if (
+        set(ports) != set(fragment.inputs + fragment.outputs)
+        or len(set(ports.values())) != len(ports)
+        or type(scratch_size) is not int
+        or not 0 < scratch_size <= SCRATCH_SIZE
+        or any(type(addr) is not int or not 0 <= addr < scratch_size for addr in ports.values())
+    ):
         raise ValueError("every port needs a distinct physical word in scratch")
     limits = {engine: limit for engine, limit in SLOT_LIMITS.items() if engine != "debug"}
     if capacities.keys() != limits.keys() or any(
-        type(capacity) is not int or not 1 <= capacity <= limits[engine]
-        for engine, capacity in capacities.items()
+        type(capacity) is not int or not 1 <= capacity <= limits[engine] for engine, capacity in capacities.items()
     ):
         raise ValueError("invalid engine capacities")
     if not boolean_inputs <= set(fragment.inputs):
@@ -235,7 +252,11 @@ def compile_choices(
         return {"status": "LITERAL_STORE_FALLBACK", "cycles": len(program)}, program
 
     kernel, values, groups = lower_choices(
-        fragment, ports, memory, boolean_inputs=boolean_inputs, allow_packet=allow_packet,
+        fragment,
+        ports,
+        memory,
+        boolean_inputs=boolean_inputs,
+        allow_packet=allow_packet,
     )
     if not kernel.choices:
         return {"status": "OPTIMAL", "lower": 0, "cycles": 0, "packets": 0, "forms": {}}, []
@@ -244,14 +265,21 @@ def compile_choices(
     if plan is None:
         return result, None
     live_words = {word for output in kernel.outputs for word in output.words()}
-    live_words.update(word for timed in plan.values() for _, op in timed
-                      for port in op.args for word in port.words())
-    pins = {next(values[word].words()): address for word, address in ports.items()
-            if next(values[word].words()) in live_words}
+    live_words.update(word for timed in plan.values() for _, op in timed for port in op.args for word in port.words())
+    pins = {
+        next(values[word].words()): address
+        for word, address in ports.items()
+        if next(values[word].words()) in live_words
+    }
     try:
         program, _, scratch = compile_bundles(
-            kernel, plan, capacities, result["cycles"], layout=(pins, set()),
-            scratch_budget=scratch_size, seconds=seconds,
+            kernel,
+            plan,
+            capacities,
+            result["cycles"],
+            layout=(pins, set()),
+            scratch_budget=scratch_size,
+            seconds=seconds,
             independent_words={word for group in groups.values() for word in group.words()},
         )
     except ScratchPlacementError as exc:
@@ -276,8 +304,13 @@ def main():
     for profile, caps in (("full", FULL), ("half", HALF)):
         for enabled in (False, True):
             result, program = compile_choices(
-                fragment, ports, memory_spec, scratch_size, caps,
-                boolean_inputs=frozenset(f"b{lane}" for lane in range(4)), allow_packet=enabled,
+                fragment,
+                ports,
+                memory_spec,
+                scratch_size,
+                caps,
+                boolean_inputs=frozenset(f"b{lane}" for lane in range(4)),
+                allow_packet=enabled,
             )
             if program is None:
                 raise RuntimeError(result)

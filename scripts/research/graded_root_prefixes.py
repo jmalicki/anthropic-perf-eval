@@ -24,8 +24,7 @@ HEIGHT, GROUPS, BATCH = 10, 32, 256
 SEEDS = (1, 7, 123, 9241)
 ENGINES = ("alu", "valu", "load", "store", "flow")
 BANK = "packet-grandchild-bank"
-PREFIX_FIELDS = ("pack_xor_prefix", "two_bit_path_prefix", "deep_pointer_prefix",
-                 "packet_address_reuse_prefix")
+PREFIX_FIELDS = ("pack_xor_prefix", "two_bit_path_prefix", "deep_pointer_prefix", "packet_address_reuse_prefix")
 
 
 def prefix_options(seed, rounds):
@@ -45,8 +44,9 @@ def variants(seed, rounds):
 
     # The incumbent R8 pointer start needs a successor at R9. The R8 carry,
     # and flow bias depend on that start. Rematch graph-local R3 address forms below.
-    options.update(deep_pointer_mode="off", deep_pointer_prefix=None,
-                   packet_address_flow_bias=False, address_forms=None)
+    options.update(
+        deep_pointer_mode="off", deep_pointer_prefix=None, packet_address_flow_bias=False, address_forms=None
+    )
     if rounds == 9:
         options["packet_address_reuse_prefix"][8] = 0
     two_level = dict(options, packet_levels=2, packet_third_level_groups=None)
@@ -54,17 +54,17 @@ def variants(seed, rounds):
     if rounds == 9:
         for cap in (32, 0, 1, 8, 16):
             result["bank-" + str(cap) if cap else "three-level-scratch"] = dict(
-                options, packet_grandchild_bank_limit=cap)
+                options, packet_grandchild_bank_limit=cap
+            )
     result["two-level"] = dict(two_level, packet_grandchild_bank_limit=0)
     if rounds == 7:
         result["two-level-default-addresses"] = result["two-level"]
         result["two-level-bank-request"] = two_level
     if rounds == 9:
         result["two-level-r7-pointer"] = dict(
-            result["two-level"], deep_pointer_mode="window-flow",
-            deep_pointer_prefix=[0] * 7 + [GROUPS, 0])
-    result["deep-gathers"] = dict(
-        result["two-level"], packet_groups=0, packet_address_reuse_prefix=[0] * rounds)
+            result["two-level"], deep_pointer_mode="window-flow", deep_pointer_prefix=[0] * 7 + [GROUPS, 0]
+        )
+    result["deep-gathers"] = dict(result["two-level"], packet_groups=0, packet_address_reuse_prefix=[0] * rounds)
     return result
 
 
@@ -133,8 +133,15 @@ def check_frame(instrs, rounds, seeds=SEEDS):
                     raise ReplayFailure(f"header {mem[4]}, seed {seed}: graded values differ")
                 if not memory_matches(machine.mem, wanted, index, values, values_only=True):
                     raise ReplayFailure(f"header {mem[4]}, seed {seed}: protected frame differs")
-                samples.append(dict(header=mem[4], seed=seed, cycles=machine.cycle,
-                                    values_checked=BATCH, protected_words=len(mem) - 2 * BATCH))
+                samples.append(
+                    dict(
+                        header=mem[4],
+                        seed=seed,
+                        cycles=machine.cycle,
+                        values_checked=BATCH,
+                        protected_words=len(mem) - 2 * BATCH,
+                    )
+                )
     finally:
         random.setstate(state)
     return samples
@@ -170,11 +177,18 @@ def measure(rows, options, rounds, label, out, address_check=None):
     instrs, stats = build_kernel_with_args(output_json=str(ssa), **native_args(rows, options))
     if stats["budget_exceeded"] or stats["relaxed_scratch"] or stats["execution_contract"] != "graded":
         raise AssertionError(f"{name} is not a legal graded schedule")
-    if any(engine not in ENGINES or len(ops) > problem.SLOT_LIMITS[engine]
-           for bundle in instrs for engine, ops in bundle.items() if engine != "debug"):
+    if any(
+        engine not in ENGINES or len(ops) > problem.SLOT_LIMITS[engine]
+        for bundle in instrs
+        for engine, ops in bundle.items()
+        if engine != "debug"
+    ):
         raise AssertionError(f"{name} exceeds machine issue limits")
-    if any(slot[0] in {"pause", "halt", "jump", "jump_indirect", "cond_jump", "cond_jump_rel"}
-           for bundle in instrs for slot in bundle.get("flow", ())):
+    if any(
+        slot[0] in {"pause", "halt", "jump", "jump_indirect", "cond_jump", "cond_jump_rel"}
+        for bundle in instrs
+        for slot in bundle.get("flow", ())
+    ):
         raise AssertionError(f"{name} is not a pause-free linear tape")
 
     samples = check_frame(instrs, rounds)
@@ -193,22 +207,30 @@ def measure(rows, options, rounds, label, out, address_check=None):
         raise AssertionError(format_report(report))
     write(out / f"{name}.plan.json", plan_document(rows, HEIGHT, build_options=options))
     return dict(
-        rounds=rounds, variant=label, cycles=max(row["cycles"] for row in samples),
-        scheduled_cycles=stats["cycles"], peak_live=stats["peak_live"], max_addr=stats["max_addr"],
+        rounds=rounds,
+        variant=label,
+        cycles=max(row["cycles"] for row in samples),
+        scheduled_cycles=stats["cycles"],
+        peak_live=stats["peak_live"],
+        max_addr=stats["max_addr"],
         checkout_revision=graph["git_sha"],
         slots={engine: sum(len(bundle.get(engine, ())) for bundle in instrs) for engine in ENGINES},
-        transform_sites=applied, r7_bank_groups=banks,
+        transform_sites=applied,
+        r7_bank_groups=banks,
         deep_pointer_starts=list(stats["deep_pointer_selected"]),
         address_forms_checked=len(address_check[0]) if address_check else 0,
-        samples=samples, dataflow=format_report(report).splitlines()[1].strip(),
+        samples=samples,
+        dataflow=format_report(report).splitlines()[1].strip(),
         instruction_sha256=hashlib.sha256(
-            json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+            json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
     )
 
 
 def archived_address_choices(access, options, out):
-    graph = unplaced_graph(native_args(access, dict(options, address_forms=None)),
-                           out / "r16-address-discovery.ssa.json")
+    graph = unplaced_graph(
+        native_args(access, dict(options, address_forms=None)), out / "r16-address-discovery.ssa.json"
+    )
     forms = {int(key): form for key, form in options["address_forms"].items()}
     site_forms, encoding, _ = rematch_packet_addresses(graph, forms, {})
     return site_forms, (encoding, graph)
@@ -226,10 +248,13 @@ def main():
     archived = seed["build_options"]
     site_forms, incumbent_check = archived_address_choices(access, archived, args.out)
     results = {
-        "forest_height": HEIGHT, "batch_size": BATCH,
-        "seed_plan": str(SEED.relative_to(ROOT)), "execution_contract": "graded",
+        "forest_height": HEIGHT,
+        "batch_size": BATCH,
+        "seed_plan": str(SEED.relative_to(ROOT)),
+        "execution_contract": "graded",
         "archived_address_forms": {f"{r}:{g}": form for (r, g), form in sorted(site_forms.items())},
-        "refusals": {}, "measurements": [],
+        "refusals": {},
+        "measurements": [],
     }
     for rounds in args.rounds:
         rows = expand_plan(access[:rounds], rounds, GROUPS, HEIGHT)
@@ -241,7 +266,8 @@ def main():
                 address_check, missing = None, []
             else:
                 options, address_check, missing = rematch_variant(
-                    rows, options, f"r{rounds}-{label}", args.out, site_forms)
+                    rows, options, f"r{rounds}-{label}", args.out, site_forms
+                )
             result = measure(rows, options, rounds, label, args.out, address_check)
             result["unmatched_archived_address_sites"] = len(missing)
             result["changed_build_options"] = {
@@ -249,9 +275,11 @@ def main():
             }
             results["measurements"].append(result)
             write(args.out / "results.json", results)
-            print(f"{rounds:2} {label:22} {result['cycles']:4} cycles"
-                  f"  {result['peak_live']:4} live  {len(result['r7_bank_groups']):2} R7 banks",
-                  flush=True)
+            print(
+                f"{rounds:2} {label:22} {result['cycles']:4} cycles"
+                f"  {result['peak_live']:4} live  {len(result['r7_bank_groups']):2} R7 banks",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":

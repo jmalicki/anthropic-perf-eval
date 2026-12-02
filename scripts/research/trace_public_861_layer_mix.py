@@ -16,19 +16,14 @@ ROUNDS = (3, 14)
 
 def varying_xors(code):
     # Obtain families from two-bundle exits, independently of the runtime input.
-    exits = {
-        ("jump_indirect", r)
-        for r in (802, 801, 804, 799, 803, 805, 806, 1, 3, 2, 5, 0, 4, 6, 7)
-    }
+    exits = {("jump_indirect", r) for r in (802, 801, 804, 799, 803, 805, 806, 1, 3, 2, 5, 0, 4, 6, 7)}
     exits.add(("jump", 61848))
     families = collections.defaultdict(list)
     for pc, b in enumerate(code):
         for flow in b.get("flow", []):
             if tuple(flow) in exits:
                 families[tuple(flow)].append(pc - 1)
-    assert set(families) == exits and all(
-        len(starts) == 64 for starts in families.values()
-    )
+    assert set(families) == exits and all(len(starts) == 64 for starts in families.values())
     choices = {}
     for starts in families.values():
         found = 0
@@ -80,14 +75,8 @@ def audit(code, varying, seed, packet_sites=None):
                                 assert x != y and (r, lane) not in observed
                                 operand = 2 if x == node else 3
                                 register = slot[operand] + i
-                                src_pc, op, offset, addr, source_slot = writers[
-                                    register
-                                ]
-                                if (
-                                    (pc, j) in varying
-                                    and engine == "alu"
-                                    and operand == varying[pc, j]
-                                ):
+                                src_pc, op, offset, addr, source_slot = writers[register]
+                                if (pc, j) in varying and engine == "alu" and operand == varying[pc, j]:
                                     scheme = "code-selected scratch"
                                     assert op == "^"
                                 else:
@@ -108,11 +97,7 @@ def audit(code, varying, seed, packet_sites=None):
                     writes, _ = slot_effects(engine, slot)
                     for addr, width in writes:
                         for i in range(width):
-                            memory = (
-                                core.scratch[slot[2]] + i
-                                if slot[0] == "vload"
-                                else None
-                            )
+                            memory = core.scratch[slot[2]] + i if slot[0] == "vload" else None
                             pending[addr + i] = (pc, slot[0], i, memory, j)
             writers.update(pending)
             return super().step(bundle, core)
@@ -120,10 +105,7 @@ def audit(code, varying, seed, packet_sites=None):
     sim = Tracer(mem, code, f.DebugInfo({}))
     sim.enable_pause = False
     sim.run()
-    assert (
-        sim.cycle == 861
-        and sim.mem[mem[6] : mem[6] + 256] == expected[mem[6] : mem[6] + 256]
-    )
+    assert sim.cycle == 861 and sim.mem[mem[6] : mem[6] + 256] == expected[mem[6] : mem[6] + 256]
     result = {}
     for r in ROUNDS:
         counts = collections.Counter()
@@ -131,15 +113,11 @@ def audit(code, varying, seed, packet_sites=None):
         examples = {}
         for lane in range(256):
             scheme, pc, j, src_pc, addr = observed[r, lane]
-            assert scheme == (
-                "code-selected scratch" if r == 14 and lane >= 224 else "packet field 2"
-            )
+            assert scheme == ("code-selected scratch" if r == 14 and lane >= 224 else "packet field 2")
             counts[scheme] += 1
             if addr is not None:
                 addresses[reference[r, lane, "idx"]].add(addr)
-            examples.setdefault(
-                scheme, {"item": lane, "xor_pc": pc, "slot": j, "source_pc": src_pc}
-            )
+            examples.setdefault(scheme, {"item": lane, "xor_pc": pc, "slot": j, "source_pc": src_pc})
         assert all(len(v) == 1 for v in addresses.values())
         result[r] = {
             "counts": dict(counts),
@@ -153,19 +131,10 @@ def audit(code, varying, seed, packet_sites=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("program", type=Path)
-    parser.add_argument(
-        "--seeds", type=int, nargs="+", default=[0, 1, 2, 7, 17, 42, 123, 2026]
-    )
+    parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 7, 17, 42, 123, 2026])
     args = parser.parse_args()
     code = json.loads(args.program.read_text())["instrs"]
-    assert (
-        hashlib.sha256(json.dumps(code, separators=(",", ":")).encode()).hexdigest()
-        == PIN
-    )
+    assert hashlib.sha256(json.dumps(code, separators=(",", ":")).encode()).hexdigest() == PIN
     varying = varying_xors(code)
     for seed in args.seeds:
-        print(
-            json.dumps(
-                {"seed": seed, "rounds": audit(code, varying, seed)}, sort_keys=True
-            )
-        )
+        print(json.dumps({"seed": seed, "rounds": audit(code, varying, seed)}, sort_keys=True))

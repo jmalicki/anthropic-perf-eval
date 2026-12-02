@@ -1,4 +1,5 @@
 """Rehome complete vector definitions to increase time between scratch-word uses."""
+
 from __future__ import annotations
 
 import argparse
@@ -49,7 +50,7 @@ def trace(code, *, scratch_size=SCRATCH_SIZE):
                     written[word] = (op, lane)
                     last_read[op][lane] = 2 * tick + 1
                 for arg, (base, n) in enumerate(reads):
-                    refs = tuple(latest[base:base + n])
+                    refs = tuple(latest[base : base + n])
                     operands.append(refs)
                     defs = {writer for writer, _ in refs}
                     for writer, lane in refs:
@@ -81,8 +82,9 @@ def rename(kernel: dict, word_limit: int | None = None):
     code = kernel["instrs"]
     decode(code)  # Verify supported straight-line opcodes, issue width and collisions.
     issues, uses, last_read, mixed, operands = trace(code)
-    high = max((base + n for op in issues for ranges in slot_effects(op.engine, op.slot)
-                for base, n in ranges), default=0)
+    high = max(
+        (base + n for op in issues for ranges in slot_effects(op.engine, op.slot) for base, n in ranges), default=0
+    )
     limit = high if word_limit is None else word_limit
     if not high <= limit <= SCRATCH_SIZE:
         raise ValueError("word limit must accommodate the incumbent on this machine")
@@ -121,8 +123,7 @@ def rename(kernel: dict, word_limit: int | None = None):
             value = clearance(base, occupied, spans, birth, earlier, 2 * len(code))
             if value is None or value <= best:
                 continue
-            if any(issues[u].slot[0] == "load_offset" and base + lane < issues[u].slot[3]
-                   for u, _, lane in uses[i]):
+            if any(issues[u].slot[0] == "load_offset" and base + lane < issues[u].slot[3] for u, _, lane in uses[i]):
                 continue
             best, chosen = value, base
         for lane, span in enumerate(spans):
@@ -139,8 +140,13 @@ def rename(kernel: dict, word_limit: int | None = None):
 
     if trace(result)[-1] != operands:
         raise ValueError("recolor changed a physical operand's reaching word definition")
-    return output, {"moves": moves, "eligible_vectors": len(lifetimes), "operand_ranges": len(operands),
-                    "word_limit": limit, "instrs_sha256": tape_key(result)}
+    return output, {
+        "moves": moves,
+        "eligible_vectors": len(lifetimes),
+        "operand_ranges": len(operands),
+        "word_limit": limit,
+        "instrs_sha256": tape_key(result),
+    }
 
 
 def main():

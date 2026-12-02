@@ -29,6 +29,7 @@ the live-out is now the stored state, not the next round's hash input.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import itertools
 import json
 import random
@@ -288,6 +289,11 @@ def measure(
     graph = lift(original, MemLayout.from_metadata(tape))
     rescheduled = emit(graph, greedy(graph, "height"))
     rescheduled_cycles = check(tape, rescheduled, groups, rounds, check_seeds)
+    # Renamed relaxation: only the edges that carry a value (scratch RAW, memory store -> load), so
+    # the tape's register and memory allocation (WAR/WAW) does not count. Its critical path, and its
+    # CP-SAT optimum, bound any schedule of these ops under any renaming.
+    renamed = dataclasses.replace(graph, edges={e: lat for e, lat in graph.edges.items() if e in graph.raw})
+    renamed_bound = {"critical_path": max(asap(renamed)) + 1}
     optimal = None
     if cpsat_dtime is not None:
         from scripts.reschedule_kernel import cpsat
@@ -303,6 +309,12 @@ def measure(
             optimal["shifted"] = len(shifted)
             optimal["issues"] = counts(bundles)
             optimal["bundles"] = bundles
+        _, _, info = cpsat(
+            renamed, greedy(renamed, "height"), cpsat_dtime, 600.0, workers=cpsat_workers, valu_shift=True, log=False
+        )
+        renamed_bound.update(
+            {k: info[k] for k in ("status", "objective", "bound", "deterministic_time")}, budget=cpsat_dtime
+        )
     return {
         "groups": groups,
         "rounds": rounds,
@@ -319,6 +331,7 @@ def measure(
         "rescheduled": {"cycles": rescheduled_cycles, "issues": counts(rescheduled)},
         "graph_critical_path": max(asap(graph)) + 1,
         "cpsat": optimal,
+        "renamed": renamed_bound,
         "original_bundles": original,
         "rescheduled_bundles": rescheduled,
     }

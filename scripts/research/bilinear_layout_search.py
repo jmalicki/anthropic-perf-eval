@@ -9,6 +9,7 @@ inside a disposable region of R words, all pairwise disjoint, for each pair of s
 
     uv run python -m scripts.research.bilinear_layout_search --w3 3 --w5 7 --region 256
 """
+
 import argparse
 import json
 
@@ -53,8 +54,9 @@ def main():
     ap.add_argument("--region", type=int, default=256)
     ap.add_argument("--smax", type=int, default=48)
     ap.add_argument("--limit", type=float, default=2.0)
-    ap.add_argument("--parent-stride", type=int,
-                    help="parents in heap order at this stride (e.g. 4: the native mirrored D3 table)")
+    ap.add_argument(
+        "--parent-stride", type=int, help="parents in heap order at this stride (e.g. 4: the native mirrored D3 table)"
+    )
     a = ap.parse_args()
     out = {"w3": a.w3, "w5": a.w5, "region": a.region, "feasible": [], "unknown": [], "infeasible": 0}
     for s0 in range(-a.smax, a.smax + 1):
@@ -71,7 +73,19 @@ def main():
                 out["infeasible"] += 1
             else:
                 out["unknown"].append([s0, s1])
-    print(json.dumps({"w3": a.w3, "w5": a.w5, "region": a.region, "feasible_count": len(out["feasible"]), "infeasible": out["infeasible"], "unknown": len(out["unknown"]), "examples": out["feasible"][:3]}))
+    print(
+        json.dumps(
+            {
+                "w3": a.w3,
+                "w5": a.w5,
+                "region": a.region,
+                "feasible_count": len(out["feasible"]),
+                "infeasible": out["infeasible"],
+                "unknown": len(out["unknown"]),
+                "examples": out["feasible"][:3],
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

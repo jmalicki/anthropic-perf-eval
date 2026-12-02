@@ -22,6 +22,7 @@ same items), with each side's CP-SAT bound for its own fixed op graph.
 
     uv run python -m scripts.research.deep_cone_rung TAPE.json --cycles N --window 5-7 --groups 4
 """
+
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -115,8 +116,13 @@ def conflicts(instrs, tokens, outside_reads):
         seen.setdefault(key, (v, writer))
         if kind == "s" and a in first_write and first_write[a] < tok and writer is not None:
             bad.add(writer)
-        if kind == "m" and writer is not None and any(
-                st < tok and st[1] == "store" and a in getattr(full_run, "touched", {}).get(st, ()) for st in tokens):
+        if (
+            kind == "m"
+            and writer is not None
+            and any(
+                st < tok and st[1] == "store" and a in getattr(full_run, "touched", {}).get(st, ()) for st in tokens
+            )
+        ):
             bad.add(writer)  # an outside store lands after a fragment store to the same word
     return bad
 
@@ -276,11 +282,19 @@ def run(tape_path, cycles_expected, window, groups, seeds=(123, 9241), limit=10.
     counts = Counter(t[1] for t in ops if t not in foreign)
     fcounts = Counter(t[1] for t in foreign)
     arith = counts["alu"] + 8 * counts["valu"]
-    return {"window": f"D{lo}-D{hi}", "groups": groups, "issues": dict(counts), "arith_lanes": arith,
-            "foreign_issues": dict(fcounts),
-            "original_span": ops[-1][0] - ops[0][0] + 1, "cpsat": status, "cycles": executed,
-            "bound": bound, "checked": f"{len(ops)} ops, every write equal to the full run, seeds {list(seeds)}; "
-                       "memory edges only between ops whose words overlap on a sampled seed"}
+    return {
+        "window": f"D{lo}-D{hi}",
+        "groups": groups,
+        "issues": dict(counts),
+        "arith_lanes": arith,
+        "foreign_issues": dict(fcounts),
+        "original_span": ops[-1][0] - ops[0][0] + 1,
+        "cpsat": status,
+        "cycles": executed,
+        "bound": bound,
+        "checked": f"{len(ops)} ops, every write equal to the full run, seeds {list(seeds)}; "
+        "memory edges only between ops whose words overlap on a sampled seed",
+    }
 
 
 def main():

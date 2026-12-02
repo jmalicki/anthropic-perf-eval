@@ -17,10 +17,7 @@ def analyze(ssa_path, kernel_path):
 
     raw = Path(ssa_path).read_bytes()
     kraw = Path(kernel_path).read_bytes()
-    if (
-        hashlib.sha256(raw).hexdigest() != SSA_SHA
-        or hashlib.sha256(kraw).hexdigest() != KERNEL_SHA
-    ):
+    if hashlib.sha256(raw).hexdigest() != SSA_SHA or hashlib.sha256(kraw).hexdigest() != KERNEL_SHA:
         raise ValueError("unexpected SSA or kernel digest")
     data = json.loads(raw)
     instr = json.loads(kraw)["instrs"]
@@ -57,9 +54,7 @@ def analyze(ssa_path, kernel_path):
 
     def bit(v):
         op = defs.get(v)
-        return bool(
-            op and op["opcode"] == "&" and any(const_one(x) for x in sources(op))
-        )
+        return bool(op and op["opcode"] == "&" and any(const_one(x) for x in sources(op)))
 
     def expression(v, env, cache):
         if v in env:
@@ -94,40 +89,23 @@ def analyze(ssa_path, kernel_path):
 
     candidates = []
     for group, items in groups.items():
-        selects = [
-            o for o in items if o["engine"] == "flow" and o["opcode"] == "vselect"
-        ]
-        fmas = [
-            o for o in items if o["engine"] == "valu" and o["opcode"] == "multiply_add"
-        ]
+        selects = [o for o in items if o["engine"] == "flow" and o["opcode"] == "vselect"]
+        fmas = [o for o in items if o["engine"] == "valu" and o["opcode"] == "multiply_add"]
         loads = [o for o in items if o["engine"] == "load" and o["opcode"] == "vload"]
         if (len(selects), len(fmas), len(loads)) != (3, 1, 8):
             raise ValueError(f"group {group}: unexpected cover")
         ids = {o["id"] for o in selects + [fmas[0]]}
-        if any(
-            not readers[dest(o)] or any(r["id"] not in ids for r in readers[dest(o)])
-            for o in selects
-        ):
+        if any(not readers[dest(o)] or any(r["id"] not in ids for r in readers[dest(o)]) for o in selects):
             raise ValueError(f"group {group}: select output escapes the address cover")
         fma_lanes = lanes.get(str(dest(fmas[0])), [])
-        if len(fma_lanes) != 8 or any(
-            len(readers[v]) != 1 or readers[v][0] not in loads for v in fma_lanes
-        ):
+        if len(fma_lanes) != 8 or any(len(readers[v]) != 1 or readers[v][0] not in loads for v in fma_lanes):
             raise ValueError(f"group {group}: address lanes have extra consumers")
         top = next((o for o in selects if dest(o) in sources(fmas[0])), None)
         leaves = [o for o in selects if o is not top]
-        if (
-            top is None
-            or len(leaves) != 2
-            or set(sources(top)[1:]) != {dest(o) for o in leaves}
-        ):
+        if top is None or len(leaves) != 2 or set(sources(top)[1:]) != {dest(o) for o in leaves}:
             raise ValueError(f"group {group}: unexpected selector tree")
         bit_ids = [sources(top)[0], sources(leaves[0])[0], sources(fmas[0])[0]]
-        if (
-            sources(leaves[1])[0] != bit_ids[1]
-            or len(set(bit_ids)) != 3
-            or not all(bit(v) for v in bit_ids)
-        ):
+        if sources(leaves[1])[0] != bit_ids[1] or len(set(bit_ids)) != 3 or not all(bit(v) for v in bit_ids):
             raise ValueError(f"group {group}: selector bits not established")
         false_leaf = next(o for o in leaves if dest(o) == sources(top)[2])
         base_v = sources(false_leaf)[2]
@@ -135,14 +113,8 @@ def analyze(ssa_path, kernel_path):
         # describes addresses, not their stored values or lease lifetime.
         base_op = defs.get(base_v)
         base_src = sources(base_op) if base_op else []
-        scalar_base = (
-            defs.get(base_src[0])
-            if base_op and base_op["opcode"] == "vbroadcast" and base_src
-            else None
-        )
-        scalar_args = (
-            sources(scalar_base) if scalar_base and scalar_base["opcode"] == "+" else []
-        )
+        scalar_base = defs.get(base_src[0]) if base_op and base_op["opcode"] == "vbroadcast" and base_src else None
+        scalar_args = sources(scalar_base) if scalar_base and scalar_base["opcode"] == "+" else []
         if len(scalar_args) != 2:
             raise ValueError(f"group {group}: unknown table base")
         ptr, offset = scalar_args
@@ -178,17 +150,12 @@ def analyze(ssa_path, kernel_path):
         for address in fma_lanes:
             load = load_by_address[address]
             ls = lanes.get(str(dest(load)), [])
-            if (
-                len(ls) != 8
-                or readers[dest(load)]
-                or [i for i, v in enumerate(ls) if readers[v]] != [0, 1, 2]
-            ):
+            if len(ls) != 8 or readers[dest(load)] or [i for i, v in enumerate(ls) if readers[v]] != [0, 1, 2]:
                 raise ValueError(f"group {group}: packet field liveness differs")
             expected = (14, 15, 15)
             for i in range(3):
                 if not readers[ls[i]] or any(
-                    (r.get("region") or {}).get("round") != expected[i]
-                    for r in readers[ls[i]]
+                    (r.get("region") or {}).get("round") != expected[i] for r in readers[ls[i]]
                 ):
                     raise ValueError(f"group {group}: unexpected field consumer")
             fields.append(ls[:3])

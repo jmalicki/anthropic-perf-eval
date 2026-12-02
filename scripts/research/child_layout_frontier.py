@@ -33,12 +33,7 @@ def projection(work, capacity, groups, width, horizon):
     The dual transpose's +2 LOAD/+2*width STORE is dominated for these free
     interchangeable sites. A returned count assignment settles the relaxed model.
     """
-    if (
-        min(vars(work).values()) < 0
-        or min(groups, horizon) < 0
-        or width < 1
-        or min(vars(capacity).values()) < 1
-    ):
+    if min(vars(work).values()) < 0 or min(groups, horizon) < 0 or width < 1 or min(vars(capacity).values()) < 1:
         raise ValueError("invalid issue model")
     free = {k: horizon * getattr(capacity, k) - v for k, v in vars(work).items()}
     blocked = [k for k in ("flow", "load", "store") if free[k] < 0]

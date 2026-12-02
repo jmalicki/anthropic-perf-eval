@@ -72,12 +72,7 @@ def local_parent_schedule(cal, site, margin, free_alu=False, rebind_parent=False
                                 continue
                             crosses_write = t <= u < p0 if t <= p0 else p0 < u <= t
                             crosses_read = min(t, p0) < u <= max(t, p0)
-                            if (
-                                crosses_write
-                                and dest in cal.writes[k]
-                                or crosses_read
-                                and dest in cal.reads[k]
-                            ):
+                            if crosses_write and dest in cal.writes[k] or crosses_read and dest in cal.reads[k]:
                                 conflict = True
             if not conflict:
                 times.append(t)

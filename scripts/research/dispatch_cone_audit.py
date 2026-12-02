@@ -47,11 +47,7 @@ def removal(seed, uses, parents, *, count_seed):
         x = todo.pop()
         for src in parents[x]:
             remaining[src].discard(x)
-            if (
-                not remaining[src]
-                and src not in deleted
-                and src[1] not in ("load", "store")
-            ):
+            if not remaining[src] and src not in deleted and src[1] not in ("load", "store"):
                 deleted.add(src)
                 todo.append(src)
     if not count_seed:
@@ -74,18 +70,12 @@ def main():
     args = ap.parse_args()
     kernel = json.loads(args.kernel.read_text())
     code = kernel["instrs"]
-    cert = verify(
-        code, json.loads(args.certificate.read_text()), header=frozen_header(kernel)
-    )
+    cert = verify(code, json.loads(args.certificate.read_text()), header=frozen_header(kernel))
     assert cert["instruction_sha256"] == PIN
     events = cert["indirect"]
     layers = (
         [[i] for i in range(773)]
-        + [
-            sorted(c + offset for c in ev["targets"])
-            for ev in events
-            for offset in (0, 1)
-        ]
+        + [sorted(c + offset for c in ev["targets"]) for ev in events for offset in (0, 1)]
         + [[i] for i in range(61848, len(code))]
     )
     assert len(layers) == 861
@@ -107,14 +97,9 @@ def main():
                     parents,
                     count_seed=False,
                 ),
-                "all_packet_fields_supplied": removal(
-                    all_packets, uses, parents, count_seed=True
-                ),
+                "all_packet_fields_supplied": removal(all_packets, uses, parents, count_seed=True),
                 "arithmetic_by_packet_group": [
-                    removal(blocks[g], uses, parents, count_seed=True)[
-                        "arithmetic_lanes"
-                    ]
-                    for g in range(28)
+                    removal(blocks[g], uses, parents, count_seed=True)["arithmetic_lanes"] for g in range(28)
                 ],
             },
             indent=2,

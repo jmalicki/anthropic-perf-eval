@@ -10,6 +10,7 @@ pattern (one label class per lane), the load kind, and which instruction stored 
 
     uv run python -m scripts.research.record_layout_trace TAPE.json [--seed 123] [--depths 5-10]
 """
+
 from collections import Counter, defaultdict
 import argparse
 import json
@@ -24,8 +25,8 @@ def labeller(tree, base):
     raw, enc = {}, {}
     for j, v in enumerate(tree.values):
         d = (j + 1).bit_length() - 1
-        raw.setdefault(v, (d, j - (2 ** d - 1)))
-        enc.setdefault(v ^ C5, (d, j - (2 ** d - 1)))
+        raw.setdefault(v, (d, j - (2**d - 1)))
+        enc.setdefault(v ^ C5, (d, j - (2**d - 1)))
     n = len(tree.values)
 
     def label(v):
@@ -38,10 +39,11 @@ def labeller(tree, base):
         if base <= v < base + n:
             j = v - base
             d = (j + 1).bit_length() - 1
-            return f"A{d}", f"A{d}.{j - (2 ** d - 1)}"
+            return f"A{d}", f"A{d}.{j - (2**d - 1)}"
         if v < 1 << 16:
             return "@", f"@{v}"
         return "?", "?"
+
     return label
 
 
@@ -69,8 +71,7 @@ def run(tape, seed):
             else:
                 words = []
             if words:
-                loads.append((self.cycle, slot[0], words[0][0],
-                              [(label(v), writer.get(addr)) for addr, v in words]))
+                loads.append((self.cycle, slot[0], words[0][0], [(label(v), writer.get(addr)) for addr, v in words]))
             super().load(core, *slot)
 
         def store(self, core, *slot):
@@ -108,11 +109,13 @@ def main():
         stored = "stored" if any(w[1] for w in words) else "original"
         key = (kind, region, stored, tuple(classes))
         groups[key].append((cyc, addr, words))
-    for key, items in sorted(groups.items(), key=lambda kv: (min(c for c, _, _ in kv[1]))):
+    for key, items in sorted(groups.items(), key=lambda kv: min(c for c, _, _ in kv[1])):
         kind, region, stored, classes = key
         cyc = [c for c, _, _ in items]
-        print(f"\n{len(items):4d} x {kind:5s} {region:9s} {stored:8s} cycles {min(cyc)}-{max(cyc)}  pattern {' '.join(classes)}")
-        for c, addr, words in items[:a.examples]:
+        print(
+            f"\n{len(items):4d} x {kind:5s} {region:9s} {stored:8s} cycles {min(cyc)}-{max(cyc)}  pattern {' '.join(classes)}"
+        )
+        for c, addr, words in items[: a.examples]:
             parts = []
             for (cls, lab), wr in words:
                 parts.append(lab + (f"<-{wr[1]}@{wr[0]}:{wr[2]}" if wr else ""))

@@ -1,4 +1,5 @@
 """Compare native and warm public D5–D9 arithmetic at physical lane granularity."""
+
 from collections import Counter, defaultdict
 import argparse
 import hashlib
@@ -66,11 +67,15 @@ def xor_signatures(replay):
             state = ref[rnd, item, "val"]
             node = ref[rnd, item, "node_val"]
             sibling = memory[tree_start + idx + (1 if idx % 2 else -1)]
-            patterns = [(label, state ^ state_bias, data ^ node_bias)
-                        for label, data in (("node XOR", node), ("sibling XOR", sibling))
-                        for state_bias in (0, C5) for node_bias in (0, C5)]
-            patterns += [("C5 adapter", x, C5) for x in (state, state ^ C5, node, node ^ C5,
-                                                            state ^ node, state ^ node ^ C5)]
+            patterns = [
+                (label, state ^ state_bias, data ^ node_bias)
+                for label, data in (("node XOR", node), ("sibling XOR", sibling))
+                for state_bias in (0, C5)
+                for node_bias in (0, C5)
+            ]
+            patterns += [
+                ("C5 adapter", x, C5) for x in (state, state ^ C5, node, node ^ C5, state ^ node, state ^ node ^ C5)
+            ]
             for label, a, b in patterns:
                 result[key("^", a, b)].append((label, rnd, item))
     return result
@@ -81,14 +86,13 @@ def role_of(token, replay, demanded, expected_xors, source=None):
     cells = {(rnd, item) for rnd, item, _ in demanded}
     roles = {role for _, _, role in demanded}
     signature = key(opcode, *args)
-    if any(name in EARLY and (rnd + 1, item) in cells
-           for name, rnd, item in replay["expected"].get(signature, ())):
+    if any(name in EARLY and (rnd + 1, item) in cells for name, rnd, item in replay["expected"].get(signature, ())):
         return "parity"
     xors = {label for label, rnd, item in expected_xors.get(signature, ()) if (rnd, item) in cells}
     if len(xors) == 1:
         return xors.pop()
     if opcode in ("+", "-", "^", "|") and len(args) == 2:
-        for i in ([1] if opcode == "-" else [0, 1]):
+        for i in [1] if opcode == "-" else [0, 1]:
             if args[i] == 0 and (operands[i] is None or replay["geometry"][operands[i]]):
                 return "lane copy"
     if opcode == "vbroadcast":
@@ -141,8 +145,7 @@ def load_kernel(path, pin=None):
 
 def ports(replay):
     observations = replay["observations"]
-    root_values = [observations[replay["heads"][rnd, item]][-1]
-                   for rnd in ROUNDS for item in range(256)]
+    root_values = [observations[replay["heads"][rnd, item]][-1] for rnd in ROUNDS for item in range(256)]
     starts, formats = [], Counter()
     for item in range(256):
         start = replay["addresses"][item]
@@ -184,8 +187,7 @@ def native_copies(replay, native, uses, families):
         _, _, load_opcode, offset, _, _ = replay["loads"][field]
         assert load_opcode == "vload" and replay["observations"][field][-1] == output
         desired = "address" if rnd == 5 else "mix"
-        assert any(r == rnd + (2 if rnd == 5 else 1) and role == desired
-                   for r, _, role in uses[token])
+        assert any(r == rnd + (2 if rnd == 5 else 1) and role == desired for r, _, role in uses[token])
         row[rnd][offset] += 1
     assert row == {5: dict.fromkeys((4, 5, 6, 7), 256), 7: {6: 256, 7: 256}}
     return dict(row)
@@ -200,7 +202,7 @@ def public_packet_routes(replay):
         _, opcode, args, operands, _ = obs[replay["heads"][5, item]]
         expected = replay["reference"][5, item, "node_val"]
         assert opcode == "^"
-        node, = [op for arg, op in zip(args, operands) if arg in (expected, expected ^ C5)]
+        (node,) = [op for arg, op in zip(args, operands) if arg in (expected, expected ^ C5)]
         d5_slots[item] = node[:3]
     d8_selects = Counter()
     for rnd in (7, 8):
@@ -209,7 +211,7 @@ def public_packet_routes(replay):
             _, opcode, args, operands, _ = obs[root]
             assert opcode == "^"
             raw = replay["reference"][rnd, item, "node_val"]
-            node, = [op for arg, op in zip(args, operands) if arg in (raw, raw ^ C5)]
+            (node,) = [op for arg, op in zip(args, operands) if arg in (raw, raw ^ C5)]
             if rnd == 7:
                 assert node in replay["loads"]
                 nodes[item] = node
@@ -244,8 +246,8 @@ def native_d10_bindings(native):
     for producer, consumer in fixed_cut(native).exports:
         if tag(native, consumer)[0] != 10 or native.slots[consumer][0] != "vload":
             continue
-        address, = native.scratch[producer, consumer]
-        readout, = reads[consumer]
+        (address,) = native.scratch[producer, consumer]
+        (readout,) = reads[consumer]
         item = native.region(consumer)["group"] * 8 + address - native.slots[producer][1]
         items[item] = (*consumer, readout - native.slots[consumer][1])
     assert items.keys() == set(range(256))
@@ -270,43 +272,65 @@ def main():
         native_d10 = native_d10_bindings(native)
         result["native_abi_witness"] = witness(native, native_kernel, fixed_cut(native))
         region_slots = select(native, ROUNDS)
-        native_tokens = {(*slot, lane) for slot in native_cut.replacement if slot[1] in ARITHMETIC
-                         for lane in range(8 if slot[1] == "valu" else 1)}
+        native_tokens = {
+            (*slot, lane)
+            for slot in native_cut.replacement
+            if slot[1] in ARITHMETIC
+            for lane in range(8 if slot[1] == "valu" else 1)
+        }
         assert len(native_tokens) == work(native_cut.replacement)["arith"] == NATIVE_PREHASH
-        result.update(native_sha256=native_sha, native_ssa_sha256=hashlib.sha256(ssa_raw).hexdigest(),
-                      native_tagged_prehash_work=work(native_cut.replacement))
+        result.update(
+            native_sha256=native_sha,
+            native_ssa_sha256=hashlib.sha256(ssa_raw).hexdigest(),
+            native_tagged_prehash_work=work(native_cut.replacement),
+        )
 
     for seed in args.seeds:
         row = {"seed": seed}
         public_replay = {}
         for all_arms in (False, True):
-            public_row = trace(public["instrs"], 861, seed, observe=lambda **kw: public_replay.update(kw),
-                               all_select_arms=all_arms)
-            use = claims(public_replay, charge=None, stop=public_replay["stops"] | public_replay["side"],
-                         all_arms=all_arms)
+            public_row = trace(
+                public["instrs"], 861, seed, observe=lambda **kw: public_replay.update(kw), all_select_arms=all_arms
+            )
+            use = claims(
+                public_replay, charge=None, stop=public_replay["stops"] | public_replay["side"], all_arms=all_arms
+            )
             visited = set(use)
             assert visited == public_replay["warm_address"]
             row["public_all_arms" if all_arms else "public"] = {
-                "counts": public_row, "families": summarize(public_replay, use, arithmetic(visited))[0],
+                "counts": public_row,
+                "families": summarize(public_replay, use, arithmetic(visited))[0],
                 "flow": flow_roles(public_replay, use),
                 "full_width_warm_mix": public_row["warm_mix_only"]["alu"] + 8 * public_row["warm_mix_only"]["valu"],
-                "full_width_warm_through_D10": work({t[:3] for t in visited})["arith"]}
+                "full_width_warm_through_D10": work({t[:3] for t in visited})["arith"],
+            }
             if not all_arms:
                 row["public"]["packet_routes"] = public_packet_routes(public_replay)
 
         if native:
             native_replay = {}
-            native_row = trace(native_kernel["instrs"], NATIVE_CYCLES, seed,
-                               observe=lambda **kw: native_replay.update(kw),
-                               all_select_arms=True, d10_bindings=native_d10)
+            native_row = trace(
+                native_kernel["instrs"],
+                NATIVE_CYCLES,
+                seed,
+                observe=lambda **kw: native_replay.update(kw),
+                all_select_arms=True,
+                d10_bindings=native_d10,
+            )
             assert native_row["protected_words_changed"] == 0
             public_ports, public_formats = ports(public_replay)
             native_ports, native_formats = ports(native_replay)
             assert native_ports == public_ports
-            native_uses = claims(native_replay, charge=region_slots | {start[:3] for start in native_replay["addresses"].values()},
-                                 stop=set(), all_arms=True)
-            assert arithmetic(t for t, demand in native_uses.items()
-                              if any(rnd in ROUNDS for rnd, _, _ in demand)) == native_tokens
+            native_uses = claims(
+                native_replay,
+                charge=region_slots | {start[:3] for start in native_replay["addresses"].values()},
+                stop=set(),
+                all_arms=True,
+            )
+            assert (
+                arithmetic(t for t, demand in native_uses.items() if any(rnd in ROUNDS for rnd, _, _ in demand))
+                == native_tokens
+            )
             d10_extra = arithmetic(native_uses) - native_tokens
             d10_setup = d10_extra & native_replay["side"]
             d10_families, _, _ = summarize(native_replay, native_uses, d10_extra - d10_setup, native)
@@ -314,12 +338,16 @@ def main():
             assert len(d10_setup) == 17
             d10_setup_ops = Counter(native_replay["observations"][token][1] for token in d10_setup)
             families, produced, assignments = summarize(native_replay, native_uses, native_tokens, native)
-            row["native"] = {"counts": native_row, "families": families, "produced_at": produced,
-                             "flow": flow_roles(native_replay, native_uses, native_cut.replacement),
-                             "copy_fields": native_copies(native_replay, native, native_uses, assignments),
-                             "tag_restricted_D10_extension": d10_families[10],
-                             "tagged_D10_setup_extension": d10_setup_ops,
-                             "D10_read_formats": native_formats}
+            row["native"] = {
+                "counts": native_row,
+                "families": families,
+                "produced_at": produced,
+                "flow": flow_roles(native_replay, native_uses, native_cut.replacement),
+                "copy_fields": native_copies(native_replay, native, native_uses, assignments),
+                "tag_restricted_D10_extension": d10_families[10],
+                "tagged_D10_setup_extension": d10_setup_ops,
+                "D10_read_formats": native_formats,
+            }
             row["public"]["D10_read_formats"] = public_formats
         result["runs"].append(row)
     print(json.dumps(result, indent=2))

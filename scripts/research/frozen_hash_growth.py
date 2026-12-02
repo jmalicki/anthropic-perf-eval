@@ -18,7 +18,12 @@ def grow(tape, start, stop, seconds):
         pair = {(3, group), (4, group)}
         for bands in (pair, {(3, group)}, {(4, group)}):
             report, candidate = study(
-                tape, bands, seconds, 0, split_scalar=True, unaligned=True,
+                tape,
+                bands,
+                seconds,
+                0,
+                split_scalar=True,
+                unaligned=True,
                 coupled=bands & eligible,
             )
             if candidate is not None:
@@ -30,8 +35,7 @@ def grow(tape, start, stop, seconds):
                     break
             else:
                 blocked.append({"bands": sorted(bands), "trials": report["trials"]})
-    return tape, {"solved": solved, "blocked_attempts": blocked, "emitted": dict(emitted),
-                  "stages": proofs}
+    return tape, {"solved": solved, "blocked_attempts": blocked, "emitted": dict(emitted), "stages": proofs}
 
 
 def main():
@@ -46,19 +50,21 @@ def main():
     args = parser.parse_args()
     if not 0 <= args.start_group < args.stop_group <= 32 or args.cases <= 0:
         parser.error("expected a nonempty group range within [0,32) and positive replay count")
-    donor = verify_program(json.loads(args.kernel.read_text()),
-                           json.loads(MANIFEST.read_text())["kernels"]["880"])
+    donor = verify_program(json.loads(args.kernel.read_text()), json.loads(MANIFEST.read_text())["kernels"]["880"])
     source = json.loads(args.input_witness.read_text())["instrs"]
     _full_replay(donor, source, args.cases)
     witness, report = grow(source, args.start_group, args.stop_group, args.seconds)
-    report.update({
-        "source_sha256": sha256(canonical(source)),
-        "program_sha256": sha256(canonical(witness)),
-        "replay": _full_replay(donor, witness, args.cases),
-    })
+    report.update(
+        {
+            "source_sha256": sha256(canonical(source)),
+            "program_sha256": sha256(canonical(witness)),
+            "replay": _full_replay(donor, witness, args.cases),
+        }
+    )
     with args.witness.open("x") as stream:
-        json.dump({"forest_height": 10, "batch_size": 256, "rounds": 16,
-                   "instrs": witness}, stream, separators=(",", ":"))
+        json.dump(
+            {"forest_height": 10, "batch_size": 256, "rounds": 16, "instrs": witness}, stream, separators=(",", ":")
+        )
     print(json.dumps(report, indent=2))
 
 

@@ -1503,6 +1503,21 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
             + f"); restore constant {row['restore_constant']:#x}",
         )
         bounds = [Bound(row["graph_critical_path"], "reference slice graph (kept addresses)", "longest latency path")]
+        renamed = row.get("renamed") or {}
+        if renamed.get("status") == "OPTIMAL":
+            bounds.append(
+                Bound(
+                    int(renamed["bound"]),
+                    "reference slice ops renamed (value edges only: any scratch/memory allocation)",
+                    "CP-SAT OPTIMAL",
+                )
+            )
+        elif renamed.get("critical_path"):
+            bounds.append(
+                Bound(
+                    renamed["critical_path"], "reference slice ops renamed (value edges only)", "longest latency path"
+                )
+            )
         if solved_ref.get("status") == "OPTIMAL":
             bounds.append(Bound(int(solved_ref["bound"]), "reference slice graph (kept addresses)", "CP-SAT OPTIMAL"))
         solver = ctx.native_cpsat

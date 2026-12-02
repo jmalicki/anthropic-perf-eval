@@ -18,10 +18,7 @@ def footprint(engine, slot):
         return set(address[1:]), {address[0]}
     if engine == "valu":
         return set().union(
-            *(
-                set([value]) if opcode == "vbroadcast" else set(range(value, value + 8))
-                for value in address[1:]
-            )
+            *(set([value]) if opcode == "vbroadcast" else set(range(value, value + 8)) for value in address[1:])
         ), set(range(address[0], address[0] + 8))
     if engine == "load":
         return (set() if opcode == "const" else {address[1]}), set(
@@ -33,18 +30,16 @@ def footprint(engine, slot):
         if opcode == "jump":
             return set(), set()
         if opcode == "vselect":
-            return set().union(
-                *(set(range(value, value + 8)) for value in address[1:])
-            ), set(range(address[0], address[0] + 8))
+            return set().union(*(set(range(value, value + 8)) for value in address[1:])), set(
+                range(address[0], address[0] + 8)
+            )
         raise ValueError(slot)
     if engine == "store":
         return {address[0]} | set(range(address[1], address[1] + 8)), set()
     raise ValueError(engine)
 
 
-def verify(
-    fixture, search_four=False, replicated_relaxation=False, free_fragment=False
-):
+def verify(fixture, search_four=False, replicated_relaxation=False, free_fragment=False):
     if free_fragment and not replicated_relaxation:
         raise ValueError("free-fragment search requires replicated relaxation")
     if replicated_relaxation and not search_four:
@@ -52,10 +47,7 @@ def verify(
     image, metadata = splice(fixture)
     baseline = json.loads((Path(fixture) / "graded.kernel.json").read_text())["instrs"]
     batches = (
-        [
-            {engine: list(slots) for engine, slots in bundle.items()}
-            for bundle in image[831:837]
-        ]
+        [{engine: list(slots) for engine, slots in bundle.items()} for bundle in image[831:837]]
         + [image[index] for index in [837, 901, 965, 1029]]
         + [baseline[831], baseline[832], baseline[833]]
         + ([baseline[834]] if search_four else [])
@@ -73,9 +65,7 @@ def verify(
     dependencies = {}
 
     def edge(address, target, latency):
-        dependencies[address, target] = max(
-            latency, dependencies.get((address, target), 0)
-        )
+        dependencies[address, target] = max(latency, dependencies.get((address, target), 0))
 
     for cycle, bundle in enumerate(batches):
         stage = []
@@ -109,9 +99,7 @@ def verify(
                 if index != other and operations[index][3] & operations[other][4]:
                     edge(index, other, 0)
     # Conservatively order each original store before all later memory work.
-    for source_offset, stage in enumerate(
-        original_stages if not replicated_relaxation else []
-    ):
+    for source_offset, stage in enumerate(original_stages if not replicated_relaxation else []):
         for later_stage in original_stages[source_offset + 1 :]:
             for index in stage:
                 for other in later_stage:
@@ -120,15 +108,9 @@ def verify(
                         "store",
                     ):
                         edge(index, other, 1)
-    flows = [
-        next(index for index in stages[cycle] if operations[index][0] == "flow")
-        for cycle in (5, 6, 7, 8, 9)
-    ]
+    flows = [next(index for index in stages[cycle] if operations[index][0] == "flow") for cycle in (5, 6, 7, 8, 9)]
     model = cp_model.CpModel()
-    start_times = [
-        model.NewIntVar(0, 9 if free_fragment else 10, f"t{index}")
-        for index in range(len(operations))
-    ]
+    start_times = [model.NewIntVar(0, 9 if free_fragment else 10, f"t{index}") for index in range(len(operations))]
     for (address, target), latency in dependencies.items():
         model.Add(start_times[target] >= start_times[address] + latency)
     for other in range(4):
@@ -156,10 +138,7 @@ def verify(
         if opcode[2] < 10 and not free_fragment:
             model.Add(start_times[index] == opcode[2])
         elif not search_four:
-            model.Add(
-                start_times[index]
-                == placement[(opcode[2] - 10, opcode[0], tuple(opcode[1]))]
-            )
+            model.Add(start_times[index] == placement[(opcode[2] - 10, opcode[0], tuple(opcode[1]))])
     finish = model.NewIntVar(0, 10, "end")
     model.AddMaxEquality(finish, start_times)
     model.Minimize(finish)
@@ -169,9 +148,7 @@ def verify(
     status = slot.Solve(model)
     return {
         "status": slot.StatusName(status),
-        "cycles": slot.ObjectiveValue() + 1
-        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
-        else None,
+        "cycles": slot.ObjectiveValue() + 1 if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else None,
     }
 
 

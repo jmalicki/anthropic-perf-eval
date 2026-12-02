@@ -15,8 +15,7 @@ from verification.kernel_dataflow import Terms
 
 
 def members(groups):
-    return {tuple(site) for row in groups if int(row["mask"], 16) & (1 << 62)
-            for site in row["issues"]}
+    return {tuple(site) for row in groups if int(row["mask"], 16) & (1 << 62) for site in row["issues"]}
 
 
 def site_key(capture, site):
@@ -120,8 +119,7 @@ def audit(public, native, seed, header, owned, startup):
     extra_donor = members(membership["required_donor"])
     selected_dce = members(startup["membership"])
     row = owned["trials"][62]
-    if (site_digest(released) != row["released_sha256"]
-            or site_digest(extra_donor) != row["donor_additional_sha256"]):
+    if site_digest(released) != row["released_sha256"] or site_digest(extra_donor) != row["donor_additional_sha256"]:
         raise ValueError("selection differs from the charged receipt")
     shared_loads = {tuple(pair["donor"]) for pair in row["same_original_tree_vectors"]}
     donor_set = extra_donor | set(map(tuple, owned["public_deep_issues"]))
@@ -141,12 +139,13 @@ def audit(public, native, seed, header, owned, startup):
             if all(row[5] for row in footprint) and tuple(row[0] - start for row in footprint) in by_address:
                 shared_loads.add(site)
     donor_set -= shared_loads
-    native_set = (set(captures[1]["slots"]) - released - selected_dce
-                  - set(map(tuple, owned["native_deep_issues"])))
+    native_set = set(captures[1]["slots"]) - released - selected_dce - set(map(tuple, owned["native_deep_issues"]))
     reserved = set(map(tuple, startup["literal_binding_reservations"]))
     terms = Terms()
-    donor_ports, native_ports = ({tuple(row[side]): (row["round"], row["item"])
-                                  for row in owned["prehash_ports"]} for side in ("donor", "native"))
+    donor_ports, native_ports = (
+        {tuple(row[side]): (row["round"], row["item"]) for row in owned["prehash_ports"]}
+        for side in ("donor", "native")
+    )
     donor_nodes, donor_consumers = symbols(captures[0], "donor", donor_ports, terms)
     native_nodes, native_consumers = symbols(captures[1], "native", native_ports, terms)
     index = defaultdict(set)
@@ -169,32 +168,39 @@ def audit(public, native, seed, header, owned, startup):
             "donor_op": captures[0]["slots"][sink][0],
             "donor_use_interval": [min(use[0] for use in uses), max(use[0] for use in uses)],
             "native_sources": {
-                site_key(captures[1], src): source_lifetime(
-                    captures[1], src, native_consumers, native_set)
+                site_key(captures[1], src): source_lifetime(captures[1], src, native_consumers, native_set)
                 for src in index[donor_nodes[sink]]
             },
         }
     return matches
 
 
-
 def source_lifetime(capture, source, consumers, kept):
     writes, _ = effects(source[1], capture["slots"][source])
-    (base, width), = writes
+    ((base, width),) = writes
     uses = {site[0] for lane in range(width) for site in consumers[(*source, lane)] & kept}
-    overwrite = min((site[0] for site, slot in capture["slots"].items()
-                     if site in kept and site[0] > source[0]
-                     and any(addr < base + width and base < addr + size
-                             for addr, size in effects(site[1], slot)[0])),
-                    default=None)
-    return {"base": base, "def_tick": source[0], "last_native_read": max(uses, default=None),
-            "first_retained_overwrite": overwrite}
+    overwrite = min(
+        (
+            site[0]
+            for site, slot in capture["slots"].items()
+            if site in kept
+            and site[0] > source[0]
+            and any(addr < base + width and base < addr + size for addr, size in effects(site[1], slot)[0])
+        ),
+        default=None,
+    )
+    return {
+        "base": base,
+        "def_tick": source[0],
+        "last_native_read": max(uses, default=None),
+        "first_retained_overwrite": overwrite,
+    }
 
 
 def static_bank(code, site):
     """Certify the shape of an invariant single-definition scratch bank."""
     pc, engine, index = site
-    (base, width), = effects(engine, code[pc][engine][index])[0]
+    ((base, width),) = effects(engine, code[pc][engine][index])[0]
     window = set(range(base, base + width))
     writers, split = [], []
     readers = 0
@@ -211,8 +217,7 @@ def static_bank(code, site):
                         readers += 1
                         if span - window:
                             split.append((tick, mode, idx, address, size))
-    return {"base": base, "width": width, "writers": writers,
-            "operand_spans": readers, "split_operand_spans": split}
+    return {"base": base, "width": width, "writers": writers, "operand_spans": readers, "split_operand_spans": split}
 
 
 def machine(image, code):
@@ -230,17 +235,22 @@ def verify_19(public, native, seeds):
     """
     donor_site = 3, "valu", 2
     bank = static_bank(public, donor_site)
-    if (bank["writers"] != [donor_site] or bank["split_operand_spans"]
-            or bank["width"] != frozen.VLEN):
+    if bank["writers"] != [donor_site] or bank["split_operand_spans"] or bank["width"] != frozen.VLEN:
         raise ValueError("selected donor bank is not an isolated vector operand")
     literal = native[2]["load"][1]
     broadcast = native[3]["valu"][1]
     if literal != ["const", 26, 19] or broadcast != ["vbroadcast", 41, 26]:
         raise ValueError("native paid carrier has changed")
-    touched = {word for bundle in public for engine, slots in bundle.items() for slot in slots
-               for group in effects(engine, slot) for base, size in group
-               for word in range(base, base + size)}
-    spare, = set(range(frozen.SCRATCH_SIZE)) - touched
+    touched = {
+        word
+        for bundle in public
+        for engine, slots in bundle.items()
+        for slot in slots
+        for group in effects(engine, slot)
+        for base, size in group
+        for word in range(base, base + size)
+    }
+    (spare,) = set(range(frozen.SCRATCH_SIZE)) - touched
     patched = list(public)
     patched[3] = dict(public[3])
     patched[3]["valu"] = list(public[3]["valu"])
@@ -256,12 +266,22 @@ def verify_19(public, native, seeds):
         control.run()
         projected.run()
         projected.cores[0].scratch[spare] = 0
-        if (control.cycle != 861 or projected.cycle != control.cycle or control.mem != projected.mem
-                or projected.cores[0].scratch != control.cores[0].scratch):
+        if (
+            control.cycle != 861
+            or projected.cycle != control.cycle
+            or control.mem != projected.mem
+            or projected.cores[0].scratch != control.cores[0].scratch
+        ):
             raise ValueError(f"frozen projection differs on seed {seed}")
-    return {"source": [3, "valu", 1], "paid_literal": [2, "load", 1],
-            "donor_fma": donor_site, "bank": bank, "projection_scalar": spare,
-            "frozen_replay_count": len(seeds), "projected_cycles": 861}
+    return {
+        "source": [3, "valu", 1],
+        "paid_literal": [2, "load", 1],
+        "donor_fma": donor_site,
+        "bank": bank,
+        "projection_scalar": spare,
+        "frozen_replay_count": len(seeds),
+        "projected_cycles": 861,
+    }
 
 
 def verify_reduced_19(public, native, cases):
@@ -277,10 +297,16 @@ def verify_reduced_19(public, native, cases):
     if duplicate != ["multiply_add", 1407, 1250, 1416, 865]:
         raise ValueError("reduced donor constant definition has changed")
     merged_use = donor_use[:-1] + [source[1]]
-    separate = [{"load": [load]}, {"valu": [source, duplicate], "load": [reload_input]},
-                {"valu": [native_use], "flow": [donor_use]}]
-    merged = [{"load": [load]}, {"valu": [source], "load": [reload_input]},
-              {"valu": [native_use], "flow": [merged_use]}]
+    separate = [
+        {"load": [load]},
+        {"valu": [source, duplicate], "load": [reload_input]},
+        {"valu": [native_use], "flow": [donor_use]},
+    ]
+    merged = [
+        {"load": [load]},
+        {"valu": [source], "load": [reload_input]},
+        {"valu": [native_use], "flow": [merged_use]},
+    ]
     for case in range(cases):
         rng = random.Random(case)
         entry = [0] * frozen.SCRATCH_SIZE
@@ -288,7 +314,7 @@ def verify_reduced_19(public, native, cases):
         entry[650:658] = [rng.getrandbits(32) for _ in range(8)]
         entry[272:280] = [rng.getrandbits(32) if lane % 2 else 0 for lane in range(8)]
         for base, value in ((1250, 2), (1416, 9), (865, 1)):
-            entry[base:base + 8] = [value] * 8
+            entry[base : base + 8] = [value] * 8
         expected = {
             120: [value if flag else 19 for flag, value in zip(entry[272:280], entry[650:658])],
             129: [value >> 19 for value in input_words],
@@ -297,12 +323,21 @@ def verify_reduced_19(public, native, cases):
             runner = machine(input_words, tape)
             runner.cores[0].scratch[:] = entry
             runner.run()
-            if runner.cycle != 3 or any(runner.cores[0].scratch[addr:addr + 8] != value
-                                        for addr, value in expected.items()):
+            if runner.cycle != 3 or any(
+                runner.cores[0].scratch[addr : addr + 8] != value for addr, value in expected.items()
+            ):
                 raise ValueError(f"reduced coallocation replay differs on case {case}")
-    return {"cases": cases, "cycles_each": 3, "separate_valu": 3, "merged_valu": 2,
-            "additional_moves": 0, "shared_base": 41,
-            "native_use": [7, "valu", 3], "donor_use": [732, "flow", 0]}
+    return {
+        "cases": cases,
+        "cycles_each": 3,
+        "separate_valu": 3,
+        "merged_valu": 2,
+        "additional_moves": 0,
+        "shared_base": 41,
+        "native_use": [7, "valu", 3],
+        "donor_use": [732, "flow", 0],
+    }
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -311,8 +346,10 @@ def main():
     parser.add_argument("--seeds", type=int, nargs="+")
     parser.add_argument("--verify-19", type=int, default=0, metavar="CASES")
     args = parser.parse_args()
-    owned, startup = (json.load(gzip.open(args.receipts / name, "rt")) for name in
-                      ("whole-tape-stage1-nine.json.gz", "exterior-startup-stage1.json.gz"))
+    owned, startup = (
+        json.load(gzip.open(args.receipts / name, "rt"))
+        for name in ("whole-tape-stage1-nine.json.gz", "exterior-startup-stage1.json.gz")
+    )
     public, _ = read(args.public, PINS[861])
     native, _ = read(args.receipts / "woven-native.kernel.json", owned["woven_sha256"])
     output = {}
@@ -322,29 +359,58 @@ def main():
         per_seed = {}
         ones_and_19 = {}
         for seed in paths:
-            matches = audit(public, native, seed, header, owned["trials"][str(seed)][str(header)],
-                            startup["trials"][str(seed)][str(header)])
+            matches = audit(
+                public,
+                native,
+                seed,
+                header,
+                owned["trials"][str(seed)][str(header)],
+                startup["trials"][str(seed)][str(header)],
+            )
             per_seed[seed] = dict(Counter(k[1] for k in matches))
             ones_and_19[seed] = {
                 str(row["constant"][0]): {
                     "donor_use_interval": row["donor_use_interval"],
                     "native_sources": [{"site": src, **life} for src, life in row["native_sources"].items()],
-                } for site, row in matches.items() if site in {(0, "valu", 0), (3, "valu", 2)}
+                }
+                for site, row in matches.items()
+                if site in {(0, "valu", 0), (3, "valu", 2)}
             }
             if common is None:
                 common = matches
                 continue
-            common = {site: {**row, "sources": row["sources"] & matches[site]["sources"],
-                             "donor_uses": row["donor_uses"] | matches[site]["donor_uses"]}
-                      for site, row in common.items()
-                      if site in matches and row["sources"] & matches[site]["sources"]}
-        output[header] = {"per_seed": per_seed, "intervals": ones_and_19, "common": [
-            {"donor": site, "donor_op": row["donor_op"], "constant": row["constant"],
-             "sources": sorted(row["sources"]), "donor_uses": sorted(row["donor_uses"])}
-            for site, row in sorted(common.items())]}
-    output["vector_banks"] = {str(base): static_bank(public, site) for base, site in
-                              ((865, (0, "valu", 0)), (1343, (1, "valu", 0)),
-                               (1416, (2, "valu", 1)), (1407, (3, "valu", 2)))}
+            common = {
+                site: {
+                    **row,
+                    "sources": row["sources"] & matches[site]["sources"],
+                    "donor_uses": row["donor_uses"] | matches[site]["donor_uses"],
+                }
+                for site, row in common.items()
+                if site in matches and row["sources"] & matches[site]["sources"]
+            }
+        output[header] = {
+            "per_seed": per_seed,
+            "intervals": ones_and_19,
+            "common": [
+                {
+                    "donor": site,
+                    "donor_op": row["donor_op"],
+                    "constant": row["constant"],
+                    "sources": sorted(row["sources"]),
+                    "donor_uses": sorted(row["donor_uses"]),
+                }
+                for site, row in sorted(common.items())
+            ],
+        }
+    output["vector_banks"] = {
+        str(base): static_bank(public, site)
+        for base, site in (
+            (865, (0, "valu", 0)),
+            (1343, (1, "valu", 0)),
+            (1416, (2, "valu", 1)),
+            (1407, (3, "valu", 2)),
+        )
+    }
     if args.verify_19:
         output["projection_19"] = verify_19(public, native, range(50000, 50000 + args.verify_19))
         output["reduced_19"] = verify_reduced_19(public, native, args.verify_19)

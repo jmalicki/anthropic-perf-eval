@@ -20,13 +20,9 @@ def lease(schedule, records):
     ops = schedule["ssa_ops"]
     defs = {int(o["dest"][1:-2]): o for o in ops if o.get("dest")}
 
-    zero = next(
-        (v for v in schedule["vregs"] if v["id"] == 0 and v["address"] == 0), None
-    )
+    zero = next((v for v in schedule["vregs"] if v["id"] == 0 and v["address"] == 0), None)
     scratch_zero_unwritten = zero is not None and all(
-        a > 0
-        for o in schedule["ops"]
-        for a, n in slot_effects(o["engine"], o["slot"])[0]
+        a > 0 for o in schedule["ops"] for a, n in slot_effects(o["engine"], o["slot"])[0]
     )
 
     @cache
@@ -41,12 +37,7 @@ def lease(schedule, records):
         args = [affine(src["VReg"]["id"]) for src in o["srcs"] if "VReg" in src]
         if o["opcode"] == "load" and args in ([(0, 4)], [(0, 5)], [(0, 6)]):
             return args[0][1], 0
-        if (
-            o["opcode"] == "+"
-            and len(args) == 2
-            and None not in args
-            and not all(a[0] for a in args)
-        ):
+        if o["opcode"] == "+" and len(args) == 2 and None not in args and not all(a[0] for a in args):
             return max(a[0] for a in args), sum(a[1] for a in args)
         return None
 
@@ -75,9 +66,7 @@ def lease(schedule, records):
         elif o["engine"] == "store":
             other.append(o["id"])
     if other or len(inputs) != 32 or len(outputs) != 32:
-        raise ValueError(
-            f"unsupported access inventory: {len(writes)}/{len(inputs)}/{len(outputs)}, other {other}"
-        )
+        raise ValueError(f"unsupported access inventory: {len(writes)}/{len(inputs)}/{len(outputs)}, other {other}")
     extent = max(r["offset"] + (3 + int("anchor" in r)) * (1 << r["depth"]) for r in records)
     if (
         len(writes) != (extent + 7) // 8
@@ -127,7 +116,6 @@ def lease(schedule, records):
             for d in sorted(depths)
         },
     }
-
 
 
 def measure(directory, name, options, emission):
@@ -192,16 +180,11 @@ def main():
                     key=lambda s: s["region"]["group"],
                 )
                 if not sites:
-                    result[f"{name}-rebound"] = {
-                        "status": "incumbent round-3 address cone absent"
-                    }
+                    result[f"{name}-rebound"] = {"status": "incumbent round-3 address cone absent"}
                     break
                 opts.update(
                     materialise(
-                        {
-                            str(s["address"]): f
-                            for s, f in zip(sites, "aa" + "b" * 30, strict=True)
-                        },
+                        {str(s["address"]): f for s, f in zip(sites, "aa" + "b" * 30, strict=True)},
                         graph,
                     )
                 )
@@ -211,15 +194,24 @@ def main():
         ("pointer-used", True, True),
     ]:
         source = {"depth": 5, "offset": 0, "fields": [0, 1, 2]}
-        target = {"depth": 7, "offset": 128 if anchor else 96, "fields": [0, 1, 2],
-                  "lookbehind": True, "lease_values": True}
+        target = {
+            "depth": 7,
+            "offset": 128 if anchor else 96,
+            "fields": [0, 1, 2],
+            "lookbehind": True,
+            "lease_values": True,
+        }
         if anchor:
             source["anchor"] = {"field": 3, "target_depth": 7}
         if consume:
             target["lookup"] = "anchor"
         records = [source, target]
-        opts = options | {"packet_records": records, "deep_pointer_mode": "off",
-                          "deep_pointer_prefix": None, "packet_address_reuse_prefix": None}
+        opts = options | {
+            "packet_records": records,
+            "deep_pointer_mode": "off",
+            "deep_pointer_prefix": None,
+            "packet_address_reuse_prefix": None,
+        }
         result[name], _ = measure(args.out, name, opts, emission)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))

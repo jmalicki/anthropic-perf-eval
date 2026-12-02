@@ -1,4 +1,5 @@
 """Run bounded, assumption-core-guided retiming on a whole straight-line tape."""
+
 from __future__ import annotations
 
 import argparse
@@ -60,9 +61,14 @@ class Limit:
 
 
 class WindowModel:
-    def __init__(self, graph: Graph, horizon: int, caps: tuple[int, int],
-                 hard_shifts: dict[Limit, int] | None = None,
-                 cut_only: tuple[int, int] | None = None):
+    def __init__(
+        self,
+        graph: Graph,
+        horizon: int,
+        caps: tuple[int, int],
+        hard_shifts: dict[Limit, int] | None = None,
+        cut_only: tuple[int, int] | None = None,
+    ):
         c = self.groups = condense(graph)
         self.source = [graph.ops[members[0]].cycle for members in c.members]
         self.demand = [Counter(graph.ops[i].engine for i in members) for members in c.members]
@@ -119,15 +125,22 @@ class WindowModel:
         if cut_only is not None:
             begin, end = cut_only
             for engine, cap in CAP.items():
-                model.add(sum(need[engine] * (self.by(group, end - 1) - self.by(group, begin - 1))
-                              for group, need in enumerate(self.demand) if engine in need) <= cap * (end - begin))
+                model.add(
+                    sum(
+                        need[engine] * (self.by(group, end - 1) - self.by(group, begin - 1))
+                        for group, need in enumerate(self.demand)
+                        if engine in need
+                    )
+                    <= cap * (end - begin)
+                )
         for group, preds in enumerate(c.preds):
             for pred, lag in preds:
                 # Hard domain propagation handles thresholds outside either
                 # group's domain; the remaining implications enforce the lag.
                 for tick in range(self.lo[group], min(self.hi[group], self.hi[pred] + lag)):
-                    model.add_implication(self.cutoffs[group][tick - self.lo[group]],
-                                          self.cutoffs[pred][tick - lag - self.lo[pred]])
+                    model.add_implication(
+                        self.cutoffs[group][tick - self.lo[group]], self.cutoffs[pred][tick - lag - self.lo[pred]]
+                    )
 
     def by(self, group: int, tick: int):
         if tick < self.lo[group]:
@@ -137,8 +150,10 @@ class WindowModel:
         return self.cutoffs[group][tick - self.lo[group]]
 
     def read_schedule(self, solver: cp_model.CpSolver) -> list[int]:
-        times = [lo + sum(not solver.boolean_value(bit) for bit in cutoff)
-                 for lo, cutoff in zip(self.lo, self.cutoffs, strict=True)]
+        times = [
+            lo + sum(not solver.boolean_value(bit) for bit in cutoff)
+            for lo, cutoff in zip(self.lo, self.cutoffs, strict=True)
+        ]
         return [times[group] for group in self.groups.group]
 
     def bound(self, limit: Limit, shift: int) -> int:
@@ -150,10 +165,15 @@ class WindowModel:
 
     def describe(self, limit: Limit, shift: int) -> dict:
         group = limit.group
-        return {"group": group, "members": self.groups.members[group],
-                "source_tick": self.source[group], "demand": dict(self.demand[group]),
-                "side": limit.side, "bound": self.bound(limit, shift),
-                "hard_bound": self.hard_bound(limit)}
+        return {
+            "group": group,
+            "members": self.groups.members[group],
+            "source_tick": self.source[group],
+            "demand": dict(self.demand[group]),
+            "side": limit.side,
+            "bound": self.bound(limit, shift),
+            "hard_bound": self.hard_bound(limit),
+        }
 
     def assumptions(self, shifts: dict[Limit, int]) -> dict[int, Limit]:
         self.model.clear_assumptions()
@@ -203,9 +223,12 @@ class WindowModel:
         for l, u, need in zip(lo, hi, self.demand, strict=True):
             if begin <= l <= u < end:
                 demand.update(need)
-        return {"interval": [begin, end], "empty_domains": empty,
-                "demand": {engine: demand[engine] for engine in CAP},
-                "capacity": {engine: cap * (end - begin) for engine, cap in CAP.items()}}
+        return {
+            "interval": [begin, end],
+            "empty_domains": empty,
+            "demand": {engine: demand[engine] for engine in CAP},
+            "capacity": {engine: cap * (end - begin) for engine, cap in CAP.items()},
+        }
 
 
 def tick_choices(lo: list[int], hi: list[int]) -> int:
@@ -234,18 +257,35 @@ def verify_core(model: WindowModel, core: dict[Limit, int], seconds: float) -> d
     for limit in core:
         trial = {key: shift for key, shift in core.items() if key != limit}
         deletions.append({"group": limit.group, "side": limit.side, "status": status_for(trial)})
-    return {"core_only": status, "deletions": deletions,
-            "inclusion_minimal": status == "INFEASIBLE"
-            and all(d["status"] in ("OPTIMAL", "FEASIBLE") for d in deletions)}
+    return {
+        "core_only": status,
+        "deletions": deletions,
+        "inclusion_minimal": status == "INFEASIBLE" and all(d["status"] in ("OPTIMAL", "FEASIBLE") for d in deletions),
+    }
 
 
-def retime(graph: Graph, horizon: int, initial: tuple[int, int], caps: tuple[int, int], *,
-           step: int = 1, rounds: int = 8, seconds: float = 30, retry_workers: int = 0,
-           capacity_cut: tuple[int, int] | None = None, focus_cut: bool = False,
-           check_cut_core: bool = False, report: Callable[[dict], None] = lambda _: None
-           ) -> tuple[list[int] | None, list[dict]]:
-    if (horizon < 1 or any(not 0 <= start <= cap for start, cap in zip(initial, caps, strict=True))
-            or min(step, rounds, seconds) <= 0 or not math.isfinite(seconds) or retry_workers < 0):
+def retime(
+    graph: Graph,
+    horizon: int,
+    initial: tuple[int, int],
+    caps: tuple[int, int],
+    *,
+    step: int = 1,
+    rounds: int = 8,
+    seconds: float = 30,
+    retry_workers: int = 0,
+    capacity_cut: tuple[int, int] | None = None,
+    focus_cut: bool = False,
+    check_cut_core: bool = False,
+    report: Callable[[dict], None] = lambda _: None,
+) -> tuple[list[int] | None, list[dict]]:
+    if (
+        horizon < 1
+        or any(not 0 <= start <= cap for start, cap in zip(initial, caps, strict=True))
+        or min(step, rounds, seconds) <= 0
+        or not math.isfinite(seconds)
+        or retry_workers < 0
+    ):
         raise ValueError("expected positive horizon, step, rounds and time, and 0 <= initial shifts <= caps")
     if capacity_cut is not None and not 0 <= capacity_cut[0] < capacity_cut[1] <= horizon:
         raise ValueError("capacity cut must lie inside the target horizon")
@@ -255,28 +295,39 @@ def retime(graph: Graph, horizon: int, initial: tuple[int, int], caps: tuple[int
         raise ValueError("cut core checking requires a focused cut")
     search = WindowModel(graph, horizon, caps)
     focus = WindowModel(graph, horizon, caps, cut_only=capacity_cut) if focus_cut else None
-    shifts = {Limit(group, side): initial[i] for group in range(len(search.source))
-              for i, side in enumerate(("earlier", "later"))}
+    shifts = {
+        Limit(group, side): initial[i]
+        for group in range(len(search.source))
+        for i, side in enumerate(("earlier", "later"))
+    }
     records = []
 
     def run(model: WindowModel, index: int, mode: str, assumptions: dict[int, Limit], workers: int):
         solver, status = solve(model, seconds, workers)
         proto = model.model.proto
-        record = {"round": index + 1, "mode": mode,
-                  "status": solver.status_name(status), "wall_seconds": round(solver.wall_time, 3),
-                  "assumptions": len(assumptions), "workers": workers,
-                  "variables": len(proto.variables), "constraints": len(proto.constraints),
-                  "hard_tick_choices": tick_choices(model.lo, model.hi),
-                  "active_tick_choices": tick_choices(*model.active_domains(shifts)),
-                  "earlier_shifts": dict(Counter(shifts[limit] for limit in shifts if limit.side == "earlier")),
-                  "later_shifts": dict(Counter(shifts[limit] for limit in shifts if limit.side == "later"))}
+        record = {
+            "round": index + 1,
+            "mode": mode,
+            "status": solver.status_name(status),
+            "wall_seconds": round(solver.wall_time, 3),
+            "assumptions": len(assumptions),
+            "workers": workers,
+            "variables": len(proto.variables),
+            "constraints": len(proto.constraints),
+            "hard_tick_choices": tick_choices(model.lo, model.hi),
+            "active_tick_choices": tick_choices(*model.active_domains(shifts)),
+            "earlier_shifts": dict(Counter(shifts[limit] for limit in shifts if limit.side == "earlier")),
+            "later_shifts": dict(Counter(shifts[limit] for limit in shifts if limit.side == "later")),
+        }
         if capacity_cut is not None:
             record["capacity_cut"] = model.capacity_cut(shifts, *capacity_cut)
         schedule = None
         if mode != "cut_core" and status in (cp_model.FEASIBLE, cp_model.OPTIMAL):
             schedule = model.read_schedule(solver)
             lo, hi = model.active_domains(shifts)
-            if any(not lo[group] <= tick <= hi[group] for group, tick in zip(model.groups.group, schedule, strict=True)):
+            if any(
+                not lo[group] <= tick <= hi[group] for group, tick in zip(model.groups.group, schedule, strict=True)
+            ):
                 raise RuntimeError("solver schedule violates a shift limit")
             if check_schedule(graph, schedule):
                 raise RuntimeError("solver schedule violates the lifted tape")
@@ -333,9 +384,11 @@ def check_frame(code: list[dict], layout: MemLayout, seeds: list[int]) -> list[d
         machine.run()
         indices, values = memory[5:7]
         end = values + layout.batch_size
-        if (machine.mem[values:end] != expected[values:end]
-                or machine.mem[:indices] != memory[:indices]
-                or machine.mem[end:] != memory[end:]):
+        if (
+            machine.mem[values:end] != expected[values:end]
+            or machine.mem[:indices] != memory[:indices]
+            or machine.mem[end:] != memory[end:]
+        ):
             raise ValueError(f"header {layout.forest_p}, seed {seed}: output or strong frame changed")
         result.append({"header_words": layout.forest_p, "seed": seed, "cycles": machine.cycle})
     return result
@@ -351,14 +404,27 @@ def main() -> int:
     parser.add_argument("--step", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--seconds", type=float, default=30)
-    parser.add_argument("--retry-workers", type=int, default=0,
-                        help="retry UNKNOWN with the same windows as hard bounds and this many workers")
-    parser.add_argument("--capacity-cut", type=int, nargs=2, metavar=("BEGIN", "END"),
-                        help="also report compulsory issue in this half-open interval")
-    parser.add_argument("--focus-cut", action="store_true",
-                        help="extract a core from a violated aggregate cut before full issue-capacity search")
-    parser.add_argument("--check-cut-core", action="store_true",
-                        help="replay each focused core alone and with each bound deleted")
+    parser.add_argument(
+        "--retry-workers",
+        type=int,
+        default=0,
+        help="retry UNKNOWN with the same windows as hard bounds and this many workers",
+    )
+    parser.add_argument(
+        "--capacity-cut",
+        type=int,
+        nargs=2,
+        metavar=("BEGIN", "END"),
+        help="also report compulsory issue in this half-open interval",
+    )
+    parser.add_argument(
+        "--focus-cut",
+        action="store_true",
+        help="extract a core from a violated aggregate cut before full issue-capacity search",
+    )
+    parser.add_argument(
+        "--check-cut-core", action="store_true", help="replay each focused core alone and with each bound deleted"
+    )
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--out", type=Path, help="save a witness after output and frame replay")
     args = parser.parse_args()
@@ -366,17 +432,30 @@ def main() -> int:
     if "relaxed_scratch" in kernel:
         raise ValueError("expected a machine-legal source tape")
     meta = MemLayout.from_metadata(kernel)
-    layouts = [(MemLayout if n == 7 else ExtendedHeader)(meta.forest_height, meta.batch_size, meta.rounds)
-               for n in sorted(set(args.header_words))]
+    layouts = [
+        (MemLayout if n == 7 else ExtendedHeader)(meta.forest_height, meta.batch_size, meta.rounds)
+        for n in sorted(set(args.header_words))
+    ]
     code = kernel["instrs"]
     graph = lift_tape(code, layouts)
-    summary = {"tape_sha256": tape_key(code), "source_ticks": len(code), "horizon": args.horizon,
-               "header_words": sorted(set(args.header_words)), "initial_shifts": args.initial,
-               "outer_caps": args.caps, "step": args.step, "solve_seconds": args.seconds,
-               "retry_workers": args.retry_workers, "focus_cut": args.focus_cut,
-               "check_cut_core": args.check_cut_core,
-               "ops": graph.n, "precedences": len(graph.edges), "memory_edges": graph.mem_edges,
-               "bounds": "inclusive relative to source issue ticks", "rounds": []}
+    summary = {
+        "tape_sha256": tape_key(code),
+        "source_ticks": len(code),
+        "horizon": args.horizon,
+        "header_words": sorted(set(args.header_words)),
+        "initial_shifts": args.initial,
+        "outer_caps": args.caps,
+        "step": args.step,
+        "solve_seconds": args.seconds,
+        "retry_workers": args.retry_workers,
+        "focus_cut": args.focus_cut,
+        "check_cut_core": args.check_cut_core,
+        "ops": graph.n,
+        "precedences": len(graph.edges),
+        "memory_edges": graph.mem_edges,
+        "bounds": "inclusive relative to source issue ticks",
+        "rounds": [],
+    }
 
     def record(report):
         summary["rounds"].append(report)
@@ -387,16 +466,27 @@ def main() -> int:
             brief["inclusion_minimal"] = verification["inclusion_minimal"]
         print(json.dumps(brief), flush=True)
 
-    schedule, _ = retime(graph, args.horizon, tuple(args.initial), tuple(args.caps), step=args.step,
-                        rounds=args.rounds, seconds=args.seconds, retry_workers=args.retry_workers,
-                        capacity_cut=tuple(args.capacity_cut) if args.capacity_cut else None,
-                        focus_cut=args.focus_cut, check_cut_core=args.check_cut_core, report=record)
+    schedule, _ = retime(
+        graph,
+        args.horizon,
+        tuple(args.initial),
+        tuple(args.caps),
+        step=args.step,
+        rounds=args.rounds,
+        seconds=args.seconds,
+        retry_workers=args.retry_workers,
+        capacity_cut=tuple(args.capacity_cut) if args.capacity_cut else None,
+        focus_cut=args.focus_cut,
+        check_cut_core=args.check_cut_core,
+        report=record,
+    )
     if schedule is None:
         return 1
     candidate = emit(graph, schedule)
     summary["candidate_sha256"] = tape_key(candidate)
-    summary["frame_replay"] = [measurement for layout in layouts
-                               for measurement in check_frame(candidate, layout, [123, 9241])]
+    summary["frame_replay"] = [
+        measurement for layout in layouts for measurement in check_frame(candidate, layout, [123, 9241])
+    ]
     if any(sample["cycles"] > args.horizon for sample in summary["frame_replay"]):
         raise RuntimeError("simulator exceeded the requested horizon")
     args.report.write_text(json.dumps(summary, indent=2) + "\n")

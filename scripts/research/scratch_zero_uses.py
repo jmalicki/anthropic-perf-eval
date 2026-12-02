@@ -101,8 +101,14 @@ def report(path: str, scratch_size: int = 1536) -> dict:
         "kernel": path,
         "bundles": len(bundles),
         "s0_reads": [
-            {"engine": e, "op": o, "word_pos": p, "count": n,
-             "first_cycle": min(s0_cycles[(e, o, p)]), "last_cycle": max(s0_cycles[(e, o, p)])}
+            {
+                "engine": e,
+                "op": o,
+                "word_pos": p,
+                "count": n,
+                "first_cycle": min(s0_cycles[(e, o, p)]),
+                "last_cycle": max(s0_cycles[(e, o, p)]),
+            }
             for (e, o, p), n in s0_reads.most_common()
         ],
         "s0_writes": s0_writes,

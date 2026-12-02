@@ -12,8 +12,15 @@ from upstream.tests import frozen_problem
 MASK = (1 << 32) - 1
 LIMIT = 8192
 WORD_OPS = {
-    "+": add, "-": sub, "*": mul, "^": xor, "&": and_, "|": or_,
-    ">>": rshift, "==": eq, "<": lt,
+    "+": add,
+    "-": sub,
+    "*": mul,
+    "^": xor,
+    "&": and_,
+    "|": or_,
+    ">>": rshift,
+    "==": eq,
+    "<": lt,
 }
 Value = frozenset[int] | None  # None denotes any unsigned 32-bit word.
 ZERO = frozenset({0})
@@ -27,8 +34,7 @@ class BundleAccess:
 
     @property
     def may_read(self) -> set[int]:
-        return {word for bases, width in self.loads for base in bases
-                for word in range(base, base + width)}
+        return {word for bases, width in self.loads for base in bases for word in range(base, base + width)}
 
 
 def words(base: int, width: int = frozen_problem.VLEN) -> set[int]:
@@ -133,7 +139,7 @@ def analyze(
     scratch = [ZERO] * scratch_size
     for word, value in (scratch_entry or {}).items():
         if not 0 <= word < len(scratch) or (value is not None and not 0 <= value <= MASK):
-            raise ValueError('invalid abstract scratch entry')
+            raise ValueError("invalid abstract scratch entry")
         scratch[word] = None if value is None else singleton(value)
     events = []
     for tick, bundle in enumerate(tape):
@@ -177,8 +183,8 @@ def analyze(
                     if engine == "load":
                         loads.append((addresses, width))
                         shift = int((tick, index) in prior_lane_loads)
-                        if shift and op != 'vload':
-                            raise ValueError('prior-lane lowering requires a vector load')
+                        if shift and op != "vload":
+                            raise ValueError("prior-lane lowering requires a vector load")
                         for lane in range(width):
                             scratch_writes[writes[0][0] + lane] = union(
                                 memory[b + lane - shift] if b + lane >= shift else None for b in addresses

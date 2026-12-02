@@ -3,6 +3,7 @@
 The benchmark's head and hash work is represented by typed live inputs. The
 programs are generated from packet geometry and the machine's slot semantics.
 """
+
 import json
 import random
 from collections import Counter
@@ -33,7 +34,7 @@ OVERLAP_ROWS = 480, 496
 
 def batches(engine, slots):
     capacity = frozen.SLOT_LIMITS[engine]
-    return [{engine: slots[i:i + capacity]} for i in range(0, len(slots), capacity)]
+    return [{engine: slots[i : i + capacity]} for i in range(0, len(slots), capacity)]
 
 
 def route(rows, bit, output):
@@ -59,13 +60,11 @@ def bank_setup():
     constants = [("const", OFFSETS + i, BANK_START + offset) for i, offset in enumerate(offsets)]
     constants.append(("const", MINUS_WIDTH, (-D7_ROW_WIDTH) & 0xFFFFFFFF))
     adds = [("+", ADDRESSES + i, BASE, OFFSETS + i) for i in range(len(offsets))]
-    return [*batches("load", constants), *batches("alu", adds),
-            {"valu": [("vbroadcast", P0, MINUS_WIDTH)]}]
+    return [*batches("load", constants), *batches("alu", adds), {"valu": [("vbroadcast", P0, MINUS_WIDTH)]}]
 
 
 def copies(destinations, rows):
-    return [("+", dest + i, row + col, ZERO) for col, dest in enumerate(destinations)
-            for i, row in enumerate(rows)]
+    return [("+", dest + i, row + col, ZERO) for col, dest in enumerate(destinations) for i, row in enumerate(rows)]
 
 
 def programs():
@@ -82,7 +81,8 @@ def programs():
         {"flow": [("vselect", T0, BIT5, P0, P2)]},
         {"flow": [("vselect", T1, BIT5, P1, P3)]},
         {"flow": [("vselect", POINTER, BIT6, T0, T1)]},
-        *d7, mix7,
+        *d7,
+        mix7,
         *batches("alu", copies([LEFT, RIGHT], child7)),
         {"flow": [("vselect", HALF, BIT7, LEFT, RIGHT)]},
         {"valu": [("^", MIX8, HASH7, HALF)]},
@@ -90,7 +90,8 @@ def programs():
     bank = [
         *route(new5, BIT5, HALF),
         {"valu": [("multiply_add", POINTER, BIT6, P0, HALF)]},
-        *d7, mix7,
+        *d7,
+        mix7,
         *route(child7, BIT7, HALF),
         {"valu": [("^", MIX8, HASH7, HALF)]},
     ]
@@ -103,12 +104,11 @@ def programs():
         *route(new5, BIT5, HALF),
         {"valu": [("multiply_add", POINTER, BIT6, P0, HALF)]},
         {"load": fetch[:2]},
-        *({"load": fetch[i:i + 2], "alu": xor7[i - 2:i]} for i in range(2, LANES, 2)),
+        *({"load": fetch[i : i + 2], "alu": xor7[i - 2 : i]} for i in range(2, LANES, 2)),
         {"alu": xor7[-2:]},
         {"flow": [("vselect", LEFT, BIT7, OVERLAP_ROWS[0], OVERLAP_ROWS[0] + 1)]},
         {"flow": [("vselect", RIGHT, BIT7, OVERLAP_ROWS[1] - 1, OVERLAP_ROWS[1])]},
-        {"alu": [("^", MIX8 + i, HASH7 + i, (RIGHT if i % 2 else LEFT) + i)
-                  for i in range(LANES)]},
+        {"alu": [("^", MIX8 + i, HASH7 + i, (RIGHT if i % 2 else LEFT) + i) for i in range(LANES)]},
     ]
     return direct, bank, overlap
 
@@ -130,7 +130,7 @@ def fixture(indices, *, overlap=False):
         # The native packet XOR uses the bias in both operands. The scratch
         # overlap version reorders the physical record and reads it forward.
         fields = (row[1], row[2], row[0]) if overlap else row
-        memory[start:start + 3] = [value ^ C5 for value in fields]
+        memory[start : start + 3] = [value ^ C5 for value in fields]
         rows.append(row)
     return memory, rows
 
@@ -152,11 +152,11 @@ def replay(isa, code, memory, rows, indices, parents, masks, *, bank, overlap=Fa
         anchors = [d7_start(indices, 4 * parent + j) + (5 if overlap else 0) for j in range(4)]
         base = PACKET5 + 16 * i
         if bank:
-            s[base + 3:base + 8] = [*words, anchors[1], anchors[3]]
-            assert s[base + 3:base + 6] == words
+            s[base + 3 : base + 8] = [*words, anchors[1], anchors[3]]
+            assert s[base + 3 : base + 6] == words
         else:
-            s[base + 1:base + 8] = [*words, *anchors]
-            assert s[base + 1:base + 4] == words
+            s[base + 1 : base + 8] = [*words, *anchors]
+            assert s[base + 1 : base + 4] == words
     m.run()
     expected_pointer, mix7, mix8 = [], [], []
     for i, parent in enumerate(parents):
@@ -171,9 +171,9 @@ def replay(isa, code, memory, rows, indices, parents, masks, *, bank, overlap=Fa
         node, child_l, child_r = rows[pos7]
         mix7.append((s[HASH6 + i] ^ C5) ^ node)
         mix8.append((s[HASH7 + i] ^ C5) ^ (child_l if left7 else child_r))
-    assert s[POINTER:POINTER + LANES] == expected_pointer
-    assert s[MIX7:MIX7 + LANES] == mix7
-    assert s[MIX8:MIX8 + LANES] == mix8
+    assert s[POINTER : POINTER + LANES] == expected_pointer
+    assert s[MIX7 : MIX7 + LANES] == mix7
+    assert s[MIX8 : MIX8 + LANES] == mix8
     lo, hi = indices + BANK_START - 1, indices + BANK_START - 1 + BANK_WIDTH
     assert m.mem[:lo] == memory[:lo] and m.mem[hi:] == memory[hi:]
     if not bank:
@@ -220,10 +220,10 @@ def all_router_masks(isa, indices, memory, setup):
         for i, words in enumerate(payload):
             bit = (mask >> i) & 1
             s[BIT5 + i] = bit
-            s[sources[i]:sources[i] + LANES] = words
+            s[sources[i] : sources[i] + LANES] = words
             if i % 2 == 0:
                 at = start + i - (1 - bit)
-                expected_mem[at:at + LANES] = words
+                expected_mem[at : at + LANES] = words
         for i in range(1, LANES, 2):
             expected_mem[start + i] = payload[i][1]
         for i in range(1, LANES, 2):
@@ -231,7 +231,7 @@ def all_router_masks(isa, indices, memory, setup):
             expected_mem[start + at] = payload[i][0]
         m.run()
         assert m.mem == expected_mem
-        assert s[HALF:HALF + LANES] == [words[1 - (mask >> i & 1)] for i, words in enumerate(payload)]
+        assert s[HALF : HALF + LANES] == [words[1 - (mask >> i & 1)] for i, words in enumerate(payload)]
 
 
 def counts(code):
@@ -258,8 +258,7 @@ def main():
             # Rotating the masks exercises every branch combination per lane
             # and every one of the 128 D7 VLOAD starts, including the seam.
             for rotation in range(LANES):
-                masks = tuple(sum((((i + rotation) >> b) & 1) << i for i in range(LANES))
-                              for b in range(3))
+                masks = tuple(sum((((i + rotation) >> b) & 1) << i for i in range(LANES)) for b in range(3))
                 parents = tuple((parent + i) % D5_ROWS for i in range(LANES))
                 replay(isa, direct, memory, rows, indices, parents, masks, bank=False)
                 replay(isa, [*setup, *bank], memory, rows, indices, parents, masks, bank=True)
@@ -270,11 +269,22 @@ def main():
         per_group = counts(code)
         scaled = {engine: D5_ROWS * (per_group[engine] - baseline[engine]) + once[engine] for engine in baseline}
         candidates[name] = {"per_group": per_group, "delta_at_32_groups": scaled}
-    print(json.dumps({"abis": [7, 8], "router_masks_per_abi": 256,
-                      "composed_cases_per_abi": D5_ROWS * LANES, "d9_address_cases_per_abi": 128 * 4,
-                      "d10_address_cases_per_abi": 128 * 4 * 2, "direct_per_group": baseline,
-                      "bank_shared_setup": once, "candidates": candidates, "bank_lease_words": BANK_WIDTH},
-                     indent=2))
+    print(
+        json.dumps(
+            {
+                "abis": [7, 8],
+                "router_masks_per_abi": 256,
+                "composed_cases_per_abi": D5_ROWS * LANES,
+                "d9_address_cases_per_abi": 128 * 4,
+                "d10_address_cases_per_abi": 128 * 4 * 2,
+                "direct_per_group": baseline,
+                "bank_shared_setup": once,
+                "candidates": candidates,
+                "bank_lease_words": BANK_WIDTH,
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

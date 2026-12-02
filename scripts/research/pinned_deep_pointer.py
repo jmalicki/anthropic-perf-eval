@@ -1,4 +1,5 @@
 """Specialize physically ready P=i+1 pointer advances on one fixed calendar."""
+
 from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass
@@ -116,21 +117,33 @@ def specialize(kernel, graph, *, selected=None, virtual_choices=None):
             bias_sub = producer(source(bias_op)[0])
             bias_const, forest = source(bias_sub)
             forest_load = producer(forest)
-            if not (fma["engine"] == "valu" and literal(two) == 2 and
-                    select["opcode"] == "vselect" and parity["opcode"] == "&" and literal(one) == 1 and
-                    source(producer(bias_m1)) == [bias, one] and producer(bias_m1)["opcode"] == "-" and
-                    bias_op["opcode"] == "vbroadcast" and bias_sub["opcode"] == "-" and
-                    literal(bias_const) == 9 and forest_load["opcode"] == "load" and
-                    literal(source(forest_load)[0]) == 4):
+            if not (
+                fma["engine"] == "valu"
+                and literal(two) == 2
+                and select["opcode"] == "vselect"
+                and parity["opcode"] == "&"
+                and literal(one) == 1
+                and source(producer(bias_m1)) == [bias, one]
+                and producer(bias_m1)["opcode"] == "-"
+                and bias_op["opcode"] == "vbroadcast"
+                and bias_sub["opcode"] == "-"
+                and literal(bias_const) == 9
+                and forest_load["opcode"] == "load"
+                and literal(source(forest_load)[0]) == 4
+            ):
                 raise ValueError("different recurrence")
             if model.readers.get(bit) != [select["id"]] or model.readers.get(addend) != [fma["id"]]:
                 raise ValueError("another use of old parity or addend")
             if any(model.readers.get(lane) for name in (bit, addend) for lane in value(name).lanes):
                 raise ValueError("scalar lane use of old parity or addend")
-            restores = [model.ssa[i] for i in model.readers[state]
-                        if model.ssa[i]["opcode"] == "^" and source(model.ssa[i])[0] == state
-                        and literal(source(model.ssa[i])[1]) == 0xb55a4f09]
-            restore, = restores
+            restores = [
+                model.ssa[i]
+                for i in model.readers[state]
+                if model.ssa[i]["opcode"] == "^"
+                and source(model.ssa[i])[0] == state
+                and literal(source(model.ssa[i])[1]) == 0xB55A4F09
+            ]
+            (restore,) = restores
             choice = ParityChoice(restore["dest"], bit, parity["id"], select["id"], fma["id"])
             rticks = {}
             restored = value(choice.restored_value).addr
@@ -140,8 +153,13 @@ def specialize(kernel, graph, *, selected=None, virtual_choices=None):
                     rticks.update((a, tick) for a in range(addr, addr + width))
             ((ft, fe, fs),) = lowered(fma)
             ((st, se, ss),) = lowered(select)
-            if fs != ["multiply_add", value(fma["dest"]).addr, value(pointer).addr,
-                      value(two).addr, value(addend).addr] or ss[1:3] != [fs[4], value(bit).addr]:
+            if fs != [
+                "multiply_add",
+                value(fma["dest"]).addr,
+                value(pointer).addr,
+                value(two).addr,
+                value(addend).addr,
+            ] or ss[1:3] != [fs[4], value(bit).addr]:
                 raise ValueError("unexpected physical recurrence")
             edits = []
             covered = set()
@@ -171,8 +189,7 @@ def specialize(kernel, graph, *, selected=None, virtual_choices=None):
                     last = min((t for t in observed_writes[old] if t > tick), default=len(program))
                     if any(tick < t <= last and t != st for t in observed_reads[old]):
                         raise ValueError("old parity storage has unrelated physical readers")
-                edits = [(t, e, old, [new[0], new[1] - old_base + bit_base, *new[2:]])
-                         for t, e, old, new in edits]
+                edits = [(t, e, old, [new[0], new[1] - old_base + bit_base, *new[2:]]) for t, e, old, new in edits]
         except (ValueError, TypeError, IndexError, KeyError) as exc:
             declines[tag] = str(exc)
             continue
@@ -184,8 +201,8 @@ def specialize(kernel, graph, *, selected=None, virtual_choices=None):
         if not program[st][se]:
             del program[st][se]
         for n, tick in source_ticks.items():
-            observed_writes[bit_base+n].append(tick)
-            observed_reads[bit_base+n].append(ft)
+            observed_writes[bit_base + n].append(tick)
+            observed_reads[bit_base + n].append(ft)
         changes[tag] = st
         if virtual_choices is not None:
             virtual_choices[tag] = choice
@@ -201,7 +218,7 @@ def rebase_header7(kernel, graph):
         return [model.ssa[model.values[name].definer] for name in model.operand_names(op)]
 
     def physical(op):
-        row, = (row for row, _ in model.lowered_of[op["id"]])
+        (row,) = (row for row, _ in model.lowered_of[op["id"]])
         tick, engine, slot = row["cycle"], row["engine"], slot_ints(row["slot"])
         actual = program[tick][engine]
         if actual.count(slot) != 1:
@@ -238,7 +255,11 @@ def rebase_header7(kernel, graph):
         _, _, outer = incoming(address)
         _, *inner = incoming(outer)
         if [op["opcode"] for op in (init, address, outer, *inner)] != [
-            "-", "multiply_add", "vselect", "vselect", "vselect"
+            "-",
+            "multiply_add",
+            "vselect",
+            "vselect",
+            "vselect",
         ]:
             raise ValueError("unrecognized initial packet bias tree")
         for op in inner:
@@ -247,7 +268,10 @@ def rebase_header7(kernel, graph):
                 base_add, _ = incoming(difference)
                 forest, const = incoming(base_add)
                 if [node["opcode"] for node in (broadcast, difference, base_add, forest)] != [
-                    "vbroadcast", "-", "+", "load"
+                    "vbroadcast",
+                    "-",
+                    "+",
+                    "load",
                 ]:
                     raise ValueError("unrecognized initial offset arm")
                 immediates.add(const["id"])
@@ -305,9 +329,15 @@ def rebase_header7(kernel, graph):
         bias, tick = physical(model.ssa[calc_id])
         if old[0] != "const" or bias[0] != "-" or bias[2] != old[1]:
             raise ValueError("unexpected recurrence bias encoding")
-        six = next((slot[1] for t in range(tick) for slot in program[t].get("load", ())
-                    if slot[0] == "const" and slot[-1] == 6
-                    and not any(t < w < tick for w in writes[slot[1]])), None)
+        six = next(
+            (
+                slot[1]
+                for t in range(tick)
+                for slot in program[t].get("load", ())
+                if slot[0] == "const" and slot[-1] == 6 and not any(t < w < tick for w in writes[slot[1]])
+            ),
+            None,
+        )
         if six is None:
             raise ValueError("header-7 bias needs a live scalar 6")
         # The checked B=7 arm replaces 9-B with B xor 6 = 1.
@@ -317,8 +347,11 @@ def rebase_header7(kernel, graph):
             raise ValueError("rebased source lane overwritten before XOR")
     for slot, index, address in readsites:
         slot[index] = address
-    return dict(kernel, instrs=program), {"initial_immediates": sorted(immediates),
-                                         "recurrence_immediates": sorted(recurrence), "lane_reads": len(readsites)}
+    return dict(kernel, instrs=program), {
+        "initial_immediates": sorted(immediates),
+        "recurrence_immediates": sorted(recurrence),
+        "lane_reads": len(readsites),
+    }
 
 
 def prove_recurrence():
@@ -329,7 +362,7 @@ def prove_recurrence():
     node, lazy = z3.BitVecs("node lazy", 32)
     mem = z3.Array("mem", word, word)
     branch = lazy & 1
-    parity = (lazy ^ 0xb55a4f09) & 1
+    parity = (lazy ^ 0xB55A4F09) & 1
     for header in (7, 8):
         lane = header - 1
         old = header + node - 7
@@ -337,13 +370,15 @@ def prove_recurrence():
         old_next = 2 * old + (9 - header - branch)
         new_next = 2 * new + parity
         solver = z3.SolverFor("QF_AUFBV")
-        solver.add(z3.Or(
-            old + 7 != new + lane,
-            old_next + 7 != new_next + lane,
-            new != node + 1,
-            new_next != 2 * node + 2 + parity,
-            z3.Select(mem, old_next + 7) != z3.Select(mem, new_next + lane),
-        ))
+        solver.add(
+            z3.Or(
+                old + 7 != new + lane,
+                old_next + 7 != new_next + lane,
+                new != node + 1,
+                new_next != 2 * node + 2 + parity,
+                z3.Select(mem, old_next + 7) != z3.Select(mem, new_next + lane),
+            )
+        )
         if solver.check() != z3.unsat:
             raise ValueError("pointer or consumed load equivalence was not proved")
 
@@ -366,19 +401,32 @@ def combine(header7, header8):
     spare = iter(a for a in reversed(range(SCRATCH_SIZE)) if a not in used)
     scratch, shift = next(spare), next(spare)
     prefix = deepcopy(prefix)
-    mask = next((slot[1] for bundle in prefix for slot in bundle.get("load", ())
-                 if slot[0] == "const" and slot[-1] == 6), None)
-    addr = next((slot[1] for bundle in prefix for slot in bundle.get("flow", ())
-                 if slot[0] == "add_imm" and slot[2:] == [0, 4]), None)
-    forest, = (slot[1] for bundle in prefix for slot in bundle.get("load", ())
-               if slot[0] == "load" and slot[2] == addr)
+    mask = next(
+        (slot[1] for bundle in prefix for slot in bundle.get("load", ()) if slot[0] == "const" and slot[-1] == 6), None
+    )
+    addr = next(
+        (
+            slot[1]
+            for bundle in prefix
+            for slot in bundle.get("flow", ())
+            if slot[0] == "add_imm" and slot[2:] == [0, 4]
+        ),
+        None,
+    )
+    (forest,) = (
+        slot[1] for bundle in prefix for slot in bundle.get("load", ()) if slot[0] == "load" and slot[2] == addr
+    )
     tick = len(prefix) - 1
     if mask is None or len(prefix[tick].get("alu", ())) >= 12:
         raise ValueError("prefix has no spare ALU for header classifier")
     for a in (forest, mask):
-        history = [(t, slot) for t, bundle in enumerate(prefix) for engine, slots in bundle.items()
-                   for slot in slots
-                   if any(start <= a < start + width for start, width in slot_effects(engine, slot)[0])]
+        history = [
+            (t, slot)
+            for t, bundle in enumerate(prefix)
+            for engine, slots in bundle.items()
+            for slot in slots
+            if any(start <= a < start + width for start, width in slot_effects(engine, slot)[0])
+        ]
         if len(history) != 1 or history[0][0] >= tick:
             raise ValueError("header classifier source is not stable")
     # Specialize the exact startup collision only when its prior constants
@@ -393,7 +441,7 @@ def combine(header7, header8):
         raise ValueError("startup has no spare ALU issue")
     if not any(slot == ["add_imm", addr, 0, 4] for slot in prefix[tick - 3].get("flow", ())):
         raise ValueError("startup header address was not defined at expected tick")
-    for address, begin, last in ((addr, tick-3, tick-2), (mask, 0, tick-1), (forest, 1, tick-1)):
+    for address, begin, last in ((addr, tick - 3, tick - 2), (mask, 0, tick - 1), (forest, 1, tick - 1)):
         for cycle in range(begin + 1, last):
             for engine, slots in prefix[cycle].items():
                 if any(a <= address < a + width for slot in slots for a, width in slot_effects(engine, slot)[0]):
@@ -423,7 +471,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel", type=Path)
     parser.add_argument("ssa", type=Path)
-    parser.add_argument("--site", action="append", default=[], help="round:group, default all structurally matched sites")
+    parser.add_argument(
+        "--site", action="append", default=[], help="round:group, default all structurally matched sites"
+    )
     parser.add_argument("--plan", type=Path, help="source-bound typed plan from count_bounds plan-parity")
     parser.add_argument("--plan-source", type=Path, help="fresh unplaced SSA used for the typed plan")
     parser.add_argument("--out", type=Path)
@@ -463,16 +513,29 @@ def main():
     if requested is not None:
         for tag, choice in choices.items():
             src = requested[tag]
-            if (choice.restored_value, choice.parity_value, choice.parity_op,
-                choice.removed_select, choice.fma_op) != (src.restored, src.parity, src.parity_op,
-                                                          src.select_op, src.fma_op):
+            if (choice.restored_value, choice.parity_value, choice.parity_op, choice.removed_select, choice.fma_op) != (
+                src.restored,
+                src.parity,
+                src.parity_op,
+                src.select_op,
+                src.fma_op,
+            ):
                 raise ValueError("physical parity rewrite disagrees with the typed plan")
     combined = combine(seven, eight)
     measured = simulator_check(combined["instrs"])
-    print(json.dumps({"header7": evidence, "freed_flow": [[*tag, tick] for tag, tick in sorted(changes7.items())],
-                      "declined": [[*tag, reason] for tag, reason in sorted(declines7.items())],
-                      "virtual_edges": [[*tag, *choice.edges()] for tag, choice in sorted(choices.items())],
-                      "physical_bundles": len(combined["instrs"]), "replay": measured}, indent=2))
+    print(
+        json.dumps(
+            {
+                "header7": evidence,
+                "freed_flow": [[*tag, tick] for tag, tick in sorted(changes7.items())],
+                "declined": [[*tag, reason] for tag, reason in sorted(declines7.items())],
+                "virtual_edges": [[*tag, *choice.edges()] for tag, choice in sorted(choices.items())],
+                "physical_bundles": len(combined["instrs"]),
+                "replay": measured,
+            },
+            indent=2,
+        )
+    )
     if args.out:
         args.out.write_text(json.dumps(combined) + "\n")
 

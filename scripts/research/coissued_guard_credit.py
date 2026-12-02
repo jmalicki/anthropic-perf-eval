@@ -28,16 +28,19 @@ def load(folder, name):
 
 
 def slots(bundles):
-    return Counter((engine, op[0]) for bundle in bundles
-                   for engine in ENGINES for op in bundle.get(engine, ()))
+    return Counter((engine, op[0]) for bundle in bundles for engine in ENGINES for op in bundle.get(engine, ()))
 
 
 def resources(counts):
     by_engine = Counter()
     for (engine, _), count in counts.items():
         by_engine[engine] += count
-    return dict(arith=by_engine["alu"] + 8 * by_engine["valu"],
-                load=by_engine["load"], store=by_engine["store"], flow=by_engine["flow"])
+    return dict(
+        arith=by_engine["alu"] + 8 * by_engine["valu"],
+        load=by_engine["load"],
+        store=by_engine["store"],
+        flow=by_engine["flow"],
+    )
 
 
 def execute(kernel, model, seed):
@@ -78,17 +81,21 @@ def receipt(folder, horizon):
         if points[0] != points[1]:
             raise ValueError("ABI paths differ across the two sampled inputs")
         cycles, actual = points[0]
-        guard = Counter({("alu", "<"): 1, ("alu", "|"): 1, ("alu", "&"): 1,
-                         ("alu", "+"): 1, ("flow", "cond_jump"): 1})
+        guard = Counter({("alu", "<"): 1, ("alu", "|"): 1, ("alu", "&"): 1, ("alu", "+"): 1, ("flow", "cond_jump"): 1})
         if header == "8":
             guard["flow", "jump"] += 1
         replaced = Counter({("flow", "add_imm"): 1})
         if actual + replaced != fixed + guard:
             raise ValueError(f"executed path {header} changed work beyond its guard")
         measured = resources(actual)
-        out[header] = dict(cycles=cycles, fixed=resources(fixed), added_guard=resources(guard),
-                           replaced_by_guard=resources(replaced), executed=measured,
-                           remaining_arith=max(0, measured["arith"] - 60 * horizon))
+        out[header] = dict(
+            cycles=cycles,
+            fixed=resources(fixed),
+            added_guard=resources(guard),
+            replaced_by_guard=resources(replaced),
+            executed=measured,
+            remaining_arith=max(0, measured["arith"] - 60 * horizon),
+        )
     return dict(horizon=horizon, seeds=[123, 9241], baseline=native, paths=out)
 
 

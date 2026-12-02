@@ -16,9 +16,7 @@ def splice(fixture):
     fixture_path = Path(fixture)
     schedule = json.loads((fixture_path / "graded.ssa.json").read_text())
     kernel = json.loads((fixture_path / "graded.kernel.json").read_text())
-    audit = analyze(
-        fixture_path / "graded.ssa.json", fixture_path / "graded.kernel.json"
-    )
+    audit = analyze(fixture_path / "graded.ssa.json", fixture_path / "graded.kernel.json")
     candidate = next(row for row in audit["candidates"] if row["group"] == 23)
     next_candidate = next(row for row in audit["candidates"] if row["group"] == 24)
     ssa = {operation["id"]: operation for operation in schedule["ssa_ops"]}
@@ -30,8 +28,7 @@ def splice(fixture):
     physical_ops = {operation["id"]: operation for operation in schedule["ops"]}
     predicate_vregs = candidate["bit_vregs"]
     predicate_addresses = [
-        schedule["vreg_to_addr"][f"VReg {{ id: {value}, width: Vector }}"]
-        for value in predicate_vregs
+        schedule["vreg_to_addr"][f"VReg {{ id: {value}, width: Vector }}"] for value in predicate_vregs
     ]
     cut_cycle = max(ssa[index]["cycle"] for index in candidate["old_load_ops"]) + 1
     capture_cycle = min(ssa[index]["cycle"] for index in candidate["old_select_ops"])
@@ -43,13 +40,9 @@ def splice(fixture):
     stores = [
         operation
         for operation in schedule["ops"]
-        if operation["engine"] == "store"
-        and first_load <= operation["cycle"] < cut_cycle
+        if operation["engine"] == "store" and first_load <= operation["cycle"] < cut_cycle
     ]
-    assert [
-        (operation["cycle"], operation["id"], operation["opcode"])
-        for operation in stores
-    ] == [
+    assert [(operation["cycle"], operation["id"], operation["opcode"]) for operation in stores] == [
         (829, 13417, "vstore"),
         (830, 13420, "vstore"),
     ]
@@ -64,9 +57,7 @@ def splice(fixture):
         assert pointer["opcode"] == "load" and constant["opcode"] == "const_choice"
         header_id = pointer["srcs"][0]["VReg"]["id"]
         header = definitions[header_id]
-        assert header["opcode"] in ("const", "const_choice") and header["srcs"] == [
-            {"Imm": 6}
-        ]
+        assert header["opcode"] in ("const", "const_choice") and header["srcs"] == [{"Imm": 6}]
         offsets.append(constant["srcs"][0]["Imm"])
     assert offsets == [48, 72] and all(256 + off >= 248 for off in offsets)
     events = [[] for _ in range(1536)]
@@ -79,9 +70,7 @@ def splice(fixture):
             for base in (cond, left, right):
                 reads.update(range(base, base + 8))
         for address in reads | writes:
-            events[address].append(
-                (operation["cycle"], address in reads, address in writes)
-            )
+            events[address].append((operation["cycle"], address in reads, address in writes))
     for word_events in events:
         word_events.sort()
 
@@ -90,14 +79,8 @@ def splice(fixture):
         for address, word_events in enumerate(events):
             if any(start <= cycle < end for cycle, _, _ in word_events):
                 continue
-            future = [
-                (cycle, is_read, is_write)
-                for cycle, is_read, is_write in word_events
-                if cycle >= end
-            ]
-            if future and any(
-                is_read for cycle, is_read, is_write in future if cycle == future[0][0]
-            ):
+            future = [(cycle, is_read, is_write) for cycle, is_read, is_write in word_events if cycle >= end]
+            if future and any(is_read for cycle, is_read, is_write in future if cycle == future[0][0]):
                 continue
             result.append(address)
         return set(result)
@@ -109,30 +92,19 @@ def splice(fixture):
     ):
         born = definitions[value]["cycle"]
         assert all(
-            not any(
-                born < cycle < cut_cycle and is_write
-                for cycle, is_read, is_write in events[address]
-            )
+            not any(born < cycle < cut_cycle and is_write for cycle, is_read, is_write in events[address])
             for address in range(addr, addr + 8)
         )
     born = definitions[predicate_vregs[1]]["cycle"]
     assert all(
-        not any(
-            born < cycle < capture_cycle and is_write
-            for cycle, is_read, is_write in events[address]
-        )
+        not any(born < cycle < capture_cycle and is_write for cycle, is_read, is_write in events[address])
         for address in range(predicate_addresses[1], predicate_addresses[1] + 8)
     )
     base_vreg = candidate["base_vreg"]
-    base_address = schedule["vreg_to_addr"][
-        f"VReg {{ id: {base_vreg}, width: Vector }}"
-    ]
+    base_address = schedule["vreg_to_addr"][f"VReg {{ id: {base_vreg}, width: Vector }}"]
     assert base_address == 329
     base_born = definitions[base_vreg]["cycle"]
-    assert not any(
-        base_born < cycle < 829 and is_write
-        for cycle, is_read, is_write in events[base_address]
-    )
+    assert not any(base_born < cycle < 829 and is_write for cycle, is_read, is_write in events[base_address])
 
     capture_available = available(capture_cycle, cut_cycle)
     scratch_available = set(available(cut_cycle, cut_cycle))
@@ -149,9 +121,7 @@ def splice(fixture):
         raise RuntimeError("no contiguous scratch block")
 
     # The injected copy reads these eight words, even if the old schedule does not.
-    capture_available.difference_update(
-        range(predicate_addresses[1], predicate_addresses[1] + 8)
-    )
+    capture_available.difference_update(range(predicate_addresses[1], predicate_addresses[1] + 8))
     saved = takeblock(capture_available)
     # reserve preserved input, all output words, and the saved vector regardless of free analysis
     output_addresses = [
@@ -162,11 +132,7 @@ def splice(fixture):
     for address in (
         output_addresses
         + list(range(saved, saved + 8))
-        + [
-            value + index
-            for value in (predicate_addresses[0], predicate_addresses[2])
-            for index in range(8)
-        ]
+        + [value + index for value in (predicate_addresses[0], predicate_addresses[2]) for index in range(8)]
     ):
         scratch_available.discard(address)
     # Reserve table and pointer registers for their earlier lifetimes.
@@ -214,9 +180,7 @@ def splice(fixture):
     bind(168, 8)
     for index, address in enumerate(output_addresses):
         scratch_map[64 + index] = address
-    for index, address in enumerate(
-        (predicate_addresses[0], saved, predicate_addresses[2])
-    ):
+    for index, address in enumerate((predicate_addresses[0], saved, predicate_addresses[2])):
         for j in range(8):
             scratch_map[128 + 8 * index + j] = address + j
     base = cut_cycle
@@ -267,9 +231,7 @@ def splice(fixture):
     # One original VLOAD moves later than the same-bundle VSTORE. The
     # group's proved record range is indices+[224,252], while the store
     # targets values+[64,71] = indices+[320,327] in both standard layouts.
-    assert {11972, 11974, 11976, 11978, 11980, 11982} <= set(
-        next_candidate["old_load_ops"]
-    )
+    assert {11972, 11974, 11976, 11978, 11980, 11982} <= set(next_candidate["old_load_ops"])
     assert next_candidate["record_offsets"] == [245 - 3 * index for index in range(8)]
     for store_id, store_cycle, offset in (
         (13419, cut_cycle, 64),
@@ -280,9 +242,7 @@ def splice(fixture):
         store_address = later_store["srcs"][0]["VReg"]["id"]
         store_add = definitions[store_address]
         pointer_id, offset_id = [entry["VReg"]["id"] for entry in store_add["srcs"]]
-        assert store_add["opcode"] == "+" and definitions[offset_id]["srcs"] == [
-            {"Imm": offset}
-        ]
+        assert store_add["opcode"] == "+" and definitions[offset_id]["srcs"] == [{"Imm": offset}]
         pointer = definitions[pointer_id]
         assert pointer["opcode"] == "load"
         assert definitions[pointer["srcs"][0]["VReg"]["id"]]["srcs"] == [{"Imm": 6}]
@@ -307,14 +267,9 @@ def splice(fixture):
             destination = int(operation["slot"][1])
             moved_writes.update(range(destination, destination + 8))
     assert not moved_writes.intersection(range(table_address, table_address + 24))
-    placements_path = (
-        Path(__file__).resolve().parents[2]
-        / "docs/research/native-dispatch/fusion-placements.json"
-    )
+    placements_path = Path(__file__).resolve().parents[2] / "docs/research/native-dispatch/fusion-placements.json"
     placement_rows = json.loads(placements_path.read_text())
-    target_ticks = {
-        (engine, tuple(slot)): tick for engine, slot, tick in placement_rows
-    }
+    target_ticks = {(engine, tuple(slot)): tick for engine, slot, tick in placement_rows}
     assert len(target_ticks) == len(placement_rows) == 64
     fusion_placements = []
     for source_offset in range(3):
@@ -331,26 +286,17 @@ def splice(fixture):
         for bundle in fragment
         for engine, slots in bundle.items()
     )
-    remove = {
-        index
-        for index in candidate["old_select_ops"]
-        + [candidate["address_op"]]
-        + candidate["old_load_ops"]
-    }
+    remove = {index for index in candidate["old_select_ops"] + [candidate["address_op"]] + candidate["old_load_ops"]}
     image = []
     for cycle, original_bundle in enumerate(kernel["instrs"]):
         if cycle == cut_cycle:
             image.extend(fragment)
-        bundle = {
-            engine: [tuple(entry) for entry in slots]
-            for engine, slots in original_bundle.items()
-        }
+        bundle = {engine: [tuple(entry) for entry in slots] for engine, slots in original_bundle.items()}
         for index in remove:
             operation = physical_ops[index]
             if operation["cycle"] == cycle:
                 slot = tuple(
-                    int(value) if isinstance(value, str) and value.isdigit() else value
-                    for value in operation["slot"]
+                    int(value) if isinstance(value, str) and value.isdigit() else value for value in operation["slot"]
                 )
                 bundle[operation["engine"]].remove(slot)
         if cycle == capture_cycle:
@@ -373,9 +319,7 @@ def splice(fixture):
             bundle.setdefault("load", []).append(("const", two_address, 2))
         if cycle == 806:
             assert len(bundle.get("valu", [])) < 6
-            bundle.setdefault("valu", []).append(
-                ("vbroadcast", broadcast_address, two_address)
-            )
+            bundle.setdefault("valu", []).append(("vbroadcast", broadcast_address, two_address))
         if cycle == 827:
             assert not bundle.get("load")
             bundle["load"] = [

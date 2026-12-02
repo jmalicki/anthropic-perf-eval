@@ -43,6 +43,7 @@ def compact_addresses(program, graph):
 
 def relocate_edits(source, changed, woven, addresses):
     """Apply only localized edits whose original compacted slots still exist."""
+
     def translate(slot):
         stop = len(slot) - (slot[0] in ("const", "add_imm"))
         return [slot[0], *(addresses[addr] for addr in slot[1:stop]), *slot[stop:]]

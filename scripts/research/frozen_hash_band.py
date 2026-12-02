@@ -21,10 +21,29 @@ MASK = (1 << 32) - 1
 
 def spec(mode, association=0):
     """Fold affine stages, distribute the middle shift, and place tail encoding."""
-    (a, c0, b, c, k0), (d, c1, e, f, k1), (g, c2, h, i, k2), (
-        j, c3, k, l, k3
-    ), (m, c4, n, o, k4), (p, c5, q, r, k5) = machine.HASH_STAGES
-    if (a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r) != ("+", "+", "<<", "^", "^", ">>", "+", "+", "<<", "+", "^", "<<", "+", "+", "<<", "^", "^", ">>"):
+    (a, c0, b, c, k0), (d, c1, e, f, k1), (g, c2, h, i, k2), (j, c3, k, l, k3), (m, c4, n, o, k4), (p, c5, q, r, k5) = (
+        machine.HASH_STAGES
+    )
+    if (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r) != (
+        "+",
+        "+",
+        "<<",
+        "^",
+        "^",
+        ">>",
+        "+",
+        "+",
+        "<<",
+        "+",
+        "^",
+        "<<",
+        "+",
+        "+",
+        "<<",
+        "^",
+        "^",
+        ">>",
+    ):
         raise ValueError("unsupported HASH_STAGES grammar")
     middle_scale = 1 + (1 << k2)
     head_arms = (("a", "s"), ("a", c1), ("s", c1))
@@ -32,10 +51,13 @@ def spec(mode, association=0):
     remaining = next(arg for arg in ("a", "s", c1) if arg not in arms)
     nodes = {
         "a": ("multiply_add", "input", 1 + (1 << k0), c0),
-        "s": (">>", "a", k1), "p": ("^", *arms), "b": ("^", "p", remaining),
+        "s": (">>", "a", k1),
+        "p": ("^", *arms),
+        "b": ("^", "p", remaining),
         "l": ("multiply_add", "b", middle_scale, (c2 + c3) & MASK),
         "t": ("multiply_add", "b", (middle_scale << k3) & MASK, (c2 << k3) & MASK),
-        "j": ("^", "l", "t"), "e": ("multiply_add", "j", 1 + (1 << k4), c4),
+        "j": ("^", "l", "t"),
+        "e": ("multiply_add", "j", 1 + (1 << k4), c4),
         "u": (">>", "e", k5),
     }
     if mode == "fused-child":
@@ -71,12 +93,13 @@ def formulas(nodes, x):
     return terms
 
 
-HASH_LABELS = dict(zip(
-    ("a", "s", "l", "t", "j", "e", "u"),
-    ("head FMA", "head shift",
-     "merged FMA 33", "merged FMA 16896", "merged XOR", "tail FMA", "tail shift"),
-    strict=True,
-))
+HASH_LABELS = dict(
+    zip(
+        ("a", "s", "l", "t", "j", "e", "u"),
+        ("head FMA", "head shift", "merged FMA 33", "merged FMA 16896", "merged XOR", "tail FMA", "tail shift"),
+        strict=True,
+    )
+)
 HEAD_LABELS = (
     {"p": "head XOR a with shift", "b": "head join after a^shift"},
     {"p": "head XOR C1 into a", "b": "head join after a^C1"},
@@ -88,7 +111,9 @@ TAIL_LABELS = {
     "lazy-no-bit": {"hash": "tail lazy XOR"},
     "true-after": {"hash": "tail lazy XOR", "repair": "tail restore lazy", "bit": "branch true bit"},
     "true-after-lazy-bit": {
-        "hash": "tail lazy XOR", "repair": "tail restore lazy", "bit": "branch lazy bit",
+        "hash": "tail lazy XOR",
+        "repair": "tail restore lazy",
+        "bit": "branch lazy bit",
     },
     "true-after-no-bit": {"hash": "tail lazy XOR", "repair": "tail restore lazy"},
     "true-before": {"repair": "tail C5 into e", "hash": "tail true from e^C5", "bit": "branch true bit"},
@@ -132,7 +157,7 @@ def trace_bands(tape, requests, seeds):
         run = Probe(memory, tape, machine.DebugInfo({}))
         run.enable_pause = run.enable_debug = False
         run.run()
-        if run.cycle != len(tape) or run.mem[memory[6]:memory[6]+256] != output:
+        if run.cycle != len(tape) or run.mem[memory[6] : memory[6] + 256] != output:
             raise ValueError("discovery program did not match frozen reference")
         results.append(found)
 
@@ -144,29 +169,25 @@ def discover(tape, requests, seeds=range(2), *, with_census=False):
     traces = trace_bands(tape, requests, seeds)
     groups, modes, donor_associations, incoming = {}, {}, {}, {}
     for band in sorted(requests):
+
         def lane_matches(label):
-            return [set.intersection(*(set(trace[band, label, lane].items()) for trace in traces))
-                    for lane in range(W)]
+            return [set.intersection(*(set(trace[band, label, lane].items()) for trace in traces)) for lane in range(W)]
 
         matching = {label: lane_matches(label) for label in INPUT_LABELS}
-        incoming[band] = {label: sum(len(matches) == 1 for matches in lanes)
-                          for label, lanes in matching.items()}
+        incoming[band] = {label: sum(len(matches) == 1 for matches in lanes) for label, lanes in matching.items()}
         matched = {}
-        for label in {*HASH_TRACE_LABELS,
-                      *(label for tails in TAIL_LABELS.values() for label in tails.values())}:
+        for label in {*HASH_TRACE_LABELS, *(label for tails in TAIL_LABELS.values() for label in tails.values())}:
             lanes = lane_matches(label)
             if all(len(matches) == 1 for matches in lanes):
                 matched[label] = tuple(matches.pop() for matches in lanes)
-        shapes = [(mode, tails) for mode, tails in TAIL_LABELS.items()
-                  if set(tails.values()) <= matched.keys()]
-        heads = [association for association, head in enumerate(HEAD_LABELS)
-                 if set(head.values()) <= matched.keys()]
+        shapes = [(mode, tails) for mode, tails in TAIL_LABELS.items() if set(tails.values()) <= matched.keys()]
+        heads = [association for association, head in enumerate(HEAD_LABELS) if set(head.values()) <= matched.keys()]
         if len(heads) != 1 or not shapes or not set(HASH_LABELS.values()) <= matched.keys():
             raise ValueError(f"{band}: no complete observed hash shape, {sorted(matched)}")
         # Prefer the fullest matching formula. The structural walk validates its
         # actual inputs and rejects any missing or incompatible tail edge.
         mode, tails = max(shapes, key=lambda row: len(row[1]))
-        association, = heads
+        (association,) = heads
         labels = HASH_LABELS | HEAD_LABELS[association] | tails
         groups[band] = {node: matched[labels[node]] for node in spec(mode, association)}
         donor_associations[band] = association
@@ -180,8 +201,10 @@ def constant_reader(tape, index):
     from functools import cache
 
     header = (16, 2047, 256, 10, 7, 2054, 2310)
-    if tuple(machine.build_mem_image(machine.Tree(10, [0] * 2047),
-                                    machine.Input([0] * 256, [0] * 256, 16))[:7]) != header:
+    if (
+        tuple(machine.build_mem_image(machine.Tree(10, [0] * 2047), machine.Input([0] * 256, [0] * 256, 16))[:7])
+        != header
+    ):
         raise ValueError("unexpected frozen7 header")
 
     @cache
@@ -218,6 +241,7 @@ def constant_reader(tape, index):
                 if all(item is not None for item in source):
                     return scalar_eval(op, source)
         return None
+
     return value
 
 
@@ -227,11 +251,14 @@ def operand_versions(tape, index, ref, word):
 
 
 def bind(tape, groups, modes, donor_associations):
-    owners = {(word, ref): (band, node, lane) for band, group in groups.items()
-              for node, lanes in group.items() for lane, (ref, word) in enumerate(lanes)}
+    owners = {
+        (word, ref): (band, node, lane)
+        for band, group in groups.items()
+        for node, lanes in group.items()
+        for lane, (ref, word) in enumerate(lanes)
+    }
     refs = {ref for _, ref in owners}
-    index = FrozenRegion(tape, refs, start=min(ref[0] for ref in refs),
-                         stop=max(ref[0] for ref in refs) + 1)
+    index = FrozenRegion(tape, refs, start=min(ref[0] for ref in refs), stop=max(ref[0] for ref in refs) + 1)
     if set(owners) != {(word, ref) for ref in refs for word in index.effects[ref][0]}:
         raise ValueError("a selected physical instruction has unclassified lanes")
     inputs = {}
@@ -241,7 +268,7 @@ def bind(tape, groups, modes, donor_associations):
         for lane in range(W):
             ref, word = group["a"][lane]
             operands = operand_versions(tape, index, ref, word)
-            x, = (v for v in operands[:2] if const_value(*v) is None)
+            (x,) = (v for v in operands[:2] if const_value(*v) is None)
             inputs[band, lane] = x
             expected = formulas(spec(modes[band], donor_associations[band]), ("input", lane))
             seen = {x: expected["input"]}
@@ -278,14 +305,13 @@ def bind_prehash_packet(tape, index, owners, inputs, bands):
             roots = [version for version in operands if packet_payload(tape, index, version)]
             if len(roots) != 1:
                 raise ValueError(f"{band}/{lane}: prehash needs exactly one packet payload operand")
-            root, = roots
-            state, = (candidate for candidate in operands if candidate != root)
+            (root,) = roots
+            (state,) = (candidate for candidate in operands if candidate != root)
             candidates.append((state, root))
             owners[word, ref] = band, "prehash", lane
         packet_ports[band] = tuple(candidates)
     refs = {ref for _, ref in owners}
-    index = index.with_selection(refs, start=min(ref[0] for ref in refs),
-                                 stop=max(ref[0] for ref in refs) + 1)
+    index = index.with_selection(refs, start=min(ref[0] for ref in refs), stop=max(ref[0] for ref in refs) + 1)
     links = {}
     for band, lanes in packet_ports.items():
         for offset, role in enumerate(("state", "root")):
@@ -321,10 +347,10 @@ def packet_payload(tape, index, version):
 
 
 def add_packet_prehash(graph):
-    return {"prehash": ("^", "state", "root"), **{
-        name: (op, *("prehash" if arg == "input" else arg for arg in args))
-        for name, (op, *args) in graph.items()
-    }}
+    return {
+        "prehash": ("^", "state", "root"),
+        **{name: (op, *("prehash" if arg == "input" else arg for arg in args)) for name, (op, *args) in graph.items()},
+    }
 
 
 def scalar_eval(op, args):
@@ -335,14 +361,14 @@ def scalar_eval(op, args):
         return a >> b
     if op == "<<":
         return (a << b) & MASK
-    return {"^": a ^ b, "&": a & b, "|": a | b, "+": (a+b)&MASK,
-            "-": (a-b)&MASK, "*": (a*b)&MASK}[op]
+    return {"^": a ^ b, "&": a & b, "|": a | b, "+": (a + b) & MASK, "-": (a - b) & MASK, "*": (a * b) & MASK}[op]
 
 
 def version_window(index, word, producer):
     birth = 0 if producer is None else producer[0] + 1
-    end = next((ref[0] for ref in index.writers[word]
-                if ref not in index.selected and ref[0] >= birth), index.window.stop - 1)
+    end = next(
+        (ref[0] for ref in index.writers[word] if ref not in index.selected and ref[0] >= birth), index.window.stop - 1
+    )
     return birth, end
 
 
@@ -354,8 +380,7 @@ def fixed_reservations(index, live):
         for producer in (None, *index.writers[word]):
             if producer in index.selected:
                 continue
-            reads = [ref[0] for ref in index.versions.get((word, producer), ())
-                     if ref not in index.selected]
+            reads = [ref[0] for ref in index.versions.get((word, producer), ()) if ref not in index.selected]
             lease = live.get((word, producer))
             if lease is not None:
                 reads.append(lease)
@@ -378,8 +403,7 @@ def entry_versions(inputs, packet_ports=None, links=None):
         for lane, (state, root) in enumerate(lanes):
             ports[band, "state"][lane] = state
             ports[band, "root"][lane] = root
-    return {id: tuple(items[lane] for lane in range(W))
-            for id, items in ports.items() if id not in (links or {})}
+    return {id: tuple(items[lane] for lane in range(W)) for id, items in ports.items() if id not in (links or {})}
 
 
 def _changes_exported_head(index, owners, specs, donor_associations):
@@ -390,8 +414,22 @@ def _changes_exported_head(index, owners, specs, donor_associations):
     return False
 
 
-def _geometry(index, owners, inputs, constants, groups, specs, association, seconds, *,
-              donor_associations, split_scalar=False, unaligned=False, packet_ports=None, links=None):
+def _geometry(
+    index,
+    owners,
+    inputs,
+    constants,
+    groups,
+    specs,
+    association,
+    seconds,
+    *,
+    donor_associations,
+    split_scalar=False,
+    unaligned=False,
+    packet_ports=None,
+    links=None,
+):
     if _changes_exported_head(index, owners, specs, donor_associations):
         return {"status": "BLOCKED_INTERMEDIATE_ASSOCIATION"}, None
     model = cp_model.CpModel()
@@ -426,11 +464,14 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
             by_word[word].append(producer)
         vectors = []
         for base in by_word:
-            if all(base+lane in by_word for lane in range(W)):
-                windows = [[version_window(index, base+lane, producer)
-                            for producer in by_word[base+lane]] for lane in range(W)]
-                allowed = [tick for tick in range(lo, hi + 1)
-                           if all(any(a <= tick <= b for a, b in lane) for lane in windows)]
+            if all(base + lane in by_word for lane in range(W)):
+                windows = [
+                    [version_window(index, base + lane, producer) for producer in by_word[base + lane]]
+                    for lane in range(W)
+                ]
+                allowed = [
+                    tick for tick in range(lo, hi + 1) if all(any(a <= tick <= b for a, b in lane) for lane in windows)
+                ]
                 if allowed:
                     vectors.append((base, tuple(allowed)))
         if not vectors:
@@ -442,17 +483,17 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
     ends = {}
     op_intervals = defaultdict(list)
     requirements = defaultdict(list)
-    pin_bases = {port.word-lane for pins in outputs.values() for lane, port in pins}
+    pin_bases = {port.word - lane for pins in outputs.values() for lane, port in pins}
     pool = set(range(0, machine.SCRATCH_SIZE - W + 1, 1 if unaligned else W))
     sentinel = 2 * hi + 2
     footprint_table = {}
     for base in sorted(pool | pin_bases):
-        if not 0 <= base <= machine.SCRATCH_SIZE-W:
+        if not 0 <= base <= machine.SCRATCH_SIZE - W:
             continue
         footprint = set(range(base, base + W))
         next_conflict = sentinel
         table = {}
-        for point in reversed(range(2*lo + 1, sentinel)):
+        for point in reversed(range(2 * lo + 1, sentinel)):
             if busy[point] & footprint:
                 next_conflict = point
             if point % 2 and next_conflict > point:
@@ -469,28 +510,34 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
             for arg in args:
                 if arg in graph:
                     upper[arg] = min(upper[arg], upper[name] - 1)
-        lower = {role: min(first for first, _ in windows) - 1
-                 for (owner, role), windows in entry_windows.items() if owner == band}
+        lower = {
+            role: min(first for first, _ in windows) - 1
+            for (owner, role), windows in entry_windows.items()
+            if owner == band
+        }
         lower.update({role: lo - 1 for owner, role in links if owner == band})
         for name, (op, *args) in graph.items():
             lower[name] = max(lo, max(lower[arg] + 1 for arg in args if isinstance(arg, str)))
             earliest, latest = lower[name], upper[name]
             if earliest > latest:
-                return {"status": "INFEASIBLE_BOUNDARY_WINDOW", "band": band,
-                        "tap": name, "interval": [earliest, latest]}, None
+                return {
+                    "status": "INFEASIBLE_BOUNDARY_WINDOW",
+                    "band": band,
+                    "tap": name,
+                    "interval": [earliest, latest],
+                }, None
             id = band, name
             label = f"{band}/{name}"
             time = times[id] = model.new_int_var(earliest, latest, f"{label}/issue")
             if (split_scalar or name == "prehash") and op != "multiply_add":
-                ticks = tuple(model.new_int_var(earliest, latest, f"{label}/issue/{lane}")
-                              for lane in range(W))
+                ticks = tuple(model.new_int_var(earliest, latest, f"{label}/issue/{lane}") for lane in range(W))
                 model.add_min_equality(time, ticks)
             else:
                 ticks = (time,) * W
             lane_times[id] = ticks
             base = bases[id] = model.new_int_var(0, machine.SCRATCH_SIZE - W, f"{label}/base")
             pins = outputs[id]
-            permitted = sorted(pool) if not pins else sorted({port.word-lane for lane, port in pins})
+            permitted = sorted(pool) if not pins else sorted({port.word - lane for lane, port in pins})
             if pins and len(permitted) != 1:
                 return {"status": "BLOCKED_NONCONTIGUOUS_EXPORT", "band": band, "tap": name}, None
             for lane, port in pins:
@@ -499,15 +546,17 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
             if not pins:
                 end = add_lifetime(model, base, W, time, hi, lo, label, positions, lifetimes)
                 for tick in set(ticks):
-                    model.add(end >= 2*tick + 2)
+                    model.add(end >= 2 * tick + 2)
                 ends[id] = (end,) * W
-                triples = [(candidate, tick, first)
-                           for candidate in permitted
-                           for tick, first in footprint_table.get(candidate, {}).items()
-                           if earliest <= tick <= latest]
+                triples = [
+                    (candidate, tick, first)
+                    for candidate in permitted
+                    for tick, first in footprint_table.get(candidate, {}).items()
+                    if earliest <= tick <= latest
+                ]
                 if not triples:
                     return {"status": "BLOCKED_SCRATCH_FOOTPRINT", "band": band, "tap": name}, None
-                ceiling = model.new_int_var(2*lo + 2, sentinel, f"{label}/ceiling")
+                ceiling = model.new_int_var(2 * lo + 2, sentinel, f"{label}/ceiling")
                 model.add_allowed_assignments([base, time, ceiling], triples)
                 model.add(end <= ceiling).only_enforce_if(_inside_conflict(model, ceiling, sentinel, label))
             else:
@@ -519,23 +568,25 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
                     word = permitted[0] + lane
                     port = pinned.get(lane)
                     until = max((ref[0] for ref in port.readers), default=hi) if port else hi
-                    end = add_lifetime(model, base + lane, 1, tick, max(hi, until), lo,
-                                       f"{label}/{lane}", positions, lifetimes)
+                    end = add_lifetime(
+                        model, base + lane, 1, tick, max(hi, until), lo, f"{label}/{lane}", positions, lifetimes
+                    )
                     if port:
-                        model.add(end >= 2*until + 1)
+                        model.add(end >= 2 * until + 1)
                     options = []
                     for issue in range(earliest, latest + 1):
-                        first = next((point for point in range(2*issue+1, sentinel)
-                                      if word in busy[point]), sentinel)
-                        if first > 2*issue + 1:
+                        first = next(
+                            (point for point in range(2 * issue + 1, sentinel) if word in busy[point]), sentinel
+                        )
+                        if first > 2 * issue + 1:
                             options.append((issue, first))
                     if not options:
-                        return {"status": "BLOCKED_TAP_LANE", "band": band,
-                                "tap": name, "lane": lane}, None
-                    ceiling = model.new_int_var(2*lo + 2, sentinel, f"{label}/{lane}/ceiling")
+                        return {"status": "BLOCKED_TAP_LANE", "band": band, "tap": name, "lane": lane}, None
+                    ceiling = model.new_int_var(2 * lo + 2, sentinel, f"{label}/{lane}/ceiling")
                     model.add_allowed_assignments([tick, ceiling], options)
                     model.add(end <= ceiling).only_enforce_if(
-                        _inside_conflict(model, ceiling, sentinel, f"{label}/{lane}"))
+                        _inside_conflict(model, ceiling, sentinel, f"{label}/{lane}")
+                    )
                     lane_ends.append(end)
                 ends[id] = tuple(lane_ends)
 
@@ -544,16 +595,17 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
                 model.add(vector == 1)
             elif name == "prehash":
                 model.add(vector == 0)
-            op_intervals["valu"].append(
-                (model.new_optional_fixed_size_interval_var(time, 1, vector, label), 1))
+            op_intervals["valu"].append((model.new_optional_fixed_size_interval_var(time, 1, vector, label), 1))
             if ticks[0] is time:
                 op_intervals["alu"].append(
-                    (model.new_optional_fixed_size_interval_var(time, 1, vector.Not(), label), W))
+                    (model.new_optional_fixed_size_interval_var(time, 1, vector.Not(), label), W)
+                )
             else:
                 for tick in ticks:
                     model.add(tick == time).only_enforce_if(vector)
                     op_intervals["alu"].append(
-                        (model.new_optional_fixed_size_interval_var(tick, 1, vector.Not(), label), 1))
+                        (model.new_optional_fixed_size_interval_var(tick, 1, vector.Not(), label), 1)
+                    )
             for arg in args:
                 requirements[id].append(arg)
 
@@ -564,21 +616,26 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
         for arg in args:
             if (band, arg) in entries:
                 windows = entry_windows[band, arg]
-                for tick, (first, last), version in zip(lane_times[id], windows,
-                                                        entries[band, arg], strict=True):
+                for tick, (first, last), version in zip(lane_times[id], windows, entries[band, arg], strict=True):
                     model.add_linear_constraint(tick, first, last)
                     entry_reads[version].append(tick)
             elif isinstance(arg, str):
                 source = links.get((band, arg), (band, arg))
-                for tick, source_tick, end in set(zip(
-                    lane_times[id], lane_times[source], ends[source], strict=True,
-                )):
+                for tick, source_tick, end in set(
+                    zip(
+                        lane_times[id],
+                        lane_times[source],
+                        ends[source],
+                        strict=True,
+                    )
+                ):
                     model.add(tick >= source_tick + 1)
-                    model.add(end >= 2*tick + 1)
+                    model.add(end >= 2 * tick + 1)
             elif arg in external:
                 options = external[arg]
                 constant_base = model.new_int_var_from_domain(
-                    cp_model.Domain.from_values([base for base, _ in options]), f"{id}/{arg}/constant")
+                    cp_model.Domain.from_values([base for base, _ in options]), f"{id}/{arg}/constant"
+                )
                 constant_bases[id, arg] = constant_base
                 permitted = [(base, t) for base, ticks in options for t in ticks]
                 for tick in set(lane_times[id]):
@@ -586,17 +643,17 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
             else:
                 return {"status": "BLOCKED_MISSING_CONSTANT", "constant": arg}, None
     for (word, writer), ticks in entry_reads.items():
-        start = max(2*lo, 0 if writer is None else 2*writer[0] + 1)
+        start = max(2 * lo, 0 if writer is None else 2 * writer[0] + 1)
         end = model.new_int_var(start, sentinel, f"input/{word}/{writer}/end")
-        model.add_max_equality(end, [2*tick + 1 for tick in ticks])
-        life = model.new_int_var(0, sentinel-start, f"input/{word}/{writer}/life")
+        model.add_max_equality(end, [2 * tick + 1 for tick in ticks])
+        life = model.new_int_var(0, sentinel - start, f"input/{word}/{writer}/life")
         positions.append(model.new_fixed_size_interval_var(word, 1, f"entry/{word}"))
         lifetimes.append(model.new_interval_var(start, life, end, f"entry/{word}"))
     model.add_no_overlap_2d(positions, lifetimes)
     for engine, entries in op_intervals.items():
         capacity = machine.SLOT_LIMITS[engine]
         for tick in range(lo, hi + 1):
-            outside = index.window.outside[tick-lo].get(engine, 0)
+            outside = index.window.outside[tick - lo].get(engine, 0)
             if outside:
                 entries.append((model.new_fixed_size_interval_var(tick, 1, f"outside/{tick}"), outside))
         intervals, demands = zip(*entries)
@@ -608,8 +665,12 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
     if error := model.validate():
         raise ValueError(error)
     status = solver.solve(model)
-    report = {"status": solver.status_name(status), "temps_base_choices": len(pool),
-              "association": association, "seconds": solver.wall_time}
+    report = {
+        "status": solver.status_name(status),
+        "temps_base_choices": len(pool),
+        "association": association,
+        "seconds": solver.wall_time,
+    }
     if status not in {cp_model.FEASIBLE, cp_model.OPTIMAL}:
         return report, None
     plan = []
@@ -617,6 +678,7 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
         band, name = id
         op, *args = specs[band][name]
         dest = solver.value(bases[id])
+
         def operand_words(arg):
             if (band, arg) in entry_words:
                 return entry_words[band, arg]
@@ -629,18 +691,25 @@ def _geometry(index, owners, inputs, constants, groups, specs, association, seco
             plan.append((solver.value(time), "valu", (op, dest, *(a[0] for a in operands)), id, 0))
         else:
             for lane in range(W):
-                plan.append((solver.value(lane_times[id][lane]), "alu",
-                             (op, dest+lane, *(a[lane] for a in operands)), id, lane))
+                plan.append(
+                    (
+                        solver.value(lane_times[id][lane]),
+                        "alu",
+                        (op, dest + lane, *(a[lane] for a in operands)),
+                        id,
+                        lane,
+                    )
+                )
     report["vector_objective"] = [solver.objective_value, solver.best_objective_bound]
     return report, plan
 
 
 def add_lifetime(model, base, width, tick, last, lo, label, positions, lifetimes):
     end_max = 2 * last + 2
-    end = model.new_int_var(2*lo + 2, end_max, f"{label}/end")
-    duration = model.new_int_var(1, end_max - 2*lo, f"{label}/life")
+    end = model.new_int_var(2 * lo + 2, end_max, f"{label}/end")
+    duration = model.new_int_var(1, end_max - 2 * lo, f"{label}/life")
     positions.append(model.new_fixed_size_interval_var(base, width, label))
-    lifetimes.append(model.new_interval_var(2*tick + 1, duration, end, label))
+    lifetimes.append(model.new_interval_var(2 * tick + 1, duration, end, label))
     return end
 
 
@@ -727,8 +796,11 @@ def install(tape, index, owners, inputs, specs, plan, *, donor_associations, pac
     expected = {(band, node, lane) for band, _, lane in owners.values() for node in specs[band]}
     if set(actual) != expected or set(actual.values()) != {1}:
         raise ValueError("generated node lane coverage differs from the hash spec")
-    return splice, {"outside_scratch_reads": kept_reads, "proved_generated_words": len(tags),
-                    "scratch_high_water": 1 + max(word for word, _ in tags)}
+    return splice, {
+        "outside_scratch_reads": kept_reads,
+        "proved_generated_words": len(tags),
+        "scratch_high_water": 1 + max(word for word, _ in tags),
+    }
 
 
 def study(tape, bands, seconds, cases, *, split_scalar=False, unaligned=False, coupled=()):
@@ -744,34 +816,66 @@ def study(tape, bands, seconds, cases, *, split_scalar=False, unaligned=False, c
         specs = {band: spec(modes[band], a) for band in groups}
         for band in coupled:
             specs[band] = add_packet_prehash(specs[band])
-        result, plan = _geometry(index, owners, inputs, constants, groups, specs, a, seconds,
-                                 donor_associations=donor_associations, split_scalar=split_scalar, unaligned=unaligned,
-                                 packet_ports=packet_ports, links=links)
+        result, plan = _geometry(
+            index,
+            owners,
+            inputs,
+            constants,
+            groups,
+            specs,
+            a,
+            seconds,
+            donor_associations=donor_associations,
+            split_scalar=split_scalar,
+            unaligned=unaligned,
+            packet_ports=packet_ports,
+            links=links,
+        )
         trials.append(result)
         if plan is not None:
             candidates.append((len(plan), a, specs, plan))
     report = {
-        "bands": [{"depth": d, "group": g, "tail": modes[d, g]}
-                  for d, g in groups],
+        "bands": [{"depth": d, "group": g, "tail": modes[d, g]} for d, g in groups],
         "anchors": [index.window.start, index.window.stop],
         "split_scalar": split_scalar,
         "unaligned_temporaries": unaligned,
         "trials": trials,
-        "inputs": [{"band": band, "lane": lane, "word": word, "producer": source,
-                    "issue_window": version_window(index, word, source)}
-                   for (band, lane), (word, source) in inputs.items()],
-        "outside_taps": [{
-            "tag": owners[port.word, port.producer], "word": port.word,
-            "producer": port.producer, "readers": port.readers,
-            "issue_window": [port.first_issue, port.last_issue],
-        } for port in index.live_outs()],
+        "inputs": [
+            {
+                "band": band,
+                "lane": lane,
+                "word": word,
+                "producer": source,
+                "issue_window": version_window(index, word, source),
+            }
+            for (band, lane), (word, source) in inputs.items()
+        ],
+        "outside_taps": [
+            {
+                "tag": owners[port.word, port.producer],
+                "word": port.word,
+                "producer": port.producer,
+                "readers": port.readers,
+                "issue_window": [port.first_issue, port.last_issue],
+            }
+            for port in index.live_outs()
+        ],
         "removed": dict(Counter(ref[1] for ref in index.refs)),
     }
     if not candidates:
         return report, None
     _, a, specs, plan = min(candidates)
-    splice, proof = install(tape, index, owners, inputs, specs, plan, donor_associations=donor_associations,
-                            packet_ports=packet_ports, links=links)
+    splice, proof = install(
+        tape,
+        index,
+        owners,
+        inputs,
+        specs,
+        plan,
+        donor_associations=donor_associations,
+        packet_ports=packet_ports,
+        links=links,
+    )
     generated = Counter(engine for _, engine, *_ in plan)
     generated_words = {
         (band, node, lane + offset): (slot[1] + offset, tick)
@@ -784,36 +888,60 @@ def study(tape, bands, seconds, cases, *, split_scalar=False, unaligned=False, c
     old_site = Counter((ref[0], ref[1], tuple(slot_at(tape, ref))) for ref in index.refs)
     new_site = Counter((tick, engine, ins) for tick, engine, ins, *_ in plan)
     donor_ticks = {(band, node, lane): ref[0] for (word, ref), (band, node, lane) in owners.items()}
-    moved_lane_ops = sum(tick != donor_ticks[(band, node, lane + offset)]
-                         for tick, engine, _, (band, node), lane in plan
-                         for offset in range(W if engine == "valu" else 1))
-    report.update({
-        "association": a, "emitted": dict(generated),
-        "parent_sha256": sha256(canonical(tape)),
-        "program_sha256": sha256(canonical(splice)),
-        "coupled_bands": sorted(coupled),
-        "plan": [{"tick": tick, "engine": engine, "slot": slot, "band": band,
-                  "node": node, "start_lane": lane}
-                 for tick, engine, slot, (band, node), lane in plan],
-        "generated_cross_band_inputs": [
-            {"consumer": band, "role": role, "producer": source, "node": node,
-             "lanes": [{"old_word": version[0], "new_word": generated_words[source, node, lane][0],
-                        "has_exterior_reader": version in exterior}
-                       for lane, version in enumerate(pair[("state", "root").index(role)]
-                                                      for pair in packet_ports[band])]}
-            for (band, role), (source, node) in links.items()
-        ],
-        "solver_owned_prehash": [
-            {"band": band, "lane": lane, "old_word": inputs[band, lane][0],
-             "new_word": slot[1], "issue": tick, "old_issue": inputs[band, lane][1][0]}
-            for tick, _, slot, (band, name), lane in plan if name == "prehash"
-        ],
-        "emitted_slots_with_new_encoding": (new_encoding - old_encoding).total(),
-        "emitted_slots_with_new_encoding_or_issue": (new_site - old_site).total(),
-        "moved_lane_issue_cycles": moved_lane_ops,
-        "proof": proof,
-        "replay": _full_replay(tape, splice, cases),
-    })
+    moved_lane_ops = sum(
+        tick != donor_ticks[(band, node, lane + offset)]
+        for tick, engine, _, (band, node), lane in plan
+        for offset in range(W if engine == "valu" else 1)
+    )
+    report.update(
+        {
+            "association": a,
+            "emitted": dict(generated),
+            "parent_sha256": sha256(canonical(tape)),
+            "program_sha256": sha256(canonical(splice)),
+            "coupled_bands": sorted(coupled),
+            "plan": [
+                {"tick": tick, "engine": engine, "slot": slot, "band": band, "node": node, "start_lane": lane}
+                for tick, engine, slot, (band, node), lane in plan
+            ],
+            "generated_cross_band_inputs": [
+                {
+                    "consumer": band,
+                    "role": role,
+                    "producer": source,
+                    "node": node,
+                    "lanes": [
+                        {
+                            "old_word": version[0],
+                            "new_word": generated_words[source, node, lane][0],
+                            "has_exterior_reader": version in exterior,
+                        }
+                        for lane, version in enumerate(
+                            pair[("state", "root").index(role)] for pair in packet_ports[band]
+                        )
+                    ],
+                }
+                for (band, role), (source, node) in links.items()
+            ],
+            "solver_owned_prehash": [
+                {
+                    "band": band,
+                    "lane": lane,
+                    "old_word": inputs[band, lane][0],
+                    "new_word": slot[1],
+                    "issue": tick,
+                    "old_issue": inputs[band, lane][1][0],
+                }
+                for tick, _, slot, (band, name), lane in plan
+                if name == "prehash"
+            ],
+            "emitted_slots_with_new_encoding": (new_encoding - old_encoding).total(),
+            "emitted_slots_with_new_encoding_or_issue": (new_site - old_site).total(),
+            "moved_lane_issue_cycles": moved_lane_ops,
+            "proof": proof,
+            "replay": _full_replay(tape, splice, cases),
+        }
+    )
     return report, splice
 
 
@@ -833,10 +961,21 @@ def verify_recorded_plan(tape, report, *, include_replaced_slots=False):
     specs = {band: spec(mode, report["association"]) for band, mode in modes.items()}
     for band in coupled:
         specs[band] = add_packet_prehash(specs[band])
-    plan = [(row["tick"], row["engine"], tuple(row["slot"]),
-             (tuple(row["band"]), row["node"]), row["start_lane"]) for row in report["plan"]]
-    output, proof = install(tape, index, owners, inputs, specs, plan, donor_associations=donor_associations,
-                            packet_ports=packet_ports, links=links)
+    plan = [
+        (row["tick"], row["engine"], tuple(row["slot"]), (tuple(row["band"]), row["node"]), row["start_lane"])
+        for row in report["plan"]
+    ]
+    output, proof = install(
+        tape,
+        index,
+        owners,
+        inputs,
+        specs,
+        plan,
+        donor_associations=donor_associations,
+        packet_ports=packet_ports,
+        links=links,
+    )
     if report["program_sha256"] != sha256(canonical(output)):
         raise ValueError("hash plan result tape digest differs")
     if include_replaced_slots:
@@ -873,22 +1012,29 @@ def census(tape):
             free_prehash += not readers
             if readers:
                 outside_prehash.append({"word": word, "producer": ref, "readers": readers})
-        rows.append({
-            "band": band, "tail": modes[band], "donor_association": donor_associations[band],
-            "live_taps": dict(taps),
-            "input_anchor": [min(ref[0] for ref in anchors), max(ref[0] for ref in anchors) + 1],
-            "input_contiguous": input_words == list(range(input_words[0], input_words[0] + W)),
-            "prehash_trace_matches": incoming[band], "packet_xor_lanes": packet_xor,
-            "unpin_eligible_prehash_lanes": free_prehash, "arithmetic_slots": dict(issue),
-            "outside_packet_prehash_reads": outside_prehash,
-        })
+        rows.append(
+            {
+                "band": band,
+                "tail": modes[band],
+                "donor_association": donor_associations[band],
+                "live_taps": dict(taps),
+                "input_anchor": [min(ref[0] for ref in anchors), max(ref[0] for ref in anchors) + 1],
+                "input_contiguous": input_words == list(range(input_words[0], input_words[0] + W)),
+                "prehash_trace_matches": incoming[band],
+                "packet_xor_lanes": packet_xor,
+                "unpin_eligible_prehash_lanes": free_prehash,
+                "arithmetic_slots": dict(issue),
+                "outside_packet_prehash_reads": outside_prehash,
+            }
+        )
     if len(owners) != sum(W * len(group) for group in groups.values()):
         raise ValueError("the census contains overlapping hash word ownership")
     return {
-        "bands": len(rows), "tail_profiles": dict(Counter(modes.values())),
-        "arithmetic_slots": len(index.refs), "proved_word_versions": len(owners),
-        "full_packet_prehash_candidates": [row["band"] for row in rows
-                                          if row["unpin_eligible_prehash_lanes"] == W],
+        "bands": len(rows),
+        "tail_profiles": dict(Counter(modes.values())),
+        "arithmetic_slots": len(index.refs),
+        "proved_word_versions": len(owners),
+        "full_packet_prehash_candidates": [row["band"] for row in rows if row["unpin_eligible_prehash_lanes"] == W],
         "rows": rows,
     }
 
@@ -896,18 +1042,26 @@ def census(tape):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kernel", type=Path, required=True)
-    parser.add_argument("--input-witness", type=Path,
-                        help="Previously verified packet witness to compose with the pinned donor")
-    parser.add_argument("--band", action="append", nargs=2, default=[], type=int,
-                        metavar=("DEPTH", "GROUP"))
-    parser.add_argument("--couple-packet", action="append", nargs=2, type=int, default=[],
-                        metavar=("DEPTH", "GROUP"), help="Absorb the scalar packet-root XOR")
+    parser.add_argument(
+        "--input-witness", type=Path, help="Previously verified packet witness to compose with the pinned donor"
+    )
+    parser.add_argument("--band", action="append", nargs=2, default=[], type=int, metavar=("DEPTH", "GROUP"))
+    parser.add_argument(
+        "--couple-packet",
+        action="append",
+        nargs=2,
+        type=int,
+        default=[],
+        metavar=("DEPTH", "GROUP"),
+        help="Absorb the scalar packet-root XOR",
+    )
     parser.add_argument("--seconds", type=float, default=12)
     parser.add_argument("--cases", type=int, default=32)
     parser.add_argument("--witness", type=Path)
     parser.add_argument("--split-scalar", action="store_true", help="Schedule ALU lanes separately")
-    parser.add_argument("--unaligned-temporaries", action="store_true",
-                        help="Offer every scratch base instead of only aligned bases")
+    parser.add_argument(
+        "--unaligned-temporaries", action="store_true", help="Offer every scratch base instead of only aligned bases"
+    )
     parser.add_argument("--census", action="store_true", help="Inventory every group without compiling")
     args = parser.parse_args()
     if args.cases < 1:
@@ -924,13 +1078,20 @@ def main():
     if args.census:
         print(json.dumps(census(tape), indent=2))
         return
-    report, witness = study(tape, {tuple(b) for b in args.band}, args.seconds, args.cases,
-                            split_scalar=args.split_scalar, unaligned=args.unaligned_temporaries,
-                            coupled={tuple(b) for b in args.couple_packet})
+    report, witness = study(
+        tape,
+        {tuple(b) for b in args.band},
+        args.seconds,
+        args.cases,
+        split_scalar=args.split_scalar,
+        unaligned=args.unaligned_temporaries,
+        coupled={tuple(b) for b in args.couple_packet},
+    )
     if witness is not None and args.witness:
         with args.witness.open("x") as stream:
-            json.dump({"forest_height": 10, "batch_size": 256, "rounds": 16,
-                       "instrs": witness}, stream, separators=(",", ":"))
+            json.dump(
+                {"forest_height": 10, "batch_size": 256, "rounds": 16, "instrs": witness}, stream, separators=(",", ":")
+            )
     print(json.dumps(report, indent=2))
 
 

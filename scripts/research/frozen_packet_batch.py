@@ -12,7 +12,10 @@ from ortools.sat.python import cp_model
 from scripts.public_kernel_archive import canonical, sha256, verify_program
 from scripts.inspect_schedule import slot_effects
 from scripts.research.demanded_packet_select import (
-    PacketLane, lower_packet_vector, packet_view_bases, verify_splices,
+    PacketLane,
+    lower_packet_vector,
+    packet_view_bases,
+    verify_splices,
 )
 from scripts.research.frozen_packet_splice import _full_replay, slot_at
 from scripts.research.frozen_region import FrozenRegion
@@ -76,10 +79,9 @@ def structural_streams(tape, index):
             op, packet, *args = slot_at(tape, load)
             if op != "vload" or packet != left + offset or len(roots[load]) != 1:
                 break
-            (xor, root_input), = roots[load]
+            ((xor, root_input),) = roots[load]
             _, root, a, b = slot_at(tape, xor)
-            lanes.append(LanePattern(load, xor, args[0], b if a == root_input else a,
-                                    bit + offset, root, child))
+            lanes.append(LanePattern(load, xor, args[0], b if a == root_input else a, bit + offset, root, child))
         else:
             if lanes and len({lane.load for lane in lanes}) == len(lanes):
                 yield Stream(select, tuple(lanes))
@@ -116,23 +118,36 @@ def _fingerprints(tape, streams, cases):
         run.enable_debug = run.enable_pause = False
         run.run()
         output = memory[6]
-        if run.cycle != len(tape) or run.mem[output:output + BATCH_SIZE] != final[output:output + BATCH_SIZE]:
+        if run.cycle != len(tape) or run.mem[output : output + BATCH_SIZE] != final[output : output + BATCH_SIZE]:
             raise ValueError(f"capture failed the reference traversal on discovery seed {seed}")
         for lane in range(BATCH_SIZE):
-            expected[lane].append((
-                29 - 3 * (trace[3, lane, "idx"] - 7),
-                trace[3, lane, "val"] ^ ENCODING,
-                (trace[4, lane, "val"] ^ ENCODING) & 1,
-            ))
+            expected[lane].append(
+                (
+                    29 - 3 * (trace[3, lane, "idx"] - 7),
+                    trace[3, lane, "val"] ^ ENCODING,
+                    (trace[4, lane, "val"] ^ ENCODING) & 1,
+                )
+            )
 
     reference = {tuple(values): lane for lane, values in expected.items()}
     if len(reference) != BATCH_SIZE:
         raise ValueError("discovery fingerprints do not uniquely identify the batch lanes")
     for stream in streams:
-        yield stream, tuple(
-            reference.get(tuple(zip(actual[lane.load[0], lane.pointer], actual[lane.xor[0], lane.state],
-                                    actual[stream.select[0], lane.predicate], strict=True)))
-            for lane in stream.lanes
+        yield (
+            stream,
+            tuple(
+                reference.get(
+                    tuple(
+                        zip(
+                            actual[lane.load[0], lane.pointer],
+                            actual[lane.xor[0], lane.state],
+                            actual[stream.select[0], lane.predicate],
+                            strict=True,
+                        )
+                    )
+                )
+                for lane in stream.lanes
+            ),
         )
 
 
@@ -148,8 +163,9 @@ def discover(tape, index, cases):
         group, parity = seed_lane // WIDTH, seed_lane % 2
         expected = tuple(range(group * WIDTH + parity, (group + 1) * WIDTH, 2))
         if lanes != expected:
-            excluded.append({"select": stream.select, "lanes": lanes, "expected": expected,
-                             "status": "INCOHERENT_D3_PARITY"})
+            excluded.append(
+                {"select": stream.select, "lanes": lanes, "expected": expected, "status": "INCOHERENT_D3_PARITY"}
+            )
             continue
         key = group, parity
         if key in matched:
@@ -164,14 +180,15 @@ def _external_reader(tape, index, word, ref, companions):
         return record
     _, dest, *args = slot_at(tape, ref)
     record["vselect_operands"] = [
-        {"operand": name, "lane": word - base,
-         "result_read": bool(index.versions.get((dest + word - base, ref)))}
+        {"operand": name, "lane": word - base, "result_read": bool(index.versions.get((dest + word - base, ref)))}
         for name, base in zip(("predicate", "true", "false"), args, strict=True)
         if base <= word < base + WIDTH
     ]
     key = companions.get(ref)
-    if key is not None and record["vselect_operands"] and not any(
-        operand["result_read"] for operand in record["vselect_operands"]
+    if (
+        key is not None
+        and record["vselect_operands"]
+        and not any(operand["result_read"] for operand in record["vselect_operands"])
     ):
         record["requires_group_parity"] = key
     return record
@@ -193,20 +210,24 @@ def bind(tape, index, stream, companions):
             return {"status": "MISSING_BOUNDARY_PORT", "ports": missing}, None
         seen_outputs.update(writes)
         lanes.append(PacketLane(*(inputs[key] for key in reads), *(outputs[key] for key in writes), lane.load))
-    extra = sorted((outputs[key] for key in outputs.keys() - seen_outputs),
-                   key=lambda port: (port.readers[0], port.word))
+    extra = sorted(
+        (outputs[key] for key in outputs.keys() - seen_outputs), key=lambda port: (port.readers[0], port.word)
+    )
     required = set()
     obligations = []
     for port in extra:
         readers = [_external_reader(tape, index, port.word, ref, companions) for ref in port.readers]
         obligations.append({**asdict(port), "physical_readers": readers})
-        required.update(reader["requires_group_parity"] for reader in readers
-                        if "requires_group_parity" in reader)
-    failures = [reader for port in obligations for reader in port["physical_readers"]
-                if "requires_group_parity" not in reader]
+        required.update(reader["requires_group_parity"] for reader in readers if "requires_group_parity" in reader)
+    failures = [
+        reader for port in obligations for reader in port["physical_readers"] if "requires_group_parity" not in reader
+    ]
     if failures:
-        return {"status": "ADDITIONAL_EXTERIOR_OUTPUT", "ports": obligations,
-                "first_unpreserved_reader": min(failures, key=lambda reader: reader["slot"])}, None
+        return {
+            "status": "ADDITIONAL_EXTERIOR_OUTPUT",
+            "ports": obligations,
+            "first_unpreserved_reader": min(failures, key=lambda reader: reader["slot"]),
+        }, None
     return {"status": "BOUND", "conditional_ports": obligations}, (region, lanes, tuple(sorted(required)))
 
 
@@ -257,10 +278,15 @@ def _joint_layout(index, offers, seconds):
         window = offer.region.window
         view = offer.form["view"]
         lo, hi = min(view.offsets), max(view.offsets) + WIDTH
-        protected = set().union(*(
-            pins[other.key] for other in offers if other.key != key
-            and other.region.window.start < window.stop and window.start < other.region.window.stop
-        ))
+        protected = set().union(
+            *(
+                pins[other.key]
+                for other in offers
+                if other.key != key
+                and other.region.window.start < window.stop
+                and window.start < other.region.window.stop
+            )
+        )
         bases = [base for base in offer.bases if protected.isdisjoint(range(base + lo, base + hi))]
         if not bases:
             failures[key] = {"status": "NO_JOINT_TEMP_RANGE", "anchors": [window.start, window.stop]}
@@ -268,9 +294,14 @@ def _joint_layout(index, offers, seconds):
         use = model.new_bool_var(f"use:{key}")
         start = model.new_int_var_from_domain(cp_model.Domain.from_values(bases), f"scratch:{key}")
         chosen[key], positions[key] = use, start
-        ticks.append(model.new_optional_fixed_size_interval_var(
-            window.start, window.stop - window.start, use, f"window:{key}",
-        ))
+        ticks.append(
+            model.new_optional_fixed_size_interval_var(
+                window.start,
+                window.stop - window.start,
+                use,
+                f"window:{key}",
+            )
+        )
         scratch.append(model.new_optional_fixed_size_interval_var(start + lo, hi - lo, use, f"temp:{key}"))
 
         delta = Counter((pc, engine) for pc, engine, _ in offer.code)
@@ -307,8 +338,11 @@ def _joint_layout(index, offers, seconds):
     for key in chosen.keys() - accepted.keys():
         offer = next(offer for offer in offers if offer.key == key)
         unavailable = sorted(set(offer.requires) - chosen.keys())
-        failures[key] = ({"status": "UNAVAILABLE_COMPANION", "group_parities": unavailable}
-                         if unavailable else {"status": "NOT_SELECTED_IN_JOINT_WITNESS"})
+        failures[key] = (
+            {"status": "UNAVAILABLE_COMPANION", "group_parities": unavailable}
+            if unavailable
+            else {"status": "NOT_SELECTED_IN_JOINT_WITNESS"}
+        )
     return report, accepted, failures
 
 
@@ -334,14 +368,15 @@ def _form_record(form):
     return {
         **form,
         **({"view": asdict(form["view"])} if "view" in form else {}),
-        **{key: [_form_record(entry) for entry in form[key]]
-           for key in ("views", "rejected_views") if key in form},
+        **{key: [_form_record(entry) for entry in form[key]] for key in ("views", "rejected_views") if key in form},
     }
 
 
 def _port_record(lanes):
-    return [{name: asdict(getattr(lane, name)) for name in ("pointer", "state", "predicate", "root", "child")}
-            for lane in lanes]
+    return [
+        {name: asdict(getattr(lane, name)) for name in ("pointer", "state", "predicate", "root", "child")}
+        for lane in lanes
+    ]
 
 
 def study(tape, *, discovery_cases=8, cases=32, seconds=5, joint_seconds=20):
@@ -407,15 +442,13 @@ def study(tape, *, discovery_cases=8, cases=32, seconds=5, joint_seconds=20):
     replay = None
     splice_digest = None
     if replacements:
-        region = index.with_selection(refs, start=min(ref[0] for ref in refs),
-                                      stop=max(ref[0] for ref in refs) + 1)
+        region = index.with_selection(refs, start=min(ref[0] for ref in refs), stop=max(ref[0] for ref in refs) + 1)
         splice, proof = verify_splices(tape, region, replacements, BASE)
         replay = _full_replay(tape, splice, cases)
         splice_digest = sha256(canonical(splice))
     expected = {(group, parity) for group in range(BATCH_SIZE // WIDTH) for parity in range(2)}
     statuses = Counter(record["result"]["status"] for record in records.values())
-    full_groups = sum(all((group, parity) in placements for parity in range(2))
-                      for group in range(BATCH_SIZE // WIDTH))
+    full_groups = sum(all((group, parity) in placements for parity in range(2)) for group in range(BATCH_SIZE // WIDTH))
     report = {
         "capture_sha256": sha256(canonical(tape)),
         "scope": "donor-derived D3 to D4 packet consumer",
@@ -459,8 +492,13 @@ def main():
     data = json.loads(args.kernel.read_text())
     spec = json.loads(Path(__file__).with_name("reduced_880_even.json").read_text())
     verify_program(data, {"program_sha256": spec["program_sha256"]})
-    report, splice = study(data["instrs"], discovery_cases=args.discovery_cases, cases=args.cases,
-                           seconds=args.seconds, joint_seconds=args.joint_seconds)
+    report, splice = study(
+        data["instrs"],
+        discovery_cases=args.discovery_cases,
+        cases=args.cases,
+        seconds=args.seconds,
+        joint_seconds=args.joint_seconds,
+    )
     if args.witness is not None and splice is not None:
         with args.witness.open("x") as out:
             json.dump({**data, "instrs": splice}, out, separators=(",", ":"))

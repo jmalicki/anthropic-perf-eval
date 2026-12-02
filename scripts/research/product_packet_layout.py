@@ -33,16 +33,12 @@ def verify(row):
     role_map = {}
     for tree_start in (7, 8):
         indices = tree_start + 2047
-        for k, h, l, u, v, w in product(
-            range(8), range(2), range(2), range(2), range(2), range(2)
-        ):
+        for k, h, l, u, v, w in product(range(8), range(2), range(2), range(2), range(2), range(2)):
             p = indices + pitch * k + anchor
             correction = l - h
             address = p + (1 if h else -1) * (unequal if correction else equal)
             assert address == indices + pitch * k + starts[2 * h + l]
-            actual = (
-                address + correction + tree_start - indices + 255 + 4 * u + 2 * v + w
-            )
+            actual = address + correction + tree_start - indices + 255 + 4 * u + 2 * v + w
             reference = tree_start + 255 + 32 * k + 8 * (2 * h + l) + 4 * u + 2 * v + w
             assert actual == reference
             for role, field in enumerate(fields):
@@ -67,18 +63,12 @@ def select_row():
     model = cp_model.CpModel()
     choices = [model.new_bool_var(f"row{i}") for i in range(len(options))]
     model.add_exactly_one(choices)
-    model.minimize(
-        sum(
-            choice * (8 + max(row[1], *row[3])) for row, choice in zip(options, choices)
-        )
-    )
+    model.minimize(sum(choice * (8 + max(row[1], *row[3])) for row, choice in zip(options, choices)))
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     if solver.solve(model) != cp_model.OPTIMAL:
         raise ValueError("geometry unavailable")
-    return next(
-        row for row, literal in zip(options, choices) if solver.boolean_value(literal)
-    )
+    return next(row for row, literal in zip(options, choices) if solver.boolean_value(literal))
 
 
 if __name__ == "__main__":

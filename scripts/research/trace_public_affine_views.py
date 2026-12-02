@@ -1,4 +1,5 @@
 """Trace the two middle affine arms on the frozen benchmark."""
+
 import argparse
 from collections import Counter
 import json
@@ -43,11 +44,17 @@ def trace(kernel, seed):
     sim.enable_pause = False
     sim.run()
     start = mem[6]
-    assert sim.mem[start:start+256] == expected[start:start+256]
+    assert sim.mem[start : start + 256] == expected[start : start + 256]
     assert len(observed) == 2 * 16 * 256
-    return {"seed": seed, "cycles": sim.cycle, "matched_arms": len(observed),
-            "views": [{"multipliers": p, "multiplier_base": m, "bias_base": b, "slots": n}
-                      for (p, m, b), n in sorted(views.items())]}
+    return {
+        "seed": seed,
+        "cycles": sim.cycle,
+        "matched_arms": len(observed),
+        "views": [
+            {"multipliers": p, "multiplier_base": m, "bias_base": b, "slots": n}
+            for (p, m, b), n in sorted(views.items())
+        ],
+    }
 
 
 if __name__ == "__main__":

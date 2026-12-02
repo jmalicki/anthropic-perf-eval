@@ -9,6 +9,7 @@ reasoned about jointly. Observation on sampled inputs.
 
     uv run python -m scripts.research.span_occupancy TAPE.json [--lo 2054 --hi 2566] [--window 50]
 """
+
 import argparse
 import json
 import random
@@ -72,9 +73,12 @@ def main():
     ap.add_argument("--hi", type=int, default=2566)
     ap.add_argument("--window", type=int, default=50)
     ap.add_argument("--seeds", type=int, nargs="+", default=[123, 9241])
-    ap.add_argument("--tenants", action="store_true",
-                    help="also group live versions by the class of the stored word (T/E{d} node, A{d} tree "
-                         "address, @ pointer, ? other, input) with words and live window")
+    ap.add_argument(
+        "--tenants",
+        action="store_true",
+        help="also group live versions by the class of the stored word (T/E{d} node, A{d} tree "
+        "address, @ pointer, ? other, input) with words and live window",
+    )
     a = ap.parse_args()
     data = json.load(open(a.tape))
     instrs = data["instrs"] if isinstance(data, dict) else data
@@ -95,14 +99,18 @@ def main():
                 for win in range(s // a.window, (e - 1) // a.window + 1):
                     busy[win].add(w)
     n = a.hi - a.lo
-    print(f"cycles {cycles}; span [{a.lo}, {a.hi}) = {n} words; occupied = some version written or input "
-          f"still to be read in the window (union over seeds {a.seeds})")
+    print(
+        f"cycles {cycles}; span [{a.lo}, {a.hi}) = {n} words; occupied = some version written or input "
+        f"still to be read in the window (union over seeds {a.seeds})"
+    )
     print("| Cycles | Occupied | Free | Occupied Indices | Occupied Values |")
     print("|---|---:|---:|---:|---:|")
     for win in range(cycles // a.window + 1):
         occ = busy[win]
         idx = sum(1 for w in occ if w < 2310)
-        print(f"| {win * a.window}-{min(cycles, (win + 1) * a.window) - 1} | {len(occ)} | {n - len(occ)} | {idx} | {len(occ) - idx} |")
+        print(
+            f"| {win * a.window}-{min(cycles, (win + 1) * a.window) - 1} | {len(occ)} | {n - len(occ)} | {idx} | {len(occ) - idx} |"
+        )
     if a.tenants:
         print("\n| Region | Stored word class | Distinct words | First write / input | Last read |")
         print("|---|---|---:|---:|---:|")

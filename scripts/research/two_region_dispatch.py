@@ -52,7 +52,7 @@ def variants(code):
                     if len(operands) != 1:
                         raise ValueError("case instruction varies in two source operands")
                     operand = operands[0]
-                    forms = {tuple(row[:operand] + row[operand + 1:]) for row in column}
+                    forms = {tuple(row[:operand] + row[operand + 1 :]) for row in column}
                     addresses = {row[operand] for row in column}
                     opcodes = {"alu": ("^",), "store": ("store", "vstore")}[engine]
                     if len(forms) != 1 or len(addresses) != 8 or column[0][0] not in opcodes:
@@ -83,14 +83,9 @@ def public_run(code, seed, choices, reads, *, ownership=None, export_ownership=F
     }
     if len(case_ticks) != 2 * len(graph["targets"]):
         raise ValueError("indirect branches did not enter distinct two-bundle cases")
-    control = {
-        (*slot, 0)
-        for slot, op in graph["slots"].items()
-        if op[0] in ("jump_indirect", "jump")
-    }
+    control = {(*slot, 0) for slot, op in graph["slots"].items() if op[0] in ("jump_indirect", "jump")}
     case_nodes = {
-        token for token in parents
-        if token[0] in case_ticks and (token[1], token[2]) in choices[pcs[token[0]]]
+        token for token in parents if token[0] in case_ticks and (token[1], token[2]) in choices[pcs[token[0]]]
     }
     r14_mix, r15_mix = {}, {}
     table = set()
@@ -130,7 +125,7 @@ def public_run(code, seed, choices, reads, *, ownership=None, export_ownership=F
             used_stores.add(store)
             value = stores[store][2]
             stored_children.add(value)
-            side, = [s for s in (1, 2) if value == memory[memory[4] + 2 * idx + s] ^ bias]
+            (side,) = [s for s in (1, 2) if value == memory[memory[4] + 2 * idx + s] ^ bias]
             possible = {memory[memory[4] + 2 * i + side] ^ bias for i in range(7, 15)}
             seen = [versions[store[0]][addr + store[3]] for addr in choices[pcs[store[0]]][store[1:3]]]
             if {word for _, word in seen} != possible or stores[store][1] not in {root for root, _ in seen}:
@@ -154,8 +149,9 @@ def public_run(code, seed, choices, reads, *, ownership=None, export_ownership=F
     for load, (_, _, _, _, store, _) in graph["load_address"].items():
         if store in case_store_words:
             direct_store_readers[store].add(load)
-    other_r15_heads = set().union(*(roots for (rnd, item), roots in graph["heads"].items()
-                                      if rnd == 15 and item not in r15_mix))
+    other_r15_heads = set().union(
+        *(roots for (rnd, item), roots in graph["heads"].items() if rnd == 15 and item not in r15_mix)
+    )
     all_select_parents = parents | {
         token: tuple(root for root in roots if root is not None) for token, roots in arms.items()
     }
@@ -177,15 +173,23 @@ def public_run(code, seed, choices, reads, *, ownership=None, export_ownership=F
     deep_nodes = graph["deep_charged"]
     late_loads = {}
     for token in sorted(node for node in late if node[1] == "load"):
-        row = late_loads.setdefault(token[:3], {
-            "pc": pcs[token[0]], "opcode": graph["slots"][token[:3]][0], "words": [],
-        })
+        row = late_loads.setdefault(
+            token[:3],
+            {
+                "pc": pcs[token[0]],
+                "opcode": graph["slots"][token[:3]][0],
+                "words": [],
+            },
+        )
         if token in graph["load_address"]:
             address, _, _, _, prior, fixed = graph["load_address"][token]
-            row["words"].append({
-                "address": address, "writer": prior,
-                "tree_word": address - memory[4] if fixed and memory[4] <= address < memory[5] else None,
-            })
+            row["words"].append(
+                {
+                    "address": address,
+                    "writer": prior,
+                    "tree_word": address - memory[4] if fixed and memory[4] <= address < memory[5] else None,
+                }
+            )
     if ownership is not None:
         ownership.update(late=slots(late), deep=slots(deep_nodes), late_nodes=late, deep_nodes=deep_nodes)
     distinct = slots(late) - slots(deep_nodes)
@@ -215,11 +219,18 @@ def public_run(code, seed, choices, reads, *, ownership=None, export_ownership=F
             "distinct_word_versions_read_by_later_loads": len(direct_store_readers),
             "extra_written_word_versions_read_by_later_loads": len(direct_store_readers.keys() - used_stores),
             "other_r15_group_word_versions": len(other_r15_stores),
-            "surviving_addresses_by_region": dict(Counter(
-                "header" if addr < memory[4] else "tree" if addr < memory[5] else
-                "indices" if addr < memory[6] else "values-or-padding"
-                for addr in surviving_store_words
-            )),
+            "surviving_addresses_by_region": dict(
+                Counter(
+                    "header"
+                    if addr < memory[4]
+                    else "tree"
+                    if addr < memory[5]
+                    else "indices"
+                    if addr < memory[6]
+                    else "values-or-padding"
+                    for addr in surviving_store_words
+                )
+            ),
         },
         "r15_routing_and_prehash": detail(graph, routing - r14_roots),
         "r15_prehash": detail(graph, r15_roots),
@@ -239,22 +250,20 @@ def public_run(code, seed, choices, reads, *, ownership=None, export_ownership=F
         "deep_late_union": detail(graph, deep_nodes | late),
     }
     if export_ownership:
-        prefix_roots = set().union(*(roots for (rnd, _), roots in graph["heads"].items()
-                                     if 5 <= rnd <= 7))
+        prefix_roots = set().union(*(roots for (rnd, _), roots in graph["heads"].items() if 5 <= rnd <= 7))
         prefix = closure(parents, prefix_roots, parents.keys() - deep_nodes)
         suffix = deep_nodes - prefix
-        carries = sorted((parent, child) for child in suffix for parent in parents[child]
-                         if parent in prefix)
+        carries = sorted((parent, child) for child in suffix for parent in parents[child] if parent in prefix)
         if not carries:
             raise ValueError("public D8–D9 cut has no observed producer handoff")
         result["ownership"] = {
-            **{name: sorted(slots(nodes)) for name, nodes in
-               (("prefix", prefix), ("suffix", suffix), ("late", late))},
+            **{name: sorted(slots(nodes)) for name, nodes in (("prefix", prefix), ("suffix", suffix), ("late", late))},
             "carry_words": len({p for p, _ in carries}),
             "carry_edges": len(carries),
             "carry_sha256": hashlib.sha256(json.dumps(carries).encode()).hexdigest(),
             "early_load_coordinates": [
-                [tick, pcs[tick], index] for tick, engine, index in sorted(slots(deep_nodes))
+                [tick, pcs[tick], index]
+                for tick, engine, index in sorted(slots(deep_nodes))
                 if engine == "load" and tick < min(t[0] for t in graph["targets"])
             ],
         }
@@ -281,8 +290,7 @@ def native_cut(graph, groups):
         if work(packet) != {"alu": 0, "valu": 1, "load": 8, "store": 0, "flow": 3, "arith": 8}:
             raise ValueError(f"unexpected native R14 packet shape in group {group}")
         full = packet | fused
-        if any(producer in packet and consumer not in full
-               for producer, consumer in graph.scratch):
+        if any(producer in packet and consumer not in full for producer, consumer in graph.scratch):
             raise ValueError(f"packet scratch output escapes group {group}")
         exported = defaultdict(set)
         for (producer, consumer), words in graph.scratch.items():
@@ -297,9 +305,7 @@ def native_cut(graph, groups):
         if any(producer in full and consumer not in full for producer, consumer in graph.memory):
             raise ValueError(f"packet memory effect escapes group {group}")
         by_group[group] = full, packet
-    if sum(len(full) for full, _ in by_group.values()) != len(
-        set().union(*(full for full, _ in by_group.values()))
-    ):
+    if sum(len(full) for full, _ in by_group.values()) != len(set().union(*(full for full, _ in by_group.values()))):
         raise ValueError("native group slot ownership overlaps")
     return by_group
 
@@ -334,19 +340,32 @@ def native_dispatch_replay(baseline, emitted, seeds):
                     machine.run()
                     if not memory_matches(machine.mem, expected, expected[5], expected[6], True):
                         raise ValueError("native splice output or frame differs")
-                    measurements.append({
-                        "image": label, "cycles": machine.cycle,
-                        **work((tick, e, i) for tick, b in enumerate(visits)
-                               for e in CAPACITY for i in range(len(b.get(e, ())))),
-                    })
+                    measurements.append(
+                        {
+                            "image": label,
+                            "cycles": machine.cycle,
+                            **work(
+                                (tick, e, i)
+                                for tick, b in enumerate(visits)
+                                for e in CAPACITY
+                                for i in range(len(b.get(e, ())))
+                            ),
+                        }
+                    )
                     opcode_counts.append(opcodes)
                 before, after = opcode_counts
-                report.append({
-                    "header": memory[4], "seed": seed, "measurements": measurements,
-                    "opcode_delta": {f"{e}:{op}": after[e, op] - before[e, op]
-                                     for e, op in sorted(after.keys() | before.keys())
-                                     if after[e, op] != before[e, op]},
-                })
+                report.append(
+                    {
+                        "header": memory[4],
+                        "seed": seed,
+                        "measurements": measurements,
+                        "opcode_delta": {
+                            f"{e}:{op}": after[e, op] - before[e, op]
+                            for e, op in sorted(after.keys() | before.keys())
+                            if after[e, op] != before[e, op]
+                        },
+                    }
+                )
     finally:
         random.setstate(saved)
     return report
@@ -356,12 +375,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("public861", type=Path)
     parser.add_argument("--seeds", type=int, nargs="+", default=[1, 123, 9241])
-    parser.add_argument("--native", type=Path, nargs="*", default=[],
-                        help="portable or single-arm capture prefixes")
+    parser.add_argument("--native", type=Path, nargs="*", default=[], help="portable or single-arm capture prefixes")
     parser.add_argument("--ownership", action="store_true", help="export disjoint cut authority")
     parser.add_argument("--woven-recipes", type=Path, help="verify the native late cut survives weaving")
-    parser.add_argument("--native-splice", nargs=2, type=Path, metavar=("BASELINE", "EMITTED"),
-                        help="replay the original and actual PR 196 images")
+    parser.add_argument(
+        "--native-splice",
+        nargs=2,
+        type=Path,
+        metavar=("BASELINE", "EMITTED"),
+        help="replay the original and actual PR 196 images",
+    )
     args = parser.parse_args()
     code = json.loads(args.public861.read_bytes())["instrs"]
     digest = hashlib.sha256(json.dumps(code, separators=(",", ":")).encode()).hexdigest()
@@ -369,8 +392,12 @@ def main():
         raise ValueError("wrong public donor")
     choices = variants(code)
     reads = {
-        pc: {base + lane for (engine, index), bases in rows.items() for base in bases
-             for lane in range(VLEN if code[pc][engine][index][0] == "vstore" else 1)}
+        pc: {
+            base + lane
+            for (engine, index), bases in rows.items()
+            for base in bases
+            for lane in range(VLEN if code[pc][engine][index][0] == "vstore" else 1)
+        }
         for pc, rows in choices.items()
     }
     runs = [public_run(code, seed, choices, reads, export_ownership=args.ownership) for seed in args.seeds]
@@ -384,9 +411,16 @@ def main():
         raw_source = Path(f"{prefix}.ssa.json").read_bytes()
         source = json.loads(raw_source)
         graph = IssuedGraph(kernel, source)
-        sites = native_cut(graph, sorted({region["group"] for slot in graph.slots
-                                         if (region := graph.region(slot)).get("round") == 14
-                                         and region.get("kind") == "tree_access:gather"}))
+        sites = native_cut(
+            graph,
+            sorted(
+                {
+                    region["group"]
+                    for slot in graph.slots
+                    if (region := graph.region(slot)).get("round") == 14 and region.get("kind") == "tree_access:gather"
+                }
+            ),
+        )
         late_sites = set().union(*(sites[group][0] for group in groups))
         woven_disjoint = False
         if args.woven_recipes and prefix.name in ("7", "8"):
@@ -400,15 +434,18 @@ def main():
             "cover_groups": groups,
             "packet": work(set().union(*(sites[group][1] for group in groups))),
             "through_r15_prehash": work(set().union(*(sites[group][0] for group in groups))),
-            "per_group": {group: {"through_r15_prehash": work(fused), "packet": work(packet)}
-                          for group, (fused, packet) in sites.items()},
+            "per_group": {
+                group: {"through_r15_prehash": work(fused), "packet": work(packet)}
+                for group, (fused, packet) in sites.items()
+            },
         }
     output = {"instruction_sha256": digest, "public_tape_sha256": digest, "public": runs, "native": native}
     if args.native_splice:
         baseline, emitted = [json.loads(path.read_bytes())["instrs"] for path in args.native_splice]
         output["native_dispatch"] = native_dispatch_replay(baseline, emitted, args.seeds)
-        output["native_dispatch_input_sha256"] = [hashlib.sha256(path.read_bytes()).hexdigest()
-                                                   for path in args.native_splice]
+        output["native_dispatch_input_sha256"] = [
+            hashlib.sha256(path.read_bytes()).hexdigest() for path in args.native_splice
+        ]
     print(json.dumps(output, indent=2))
 
 

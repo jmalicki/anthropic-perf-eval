@@ -1,4 +1,5 @@
 """Apply woven affine coefficients to both banked native arms, then prove the dispatch."""
+
 import argparse
 import json
 from pathlib import Path
@@ -47,8 +48,7 @@ def proof(code, source, header):
 def run(directory, recipes=None):
     parsed = {}
     for header in (7, 8):
-        kernel, source = tuple(json.loads((directory / f"{header}.{s}.json").read_text())
-                               for s in ("kernel", "ssa"))
+        kernel, source = tuple(json.loads((directory / f"{header}.{s}.json").read_text()) for s in ("kernel", "ssa"))
         recipe = json.loads((recipes / f"header-{header}.json").read_text()) if recipes else None
         striped, _ = materialize(kernel, source, recipe=recipe)
         woven, _ = scalar_witness(striped, *discover(striped))
@@ -67,8 +67,11 @@ def run(directory, recipes=None):
         proof(code, parsed[header][1], header)
         source_bound.append(header)
     result = dict(parsed[7][0], instrs=program)
-    return result, {"machine_to_arm_ssa_proved": source_bound, "placement": placement,
-                    "replay": simulator_check(program)}
+    return result, {
+        "machine_to_arm_ssa_proved": source_bound,
+        "placement": placement,
+        "replay": simulator_check(program),
+    }
 
 
 def main():

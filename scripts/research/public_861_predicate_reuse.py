@@ -11,7 +11,10 @@ from scripts.public_reference_census import CensusMachine
 from scripts.research.dispatch_cone_audit import graph
 from scripts.research.extend_public_dispatch import prefix_values
 from scripts.research.public_861_endpoint_bound import (
-    CERTIFICATE, certified_layers, scratch_access, summarize_schedule,
+    CERTIFICATE,
+    certified_layers,
+    scratch_access,
+    summarize_schedule,
 )
 from solver.finite_jump_domains import analyse, frozen_header
 from upstream.tests import frozen_problem as frozen
@@ -39,8 +42,8 @@ def reuse(kernel, certificate, *, substitute=750):
     if not 0 <= substitute <= frozen.SCRATCH_SIZE - frozen.VLEN:
         raise ValueError("resident predicate is outside scratch")
     _, known, _, _ = prefix_values(kernel, CONSUMER - 1, predicate)
-    old_mask = truth_mask(known[predicate:predicate + frozen.VLEN])
-    new_mask = truth_mask(known[substitute:substitute + frozen.VLEN])
+    old_mask = truth_mask(known[predicate : predicate + frozen.VLEN])
+    new_mask = truth_mask(known[substitute : substitute + frozen.VLEN])
     if old_mask is None or old_mask != new_mask:
         raise ValueError("resident predicate does not have the same proved truth mask")
     new = [op, dest, substitute, yes, no]
@@ -99,10 +102,13 @@ def replay(original, candidate, seed_count):
         expected = list(frozen.reference_kernel2(memory.copy()))[-1]
         begin = memory[6]
         end = begin + original["batch_size"]
-        if (before.pcs != after.pcs or before.mem != after.mem
-                or before.cores[0].scratch != after.cores[0].scratch
-                or after.mem[begin:end] != expected[begin:end]
-                or (before.cycle, after.cycle) != (861, 861)):
+        if (
+            before.pcs != after.pcs
+            or before.mem != after.mem
+            or before.cores[0].scratch != after.cores[0].scratch
+            or after.mem[begin:end] != expected[begin:end]
+            or (before.cycle, after.cycle) != (861, 861)
+        ):
             raise ValueError(f"frozen behavior differs at seed {seed}")
         before_slots = Counter()
         after_slots = Counter()
@@ -112,8 +118,12 @@ def replay(original, candidate, seed_count):
         if before_slots - after_slots != {"alu": 4} or after_slots - before_slots:
             raise ValueError(f"unexpected slot difference at seed {seed}")
         baseline_count, candidate_count = before_slots, after_slots
-    return {"seeds": seed_count, "original_slots": dict(baseline_count),
-            "candidate_slots": dict(candidate_count), "cycles": [861, 861]}
+    return {
+        "seeds": seed_count,
+        "original_slots": dict(baseline_count),
+        "candidate_slots": dict(candidate_count),
+        "cycles": [861, 861],
+    }
 
 
 def main():
@@ -129,20 +139,28 @@ def main():
     certificate = json.loads(args.certificate.read_text())
     candidate, mask, reconvergence = reuse(data, certificate)
     domains = analyse(candidate["instrs"], header=frozen_header(candidate))
-    if (domains["status"] != "PROVED" or domains["indirect"] != certificate["indirect"]
-            or [domains["lower_cycles"], domains["upper_cycles"]] != [861, 861]):
+    if (
+        domains["status"] != "PROVED"
+        or domains["indirect"] != certificate["indirect"]
+        or [domains["lower_cycles"], domains["upper_cycles"]] != [861, 861]
+    ):
         raise ValueError("candidate did not preserve the certified jump domains and count")
     report = replay(data, candidate, args.seeds)
     bound = summarize_schedule(candidate["instrs"], certified_layers(data, certificate))
     write_new_or_equal(args.out, json.dumps(candidate, separators=(",", ":")).encode())
-    print(json.dumps({
-        "truth_mask": list(map(int, mask)),
-        "state_reconverges_after_pc": reconvergence,
-        **report,
-        "work_lanes": bound["work_lanes"],
-        "forced_idle": bound["forced_idle_with_fixed_scratch_binding"],
-        "lane_deficit_at_860": bound["lane_deficit_at_860"],
-    }, indent=2))
+    print(
+        json.dumps(
+            {
+                "truth_mask": list(map(int, mask)),
+                "state_reconverges_after_pc": reconvergence,
+                **report,
+                "work_lanes": bound["work_lanes"],
+                "forced_idle": bound["forced_idle_with_fixed_scratch_binding"],
+                "lane_deficit_at_860": bound["lane_deficit_at_860"],
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":
