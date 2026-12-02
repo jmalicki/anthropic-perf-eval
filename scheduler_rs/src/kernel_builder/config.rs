@@ -729,7 +729,7 @@ impl ProblemSpec {
             let (old, eligible, levels) = self.carry_visit(prior)?;
             // Every carried group must have read that very table at the prior visit, or it
             // has no address to carry (a record user beside the family reads another table).
-            let read_old = (0..prefix).all(|g| self.packet_visit_for(prior, g).is_some_and(|(t, _, _)| {
+            let read_old = (0..prefix).filter(|&g| self.in_family(g)).all(|g| self.packet_visit_for(prior, g).is_some_and(|(t, _, _)| {
                 t.depth == old.depth && t.offset == old.offset && t.region == old.region
                     && self.packet_group_reads(t, t.depth, g)
             }));
@@ -1071,6 +1071,9 @@ impl ProblemSpec {
         if self.packet_third_level_groups.is_some_and(|count| self.packet_levels != 3 || count > self.n_groups()) {
             return Err(format!("packet_third_level_groups requires packet_levels=3 and a count from 0 to {}", self.n_groups()));
         }
+        if let Some(g) = self.shallow_scratch_groups.iter().find(|&&g| !self.in_family(g)) {
+            return Err(format!("shallow_scratch_groups names group {g}, which packet_family_exclude removes from the family"));
+        }
         if !self.shallow_scratch_groups.is_empty() {
             let last_visit = self.rounds.saturating_sub(1) / self.tree_height();
             let last_packet = last_visit * self.tree_height() + 3;
@@ -1093,9 +1096,6 @@ impl ProblemSpec {
             || self.packet_family_exclude.iter().collect::<std::collections::BTreeSet<_>>().len() != self.packet_family_exclude.len()
         {
             return Err(format!("packet_family_exclude needs distinct groups below {}", self.n_groups()));
-        }
-        if let Some(g) = self.shallow_scratch_groups.iter().find(|&&g| !self.in_family(g)) {
-            return Err(format!("shallow_scratch_groups names group {g}, which packet_family_exclude removes from the family"));
         }
         if !self.shallow_packet_groups.is_empty() {
             let visits = if self.rounds >= 5 && self.forest_height >= 4 {
