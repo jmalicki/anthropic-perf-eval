@@ -517,6 +517,16 @@ def test_default_pair_form_is_the_broadcast_form_plus_exactly_the_delta_ops(tmp_
     # Leaf selects: shared-delta (one-op FMA form) by default, plain (two-op) with broadcast.
     fma_ops = lambda s: sorted(o["select_fma_vector_ops"] for o in s["ssa_ops"] if o["opcode"] == "select_choice")
     assert fma_ops(default).count(1) - fma_ops(bcast).count(1) == fma_ops(bcast).count(2) - fma_ops(default).count(2)
+    default_selects = [o for o in default["ssa_ops"] if o["opcode"] == "select_choice"]
+    assert any(o["vselect_only_deps"] and o["fma_only_deps"] for o in default_selects)
+    for o in default_selects:
+        assert set(o["vselect_only_deps"]) <= set(o["dep_ids"])
+        assert set(o["fma_only_deps"]).isdisjoint(o["dep_ids"])
+    assert all(
+        o["vselect_only_deps"] == o["fma_only_deps"] == []
+        for o in bcast["ssa_ops"]
+        if o["opcode"] == "select_choice" and o["select_fma_vector_ops"] == 2
+    )
 
 
 @pytest.mark.parametrize("rounds", [3, 6])
