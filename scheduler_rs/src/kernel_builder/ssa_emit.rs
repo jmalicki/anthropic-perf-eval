@@ -2413,16 +2413,7 @@ impl SsaTickTockKernelBuilder {
                     let (first, second) = (path[tree_depth - 2], path[tree_depth - 1]);
                     let lane = if carried { mode.window_lane().unwrap_or(0) } else { 0 };
                     let first_index = (1i64 << (tree_depth - 2)) - 1;
-                    // h: the table's start relative to forest_p. The regions are contiguous on both
-                    // header layouts (tree, indices, values, extra room), so an extra-room table
-                    // sits n_nodes + 2 * batch_size + offset words after the tree.
-                    let h = match table.region {
-                        MemRegion::ExtraRoom => {
-                            (self.config.spec.n_nodes + 2 * self.config.spec.batch_size + table.offset) as i64
-                        }
-                        _ => table.offset as i64,
-                    };
-                    let k = 6 - h + 4 * first_index - lane as i64;
+                    let k = 6 - table.offset as i64 + 4 * first_index - lane as i64;
                     let flow = self.config.spec.packet_records.iter()
                         .any(|r| r.depth == tree_depth - 2 && r.continue_pointer_flow);
                     if flow {

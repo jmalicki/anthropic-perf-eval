@@ -1244,11 +1244,8 @@ impl ProblemSpec {
                     return Err(format!("group {g} uses a packet record at depth {} and a family address carry", record.depth));
                 }
             }
-            if table.region == crate::types::MemRegion::ExtraRoom {
-                continue; // the family lives in index storage only
-            }
             if table.region != crate::types::MemRegion::Indices && !record.lease_values {
-                return Err("packet record beside the family must live in index storage, leased values or the extra room".into());
+                return Err("packet record beside the family must live in index storage or leased values".into());
             }
             let (lo, hi) = family_range(table);
             if let Some(&(a, b)) = family_ranges.iter().find(|&&(a, b)| lo < b && a < hi) {
@@ -1455,23 +1452,13 @@ impl ProblemSpec {
             if record.continue_pointer_flow && !record.continue_pointer {
                 return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
             }
-            if let Some(offset) = record.extra_resident {
-                let room = self.n_nodes + 2 * self.batch_size + 2 * VLEN + 32;
-                if offset > room || record.offset != 0 || record.lease_values
-                    || record.tree_lease.is_some() || record.lookbehind || record.shared.is_some()
-                    || record.tree_resident.is_some() || table.read_end() > room
-                {
-                    return Err(format!("extra-resident packet record at depth {} must have offset 0, no lease, \
-                        lookbehind, shared layout or tree residence, and fit the {room}-word extra room", record.depth));
-                }
-            }
             if record.continue_pointer
                 && (table.stride() != 4 || table.read_prefix() != 0 || record.shared.is_some()
-                    || (record.tree_resident.is_none() && record.extra_resident.is_none())
+                    || record.tree_resident.is_none()
                     || record.depth + 2 > self.forest_height)
             {
-                return Err(format!("continue_pointer needs an unshared tree- or extra-resident 4-word record \
-                    with no lookbehind and a level two below, at depth {}", record.depth));
+                return Err(format!("continue_pointer needs an unshared tree-resident 4-word record with no \
+                    lookbehind and a level two below, at depth {}", record.depth));
             }
             if let Some(lease) = record.tree_lease {
                 use crate::types::VLEN;
@@ -1567,12 +1554,8 @@ impl ProblemSpec {
                     a.offset < b.offset + other_table.tree_words() && b.offset < a.offset + table.tree_words()
                 });
                 // A tree-resident table lives in tree memory, apart from the index-side tables.
-                let space = |r: crate::types::MemRegion| match r {
-                    crate::types::MemRegion::Tree => 0,
-                    crate::types::MemRegion::ExtraRoom => 1,
-                    _ => 2, // index storage and leased input storage share one axis
-                };
-                let same_space = space(table.region) == space(other_table.region);
+                let same_space = (table.region == crate::types::MemRegion::Tree)
+                    == (other_table.region == crate::types::MemRegion::Tree);
                 let linear = record.bilinear.is_none() && other.bilinear.is_none();
                 if other.depth.abs_diff(record.depth) < depth_span
                     || (same_space && linear && table.offset < other_table.offset + other_table.input_words()

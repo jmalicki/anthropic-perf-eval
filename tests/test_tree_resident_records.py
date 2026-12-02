@@ -145,16 +145,3 @@ def test_single_anchor_bank_replays(overlap):
     instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
     assert not stats["budget_exceeded"]
     _replay_values(instructions, options)
-
-
-@pytest.mark.parametrize("contract", ["graded", "frame-preserving"])
-def test_extra_resident_chain_replays_on_any_contract(contract):
-    """Chain H3: the depth-5 records (continuing two levels down) live in the extra room, so
-    no tree word is written and the frame-preserving contract accepts the build."""
-    options = _chain_options(False) | {"memory_contract": contract}
-    deep = options["packet_records"][1]
-    deep.pop("tree_resident")
-    options["packet_records"][1] = deep | {"extra_resident": 0}
-    instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
-    assert not stats["budget_exceeded"]
-    _replay_values(instructions, options)
