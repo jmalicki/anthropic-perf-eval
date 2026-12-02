@@ -471,6 +471,16 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     }
     let cpsat_tuning = crate::cpsat_scheduler::CpsatTuning::from_json(cpsat_tuning_json)
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    // These inputs refer to a fixed emitted op graph, while selection can change both its IDs and rows.
+    if packet_grandchild_cpsat_choice
+        && (forced_shifts.as_ref().is_some_and(|ops| !ops.is_empty())
+            || (use_cpsat
+                && (!cpsat_tuning.choice_restrictions.is_empty() || cpsat_tuning.makespan_lower_bound.is_some())))
+    {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "CP-SAT packet bank selection requires a fixed bank plan for op-specific shifts or certificates",
+        ));
+    }
     let pressure_thresholds = crate::kernel_builder::config::PressureThresholds {
         soft: pressure_soft_threshold,
         critical: pressure_critical_threshold,

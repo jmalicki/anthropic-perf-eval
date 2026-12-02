@@ -193,6 +193,20 @@ def test_cpsat_bank_choice_requires_the_native_transform():
         args_to_build_kwargs(packet_grandchild_cpsat_choice=True)
 
 
+def test_cpsat_bank_choice_refuses_graph_specific_solver_options():
+    import scheduler_rs
+
+    options = dict(forest_height=7, n_nodes=255, batch_size=256, rounds=8, packet_grandchild_cpsat_choice=True)
+    with pytest.raises(ValueError, match="fixed bank plan"):
+        scheduler_rs.build_tick_tock_kernel_ssa(**options, forced_shifts=[41])
+    with pytest.raises(ValueError, match="fixed bank plan"):
+        scheduler_rs.build_tick_tock_kernel_ssa(
+            **options,
+            use_cpsat=True,
+            cpsat_tuning_json='{"makespan_lower_bound":{"value":500}}',
+        )
+
+
 def test_dedicated_child_and_sink_options_replay():
     plan = {
         "access": ["bits-flow"] * 5 + ["gather"] * 3,

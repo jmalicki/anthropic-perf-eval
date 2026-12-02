@@ -34,6 +34,8 @@ The compiler considers the remaining profiles without changing their bounds.
 It returns the fastest allocated schedule among the trials and keeps the seed
 on ties. A different compiler error surfaces to the caller. A full CP-SAT
 build spends its configured solver budget separately on each trial.
+Per-op shift constraints and solver certificates need the fixed winning
+plan so their op IDs and certified graph match the actual build.
 
 The schedule's `run_options.packet_bank_selection` records the exact trials,
 allocation results, and winning settings. The enclosing run options contain
