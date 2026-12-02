@@ -255,6 +255,7 @@ EMISSION_DEFAULTS = {
     "packet_strided_selects": None,
     "raw_root_groups": 0,
     "shallow_packet_groups": [],
+    "packet_family_exclude": [],
     "early_branch_bit_groups": None,
     "affine_packet_limit": None,
     "two_bit_path_prefix": None,
@@ -749,6 +750,14 @@ def emission_options(get) -> dict:
     if not isinstance(shallow, (list, tuple)) or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in shallow):
         raise ValueError("shallow_packet_groups must be a list of integer group counts within the batch")
     options["shallow_packet_groups"] = list(shallow)
+    exclude = get("packet_family_exclude", None)
+    if exclude is None:
+        exclude = plan.get("packet_family_exclude", []) if isinstance(plan, dict) else []
+    n_groups = get("batch_size", 256) // 8
+    if (not isinstance(exclude, (list, tuple)) or any(type(g) is not int or not 0 <= g < n_groups for g in exclude)
+            or len(set(exclude)) != len(exclude)):
+        raise ValueError("packet_family_exclude must be a list of distinct group numbers within the batch")
+    options["packet_family_exclude"] = sorted(exclude)
     early = get("early_branch_bit_groups", None)
     if early is None and isinstance(plan, dict):
         early = plan.get("early_branch_bit_groups")
