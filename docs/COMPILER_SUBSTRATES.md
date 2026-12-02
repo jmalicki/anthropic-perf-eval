@@ -381,10 +381,27 @@ compilers use these as components rather than developing their own algorithms".*
   docs/CPSAT_CONFIG_ABLATION.md section 10). On the cpsat-bench set (open models: no ALAP cap, no
   declared rows), CP-SAT proves r2b16 optimal at 28; it does not prove r3b64 or r4b64 (bounds 47
   and 66, incumbents 55 and 76; greedy 57 and 80) (docs/research/cpsat-bound-diagnosis.md on
-  `study/cpsat-bounds`, gap table). Per the coordinator, CP-SAT proves optima at 1 and 4 groups x
-  3-4 rounds in under 10 dtime and stops proving from 8 groups (r3b64: bound 53 against best 54
-  with the time-indexed root). Ladder rungs where compiler + CP-SAT match or beat public slices:
-  pending from `w1b-ladder-fixes` (not yet imported into this note; docs/research/reduced-ladder.md on main lists no compiler-vs-public MATCH yet).
+  `study/cpsat-bounds`, gap table).
+- **OBSERVATION (small size, compiler + CP-SAT against public kernels).** Prefix rungs reported by
+  `w1b-ladder-fixes` (height 10, batch 8G, K rounds, values stored; native = compiler + CP-SAT on
+  the open model with `checked` symmetry, makespan objective, 4 workers; reference = the public
+  tape cut to G groups and K rounds, at the best of its original, greedy and CP-SAT-OPTIMAL
+  schedules on its own graph). Source: `scripts/research/prefix_slice.py`, `prefix_native.py` on
+  branch `ladder/prefix-rungs`, **not yet pushed or in the ladder**: cite as reported, not as a
+  ladder verdict.
+
+  | G x K | Native (variant) | Status | dtime to OPTIMAL | 880 slice | 864 slice | 865 slice |
+  |---|---:|---|---:|---:|---:|---:|
+  | 1 x 3 | 37 (base + transforms) / 35 (891 recipe) | OPTIMAL | 0.07 / 0.03 | 37 | 38 | 42 |
+  | 1 x 4 | 48 (base + transforms) | OPTIMAL | 0.33 | 52 | 55 | 61 |
+  | 4 x 3 | 39 / 37 (891 recipe) | OPTIMAL | 3.2 / 3.2 | 51 | 48 | 54 |
+  | 4 x 4 | 50 (base + transforms) | OPTIMAL | 4.5 | 74 | 80 | 75 |
+
+  Base emission alone gives 39 / 50 / 41 / 52, all OPTIMAL; at 1 x 3 it loses to the 880 slice by
+  2 and to the 864 slice by 1, so the transforms are what close the smallest rung. From 8 groups
+  CP-SAT stops proving at a budget of 30 dtime: 8 x 3 incumbent 51, bound 44 (3,374 variables,
+  14,031 constraints; it still beats the 880 slice at 83 and the 864 at 66); 8 x 4 73 / 65;
+  16 x 3 94 / 83; 16 x 4 193 / 124; 32 x 3 233 / 162; 32 x 4 470 / 244 (incumbent / bound).
 - **OBSERVATION (the solver as certifier, already winning).** The strongest lower bounds we have
   are relaxations solved by an LP code, not classical bounds: time-indexed LP 53 / 71 at r3b64 /
   r4b64 against capacity floors 46 / 65 and static head-tail rows 49 / 68; at 16 rounds 887 against
@@ -408,7 +425,53 @@ bound provider at every size; the list scheduler wins as a full-size producer.
 | Symmetry | Hand ordering (declared `sym_ord` / `sym_lex` rows, greedy `chain_rank`): no proof | Detected isomorphism + one anchor chain per orbit (`group_symmetry.rs`, Z3 proof `verification/group_symmetry.py`) | At 4x64 (one seed, FEASIBLE): `none` 118, `checked` 126, `declared` 129 (CPSAT_CONFIG_ABLATION.md section 10). The unproved hand rows were the worst | Isomorphism check is polynomial; not measured at 16 rounds | n/a (this *is* preprocessing) | Hand ordering: none (replace it) |
 | Lower bounds | Critical path, capacity floor, head/tail (`makespan_rows.rs`, Z3-proved): valid, weak | Time-indexed LP (GLOP), CP-SAT's own LP + cuts | LP 53 vs floor 46 (r3b64), 887 vs 881 (16 rounds); CP-SAT's internal bound 47 at r3b64, *weaker* than the LP and flat from dtime 5 to 60 | Exact TI LP: r6b64 (1,018 ops); bucketed form reaches 16 rounds in 7-10 minutes per horizon | Bucketing (still valid), fixed heads/tails | Classical bounds: cheap floors and sanity checks |
 
-### 5.3 Literature on the cutoff itself
+### 5.3 Unison as the dated reference point
+
+The user's framing: *"solvers have come a long way since unison"*. Unison is therefore the
+baseline to measure against, not the state of the art.
+
+| | Unison | Since then |
+|---|---|---|
+| Publications | CP 2012, LCTES 2014, TOPLAS 41(3) 2019 (arXiv 1804.02452, first posted 2018) | |
+| Problem | Integrated instruction scheduling + register allocation (spilling, live-range splitting, coalescing, register packing), with instruction choice among alternative instructions, per function, on general-purpose targets (Hexagon V4, ARM, MIPS) | |
+| Solver | A decomposition-based solver written on Gecode, plus Chuffed (lazy clause generation) as an off-the-shelf solver (arXiv 1804.02452) | CP-SAT: CP on a SAT core with lazy clause generation (Chuffed-inspired), a simplex LP relaxation of the linear part, presolve, cuts, reduced-cost fixing, and a parallel portfolio of complete, LNS and local-search workers (Perron, Didier, Gay, CP 2023, doi:10.4230/LIPIcs.CP.2023.3, abstract-level) |
+| Reported scale | Optimal for functions up to 946 instructions under a fixed time limit (TOPLAS abstract); an earlier version: optimal up to 647, improved solutions up to 874 | |
+| Solve times | Not confirmed by this search (the time limit per function is in the paper; not read here) | |
+| General-solver progress | | MiniZinc Challenge: OR-Tools gold in Fixed, Free, Parallel and Open in 2018; Free / Parallel / Open in 2020; Fixed / Free in 2021; Fixed / Free / Parallel in 2022 and 2023; "OR-Tools CP-SAT" gold in all four in 2024 and Fixed / Free / Parallel (plus Local Search) in 2025 (minizinc.org results pages; 2019 not retrieved; entries before 2024 are labelled "OR-Tools", not "CP-SAT"). MIP: Koch, Berthold, Pedersen, Vanaret (EURO J. Comput. Optim. 10, 2022) estimate 2001-2020 speedups of about 50x algorithmic and 20x hardware for MILP, about 1,000x combined, with very high variance |
+
+**The question, made testable.** At what instance size does a current solver prove optimality for
+combined selection + scheduling + (scratch) allocation, compared with what Unison reported, and how
+much of the remaining gap is closed by domain preprocessing with proofs (class proofs, pattern
+libraries, instance preprocessing: levels 1-3 of the dominance frame) rather than by the solver?
+
+| Instance | Ops | Scope of the model | Status | Source |
+|---|---:|---|---|---|
+| Unison, largest function proved optimal | 946 instructions | scheduling + full register allocation + instruction choice, general-purpose targets, one function | OPTIMAL (time limit not read) | TOPLAS 2019 abstract |
+| Unison, earlier version | 647 proved, 874 improved | same | | arXiv 1804.02452 earlier version |
+| Ours, r2b16 | 105 | scheduling + encoding choice (shift, select, constant) + scratch cumulative (count, not placement), VLIW with 5 engines | OPTIMAL (28) | cpsat-bound-diagnosis.md |
+| Ours, 1-4 groups x 3-4 rounds | not reported | same, open model, `checked` symmetry | OPTIMAL in 0.03-4.5 dtime | w1b prefix rungs (5.1) |
+| Ours, r3b64 (8 groups x 3 rounds, cpsat-bench emission) | 431 | same | not proved: 55 / 47 (time-indexed LP root: 53) | cpsat-bound-diagnosis.md |
+| Ours, 8 x 3 prefix rung (w1b emission) | not reported (3,374 variables) | same | not proved: 51 / 44 at 30 dtime | w1b prefix rungs (5.1) |
+| Ours, r4b64 | 627 | same | not proved: 76 / 66 | cpsat-bound-diagnosis.md |
+| Ours, 16 rounds | 13,347 | same | no improvement on the greedy start | CPSAT_MODEL_SIZES.md |
+
+**Caveats (OBSERVATION).** The problems differ in ways that cut both directions. Unison's
+instances are whole functions of general-purpose code with real register assignment, spilling and
+control flow between blocks; ours are one straight-line kernel whose scratch is modelled as a
+count, without placement (allocation is a post-pass), on a machine with 22 issue slots per cycle,
+data-parallel structure, and massive symmetry (32 near-identical groups). Unison's instruction
+counts and our op counts are not the same unit (a shifted vector op here is 8 scalar issues; a
+SelectChoice is two forms). Per instruction, our model is denser (79,744 variables for 13,347
+ops at 16 rounds), and the symmetric structure is what makes the bound weak: the proving range
+stopped between 4 and 8 groups, not at a fixed op count.
+
+**CONJECTURE.** Today's CP-SAT on our model proves at a *smaller* size than Unison reported (431
+ops not proved vs 946 instructions proved), so the solver alone has not moved the cutoff on this
+problem; the difference is the formulation (weak root: CP-SAT's internal bound 47 against a
+time-indexed LP of 53 at r3b64) and symmetry, not solver age. The experiment that separates the two
+is the proving-range experiment in 5.6 run with and without the level 1-3 preprocessing.
+
+### 5.4 Literature on the cutoff itself
 
 | Work | What it shows about the cutoff | Status |
 |---|---|---|
@@ -431,26 +494,29 @@ discoverer of rules (Souper), (3) representation for alternatives (e-graphs), an
 stayed in research (Unison, Wilken, van Beek) because of compile-time budgets measured in
 milliseconds per function, a constraint this project does not have.
 
-### 5.4 The claim
+### 5.5 The claim
 
 - **Supported (OBSERVATION, scoped to this repository):** for this machine and kernel, a solver is
   already the better *component* for (a) lower bounds (LP beats every classical floor at every size
   measured), (b) encoding choice at the plan level (every incumbent's plan came from CP-SAT Stage 1),
-  (c) rule correctness (Z3 class proofs), and (d) scheduling up to a few hundred ops (proved optima
-  at r2b16; 118 vs 143 at 4x64).
+  (c) rule correctness (Z3 class proofs), and (d) scheduling up to 4 groups: proved optima that
+  match or beat the 880 / 864 / 865 slices at 1-4 groups x 3-4 rounds (reported, branch not yet
+  pushed), r2b16 proved, 118 vs 143 at 4x64.
 - **Not supported:** that a solver is the better *whole-program scheduler* at the benchmark size.
-  No 16-round solve has beaten its greedy start, and the bound gap at 431 ops (r3b64) shows the
-  model does not prove even small-medium instances without a stronger root and search.
+  No 16-round solve has beaten its greedy start, and from 8 groups (431 ops at r3b64) the model
+  does not prove optima: a smaller proving range than Unison reported in 2019 for a different
+  problem. Nor that solver progress since Unison is what closes our gap: the measured gap is
+  formulation (bound) and symmetry.
 - **CONJECTURE (what we expect, and why the cutoff should move):** with proved dominance (D1-D3),
   the time-indexed root (#319), and decomposition into sub-programs with offers (section 4), the
   solver's proving range extends from ~100 ops to the windows the decomposition hands it, and the
   list scheduler's role shrinks to warm start and horizon. That is the claim to test, not to assert.
 
-### 5.5 Experiments that would settle it (smallest rung first)
+### 5.6 Experiments that would settle it (smallest rung first)
 
 | Problem | Smallest experiment | Settles |
 |---|---|---|
-| Scheduling | Proving range: dtime-to-OPTIMAL for 1, 2, 4, 8 groups x 3 rounds, open model, with and without D1 rows and the TI floor (cpsat-bench) | Where proving stops, and how far proved preprocessing moves it |
+| Scheduling | Proving range: dtime-to-OPTIMAL for 1, 2, 4, 6, 8 groups x 3 rounds (prefix rungs), open model, with and without (a) `checked` symmetry, (b) D1 rows, (c) the time-indexed floor (#319); same CP-SAT version and portfolio | Where proving stops, and how much of the move comes from proved preprocessing rather than the solver; the row to put beside Unison's 946 |
 | Scheduling | Same 4x64 instance: greedy, greedy + justify 10, CP-SAT (same dtime, 3 seeds) | Whether the 118 vs 143 gap is stable across seeds |
 | Encoding choice | One rule as an alternative group (migration step 2) on r3b64: superset test, then CP-SAT optimum with and without the group | Whether solver choice per site beats the flag on a provable instance |
 | Allocation | r2b16 with addresses in the model (placement rows) vs post-pass: same optimum? | Whether integrated allocation changes optima at all on this machine |
@@ -489,7 +555,7 @@ alternatives; each switch that becomes an alternative stays as an ablation flag 
 - [egg: Fast and Extensible Equality Saturation (arXiv 2004.03082)](https://arxiv.org/abs/2004.03082)
 - [Alive2: Bounded Translation Validation for LLVM (PLDI 2021)](https://pldi21.sigplan.org/details/pldi-2021-papers/5/Alive2-Bounded-Translation-Validation-for-LLVM)
 - [Sprecher, Kolisch, Drexl 1995 (EJOR record)](https://ideas.repec.org/a/eee/ejores/v80y1995i1p94-102.html)
-- [Unison, arXiv 1804.02452](https://www.arxiv.org/abs/1804.02452); [survey, arXiv 1409.7628](https://arxiv.org/pdf/1409.7628)
+- [Unison, arXiv 1804.02452](https://www.arxiv.org/abs/1804.02452) ([PDF](https://arxiv.org/pdf/1804.02452)); [survey, arXiv 1409.7628](https://arxiv.org/pdf/1409.7628)
 - [Wilken, Liu, Heffernan, PLDI 2000](https://www.academia.edu/74643148/Optimal_instruction_scheduling_using_integer_programming)
 - [Malik, McInnes, van Beek, ICTAI 2006](https://cs.uwaterloo.ca/~vanbeek/Publications/ictai06.pdf); [Malik thesis](https://uwspace.uwaterloo.ca/handle/10012/3612)
 - [Appel and George, optimal spilling (draft)](https://www.cs.princeton.edu/~appel/papers/spill.pdf)
@@ -497,4 +563,7 @@ alternatives; each switch that becomes an alternative stays as an ablation flag 
 - [Cranelift ægraphs, EGRAPHS 2023](https://pldi23.sigplan.org/details/egraphs-2023-papers/2/-graphs-Acyclic-E-graphs-for-Efficient-Optimization-in-a-Production-Compiler)
 - [Souper, arXiv 1711.04422](https://arxiv.org/abs/1711.04422)
 - [Tristan and Leroy, POPL 2008](https://hal.archives-ouvertes.fr/inria-00289540)
+- [The CP-SAT-LP Solver, CP 2023](https://doi.org/10.4230/LIPIcs.CP.2023.3)
+- MiniZinc Challenge results: [2018](https://www.minizinc.org/challenge/2018/results/), [2020](https://www.minizinc.org/challenge/2020/results/), [2021](https://minizinc.org/challenge/2021/results), [2022](https://www.minizinc.org/challenge/2022/results/), [2023](https://minizinc.org/challenge/2023/results), [2024](https://www.minizinc.org/challenge/2024/results), [2025](https://minizinc.org/challenge/2025/results)
+- [Koch et al., Progress in mathematical programming solvers 2001-2020, arXiv 2206.09787](https://arxiv.org/abs/2206.09787)
 - Unison, Hjort Blindell, Kessler and Bednarski: as verified in [general_decomposition_method.md](research/general_decomposition_method.md) section 6.3.
