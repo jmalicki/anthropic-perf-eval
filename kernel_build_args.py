@@ -1138,7 +1138,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     _constraint_names = ", ".join(scheduler_rs.optional_constraint_group_names())
     group.add_argument("--disable-cpsat-constraints", type=str, default=None,
                        metavar="GROUP1,GROUP2,...",
-                       help=f"Disable CP-SAT constraint groups. Valid: {_constraint_names}")
+                       help="Disable CP-SAT constraint groups. Use an empty value to enable every group. "
+                            f"Valid: {_constraint_names}")
     group.add_argument("--no-cse-groups", action="store_true",
                        help="Disable CSE groups (debugging depth-3)")
     group.add_argument("--enable-trace-ids", action="store_true",
@@ -1310,14 +1311,16 @@ def args_to_build_kwargs(
     per_section_optimize = None if per_section is None or per_section <= 0 else per_section
     tree_reduce_max_depth = max(2, min(4, get("tree_reduce_max_depth", 3)))
 
-    disable_raw = get("disable_cpsat_constraints") or os.environ.get("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS")
+    disable_raw = get("disable_cpsat_constraints")
+    if disable_raw is None:
+        disable_raw = os.environ.get("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS")
     optional_constraint_groups_to_disable = None
-    if disable_raw:
-        optional_constraint_groups_to_disable = []
-        for s in disable_raw.split(","):
-            t = s.strip()
-            if t:
-                optional_constraint_groups_to_disable.append(scheduler_rs.OptionalConstraintGroup.from_str(t))
+    if disable_raw is not None:
+        optional_constraint_groups_to_disable = [
+            scheduler_rs.OptionalConstraintGroup.from_str(group.strip())
+            for group in disable_raw.split(",")
+            if group.strip()
+        ]
 
     # CP-SAT tuning: send only what was set; record the effective values (defaults filled in by Rust).
     cpsat_tuning = {
