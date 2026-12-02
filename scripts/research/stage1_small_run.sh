@@ -5,7 +5,7 @@
 #
 # Per shape, in order: reduced plan, calibrate (greedy probes, PROVED/PASSED), solve (Stage 1
 # pick, child process), cpsat (pick built with the greedy and with CP-SAT on the open model,
-# then the exported model re-solved in Python for the cost record). Each step logs to
+# and the native CP-SAT run's cost recorded). Each step logs to
 # OUT_ROOT/SHAPE/STEP.log and the script stops at the first failure, so a crash or a failed
 # step never leaves a later step running on a partial input.
 set -euo pipefail

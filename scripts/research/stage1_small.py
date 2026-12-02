@@ -20,11 +20,9 @@ coefficient table is priced in a child process (OR-Tools and the extension must 
 `solve` minimises the joint valid bound at the shape (sites limited to the shape's groups and
 rounds) and writes the pick as a plan (solver.stage1_plan). `cpsat` builds that plan with the
 greedy and with CP-SAT on the open model (makespan objective, no ALAP cap, no declared symmetry
-rows, all capacity constraints enabled), both PROVED/PASSED. It also solves the
-exported model again in Python for the cost record WORKER_RULES asks for: budget (floored at 10
-and stated per shape in BUDGETS), consumed deterministic time, wall time, workers, stop reason,
-status, objective, bound and model size. Results are greedy or CP-SAT measurements at a
-development shape, not benchmark results.
+rows, all capacity constraints enabled), both PROVED/PASSED. The native solve's
+log records the budget, consumed deterministic time, worker count, status, objective,
+bound and model size. These are development-shape measurements.
 """
 
 from __future__ import annotations
@@ -194,7 +192,7 @@ def probe_set(shape: str) -> dict:
     return probes
 
 
-def build_shape(plan: dict, options: dict, shape: str, out: Path, tag: str, encoding: str | None) -> dict:
+def build_shape(plan: dict, options: dict, shape: str, out: Path | str, tag: str, encoding: str | None) -> dict:
     """One build at the shape (greedy_neighbourhood.build_one with the shape's batch and height)."""
     import scheduler_rs
     from generate_ssa_kernel import save_kernel_to_json
@@ -203,6 +201,7 @@ def build_shape(plan: dict, options: dict, shape: str, out: Path, tag: str, enco
     from solver.count_bounds.replay import simulate_samples
     from solver.emission_plan import expand_plan
 
+    out = Path(out)
     s = SHAPES[shape]
     groups = s["batch"] // 8
     emission = expand_plan(plan, s["rounds"], groups, s["height"])
@@ -383,84 +382,52 @@ BUDGETS = {"r3-b64": 30.0, "r4-b64": 100.0, "r16-b32": 300.0, "r3-b256": 100.0, 
 MIN_BUDGET = 10.0
 
 
-def solve_exported(pb: Path, dtime: float, workers: int) -> dict:
-    """Solve an exported model in a child process (Python OR-Tools), returning the cost record:
-    status, objective, bound, consumed deterministic time, wall time, stop reason, model size."""
-    code = (
-        "import json,sys\n"
-        "from ortools.sat.python import cp_model\n"
-        "from ortools.sat import cp_model_pb2\n"
-        "p=cp_model_pb2.CpModelProto(); p.ParseFromString(open(sys.argv[1],'rb').read())\n"
-        # pip OR-Tools 9.15 wraps the C++ proto (no binary CopyFrom): go through text format.
-        "from google.protobuf import text_format\n"
-        "m=cp_model.CpModel(); m.proto.parse_text_format(text_format.MessageToString(p))\n"
-        "s=cp_model.CpSolver(); s.parameters.max_deterministic_time=float(sys.argv[2])\n"
-        "s.parameters.num_workers=int(sys.argv[3]); s.parameters.interleave_search=True\n"
-        "s.parameters.max_time_in_seconds=float(sys.argv[4])\n"
-        "st=s.Solve(m)\n"
-        "iv=sum(1 for c in p.constraints if c.WhichOneof('constraint')=='interval')\n"
-        "print(json.dumps({'status':s.StatusName(st),'objective':s.ObjectiveValue() if st in (2,4) else None,"
-        "'bound':s.BestObjectiveBound(),'dtime_budget':float(sys.argv[2]),'dtime_consumed':s.response_proto.deterministic_time,"
-        "'wall_s':s.WallTime(),'workers':int(sys.argv[3]),'vars':len(p.variables),'constraints':len(p.constraints),"
-        "'intervals':iv}))\n"
-    )
-    wall = max(600.0, 30 * dtime)
-    r = subprocess.run(
-        [sys.executable, "-c", code, str(pb), str(dtime), str(workers), str(wall)],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-    )
-    if r.returncode != 0:
-        raise RuntimeError(f"re-solve of {pb} failed: {r.stderr.strip()[-800:]}")
-    rec = json.loads(r.stdout.strip().splitlines()[-1])
-    if rec["status"] == "OPTIMAL":
-        rec["stop"] = "proved"
-    elif rec["status"] == "INFEASIBLE":
-        rec["stop"] = "proved infeasible"
-    elif rec["dtime_consumed"] >= dtime:
-        rec["stop"] = "deterministic budget"
-    elif rec["wall_s"] >= wall:
-        rec["stop"] = "wall-clock backstop"
-    else:
-        rec["stop"] = "other"
-    rec["within_stated_budget"] = rec["status"] == "OPTIMAL" and rec["dtime_consumed"] <= rec["dtime_budget"]
-    return rec
-
-
 def cpsat(
     shape: str, out: Path, dtime: float | None, workers: int = 4, encoding: str = "aa" + "b" * 30, arm: str = "pick"
 ) -> dict:
-    """The pick (arm "pick") or the control (arm "base": the reduced base plan, no Stage 1
-    choice) built with the greedy and with CP-SAT (open model, makespan; the kernel is
-    PROVED/PASSED), and the exported model solved again in Python for the cost record."""
-    import os
+    """Build and validate the pick or control on the greedy and CP-SAT schedulers."""
+    from scripts.reduced_ladder import call_isolated, cpsat_log_summary
 
     dtime = max(MIN_BUDGET, dtime if dtime is not None else BUDGETS[shape])
-    pick = json.loads((out / f"{arm}_plan.json").read_text())
-    opts = dict(pick["build_options"])
+    plan = json.loads((out / f"{arm}_plan.json").read_text())
+    options = dict(plan["build_options"])
     res = {"arm": arm, "budget": {"dtime": dtime, "workers": workers, "stated": BUDGETS[shape]}}
-    res["greedy"] = build_shape(pick, opts, shape, out, f"{arm}.greedy", encoding)
-    pb = out / f"{arm}.cpsat.pb"
-    pb.unlink(missing_ok=True)
-    previous_export = os.environ.get("CPSAT_EXPORT_MODEL")
-    os.environ["CPSAT_EXPORT_MODEL"] = str(pb)
-    try:
-        cp = dict(
-            opts,
-            **CPSAT_OPEN,
-            cpsat_deterministic_time=dtime,
-            cpsat_time_limit=max(600.0, 30 * dtime),
-            cpsat_workers=workers,
-        )
-        res["cpsat_kernel"] = build_shape(pick, cp, shape, out, f"{arm}.cpsat", encoding)
-    finally:
-        if previous_export is None:
-            del os.environ["CPSAT_EXPORT_MODEL"]
+    res["greedy"] = build_shape(plan, options, shape, out, f"{arm}.greedy", encoding)
+    backstop = max(600.0, 30 * dtime)
+    cp_options = dict(
+        options,
+        **CPSAT_OPEN,
+        cpsat_deterministic_time=dtime,
+        cpsat_time_limit=backstop,
+        cpsat_workers=workers,
+    )
+    log = out / f"{arm}.cpsat.log"
+    res["cpsat_kernel"] = call_isolated(
+        "scripts.research.stage1_small:build_shape",
+        plan,
+        cp_options,
+        shape,
+        str(out),
+        f"{arm}.cpsat",
+        encoding,
+        log=log,
+    )
+    cost = cpsat_log_summary(log.read_text())
+    if cost and cost["dtime"] is not None:
+        if cost["status"] in ("OPTIMAL", "INFEASIBLE"):
+            stop = "proved"
+        elif cost["dtime"] >= dtime:
+            stop = "deterministic budget"
+        elif cost["wall"] is not None and cost["wall"] >= 0.98 * backstop:
+            stop = "wall-clock backstop"
         else:
-            os.environ["CPSAT_EXPORT_MODEL"] = previous_export
-    if pb.exists() and res["cpsat_kernel"].get("proved") and res["cpsat_kernel"].get("passed"):
-        res["cost"] = solve_exported(pb, dtime, workers)
+            stop = "other"
+        res["cost"] = {
+            **cost,
+            "workers": workers,
+            "stop": stop,
+            "within_stated_budget": cost["status"] == "OPTIMAL" and cost["dtime"] <= BUDGETS[shape],
+        }
     if res["greedy"].get("ssa"):
         joint = subprocess.run(
             [sys.executable, "-m", "scripts.research.stage1_features", "joint", res["greedy"]["ssa"]],
@@ -513,7 +480,10 @@ def main(argv=None) -> int:
             row = result[key]
             if row.get("error") or not row.get("proved") or not row.get("passed"):
                 return 1
-        if result.get("cost", {}).get("stop") not in ("proved", "deterministic budget"):
+        cost = result.get("cost", {})
+        if cost.get("status") not in ("OPTIMAL", "FEASIBLE"):
+            return 1
+        if cost.get("stop") not in ("proved", "deterministic budget"):
             return 1
     return 0
 
