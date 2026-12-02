@@ -102,8 +102,8 @@ pub fn apply_transform_with(
     };
     Ok(match t {
         TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
-        TransformKind::HeaderRead => rule_outcome(apply_header_read(program, layout()?)?),
-        TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
+        TransformKind::HeaderRead => rule_outcome(apply_header_read(program, layout()?, false)?),
+        TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?, 0)?),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
         TransformKind::PacketGrandchildBank => packet_grandchild_bank::apply(
@@ -337,6 +337,16 @@ impl Pass for TransformPass {
                 apply_pack_xor_banks(
                     program, layout, ctx.config.compiler.pack_xor_prefix.as_deref(),
                     &ctx.config.compiler.child_arm_banks)?
+            } else if matches!(t, TransformKind::HeaderRead | TransformKind::PointerIncrements) {
+                let batch = batch_size.ok_or("address rewrites require the batch size")?;
+                let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
+                    |nodes| MemoryLayout::problem_with_tree(nodes, batch));
+                let compiler = &ctx.config.compiler;
+                rule_outcome(if t == TransformKind::HeaderRead {
+                    apply_header_read(program, layout, compiler.retain_index_header_lane)?
+                } else {
+                    apply_pointer_increments(program, layout, compiler.pointer_immediate_limit)?
+                })
             } else if t == TransformKind::AffinePacketAddress {
                 let batch = batch_size.ok_or("affine packet address requires the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),

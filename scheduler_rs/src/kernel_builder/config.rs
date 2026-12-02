@@ -1930,6 +1930,8 @@ pub struct CompilerConfig {
     pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Maximum number of eligible affine packet address sites to rewrite.
     pub affine_packet_limit: Option<usize>,
+    pub pointer_immediate_limit: usize,
+    pub retain_index_header_lane: bool,
     /// Maximum eligible two-bit path sites by producer round.
     pub two_bit_path_prefix: Option<Vec<usize>>,
     /// Address form per three-bit packet address site (transform/address_forms.rs): 'a' (emitted
@@ -2219,6 +2221,8 @@ impl Default for CompilerConfig {
             transforms: Vec::new(),
             early_branch_bit_groups: None,
             affine_packet_limit: None,
+            pointer_immediate_limit: 0,
+            retain_index_header_lane: false,
             two_bit_path_prefix: None,
             address_forms: std::collections::BTreeMap::new(),
             transform_batch_size: None,
@@ -2558,6 +2562,14 @@ impl KernelConfig {
         let affine_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::AffinePacketAddress).count();
         if affine_count > 1 || (affine_count == 0 && self.compiler.affine_packet_limit.is_some()) {
             return Err("affine_packet_limit requires exactly one --transform affine-packet-address".into());
+        }
+        for (enabled, kind, option) in [
+            (self.compiler.pointer_immediate_limit > 0, TransformKind::PointerIncrements, "pointer_immediate_limit"),
+            (self.compiler.retain_index_header_lane, TransformKind::HeaderRead, "retain_index_header_lane"),
+        ] {
+            if enabled && self.compiler.transforms.iter().filter(|&&t| t == kind).count() != 1 {
+                return Err(format!("{option} requires exactly one --transform {}", kind.as_str()));
+            }
         }
         if self.compiler.shared_route.is_some() && !self.compiler.transforms.contains(&TransformKind::SharedRoute) {
             return Err("shared_route needs --transform shared-route".into());

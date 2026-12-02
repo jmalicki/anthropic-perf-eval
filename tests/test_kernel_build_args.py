@@ -29,6 +29,32 @@ def test_cli_kwargs_default_n_nodes_is_2047():
     assert args_to_build_kwargs(None, n_nodes=31, use_git_sha=False)["n_nodes"] == 31
 
 
+def test_native_address_options_require_their_transforms_and_record_explicit_choices():
+    import argparse
+
+    from kernel_build_args import add_emission_args, emission_options
+
+    parser = argparse.ArgumentParser()
+    add_emission_args(parser)
+    args = parser.parse_args([
+        "--transform", "header-read", "--transform", "pointer-increments",
+        "--pointer-immediate-limit", "4", "--retain-index-header-lane",
+    ])
+    kwargs = args_to_build_kwargs(args, use_greedy=True, use_git_sha=False)
+    recorded = json.loads(kwargs["run_options_json"])
+    assert kwargs["pointer_immediate_limit"] == recorded["pointer_immediate_limit"] == 4
+    assert kwargs["retain_index_header_lane"] is recorded["retain_index_header_lane"] is True
+    for options in (
+        {"pointer_immediate_limit": 4},
+        {"retain_index_header_lane": True},
+        {"pointer_immediate_limit": -1, "transform": ["pointer-increments"]},
+        {"retain_index_header_lane": 1, "transform": ["header-read"]},
+        {"retain_index_header_lane": True, "transform": ["header-read", "header-read"]},
+    ):
+        with pytest.raises(ValueError, match=r"pointer_immediate_limit|retain_index_header_lane"):
+            emission_options(options.get)
+
+
 def test_explicit_values_only_rule_removes_emitted_stores(tmp_path):
     import argparse
 

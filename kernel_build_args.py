@@ -286,6 +286,8 @@ EMISSION_DEFAULTS = {
     "packet_family_exclude": [],
     "early_branch_bit_groups": None,
     "affine_packet_limit": None,
+    "pointer_immediate_limit": 0,
+    "retain_index_header_lane": False,
     "two_bit_path_prefix": None,
     # Address form per three-bit packet address site (scheduler_rs transform/address_forms.rs):
     # "a" (emitted), "b" or "c". Keyed by the site's round and group, "r<R>.g<G>" (stable under
@@ -541,6 +543,11 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Maximum eligible --transform two-bit-path sites per producing round.")
     group.add_argument("--affine-packet-limit", type=_non_negative_int, metavar="COUNT",
                        help="Maximum eligible sites for --transform affine-packet-address. Omit to use all sites.")
+    group.add_argument("--pointer-immediate-limit", type=_non_negative_int, metavar="COUNT",
+                       default=argparse.SUPPRESS,
+                       help="Use FLOW add_imm at the first COUNT eligible Values addresses in pointer-increments.")
+    group.add_argument("--retain-index-header-lane", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Let index store addresses keep using the header-read vector lane.")
     group.add_argument("--pure-cse-classes", type=_non_negative_int, nargs="*",
                        help="IDs of expression classes to share. Supply an empty list to discover "
                             "classes while keeping the emitted program.")
@@ -808,6 +815,20 @@ def emission_options(get) -> dict:
         if "affine-packet-address" not in (options["transform"] or []):
             raise ValueError("affine_packet_limit requires --transform affine-packet-address")
     options["affine_packet_limit"] = affine_limit
+    for option, default, transform in (
+        ("pointer_immediate_limit", 0, "pointer-increments"),
+        ("retain_index_header_lane", False, "header-read"),
+    ):
+        value = get(option, missing)
+        if value is missing:
+            value = default
+            if isinstance(plan, dict):
+                value = plan.get(option, plan.get("build_options", {}).get(option, default))
+        if type(value) is not type(default) or value < 0:
+            raise ValueError(f"invalid {option}: {value!r}")
+        if value and (options["transform"] or []).count(transform) != 1:
+            raise ValueError(f"{option} requires exactly one --transform {transform}")
+        options[option] = value
     path_prefix = get("two_bit_path_prefix", None)
     if path_prefix is None and isinstance(plan, dict):
         path_prefix = plan.get("two_bit_path_prefix")
@@ -1479,7 +1500,10 @@ def args_to_build_kwargs(
     }
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
-    if cert_model_options:
+    if cert_model_options is not None:
+        from solver.count_bounds.pipeline import ADDRESS_REWRITE_DEFAULTS
+
+        cert_model_options = ADDRESS_REWRITE_DEFAULTS | cert_model_options
         diff = {k: (v, run_options.get(k)) for k, v in cert_model_options.items() if run_options.get(k) != v}
         if diff:
             raise ValueError(f"the count-bounds certificate is about other model options (certificate, this build): {diff}")
