@@ -603,14 +603,14 @@ def test_makespan_rows_none_is_the_default_model(tmp_path):
 
 
 @pytest.mark.deep
-@pytest.mark.parametrize("mode,rounds", [("static", "3"), ("bucketed", "5")])
+@pytest.mark.parametrize("mode,rounds", [("floor", "3"), ("static", "3"), ("bucketed", "5")])
 def test_makespan_rows_reach_the_model(tmp_path, mode, rounds):
     """The rows are added, the hint stays complete and feasible, and the static bound printed
     is at least the capacity floor. Five rounds give static heads in more than one bucket."""
     output, model_path, _, _ = _run(tmp_path, mode, ["--rounds", rounds, "--cpsat-makespan-rows", mode], quiet=False)
     names = {c.name for c in diff_cpsat_models.load(str(model_path)).constraints}
     assert "makespan_ge_static_headtail" in names
-    assert any(n.startswith("makespan_rows_") for n in names)
+    assert any(n.startswith("makespan_rows_") for n in names) == (mode != "floor")
     assert any(n.startswith("prefix_energy_") for n in names) == (mode == "bucketed")
     assert "solution hint is complete and is feasible" in output
     assert "makespan rows cut off the hint" not in output

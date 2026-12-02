@@ -1009,8 +1009,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "LP relaxations and cuts of cumulatives; see docs/CPSAT_CONFIG_ABLATION.md.")
     group.add_argument("--cpsat-probing-level", type=int, choices=[0, 1, 2, 3], default=None,
                        help="CP-SAT cp_model_probing_level (default: 2)")
-    group.add_argument("--cpsat-makespan-rows", choices=["none", "static", "factored_static", "bucketed"], default=None,
-                       help="Extra makespan lower-bound rows (default: none). static: per-engine head/tail "
+    group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed"], default=None,
+                       help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
+                            "static: the floor plus per-engine head/tail "
                             "energy rows from static longest-path heads and tails. factored_static: the same rows with "
                             "shared counts for repeated Boolean work terms. bucketed: static plus "
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
