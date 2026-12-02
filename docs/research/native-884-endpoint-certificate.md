@@ -4,6 +4,8 @@ The native #357 export has a makespan lower bound of **882**. Its complete
 884-cycle feasible assignment leaves a gap of two cycles. The certificate
 applies to the exported CP-SAT model with its original implementation modes
 and all timing variables free. New compiler graphs require their own checks.
+The exact export predates #362, whose [incident record](../../BUGS.md)
+confirms that the 884-cycle assignment has no active shared subtraction.
 
 The earlier [matched native study (#370)](https://github.com/jmalicki/anthropic-perf-eval/pull/370)
 compares the existing [static makespan rows](../../scheduler_rs/src/cpsat_scheduler/makespan_rows.rs) with
