@@ -5382,7 +5382,13 @@ pub fn schedule_ssa_cpsat(
                     .iter()
                     .map(|o| {
                         let mut o = o.clone();
-                        o.dep_ids.retain(|d| !absent_ids.contains(d));
+                        if absent_ids.contains(&o.id) {
+                            o.dep_ids.clear();
+                            o.mem_deps.clear();
+                        } else {
+                            o.dep_ids.retain(|d| !absent_ids.contains(d));
+                            o.mem_deps.retain(|(d, _)| !absent_ids.contains(d));
+                        }
                         o
                     })
                     .collect();

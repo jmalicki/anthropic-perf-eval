@@ -1866,7 +1866,6 @@ impl SsaTickTockKernelBuilder {
                 cse_groups: cse_groups_ref,
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
                 zero_reserved: ctx.zero_vreg.is_some(),
-                alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
             };
             match crate::cpsat_scheduler::window::run_window_probe(&ctx.ops, &cpsat_config, &probe_ctx, base, spec) {
                 Ok((report, result)) => {

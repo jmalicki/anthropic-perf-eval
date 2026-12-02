@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::types::{SsaOp, VReg};
 
 /// One implementation of a group.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct AltImpl {
     /// Short name for logs and reports (e.g. "vselect", "fma")
     pub name: String,
@@ -38,7 +38,7 @@ pub struct AltImpl {
 }
 
 /// A group: the inline ops it replaces and its implementations (implementation 0 = inline).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct AltGroup {
     /// Ids of the inline ops (implementation 0)
     pub inline_ops: Vec<usize>,
@@ -193,6 +193,16 @@ impl Expansion {
                     || out[i].keep_live.is_some()
                     || choice
                 {
+                    continue;
+                }
+                // Read by every implementation of one group: present whatever the choice.
+                let mut covered: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+                for &r in &readers[i] {
+                    if let Some(Optional::Impl { g, k }) = optional[r] {
+                        covered.entry(g).or_default().insert(k);
+                    }
+                }
+                if covered.iter().any(|(&g, ks)| ks.len() == groups[g].implementations.len()) {
                     continue;
                 }
                 if readers[i].iter().all(|&r| optional[r].is_some()) {
@@ -585,7 +595,7 @@ mod tests {
         let exp = Expansion::build(&ops, &[group], &is_store).unwrap();
         let cycles = vec![0, 0, 1, 2, 4, 2, 3];
         let out = resolve(&exp, &cycles, &AltResolution { chosen: vec![1], ..Default::default() }).unwrap();
-        assert_eq!(out.iter().map(|o| o.id).collect::<Vec<_>>(), vec![1, 2, 3, 5, 101, 102]);
+        assert_eq!(out.iter().map(|o| o.id).collect::<Vec<_>>(), vec![1, 2, 3, 101, 102, 5], "templates follow the group");
         let fma = out.iter().find(|o| o.id == 102).unwrap();
         assert_eq!(fma.dest, Some(VReg::vector(4)), "the template output takes the group output VReg");
         let store = out.iter().find(|o| o.id == 5).unwrap();
@@ -683,7 +693,11 @@ mod cpsat_tests {
         assert!(res.chosen.iter().filter(|&&k| k == 1).count() >= 2, "{:?}", res.chosen);
         let exp = Expansion::build(&ops, &groups, &|o: &SsaOp| o.engine == Engine::Store).unwrap();
         let out = resolve(&exp, &offered.cycle_assignments, &res).unwrap();
-        assert!(out.iter().all(|o| o.opcode != Opcode::Vselect));
+        assert_eq!(
+            out.iter().filter(|o| o.opcode == Opcode::Vselect).count(),
+            res.chosen.iter().filter(|&&k| k == 0).count(),
+            "a vselect stays exactly for the groups left inline"
+        );
         let cycle: HashMap<usize, i32> = out.iter().map(|o| (o.id, o.cycle)).collect();
         for o in &out {
             for d in &o.dep_ids {
