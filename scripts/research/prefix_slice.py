@@ -184,15 +184,24 @@ def measure(tape: dict, groups: int, rounds: int, *, check_seeds=tuple(range(20_
                               "issues": counts(rescheduled)}
     except ValueError as exc:  # a live-out word overwritten after its last ancestor
         row["rescheduled"] = {"error": str(exc)}
-    try:
-        fresh = reallocate(thinned, MemLayout.from_metadata(tape),
-                           live_out={(index[node[0]], node[1][1]) for node in live_outs.values()})
-        new_where = {i: (None, fresh["placed"][(index[node[0]], node[1][1])]) for i, node in live_outs.items()}
-        row["reallocated"] = {"cycles": check(tape, fresh["bundles"], rounds, new_where, check_seeds),
-                              "issues": counts(fresh["bundles"]), "words_used": fresh["words_used"]}
-    except (AllocationError, ValueError, IndexError) as exc:  # best effort: inherited stays checked
-        row["reallocated"] = {"error": f"{type(exc).__name__}: {exc}"}
+    for priority in ("height", "original"):  # "original" keeps the tape's order: its scratch pressure
+        try:
+            row["reallocated"] = _reallocated(tape, thinned, rounds, live_outs, index, check_seeds, priority)
+            break
+        except (AllocationError, ValueError, IndexError) as exc:  # best effort: inherited stays checked
+            row["reallocated"] = {"error": f"{type(exc).__name__}: {exc}", "priority": priority}
     return row
+
+
+def _reallocated(tape, thinned, rounds, live_outs, index, check_seeds, priority) -> dict:
+    from scripts.research.slice_realloc import reallocate
+    from verification.memory_alias import MemLayout
+
+    fresh = reallocate(thinned, MemLayout.from_metadata(tape), priority=priority,
+                       live_out={(index[node[0]], node[1][1]) for node in live_outs.values()})
+    new_where = {i: (None, fresh["placed"][(index[node[0]], node[1][1])]) for i, node in live_outs.items()}
+    return {"cycles": check(tape, fresh["bundles"], rounds, new_where, check_seeds),
+            "issues": counts(fresh["bundles"]), "words_used": fresh["words_used"], "priority": priority}
 
 
 def main(argv=None) -> int:

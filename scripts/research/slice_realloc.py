@@ -81,7 +81,8 @@ class _Union:
 
 
 def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_SIZE,
-               keep_schedule: bool = False, value_edges: bool = True, live_out=frozenset()) -> dict:
+               keep_schedule: bool = False, value_edges: bool = True, live_out=frozenset(),
+               priority: str = "height") -> dict:
     """live_out: values (op index, original word) that must survive to the end of the program
     (their new addresses are in the result's "placed")."""
     """Returns {"bundles", "cycles_scheduled", "value_critical_path", "words_used", "blocks"}."""
@@ -167,7 +168,7 @@ def reallocate(bundles: list[dict], layout=None, *, scratch_size: int = SCRATCH_
             if r != newer[0] and graph.edges.get((r, newer[0]), -1) < latency:
                 graph.edges[(r, newer[0])] = latency
                 added += 1
-    start = [op.cycle for op in ops] if keep_schedule else greedy(graph, "height")
+    start = [op.cycle for op in ops] if keep_schedule else greedy(graph, priority)
     def_cycle = {value: start[value[0]] for value in values}
     # A value never read still occupies its word in its own cycle: the next write must be later
     # (two writes of one word in one cycle would race), hence def + 1.
