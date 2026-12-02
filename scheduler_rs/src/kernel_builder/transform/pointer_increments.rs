@@ -11,14 +11,18 @@
 //! Motivation (docs/research/endpoint-fill.md, section 7): the executed startup/8 fragment
 //! is LOAD-bound on the offset literals `8 g`; with them replaced it matches the 880.
 //! The chains are at most log2(K / 8) + 1 adds deep.
+//!
+//! An optional site limit chooses the first eligible scalar Values addresses for FLOW
+//! `add_imm B, K` instead. Both instructions add the same u32 operands modulo 2^32.
+//! It removes the dependency on a materialized literal without extending a rebase chain.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, Opcode, Operand, VReg};
+use crate::types::{Engine, MemRegion, Opcode, Operand, VReg};
 
 use super::graph::SsaGraph;
-use super::report::{dce_counts, RuleReport};
+use super::report::{counts_of, dce_counts, sub, RuleReport};
 use super::surgery::{Finished, Stamp, Surgery};
 use super::values::{MemoryLayout, ValueFacts};
 
@@ -60,6 +64,7 @@ fn sites(program: &SsaProgram, graph: &SsaGraph, facts: &ValueFacts) -> Vec<(usi
 pub(crate) fn apply_pointer_increments(
     program: SsaProgram,
     layout: MemoryLayout,
+    immediate_limit: usize,
 ) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport { rule: "pointer-increments", ..Default::default() };
     if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump)) {
@@ -70,10 +75,24 @@ pub(crate) fn apply_pointer_increments(
         report.refused = Some(reason);
         return Ok((program, report));
     }
-    let found = {
+    let (found, direct) = {
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
-        sites(&program, &graph, &facts)
+        let found = sites(&program, &graph, &facts);
+        let direct: BTreeMap<_, _> = found
+            .iter()
+            .filter(|&&(i, base, _)| {
+                base.is_scalar() && graph.readers(i).iter().any(|&reader| {
+                    let op = &program.ops[reader];
+                    op.srcs.first().and_then(Operand::as_vreg) == program.ops[i].dest
+                        && op.mem_loc.is_some_and(|loc| loc.region == MemRegion::Values)
+                        && matches!(op.opcode, Opcode::Vload | Opcode::Vstore)
+                })
+            })
+            .take(immediate_limit)
+            .map(|&(i, base, offset)| (i, (base, offset)))
+            .collect();
+        (found, direct)
     };
     // Per base: offset -> first add computing it.
     let mut by_base: BTreeMap<VReg, BTreeMap<i64, usize>> = BTreeMap::new();
@@ -91,12 +110,12 @@ pub(crate) fn apply_pointer_increments(
                 continue;
             }
             let prev = offs[&(k - p)];
-            if prev < i {
+            if prev < i && !direct.contains_key(&i) {
                 plan.push((i, prev, p));
             }
         }
     }
-    if plan.is_empty() {
+    if plan.is_empty() && direct.is_empty() {
         return Ok((program, report));
     }
     let before = dce_counts(&program);
@@ -111,10 +130,28 @@ pub(crate) fn apply_pointer_increments(
         surgery.insert_before(i, new, &stamp);
         surgery.remove(i);
     }
-    report.sites.insert("pointer-increment", plan.len());
+    for (&i, &(base, offset)) in &direct {
+        let old = &surgery.ops()[i];
+        let stamp = Stamp::of(old);
+        let mut new = old.clone();
+        new.engine = Engine::Flow;
+        new.opcode = Opcode::AddImm;
+        new.srcs = vec![Operand::VReg(base), Operand::Imm(offset)];
+        let delta = sub(&counts_of([&new])?, &counts_of([old])?);
+        *report.site_classes.entry(("values-pointer-immediate", delta)).or_default() += 1;
+        surgery.insert_before(i, new, &stamp);
+        surgery.remove(i);
+    }
+    if !direct.is_empty() {
+        report.sites.insert("values-pointer-immediate", direct.len());
+    }
+    if !plan.is_empty() {
+        report.sites.insert("pointer-increment", plan.len());
+    }
     match surgery.finish_or_refuse()? {
         Finished::Refused(p, why) => {
             report.refused = Some(why);
+            report.site_classes.clear();
             report.sites.clear();
             Ok((p, report))
         }
@@ -164,6 +201,28 @@ mod tests {
             const_alternatives: emit.const_alternatives,
             zero_vreg: emit.zero_vreg,
             vector_group_lanes: emit.vector_group_lanes,
+        }
+    }
+
+    #[test]
+    fn lowers_only_the_first_two_values_addresses_to_flow_immediates() {
+        let before = fixture(8);
+        let (after, report) = apply_pointer_increments(
+            clone_program(&before), MemoryLayout::problem(64), 2,
+        ).unwrap();
+        assert_eq!(report.sites["values-pointer-immediate"], 2);
+        let immediates: Vec<_> = after.ops.iter()
+            .filter(|op| op.engine == Engine::Flow && op.opcode == Opcode::AddImm)
+            .map(|op| op.srcs[1].clone())
+            .collect();
+        assert_eq!(immediates, [Operand::Imm(8), Operand::Imm(16)]);
+        for header in [7usize, 8] {
+            let mut actual: Vec<u32> = (0..header + 128).map(|i| 3 * i as u32 + 1).collect();
+            actual[6] = header as u32 + 40;
+            let mut expected = actual.clone();
+            interp::run(&before, &mut expected).unwrap();
+            interp::run(&after, &mut actual).unwrap();
+            assert_eq!(actual, expected);
         }
     }
 
