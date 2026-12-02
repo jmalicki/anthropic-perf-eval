@@ -139,6 +139,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_horizon_max_latency", "horizon_at_least_max_latency_path"),
     ("cpsat_horizon_num_ops", "horizon_at_least_num_ops"),
     ("cpsat_makespan_interval", "makespan_interval"),
+    ("cpsat_compact_precedence", "compact_precedence"),
     ("cpsat_push_tasks_toward_start", "push_all_tasks_toward_start"),
     ("cpsat_cumulative_propagators", "cumulative_propagators"),
     ("cpsat_ttef_max_intervals", "timetable_edge_finding_max_intervals"),
@@ -327,7 +328,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
                    "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
-                   "vector-constants", "hash-tail-fold"]
+                   "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
 _SITE_KEY = re.compile(r"r([0-9]+)\.g([0-9]+)")
@@ -928,6 +929,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Raise the horizon (greedy makespan + 20) to the number of ops (default: on). "
                             "--no-cpsat-horizon-num-ops keeps the tight horizon; it relies on the greedy "
                             "schedule being feasible.")
+    group.add_argument("--cpsat-compact-precedence", action=argparse.BooleanOptionalAction, default=None,
+                       help="Remove CP-SAT difference rows implied by retained constraints (default: on).")
     group.add_argument("--cpsat-makespan-interval", action=argparse.BooleanOptionalAction, default=None,
                        help="Add an interval [makespan, horizon) with demand = capacity to each engine "
                             "cumulative, as OR-Tools' rcpsp_sat.py does, so the LP relaxation and energy cuts "
@@ -1135,7 +1138,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     _constraint_names = ", ".join(scheduler_rs.optional_constraint_group_names())
     group.add_argument("--disable-cpsat-constraints", type=str, default=None,
                        metavar="GROUP1,GROUP2,...",
-                       help=f"Disable CP-SAT constraint groups. Valid: {_constraint_names}")
+                       help="Disable CP-SAT constraint groups. Use an empty value to enable every group. "
+                            f"Valid: {_constraint_names}")
     group.add_argument("--no-cse-groups", action="store_true",
                        help="Disable CSE groups (debugging depth-3)")
     group.add_argument("--enable-trace-ids", action="store_true",
@@ -1307,14 +1311,16 @@ def args_to_build_kwargs(
     per_section_optimize = None if per_section is None or per_section <= 0 else per_section
     tree_reduce_max_depth = max(2, min(4, get("tree_reduce_max_depth", 3)))
 
-    disable_raw = get("disable_cpsat_constraints") or os.environ.get("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS")
+    disable_raw = get("disable_cpsat_constraints")
+    if disable_raw is None:
+        disable_raw = os.environ.get("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS")
     optional_constraint_groups_to_disable = None
-    if disable_raw:
-        optional_constraint_groups_to_disable = []
-        for s in disable_raw.split(","):
-            t = s.strip()
-            if t:
-                optional_constraint_groups_to_disable.append(scheduler_rs.OptionalConstraintGroup.from_str(t))
+    if disable_raw is not None:
+        optional_constraint_groups_to_disable = [
+            scheduler_rs.OptionalConstraintGroup.from_str(group.strip())
+            for group in disable_raw.split(",")
+            if group.strip()
+        ]
 
     # CP-SAT tuning: send only what was set; record the effective values (defaults filled in by Rust).
     cpsat_tuning = {

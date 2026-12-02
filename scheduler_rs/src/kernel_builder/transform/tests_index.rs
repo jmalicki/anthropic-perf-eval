@@ -102,7 +102,7 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             TransformKind::TwoBitPath | TransformKind::AffinePacketAddress | TransformKind::FusedLoadWindow | TransformKind::EarlyBranchBit => {}
             TransformKind::HashTailFold => {}
             TransformKind::PureCse | TransformKind::PackXor | TransformKind::PacketGrandchildBank => {}
-            TransformKind::VectorConstants => {}
+            TransformKind::VectorConstants | TransformKind::VectorConstantsChoice => {}
         }
     }
     s
