@@ -17,7 +17,6 @@ interface:
     RESEARCH-SYNTH <cmp>          the native side is a research synthesizer, not the
                                   compiler (hand-modelled forms + a Python CP-SAT solve)
     HAND-WRITTEN <cmp>            the native side is a hand emitter, not the compiler
-                                  (research synthesizer or hand emitter)
     CONTROL-ONLY <cmp>            the reference is a deliberately serial control,
                                   not a public kernel
     NOT PROVED (...)              a side's timing comes from a CP-SAT solve that
@@ -573,7 +572,7 @@ def _nwa(site: str, native_side: str, donor: int, profile: str):
             elif which == "rewrite":
                 frag = cs.rewrite_fragment()
             else:
-                frag = cs.tape_fragment(public_tape(which), rnd, group)
+                frag = cs.tape_fragment(public_tape(int(which)), rnd, group)
             solved, code = cs.measure(frag, caps, late=8)
             checked = (
                 cs.check_rewrite(frag, solved["times"], cases)
