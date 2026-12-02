@@ -33,6 +33,8 @@ def main() -> int:
     ap.add_argument("model")
     ap.add_argument("--limit", type=int, default=20)
     ap.add_argument("--solution", help="JSON list of values instead of the hint")
+    ap.add_argument("--complete-only", action="store_true",
+                    help="evaluate only linear/Boolean rows whose variables are all hinted or fixed")
     a = ap.parse_args()
     m = load_model(a.model)
     if a.solution:
@@ -60,8 +62,28 @@ def main() -> int:
         if not any(d[i] <= x <= d[i + 1] for i in range(0, len(d), 2)):
             bad.append(("domain", m.variables[v].name or f"#{v}", x, list(d)))
             kinds["domain"] += 1
+    def complete(c) -> bool:
+        k = c.WhichOneof("constraint")
+        vs = list(c.enforcement_literal)
+        if k == "linear":
+            vs += list(c.linear.vars)
+        elif k in ("bool_or", "bool_and", "at_most_one", "exactly_one"):
+            vs += list(getattr(c, k).literals)
+        else:
+            return True
+        for x in vs:
+            v = x if x >= 0 else -x - 1
+            d = m.variables[v].domain
+            if v not in values and d[0] != d[-1]:
+                return False
+        return True
+
+    skipped = 0
     for ci, c in enumerate(m.constraints):
         k = c.WhichOneof("constraint")
+        if a.complete_only and not complete(c):
+            skipped += 1
+            continue
         if c.enforcement_literal and not all(lit(e, val) for e in c.enforcement_literal):
             continue
         ok, info = True, None
@@ -109,6 +131,8 @@ def main() -> int:
             kinds[(k, "_".join(c.name.split("_")[:3]) if c.name else "")] += 1
             bad.append((k, c.name or f"#{ci}", info))
     print(f"{len(values)} hinted values, {len(missing)} unhinted non-fixed variables read as their lower bound")
+    if a.complete_only:
+        print(f"skipped {skipped} rows with unhinted variables")
     print(f"violations: {sum(kinds.values())}")
     for kk, n in kinds.most_common():
         print(f"  {n:5d}  {kk}")
