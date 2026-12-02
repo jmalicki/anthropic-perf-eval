@@ -1307,7 +1307,12 @@ annotate("shallow/d0-d2", owner="W4")
 annotate("deep/d5-d9-readout", owner="W5")
 annotate("d10/scalar-payload", owner="W6")
 annotate("hash/boundary-c5-tail", owner="W3")
-annotate("nwa", owner="W8", fix="R29 bilinear address, R31 signed offset, R33")
+annotate("nwa", owner="W8")
+annotate(
+    "nwa/",
+    fix="overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287)",
+)
+annotate("nwa-loaded/", fix="R29 bilinear address, R31 signed offset, R33")
 for _name, _rung in RUNGS.items():
     if "/generic-vs-" in _name:
         _rung.fix = "Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan)"
