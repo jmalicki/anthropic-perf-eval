@@ -1,0 +1,32 @@
+[
+ {
+  "level": 5,
+  "step": "5a. Capped alternatives, historical open-all control (0bd32582)",
+  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64-constalt/open-all-main.pb",
+  "restrictions": [
+   {
+    "name": "old ConstChoice count and value caps",
+    "class": "H",
+    "why": "exclude some one-op derivations"
+   },
+   {
+    "name": "checked symmetry before #342",
+    "class": "bug",
+    "why": "four anchors added by the pre-fix detector"
+   }
+  ]
+ },
+ {
+  "level": 2,
+  "step": "5b. Uncapped alternatives with the subset filter (f90798a7)",
+  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64-constalt/open-all.pb",
+  "note": "Same benchmark recipe and model options. Candidate generation changed and the checked-symmetry detector produced no anchors.",
+  "restrictions": [
+   {
+    "name": "const-alt dominance filter",
+    "class": "D",
+    "why": "CA1 and CA2 in verification/const_alt_dominance.py"
+   }
+  ]
+ }
+]

@@ -1098,12 +1098,16 @@ class Spec:
     """Expected final effects: scratch words to compare, and memory (address term -> value term).
 
     Memory words written by neither side are not compared; a word written by one side only
-    is compared against the other side's initial memory.
+    is compared against the other side's initial memory. ``unobserved`` lists constant
+    memory words that are workspace (unobserved at exit, e.g. a may-overwrite region under
+    the memory contract): a word written only by the kernel is not compared there. A word in
+    ``memory`` is always compared.
     """
 
     scratch: dict[int, int]
     memory: dict[int, int]
     cond: tuple[int, ...] = ()
+    unobserved: frozenset[int] = frozenset()
 
 
 def spec_from_program(machine: CfgMachine, code: list[dict], live_outs: Iterable[int]) -> Spec:
@@ -1261,6 +1265,8 @@ def _compare(machine, prover, terms, code, final: Final, spec: Spec, tables) -> 
         got = final.scratch.get(w, machine.initial_scratch(w))
         pairs.append((("s", w), f"s[{w}]", got, want))
     for addr in sorted(set(spec.memory) | set(final.memory)):
+        if addr not in spec.memory and terms.const_value(addr) in spec.unobserved:
+            continue  # workspace the specification does not observe
         got = final.memory.get(addr, machine.initial_memory(addr))
         want = spec.memory.get(addr, machine.initial_memory(addr))
         pairs.append((("m", addr), f"mem[{_show(terms, addr)}]", got, want))

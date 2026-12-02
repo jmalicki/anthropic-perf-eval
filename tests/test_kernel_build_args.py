@@ -529,7 +529,8 @@ def test_ignored_greedy_shape_combinations_are_errors(argv, message):
         args_to_build_kwargs(parser.parse_args(["--use-greedy", *argv]), use_git_sha=False)
 
 
-def test_valid_greedy_shape_combinations_are_accepted():
+@pytest.mark.parametrize("overflow", ["valu", "valu2"])
+def test_valid_greedy_shape_combinations_are_accepted(overflow):
     import argparse
 
     from kernel_build_args import add_kernel_build_args
@@ -538,9 +539,33 @@ def test_valid_greedy_shape_combinations_are_accepted():
     add_kernel_build_args(parser)
     kwargs = args_to_build_kwargs(parser.parse_args(
         ["--use-greedy", "--greedy-priority", "wavefront", "--greedy-flow-priority", "feeds-load-first",
-         "--greedy-select-overflow", "valu", "--greedy-select-overflow-limit", "3"]), use_git_sha=False)
+         "--greedy-select-overflow", overflow, "--greedy-select-overflow-limit", "3"]), use_git_sha=False)
     assert (kwargs["greedy_flow_priority"], kwargs["greedy_select_overflow"], kwargs["greedy_select_overflow_limit"]) == (
-        "feeds-load-first", "valu", 3)
+        "feeds-load-first", overflow, 3)
+
+
+def test_binding_accepts_valu2_overflow_limit():
+    import scheduler_rs
+
+    instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(
+        forest_height=2, n_nodes=7, batch_size=8, rounds=1, verbose=False, use_cpsat=False,
+        greedy_select_overflow="valu2", greedy_select_overflow_limit=3)
+    assert instrs
+
+
+@pytest.mark.parametrize("owner", [
+    {"select_choice": "fma"},
+    {"select_choice": "vselect"},
+    {"enable_select_choice_hint_pass": True},
+    {"enable_schedule_with_fixed_choices": True},
+])
+def test_binding_rejects_valu2_overflow_with_another_select_encoding_owner(owner):
+    import scheduler_rs
+
+    with pytest.raises(ValueError, match="greedy_select_overflow = 'valu2'.*owns the select encoding"):
+        scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=2, n_nodes=7, batch_size=8, rounds=1, verbose=False, use_cpsat=False,
+            greedy_select_overflow="valu2", **owner)
 
 
 def test_binding_rejects_ignored_greedy_shape_combinations():

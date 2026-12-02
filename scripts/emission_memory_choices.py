@@ -50,6 +50,8 @@ PLAN_KEYS = (
     SHARED_ROUTE,
     PACKET_BANK_LIMIT,
     PACKET_BANK_SITES,
+    "packet_grandchild_shared_sink",
+    "packet_child_shared_bank_sites",
     "deep_pointer_mode",
     "deep_pointer_prefix",
     PACKET_ADDRESS_REUSE,
