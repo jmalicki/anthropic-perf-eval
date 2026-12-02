@@ -1461,12 +1461,12 @@ def cached_prefix_slice(public: int, groups: int, rounds: int, out: Path) -> dic
     return row
 
 
-def prefix_native_row(groups: int, rounds: int, variant: str, out: str, dtime: float, workers: int) -> dict:
+def prefix_native_row(groups: int, rounds: int, variant: str, out: str, solver_options: dict) -> dict:
     """One scripts/research/prefix_native.py build (CP-SAT), for call_isolated."""
     from scripts.research.prefix_native import build
 
     Path(out).mkdir(parents=True, exist_ok=True)
-    row = build(groups, rounds, variant, dtime, Path(out), workers)
+    row = build(groups, rounds, variant, Path(out), NativeCpsat(**solver_options))
     kernel = Path(out) / f"h10-b{8 * groups}-r{rounds}-{variant}.kernel.json"
     row["instrs"] = json.loads(kernel.read_text())["instrs"]
     return row
@@ -1544,8 +1544,7 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
                 rounds,
                 variant,
                 str(ctx.out / "prefix-native"),
-                solver.dtime,
-                solver.workers,
+                asdict(solver),
                 log=log,
             )
             if not native_row.get("proved"):
@@ -2307,7 +2306,7 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--native-cpsat-disable",
         default=NativeCpsat.disable,
-        help="CP-SAT constraint groups to leave out (default: the two with known bugs)",
+        help="CP-SAT constraint groups to leave out (default: none)",
     )
     parser.add_argument("--list", action="store_true", help="list rungs and exit")
     parser.add_argument("--markdown", action="store_true", help="print the table from saved results; run nothing")
