@@ -74,7 +74,7 @@ impl Pass for CpSatSchedulePass {
         }
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
-        let cse_groups = if enable_cse {
+        let mut cse_groups = if enable_cse {
             build_cse_groups(&ctx.ops)
         } else {
             vec![]
@@ -133,6 +133,17 @@ impl Pass for CpSatSchedulePass {
             &mut cpsat_result.schedule_constraints,
         )?;
 
+        // Vector-constant choice: rewrite the sites that took their alternative and drop the
+        // absent roots, so everything after the solve sees an ordinary program.
+        crate::cpsat_scheduler::vector_const_choice::apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &cpsat_result.vector_const_resolution,
+            ctx.zero_vreg,
+            &mut cse_groups,
+            &mut cpsat_result.schedule_constraints,
+        )?;
+
         let cycles = cpsat_result.makespan;
 
         // Populate final decisions from CP-SAT result
@@ -160,8 +171,10 @@ impl Pass for CpSatSchedulePass {
         };
 
         // Capture CP-SAT-specific extra results
-        // Indexed like `ctx.ops` (the resolved program when groups were offered)
-        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some() {
+        // Reindex cycles when a choice changed the program's operation list.
+        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some()
+            || !cpsat_result.vector_const_resolution.absent_roots.is_empty()
+        {
             ctx.ops.iter().map(|op| op.cycle).collect()
         } else {
             cpsat_result.cycle_assignments.clone()
