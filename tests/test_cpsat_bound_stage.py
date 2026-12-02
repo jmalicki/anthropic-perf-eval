@@ -84,6 +84,23 @@ def test_graph_digest_ignores_order_and_sees_alternatives():
     assert graph_sha256(a) != graph_sha256([(0, [], [{"load": 1}]), (1, [(0, 1)], [{"valu": 1}])])
 
 
+def test_memory_edges_are_read_as_written():
+    """schedule_output.rs writes mem_deps as {source, kind, latency}; they are edges of the
+    relaxation and part of the digest."""
+    from scripts.research.time_indexed_bound import graph_sha256, ops_with_alternatives
+
+    def sched(mem_deps):
+        st = {"id": 1, "engine": "load", "opcode": "load", "dep_ids": []}
+        if mem_deps:
+            st["mem_deps"] = mem_deps
+        return {"ssa_ops": [{"id": 0, "engine": "store", "opcode": "store", "dep_ids": []}, st]}
+
+    edge = [{"source": 0, "kind": "raw", "latency": 1}]
+    ops = {i: deps for i, deps, _ in ops_with_alternatives(sched(edge))}
+    assert ops[1] == [(0, 1)]
+    assert graph_sha256(ops_with_alternatives(sched(edge))) != graph_sha256(ops_with_alternatives(sched(None)))
+
+
 @pytest.mark.deep
 def test_bound_stage_at_three_rounds(tmp_path):
     """r3b64: the LP bound is 53, certified at 52; the CP-SAT model starts from it (its own

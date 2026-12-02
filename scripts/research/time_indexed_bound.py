@@ -102,9 +102,10 @@ def ops_with_alternatives(d):
                 uniq.append(a)
         deps = [(p, 0 if p in eliminable else 1) for p in o["dep_ids"] if p in ssa]
         for md in o.get("mem_deps") or []:
-            # Memory edges: RAW/WAW latency 1, WAR latency 0; take the latency given, else 0.
+            # Memory edges (schedule_output.rs MemDepOut: {source, kind, latency}); RAW/WAW latency
+            # 1, WAR latency 0; take the latency given, else 0.
             if isinstance(md, dict):
-                p, lat = md.get("id", md.get("op")), md.get("latency", 0)
+                p, lat = md.get("source", md.get("id", md.get("op"))), md.get("latency", 0)
             elif isinstance(md, (list, tuple)):
                 p, lat = md[0], (md[1] if len(md) > 1 and isinstance(md[1], int) else 0)
             else:

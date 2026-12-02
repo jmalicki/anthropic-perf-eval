@@ -478,14 +478,29 @@ def bound_stage(args):
 def check_bound_applies(bound, scheduler_json):
     """The certificate must be for the op graph this build scheduled: same digest of ops,
     dependencies and alternatives (time_indexed_bound.graph_sha256). Otherwise the bound may not
-    hold for this model, and the result is not trusted."""
+    hold for this model, and the result is not trusted.
+
+    Runs after the build: the op graph CP-SAT schedules is known only once it has been emitted and
+    transformed, and the build does not stop between greedy and CP-SAT. A mismatch stops the run
+    before the kernel is reported, so a wrong floor costs the solve time, never a wrong result."""
     from scripts.research.time_indexed_bound import graph_sha256, ops_with_alternatives
 
     with open(scheduler_json) as f:
-        digest = graph_sha256(ops_with_alternatives(json.load(f)))
+        sched = json.load(f)
+    digest = graph_sha256(ops_with_alternatives(sched))
     if digest != bound.get("ssa_sha256"):
         raise SystemExit(f"--cpsat-makespan-lower-bound: the certificate is for op graph {bound.get('ssa_sha256')}, "
                          f"this build scheduled {digest}; the bound does not apply to this model")
+    # The injected floor is certified exactly for the LP, but that every schedule of the model is a
+    # point of the LP is an argument (time_indexed_bound.py docstring), not a machine proof: say so
+    # wherever lb_cycles / OPTIMAL are read, not only in run_options.
+    basis = (f"lb_cycles and OPTIMAL rely on the injected time-indexed bound {bound.get('value')} "
+             "(LP infeasibility at value - 1 certified exactly; validity of the relaxation for the model "
+             "argued, not machine-proved)")
+    sched["lb_cycles_basis"] = basis
+    with open(scheduler_json, "w") as f:
+        json.dump(sched, f)
+    print(f"bound stage: {basis}")
 
 
 def indices_unobserved_after_build(values_only_flag, transforms, stats):
