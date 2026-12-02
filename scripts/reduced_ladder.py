@@ -210,7 +210,8 @@ class NativeCpsat:
             self.symmetry_rows,
             "--cpsat-objective",
             "makespan",
-            *(["--disable-cpsat-constraints", self.disable] if self.disable else []),
+            "--disable-cpsat-constraints",
+            self.disable,
         ]
 
     def build_overrides(self) -> dict:
@@ -222,7 +223,7 @@ class NativeCpsat:
             "cpsat_greedy_alap_slack": "none",
             "cpsat_symmetry_rows": self.symmetry_rows,
             "cpsat_objective": "makespan",
-            **({"disable_cpsat_constraints": self.disable} if self.disable else {}),
+            "disable_cpsat_constraints": self.disable,
         }
 
     def describe(self) -> str:
