@@ -1398,6 +1398,57 @@ def check_stored_pointer_bound_needs_covering_store(ctx=None) -> tuple[str, str,
     solver.add(*pre, Not(And(ULE(lo, loaded), ULE(loaded, hi))))
     return ("R37-stored-pointer-needs-covering-store", str(solver.check()), 0.0, _stats(solver))
 
+
+# =============================================================================
+# R39: chained grandchild address (packet_setup.rs PacketRecord::continue_pointer, part B of
+# docs/research/chain-layout-plan.md). Heap-ordered 4-word records at heap offset h put level-d
+# node m (first index F = 2^d - 1) at p = fp + h + 4 (m - F). With path bits b (at m) and b'
+# (at its child), 1 on the left, the grandchild is n = 2 (2m + 2 - b) + 2 - b', and the
+# emitted address is p - 2b - b' + (6 - h + 4F - lane) = fp + n - lane.
+# =============================================================================
+
+
+def _chain_address(stride: int, ctx=None):
+    fp, h, first, m, b, b2, lane = (BitVec(n, WIDTH, ctx=ctx) for n in ("fp", "h", "F", "m", "b", "b2", "lane"))
+    four = BitVecVal(4, WIDTH, ctx=ctx)
+    record = fp + h + BitVecVal(stride, WIDTH, ctx=ctx) * (m - first)
+    child = 2 * m + 2 - b
+    grandchild = 2 * child + 2 - b2
+    emitted = record - 2 * b - b2 + (6 - h + four * first - lane)
+    return emitted, fp + grandchild - lane
+
+
+def check_chain_grandchild_address(ctx=None) -> tuple[str, str, float, dict]:
+    """R39: for every forest pointer, heap offset, level, node, path bits and window lane (all
+    32-bit, wrapping as the machine does), the chained address equals forest_p + grandchild - lane."""
+    emitted, wanted = _chain_address(4, ctx)
+    return _refute("R39-chain-grandchild-address", emitted != wanted, ctx=ctx)
+
+
+def check_chain_table_below_d9(ctx=None) -> tuple[str, str, float, dict]:
+    """R39 placement: the tree-resident depth-7 table (4-word records at heap 0, node m at
+    4 (m - 127)) writes only heap words below 511, the first depth-9 node, except the last
+    record's pad (word 511), which setup writes back with the tree's own word; so every
+    depth-9/10 read (heap >= 511) sees the original tree. Words are compared as integers."""
+    m, k = Int("m"), Int("k")
+    word = 4 * (m - 127) + k
+    in_table = And(m >= 127, m <= 254, k >= 0, k <= 3)
+    record_word = And(in_table, k <= 2)  # fields 0..2; k = 3 is the pad
+    return _refute("R39-chain-table-below-d9",
+                   And(record_word, word >= 511),
+                   And(in_table, k == 3, word >= 511, Not(word == 511)),
+                   And(in_table, word < 0),
+                   ctx=ctx)
+
+
+def check_chain_grandchild_address_needs_stride_four(ctx=None) -> tuple[str, str, float, dict]:
+    """R39 guard: at a 3-word stride the offset depends on the node (SAT)."""
+    emitted, wanted = _chain_address(3, ctx)
+    solver = Solver(ctx=ctx)
+    solver.add(emitted != wanted)
+    return ("R39-chain-grandchild-address-needs-stride-four", str(solver.check()), 0.0, _stats(solver))
+
+
 REWRITE_CHECKS = [
     ("R1-hash-fma-fusion", "Hash stages 0/2/4 equal one multiply_add", check_hash_fma_fusion),
     ("R2-stage5-xor-deferral", "Stage-5 constant deferred into the next round's node XOR", check_stage5_xor_deferral),
@@ -1447,6 +1498,9 @@ REWRITE_CHECKS = [
     ("R29-bilinear-two-bit-step-needs-distinct-strides", "With s1 = 2*s0 two records collide (SAT)", check_bilinear_two_bit_step_needs_distinct_strides),
     ("R34-bilinear-table-non-overlap", "The 864 shared D3/D5 record table: 40 records pairwise disjoint", check_bilinear_table_non_overlap),
     ("R34-bilinear-table-needs-spacing", "With D5 strides (4, 8) records collide (SAT)", check_bilinear_table_needs_spacing),
+    ("R39-chain-grandchild-address", "Heap-ordered 4-word records: p - 2b - b' + (6 - h + 4F - lane) = forest_p + grandchild - lane", check_chain_grandchild_address),
+    ("R39-chain-table-below-d9", "Tree-resident D7 records at heap 0 write below 511 except the written-back pad 511", check_chain_table_below_d9),
+    ("R39-chain-grandchild-address-needs-stride-four", "At a 3-word stride the offset depends on the node (SAT)", check_chain_grandchild_address_needs_stride_four),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
     ("R27-xor-pair-cancel", "(x ^ k) ^ (y ^ k) = x ^ y, also through a broadcast of a scalar XOR", check_xor_pair_cancel),
@@ -1490,6 +1544,7 @@ EXPECT_SAT = {
     "R29-precondition-satisfiable",
     "R33-precondition-satisfiable",
     "R37-stored-pointer-needs-covering-store",
+    "R39-chain-grandchild-address-needs-stride-four",
 }
 
 

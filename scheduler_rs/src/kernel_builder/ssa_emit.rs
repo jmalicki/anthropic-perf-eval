@@ -1630,8 +1630,10 @@ impl SsaTickTockKernelBuilder {
         let shift = width * ((1i64 << table.depth) - 1);
         let bias = table.start_offset() + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
-        let idx_p = self.ctx.idx_p.unwrap();
-        let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, idx_p, offset);
+        // The table's own memory: tree words for a tree-resident table (setup writes it at
+        // forest_p + offset, `packet_storage_base`), the index side otherwise.
+        let storage = self.packet_storage_base(table.region);
+        let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, storage, offset);
         (stride, self.emit.emit_vbroadcast(base))
     }
 
@@ -2328,6 +2330,36 @@ impl SsaTickTockKernelBuilder {
                         == crate::kernel_builder::config::IndexEarlyTerms::FirstGather;
                 let v_addr = if let Some(pointer) = self.ctx.deep_pointer[g].filter(|_| carried) {
                     pointer
+                } else if let Some(table) = round.and_then(|r| self.config.spec.record_pointer_source(r, g)) {
+                    // Chain part B: heap-ordered 4-word records at heap h put node m at
+                    // forest_p + h + 4 (m - first_d); its grandchild 4m + 6 - 2b - b' is then
+                    // p - 2b - b' + (6 - h + 4 first_d), less the window lane when carried.
+                    let (visited, record_address) = self.ctx.packet_address[g]
+                        .expect("a continue_pointer record visit sets the group's address");
+                    debug_assert_eq!(Some(visited + 2), round);
+                    let path = &self.ctx.path_bits[g];
+                    let (first, second) = (path[tree_depth - 2], path[tree_depth - 1]);
+                    let lane = if carried { mode.window_lane().unwrap_or(0) } else { 0 };
+                    let first_index = (1i64 << (tree_depth - 2)) - 1;
+                    let k = 6 - table.offset as i64 + 4 * first_index - lane as i64;
+                    let flow = self.config.spec.packet_records.iter()
+                        .any(|r| r.depth == tree_depth - 2 && r.continue_pointer_flow);
+                    if flow {
+                        // K - 2b - b' as a select tree over four constants (bits are 1 on the left).
+                        let [c0, c1, c2, c3] = [k, k - 1, k - 2, k - 3].map(|c| self.v_constant(c));
+                        let right_first = self.emit.emit_vselect(second, c1, c0);
+                        let left_first = self.emit.emit_vselect(second, c3, c2);
+                        let offset = self.emit.emit_vselect(first, left_first, right_first);
+                        self.emit.set_next_var_type(VarType::Address);
+                        self.emit.emit_valu(Opcode::Add, record_address, offset)
+                    } else {
+                        let tail = self.v_constant(k);
+                        let tail = self.emit.emit_valu(Opcode::Sub, tail, second);
+                        let minus_two = self.v_constant(-2);
+                        let head = self.emit.emit_fma(first, minus_two, record_address);
+                        self.emit.set_next_var_type(VarType::Address);
+                        self.emit.emit_valu(Opcode::Add, head, tail)
+                    }
                 } else if let Some((prior, depth, _, terms)) =
                     packet_reuse.as_ref().filter(|(_, _, prefix, _)| carried && g < *prefix && visit.is_none() && self.config.spec.in_family(g))
                 {
