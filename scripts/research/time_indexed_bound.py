@@ -60,6 +60,8 @@ CAP = {"valu": 6, "alu": 12, "load": 2, "store": 2, "flow": 1}
 def ops_with_alternatives(d):
     """[(id, deps [(pred, lat)], alts [ {engine: slots} ])] for the SSA ops of a scheduler JSON."""
     ssa = {o["id"]: o for o in d.get("ssa_ops") or [] if o["engine"] != "barrier"}
+    if any(op.get("vector_const_alternatives") for op in ssa.values()):
+        raise ValueError("the time-indexed model does not represent vector-constant alternatives")
     opts = d.get("run_options") or {}
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
     shiftable = {i for i, o in ssa.items() if shift_on and o["engine"] == "valu" and o["opcode"] in SHIFTABLE_OPCODES}

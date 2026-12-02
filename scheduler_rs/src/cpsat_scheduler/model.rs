@@ -551,6 +551,9 @@ pub fn schedule_ssa_cpsat(
         initial_live.is_none() && live_out_vregs.is_none() && window.is_none(),
         const_choice_mode == ConstChoiceMode::Optimize,
     )?;
+    if !vc_plan.sites.is_empty() && tuning.makespan_lower_bound.is_some() {
+        return Err("a certified makespan lower bound cannot be used with vector-constant alternatives".into());
+    }
     let vc_relaxed: Vec<SsaOp>;
     let bounds_ops: &[SsaOp] = if vc_plan.sites.is_empty() {
         ops

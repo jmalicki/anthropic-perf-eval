@@ -749,9 +749,21 @@ mod cpsat_tests {
         assert!(result.vector_const_resolution.alternative_taken.contains(&broadcast));
         assert!(!result.vector_const_resolution.absent_roots.contains(&root));
         assert!(matches!(
-            result.const_choice_encoding[&derived],
-            ConstChoiceEncoding::AluDerive(info) if info.left_op_id == root && info.right_op_id == root
+            result.const_choice_encoding.get(&derived),
+            Some(ConstChoiceEncoding::AluDerive(info)) if info.left_op_id == root && info.right_op_id == root
         ));
+    }
+
+    #[test]
+    fn rejects_a_certified_floor_for_a_graph_with_vector_constant_offers() {
+        use crate::cpsat_scheduler::config::CertifiedLowerBound;
+
+        let (ops, _) = program(&[1], true);
+        let mut config = SsaCpsatConfig::default();
+        config.tuning.makespan_lower_bound =
+            Some(CertifiedLowerBound { value: 3, certificate_sha256: None, ssa_sha256: None });
+        let error = schedule_ssa_cpsat(&ops, config, SsaCpsatHints::default(), None).unwrap_err();
+        assert!(error.contains("certified makespan lower bound cannot be used with vector-constant alternatives"));
     }
 
     /// The model with offers contains the model without them: never a longer schedule.
