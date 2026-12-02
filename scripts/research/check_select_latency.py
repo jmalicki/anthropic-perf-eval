@@ -9,8 +9,9 @@ kept) and compares, op by op, with the JSON: the field ``select_result_latency``
 else the legacy proxy ``select_fma_vector_ops == 2``. Model op index k is the k-th entry of the
 JSON's ``ssa_ops`` (checked: the ``select_choice_k`` variables must be exactly the JSON's selects).
 
-Prints one verdict line per pair; exit 1 on any mismatch. A JSON whose pair passes may be used
-with ``time_indexed_bound.py --legacy-fma-field``.
+This check requires the optimized select mode. An SSA sink has no consumer rows, so its
+result latency is reported as unverified. A JSON whose pair fully passes may be used with
+``time_indexed_bound.py --legacy-fma-field``.
 
 Run: uv run python -m scripts.research.check_select_latency SCHED.json=MODEL.pb [...]
 """
@@ -29,20 +30,17 @@ def check(json_path: str, pb_path: str) -> tuple[bool, str]:
     d = json.loads(Path(json_path).read_text())
     m = cp_model_pb2.CpModelProto()
     m.ParseFromString(Path(pb_path).read_bytes())
-    names = [c.name for c in m.constraints] + [v.name for v in m.variables]
-    delayed = set()
-    chosen = set()
-    for n in names:
-        mt = re.fullmatch(r"select_fma_extra_(\d+)_(\d+)", n)
-        if mt:
-            delayed.add(int(mt.group(1)))
-        mt = re.fullmatch(r"select_choice_(\d+)", n)
-        if mt:
-            chosen.add(int(mt.group(1)))
+    delayed = {int(match[1]) for c in m.constraints if (match := re.fullmatch(r"select_fma_extra_(\d+)_(\d+)", c.name))}
+    chosen = {int(match[1]) for v in m.variables if (match := re.fullmatch(r"select_choice_(\d+)", v.name))}
     ops = d["ssa_ops"]
     sel = {k for k, o in enumerate(ops) if o["opcode"] == "select_choice"}
+    if sel and not chosen:
+        return False, "UNVERIFIED: model has no select_choice variables; use --select-choice optimize"
     if sel != chosen:
-        return False, f"select positions differ from the model's select_choice vars ({len(sel)} vs {len(chosen)})"
+        return (
+            False,
+            f"MISMATCH: select positions differ from the model's select_choice vars ({len(sel)} vs {len(chosen)})",
+        )
 
     def lat2(o):
         if "select_result_latency" in o:
@@ -51,11 +49,19 @@ def check(json_path: str, pb_path: str) -> tuple[bool, str]:
 
     two = {k for k in sel if lat2(ops[k])}
     src = "select_result_latency" if all("select_result_latency" in ops[k] for k in sel) else "legacy proxy"
-    ok = two == delayed
-    return ok, (
-        f"selects {len(sel)}, latency 2 in JSON ({src}) {len(two)}, in model {len(delayed)}: "
-        + ("MATCH" if ok else f"MISMATCH json-only {sorted(two - delayed)[:5]} model-only {sorted(delayed - two)[:5]}")
-    )
+    reader_deps = {p for o in ops if o.get("engine") != "barrier" for p in o.get("dep_ids", ())}
+    observed = {k for k in sel if ops[k]["id"] in reader_deps} | delayed
+    mismatch = (two ^ delayed) & observed
+    unseen = sel - observed
+    summary = f"selects {len(sel)}, latency 2 in JSON ({src}) {len(two)}, in model consumer rows {len(delayed)}"
+    if mismatch:
+        return (
+            False,
+            f"{summary}: MISMATCH json-only {sorted(two & mismatch)[:5]} model-only {sorted(delayed & mismatch)[:5]}",
+        )
+    if unseen:
+        return False, f"{summary}: UNVERIFIED for {len(unseen)} selects without consumer rows {sorted(unseen)[:5]}"
+    return True, f"{summary}: MATCH"
 
 
 def main(argv=None) -> int:

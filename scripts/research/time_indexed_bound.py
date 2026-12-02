@@ -672,15 +672,21 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
     return out
 
 
-def schedule_point_violations(d, ops, max_report=10):
-    """Check that the JSON's own schedule is a point of the relaxation's edge rows.
+def schedule_point_violations(d, ops, max_report=None):
+    """Check precedence and the makespan window for the schedule's recorded issue times.
 
-    Each SSA op's issue times: its ``cycle``, or its 8 lane cycles when it was shifted
-    (``shifted_alu_cycles``). Row Y[c,t] <= Y[p,t-l] must hold at every t. A violation means
-    the relaxation is not valid for that schedule (a latency or alternative modelled wrongly).
+    The lowered vselect or multiply_add identifies the form of a SelectChoice. If the form
+    is absent, check unconditional edges at the minimum latency over potential forms and
+    skip form-specific edges. This diagnostic does not check capacity or scratch rows.
     """
     lanes = {int(k): v for k, v in (d.get("shifted_alu_cycles") or {}).items()}
     ssa = {o["id"]: o for o in d.get("ssa_ops") or []}
+    forms = {"vselect": 0, "multiply_add": 1}
+    chosen = {
+        o["from_select_choice"]: forms[o["opcode"]]
+        for o in d.get("ops") or []
+        if o.get("from_select_choice") is not None and o.get("opcode") in forms
+    }
 
     def times(i):
         if i in lanes and len(lanes[i]) == 8:
@@ -691,22 +697,33 @@ def schedule_point_violations(d, ops, max_report=10):
     def frac_by(ts, t):
         return sum(1 for x in ts if x <= t) / len(ts)
 
+    possible = {
+        i: [alts[chosen[i]]] if i in chosen and ssa[i]["opcode"] == "select_choice" else alts for i, _, alts in ops
+    }
+    horizon = d.get("total_cycles")
     bad = []
     for i, deps, _ in ops:
         ti = times(i)
         if ti is None:
             continue
+        if len(possible[i]) == 1:
+            deps = [*deps, *possible[i][0].get("_after", ())]
+        if horizon is not None:
+            slot = max(ti) + min(a.get("_slot_offset", 0) for a in possible[i])
+            if slot >= horizon:
+                bad.append({"kind": "horizon", "op": i, "slot_cycle": slot, "horizon": horizon})
         for p, lat in deps:
             tp = times(p)
             if tp is None:
                 continue
+            lat = min(max(lat, a.get("_lat", lat)) for a in possible[p])
             for t in sorted(set(ti)):
                 if frac_by(ti, t) > frac_by(tp, t - lat) + 1e-9:
-                    bad.append({"op": i, "pred": p, "lat": lat, "t": t, "op_times": ti, "pred_times": tp})
+                    bad.append(
+                        {"kind": "precedence", "op": i, "pred": p, "lat": lat, "t": t, "op_times": ti, "pred_times": tp}
+                    )
                     break
-            if len(bad) >= max_report:
-                return bad
-    return bad
+    return bad[:max_report]
 
 
 def readers_of(d):
@@ -820,10 +837,15 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
     d = json.loads(Path(a.schedule_json).read_text())
-    bad = (
-        [] if a.no_check else schedule_point_violations(d, ops_with_alternatives(d, a.fma_latency, a.legacy_fma_field))
-    )
-    print(f"  schedule's own point violates {len(bad)} edge rows" + (f": {bad[:3]}" if bad else ""))
+    ops = ops_with_alternatives(d, a.fma_latency, a.legacy_fma_field)
+    bad = None if a.no_check else schedule_point_violations(d, ops)
+    if bad is None:
+        print("  schedule-point check skipped")
+    else:
+        print(
+            f"  schedule-point check found {len(bad)} precedence or horizon violations"
+            + (f": {bad[:3]}" if bad else "")
+        )
     res = lp_bound(
         d,
         a.start,
@@ -837,11 +859,10 @@ def main(argv=None):
     )
     res["fma_latency"] = a.fma_latency
     res["legacy_fma_field"] = a.legacy_fma_field
-    res["ssa_sha256"] = graph_sha256(ops_with_alternatives(d, a.fma_latency, a.legacy_fma_field))
-    res["schedule_point_violations"] = len(bad)
+    res["ssa_sha256"] = graph_sha256(ops)
+    res["schedule_point_violations"] = None if bad is None else len(bad)
     res["schedule_cycles"] = d.get("total_cycles")
     if a.integer and (res["lp_bound"] is not None or (a.feasibility and a.horizon)):
-        ops = ops_with_alternatives(d, a.fma_latency, a.legacy_fma_field)
         head, tail, _ = heads_tails(ops)
         horizon = a.horizon or res["schedule_cycles"] or res["lp_bound"] + 30
         r = ip_solve(ops, head, tail, horizon, a.dtime, a.workers, minimize=not a.feasibility, lb=res["lp_bound"] or 0)

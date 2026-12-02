@@ -29,8 +29,9 @@ outside and injected.
   with lane-wise precedence, minimum latencies except the multiply-add path of a select without a
   precomputed delta (2 cycles, `--fma-latency`, which the bound stage passes), scratch ignored).
   The two-cycle form charges VALU at issue + 1, when its multiply-add executes. This accounts for
-  shared subtracts that can issue earlier. Checked on each benchmark instance's own schedule
-  (`schedule_point_violations`: 0). Not machine-proved for the model as a whole.
+  shared subtracts that can issue earlier. The schedule-point diagnostic checks precedence and
+  the horizon for each recorded issue time and chosen encoding. It reports zero violations
+  on the benchmark schedules. The projection has no machine proof for the model as a whole.
 - **Checked at run time:** the certificate is for the op graph this build scheduled (digest of ops,
   dependencies with latencies and alternatives, including the slot offset); otherwise the generator stops.
 - **Measured:** GLOP's LP bound values and times. All bounds are for the emitted ops (an emission), never

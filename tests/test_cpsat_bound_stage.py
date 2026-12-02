@@ -213,6 +213,7 @@ def test_select_latency_safe_default():
 
 @pytest.mark.parametrize("fma_latency", [False, True])
 def test_bound_uses_exported_select_dependencies(tmp_path, fma_latency):
+    from generate_ssa_kernel import check_bound_applies
     from scripts.research.time_indexed_bound import graph_sha256, ops_with_alternatives, readers_of
 
     # Op 1 is a predecessor of the true arm (op 2), but the multiply-add reads
@@ -245,6 +246,14 @@ def test_bound_uses_exported_select_dependencies(tmp_path, fma_latency):
     path = tmp_path / "input.json"
     out = tmp_path / "bound.json"
     path.write_text(json.dumps(sched))
+    # An old plain certificate treated the true arm as a hard dependency.
+    old_sched = json.loads(path.read_text())
+    for key in ("vselect_only_deps", "fma_only_deps"):
+        del old_sched["ssa_ops"][3][key]
+    stale = graph_sha256(ops_with_alternatives(old_sched))
+    with pytest.raises(SystemExit, match="the bound does not apply"):
+        check_bound_applies({"value": 4, "ssa_sha256": stale}, str(path))
+
     args = ["-m", "scripts.research.time_indexed_bound", str(path), "--stop", "3", "--json", str(out)]
     _run([*args, "--fma-latency"] if fma_latency else args)
     assert json.loads(out.read_text())["lp_bound"] == 3
@@ -255,6 +264,74 @@ def test_bound_uses_exported_select_dependencies(tmp_path, fma_latency):
     hard = ops_with_alternatives(sched, fma_latency)
     assert hard[3] == (3, [(2, 1)], [{"flow": 1}, {"valu": 1}])
     assert graph_sha256(hard) != graph_sha256(ops)
+
+
+def test_schedule_point_check_uses_selected_encoding():
+    from scripts.research.time_indexed_bound import schedule_point_violations
+
+    ops = [
+        (0, [], [{"valu": 1}]),
+        (1, [], [{"flow": 1, "_after": ((0, 1),)}, {"valu": 1, "_lat": 2, "_slot_offset": 1}]),
+        (2, [(1, 1)], [{"store": 1}]),
+    ]
+    selected = {"from_select_choice": 1, "opcode": "multiply_add"}
+    sched = {
+        "ssa_ops": [
+            {"id": 0, "opcode": "+", "cycle": 1},
+            {"id": 1, "opcode": "select_choice", "cycle": 0},
+            {"id": 2, "opcode": "vstore", "cycle": 1},
+        ],
+        "ops": [selected],
+        "total_cycles": 2,
+    }
+    bad = schedule_point_violations(sched, ops)
+    assert [(b["op"], b["pred"], b["lat"]) for b in bad] == [(2, 1, 2)]
+
+    selected["opcode"] = "vselect"
+    bad = schedule_point_violations(sched, ops)
+    assert [(b["op"], b["pred"], b["lat"]) for b in bad] == [(1, 0, 1)]
+
+    # A delayed sink must fit its physical slot before the makespan ends.
+    selected["opcode"] = "multiply_add"
+    sched["ssa_ops"][1]["cycle"] = 1
+    assert schedule_point_violations(sched, ops[:2]) == [{"kind": "horizon", "op": 1, "slot_cycle": 2, "horizon": 2}]
+
+
+def test_select_latency_cross_check_marks_sinks_unverified(tmp_path):
+    _run(
+        [
+            "-c",
+            """
+import json
+import sys
+from pathlib import Path
+
+from ortools.sat import cp_model_pb2
+from scripts.research.check_select_latency import check
+
+schedule, model = map(Path, sys.argv[1:])
+ops = [{"id": 17, "opcode": "select_choice", "select_result_latency": 2, "dep_ids": []}]
+proto = cp_model_pb2.CpModelProto()
+proto.variables.add(name="select_choice_0")
+schedule.write_text(json.dumps({"ssa_ops": ops}))
+model.write_bytes(proto.SerializeToString())
+assert "UNVERIFIED" in check(str(schedule), str(model))[1]
+
+ops.append({"id": 99, "opcode": "store", "dep_ids": [17]})
+schedule.write_text(json.dumps({"ssa_ops": ops}))
+assert "MISMATCH" in check(str(schedule), str(model))[1]
+proto.constraints.add(name="select_fma_extra_0_1")
+model.write_bytes(proto.SerializeToString())
+assert check(str(schedule), str(model))[0]
+
+proto.ClearField("variables")
+model.write_bytes(proto.SerializeToString())
+assert "use --select-choice optimize" in check(str(schedule), str(model))[1]
+""",
+            str(tmp_path / "schedule.json"),
+            str(tmp_path / "model.pb"),
+        ]
+    )
 
 
 def test_bound_charges_two_cycle_select_at_multiply_add_cycle():
