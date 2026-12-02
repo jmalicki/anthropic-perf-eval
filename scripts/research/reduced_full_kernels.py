@@ -46,12 +46,13 @@ def shallow_providers(schedule):
             for (rnd, depth), groups in providers.items()]
 
 
-def run(out, height, batch, rounds, mode, *, seeds=SEEDS):
-    stem = f'h{height}-b{batch}-r{rounds}-{mode}'
+def run(out, height, batch, rounds, mode, *, seeds=SEEDS, scheduler_args=None):
+    """scheduler_args: generator flags that replace --use-greedy (e.g. a CP-SAT configuration)."""
+    stem = f'h{height}-b{batch}-r{rounds}-{mode}' + ('-cpsat' if scheduler_args else '')
     kernel, ssa = out / f'{stem}.kernel.json', out / f'{stem}.ssa.json'
     args = [sys.executable, 'generate_ssa_kernel.py', '--forest-height', str(height), '--n-nodes',
             str((1 << (height + 1)) - 1), '--batch-size', str(batch), '--rounds', str(rounds),
-            '--use-greedy', '--execution-contract', 'graded', '--values-only', '--merge-hash-stages',
+            *(scheduler_args or ['--use-greedy']), '--execution-contract', 'graded', '--values-only', '--merge-hash-stages',
             '--index-form', 'mirrored', '--cached-select', 'bits-flow', '--select-bit-source', 'path']
     visits = list(shallow_visits(height, rounds))
     if mode == 'twobit':
@@ -60,7 +61,9 @@ def run(out, height, batch, rounds, mode, *, seeds=SEEDS):
         if not visits:
             return {'status': 'refused', 'last_error': 'no complete D3/D4 visit'}
         args += ['--shallow-packet-groups', *([str(batch // VLEN)] * len(visits))]
-    args += ['--validate', '--output-json', str(ssa), '--save-kernel', str(kernel), '-q']
+    args += ['--validate', '--output-json', str(ssa), '--save-kernel', str(kernel)]
+    if not scheduler_args:
+        args.append('-q')  # CP-SAT runs keep the solver log ({stem}.log) for model size and dtime
     process = subprocess.run(args, capture_output=True, text=True)
     (out / f'{stem}.log').write_text(process.stdout + process.stderr)
     if process.returncode:
@@ -96,6 +99,7 @@ def run(out, height, batch, rounds, mode, *, seeds=SEEDS):
             'peak_live_scratch_words': schedule.get('peak_live_words'),
             'allocated_scratch_words': max_addr + 1 if max_addr is not None else None,
             'dataflow_proved': True, 'reference_passed': True, 'write_frame_passed': True,
+            'schedule_cycles': schedule.get('total_cycles'), 'lb_cycles': schedule.get('lb_cycles'),
             'kernel': kernel.name, 'ssa': ssa.name}
 
 
