@@ -2360,18 +2360,15 @@ mod ssa_tests {
         assert!(matches!(result, Ok(Some(_))), "CP-SAT should find a solution: {:?}", result.err());
     }
 
-    /// A select that reads a value only as its precomputed delta reads it only on the
-    /// multiply-add path (address assignment counts it only there). The delta here is read
-    /// early by `base + delta` and then only by a select that waits for a 6-op condition chain:
-    /// on the vselect path it dies after the add, on the multiply-add path it lives until the
-    /// select. The smallest feasible budget is 24 words on the vselect path (32 when the delta
-    /// was counted there too), 40 on the multiply-add path, and 24 with `Optimize`;
-    /// the vselect schedule gets addresses within that budget. Before, the model counted the
-    /// delta on both paths (16-round path kernel: 48 words more than the allocator; BUGS.md).
+    /// The select waits for a 6-op condition chain. On the vselect path, the delta dies after
+    /// `base + delta` and the true arm lives until the select. On the multiply-add path, the
+    /// delta lives until the select and the true arm is dead after its write. Both forms get
+    /// addresses within the smallest budget the model finds (24 and 32 words, respectively).
     #[cfg(feature = "cpsat")]
     #[test]
     fn test_ssa_cpsat_delta_read_only_on_the_multiply_add_path() {
         use crate::address_assign::{assign_addresses, AddressAssignConfig};
+        use crate::types::SelectChoiceEncoding;
 
         let mut emit = SsaEmitContext::new();
         let k = emit.emit_const(3);
@@ -2414,16 +2411,23 @@ mod ssa_tests {
         );
         // vselect: cond chain, base, true_val (24 words); the delta dies after the add.
         // Counting the delta on the vselect path too gave 32.
-        assert_eq!((vselect, fma, optimize), (24, 40, 24));
+        // FMA: cond chain, base, delta and the select output or dead true arm (32 words).
+        assert_eq!((vselect, fma, optimize), (24, 32, 24));
 
-        let solution = solve(SelectChoiceMode::ForceVselect, vselect).unwrap();
-        let mut scheduled = emit.ops.clone();
-        for (op, &c) in scheduled.iter_mut().zip(&solution.cycle_assignments) {
-            op.cycle = c;
+        for (mode, budget) in [(SelectChoiceMode::ForceVselect, vselect), (SelectChoiceMode::ForceFma, fma)] {
+            let solution = solve(mode, budget).unwrap();
+            let mut scheduled = emit.ops.clone();
+            for (op, &c) in scheduled.iter_mut().zip(&solution.cycle_assignments) {
+                op.cycle = c;
+            }
+            let select_fma_ops = solution.select_choice_encoding
+                .iter()
+                .filter_map(|(&id, encoding)| matches!(encoding, SelectChoiceEncoding::Fma).then_some(id))
+                .collect();
+            let config = AddressAssignConfig { budget: budget + 1, select_fma_ops, ..Default::default() };
+            let assigned = assign_addresses(&scheduled, &config).unwrap();
+            assert!(!assigned.budget_exceeded, "{mode:?}: max_addr {} with {budget} assignable words", assigned.max_addr);
         }
-        let config = AddressAssignConfig { budget: vselect + 1, ..Default::default() };
-        let assigned = assign_addresses(&scheduled, &config).unwrap();
-        assert!(!assigned.budget_exceeded, "max_addr {} with {} assignable words", assigned.max_addr, vselect);
     }
 
     /// `capacity_valu` must count one VALU op for a select whose delta is precomputed

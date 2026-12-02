@@ -2396,11 +2396,17 @@ pub fn schedule_ssa_cpsat(
         // read only through a vector-group alias have no direct reader at all.
         let scratch_readers =
             scratch_readers_by_vreg(ops, &vreg_def_op, hints.vector_group_lanes);
-        // Selects that read a value only as their delta keep it live only on the multiply-add
-        // path (`delta_only_readers`).
         // Selects that read a value on one form only (the delta on the multiply-add form, the
         // true arm on the vselect form) keep it live only when that form is taken.
         let one_form = one_form_readers(ops, &vreg_def_op, hints.vector_group_lanes);
+        let always_reads = |vreg, reader: usize| match one_form.get(&(vreg, reader)) {
+            None => true,
+            Some(&on_fma) => match times[reader].fma_path() {
+                Some(FmaPath::Chosen(_)) => false,
+                Some(FmaPath::Always) => on_fma,
+                Some(FmaPath::Never) | None => !on_fma,
+            },
+        };
         let hinted_fma = |idx: usize| {
             ops[idx].opcode == Opcode::SelectChoice
                 && match select_choice_mode {
@@ -2419,22 +2425,33 @@ pub fn schedule_ssa_cpsat(
                     .unwrap_or(cycle),
             )
         };
-        // Cycle after the last read by reader `idx` under the greedy hint (None without hints).
-        let hinted_read_end = |idx: usize| -> Option<i32> {
-            // Dead stores have no hint (cycle -1): they do not contribute to the hinted end.
+        let hinted_exec_end = |idx: usize| -> Option<i32> {
             let cycle = greedy_hints?.get(idx).copied().filter(|c| *c >= 0)?;
-            Some(cycle + 1 + i32::from(hinted_fma(idx)))
+            Some(
+                hinted_lanes(ops[idx].id)
+                    .and_then(|lanes| lanes.iter().copied().max())
+                    .unwrap_or(cycle),
+            )
         };
-        // Hinted end of each value's interval: the latest hinted read end over all readers.
+        // Dead stores have no cycle hint and do not contribute to the hinted end.
+        let hinted_read_end = |idx: usize| Some(hinted_exec_end(idx)? + 1 + i32::from(hinted_fma(idx)));
+        // Mirror the interval's max over active read ends and, when every read can disappear,
+        // the end of the dead value's write slot. Use the same end for the size and pool hints.
         let hinted_live_end: HashMap<VReg, i32> = scratch_readers
             .iter()
-            .filter_map(|(vreg, readers)| {
+            .filter_map(|(&vreg, readers)| {
+                let dead_end = if readers.iter().any(|&r| always_reads(vreg, r)) {
+                    None
+                } else {
+                    vreg_def_op.get(&vreg).and_then(|&d| hinted_exec_end(d)).map(|c| c + 2)
+                };
                 readers
                     .iter()
-                    .filter(|&&r| one_form.get(&(*vreg, r)).map_or(true, |&on_fma| hinted_fma(r) == on_fma))
+                    .filter(|&&r| one_form.get(&(vreg, r)).map_or(true, |&on_fma| hinted_fma(r) == on_fma))
                     .filter_map(|&r| hinted_read_end(r))
+                    .chain(dead_end)
                     .max()
-                    .map(|e| (*vreg, e))
+                    .map(|e| (vreg, e))
             })
             .collect();
         // `vreg_last_use` stays as the representative reader (latest in the hint) for segment
@@ -2617,19 +2634,15 @@ pub fn schedule_ssa_cpsat(
                 } else if readers.len() > 1 || !delta_only_here.is_empty() {
                     // Several readers: the value is live until the last of them has read it.
                     // A shifted reader reads at its lane cycles, so use its completion cycle.
-                    // A select that reads the value only as its delta reads it only on the
-                    // multiply-add path: its term is that path's read end when the path is
-                    // taken and 0 otherwise (`delta_only_readers`).
+                    // A one-form reader contributes its read end on that form and 0 otherwise.
                     let end_var = model.new_int_var_with_name(
                         [(0, horizon + 2)],
                         format!("live_end_{}", vreg.id),
                     );
                     let mut read_ends: Vec<LinearExpr> = Vec::with_capacity(readers.len() + 1);
-                    let mut unconditional = false;
                     for &r in readers {
                         let Some(&(_, on_fma)) = delta_only_here.iter().find(|(x, _)| *x == r) else {
                             read_ends.push(times[r].last_read_end());
-                            unconditional = true;
                             continue;
                         };
                         // Read on one form only: the delta on the multiply-add form (`on_fma`),
@@ -2643,7 +2656,6 @@ pub fn schedule_ssa_cpsat(
                             Some(FmaPath::Always) => {
                                 if on_fma {
                                     read_ends.push(times[r].last_read_end_on_path(true));
-                                    unconditional = true;
                                 }
                             }
                             Some(FmaPath::Chosen(fma)) => {
@@ -2667,12 +2679,11 @@ pub fn schedule_ssa_cpsat(
                             Some(FmaPath::Never) | None => {
                                 if !on_fma {
                                     read_ends.push(times[r].last_read_end_on_path(false));
-                                    unconditional = true;
                                 }
                             }
                         }
                     }
-                    if !unconditional {
+                    if !readers.iter().any(|&r| always_reads(*vreg, r)) {
                         // Every read may vanish. The allocator then holds the value as a dead
                         // value over [last write, last write + 1] (8 words in the write slot of
                         // its last write); `+ 2` keeps that slot on the phase timeline, where an

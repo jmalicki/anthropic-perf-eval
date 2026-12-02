@@ -1072,9 +1072,9 @@ impl SsaEmitContext {
     /// (e.g. two tree-node constants selected by every group).
     /// FMA path: `cond * delta + base` (1 VALU op). vselect path: `vselect(cond, true_val, base)`.
     ///
-    /// `true_val` must be defined as `base + delta`: dependencies are computed from the
-    /// operands only, so the delta's producer is ordered before this op through `true_val`,
-    /// and the FMA lowering equals the select only for that delta.
+    /// `true_val` must be defined as `base + delta` for the FMA lowering to equal the vselect.
+    /// CP-SAT orders each form after the inputs that it reads. The greedy scheduler orders
+    /// the delta through its use in the true arm.
     ///
     /// # Arguments
     /// * `cond` - 0/1 condition vector.
