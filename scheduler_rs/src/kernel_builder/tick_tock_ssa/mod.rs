@@ -1440,6 +1440,8 @@ impl SsaTickTockKernelBuilder {
                     .map(|&i| {
                         let mut op = ctx.ops[i].clone();
                         op.dep_ids.retain(|id| segment_op_ids.contains(id));
+                        op.vselect_only_deps.retain(|id| segment_op_ids.contains(id));
+                        op.fma_only_deps.retain(|id| segment_op_ids.contains(id));
                         // Memory edges from an earlier section hold already: sections are
                         // placed one after another (`section_offset`), so the source runs
                         // in an earlier cycle than any op of this one.
