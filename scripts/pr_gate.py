@@ -30,8 +30,7 @@ output of this script replaces that verdict.
 --wait     block until no required check is pending (polls every --interval seconds, at least
            60), then print the verdict once. Meant for `run_in_background`.
 --merge    merge, only if the gate passes and --reviewer-verdict-for names the reviewer's
-           SAFE TO MERGE head: it must equal the current head, or the commits since it must be
-           a pure rebase (range-diff identical, so the reviewed change is unchanged). Runs
+           SAFE TO MERGE head: it must equal the current head. Runs
            `gh pr ready` (if draft) and `gh pr merge N --squash|--merge --match-head-commit
            <head>`; never --delete-branch, never --admin. Prints `MERGED #N <head> -> <merge commit>`.
 
@@ -49,6 +48,12 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
+
+HOST = "github.com"
+REPO = "jmalicki/anthropic-perf-eval"
+GH_REPO = f"{HOST}/{REPO}"
+ORIGIN_URLS = {f"https://{GH_REPO}", f"ssh://git@{GH_REPO}", f"git@{HOST}:{REPO}"}
 
 REQUIRED = {
     "Lint": "Lint (ruff, ty, format)",
@@ -76,6 +81,12 @@ class Shell:
         p = subprocess.run(cmd, cwd=self.cwd, capture_output=True, text=True)
         return p.returncode, p.stdout if p.returncode == 0 else p.stdout + p.stderr
 
+    def pr_command(self, operation: str, number: int, *args: str) -> list[str]:
+        return ["gh", "pr", operation, str(number), "--repo", GH_REPO, *args]
+
+    def api(self, endpoint: str):
+        return self.json(["gh", "api", f"repos/{REPO}/{endpoint}", "--hostname", HOST, "--method", "GET"])
+
     def json(self, cmd: list[str]):
         code, out = self.run(cmd)
         if code != 0:
@@ -86,8 +97,7 @@ class Shell:
 def _seconds(start: str | None, end: str | None) -> float | None:
     if not start or not end:
         return None
-    fmt = "%Y-%m-%dT%H:%M:%SZ"
-    return time.mktime(time.strptime(end, fmt)) - time.mktime(time.strptime(start, fmt))
+    return (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
 
 
 def _dur(seconds: float | None) -> str:
@@ -143,7 +153,7 @@ def evaluate_ci(check_runs: list[dict], deep: bool) -> CiResult:
 
 def failed_step(sh: Shell, job_id: int) -> str:
     try:
-        job = sh.json(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}"])
+        job = sh.api(f"actions/jobs/{job_id}")
     except (RuntimeError, ValueError):
         return "?"
     steps = [s["name"] for s in job.get("steps", []) if (s.get("conclusion") or "") == "failure"]
@@ -183,6 +193,8 @@ def _normalised_patch(text: str) -> list[str]:
 
 def review_delta(sh: Shell, reviewed: str, head: str) -> tuple[str, bool]:
     """(one line, pure) describing head against the reviewed head; pure = reviewed change unchanged."""
+    if not re.fullmatch(r"[a-fA-F0-9]{7,40}", reviewed):
+        return "reviewed head must be a commit SHA", False
     code, full = sh.run(["git", "rev-parse", "--verify", "--quiet", f"{reviewed}^{{commit}}"])
     if code != 0:
         sh.run(["git", "fetch", "-q", "origin", reviewed])
@@ -233,10 +245,14 @@ class Report:
 
 
 def gate(sh: Shell, number: int, reviewed_head: str | None = None) -> Report:
+    code, origin = sh.run(["git", "remote", "get-url", "origin"])
+    if code != 0 or origin.strip().removesuffix(".git") not in ORIGIN_URLS:
+        raise RuntimeError(f"origin must fetch from {GH_REPO}")
     pr = sh.json(
-        ["gh", "pr", "view", str(number), "--json",
-         "number,title,body,isDraft,baseRefName,headRefName,headRefOid,labels,state,files"]
-    )  # fmt: skip
+        sh.pr_command(
+            "view", number, "--json", "number,title,body,isDraft,baseRefName,headRefName,headRefOid,labels,state,files"
+        )
+    )
     head = pr["headRefOid"]
     labels = [lb["name"] for lb in pr.get("labels", [])]
     files = [f["path"] for f in pr.get("files", [])]
@@ -251,7 +267,7 @@ def gate(sh: Shell, number: int, reviewed_head: str | None = None) -> Report:
     if pr["baseRefName"] != "main":
         fail.append(f"base is {pr['baseRefName']}, not main (stacked: wait for the base PR)")
 
-    runs = sh.json(["gh", "api", f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100"])
+    runs = sh.api(f"commits/{head}/check-runs?per_page=100")
     ci = evaluate_ci(runs.get("check_runs", []), deep=DEEP_LABEL in labels)
     lines.append(ci.line)
     for short, job in ci.failed:
@@ -260,8 +276,9 @@ def gate(sh: Shell, number: int, reviewed_head: str | None = None) -> Report:
     wait += ci.pending
 
     fetch_code, fetch_out = sh.run(
-        ["git", "fetch", "-q", "origin", "main", f"+pull/{number}/head:refs/remotes/pr/{number}"]
-    )
+        ["git", "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main",
+         f"+refs/pull/{number}/head:refs/remotes/pr/{number}"]
+    )  # fmt: skip
     if fetch_code != 0:
         fail.append(f"git fetch failed: {fetch_out.strip()[:120]}")
     else:
@@ -269,15 +286,15 @@ def gate(sh: Shell, number: int, reviewed_head: str | None = None) -> Report:
         _, main = sh.run(["git", "rev-parse", "origin/main"])
         if fetched.strip() != head:
             wait.append(f"head moved during the check ({fetched.strip()[:8]})")
-        code, out = sh.run(
-            ["git", "merge-tree", "--write-tree", "--name-only", "origin/main", f"refs/remotes/pr/{number}"]
-        )
-        if code == 0:
-            lines.append(f"merge clean onto origin/main {main.strip()[:8]}")
         else:
-            conflicted = [x for x in out.split("\n\n")[0].splitlines()[1:] if x.strip()]
-            lines.append(f"merge CONFLICTS onto origin/main {main.strip()[:8]}: {', '.join(conflicted[:6]) or '?'}")
-            fail.append("does not merge cleanly onto main (rebase)")
+            main = main.strip()
+            code, out = sh.run(["git", "merge-tree", "--write-tree", "--name-only", main, head])
+            if code == 0:
+                lines.append(f"merge clean onto origin/main {main[:8]}")
+            else:
+                conflicted = [x for x in out.split("\n\n")[0].splitlines()[1:] if x.strip()]
+                lines.append(f"merge CONFLICTS onto origin/main {main[:8]}: {', '.join(conflicted[:6]) or '?'}")
+                fail.append("does not merge cleanly onto main (rebase)")
 
     found = markers(pr.get("title", ""), pr.get("body", ""), labels)
     if found:
@@ -286,7 +303,7 @@ def gate(sh: Shell, number: int, reviewed_head: str | None = None) -> Report:
     dep_state = []
     for d in deps:
         try:
-            st = sh.json(["gh", "pr", "view", str(d), "--json", "state"])["state"]
+            st = sh.json(sh.pr_command("view", d, "--json", "state"))["state"]
         except (RuntimeError, ValueError, KeyError):
             st = "UNKNOWN"
         dep_state.append(f"#{d} {st.lower()}")
@@ -307,21 +324,20 @@ def gate(sh: Shell, number: int, reviewed_head: str | None = None) -> Report:
 
 
 def do_merge(sh: Shell, number: int, report: Report, verdict_for: str) -> tuple[int, str]:
-    """Merge after a PASS whose reviewed head is the head or a pure rebase of it."""
+    """Merge after a PASS and an independent verdict for the exact head."""
     if report.verdict != "PASS":
         return 1, "NOT MERGED: the gate did not pass"
-    line, pure = review_delta(sh, verdict_for, report.head)
-    if not pure or line.startswith("since reviewed"):
-        return 1, f"NOT MERGED: reviewer verdict is for {verdict_for[:8]}, head {report.head[:8]} ({line})"
+    if verdict_for != report.head:
+        return 1, f"NOT MERGED: reviewer verdict is for {verdict_for[:8]}, head {report.head[:8]}"
     if report.draft:
-        code, out = sh.run(["gh", "pr", "ready", str(number)])
+        code, out = sh.run(sh.pr_command("ready", number))
         if code != 0:
             return 1, f"NOT MERGED: gh pr ready failed: {out.strip()[:200]}"
     method = "--merge" if report.merge_commit else "--squash"
-    code, out = sh.run(["gh", "pr", "merge", str(number), method, "--match-head-commit", report.head])
+    code, out = sh.run(sh.pr_command("merge", number, method, "--match-head-commit", report.head))
     if code != 0:
         return 1, f"NOT MERGED: gh pr merge failed: {out.strip()[:200]}"
-    st = sh.json(["gh", "pr", "view", str(number), "--json", "state,mergeCommit"])
+    st = sh.json(sh.pr_command("view", number, "--json", "state,mergeCommit"))
     merged = (st.get("mergeCommit") or {}).get("oid", "")
     if st.get("state") != "MERGED":
         return 1, f"NOT MERGED: state {st.get('state')} after gh pr merge"

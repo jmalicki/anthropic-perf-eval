@@ -31,6 +31,6 @@ Exit status: 0 PASS, 1 FAIL (or merge refused), 3 WAIT. `--wait` polls every `--
 
 ## Merging
 
-`--merge` runs only after PASS and only with `--reviewer-verdict-for SHA`: the head the independent reviewer gave SAFE TO MERGE. That SHA must be the current head, or the head must be a pure rebase of it. A fix-only push needs the shepherd's own per-hunk check (or the reviewer's re-check) before its head is passed here. It runs `gh pr ready` if draft, then `gh pr merge N --squash|--merge --match-head-commit <head>`, and prints `MERGED #N <head> -> <merge commit>`. It never passes `--delete-branch` or `--admin`.
+`--merge` runs only after PASS and only with `--reviewer-verdict-for SHA`: the head the independent reviewer gave SAFE TO MERGE. Pass the full current head SHA. A new head requires an updated independent verdict. The gate pins its GitHub operations to `github.com/jmalicki/anthropic-perf-eval` and checks the checkout's fetch origin. It runs `gh pr ready` if draft, then `gh pr merge N --squash|--merge --match-head-commit <head>`, and prints `MERGED #N <head> -> <merge commit>`. It never passes `--delete-branch` or `--admin`.
 
 The script never reviews. A PASS says the mechanics hold. It does not say the change is correct, and it cannot replace the independent reviewer.

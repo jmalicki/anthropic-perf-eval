@@ -1,6 +1,6 @@
 """Tests for scripts/pr_gate.py (the mechanical merge gate).
 
-`gh` is mocked from JSON recorded from this repository's real PRs (tests/fixtures/pr_gate/).
+Mocked `gh` responses use a recorded #315 check list plus crafted failure cases.
 `git` runs for real on a throwaway origin + clone in tmp_path, so fetch, merge-tree and
 range-diff behave as they do on the shepherd's checkout. No network, no Rust extension.
 """
@@ -85,9 +85,16 @@ class FakeShell(pg.Shell):
         self.dep_states = {}
 
     def run(self, cmd):
+        if cmd == ["git", "remote", "get-url", "origin"]:
+            return 0, f"git@{pg.HOST}:{pg.REPO}.git"
         if cmd[0] != "gh":
             return super().run(cmd)
         self.gh_calls.append(cmd)
+        if cmd[1] == "pr":
+            assert cmd[4:6] == ["--repo", pg.GH_REPO]
+        else:
+            assert cmd[2].startswith(f"repos/{pg.REPO}/")
+            assert cmd[3:] == ["--hostname", pg.HOST, "--method", "GET"]
         if cmd[1:3] == ["pr", "view"] and cmd[-1] == "state,mergeCommit":
             return 0, json.dumps({"state": "MERGED" if self.merged else "OPEN", "mergeCommit": {"oid": "f" * 40}})
         if cmd[1:3] == ["pr", "view"] and cmd[-1] == "state":
@@ -206,6 +213,9 @@ def test_review_delta_pure_rebase_and_changed(tmp_path):
     report = pg.gate(sh, 7, repo.reviewed)
     assert report.verdict == "PASS" and report.rebase_pure
     assert "pure rebase of reviewed" in report.text()
+    code, message = pg.do_merge(sh, 7, report, repo.reviewed)
+    assert code == 1 and "reviewer verdict is for" in message
+    assert not sh.merged
     # A further change beyond the reviewed diff is listed by file.
     repo.write("h.txt", "new\n")
     _g(repo.work, "add", "h.txt")
@@ -235,12 +245,12 @@ def test_merge_guards_and_command(tmp_path, capsys):
     assert pg.main(["7", "--merge", "--reviewer-verdict-for", head], sh=sh) == 0
     assert f"MERGED #7 {head[:8]} -> ffffffff (squash)" in capsys.readouterr().out
     merge = [c for c in sh.gh_calls if c[1:3] == ["pr", "merge"]][0]
-    assert merge == ["gh", "pr", "merge", "7", "--squash", "--match-head-commit", head]
-    assert ["gh", "pr", "ready", "7"] in sh.gh_calls
+    assert merge == ["gh", "pr", "merge", "7", "--repo", pg.GH_REPO, "--squash", "--match-head-commit", head]
+    assert ["gh", "pr", "ready", "7", "--repo", pg.GH_REPO] in sh.gh_calls
     # A reformat PR lands as a merge commit.
     sh = FakeShell(repo.clone, head, files=[{"path": ".format-pending"}])
     assert pg.main(["7", "--merge", "--reviewer-verdict-for", head], sh=sh) == 0
-    assert [c for c in sh.gh_calls if c[1:3] == ["pr", "merge"]][0][4] == "--merge"
+    assert [c for c in sh.gh_calls if c[1:3] == ["pr", "merge"]][0][6] == "--merge"
 
 
 def test_wait_polls_until_settled(tmp_path, capsys):
@@ -259,3 +269,9 @@ def test_wait_polls_until_settled(tmp_path, capsys):
     assert sleeps == [60]  # the interval is never below 60 s
     out = capsys.readouterr().out
     assert out.count("GATE") == 1 and "GATE PASS" in out
+
+
+def test_wrong_origin_fails_before_github_calls(tmp_path):
+    sh = pg.Shell(str(Repo(tmp_path).clone))
+    with pytest.raises(RuntimeError, match="origin must fetch"):
+        pg.gate(sh, 7)

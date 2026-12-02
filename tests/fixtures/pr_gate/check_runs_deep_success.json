@@ -1,0 +1,60 @@
+{
+  "check_runs": [
+    {
+      "completed_at": "2026-12-02T01:37:27Z",
+      "conclusion": "success",
+      "id": 143133526993,
+      "name": "Python tests, deep",
+      "started_at": "2026-12-02T01:12:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-02T01:25:59Z",
+      "conclusion": "success",
+      "id": 143133526928,
+      "name": "Rust tests, deep (scheduler_rs)",
+      "started_at": "2026-12-02T01:12:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-02T01:12:04Z",
+      "conclusion": "success",
+      "id": 143133458824,
+      "name": "Deep tier needed?",
+      "started_at": "2026-12-02T01:11:58Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-02T01:12:12Z",
+      "conclusion": "success",
+      "id": 143133453015,
+      "name": "Lint (ruff, ty, format)",
+      "started_at": "2026-12-02T01:11:56Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-02T01:27:34Z",
+      "conclusion": "success",
+      "id": 143133452962,
+      "name": "Python tests, proofs, kernel builds",
+      "started_at": "2026-12-02T01:11:56Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-02T01:22:42Z",
+      "conclusion": "success",
+      "id": 143133452595,
+      "name": "Rust tests (scheduler_rs)",
+      "started_at": "2026-12-02T01:11:56Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-02T01:11:40Z",
+      "conclusion": "neutral",
+      "id": 143133336955,
+      "name": "CodeRabbit",
+      "started_at": "2026-12-02T01:11:40Z",
+      "status": "completed"
+    }
+  ]
+}
