@@ -601,7 +601,13 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
     s.parameters.interleave_search = workers > 1
     s.parameters.log_search_progress = log
     st = s.Solve(m)
-    out = {"status": s.StatusName(st), "wall": round(s.WallTime(), 1)}
+    out = {
+        "status": s.StatusName(st),
+        "wall": round(s.WallTime(), 1),
+        "dtime_used": round(s.ResponseProto().deterministic_time, 3),
+        "variables": len(m.Proto().variables),
+        "constraints": len(m.Proto().constraints),
+    }
     if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         # The relaxation's schedule: op -> [[cycle, encoding index, lanes], ...] (alternatives
         # as listed by ops_with_alternatives; lanes 8 = the whole op).
