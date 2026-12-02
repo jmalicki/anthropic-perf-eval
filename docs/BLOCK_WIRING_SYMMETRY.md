@@ -164,3 +164,34 @@ the copy's word.
 Next step (coordinator): prototype on exported protos (r3b40, r3b64) with cpsat-search before
 any Rust. Code it only if it clearly beats the H chain, or if it lets the const-alt filter
 keep the 29-group orbit at 16 rounds.
+
+## Prototype on exported protos (2026-12-02)
+
+`scripts/research/block_wiring_proto.py` and `block_wiring_run.sh` (branch
+study/block-wiring-proto) apply wiring to cpsat-search's 3-round main exports (open-dom.pb,
+gsweep-main r3b40..r3b56, levels/r3b64):
+* wiring literals and the matching;
+* conditional address precedences and scratch sizes;
+* domains made symmetric (hull) over bodies;
+* the checked group rows replaced by a chain over all bodies' vloads.
+
+Bodies (the forward cone of each value vload) are opcode-identical for every group, g0 to g2
+included: 43 ops each at 3 rounds. With the const-alt filter at 16 rounds, all 32 bodies are
+identical (308 ops each), so under wiring the filter's asymmetry stays in the setups. This is
+an opcode-sequence check only, not `check_identical`.
+
+Solves: budget 30, preset prod, 4 workers, one seed. Certified floors: cpsat-bounds'
+time-indexed LP, `levels/ti_ip_sweep.json`.
+
+| G | Floor | Checked rows | H chain (cpsat-search) | Wired, no chain | Wired + body chain |
+|---|---|---|---|---|---|
+| 5 | 41 | OPTIMAL 42, 20.1 dtime | OPTIMAL 42, 11.1 | OPTIMAL 42, 21.6 | **OPTIMAL 42, 6.2** |
+| 6 | 43 | [43, 45] | [43, 45] | [43, 45] | [43, 45] |
+| 7 | 48 | [48, 49] | [48, 49] | [48, 50] | [48, 49] |
+| 8 | 53 | [53, 55] | [53, 55] | [53, 55] | [53, **54**] |
+
+Reading: wiring plus the body chain proves G = 5 about 3x faster than checked rows and 1.8x
+faster than the H chain. It closes no gap at G >= 6; the G = 8 incumbent of 54 is one seed. As
+cpsat-search predicted, the cost beyond G = 5 is on the bound side. Status stays parked: revisit
+when a select/FLOW bound row closes G = 6 to 8, or when the const-alt filter needs the 16-round
+orbit.
