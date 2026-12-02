@@ -78,7 +78,7 @@ uv run python -m scripts.research.levels_table docs/research/levels/r3b64.json \
   --only 1,2,3,6,7 --dtime 30 --workers 4 --out "$LEVELS_EXPORT_DIR/results.json"
 ```
 
-The corrected #335 relaxation at `ebcc5c8f` charges the two-cycle FMA form's VALU use at
+The corrected #335 relaxation at `7ca5a466` charges the two-cycle FMA form's VALU use at
 issue + 1.
 The select-latency checker matched all eight latency-2 result tags to the exported model
 before using `--legacy-fma-field`. The corrected relaxation graph digest is
