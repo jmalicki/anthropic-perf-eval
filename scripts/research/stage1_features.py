@@ -87,6 +87,19 @@ OFFERS = {
         "status": "reported PROVED + strict 961, unpinned (frontier/chain/CHAINC.json, CHAINC.kernel.json)",
     },
 }
+# Count offers: a feature whose cost is a fixed setup (paid once when any group takes it)
+# plus a per-group slope, calibrated from builds at two group counts N1 < N2:
+#   rows(N) = ref + [N > 0] * fixed + N * slope,  slope = (rows(N2) - rows(N1)) / (N2 - N1).
+# Linearity in N is an assumption (H) until a third count confirms it.
+COUNT_OFFERS = {
+    "RCHAIN": {
+        "built_with": ["FOLD", "HR", "VC", "CP", "CF"],
+        "requires": ["CF"],
+        "sites": [],
+        "note": "W5 relocated chain: records in the extra room (frame-preserving), probes at N = 8 and 32",
+        "contract": "frame-preserving",
+    },
+}
 # Heuristic restrictions (H) of the model, named in every result until a probe removes them.
 RESTRICTIONS = {
     "record:d3": "H: record d3 literals fixed off (superseded by CHAIN, uncalibrated)",
@@ -95,6 +108,8 @@ RESTRICTIONS = {
     "chain-all-or-nothing": "H: in-place CHAIN is all or nothing (a partial chain is feasible only with "
     "every non-chain depth-5..8 tree read before the record stores; a relocated-records per-group probe removes it)",
     "offer-additivity": "H: FOLD/HR/VC/CP assumed additive with an offer (probes: CHAINC without VC, CP, FOLD)",
+    "count-offer-linearity": "H: a count offer's cost is fixed + N x slope (linear in the group count) "
+    "until a third count is built",
     "record-exclusions": "H: a record excludes its group's overlap sites and every bank (placeholders until "
     "probes; inert while records are fixed off)",
 }
@@ -232,7 +247,7 @@ def joint_bound(rows: dict[str, int]) -> tuple[int, int]:
     lie in the pooled row and at least max(0, s - x) in the FLOW row. Every other row as in
     row_bound. Returns (min over x of the max row, that x). The "cert" row is left out: it
     is measured on one tape with that tape's select encodings."""
-    total = rows.get("sel:0:0", 0)
+    total = math.floor(rows.get("sel:0:0", 0))  # predicted rows may be Fractions
     rest = max(
         (
             int(t) + int(u) + math.ceil(n / CAP[e])
@@ -254,7 +269,7 @@ def joint_bound(rows: dict[str, int]) -> tuple[int, int]:
             if e == "arith":
                 bound = max(bound, t + u + math.ceil((n + 8 * max(0, x - (total - s))) / 60))
             else:
-                bound = max(bound, t + u + n + max(0, s - x))
+                bound = max(bound, t + u + math.ceil(n + max(0, s - x)))
         best = min(best, (bound, x))
     return best
 
@@ -339,6 +354,53 @@ def add_offer(table: dict, name: str, ssa_path: str, kernel_path: str | None = N
     }
 
 
+def add_count_offer(table: dict, name: str, probes: dict[int, str], depth: int = 16) -> dict:
+    """Calibrate a count offer from builds at two or more group counts {N: SSA path}. The line
+    goes through the smallest and largest N; any count between is a linearity check, and its
+    largest row deviation is returned (0: the probes are linear)."""
+    spec = COUNT_OFFERS[name]
+    if "contract" not in spec:
+        raise ValueError(f"count offer {name} declares no contract")
+    counts = sorted(probes)
+    if len(counts) < 2 or counts[0] <= 0:
+        raise ValueError(f"count offer {name} needs builds at two positive counts, got {counts}")
+    ref = predict(table, set(spec["built_with"]), list(spec["sites"]))
+    delta = {}
+    for n in counts:
+        rows = graph_rows(load_json(probes[n]), depth)
+        delta[n] = {k: rows.get(k, 0) - ref.get(k, 0) for k in set(rows) | set(ref)}
+    n1, n2 = counts[0], counts[-1]
+    den = n2 - n1
+    keys = set(delta[n1]) | set(delta[n2])
+    slope = {k: delta[n2].get(k, 0) - delta[n1].get(k, 0) for k in keys}  # times den
+    fixed = {k: den * delta[n1].get(k, 0) - n1 * slope[k] for k in keys}  # times den
+    deviation = 0
+    for n in counts[1:-1]:
+        for k in keys:
+            deviation = max(deviation, abs(den * delta[n].get(k, 0) - (fixed[k] + n * slope[k])))
+    table.setdefault("count_offers", {})[name] = {
+        "den": den,
+        "fixed": {k: v for k, v in fixed.items() if v},
+        "slope": {k: v for k, v in slope.items() if v},
+        "requires": spec["requires"],
+        "contract": contract_name(spec["contract"]),
+        "probes": counts,
+        "linearity_deviation": deviation / den,
+    }
+    return table["count_offers"][name]
+
+
+def predict_count(table: dict, name: str, n: int) -> dict:
+    """A count offer's row deltas at N groups (exact Fractions)."""
+    from fractions import Fraction
+
+    c = table["count_offers"][name]
+    keys = set(c["fixed"]) | set(c["slope"])
+    if n == 0:
+        return {}
+    return {k: Fraction(c["fixed"].get(k, 0) + n * c["slope"].get(k, 0), c["den"]) for k in keys}
+
+
 def predict(table: dict, literals: set, sites: list) -> dict[str, int]:
     rows = collections.Counter(table["base"])
     for g in literals:
@@ -381,7 +443,18 @@ def solve(
     for _ in range(top):
         m = cp_model.CpModel()
         offers = table.get("offers", {})
-        x = {g: m.NewBoolVar(g) for g in GLOBALS + sorted(offers)}
+        counts = table.get("count_offers", {})
+        x = {g: m.NewBoolVar(g) for g in GLOBALS + sorted(offers) + sorted(counts)}
+        # Count offers: x[name] is "any group takes it" (pays the fixed setup); cg[name][g] the
+        # per-group literals (pay the slope).
+        cg = {name: [m.NewBoolVar(f"{name}:{g}") for g in range(32)] for name in counts}
+        scale = math.lcm(*(c["den"] for c in counts.values())) if counts else 1
+        for name, c in counts.items():
+            m.AddMaxEquality(x[name], cg[name])
+            if not offer_allowed(c["contract"], contract):
+                m.Add(x[name] == 0)
+            for g in c["requires"]:
+                m.AddImplication(x[name], x[g])
         o = {s: m.NewBoolVar(literal_name(s)) for s in SITES}
         # An offer is one calibrated build, all or nothing: it forces what that build had
         # built in (its coefficient is the build's rows minus the prediction with those on).
@@ -424,6 +497,14 @@ def solve(
         T = m.NewIntVar(0, 100_000, "T")
 
         def row_expr(key):
+            """The row's count times `scale` (count offers have rational coefficients)."""
+            expr = scale * plain_expr(key)
+            for name, c in counts.items():
+                f = scale // c["den"]
+                expr += f * c["fixed"].get(key, 0) * x[name] + f * c["slope"].get(key, 0) * sum(cg[name])
+            return expr
+
+        def plain_expr(key):
             expr = table["base"].get(key, 0)
             expr += sum(table["coef"].get(g, {}).get(key, 0) * x[g] for g in x)
             expr += sum(table["coef"].get(f"site:{r}", {}).get(key, 0) * o[(r, gg)] for r, gg in SITES)
@@ -433,9 +514,9 @@ def solve(
             return expr
 
         # Joint rows (joint_bound): xs selects take the VALU form (>= 8 lanes each).
-        sel_total = row_expr("sel:0:0")
+        sel_total = row_expr("sel:0:0")  # scaled
         xs = m.NewIntVar(0, 100_000, "valu_form_selects")
-        m.Add(xs <= sel_total)
+        m.Add(scale * xs <= sel_total)
         for key in rows_keys:
             e, t, u = key.split(":")
             if e not in CAP or e == "cert":
@@ -445,12 +526,12 @@ def solve(
                 sel = row_expr(f"sel:{t}:{u}")
                 extra = m.NewIntVar(0, 100_000, f"joint:{key}")
                 if e == "arith":
-                    m.Add(extra >= xs - sel_total + sel)
-                    expr = expr + 8 * extra
+                    m.Add(scale * extra >= scale * xs - sel_total + sel)
+                    expr = expr + 8 * scale * extra
                 else:
-                    m.Add(extra >= sel - xs)
-                    expr = expr + extra
-            m.Add(CAP[e] * (T - int(t) - int(u)) >= expr)
+                    m.Add(scale * extra >= sel - scale * xs)
+                    expr = expr + scale * extra
+            m.Add(scale * CAP[e] * (T - int(t) - int(u)) >= expr)
         for cut in cuts:
             m.AddBoolOr(
                 [x[g].Not() if cut["g"][g] else x[g] for g in x]
@@ -466,12 +547,18 @@ def solve(
         g = {k: bool(solver.Value(v)) for k, v in x.items()}
         s = {k for k, v in o.items() if solver.Value(v)}
         lits = {k for k, v in g.items() if v}
-        pred = predict(table, lits, sorted(s))
+        pred = predict(table, lits - set(counts), sorted(s))
+        chosen_counts = {name: sum(solver.Value(v) for v in cg[name]) for name in counts}
+        for name, n in chosen_counts.items():
+            for k, v in predict_count(table, name, n).items():
+                pred[k] = pred.get(k, 0) + v
         bound, row = row_bound({k: v for k, v in pred.items() if not k.startswith("cert")})
         jb, jx = joint_bound(pred)
         restricted = [RESTRICTIONS[n] for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
         restricted.append(RESTRICTIONS["record-exclusions"])
         restricted += [RESTRICTIONS[n] for n in ("chain-all-or-nothing", "offer-additivity") if offers]
+        if counts:
+            restricted += [RESTRICTIONS["count-offer-linearity"], RESTRICTIONS["offer-additivity"]]
         results.append(
             {
                 "globals": sorted(lits),
@@ -479,6 +566,7 @@ def solve(
                 # Predicted from the additive calibration (predict), not measured: a built
                 # graph's bound is measured with `joint`/`rows`, and only that is a valid bound.
                 "predicted_objective": solver.Value(T),
+                "count_offers": chosen_counts,
                 "predicted_joint_bound": jb,
                 "predicted_valu_form_selects": jx,
                 "predicted_rows_bound": bound,
@@ -622,6 +710,12 @@ def main() -> int:
     s.add_argument(
         "--offer", action="append", default=[], help="NAME,SSA[,KERNEL]: a calibrated build as one literal (OFFERS)"
     )
+    s.add_argument(
+        "--count-offer",
+        action="append",
+        default=[],
+        help="NAME,N1:SSA1,N2:SSA2[,N:SSA...]: a fixed + per-group offer (COUNT_OFFERS)",
+    )
     c = sub.add_parser("check")
     c.add_argument("table")
     c.add_argument("ssa")
@@ -676,6 +770,14 @@ def main() -> int:
         for spec in args.offer:
             name, ssa_path, *kernel = spec.split(",")
             add_offer(table, name, ssa_path, kernel[0] if kernel else None)
+        for spec in args.count_offer:
+            name, *pairs = spec.split(",")
+            fit = add_count_offer(table, name, {int(n): p for n, p in (q.split(":", 1) for q in pairs)})
+            print(
+                json.dumps(
+                    {"count_offer": name, "probes": fit["probes"], "linearity_deviation": fit["linearity_deviation"]}
+                )
+            )
         for res in solve(table, args.top, joint=not args.no_joint, contract=args.contract):
             print(json.dumps(res))
         for target in TARGETS:
