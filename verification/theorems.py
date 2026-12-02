@@ -815,6 +815,69 @@ def check_t14_capacity_floor_nway(ctx=None) -> tuple[str, str, float, dict]:
     return ("T14-capacity-floor-nway", "unsat" if str(result) == "unsat" else str(result), 0.0, _get_stats(solver))
 
 
+def _t15_valu_class(ctx=None):
+    """Op class of the VALU rows (parametric: any op counts). n_valu VALU ops of which s are
+    shifted to the ALU (none issue a VALU op then) and e are eliminated vbroadcasts; selects on
+    the multiply-add path: z1 with a precomputed delta (one VALU op, the multiply_add), z2 without
+    (two: sub and multiply_add), zc CSE consumers (one each) plus a active shared SUBs (a <= zc,
+    a >= 1 when zc >= 1). Cumulative on VALU (capacity C): the VALU ops actually issued fit in C*M.
+    Every schedule of the model is such an assignment (ssa_lower.rs, SsaOp::select_fma_valu_ops)."""
+    C, M, n_valu, s, e, z1, z2, zc, a = Ints("C M n_valu s e z1 z2 zc a")
+    solver = Solver(ctx=ctx)
+    solver.add(C >= 1, M >= 0, n_valu >= 0, s >= 0, e >= 0, s + e <= n_valu)
+    solver.add(z1 >= 0, z2 >= 0, zc >= 0, a >= 0, a <= zc, Or(zc == 0, a >= 1))
+    issued = (n_valu - s - e) + z1 + 2 * z2 + zc + a
+    solver.add(issued <= C * M)  # cumulative
+    return solver, (C, M, n_valu, s, e, z1, z2, zc, a)
+
+
+def check_t15_valu_row_two_per_select_counterexample(ctx=None) -> tuple[str, str, float, dict]:
+    """The `capacity_valu` row as model.rs wrote it charged 2 VALU ops per non-CSE select on the
+    multiply-add path, `C*M + s >= n_valu + 2*(z1 + z2) + zc + a`, and counted eliminated
+    vbroadcasts. With a delta select (z1 >= 1) the cumulative allows schedules the row cuts.
+    SAT = such a schedule exists."""
+    solver, (C, M, n_valu, s, e, z1, z2, zc, a) = _t15_valu_class(ctx)
+    solver.add(C * M + s < n_valu + 2 * (z1 + z2) + zc + a)
+    result = solver.check()
+    return ("T15-valu-row-two-per-select", "sat" if str(result) == "sat" else str(result), 0.0, _get_stats(solver))
+
+
+def check_t15_valu_row_delta_selects(ctx=None) -> tuple[str, str, float, dict]:
+    """T15 for the corrected `capacity_valu` row,
+    `C*M + s + e >= n_valu + sum_select select_fma_valu_ops * fma + sum_groups sub_active`
+    (= n_valu + z1 + 2*z2 + zc + a): implied by the VALU cumulative for every op set, so it
+    excludes no schedule. Refutation: cumulative and the row's negation. UNSAT."""
+    solver, (C, M, n_valu, s, e, z1, z2, zc, a) = _t15_valu_class(ctx)
+    solver.add(C * M + s + e < n_valu + z1 + 2 * z2 + zc + a)
+    result = solver.check()
+    return ("T15-valu-row-delta-selects", "unsat" if str(result) == "unsat" else str(result), 0.0, _get_stats(solver))
+
+
+def check_t14_capacity_floor_delta_selects(ctx=None) -> tuple[str, str, float, dict]:
+    """T14 for the VALU term of the global capacity floor, one CSE group: for z = z1 + z2 + zc
+    selects on the multiply-add path the floor charges min(z, d1) + cse(g) + 2*(r - g) (r = z -
+    min(z, d1), g = min(r, G); d1 one-op selects, G CSE members, cse(g) = g + 1 for one group)
+    and n_valu - e_max for the other VALU ops (every eliminable vbroadcast may be eliminated). For
+    any actual assignment (z1 <= d1, zc <= G, one SUB when zc >= 1, e <= e_max) the charge is at
+    most the VALU ops actually issued. Refutation: charge > actual. UNSAT. Several groups: the
+    charge is the subset minimum, checked exhaustively in the Rust test
+    test_min_valu_from_selects_is_the_subset_minimum."""
+    n_valu, e, e_max, d1, G, z1, z2, zc, a = Ints("n_valu e e_max d1 G z1 z2 zc a")
+    solver = Solver(ctx=ctx)
+    solver.add(n_valu >= 0, e >= 0, e <= e_max, e_max <= n_valu, d1 >= 0, G >= 0)
+    solver.add(z1 >= 0, z1 <= d1, zc >= 0, zc <= G, z2 >= 0, a == If(zc > 0, 1, 0))
+    z = z1 + z2 + zc
+    ones = If(z < d1, z, d1)
+    r = z - ones
+    g = If(r < G, r, G)
+    cse = If(g > 0, g + 1, 0)
+    charge = (n_valu - e_max) + ones + cse + 2 * (r - g)
+    actual = (n_valu - e) + z1 + 2 * z2 + zc + a
+    solver.add(charge > actual)
+    result = solver.check()
+    return ("T14-capacity-floor-delta-selects", "unsat" if str(result) == "unsat" else str(result), 0.0, _get_stats(solver))
+
+
 # ---------------------------------------------------------------------------
 # T16: the greedy scheduler's live-word counter against interval liveness
 # ---------------------------------------------------------------------------

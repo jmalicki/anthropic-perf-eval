@@ -631,6 +631,16 @@ pub fn schedule_ssa_cpsat(
         let shiftable_count = shiftable_set.len() as i64;
         let const_choice_count = ops.iter().filter(|op| op.opcode == Opcode::ConstChoice).count() as i64;
         let select_choice_count = ops.iter().filter(|op| op.opcode == Opcode::SelectChoice).count() as i64;
+        // Selects outside CSE groups whose multiply-add path is one VALU op (precomputed
+        // delta), and vbroadcasts the model may eliminate (no VALU op then): the floor must not
+        // count VALU ops a schedule can avoid (BUGS.md, T14-capacity-floor-delta-selects).
+        let cse_members: HashSet<usize> =
+            cse_groups.map(|g| g.iter().flat_map(|grp| grp.consumer_indices.iter().copied()).collect()).unwrap_or_default();
+        let select_single_op_count = ops
+            .iter()
+            .enumerate()
+            .filter(|(i, op)| op.opcode == Opcode::SelectChoice && !cse_members.contains(i) && op.select_fma_valu_ops(false) == 1)
+            .count() as i64;
         let cap_result = compute_capacity_lower_bound_global(
             valu_count,
             alu_count,
@@ -644,6 +654,7 @@ pub fn schedule_ssa_cpsat(
             RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap },
             0i64,
             cse_groups,
+            select_single_op_count,
         );
         horizon = horizon.max(cap_result.capacity_lower_bound);
     }
@@ -3557,8 +3568,15 @@ pub fn schedule_ssa_cpsat(
     // exclude feasible solutions (make them infeasible). The capacity-derived minimum over (x,y,z) is
     // a valid lower bound; precedence constraints enforce the true dependency lower bound, so the
     // solver cannot find makespan below the actual minimum.
+    // VALU work a schedule cannot avoid (BUGS.md, T14-capacity-floor-delta-selects): an eliminated
+    // vbroadcast issues no VALU op, and a select with a precomputed delta (outside CSE groups)
+    // issues one on the multiply-add path, not two.
+    let select_single_op_count = select_choice_ops
+        .iter()
+        .filter(|&&idx| !cse_consumer_set.contains(&idx) && ops[idx].select_fma_valu_ops(false) == 1)
+        .count() as i64;
     let cap_result = compute_capacity_lower_bound_global(
-        valu_count,
+        (valu_count - eliminable_vbs.len() as i64).max(0),
         alu_count,
         (load_count - n_nway_const).max(0),
         store_count,
@@ -3570,6 +3588,7 @@ pub fn schedule_ssa_cpsat(
         RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap },
         0i64, // dependency floor: don't inflate capacity_lower_bound with ASAP-based critical path
         cse_groups,
+        select_single_op_count,
     );
     let capacity_lower_bound = cap_result.capacity_lower_bound;
     let mut valu_alu_global_min = cap_result.valu_alu_global_min;
@@ -3761,31 +3780,26 @@ pub fn schedule_ssa_cpsat(
             && enable_valu_shift
             && (valu_count > 0 || shiftable_count > 0 || select_choice_count > 0)
         {
-            let select_valu_contrib: LinearExpr = if let Some(groups) = cse_groups {
-                if groups.is_empty() {
-                    z.clone() * 2
-                } else {
-                    let mut c = LinearExpr::from(zero_var);
-                    for (g, group) in groups.iter().enumerate() {
-                        c = c + LinearExpr::from(cse_subs[g].active());
-                        for &idx in &group.consumer_indices {
-                            if let Some(&cv) = select_choice_vars.get(&idx) {
-                                c = c + LinearExpr::from(cv);
-                            }
-                        }
-                    }
-                    for &idx in &select_choice_ops {
-                        if !cse_consumer_set.contains(&idx) {
-                            if let Some(&cv) = select_choice_vars.get(&idx) {
-                                c = c + LinearExpr::from(cv) * 2;
-                            }
-                        }
-                    }
-                    c
+            // VALU ops of the selects on the multiply-add path, per select as lowering emits them
+            // (SsaOp::select_fma_valu_ops): 1 with a precomputed delta or a CSE-shared SUB, else
+            // 2; plus one SUB per active CSE group. Charging 2 for a delta select cut valid
+            // schedules (BUGS.md; T15-valu-row-delta-selects).
+            let mut select_valu_contrib = LinearExpr::from(zero_var);
+            if let Some(groups) = cse_groups {
+                for g in 0..groups.len() {
+                    select_valu_contrib = select_valu_contrib + LinearExpr::from(cse_subs[g].active());
                 }
-            } else {
-                z.clone() * 2
-            };
+            }
+            for &idx in &select_choice_ops {
+                if let Some(&cv) = select_choice_vars.get(&idx) {
+                    let k = ops[idx].select_fma_valu_ops(cse_consumer_set.contains(&idx));
+                    select_valu_contrib = select_valu_contrib + LinearExpr::from(cv) * k;
+                }
+            }
+            // An eliminated vbroadcast issues no VALU op but is in valu_count.
+            for v in eliminate_vb_vars.values() {
+                select_valu_contrib = select_valu_contrib - LinearExpr::from(*v);
+            }
             // 6*makespan >= valu_count - s + select_valu_contrib (s = number shifted to ALU; redundant with cumul_valu per T15)
             let lhs = LinearExpr::from(makespan) * 6 + s.clone() - select_valu_contrib;
             let rhs = model.new_int_var([(valu_count, valu_count)]);
@@ -4963,13 +4977,14 @@ pub fn schedule_ssa_cpsat(
                 }
                 if enable_valu_shift && (valu_count > 0 || shiftable_count > 0 || select_choice_count > 0) {
                     let s = shifted_ops.len() as i64; // number shifted to ALU (model s = sum(shift_vars))
-                    let z = select_fma_op_ids.len() as i64;
-                    let select_valu_contrib_solution: i64 = if !cse_group_results.is_empty() {
-                        let num_active = cse_group_results.iter().filter(|r| r.sub_active).count() as i64;
-                        num_active + z
-                    } else {
-                        2 * z
-                    };
+                    // Same per-select count as the capacity_valu row (SsaOp::select_fma_valu_ops).
+                    let num_active = cse_group_results.iter().filter(|r| r.sub_active).count() as i64;
+                    let select_valu_contrib_solution: i64 = num_active
+                        + select_choice_ops
+                            .iter()
+                            .filter(|&&idx| select_fma_op_ids.contains(&ops[idx].id))
+                            .map(|&idx| ops[idx].select_fma_valu_ops(cse_consumer_set.contains(&idx)))
+                            .sum::<i64>();
                     let lhs_valu = 6 * (actual_makespan as i64) + s - select_valu_contrib_solution;
                     let binding_valu = lhs_valu == valu_count;
                     if binding_valu {
