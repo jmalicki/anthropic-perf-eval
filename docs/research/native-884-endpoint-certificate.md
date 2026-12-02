@@ -99,6 +99,8 @@ it exceeds the decision cap. The second arm adds only the certified
 
 The solver work in the table excludes certificate construction and checking.
 The control spent its budget before branching and returned no feasibility
-result. Zero reported work for the floor arm is the solver's response
+result. A separate rerun on the same decision protobuf returned UNKNOWN
+incomplete at 0.968199279254775 deterministic work. Its floor arm again
+proved infeasible at model copy. Zero reported work for the floor arm is the solver's response
 counter for a contradiction during initial copy. Neither row measures a
 speedup to a new incumbent.
