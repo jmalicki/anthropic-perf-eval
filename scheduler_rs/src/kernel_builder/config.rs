@@ -1981,6 +1981,10 @@ pub struct CompilerConfig {
     pub packet_child_dedicated_bank: bool,
     /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
     pub relax_dead_sink_waw: bool,
+    /// Offer at most this many certified, shared-window broadcast reloads to whole-kernel CP-SAT.
+    pub broadcast_reload_limit: usize,
+    /// Choose every offered reload in an explicit experimental control.
+    pub force_broadcast_reload: bool,
     /// Child selectors borrowing the bank and first route of a matched grandchild.
     pub packet_child_shared_bank_sites: Vec<(usize, usize)>,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
@@ -2248,6 +2252,8 @@ impl Default for CompilerConfig {
             packet_grandchild_shared_sink: false,
             packet_child_dedicated_bank: false,
             relax_dead_sink_waw: false,
+            broadcast_reload_limit: 0,
+            force_broadcast_reload: false,
             packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,

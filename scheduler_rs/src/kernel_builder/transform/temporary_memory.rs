@@ -14,7 +14,7 @@ use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::graph::SsaGraph;
 use super::rule::Rejection;
 use super::values::{Address, MemoryLayout, ValueFacts};
-use crate::types::{MemLocation, MemOffset, MemRegion, Opcode, VLEN};
+use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, VLEN};
 
 /// Physical backing and the original store which ends any observable difference in memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,11 +48,20 @@ impl TemporaryMemory {
     /// Discover addresses from definitions. The header pointer words and array lengths
     /// describe both the upstream and development layouts. Caller supplies their shape.
     pub fn analyze(program: &SsaProgram, n_nodes: usize, batch_size: usize) -> Result<Self, Rejection> {
-        Self::analyze_with_bounds(program, n_nodes, batch_size, false)
+        Self::analyze_with_bounds(program, n_nodes, batch_size, false, false)
     }
 
     pub(super) fn analyze_bounded(program: &SsaProgram, n_nodes: usize, batch_size: usize) -> Result<Self, Rejection> {
-        Self::analyze_with_bounds(program, n_nodes, batch_size, true)
+        Self::analyze_with_bounds(program, n_nodes, batch_size, true, false)
+    }
+
+    #[cfg(feature = "cpsat")]
+    pub(super) fn analyze_broadcast_windows(
+        program: &SsaProgram,
+        n_nodes: usize,
+        batch_size: usize,
+    ) -> Result<Self, Rejection> {
+        Self::analyze_with_bounds(program, n_nodes, batch_size, true, true)
     }
 
     fn analyze_with_bounds(
@@ -60,6 +69,7 @@ impl TemporaryMemory {
         n_nodes: usize,
         batch_size: usize,
         infer_bounds: bool,
+        allow_vector_ones: bool,
     ) -> Result<Self, Rejection> {
         // The larger of the two headers is eight words. Keep every in-array pointer
         // representable under the ISA's 32-bit address arithmetic on either layout.
@@ -70,7 +80,17 @@ impl TemporaryMemory {
             return Err(Rejection("temporary memory requires straight-line SSA".into()));
         }
         if infer_bounds {
-            if let Some(op) = program.ops.iter().find(|op| !valid_operand_kinds(op)) {
+            if let Some(op) = program.ops.iter().find(|op| {
+                // The emitter's vector-constants seed reads the same eight scratch
+                // words starting at reserved address zero on both sides of equality.
+                // The result is ones regardless of the contents of the other lanes.
+                // AddressBounds' ordinary equality interval [0, 1] remains sound.
+                let vector_ones = allow_vector_ones && op.engine == Engine::Valu && op.opcode == Opcode::Eq
+                    && op.dest.is_some_and(|v| v.is_vector())
+                    && matches!(op.srcs.as_slice(), [Operand::VReg(a), Operand::VReg(b)]
+                        if a == b && Some(*a) == program.zero_vreg);
+                !valid_operand_kinds(op) && !vector_ones
+            }) {
                 return Err(Rejection(format!(
                     "op {} ({}) does not have supported scratch and literal operands",
                     op.id,
@@ -138,6 +158,20 @@ impl TemporaryMemory {
         offsets.sort_unstable();
         offsets.dedup();
         offsets
+    }
+
+    /// Discover a vector slice whose physical footprint is disjoint from every
+    /// original access. The caller must separately prove its final contents are disposable.
+    pub(super) fn unused_vector_offset(&self, word: i64) -> Option<i64> {
+        if !self.infer_bounds {
+            return None;
+        }
+        let start = relative_to_indices(&self.layout, Address { word, offset: 0 })?;
+        let ranges: Vec<_> = self.accesses.iter().map(|a| a.physical.as_ref()).collect::<Option<_>>()?;
+        (0..=self.layout.batch_size - VLEN as i64).find(|offset| {
+            let lo = start + offset;
+            ranges.iter().all(|span| span.end <= lo || span.start >= lo + VLEN as i64)
+        })
     }
 
     /// Check that the scheduler will serialize every possible access to our

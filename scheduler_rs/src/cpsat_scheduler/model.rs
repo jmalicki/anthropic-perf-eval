@@ -547,7 +547,8 @@ pub fn schedule_ssa_cpsat(
     let load_cap: i64 = machine.load_slots as i64;
     let store_cap: i64 = machine.store_slots as i64;
     let flow_cap: i64 = machine.flow_slots as i64;
-    let greedy_hints = hints.greedy_hints;
+    // A staged-only control has no measured warm start for its new ops.
+    let greedy_hints = if hints.force_alt_implementation.is_some() { None } else { hints.greedy_hints };
     let shift_hints = hints.shift_hints;
     let forced_shifts = hints.forced_shifts;
     let const_add_imm_hints = hints.const_add_imm_hints;
@@ -577,6 +578,9 @@ pub fn schedule_ssa_cpsat(
         Some(groups) if !groups.is_empty() && hints.initial_live.is_none() && window.is_none() => {
             if cse_groups.is_some_and(|groups| !groups.is_empty()) {
                 return Err("alternative groups cannot be combined with shared CSE groups".to_string());
+            }
+            if hints.force_alt_implementation.is_some_and(|k| groups.iter().any(|g| k >= g.implementations.len())) {
+                return Err("forced alternative implementation does not exist".to_string());
             }
             let roots = |op: &SsaOp| matches!(op.engine, Engine::Store) || op.trace_id.is_some();
             Some(super::alt_groups::Expansion::build(ops, groups, &roots, hints.vector_group_lanes)?)
@@ -1146,7 +1150,7 @@ pub fn schedule_ssa_cpsat(
     let cse_subs = &op_vars.cse_subs;
     // Alternative-group literals and presence (created after every other per-op variable)
     let alt_vars: Option<super::alt_groups::AltVars> =
-        alt_exp.as_ref().map(|e| super::alt_groups::AltVars::create(&mut model, e));
+        alt_exp.as_ref().map(|e| super::alt_groups::AltVars::create(&mut model, e, hints.force_alt_implementation));
     let present_in_hint = |idx: usize| alt_vars.as_ref().is_none_or(|v| v.hinted[idx]);
     let alt_enforce = |model: &mut CpModelBuilder, c: cp_sat::builder::Constraint, idxs: &[usize]| {
         if let Some(v) = &alt_vars {

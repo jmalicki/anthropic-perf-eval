@@ -309,10 +309,12 @@ impl Expansion {
                 op.dep_ids.clear();
                 op.vselect_only_deps.clear();
                 op.fma_only_deps.clear();
+                op.mem_deps.clear();
             } else {
                 op.dep_ids.retain(|d| !opt_ids.contains(d));
                 op.vselect_only_deps.retain(|d| !opt_ids.contains(d));
                 op.fma_only_deps.retain(|d| !opt_ids.contains(d));
+                op.mem_deps.retain(|(id, _)| !opt_ids.contains(id));
             }
         }
         out
@@ -360,7 +362,11 @@ impl AltVars {
     /// Create the literals, their constraints (exactly one implementation per group; an optional
     /// producer is present iff one of its readers is) and their hint (implementation 0, every
     /// producer present iff a reader is present in the hint).
-    pub(crate) fn create(model: &mut cp_sat::builder::CpModelBuilder, exp: &Expansion) -> AltVars {
+    pub(crate) fn create(
+        model: &mut cp_sat::builder::CpModelBuilder,
+        exp: &Expansion,
+        force: Option<usize>,
+    ) -> AltVars {
         use cp_sat::builder::LinearExpr;
         let u: Vec<Vec<_>> = exp
             .groups
@@ -375,8 +381,12 @@ impl AltVars {
         for (g, lits) in u.iter().enumerate() {
             let c = model.add_exactly_one(lits.iter().copied());
             model.set_constraint_name(c, &format!("alt_one_{}", g));
+            if let Some(k) = force {
+                let c = model.add_and([lits[k]]);
+                model.set_constraint_name(c, &format!("alt_forced_{}_{}", g, k));
+            }
             for (k, &b) in lits.iter().enumerate() {
-                model.add_hint(b, i64::from(k == 0));
+                model.add_hint(b, i64::from(k == force.unwrap_or(0)));
             }
         }
         let mut presence: Vec<Option<cp_sat::builder::BoolVar>> = vec![None; exp.ops.len()];
@@ -385,7 +395,7 @@ impl AltVars {
             match o {
                 Some(Optional::Impl { g, k }) => {
                     presence[i] = Some(u[*g][*k]);
-                    hinted[i] = *k == 0;
+                    hinted[i] = *k == force.unwrap_or(0);
                 }
                 Some(Optional::Producer { .. }) => {
                     presence[i] = Some(model.new_bool_var_with_name(format!("alt_present_{}", i)));
@@ -542,6 +552,7 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
         op.dep_ids.retain(is_present);
         op.vselect_only_deps.retain(is_present);
         op.fma_only_deps.retain(is_present);
+        op.mem_deps.retain(|(id, _)| is_present(id));
         for v in op.reads().collect::<Vec<_>>() {
             if let Some(&id) = def_of_output.get(&v) {
                 op.dep_ids.insert(id);

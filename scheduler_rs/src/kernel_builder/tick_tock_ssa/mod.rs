@@ -1700,7 +1700,7 @@ impl SsaTickTockKernelBuilder {
         run_pass_with_error_export!(&mut ctx, &ElideBarriersPass);
 
         // Collect hints for full-kernel CP-SAT
-        let greedy_hints: Vec<i32> = ctx.ops.iter().map(|op| op.cycle).collect();
+        let mut greedy_hints: Vec<i32> = ctx.ops.iter().map(|op| op.cycle).collect();
         let hint_makespan = greedy_hints.iter().copied().max().map(|c| c + 1).unwrap_or(0);
         let effective_budget_hint = effective_budget;
         let hint_peak = budget_or_export!(section_budget(
@@ -1716,6 +1716,16 @@ impl SsaTickTockKernelBuilder {
             let error = KernelBuilderError::Other(msg);
             export_partial_result_on_error_safe(&ctx, &error);
             return Err(error);
+        }
+
+        let broadcast_reload_offers = super::transform::broadcast_reload::offer(&mut ctx)
+            .map_err(KernelBuilderError::Other)?;
+        let force_broadcast_reload = ctx.config.compiler.force_broadcast_reload;
+        if force_broadcast_reload && broadcast_reload_offers == 0 {
+            return Err(KernelBuilderError::Other("no certified broadcast reload window for the forced control".into()));
+        }
+        if broadcast_reload_offers != 0 {
+            greedy_hints = ctx.ops.iter().map(|op| op.cycle).collect();
         }
 
         // Reset cycles before CP-SAT
@@ -1862,6 +1872,9 @@ impl SsaTickTockKernelBuilder {
             }
         };
         let probe_result = if let Some(spec) = &window_probe_spec {
+            if broadcast_reload_offers != 0 {
+                return Err(KernelBuilderError::Other("broadcast reload choices require a whole-kernel solve".into()));
+            }
             let base = crate::cpsat_scheduler::WindowReference {
                 cycles: greedy_hints.clone(),
                 shifted_alu_cycles: split_shift_lane_hints.cloned().unwrap_or_default(),
@@ -1920,6 +1933,7 @@ impl SsaTickTockKernelBuilder {
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
                 zero_reserved: ctx.zero_vreg.is_some(),
                 alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
+                force_alt_implementation: force_broadcast_reload.then_some(1),
                 ..Default::default()
             },
             Some(!greedy_budget_exceeded),
@@ -1939,6 +1953,13 @@ impl SsaTickTockKernelBuilder {
         };
 
         // Apply cycle assignments
+        if broadcast_reload_offers != 0 {
+            let staged = cpsat_result.alt_resolution.as_ref().map_or(0, |choice| {
+                choice.chosen.iter().filter(|&&implementation| implementation == 1).count()
+            });
+            ctx.transform_sites.push(("broadcast-reload".into(), staged));
+            eprintln!("  Broadcast reload: chose {} of {} staged forms", staged, broadcast_reload_offers);
+        }
         for (idx, op) in ctx.ops.iter_mut().enumerate() {
             if idx < cpsat_result.cycle_assignments.len() {
                 op.cycle = cpsat_result.cycle_assignments[idx];
