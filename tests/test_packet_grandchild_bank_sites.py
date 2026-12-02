@@ -139,3 +139,43 @@ def test_reload_bank_count_survives_seed_and_run_options(nested):
 def test_reload_bank_count_refuses_invalid_options(count, transform):
     with pytest.raises(ValueError, match="packet_grandchild_reload_banks"):
         args_to_build_kwargs(transform=transform, packet_grandchild_reload_banks=count)
+
+
+@pytest.mark.deep
+def test_cpsat_bank_choice_replays_in_the_fixed_native_emitter(tmp_path):
+    options = dict(
+        forest_height=7,
+        batch_size=256,
+        rounds=8,
+        use_greedy=True,
+        index_form="mirrored",
+        select_bit_source="path",
+        values_only=True,
+        packet_groups=4,
+        packet_levels=3,
+        transform=["pack-xor", "packet-grandchild-bank"],
+        packet_grandchild_shared_sink=True,
+        packet_grandchild_cpsat_choice=True,
+        packet_child_shared_bank_sites=[[6, 1], [6, 2]],
+        use_git_sha=False,
+        verbose=False,
+    )
+    chosen = unplaced_graph(options, tmp_path / "chosen.ssa.json")
+    choices = chosen["packet_bank_selection"]
+    assert 1 <= choices["reload_cap"] <= 4
+    assert 0 < len(choices["child_sites"]) <= choices["child_route_budget"] == 2
+    fixed = unplaced_graph(
+        options
+        | {
+            "packet_grandchild_cpsat_choice": False,
+            "packet_grandchild_reload_banks": choices["reload_cap"],
+            "packet_child_shared_bank_sites": choices["child_sites"],
+        },
+        tmp_path / "fixed.ssa.json",
+    )
+    assert chosen["ssa_ops"] == fixed["ssa_ops"]
+
+
+def test_cpsat_bank_choice_requires_the_native_transform():
+    with pytest.raises(ValueError, match="packet_grandchild_cpsat_choice"):
+        args_to_build_kwargs(packet_grandchild_cpsat_choice=True)

@@ -310,6 +310,7 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_bank_sites": None,
     "packet_grandchild_shared_sink": False,
     "packet_grandchild_reload_banks": None,
+    "packet_grandchild_cpsat_choice": False,
     "packet_child_shared_bank_sites": None,
     "shared_route": None,
     "deep_pointer_mode": "off",
@@ -565,6 +566,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Share a leased discard window across grandchild banks.")
     group.add_argument("--packet-grandchild-reload-banks", type=_positive_int, metavar="COUNT",
                        help="Maximum distinct reload banks for packet-grandchild-bank (four by default)")
+    group.add_argument("--packet-grandchild-cpsat-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Choose the reload-bank allocation and child sites jointly with CP-SAT.")
     group.add_argument("--packet-grandchild-bank-sites", type=json.loads, metavar="JSON",
                        help="Explicit grandchild bank sites as an array of [round, group] pairs")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
@@ -728,6 +731,15 @@ def emission_options(get) -> dict:
         if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
         options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
+    choose_banks = get("packet_grandchild_cpsat_choice", None)
+    if choose_banks is None and isinstance(plan, dict):
+        choose_banks = plan.get("packet_grandchild_cpsat_choice", plan.get("build_options", {}).get(
+            "packet_grandchild_cpsat_choice"))
+    if choose_banks is not None and type(choose_banks) is not bool:
+        raise ValueError("packet_grandchild_cpsat_choice must be a boolean")
+    if choose_banks and "packet-grandchild-bank" not in (options["transform"] or []):
+        raise ValueError("packet_grandchild_cpsat_choice requires packet-grandchild-bank")
+    options["packet_grandchild_cpsat_choice"] = bool(choose_banks)
     share_sink = get("packet_grandchild_shared_sink", None)
     if share_sink is None and isinstance(plan, dict):
         share_sink = plan.get("packet_grandchild_shared_sink", plan.get("build_options", {}).get("packet_grandchild_shared_sink"))
