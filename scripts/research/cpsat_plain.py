@@ -46,6 +46,7 @@ def main() -> int:
     ap.add_argument("--wall", type=float, default=3600.0)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--probing-level", type=int, choices=range(4), help="override CP-SAT presolve probing")
     ap.add_argument("--drop-prefix", default="")
     ap.add_argument("--no-hint", action="store_true")
     ap.add_argument("--lb", type=int, help="raise the makespan domain's lower bound (valid bound only)")
@@ -99,6 +100,8 @@ def main() -> int:
     p.max_time_in_seconds = a.wall
     p.num_workers = a.workers
     p.random_seed = a.seed
+    if a.probing_level is not None:
+        p.cp_model_probing_level = a.probing_level
     p.log_search_progress = a.log
     for k, v in PRESETS[a.preset].items():
         if isinstance(v, list):
