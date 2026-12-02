@@ -793,6 +793,22 @@ impl SsaTickTockKernelBuilder {
         self.emit.emit_select_choice(cond, true_val, false_val)
     }
 
+    /// `cond ? t : f` over two constants as one SelectChoice: flow VSELECT, or one multiply_add
+    /// `cond * (t - f) + f`. The pair's vectors are emitted once and shared.
+    fn select_constants(&mut self, cond: crate::types::VReg, t: i64, f: i64) -> crate::types::VReg {
+        let (true_val, delta, base) = match self.ctx.constant_select_pairs.get(&(t, f)) {
+            Some(&pair) => pair,
+            None => {
+                let base = self.v_constant(f);
+                let delta = self.v_constant(t.wrapping_sub(f));
+                let true_val = self.emit.emit_valu(Opcode::Add, base, delta);
+                self.ctx.constant_select_pairs.insert((t, f), (true_val, delta, base));
+                (true_val, delta, base)
+            }
+        };
+        self.emit.emit_select_choice_shared_delta(cond, true_val, delta, base)
+    }
+
     /// 2-way selection with precomputed delta: cond ? (base + delta) : base (one SelectChoice).
     fn select_2way_with_delta(
         &mut self,
@@ -2295,10 +2311,9 @@ impl SsaTickTockKernelBuilder {
                                         .any(|r| r.depth == tree_depth && r.digit_flow);
                                     let digit = if digit_flow {
                                         // 2b + b' for bits b, b' in {0, 1}.
-                                        let three = self.v_constant(3);
-                                        let two = self.v_constant(2);
-                                        let high = self.emit.emit_vselect(right, three, two);
-                                        self.emit.emit_vselect(left, high, right)
+                                        // SelectChoices: flow VSELECT or the multiply_add form, the solver's pick.
+                                        let high = self.select_constants(right, 3, 2);
+                                        self.select_2way(left, high, right)
                                     } else {
                                         self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right)
                                     };
@@ -2330,9 +2345,7 @@ impl SsaTickTockKernelBuilder {
                                 .expect("a bilinear record's users visit the record two levels up");
                             debug_assert_eq!(visited + 2, round);
                             let first = self.ctx.path_bits[g][tree_depth - 2];
-                            let right = self.v_constant(placement.strides[0]);
-                            let left = self.v_constant(placement.strides[1]);
-                            let step = self.emit.emit_vselect(first, left, right);
+                            let step = self.select_constants(first, placement.strides[1], placement.strides[0]);
                             let not_one = self.v_constant(!1i64);
                             let lazy = self.ctx.all_val[g].unwrap();
                             let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
@@ -2405,10 +2418,10 @@ impl SsaTickTockKernelBuilder {
                         .any(|r| r.depth == tree_depth - 2 && r.continue_pointer_flow);
                     if flow {
                         // K - 2b - b' as a select tree over four constants (bits are 1 on the left).
-                        let [c0, c1, c2, c3] = [k, k - 1, k - 2, k - 3].map(|c| self.v_constant(c));
-                        let right_first = self.emit.emit_vselect(second, c1, c0);
-                        let left_first = self.emit.emit_vselect(second, c3, c2);
-                        let offset = self.emit.emit_vselect(first, left_first, right_first);
+                        // SelectChoices: flow VSELECT or the multiply_add form, the solver's pick.
+                        let right_first = self.select_constants(second, k - 1, k);
+                        let left_first = self.select_constants(second, k - 3, k - 2);
+                        let offset = self.select_2way(first, left_first, right_first);
                         self.emit.set_next_var_type(VarType::Address);
                         self.emit.emit_valu(Opcode::Add, record_address, offset)
                     } else {
