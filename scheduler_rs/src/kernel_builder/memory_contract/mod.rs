@@ -391,8 +391,11 @@ mod tests {
                         "dst": {"final": "must-equal", "restore_allowed": true}},
             "layouts": ["flat"], "observation": "final"}"#;
         let c = MemoryContract::from_json(text).unwrap();
-        assert_eq!(c, MemoryContract::new("toy", "strict,src=may-overwrite", &[("src", FREE),
-                   ("dst", RegionRule::new(FinalRule::MustEqual, true))]));
+        let mut expected = MemoryContract::new("toy", "strict,src=may-overwrite", &[("src", FREE),
+                                               ("dst", RegionRule::new(FinalRule::MustEqual, true))]);
+        expected.layouts = vec!["flat".into()];
+        assert_eq!(c, expected);
+        assert!(c.absent.is_empty());
         assert!(MemoryContract::from_json(r#"{"problem": "toy", "name": "x", "regions": {"src": {"final": "kept"}}}"#).is_err());
     }
 }
