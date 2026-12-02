@@ -197,7 +197,7 @@ class Context:
 WHOLE_KERNEL_FAMILIES = frozenset({"cold-kernel", "batch-slice"})
 # nwa-child-select: nwa/* replay tape slices with memory immutable, nwa-loaded/* compare values in
 # scratch with a Python oracle; neither has a memory output, so both are fragments.
-FRAGMENT_FAMILIES = frozenset({"warm-fragment", "public-fragment", "fragment", "nwa-child-select"})
+FRAGMENT_FAMILIES = frozenset({"warm-fragment", "public-fragment", "fragment", "nwa-child-select", "setup-fragment"})
 EXTERNAL_FAMILIES = frozenset({"external"})
 
 RUNGS: dict[str, Rung] = {}
@@ -1202,6 +1202,198 @@ for _native in ("895", "generic"):
 
 
 # ============================================================================
+# Setup fragments: constant vectors and address arms (docs/research/broadcast-constant-setup.md)
+# ============================================================================
+
+SETUP_895 = ROOT / "artifacts" / "nwb"
+
+
+def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
+    def run(ctx: Context) -> Outcome:
+        from scripts.research import setup_fragment as sf
+
+        kernel, ssa = SETUP_895 / "895.kernel.json", SETUP_895 / "895.ssa.json"
+        if not kernel.exists() or not ssa.exists():
+            raise MissingInput(
+                f"{kernel} / {ssa} absent: copy the graded 895 kernel and scheduler JSON "
+                "(docs/research/broadcast-constant-setup.md, Reproduce)"
+            )
+        res = sf.run_fragment(fragment, kernel, ssa, cpsat=(mode == "alone"))
+        lows = {lw["lowering"]: lw for lw in res["lowerings"]}
+
+        def prog(name):
+            lw = lows[name]
+            m = lw[mode]
+            late = f", {len(m['late'])} live-outs later than the 895's first use" if m.get("late") else ""
+            met = " (met)" if m["cycles"] == m["lower_bound"] else ""
+            return Program.from_bundles(
+                m["bundles"],
+                ctx,
+                m["checked"],
+                cycles=m["cycles"],
+                note=f"{lw['lanes']} arithmetic lanes; {lw['note']}; bound {m['lower_bound']}{met}{late}",
+            )
+
+        bounds = [
+            Bound(
+                lows[n][mode]["lower_bound"],
+                f"{n} op list (fixed ops, any schedule)",
+                "max(critical path, engine ops / width, lanes / 60"
+                + (", CP-SAT 1 worker 10 s bound)" if mode == "alone" else ")"),
+            )
+            for n in (native_low, ref_low)
+        ]
+        return Outcome(
+            native=prog(native_low),
+            reference=prog(ref_low),
+            bounds=bounds,
+            note=f"window {res['window']} cycles; mode {mode}",
+        )
+
+    return run
+
+
+_SETUP_MODES = {
+    "alone": "cycles until every live-out is ready, fragment alone",
+    "lane-bound": "fragment + 60 x window pool lanes (a window with no idle lane)",
+    "lane+load-bound": "fragment + 60 x window pool lanes + 2 x window LOAD ops",
+}
+for _frag, _ref, _kind, _modes in (
+    ("addr-arms", "880-staged/w1", "public-motif", ("lane-bound", "lane+load-bound")),
+    ("all-broadcasts", "864-header-derived", "public-motif", ("alone", "lane+load-bound")),
+    ("cached-pairs", "pair-high-bcast", "semantic-spec", ("lane-bound",)),
+):
+    for _mode in _modes:
+        register(
+            Rung(
+                name=f"setup/{_frag}/{_mode}",
+                family="setup-fragment",
+                interface=f"live-outs: {_frag} vectors of the 895 (scratch); live-ins: frozen memory image, scratch zero",
+                machine="full 12/6/2/2/1",
+                contract=(
+                    "FragmentMemory: memory immutable except one writable staging window, the last 8 words "
+                    "of the index array (legal only under values-only output); live-outs equal the 895's "
+                    "own broadcast values (replay); seeds 123, 9241"
+                    if _frag == "addr-arms"
+                    else "FragmentMemory: memory immutable, scratch live-outs equal the 895's own broadcast "
+                    "values (replay); seeds 123, 9241"
+                ),
+                native_how="895 SSA cone of the live-outs, op for op, 895 const/add_imm encodings; list-scheduled",
+                reference_how=f"{_ref} lowering (scripts/research/setup_fragment.py); list-scheduled",
+                reference_kind=_kind,
+                native_kind="research-synth",
+                run=_setup(_frag, "native", _ref, _mode),
+                cost="medium" if _mode == "alone" else "light",
+                doc="docs/research/broadcast-constant-setup.md",
+            )
+        )
+
+
+PAIR_BUILD_FLAGS = [
+    "--rounds",
+    "4",
+    "--batch-size",
+    "64",
+    "--use-greedy",
+    "--cached-select",
+    "bits-flow",
+    "--tree-reduce-max-depth",
+    "2",
+    "--merge-hash-stages",
+    "--index-form",
+    "mirrored",
+    "--select-bit-source",
+    "path",
+    "--transform",
+    "coalesce-loads",
+    "--cached-pair-high",
+    "broadcast",
+    "--validate",
+    "-q",
+]
+
+
+def _setup_pairs_build(ctx: Context) -> Outcome:
+    """Native side emitted by the compiler (a reduced build), not read from the 895's graph."""
+    from scripts.research import setup_fragment as sf
+
+    kernel, ssa = SETUP_895 / "895.kernel.json", SETUP_895 / "895.ssa.json"
+    if not kernel.exists() or not ssa.exists():
+        raise MissingInput(f"{kernel} / {ssa} absent (docs/research/broadcast-constant-setup.md, Reproduce)")
+    import importlib.util
+
+    if importlib.util.find_spec("scheduler_rs") is None:
+        raise MissingInput("scheduler_rs is not installed (./scripts/build_scheduler_rs.sh --release)")
+    from kernel_build_args import EMISSION_DEFAULTS
+
+    if "cached_pair_high" not in EMISSION_DEFAULTS:
+        raise MissingInput("needs --cached-pair-high (PR #257)")
+    ctx.out.mkdir(parents=True, exist_ok=True)
+    b_ssa, b_kernel = ctx.out / "pairs_build.ssa.json", ctx.out / "pairs_build.kernel.json"
+    log = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            *PAIR_BUILD_FLAGS,
+            "--output-json",
+            str(b_ssa),
+            "--save-kernel",
+            str(b_kernel),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if log.returncode or "PROVED" not in log.stdout or "PASSED" not in log.stdout:
+        raise RuntimeError(f"reduced pair build failed or not PROVED/PASSED:\n{log.stdout[-2000:]}{log.stderr[-2000:]}")
+    res = sf.run_fragment("cached-pairs", kernel, ssa, cpsat=False, build=(b_ssa, b_kernel))
+    lows = {lw["lowering"]: lw for lw in res["lowerings"]}
+
+    def prog(name):
+        lw = lows[name]
+        m = lw["lane-bound"]
+        return Program.from_bundles(
+            m["bundles"],
+            ctx,
+            m["checked"],
+            cycles=m["cycles"],
+            note=f"{lw['lanes']} arithmetic lanes; {lw['note']}; bound {m['lower_bound']}",
+        )
+
+    return Outcome(
+        native=prog("native-build"),
+        reference=prog("pair-high-bcast"),
+        bounds=[
+            Bound(
+                lows[n]["lane-bound"]["lower_bound"],
+                f"{n} op list (fixed ops, any schedule)",
+                "max(critical path, engine ops / width, lanes / 60)",
+            )
+            for n in ("native-build", "pair-high-bcast")
+        ],
+        note=f"window {res['window']}; build: generate_ssa_kernel.py {' '.join(PAIR_BUILD_FLAGS)}",
+    )
+
+
+register(
+    Rung(
+        name="setup/cached-pairs-build/lane-bound",
+        family="setup-fragment",
+        interface="live-outs: base and high vectors of the 3 depth-1/2 leaf pairs (scratch); live-ins: frozen memory image",
+        machine="full 12/6/2/2/1",
+        contract="FragmentMemory: memory immutable, scratch live-outs equal the 895's pair values (replay, both seeds)",
+        native_how="pair-arm cone of a reduced compiler build (r4/b64 bits-flow, coalesce-loads), PROVED and PASSED",
+        reference_how="pair-high-bcast hand lowering of the 895's arms",
+        reference_kind="semantic-spec",
+        native_kind="research-synth",
+        run=_setup_pairs_build,
+        cost="medium",
+        doc="docs/research/broadcast-constant-setup.md",
+    )
+)
+
+
+# ============================================================================
 # Placeholders: interfaces with no runnable side yet (fill them, keep the names)
 # ============================================================================
 
@@ -1283,9 +1475,6 @@ EXTERNAL = (
     ),
     ("startup/8", "W2", "PR #241 / #252", "R30 header read, R35 pointer increments", "not started"),
     ("drain/8", "W3", "PR #254 + tail reallocation", "R28 hash-tail fold, tail scratch reallocation", "not started"),
-    ("setup/cached-pairs", "NW-B", "PR #257", "cached-pair setup fix", "compiler emits it"),
-    ("setup/all-broadcasts", "NW-B", "PR #251", "R32 vector constants from a ones vector", "not started"),
-    ("setup/addr-arms", "NW-B", "PR #251", "", "not started"),
     ("hash-tail/fragment", "W3", "PR #253", "R28 hash-tail fold", "not started"),
 )
 
@@ -1353,6 +1542,7 @@ annotate(
     fix="overlap child select (child-first layout, demanded packet select) emitted by the compiler as a Stage 1 site choice (#287)",
 )
 annotate("nwa-loaded/", fix="R29 bilinear address, R31 signed offset, R33")
+annotate("setup/", owner="NW-B", fix="per-constant vector-constant choice in CP-SAT (#290, #293)")
 for _name, _rung in RUNGS.items():
     if "/generic-vs-" in _name:
         _rung.fix = "Stage 1 refine at the reduced batch (the generic flags are not the compiler's best plan)"
