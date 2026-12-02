@@ -1858,9 +1858,11 @@ pub struct CompilerConfig {
     pub affine_packet_limit: Option<usize>,
     /// Maximum eligible two-bit path sites by producer round.
     pub two_bit_path_prefix: Option<Vec<usize>>,
-    /// Address form per three-bit packet address site (transform/address_forms.rs), keyed by the
-    /// address op's destination VReg id: 'a' (emitted cover), 'b' or 'c'. Empty = untouched.
-    pub address_forms: std::collections::BTreeMap<u32, char>,
+    /// Address form per three-bit packet address site (transform/address_forms.rs): 'a' (emitted
+    /// cover), 'b' or 'c'. Keyed by the site's (round, group), or (legacy) by the address op's
+    /// destination VReg id. Empty = untouched.
+    pub address_forms:
+        std::collections::BTreeMap<crate::kernel_builder::transform::address_forms::AddressFormKey, char>,
     /// Batch size of the problem, for the transforms' memory layout facts (where the indices
     /// array ends). Set by the kernel builder from `ProblemSpec::batch_size`; `None` makes
     /// `prune-index` and `values-only` refuse to run.

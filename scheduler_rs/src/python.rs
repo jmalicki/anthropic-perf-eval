@@ -412,7 +412,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     greedy_const_policy: &str,
     greedy_early_stagger: Option<(usize, u32)>,
     route_lane_sites: Option<Vec<usize>>,
-    address_forms: Option<std::collections::BTreeMap<u32, String>>,
+    address_forms: Option<std::collections::BTreeMap<String, String>>,
     emit_pauses: bool,
     execution_contract: Option<&str>,
     memory_contract: Option<&str>,
@@ -421,14 +421,21 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     child_arm_banks: Option<Vec<(usize, usize, u8)>>,
     greedy_store_fanout_first: bool,
 ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyDict>)> {
-    let address_forms_map: std::collections::BTreeMap<u32, char> = address_forms
+    // Keys: "r<round>.g<group>" (site), or legacy "v<id>" / "<id>" (destination VReg id).
+    let address_forms_map: std::collections::BTreeMap<
+        crate::kernel_builder::transform::address_forms::AddressFormKey,
+        char,
+    > = address_forms
         .unwrap_or_default()
         .into_iter()
-        .map(|(k, v)| match v.as_str() {
-            "a" | "b" | "c" => Ok((k, v.chars().next().unwrap())),
-            _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "address_forms[{k}] = {v:?}: expected 'a', 'b' or 'c'"
-            ))),
+        .map(|(k, v)| {
+            let key = k.parse().map_err(pyo3::exceptions::PyValueError::new_err)?;
+            match v.as_str() {
+                "a" | "b" | "c" => Ok((key, v.chars().next().unwrap())),
+                _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "address_forms[{k}] = {v:?}: expected 'a', 'b' or 'c'"
+                ))),
+            }
         })
         .collect::<PyResult<_>>()?;
     let cpsat_tuning = crate::cpsat_scheduler::CpsatTuning::from_json(cpsat_tuning_json)

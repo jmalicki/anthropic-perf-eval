@@ -451,16 +451,55 @@ def fold(inst, sched, d):
     return inst, sched, report
 
 
+def site_key(site):
+    """The site's stable key "r<round>.g<group>" (kernel_build_args.address_form_key), or None
+    when its region does not name one round and one group."""
+    region = site.get("region") or {}
+    if region.get("round") is None or region.get("group") is None:
+        return None
+    return f"r{region['round']}.g{region['group']}"
+
+
+def to_site_keys(forms, d):
+    """Re-key an address-form map on graph ``d``: legacy destination-VReg keys become the
+    sites' "r<R>.g<G>" keys (site keys are kept). Raises on a key that names no site of ``d``."""
+    sites = match_sites(d)
+    by_dest = {s["dest"]: site_key(s) for s in sites}
+    known = {site_key(s) for s in sites}
+    out = {}
+    for k, form in (forms or {}).items():
+        digits = str(k).removeprefix("v")
+        if isinstance(k, str) and k in known:
+            key = k
+        else:
+            key = by_dest.get(int(digits)) if digits.isdecimal() else None
+        if key is None:
+            raise ValueError(f"address_forms key {k!r} names no matched site of this graph")
+        if out.get(key, form) != form:
+            raise ValueError(f"address_forms: site {key} named twice with different forms")
+        out[key] = form
+    return out
+
+
 def materialise(choices, d):
-    """{address site id: enc} -> {"address_forms": {dest vreg: enc}} for the build."""
-    by_addr = {str(s["address"]): s["dest"] for s in match_sites(d)}
+    """{address site id: enc} -> {"address_forms": {key: enc}} for the build.
+
+    Keys are the sites' (round, group), "r<R>.g<G>", which survive any renumbering of the
+    emission's ids; a site whose region does not name one round and group (none today) falls
+    back to its destination VReg id, valid only for this emission."""
+    sites = match_sites(d)
+    by_addr = {str(s["address"]): s for s in sites}
+    keys = [site_key(s) for s in sites]
+    unique = {k for k in keys if k is not None and keys.count(k) == 1}
     out = {}
     for sid, enc in choices.items():
         if enc not in ("a", "b", "c"):
             raise ValueError(f"site {sid}: unknown address form {enc!r}")
         if str(sid) not in by_addr:
             raise ValueError(f"site {sid} is not a matched three-bit address site of this emission")
-        out[by_addr[str(sid)]] = enc
+        site = by_addr[str(sid)]
+        key = site_key(site)
+        out[key if key in unique else site["dest"]] = enc
     return {"address_forms": out}
 
 
@@ -477,7 +516,16 @@ def rematch_packet_addresses(graph, seed_forms, original):
             raise ValueError(f"ambiguous packet address identity {key}")
         sites[key] = site
     if seed_forms is not None:
-        original = {key: seed_forms[site["dest"]] for key, site in sites.items() if site["dest"] in seed_forms}
+        # Site keys ("r<R>.g<G>") already name (round, group); legacy keys are destination VReg
+        # ids of this graph.
+        by_dest = {site["dest"]: key for key, site in sites.items()}
+        original = {}
+        for k, form in seed_forms.items():
+            if isinstance(k, str) and k.startswith("r") and ".g" in k:
+                r, g = k[1:].split(".g")
+                original[(int(r), int(g))] = form
+            elif str(k).removeprefix("v").isdecimal() and int(str(k).removeprefix("v")) in by_dest:
+                original[by_dest[int(str(k).removeprefix("v"))]] = form
         if len(original) != len(seed_forms):
             raise ValueError("seed address map does not fit its pre-address graph")
     if not original.keys() <= sites.keys():
@@ -569,7 +617,7 @@ def implements(scheduler, encoding, baseline):
                     and _vid(t["srcs"][2]) == bits[2]
                     and check_offsets(select_arms(srcs[2], bits[0]), 2, 0)
                 )
-        if recorded.get(str(s["dest"]), "a") != enc:
+        if recorded.get(site_key(s) or "", recorded.get(str(s["dest"]), "a")) != enc:
             ok = False
         (checked if ok else bad).append(f"site {sid}={enc}" + ("" if ok else ": kernel does not implement it"))
     if bad:

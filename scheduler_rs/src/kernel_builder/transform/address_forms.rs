@@ -11,7 +11,10 @@
 //! with off_k = base + 2*k*s (an existing broadcast of base_scalar +/- c is reused, else created).
 //! Identities mod 2^32 for symbolic base, stride and Boolean bits: verification/address_form_templates.py.
 //! The old cone dies (Surgery's DCE) unless something else reads it.
-//! Choices: `CompilerConfig::address_forms`, keyed by the address op's destination VReg id.
+//! Choices: `CompilerConfig::address_forms`, keyed by [`AddressFormKey`]: preferably the site's
+//! (round, group) (`r{R}.g{G}`), which no renumbering of the emission changes; legacy maps are
+//! keyed by the address op's destination VReg id (`v123` or `123`), valid only for the emission
+//! they were captured on.
 //! An empty or absent map leaves the program untouched.
 
 use std::collections::BTreeMap;
@@ -23,6 +26,39 @@ use super::graph::SsaGraph;
 use super::select_bits::{BitForm, BitPaths};
 use super::surgery::{Finished, Stamp, Surgery};
 use super::values::{MemoryLayout, ValueFacts};
+
+/// Key of an address-form choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AddressFormKey {
+    /// The site of this round and group (`r{R}.g{G}`): stable under any renumbering of ids.
+    Site { round: u32, group: u32 },
+    /// Legacy: the destination VReg id of the site's address op (`v123` or `123`).
+    Vreg(u32),
+}
+
+impl std::fmt::Display for AddressFormKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AddressFormKey::Site { round, group } => write!(f, "r{round}.g{group}"),
+            AddressFormKey::Vreg(v) => write!(f, "v{v}"),
+        }
+    }
+}
+
+impl std::str::FromStr for AddressFormKey {
+    type Err = String;
+    fn from_str(text: &str) -> Result<Self, String> {
+        let bad = || format!("address_forms key {text:?}: expected r<round>.g<group>, v<id> or <id>");
+        if let Some(rest) = text.strip_prefix('r') {
+            let (r, g) = rest.split_once(".g").ok_or_else(bad)?;
+            return Ok(AddressFormKey::Site {
+                round: r.parse().map_err(|_| bad())?,
+                group: g.parse().map_err(|_| bad())?,
+            });
+        }
+        text.strip_prefix('v').unwrap_or(text).parse().map(AddressFormKey::Vreg).map_err(|_| bad())
+    }
+}
 
 struct AddressSite {
     pub address: usize,
@@ -253,19 +289,41 @@ fn existing_offset(
 pub(crate) fn apply_address_forms(
     program: SsaProgram,
     layout: MemoryLayout,
-    choices: &BTreeMap<u32, char>,
+    choices: &BTreeMap<AddressFormKey, char>,
 ) -> Result<(SsaProgram, String, usize), String> {
     if let Some((k, c)) = choices.iter().find(|(_, c)| !"abc".contains(**c)) {
-        return Err(format!("address_forms: site v{k}: unknown form {c:?} (expected a, b or c)"));
+        return Err(format!("address_forms: site {k}: unknown form {c:?} (expected a, b or c)"));
     }
     let sites = discover(&program, &layout);
     let found: Vec<String> = sites
         .iter()
         .map(|s| format!("{}:{}", s.round.map_or(-1, |r| r as i64), s.group.map_or(-1, |g| g as i64)))
         .collect();
-    let dests: Vec<u32> = sites.iter().map(|s| program.ops[s.address].dest.unwrap().id).collect();
-    if let Some(k) = choices.keys().find(|k| !dests.contains(k)) {
-        return Err(format!("address_forms: v{k} is not the destination of a matched three-bit address site"));
+    // Resolve every key to one site index; a site may be named once only.
+    let site_of = |k: &AddressFormKey| -> Option<usize> {
+        match *k {
+            AddressFormKey::Site { round, group } => {
+                let hits: Vec<usize> = (0..sites.len())
+                    .filter(|&i| sites[i].round == Some(round) && sites[i].group == Some(group))
+                    .collect();
+                (hits.len() == 1).then(|| hits[0])
+            }
+            AddressFormKey::Vreg(v) => (0..sites.len()).find(|&i| program.ops[sites[i].address].dest.unwrap().id == v),
+        }
+    };
+    let mut by_site: BTreeMap<usize, char> = BTreeMap::new();
+    for (k, &c) in choices {
+        let i = site_of(k).ok_or_else(|| match k {
+            AddressFormKey::Site { .. } => {
+                format!("address_forms: {k} is not exactly one matched three-bit address site")
+            }
+            AddressFormKey::Vreg(_) => {
+                format!("address_forms: {k} is not the destination of a matched three-bit address site")
+            }
+        })?;
+        if by_site.insert(i, c).is_some_and(|old| old != c) {
+            return Err(format!("address_forms: site {} is named twice with different forms", found[i]));
+        }
     }
     if choices.values().all(|&form| form == 'a') {
         return Ok((program, format!("address forms: {} sites, baseline forms retained", sites.len()), 0));
@@ -288,9 +346,8 @@ pub(crate) fn apply_address_forms(
     let mut surgery = Surgery::new(program)?;
     let mut counts: BTreeMap<char, usize> = BTreeMap::new();
     let mut created_offsets = 0usize;
-    for (site, existing) in sites.iter().zip(offsets_existing) {
-        let key = surgery.ops()[site.address].dest.unwrap().id;
-        let alt = *choices.get(&key).unwrap_or(&'a');
+    for (si, (site, existing)) in sites.iter().zip(offsets_existing).enumerate() {
+        let alt = *by_site.get(&si).unwrap_or(&'a');
         *counts.entry(alt).or_default() += 1;
         if alt == 'a' {
             continue;
@@ -362,5 +419,25 @@ pub(crate) fn apply_address_forms(
             Ok((program, summary, applied))
         }
         Finished::Refused(_, why) => Err(format!("joint packet address refused: {why}")),
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::AddressFormKey;
+
+    #[test]
+    fn keys_parse_and_print() {
+        for (text, key) in [
+            ("r7.g12", AddressFormKey::Site { round: 7, group: 12 }),
+            ("v2217", AddressFormKey::Vreg(2217)),
+            ("2217", AddressFormKey::Vreg(2217)),
+        ] {
+            assert_eq!(text.parse::<AddressFormKey>().unwrap(), key);
+        }
+        assert_eq!(AddressFormKey::Site { round: 7, group: 12 }.to_string(), "r7.g12");
+        for bad in ["r7", "r7.g", "g12", "x1", "-1", "r-1.g0"] {
+            assert!(bad.parse::<AddressFormKey>().is_err(), "{bad}");
+        }
     }
 }

@@ -106,3 +106,57 @@ def test_template_identities():
     with pytest.raises(SystemExit) as e:
         proofs.main()
     assert e.value.code == 0
+
+
+@pytest.mark.parametrize(
+    "key,want",
+    [("r7.g12", "r7.g12"), ("v2217", 2217), ("2217", 2217), (2217, 2217)],
+)
+def test_address_form_keys_normalise(key, want):
+    from kernel_build_args import address_form_key
+
+    assert address_form_key(key) == want
+
+
+@pytest.mark.parametrize("key", ["r7", "g12", "r7.g", "x1", -1, "1.5"])
+def test_address_form_keys_refuse_junk(key):
+    from kernel_build_args import address_form_key
+
+    with pytest.raises(ValueError, match="address_forms key"):
+        address_form_key(key)
+
+
+def test_site_keys_build_the_same_kernel_as_vreg_keys(baseline, tmp_path):
+    """A map keyed by (round, group) applies exactly as the same map keyed by VReg ids."""
+    afp = _mod("afp", "scripts/address_forms_producer.py")
+    _, d, _ = baseline
+    sites = sorted(afp.match_sites(d), key=lambda s: s["region"]["group"])
+    by_dest = {s["dest"]: f for s, f in zip(sites, "aabc" + "b" * 28)}
+    by_site = afp.to_site_keys(by_dest, d)
+    assert all(k.startswith("r") for k in by_site)
+    instrs_v, d_v, digest_v = _build(tmp_path, "vreg", by_dest)
+    instrs_s, d_s, digest_s = _build(tmp_path, "site", by_site)
+    assert digest_s == digest_v
+    choice = {str(s["address"]): f for s, f in zip(sites, "aabc" + "b" * 28)}
+    assert len(afp.implements(d_s, choice, d)["checked"]) == 32
+
+
+def test_site_key_naming_no_site_is_refused(tmp_path):
+    with pytest.raises(Exception, match="not exactly one matched"):
+        _build(tmp_path, "nosite", {"r99.g0": "b"})
+
+
+def test_saved_recipes_are_site_keyed():
+    """Saved recipes (plan files: top-level and build_options address_forms) must not depend on
+    emission order: no VReg-id keys (scripts/migrate_address_forms.py re-keys old files).
+    Result logs, which record what a past run used, are not recipes and are not checked."""
+    from kernel_build_args import address_form_key
+
+    stale = []
+    for path in sorted((ROOT / "docs").rglob("*plan*.json")):
+        doc = json.loads(path.read_text())
+        for where, holder in (("", doc), ("build_options", doc.get("build_options"))):
+            forms = holder.get("address_forms") if isinstance(holder, dict) else None
+            if isinstance(forms, dict) and any(type(address_form_key(k)) is int for k in forms):
+                stale.append(f"{path.relative_to(ROOT)}:{where}")
+    assert not stale, f"id-keyed address_forms (run scripts/migrate_address_forms.py): {stale}"

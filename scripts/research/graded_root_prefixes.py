@@ -10,7 +10,7 @@ import random
 
 import problem
 from generate_ssa_kernel import save_kernel_to_json
-from kernel_build_args import build_kernel_with_args
+from kernel_build_args import build_kernel_with_args, address_form_key
 from scripts.address_forms_producer import implements, match_sites, rematch_packet_addresses
 from scripts.emission_encoded_gather_choices import unplaced_graph
 from solver.count_bounds.replay import ReplayFailure, memory_matches
@@ -209,7 +209,7 @@ def measure(rows, options, rounds, label, out, address_check=None):
 def archived_address_choices(access, options, out):
     graph = unplaced_graph(native_args(access, dict(options, address_forms=None)),
                            out / "r16-address-discovery.ssa.json")
-    forms = {int(key): form for key, form in options["address_forms"].items()}
+    forms = {address_form_key(key): form for key, form in options["address_forms"].items()}
     site_forms, encoding, _ = rematch_packet_addresses(graph, forms, {})
     return site_forms, (encoding, graph)
 

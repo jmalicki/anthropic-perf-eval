@@ -12,6 +12,7 @@ import dataclasses
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 from typing import Any, Optional
@@ -281,8 +282,9 @@ EMISSION_DEFAULTS = {
     "early_branch_bit_groups": None,
     "affine_packet_limit": None,
     "two_bit_path_prefix": None,
-    # Address form per three-bit packet address site, keyed by the address op's destination
-    # VReg id (scheduler_rs transform/address_forms.rs): "a" (emitted), "b" or "c". None/{} = off.
+    # Address form per three-bit packet address site (scheduler_rs transform/address_forms.rs):
+    # "a" (emitted), "b" or "c". Keyed by the site's round and group, "r<R>.g<G>" (stable under
+    # emission changes), or, legacy, by the address op's destination VReg id (int). None/{} = off.
     "address_forms": None,
     "reassociate_gather_xor": False,
     "cached_pair_high": "sum",
@@ -322,6 +324,26 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
                    "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
                    "vector-constants", "hash-tail-fold"]
+
+
+_SITE_KEY = re.compile(r"r(\d+)\.g(\d+)")
+
+
+def address_form_key(key):
+    """Canonical address-form key: "r<R>.g<G>" (site, stable under emission changes) stays a
+    string; a legacy destination VReg id (int, "123" or "v123") becomes an int."""
+    if isinstance(key, str) and _SITE_KEY.fullmatch(key):
+        return key
+    text = key[1:] if isinstance(key, str) and key.startswith("v") else key
+    if type(text) is int or (isinstance(text, str) and text.isascii() and text.isdecimal()):
+        dest = int(text)
+        if 0 <= dest <= 0xFFFFFFFF:
+            return dest
+    raise ValueError(f"invalid address_forms key {key!r}: expected r<round>.g<group> or a destination VReg id")
+
+
+def address_form_site_key(round_, group):
+    return f"r{round_}.g{group}"
 
 
 def _address_forms_arg(text):
@@ -738,15 +760,13 @@ def emission_options(get) -> dict:
     if forms is None and isinstance(plan, dict):
         forms = plan.get("address_forms", plan.get("build_options", {}).get("address_forms"))
     if forms is not None and not isinstance(forms, dict):
-        raise ValueError("address_forms must map destination VReg ids to 'a', 'b' or 'c'")
+        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b' or 'c'")
     address_forms = {}
     for key, form in (forms or {}).items():
-        if type(key) is not int and not (isinstance(key, str) and key.isascii() and key.isdecimal()):
-            raise ValueError(f"invalid address_forms destination VReg id {key!r}")
-        dest = int(key)
-        if not 0 <= dest <= 0xFFFFFFFF or dest in address_forms or form not in ("a", "b", "c"):
+        norm = address_form_key(key)
+        if norm in address_forms or form not in ("a", "b", "c"):
             raise ValueError(f"invalid or duplicate address_forms choice {key!r}: {form!r}")
-        address_forms[dest] = form
+        address_forms[norm] = form
     options["address_forms"] = address_forms or None
     if isinstance(plan, dict) and options["shared_route"] is None:
         options["shared_route"] = plan.get("shared_route")
@@ -1396,6 +1416,10 @@ def args_to_build_kwargs(
     return {
         **emission,
         "packet_records": json.dumps(emission["packet_records"]) if emission["packet_records"] else None,
+        # The binding takes string keys: "r<R>.g<G>" or "<id>".
+        "address_forms": (
+            {str(k): v for k, v in emission["address_forms"].items()} if emission["address_forms"] else None
+        ),
         "forest_height": forest_height,
         "n_nodes": n_nodes,
         "batch_size": batch_size,
