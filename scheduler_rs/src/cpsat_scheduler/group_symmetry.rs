@@ -11,8 +11,9 @@
 //!   corresponding values of `B` (vector-group lanes and aliases included), values defined
 //!   outside both unchanged, and no value of one group read by the other;
 //! * directed main-memory ordering edges, including their access kind;
-//! * every op outside `A` and `B` that reads ops of the groups (it must read corresponding
-//!   ops of both, so the swap leaves it unchanged);
+//! * every op outside `A` and `B` that reads values of the groups, as an operand, a select's
+//!   delta or a `keep_live` entry (it must read corresponding values of both in the same
+//!   way, so the swap leaves it and both lifetimes unchanged);
 //! * ConstChoice derivations (the producers of the values an ALU encoding combines) and the
 //!   ops that use an op of the groups as such a producer;
 //! * CSE groups of SelectChoice consumers (both in one shared group that the swap maps to
@@ -26,14 +27,17 @@
 //! (the module also makes the domains of corresponding ops equal, see
 //! [`symmetric_domains`]), then for every feasible schedule there is one of the same makespan
 //! whose groups are sorted by the cycle of one fixed anchor op, so the chain
-//! `anchor(G_1) <= anchor(G_2) <= ...` excludes no makespan. `verification/group_symmetry.py`
-//! checks this on small instances, and shows that two anchors per group (what one
+//! `anchor(G_1) <= anchor(G_2) <= ...` excludes no makespan. That sorting argument is proved
+//! for every orbit size in `verification/group_symmetry_class.py` (GSC1-GSC3), given that the
+//! check implies an automorphism; that premise is a code audit listed there.
+//! `verification/group_symmetry.py` checks the rows on small instances, and shows that two anchors per group (what one
 //! emission-declared stream per round amounts to) or an order between different ops of the
 //! same group can exclude every optimal schedule.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::cse_groups::CseGroup;
+use crate::kernel_builder::round_budget::ScratchAliases;
 use crate::types::{MemEdgeKind, Opcode, Operand, SsaOp, VReg};
 
 /// Structural groups and the orbits of identical ones.
@@ -163,14 +167,16 @@ struct Context<'a> {
     /// Read-group key (defined vector) -> lanes; write-group lanes (sorted) -> alias
     lanes_of: HashMap<VReg, Vec<VReg>>,
     alias_of_lanes: HashMap<Vec<VReg>, VReg>,
-    /// Ops reading each op (indices)
-    consumers: Vec<Vec<usize>>,
+    /// Readers of each op's destination, with operand, delta, keep_live, and data-edge
+    /// roles tracked separately. Scratch owners are resolved the same way as in the model.
+    readers: Vec<BTreeMap<usize, u8>>,
     /// Targets and kinds of each op's outgoing main-memory ordering edges.
     memory_successors: Vec<Vec<(usize, MemEdgeKind)>>,
     /// First producer of each constant value (ConstChoice derivations use it)
     value_producer: HashMap<i64, usize>,
-    /// Ops whose ConstChoice derivations use op `p` as a producer
-    derivation_users: HashMap<usize, BTreeSet<usize>>,
+    /// (Consumer op, encoding index) for every ConstChoice alternative using a producer.
+    /// The precedence rows for a fixed consumer are enforced by the corresponding literal.
+    derivation_users: HashMap<usize, BTreeSet<(usize, usize)>>,
     /// CSE group of each SelectChoice consumer, and the consumers of each group
     cse_of: HashMap<usize, usize>,
     cse_groups: &'a [CseGroup],
@@ -191,12 +197,29 @@ impl<'a> Context<'a> {
                 }
             }
         }
-        let mut consumers: Vec<Vec<usize>> = vec![Vec::new(); ops.len()];
+        const OPERAND: u8 = 1;
+        const DELTA: u8 = 2;
+        const KEEP_LIVE: u8 = 4;
+        const DATA_EDGE: u8 = 8;
+        let aliases = lanes.map_or_else(ScratchAliases::default, |groups| {
+            ScratchAliases::new(groups, |v| vreg_def.contains_key(v))
+        });
+        let mut readers: Vec<BTreeMap<usize, u8>> = vec![BTreeMap::new(); ops.len()];
         let mut memory_successors = vec![Vec::new(); ops.len()];
         for (i, op) in ops.iter().enumerate() {
             for dep in &op.dep_ids {
                 if let Some(&d) = id_to_idx.get(dep) {
-                    consumers[d].push(i);
+                    *readers[d].entry(i).or_default() |= DATA_EDGE;
+                }
+            }
+            let operands = op.reads().map(|v| (v, OPERAND));
+            let deltas = op.delta_vreg.iter().map(|&v| (v, DELTA));
+            let kept_live = op.keep_live.iter().flatten().map(|&v| (v, KEEP_LIVE));
+            for (v, role) in operands.chain(deltas).chain(kept_live) {
+                for owner in aliases.resolve_owned(v) {
+                    if let Some(&d) = vreg_def.get(&owner) {
+                        *readers[d].entry(i).or_default() |= role;
+                    }
                 }
             }
             for &(source_id, kind) in &op.mem_deps {
@@ -211,12 +234,12 @@ impl<'a> Context<'a> {
                 value_producer.entry(v).or_insert(i);
             }
         }
-        let mut derivation_users: HashMap<usize, BTreeSet<usize>> = HashMap::new();
+        let mut derivation_users: HashMap<usize, BTreeSet<(usize, usize)>> = HashMap::new();
         for (i, op) in ops.iter().enumerate() {
-            for enc in op.const_alternatives.iter().flatten() {
+            for (alternative, enc) in op.const_alternatives.iter().flatten().enumerate() {
                 for v in enc.dependencies() {
                     if let Some(&p) = value_producer.get(&v) {
-                        derivation_users.entry(p).or_default().insert(i);
+                        derivation_users.entry(p).or_default().insert((i, alternative));
                     }
                 }
             }
@@ -227,7 +250,7 @@ impl<'a> Context<'a> {
                 cse_of.insert(c, g);
             }
         }
-        Context { ops, id_to_idx, vreg_def, group_of, lanes_of, alias_of_lanes, consumers, memory_successors, value_producer, derivation_users, cse_of, cse_groups }
+        Context { ops, id_to_idx, vreg_def, group_of, lanes_of, alias_of_lanes, readers, memory_successors, value_producer, derivation_users, cse_of, cse_groups }
     }
 }
 
@@ -265,14 +288,14 @@ fn check_identical(cx: &Context<'_>, groups: &[Vec<usize>], a: usize, b: usize) 
     }
     let defined: Vec<VReg> = vmap.keys().copied().collect();
     for key in defined {
-        if let Some(la) = cx.lanes_of.get(&key) {
-            let lb = cx.lanes_of.get(&vmap[&key]).ok_or_else(|| format!("lanes of {:?}", key))?;
-            if la.len() != lb.len() {
-                return Err("lane count".into());
+        match (cx.lanes_of.get(&key), cx.lanes_of.get(&vmap[&key])) {
+            (Some(la), Some(lb)) if la.len() == lb.len() => {
+                for (x, y) in la.iter().zip(lb) {
+                    vmap.insert(*x, *y);
+                }
             }
-            for (x, y) in la.iter().zip(lb) {
-                vmap.insert(*x, *y);
-            }
+            (None, None) => {}
+            _ => return Err(format!("lanes of {:?} and {:?} differ", key, vmap[&key])),
         }
     }
     // A swap must preserve write aliases on both sides, including aliases that no op
@@ -281,6 +304,14 @@ fn check_identical(cx: &Context<'_>, groups: &[Vec<usize>], a: usize, b: usize) 
     let mut alias_images = HashSet::new();
     let mut mapped_aliases = Vec::new();
     for (lanes, &alias) in &cx.alias_of_lanes {
+        // A pool containing both a swapped lane and a lane outside that group has a
+        // scratch interval coupled to an op the group-local mapping cannot account for.
+        for belongs in [lanes.iter().filter(|v| vmap.contains_key(v)).count(),
+                        lanes.iter().filter(|v| mapped_values.contains(v)).count()] {
+            if belongs > 0 && belongs < lanes.len() {
+                return Err(format!("alias {:?} spans a group boundary", alias));
+            }
+        }
         if lanes.iter().all(|v| vmap.contains_key(v)) {
             let mapped: Vec<VReg> = lanes.iter().map(|v| vmap[v]).collect();
             let &other = cx.alias_of_lanes.get(&mapped)
@@ -383,17 +414,18 @@ fn check_identical(cx: &Context<'_>, groups: &[Vec<usize>], a: usize, b: usize) 
                 return Err(format!("op {} vs {}: memory ordering", oa.id, ob.id));
             }
         }
-        // Readers outside both groups read corresponding ops of both.
+        // Readers outside both groups read corresponding ops of both, in the same way
+        // (operand, delta, keep_live): each way of reading times the value's lifetime.
         for (x, y, own, other) in [(ia, ib, &pos_a, &pos_b), (ib, ia, &pos_b, &pos_a)] {
-            for &c in &cx.consumers[x] {
+            for (&c, &role) in &cx.readers[x] {
                 if own.contains_key(&c) {
                     continue;
                 }
                 if other.contains_key(&c) {
                     return Err("one group reads the other".into());
                 }
-                if !cx.consumers[y].contains(&c) {
-                    return Err(format!("shared op {} reads op {} but not op {}", ops[c].id, ops[x].id, ops[y].id));
+                if cx.readers[y].get(&c) != Some(&role) {
+                    return Err(format!("op {} reads op {} but not op {} the same way", ops[c].id, ops[x].id, ops[y].id));
                 }
             }
         }
@@ -427,9 +459,14 @@ fn check_identical(cx: &Context<'_>, groups: &[Vec<usize>], a: usize, b: usize) 
                 }
             }
         }
-        let users_a: Result<BTreeSet<usize>, String> =
-            cx.derivation_users.get(&ia).into_iter().flatten().map(|&u| map_op(u)).collect();
-        let users_b: BTreeSet<usize> = cx.derivation_users.get(&ib).cloned().unwrap_or_default();
+        let users_a: Result<BTreeSet<_>, _> = cx
+            .derivation_users
+            .get(&ia)
+            .into_iter()
+            .flatten()
+            .map(|&(user, alternative)| map_op(user).map(|mapped| (mapped, alternative)))
+            .collect();
+        let users_b = cx.derivation_users.get(&ib).cloned().unwrap_or_default();
         if users_a? != users_b {
             return Err(format!("op {} vs {}: derivation users", oa.id, ob.id));
         }
@@ -550,7 +587,7 @@ pub(crate) fn classify_pairs(orbits: &GroupOrbits, pairs: &[(usize, usize)]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::Engine;
+    use crate::types::{ConstEncoding, Engine};
 
     /// Shared constant 0, then per group: load(addr) -> add(load, const) -> store.
     fn program(groups: usize, tweak: impl Fn(usize, &mut Vec<SsaOp>)) -> Vec<SsaOp> {
@@ -597,6 +634,24 @@ mod tests {
         assert_eq!(o.orbits, vec![vec![0, 2]]);
     }
 
+    /// An op outside both groups that keeps one group's value live (no `dep_ids` edge) changes
+    /// that value's lifetime only, so the groups are not identical
+    /// (verification/group_symmetry_class.py, GSC-keep-live-reader).
+    #[test]
+    fn test_a_keep_live_reader_of_one_group_breaks_the_symmetry() {
+        let mut ops = program(2, |_, _| {});
+        let mut keeper = SsaOp::new(100, Engine::Alu, Opcode::Add, Some(VReg::scalar(99)), vec![]);
+        keeper.keep_live = Some(vec![ops[1].dest.unwrap()]); // the load of group 0
+        ops.push(keeper);
+        let o = group_orbits(&ops, None, &[]);
+        assert!(o.orbits.is_empty(), "{:?}", o.orbits);
+        // The same op keeping the corresponding value of the other group live too restores it.
+        let both = vec![ops[1].dest.unwrap(), ops[4].dest.unwrap()];
+        ops.last_mut().unwrap().keep_live = Some(both);
+        let o = group_orbits(&ops, None, &[]);
+        assert_eq!(o.orbits.len(), 1, "{:?}", o.rejections);
+    }
+
     /// A shared op that reads one group but not the other is not left unchanged by a swap.
     #[test]
     fn test_a_shared_reader_of_one_group_breaks_the_symmetry() {
@@ -608,7 +663,7 @@ mod tests {
         let group_of = [None, Some(0), Some(0), Some(0), Some(1), Some(1), Some(1), None];
         let cx = Context::new(&ops, &group_of, None, &[]);
         let rejection = check_identical(&cx, &groups, 0, 1).unwrap_err();
-        assert_eq!(rejection, "shared op 100 reads op 2 but not op 5");
+        assert_eq!(rejection, "op 100 reads op 2 but not op 5 the same way");
     }
 
     #[test]
@@ -633,6 +688,87 @@ mod tests {
 
         aliases.insert(VReg::vector(101), write_lanes(0));
         let cx = Context::new(&ops, &group_of, Some(&aliases), &[]);
+        assert_eq!(check_identical(&cx, &groups, 0, 1), Ok(()));
+    }
+
+    #[test]
+    fn test_a_write_alias_spanning_group_and_shared_lanes_breaks_the_symmetry() {
+        let lanes = crate::types::VLEN;
+        let ops: Vec<_> = (0..=lanes)
+            .map(|i| SsaOp::new(i, Engine::Alu, Opcode::Add, Some(VReg::scalar(i as u32)), vec![]))
+            .collect();
+        let groups = [vec![0], vec![1]];
+        let mut group_of = vec![None; ops.len()];
+        group_of[0] = Some(0);
+        group_of[1] = Some(1);
+
+        // Pool one group's lane with shared lanes. The other group's lane has its own interval.
+        let write_lanes = std::iter::once(0)
+            .chain(2..=lanes)
+            .map(|i| VReg::scalar(i as u32))
+            .collect();
+        let aliases = HashMap::from([(VReg::vector(100), write_lanes)]);
+        let cx = Context::new(&ops, &group_of, Some(&aliases), &[]);
+        for (a, b) in [(0, 1), (1, 0)] {
+            assert!(check_identical(&cx, &groups, a, b).unwrap_err().contains("spans a group boundary"));
+        }
+    }
+
+    #[test]
+    fn test_a_delta_reader_of_one_group_lane_breaks_the_symmetry() {
+        let mut ops = program(2, |_, _| {});
+        let lane_a = VReg::scalar(100);
+        let lane_b = VReg::scalar(101);
+        let aliases = HashMap::from([
+            (ops[1].dest.unwrap(), vec![lane_a]),
+            (ops[4].dest.unwrap(), vec![lane_b]),
+        ]);
+        let mut reader = SsaOp::new(100, Engine::Flow, Opcode::SelectChoice, Some(VReg::vector(99)), vec![]);
+        reader.delta_vreg = Some(lane_a);
+        ops.push(reader);
+
+        let orbits = group_orbits(&ops, Some(&aliases), &[]);
+        assert!(orbits.orbits.is_empty(), "{:?}", orbits.orbits);
+    }
+
+    #[test]
+    fn test_different_const_choice_literals_break_the_symmetry() {
+        let mut ops: Vec<_> = [2, 3, 4, 5, 7]
+            .into_iter()
+            .enumerate()
+            .map(|(i, value)| {
+                let mut op = SsaOp::new(
+                    i,
+                    Engine::Load,
+                    Opcode::Const,
+                    Some(VReg::scalar(i as u32)),
+                    vec![Operand::Imm(value)],
+                );
+                op.produces_constant = Some(value);
+                op
+            })
+            .collect();
+        let groups = [vec![0], vec![1]];
+        let group_of = [Some(0), Some(1), None, None, None];
+        ops[4].opcode = Opcode::ConstChoice;
+        ops[4].const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 7 },
+            ConstEncoding::Add { a_value: 2, b_value: 5 },
+            ConstEncoding::Add { a_value: 3, b_value: 4 },
+        ]);
+        let cx = Context::new(&ops, &group_of, None, &[]);
+        assert!(check_identical(&cx, &groups, 0, 1).unwrap_err().contains("derivation users"));
+
+        // The same consumer can read both producers if this happens under the same literal.
+        ops[4].srcs = vec![Operand::Imm(5)];
+        ops[4].produces_constant = Some(5);
+        ops[4].const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 5 },
+            ConstEncoding::Add { a_value: 2, b_value: 3 },
+        ]);
+        let cx = Context::new(&ops, &group_of, None, &[]);
         assert_eq!(check_identical(&cx, &groups, 0, 1), Ok(()));
     }
 
