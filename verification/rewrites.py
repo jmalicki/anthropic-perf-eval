@@ -1433,7 +1433,10 @@ def check_stored_pointer_bound_needs_covering_store(ctx=None) -> tuple[str, str,
 
 def check_bilinear_record_address(ctx=None) -> tuple[str, str, float, dict]:
     """R38: the emitted address equals the setup placement for every grandparent, both bits
-    and every lazy word (bit-vector part: lazy | !1 = (lazy & 1) - 2, R31's form)."""
+    and every lazy word (bit-vector part: lazy | !1 = (lazy & 1) - 2, R31's form). The address
+    part is proved over the integers; the machine computes it modulo 2^32, which reduction
+    mod 2^32 (a ring homomorphism of +, -, *) maps to the same equality, so wraparound is
+    covered."""
     g, F, off, w, s0, s1 = (Int(n, ctx=ctx) for n in ("g", "F", "off", "w", "s0", "s1"))
     b, b2 = Int("b", ctx=ctx), Int("b2", ctx=ctx)
     c = 2 * g + 2 - b
