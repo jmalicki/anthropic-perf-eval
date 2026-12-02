@@ -27,6 +27,12 @@ fraction of the producer's lanes issued by t - 1 (the edge row holds for split l
 Latencies are the minimum over encodings (1; 0 out of an eliminable vbroadcast), as in
 scripts/static_bounds.py. Scratch is ignored (a relaxation).
 
+``--fma-latency``: a SelectChoice without a precomputed delta takes 2 cycles on its multiply-add
+path (sub, then multiply_add; the model's section 5d enforces the same), so an edge out of it
+waits per encoding: Y[c,t] <= sum_a Y_a[p, t - lat_a], Y_a = fraction of p issued in encoding a.
+A schedule's point still satisfies it (its select is in one encoding, with that latency). This is
+what makes the bound see FLOW contention between selects that become ready together.
+
 ``--integer`` solves the same model as a CP-SAT integer program over lanes (x in eighths for
 shiftable ops, 0/1 otherwise): the optimum of the scratch-free time-indexed relaxation, for
 small instances only (solver slot S).
@@ -57,8 +63,12 @@ from scripts.static_bounds import (  # noqa: E402
 CAP = {"valu": 6, "alu": 12, "load": 2, "store": 2, "flow": 1}
 
 
-def ops_with_alternatives(d):
-    """[(id, deps [(pred, lat)], alts [ {engine: slots} ])] for the SSA ops of a scheduler JSON."""
+def ops_with_alternatives(d, fma_latency=False):
+    """[(id, deps [(pred, lat)], alts [ {engine: slots} ])] for the SSA ops of a scheduler JSON.
+
+    fma_latency: a SelectChoice without a precomputed delta has latency 2 on its multiply-add
+    path (sub then multiply_add; model.rs section 5d), recorded as the key "_lat" of that
+    alternative (not an engine). Without it every latency is the minimum over encodings (1)."""
     ssa = {o["id"]: o for o in d.get("ssa_ops") or [] if o["engine"] != "barrier"}
     opts = d.get("run_options") or {}
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
@@ -75,7 +85,8 @@ def ops_with_alternatives(d):
         if e in NO_SLOT_ENGINES:
             alts = [{}]
         elif opc == "select_choice":
-            alts = [{"flow": 1}, {"valu": 1}]
+            two_op = fma_latency and o.get("select_fma_vector_ops", 2) == 2
+            alts = [{"flow": 1}, {"valu": 1, "_lat": 2} if two_op else {"valu": 1}]
         elif opc == "const_choice":
             alts = []
             for enc in o.get("const_encodings") or [{"enc": "load"}, {"enc": "add_imm"}]:
@@ -209,6 +220,8 @@ def lp_feasible(ops, head, tail, horizon, time_limit=3600.0, buckets=None, scrat
     inf = lp.infinity()
     usage = collections.defaultdict(list)
     ycum = {}
+    yalt = {}
+    alts_of = {i: alts for i, _, alts in ops}
     span = {}
     for i, deps, alts in ops:
         lo, hi = head[i], horizon - 1 - tail[i]
@@ -217,13 +230,26 @@ def lp_feasible(ops, head, tail, horizon, time_limit=3600.0, buckets=None, scrat
         k0, k1 = bucket_at[lo], bucket_at[hi]
         span[i] = (k0, k1)
         prev = None
+        alt_lat = any("_lat" in a for a in alts)
+        prev_alt = [None] * len(alts)
         for k in range(k0, k1 + 1):
             xs = []
-            for a in alts:
+            for ai, a in enumerate(alts):
                 x = lp.NumVar(0, 1, "")
                 xs.append(x)
                 for eng, units in a.items():
-                    usage[eng, k].append((x, units))
+                    if not eng.startswith("_"):
+                        usage[eng, k].append((x, units))
+                if alt_lat:
+                    # Y_a[o,k]: fraction of o issued in encoding a by bucket k.
+                    ya = lp.NumVar(0, 1, "")
+                    c = lp.RowConstraint(0, 0, "")
+                    c.SetCoefficient(ya, 1)
+                    c.SetCoefficient(x, -1)
+                    if prev_alt[ai] is not None:
+                        c.SetCoefficient(prev_alt[ai], -1)
+                    yalt[i, ai, k] = ya
+                    prev_alt[ai] = ya
             y = lp.NumVar(0, 1, "")
             c = lp.RowConstraint(0, 0, "")
             c.SetCoefficient(y, 1)
@@ -244,9 +270,30 @@ def lp_feasible(ops, head, tail, horizon, time_limit=3600.0, buckets=None, scrat
             return None, 1.0
         return ycum[p, k], None
 
+    def yalt_ref(p, ai, k):
+        """Variable for the fraction of p issued in encoding ai by bucket k (None before p's
+        window; after it, the last bucket's variable)."""
+        k0, k1 = span[p]
+        if k < k0:
+            return None
+        return yalt[p, ai, min(k, k1)]
+
     for i, deps, alts in ops:
         k0, k1 = span[i]
         for p, lat in deps:
+            palts = alts_of[p]
+            if any("_lat" in a for a in palts):
+                # Encoding-dependent latency: Y[c,k] <= sum_a Y_a[p, bucket(e_k - lat_a)].
+                for k in range(k0, k1 + 1):
+                    c = lp.RowConstraint(-inf, 0, "")
+                    c.SetCoefficient(ycum[i, k], 1)
+                    for ai, a in enumerate(palts):
+                        u = buckets[k][1] - max(lat, a.get("_lat", lat))
+                        kp = bucket_at.get(u, -1) if u >= 0 else -1
+                        var = yalt_ref(p, ai, kp) if kp >= 0 else None
+                        if var is not None:
+                            c.SetCoefficient(var, c.GetCoefficient(var) - 1)
+                continue
             for k in range(k0, k1 + 1):
                 u = buckets[k][1] - lat
                 kp = bucket_at.get(u, -1) if u >= 0 else -1
@@ -441,17 +488,36 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
                     run.append(8 * b)
                     issue[i].append((t, ai, b, 8))
                     for eng, units in a.items():
-                        usage[eng, t].append((b, units))
+                        if not eng.startswith("_"):
+                            usage[eng, t].append((b, units))
                     if sink:
                         m.Add(M >= t + 1).OnlyEnforceIf(b)
             y = m.NewIntVar(0, 8, "")
             m.Add(y == sum(run))
             Y[i, t] = y
         m.Add(Y[i, hi] == 8)
+    alts_of = {i: alts for i, _, alts in ops}
+    lanes_by = collections.defaultdict(list)  # (op, alt) -> [(t, lanes var, multiplier)]
+    for i, lst in issue.items():
+        for t, ai, v, k in lst:
+            lanes_by[i, ai].append((t, v, k))
+
+    def alt_lanes_by(p, ai, u):
+        """Lanes of p issued in encoding ai at cycles <= u (a linear expression)."""
+        return sum(k * v for t, v, k in lanes_by[p, ai] if t <= u)
+
     for i, deps, alts in ops:
         lo, hi = head[i], horizon - 1 - tail[i]
         for p, lat in deps:
             plo, phi = head[p], horizon - 1 - tail[p]
+            palts = alts_of[p]
+            if any("_lat" in a for a in palts):
+                for t in range(lo, hi + 1):
+                    m.Add(
+                        Y[i, t]
+                        <= sum(alt_lanes_by(p, ai, t - max(lat, a.get("_lat", lat))) for ai, a in enumerate(palts))
+                    )
+                continue
             for t in range(lo, hi + 1):
                 u = t - lat
                 if u >= phi:
@@ -530,9 +596,9 @@ def readers_of(d):
     return dict(rd)
 
 
-def lp_bound(d, start=None, stop=None, verbose=True, fine=None, mid=1, budget=None, certify=False):
+def lp_bound(d, start=None, stop=None, verbose=True, fine=None, mid=1, budget=None, certify=False, fma_latency=False):
     """Smallest H (scanning up from ``start``) at which the LP is feasible."""
-    ops = ops_with_alternatives(d)
+    ops = ops_with_alternatives(d, fma_latency)
     head, tail, _ = heads_tails(ops)
     crit = max(head[i] + tail[i] + 1 for i, _, _ in ops)
     static = static_makespan_bound(d)["bound"]
@@ -589,6 +655,11 @@ def main(argv=None):
     ap.add_argument("--scratch-budget", type=int, help="add the scratch rows with this many words (model: 1535)")
     ap.add_argument("--no-check", action="store_true", help="skip the schedule-point check")
     ap.add_argument(
+        "--fma-latency",
+        action="store_true",
+        help="a select without a precomputed delta has latency 2 on the multiply-add path (as in the model)",
+    )
+    ap.add_argument(
         "--certify",
         action="store_true",
         help="check exactly (integer Farkas multipliers) that H = bound - 1 is infeasible",
@@ -608,14 +679,24 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
     d = json.loads(Path(a.schedule_json).read_text())
-    bad = [] if a.no_check else schedule_point_violations(d, ops_with_alternatives(d))
+    bad = [] if a.no_check else schedule_point_violations(d, ops_with_alternatives(d, a.fma_latency))
     print(f"  schedule's own point violates {len(bad)} edge rows" + (f": {bad[:3]}" if bad else ""))
-    res = lp_bound(d, a.start, a.stop, fine=a.fine, mid=a.mid, budget=a.scratch_budget, certify=a.certify)
-    res["ssa_sha256"] = graph_sha256(ops_with_alternatives(d))
+    res = lp_bound(
+        d,
+        a.start,
+        a.stop,
+        fine=a.fine,
+        mid=a.mid,
+        budget=a.scratch_budget,
+        certify=a.certify,
+        fma_latency=a.fma_latency,
+    )
+    res["fma_latency"] = a.fma_latency
+    res["ssa_sha256"] = graph_sha256(ops_with_alternatives(d, a.fma_latency))
     res["schedule_point_violations"] = len(bad)
     res["schedule_cycles"] = d.get("total_cycles")
     if a.integer and (res["lp_bound"] is not None or (a.feasibility and a.horizon)):
-        ops = ops_with_alternatives(d)
+        ops = ops_with_alternatives(d, a.fma_latency)
         head, tail, _ = heads_tails(ops)
         horizon = a.horizon or res["schedule_cycles"] or res["lp_bound"] + 30
         r = ip_solve(ops, head, tail, horizon, a.dtime, a.workers, minimize=not a.feasibility, lb=res["lp_bound"] or 0)

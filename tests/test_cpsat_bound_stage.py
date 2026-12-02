@@ -101,6 +101,44 @@ def test_memory_edges_are_read_as_written():
     assert graph_sha256(ops_with_alternatives(sched(edge))) != graph_sha256(ops_with_alternatives(sched(None)))
 
 
+def test_fma_latency_sees_flow_contention(tmp_path):
+    """Two groups' selects (no precomputed delta) ready in the same cycle: FLOW takes one per
+    cycle, the multiply-add path takes 2 cycles, so one group loses a cycle (the mechanism of the
+    last cycle at r3, docs/research/cpsat-bound-diagnosis.md). The LP sees it only with
+    --fma-latency: 4 without (the critical path), 5 with (certified at 4)."""
+    ops = []
+    for b in (0, 10):
+        ops += [
+            {"id": b, "engine": "load", "opcode": "vload", "dep_ids": [], "dest": "v_v"},
+            {"id": b + 1, "engine": "flow", "opcode": "select_choice", "dep_ids": [b], "dest": "s_v"},
+            {"id": b + 2, "engine": "valu", "opcode": "^", "dep_ids": [b + 1], "dest": "x_v"},
+            {"id": b + 3, "engine": "store", "opcode": "vstore", "dep_ids": [b + 2], "dest": None},
+        ]
+    frag = tmp_path / "frag.json"
+    frag.write_text(json.dumps({"ssa_ops": ops, "run_options": {"enable_valu_shift": False}}))
+    got = {}
+    for flag in ([], ["--fma-latency"]):
+        out = tmp_path / f"cert{len(flag)}.json"
+        _run(
+            [
+                "-m",
+                "scripts.research.time_indexed_bound",
+                str(frag),
+                "--no-check",
+                "--certify",
+                "--json",
+                str(out),
+                *flag,
+            ]
+        )
+        cert = json.loads(out.read_text())
+        if cert["lp_bound"] > cert["critical_path"]:  # at the critical path no certificate is needed
+            assert cert["certificate"]["valid"] is True and cert["certificate_at"] == cert["lp_bound"] - 1
+        assert cert["fma_latency"] is bool(flag)
+        got[bool(flag)] = cert["lp_bound"]
+    assert got == {False: 4, True: 5}
+
+
 @pytest.mark.deep
 def test_bound_stage_at_three_rounds(tmp_path):
     """r3b64: the LP bound is 53, certified at 52; the CP-SAT model starts from it (its own
