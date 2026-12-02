@@ -57,11 +57,7 @@ impl PacketChoice {
             packed_lanes.extend(graph.group_lanes(vector).into_iter().flatten().copied());
         }
         for pack in packs {
-            if !seen.insert(pack)
-                || !graph
-                    .group_lanes(pack)?
-                    .iter()
-                    .all(|&v| v.is_scalar() && packed_lanes.insert(v))
+            if !seen.insert(pack) || !graph.group_lanes(pack)?.iter().all(|&v| v.is_scalar() && packed_lanes.insert(v))
             {
                 return None;
             }
@@ -90,18 +86,12 @@ impl PacketChoice {
             let packet = words[0].0;
             if !loads.insert(packet)
                 || words != offsets.map(|offset| (packet, offset))
-                || !graph
-                    .def_op(packet)
-                    .is_some_and(|op| op.engine == Engine::Load && op.opcode == Opcode::Vload)
+                || !graph.def_op(packet).is_some_and(|op| op.engine == Engine::Load && op.opcode == Opcode::Vload)
             {
                 return None;
             }
         }
-        Some(Self {
-            root,
-            first: f.cond,
-            payloads,
-        })
+        Some(Self { root, first: f.cond, payloads })
     }
 }
 
@@ -113,11 +103,9 @@ struct BankPair {
 
 impl BankPair {
     fn disjoint(self, other: Self) -> bool {
-        [self.bank, self.sink].into_iter().all(|a| {
-            [other.bank, other.sink]
-                .into_iter()
-                .all(|b| !a.location.may_alias(&b.location))
-        })
+        [self.bank, self.sink]
+            .into_iter()
+            .all(|a| [other.bank, other.sink].into_iter().all(|b| !a.location.may_alias(&b.location)))
     }
 }
 
@@ -133,20 +121,10 @@ fn addresses(edit: &mut Surgery, window: Window, at: usize, stamp: &Stamp) -> (V
     let first = fixed_address(edit, at, window.base, start, stamp);
     let zero = edit.constant(0, at - 1, stamp);
     for (lane, dest) in lanes.into_iter().enumerate() {
-        let offset = if lane == 0 {
-            zero
-        } else {
-            edit.constant(lane as i64, at - 1, stamp)
-        };
+        let offset = if lane == 0 { zero } else { edit.constant(lane as i64, at - 1, stamp) };
         edit.insert_before(
             at,
-            SsaOp::new(
-                0,
-                Engine::Alu,
-                Opcode::Add,
-                Some(dest),
-                vec![Operand::VReg(first), Operand::VReg(offset)],
-            ),
+            SsaOp::new(0, Engine::Alu, Opcode::Add, Some(dest), vec![Operand::VReg(first), Operand::VReg(offset)]),
             stamp,
         );
     }
@@ -155,10 +133,7 @@ fn addresses(edit: &mut Surgery, window: Window, at: usize, stamp: &Stamp) -> (V
 
 fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addresses) {
     let at = site.root.index;
-    let stamp = Stamp {
-        symmetry_hint: None,
-        ..Stamp::of(&edit.ops()[at])
-    };
+    let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
     let mut choose = |cond, when_true| {
         let dest = edit.fresh(true);
         edit.insert_before(
@@ -168,10 +143,7 @@ fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addres
                 Engine::Flow,
                 Opcode::Vselect,
                 Some(dest),
-                [cond, when_true, shared.sink_lanes]
-                    .into_iter()
-                    .map(Operand::VReg)
-                    .collect(),
+                [cond, when_true, shared.sink_lanes].into_iter().map(Operand::VReg).collect(),
             ),
             &stamp,
         );
@@ -185,38 +157,20 @@ fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addres
     let region = pair.bank.location.region;
     let bank = pair.bank.location.word_range().0;
     let sink = pair.sink.location.word_range().0;
-    for (index, (target, data)) in [shared.bank_lanes, first, second, both]
-        .into_iter()
-        .zip(site.payloads)
-        .enumerate()
-    {
+    for (index, (target, data)) in [shared.bank_lanes, first, second, both].into_iter().zip(site.payloads).enumerate() {
         for (lane, (target, value)) in edit.vector_lanes(target).into_iter().zip(data).enumerate() {
-            let mut store = SsaOp::new(
-                0,
-                Engine::Store,
-                Opcode::Store,
-                None,
-                vec![Operand::VReg(target), Operand::VReg(value)],
-            );
+            let mut store =
+                SsaOp::new(0, Engine::Store, Opcode::Store, None, vec![Operand::VReg(target), Operand::VReg(value)]);
             let lane = lane as i64;
             let mut location = MemLocation::word(region, bank + lane);
             if index != 0 {
-                location.offset = MemOffset::Pair {
-                    first: bank + lane,
-                    second: sink + lane,
-                };
+                location.offset = MemOffset::Pair { first: bank + lane, second: sink + lane };
             }
             store.mem_loc = Some(location);
             edit.insert_before(at, store, &stamp);
         }
     }
-    let mut read = SsaOp::new(
-        0,
-        Engine::Load,
-        Opcode::Vload,
-        Some(site.root.dest),
-        vec![Operand::VReg(shared.bank)],
-    );
+    let mut read = SsaOp::new(0, Engine::Load, Opcode::Vload, Some(site.root.dest), vec![Operand::VReg(shared.bank)]);
     read.mem_loc = Some(pair.bank.location);
     edit.insert_before(at, read, &stamp);
     edit.remove(at);
@@ -237,23 +191,16 @@ pub(crate) fn apply(
         if !requested.is_empty() {
             return Err(format!("explicit grandchild bank sites were not applied: {summary}"));
         }
-        Ok((
-            program,
-            TransformOutcome {
-                sites: 0,
-                summary,
-                refused,
-            },
-        ))
+        Ok((program, TransformOutcome { sites: 0, summary, refused }))
     };
     if explicit.is_some_and(<[_]>::is_empty) {
         return unchanged(program, "empty grandchild bank selection".into(), None);
     }
     Surgery::check(&program)?;
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-    let Some(zero) = program.zero_vreg.filter(|&v| {
-        v.is_scalar() && graph.def_index(v).is_none() && graph.element_of(v).is_none()
-    }) else {
+    let Some(zero) =
+        program.zero_vreg.filter(|&v| v.is_scalar() && graph.def_index(v).is_none() && graph.element_of(v).is_none())
+    else {
         let reason = "requires an unwritten scalar zero".to_string();
         return unchanged(program, reason.clone(), Some(reason));
     };
@@ -267,7 +214,10 @@ pub(crate) fn apply(
     // A delayed address uses the mirrored definition to prove memory bounds.
     // Its selected implementation may contain a real four-way pointer route
     // whose only current path to the observed outputs is through keep_live.
-    let mut saved: Vec<_> = graph.ops.iter().enumerate()
+    let mut saved: Vec<_> = graph
+        .ops
+        .iter()
+        .enumerate()
         .filter(|(i, op)| live[*i] && op.packet_address_alternative)
         .flat_map(|(_, op)| op.keep_live.iter().flatten().filter_map(|v| graph.def_index(*v)))
         .collect();
@@ -277,12 +227,10 @@ pub(crate) fn apply(
             saved.extend(graph.producers(i));
         }
     }
-    let matched: Vec<_> = live.into_iter()
+    let matched: Vec<_> = live
+        .into_iter()
         .enumerate()
-        .filter_map(|(at, live)| {
-            live.then(|| PacketChoice::find(&graph, &facts, at, zero))
-                .flatten()
-        })
+        .filter_map(|(at, live)| live.then(|| PacketChoice::find(&graph, &facts, at, zero)).flatten())
         .collect();
     let matching = matched.len();
     let mut first_refusal = None;
@@ -300,12 +248,9 @@ pub(crate) fn apply(
                     first_refusal.get_or_insert(reason.0);
                     None
                 }
-            }).collect();
-        let available = |window: Window| {
-            windows
-                .iter()
-                .any(|w| w.location == window.location && w.base == window.base)
-        };
+            })
+            .collect();
+        let available = |window: Window| windows.iter().any(|w| w.location == window.location && w.base == window.base);
         // Use at most four concurrent banks, avoiding a fixed pointer vector
         // pair per producer group. Only reuse a bank when both point leases
         // are valid again on the original graph.
@@ -314,9 +259,7 @@ pub(crate) fn apply(
                 windows[i + 1..]
                     .iter()
                     .copied()
-                    .filter(|sink| {
-                        bank.base == sink.base && !bank.location.may_alias(&sink.location)
-                    })
+                    .filter(|sink| bank.base == sink.base && !bank.location.may_alias(&sink.location))
                     .map(|sink| BankPair { bank, sink })
                     .find(|&pair| pairs.iter().all(|&previous| pair.disjoint(previous)))
             }) {
@@ -324,9 +267,8 @@ pub(crate) fn apply(
                 uses.push(0);
             }
         }
-        if let Some(index) = (0..pairs.len())
-            .filter(|&i| available(pairs[i].bank) && available(pairs[i].sink))
-            .min_by_key(|&i| uses[i])
+        if let Some(index) =
+            (0..pairs.len()).filter(|&i| available(pairs[i].bank) && available(pairs[i].sink)).min_by_key(|&i| uses[i])
         {
             eligible += 1;
             if explicit.is_some() {
@@ -334,9 +276,11 @@ pub(crate) fn apply(
                 // A (round, group) tag identifies a candidate only after its structure and
                 // both leases passed the same checks as the ordinary prefix.
                 uses[index] += 1;
-                if let Some(key) = graph.ops[at].region.and_then(|tag| {
-                    Some((tag.round? as usize, tag.group? as usize))
-                }).filter(|key| requested.contains(key)) {
+                if let Some(key) = graph.ops[at]
+                    .region
+                    .and_then(|tag| Some((tag.round? as usize, tag.group? as usize)))
+                    .filter(|key| requested.contains(key))
+                {
                     if !applied.insert(key) {
                         return Err(format!("ambiguous grandchild bank site {key:?}"));
                     }
@@ -357,7 +301,9 @@ pub(crate) fn apply(
     let summary = format!("packet grandchild bank: {eligible} legal sites, applying {sites}");
     if sites == 0 {
         let summary = match first_refusal {
-            Some(reason) if eligible == 0 => format!("{summary}; {matching} structural matches; first lease refusal: {reason}"),
+            Some(reason) if eligible == 0 => {
+                format!("{summary}; {matching} structural matches; first lease refusal: {reason}")
+            }
             _ => format!("{summary}; {matching} structural matches"),
         };
         return unchanged(program, summary, None);
@@ -369,17 +315,10 @@ pub(crate) fn apply(
         let pair = pairs[i];
         let pointers = shared.entry(i).or_insert_with(|| {
             let at = site.root.index;
-            let stamp = Stamp {
-                symmetry_hint: None,
-                ..Stamp::of(&edit.ops()[at])
-            };
+            let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
             let (bank, bank_lanes) = addresses(&mut edit, pair.bank, at, &stamp);
             let (_, sink_lanes) = addresses(&mut edit, pair.sink, at, &stamp);
-            Addresses {
-                bank,
-                bank_lanes,
-                sink_lanes,
-            }
+            Addresses { bank, bank_lanes, sink_lanes }
         });
         lower(&mut edit, site, pair, pointers);
     }
@@ -423,14 +362,7 @@ mod tests {
             ..Default::default()
         };
         let original = raw_program(&spec);
-        let (edited, report) = apply(
-            clone_program(&original),
-            spec.n_nodes,
-            spec.batch_size,
-            Some(2),
-            None,
-        )
-        .unwrap();
+        let (edited, report) = apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(2), None).unwrap();
         assert_eq!(report.sites, 2, "{}", report.summary);
         for seed in [1, 7, 12345] {
             let (mut expected, _, _) = memory(&spec, seed);

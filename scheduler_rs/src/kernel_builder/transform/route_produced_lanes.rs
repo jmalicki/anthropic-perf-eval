@@ -25,9 +25,7 @@ pub(super) fn unpack(graph: &SsaGraph, vector: VReg, select: usize, zero: VReg) 
     if graph.def_index(vector).is_some() || graph.is_kept_live(vector) {
         return None;
     }
-    let lanes = graph
-        .group_lanes(vector)
-        .filter(|lanes| lanes.len() == VLEN)?;
+    let lanes = graph.group_lanes(vector).filter(|lanes| lanes.len() == VLEN)?;
     lanes
         .iter()
         .map(|&lane| {
@@ -56,21 +54,12 @@ pub(super) fn unpack(graph: &SsaGraph, vector: VReg, select: usize, zero: VReg) 
 
 fn lower(edit: &mut Surgery, site: RoutedSite) {
     let at = site.select.index;
-    let stamp = Stamp {
-        symmetry_hint: None,
-        ..Stamp::of(&edit.ops()[at])
-    };
+    let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
     let condition = edit.vector_lanes(site.select.cond);
-    let scratch_lanes = site
-        .window
-        .is_none()
-        .then(|| edit.vector_lanes(site.select.dest));
+    let scratch_lanes = site.window.is_none().then(|| edit.vector_lanes(site.select.dest));
     let mut bank_start = None;
-    for (lane, ((condition, when_true), when_false)) in condition
-        .into_iter()
-        .zip(site.when_true)
-        .zip(site.when_false)
-        .enumerate()
+    for (lane, ((condition, when_true), when_false)) in
+        condition.into_iter().zip(site.when_true).zip(site.when_false).enumerate()
     {
         let selected = match &scratch_lanes {
             Some(lanes) => lanes[lane],
@@ -83,10 +72,7 @@ fn lower(edit: &mut Surgery, site: RoutedSite) {
                 Engine::Flow,
                 Opcode::Select,
                 Some(selected),
-                vec![condition, when_true, when_false]
-                    .into_iter()
-                    .map(Operand::VReg)
-                    .collect(),
+                vec![condition, when_true, when_false].into_iter().map(Operand::VReg).collect(),
             ),
             &stamp,
         );
@@ -96,25 +82,15 @@ fn lower(edit: &mut Surgery, site: RoutedSite) {
             if lane == 0 {
                 bank_start = Some(addr);
             }
-            let mut store = SsaOp::new(
-                0,
-                Engine::Store,
-                Opcode::Store,
-                None,
-                vec![Operand::VReg(addr), Operand::VReg(selected)],
-            );
+            let mut store =
+                SsaOp::new(0, Engine::Store, Opcode::Store, None, vec![Operand::VReg(addr), Operand::VReg(selected)]);
             store.mem_loc = Some(MemLocation::word(window.location.region, offset));
             edit.insert_before(at, store, &stamp);
         }
     }
     if let Some((window, bank_start)) = site.window.zip(bank_start) {
-        let mut reload = SsaOp::new(
-            0,
-            Engine::Load,
-            Opcode::Vload,
-            Some(site.select.dest),
-            vec![Operand::VReg(bank_start)],
-        );
+        let mut reload =
+            SsaOp::new(0, Engine::Load, Opcode::Vload, Some(site.select.dest), vec![Operand::VReg(bank_start)]);
         reload.mem_loc = Some(window.location);
         edit.insert_before(at, reload, &stamp);
     }
@@ -167,12 +143,7 @@ fn apply(
         program,
         n_nodes,
         batch_size,
-        RouteSelection {
-            bank,
-            ordinal: None,
-            ordinals: None,
-            discover: false,
-        },
+        RouteSelection { bank, ordinal: None, ordinals: None, discover: false },
         limit,
     )?;
     Ok((program, outcome))
@@ -196,25 +167,13 @@ pub(crate) fn apply_selected(
     let unchanged = |program, reason: String, mut report: RouteReport| {
         report.refused = Some(reason.clone());
         let summary = format!("route produced lanes: {reason}");
-        (
-            program,
-            TransformOutcome {
-                sites: 0,
-                summary,
-                refused: Some(reason),
-            },
-            report,
-        )
+        (program, TransformOutcome { sites: 0, summary, refused: Some(reason) }, report)
     };
     if let Err(reason) = Surgery::check(&program) {
         return Ok(unchanged(program, reason, report));
     }
     let Some(zero) = program.zero_vreg else {
-        return Ok(unchanged(
-            program,
-            "no reserved zero for identity copies".into(),
-            report,
-        ));
+        return Ok(unchanged(program, "no reserved zero for identity copies".into(), report));
     };
     let memory = if selection.bank {
         match TemporaryMemory::analyze(&program, n_nodes, batch_size) {
@@ -249,12 +208,8 @@ pub(crate) fn apply_selected(
             let when_true = unpack(&graph, select.when_true, index, zero)?;
             let when_false = unpack(&graph, select.when_false, index, zero)?;
             let window = if let Some(memory) = &memory {
-                let window =
-                    fixed_windows(&graph, &facts, memory, &layout, index).find(|window| {
-                        leases
-                            .iter()
-                            .all(|lease| !lease.may_alias(&window.location))
-                    })?;
+                let window = fixed_windows(&graph, &facts, memory, &layout, index)
+                    .find(|window| leases.iter().all(|lease| !lease.may_alias(&window.location)))?;
                 if limit > 1 {
                     leases.push(window.location);
                 }
@@ -262,12 +217,7 @@ pub(crate) fn apply_selected(
             } else {
                 None
             };
-            Some(RoutedSite {
-                select,
-                when_true,
-                when_false,
-                window,
-            })
+            Some(RoutedSite { select, when_true, when_false, window })
         })
         .take(catalog_limit)
         .collect();
@@ -276,11 +226,7 @@ pub(crate) fn apply_selected(
         .map(|candidate| {
             let op = &graph.ops[candidate.select.index];
             let source = op.source_info.as_ref();
-            (
-                op.id,
-                source.and_then(|s| s.round),
-                source.and_then(|s| s.group),
-            )
+            (op.id, source.and_then(|s| s.round), source.and_then(|s| s.group))
         })
         .collect();
     if report.discover {
@@ -288,10 +234,7 @@ pub(crate) fn apply_selected(
             program,
             TransformOutcome {
                 sites: 0,
-                summary: format!(
-                    "route produced lanes: found {} eligible sites",
-                    report.candidates.len()
-                ),
+                summary: format!("route produced lanes: found {} eligible sites", report.candidates.len()),
                 refused: None,
             },
             report,
@@ -310,20 +253,14 @@ pub(crate) fn apply_selected(
         candidates
             .into_iter()
             .enumerate()
-            .filter_map(|(ordinal, candidate)| {
-                selected.next_if_eq(&ordinal).map(|_| candidate)
-            })
+            .filter_map(|(ordinal, candidate)| selected.next_if_eq(&ordinal).map(|_| candidate))
             .collect()
     } else if limit == 1 {
         let ordinal = selection.ordinal.unwrap_or(0);
         match candidates.into_iter().nth(ordinal) {
             Some(candidate) => vec![candidate],
             None if selection.ordinal.is_some() => {
-                return Ok(unchanged(
-                    program,
-                    format!("site {ordinal} is unavailable"),
-                    report,
-                ));
+                return Ok(unchanged(program, format!("site {ordinal} is unavailable"), report));
             }
             None => Vec::new(),
         }
@@ -332,11 +269,7 @@ pub(crate) fn apply_selected(
     };
     let sites = candidates.len();
     if sites == 0 {
-        return Ok(unchanged(
-            program,
-            "no live exclusive lane packs with legal backing".into(),
-            report,
-        ));
+        return Ok(unchanged(program, "no live exclusive lane packs with legal backing".into(), report));
     }
     let original_vreg_count = program.vreg_count;
     let mut edit = Surgery::new(program)?;
@@ -350,21 +283,10 @@ pub(crate) fn apply_selected(
             } else if limit == 1 {
                 report.selected = Some(selection.ordinal.unwrap_or(0));
             }
-            let copies = surgery_report
-                .cascaded
-                .iter()
-                .filter(|(_, opcode, _)| *opcode == Opcode::Add)
-                .count();
-            let summary = format!("route produced lanes: replaced {sites} vector selections and removed {copies} dead adds");
-            Ok((
-                program,
-                TransformOutcome {
-                    sites,
-                    summary,
-                    refused: None,
-                },
-                report,
-            ))
+            let copies = surgery_report.cascaded.iter().filter(|(_, opcode, _)| *opcode == Opcode::Add).count();
+            let summary =
+                format!("route produced lanes: replaced {sites} vector selections and removed {copies} dead adds");
+            Ok((program, TransformOutcome { sites, summary, refused: None }, report))
         }
         Finished::Refused(mut program, reason) => {
             program.vreg_count = original_vreg_count;
@@ -397,20 +319,10 @@ mod tests {
         for bank in [false, true] {
             let spec = packet_spec();
             let original = raw_program(&spec);
-            let (candidate, outcome) = apply(
-                clone_program(&original),
-                spec.n_nodes,
-                spec.batch_size,
-                bank,
-                usize::MAX,
-            )
-            .unwrap();
+            let (candidate, outcome) =
+                apply(clone_program(&original), spec.n_nodes, spec.batch_size, bank, usize::MAX).unwrap();
             assert_eq!(outcome.sites, 4, "{}", outcome.summary);
-            assert!(
-                outcome.summary.contains("64 dead adds"),
-                "{}",
-                outcome.summary
-            );
+            assert!(outcome.summary.contains("64 dead adds"), "{}", outcome.summary);
 
             for seed in [1, 7, 12345] {
                 let (mut expected, _, _) = memory(&spec, seed);
@@ -419,17 +331,9 @@ mod tests {
                 run(&candidate, &mut got);
                 assert_eq!(got, expected, "seed {seed}, bank={bank}");
             }
-            let count_selects = |program: &SsaProgram| {
-                program
-                    .ops
-                    .iter()
-                    .filter(|op| op.opcode == Opcode::Select)
-                    .count()
-            };
-            assert_eq!(
-                count_selects(&candidate) - count_selects(&original),
-                4 * VLEN
-            );
+            let count_selects =
+                |program: &SsaProgram| program.ops.iter().filter(|op| op.opcode == Opcode::Select).count();
+            assert_eq!(count_selects(&candidate) - count_selects(&original), 4 * VLEN);
         }
     }
 
@@ -442,12 +346,7 @@ mod tests {
                 clone_program(&original),
                 spec.n_nodes,
                 spec.batch_size,
-                RouteSelection {
-                    bank: true,
-                    ordinal,
-                    ordinals: None,
-                    discover,
-                },
+                RouteSelection { bank: true, ordinal, ordinals: None, discover },
                 1,
             )
             .unwrap()
@@ -467,11 +366,7 @@ mod tests {
         assert_eq!(explicit.selected, Some(2));
         assert_eq!(explicit.candidates, catalog.candidates);
         let (_, round, group) = catalog.candidates[2];
-        let store = chosen
-            .ops
-            .iter()
-            .find(|op| op.opcode == Opcode::Store)
-            .unwrap();
+        let store = chosen.ops.iter().find(|op| op.opcode == Opcode::Store).unwrap();
         let source = store.source_info.as_ref().unwrap();
         assert_eq!((source.round, source.group), (round, group));
 
@@ -491,12 +386,7 @@ mod tests {
             clone_program(&original),
             spec.n_nodes,
             spec.batch_size,
-            RouteSelection {
-                bank: false,
-                ordinal: None,
-                ordinals: Some(&[2, 0]),
-                discover: false,
-            },
+            RouteSelection { bank: false, ordinal: None, ordinals: Some(&[2, 0]), discover: false },
             1,
         )
         .unwrap();
@@ -507,12 +397,14 @@ mod tests {
 
         let sources = report.selected_sources();
         for (_, round, group) in sources {
-            let count = candidate.ops.iter().filter(|op| {
-                op.opcode == Opcode::Select
-                    && op.source_info.as_ref().is_some_and(|source| {
-                        (source.round, source.group) == (round, group)
-                    })
-            }).count();
+            let count = candidate
+                .ops
+                .iter()
+                .filter(|op| {
+                    op.opcode == Opcode::Select
+                        && op.source_info.as_ref().is_some_and(|source| (source.round, source.group) == (round, group))
+                })
+                .count();
             assert_eq!(count, VLEN);
         }
 
@@ -531,13 +423,18 @@ mod tests {
         let mut original = raw_program(&spec);
         let graph = SsaGraph::new(&original.ops, &original.vector_group_lanes);
         let zero = original.zero_vreg.unwrap();
-        let sites: Vec<_> = original.ops.iter().enumerate().filter_map(|(i, op)| {
-            if op.opcode != Opcode::SelectChoice {
-                return None;
-            }
-            let operand = op.srcs[1].as_vreg()?;
-            unpack(&graph, operand, i, zero).map(|_| (i, operand))
-        }).collect();
+        let sites: Vec<_> = original
+            .ops
+            .iter()
+            .enumerate()
+            .filter_map(|(i, op)| {
+                if op.opcode != Opcode::SelectChoice {
+                    return None;
+                }
+                let operand = op.srcs[1].as_vreg()?;
+                unpack(&graph, operand, i, zero).map(|_| (i, operand))
+            })
+            .collect();
         let [(first, pack), (second, _), ..] = sites.as_slice() else {
             panic!("expected independent scratch routes");
         };
@@ -547,12 +444,7 @@ mod tests {
             original,
             spec.n_nodes,
             spec.batch_size,
-            RouteSelection {
-                bank: false,
-                ordinal: None,
-                ordinals: Some(&[]),
-                discover: false,
-            },
+            RouteSelection { bank: false, ordinal: None, ordinals: Some(&[]), discover: false },
             1,
         )
         .unwrap();
@@ -581,8 +473,7 @@ mod tests {
             })
             .unwrap();
         original.ops.last_mut().unwrap().keep_live = Some(vec![site]);
-        let (_, outcome) =
-            apply(original, spec.n_nodes, spec.batch_size, false, usize::MAX).unwrap();
+        let (_, outcome) = apply(original, spec.n_nodes, spec.batch_size, false, usize::MAX).unwrap();
         assert_eq!(outcome.sites, 3, "{}", outcome.summary);
     }
 }

@@ -139,7 +139,11 @@ impl ValuesOnlyRule {
                     value: format!("stores mem[mem[{}] + {}..+{}]", address.word, address.offset, w),
                     source: FactSource::Structure,
                 },
-                Fact { name: "no_reader", value: "no later load reads those words".into(), source: FactSource::Structure },
+                Fact {
+                    name: "no_reader",
+                    value: "no later load reads those words".into(),
+                    source: FactSource::Structure,
+                },
                 self.layout.fact(),
                 Assumption::IndicesNotObserved.fact(),
             ],
@@ -154,7 +158,11 @@ impl ValuesOnlyRule {
     ///
     /// # Returns
     /// `(sites, rejections)`.
-    pub fn find_sites(&self, graph: &SsaGraph, zero: Option<crate::types::VReg>) -> (Vec<IndexStoreSite>, BTreeMap<String, usize>) {
+    pub fn find_sites(
+        &self,
+        graph: &SsaGraph,
+        zero: Option<crate::types::VReg>,
+    ) -> (Vec<IndexStoreSite>, BTreeMap<String, usize>) {
         let values = ValueFacts::compute(graph, zero, &self.layout, &[]);
         let mut sites = Vec::new();
         let mut rejected: BTreeMap<String, usize> = BTreeMap::new();
@@ -172,7 +180,10 @@ impl ValuesOnlyRule {
 }
 
 /// Counts of the ops DCE keeps when the stores `removed` are gone.
-fn dce_counts_without(program: &SsaProgram, removed: &[usize]) -> Result<crate::kernel_builder::transform::cost::Counts, String> {
+fn dce_counts_without(
+    program: &SsaProgram,
+    removed: &[usize],
+) -> Result<crate::kernel_builder::transform::cost::Counts, String> {
     let ops: Vec<SsaOp> =
         program.ops.iter().enumerate().filter(|(i, _)| !removed.contains(i)).map(|(_, o)| o.clone()).collect();
     let mut vreg_def = std::collections::HashMap::new();
@@ -182,7 +193,8 @@ fn dce_counts_without(program: &SsaProgram, removed: &[usize]) -> Result<crate::
         }
     }
     let mut legacy = Vec::new();
-    let (kept, _, _) = eliminate_ssa_dead_code(ops, &mut vreg_def, &mut legacy, program.zero_vreg, Some(&program.vector_group_lanes));
+    let (kept, _, _) =
+        eliminate_ssa_dead_code(ops, &mut vreg_def, &mut legacy, program.zero_vreg, Some(&program.vector_group_lanes));
     counts_of(&kept)
 }
 

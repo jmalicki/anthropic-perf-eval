@@ -138,7 +138,10 @@ mod merged_constants_tests {
     #[test]
     fn test_merged_constants_wrap_mod_2_32() {
         // Annotations may hold any i64 equal to the immediate: no overflow, results in 0..2^32.
-        assert_eq!(merged_constants(i64::MAX, i64::MAX, i64::MAX, 31), (0xFFFF_FFFF, 0xFFFF_FFFE, 0x8000_0000, 0x8000_0000));
+        assert_eq!(
+            merged_constants(i64::MAX, i64::MAX, i64::MAX, 31),
+            (0xFFFF_FFFF, 0xFFFF_FFFE, 0x8000_0000, 0x8000_0000)
+        );
         assert_eq!(merged_constants(-1, -1, 1, 0), (0xFFFF_FFFF, 0, 0xFFFF_FFFF, 0xFFFF_FFFF));
         assert_eq!(merged_constants(3, 0xFFFF_FFFF, 2, 4), (3, 1, 48, 0xFFFF_FFF0));
         // A word shift by 32 or more is 0 (not a shift by k mod 32).
@@ -197,21 +200,35 @@ impl HashMergeRule {
             }
             match op.opcode {
                 Opcode::Add => {
-                    let other = if us[0] == x { us[1] } else if us[1] == x { us[0] } else { return reject("add does not read x".into()) };
-                    let Some(d) = graph.broadcast_const(other) else { return reject("add operand is not a broadcast constant".into()) };
+                    let other = if us[0] == x {
+                        us[1]
+                    } else if us[1] == x {
+                        us[0]
+                    } else {
+                        return reject("add does not read x".into());
+                    };
+                    let Some(d) = graph.broadcast_const(other) else {
+                        return reject("add operand is not a broadcast constant".into());
+                    };
                     add = Some((u, other, d));
                 }
                 Opcode::Shl => {
                     if us[0] != x {
                         return reject("x is the shift amount, not the shifted value".into());
                     }
-                    let Some(k) = graph.broadcast_const(us[1]) else { return reject("shift amount is not a broadcast constant".into()) };
+                    let Some(k) = graph.broadcast_const(us[1]) else {
+                        return reject("shift amount is not a broadcast constant".into());
+                    };
                     if !(0..32).contains(&k) {
                         return reject(format!("shift amount {} is not in 0..32", k));
                     }
                     shl = Some((u, us[1], k));
                 }
-                Opcode::Shr => return reject("right shift does not distribute over a*m + c (R8-hash-stage-merge-needs-left-shift)".into()),
+                Opcode::Shr => {
+                    return reject(
+                        "right shift does not distribute over a*m + c (R8-hash-stage-merge-needs-left-shift)".into(),
+                    )
+                }
                 other => return reject(format!("reader {:?} is neither the add nor the left shift", other)),
             }
         }
@@ -274,11 +291,23 @@ impl HashMergeRule {
             round: label(|t| t.round),
             group: label(|t| t.group),
             facts: vec![
-                Fact { name: "constants", value: format!("m={:#x} c={:#x} d={:#x} k={}", m, c, d, k), source: FactSource::Structure },
-                Fact { name: "single_use", value: "x read by the add and the shift only; both read by the xor only".into(), source: FactSource::Structure },
+                Fact {
+                    name: "constants",
+                    value: format!("m={:#x} c={:#x} d={:#x} k={}", m, c, d, k),
+                    source: FactSource::Structure,
+                },
+                Fact {
+                    name: "single_use",
+                    value: "x read by the add and the shift only; both read by the xor only".into(),
+                    source: FactSource::Structure,
+                },
                 Fact {
                     name: "proof_instance",
-                    value: if proved { "R8-hash-stage-merge (stages 2+3)".into() } else { "R8-hash-stage-merge-general".into() },
+                    value: if proved {
+                        "R8-hash-stage-merge (stages 2+3)".into()
+                    } else {
+                        "R8-hash-stage-merge-general".into()
+                    },
                     source: FactSource::Structure,
                 },
             ],
@@ -394,7 +423,10 @@ impl HashMergeReport {
             notes.push_str(&format!("; old operands left in place: {}", e));
         }
         if self.surgery.foreign_alternatives > 0 {
-            notes.push_str(&format!("; {} ConstChoice with non-emitter alternatives kept", self.surgery.foreign_alternatives));
+            notes.push_str(&format!(
+                "; {} ConstChoice with non-emitter alternatives kept",
+                self.surgery.foreign_alternatives
+            ));
         }
         format!(
             "hash-merge: {} sites; per-site delta {}; resources {:?}; {} ops inserted, {} removed, {} moved, {} cascaded, {} ConstChoice alternatives changed",
@@ -548,7 +580,8 @@ pub fn apply_hash_merge(
         let vec_op = |surgery: &mut Surgery, opcode: Opcode, srcs: [VReg; 3]| {
             let dest = surgery.fresh(true);
             let n = if opcode == Opcode::MultiplyAdd { 3 } else { 2 };
-            let op = SsaOp::new(0, Engine::Valu, opcode, Some(dest), srcs[..n].iter().map(|&v| Operand::VReg(v)).collect());
+            let op =
+                SsaOp::new(0, Engine::Valu, opcode, Some(dest), srcs[..n].iter().map(|&v| Operand::VReg(v)).collect());
             (op, dest)
         };
         let (l_op, l) = vec_op(&mut surgery, Opcode::MultiplyAdd, [s.input, v_m1, v_c1]);

@@ -29,8 +29,11 @@ fn sites(program: &SsaProgram, graph: &SsaGraph, facts: &ValueFacts) -> Vec<(usi
     let grouped: BTreeSet<VReg> = program.vector_group_lanes.values().flatten().copied().collect();
     let mut out = Vec::new();
     for (i, op) in program.ops.iter().enumerate() {
-        if op.engine != Engine::Alu || op.opcode != Opcode::Add || op.srcs.len() != 2
-            || op.keep_live.is_some() || op.trace_id.is_some()
+        if op.engine != Engine::Alu
+            || op.opcode != Opcode::Add
+            || op.srcs.len() != 2
+            || op.keep_live.is_some()
+            || op.trace_id.is_some()
         {
             continue;
         }

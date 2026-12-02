@@ -25,12 +25,7 @@ struct Site {
     second: VReg,
 }
 
-fn match_site(
-    graph: &SsaGraph,
-    values: &ValueFacts,
-    paths: &BitPaths,
-    index: usize,
-) -> Option<Site> {
+fn match_site(graph: &SsaGraph, values: &ValueFacts, paths: &BitPaths, index: usize) -> Option<Site> {
     let op = &graph.ops[index];
     let region = op.region?;
     let round = region.round?;
@@ -39,16 +34,12 @@ fn match_site(
         || op.engine != Engine::Valu
         || op.opcode != Opcode::MultiplyAdd
         || op.trace_id.is_some()
-        || op
-            .keep_live
-            .as_ref()
-            .is_some_and(|inputs| !inputs.is_empty())
+        || op.keep_live.as_ref().is_some_and(|inputs| !inputs.is_empty())
         || graph.is_kept_live(dest)
     {
         return None;
     }
-    let [Operand::VReg(first), Operand::VReg(two), Operand::VReg(second)] = op.srcs.as_slice()
-    else {
+    let [Operand::VReg(first), Operand::VReg(two), Operand::VReg(second)] = op.srcs.as_slice() else {
         return None;
     };
     let BitForm::Pos(bits) = paths.form(graph, values, dest)? else {
@@ -61,14 +52,7 @@ fn match_site(
     {
         return None;
     }
-    Some(Site {
-        round,
-        index,
-        dest,
-        first: *first,
-        two: *two,
-        second: *second,
-    })
+    Some(Site { round, index, dest, first: *first, two: *two, second: *second })
 }
 
 fn select(dest: VReg, condition: VReg, yes: VReg, no: VReg) -> SsaOp {
@@ -77,11 +61,7 @@ fn select(dest: VReg, condition: VReg, yes: VReg, no: VReg) -> SsaOp {
         Engine::Flow,
         Opcode::Vselect,
         Some(dest),
-        vec![
-            Operand::VReg(condition),
-            Operand::VReg(yes),
-            Operand::VReg(no),
-        ],
+        vec![Operand::VReg(condition), Operand::VReg(yes), Operand::VReg(no)],
     )
 }
 
@@ -93,10 +73,7 @@ pub(crate) fn apply_two_bit_path(
     layout: MemoryLayout,
     prefix: Option<&[usize]>,
 ) -> Result<(SsaProgram, RuleReport, Vec<(u32, usize)>), String> {
-    let mut report = RuleReport {
-        rule: RULE,
-        ..Default::default()
-    };
+    let mut report = RuleReport { rule: RULE, ..Default::default() };
     if let Err(why) = check_path_facts(&program) {
         report.refused = Some(why);
         return Ok((program, report, Vec::new()));
@@ -131,18 +108,9 @@ pub(crate) fn apply_two_bit_path(
         let mut stamp = Stamp::of(&surgery.ops()[site.index]);
         stamp.symmetry_hint = None;
         let hi = surgery.fresh(true);
-        let replacement = [
-            select(hi, site.second, three, site.two),
-            select(site.dest, site.first, hi, site.second),
-        ];
-        if let (Ok(old), Ok(new)) = (
-            counts_of([&surgery.ops()[site.index]]),
-            counts_of(&replacement),
-        ) {
-            *report
-                .site_classes
-                .entry((SITE_KIND, sub(&new, &old)))
-                .or_default() += 1;
+        let replacement = [select(hi, site.second, three, site.two), select(site.dest, site.first, hi, site.second)];
+        if let (Ok(old), Ok(new)) = (counts_of([&surgery.ops()[site.index]]), counts_of(&replacement)) {
+            *report.site_classes.entry((SITE_KIND, sub(&new, &old))).or_default() += 1;
         }
         for op in replacement {
             surgery.insert_before(site.index, op, &stamp);

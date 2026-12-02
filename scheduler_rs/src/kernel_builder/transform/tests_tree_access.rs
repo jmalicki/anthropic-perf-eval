@@ -25,11 +25,16 @@ fn context(batch_size: usize, merge: bool, bits: SelectBitSource) -> ProblemSpec
         merge_hash_stages: merge,
         index_form: IndexForm::Mirrored,
         select_bit_source: bits,
-        values_only: false, ..Default::default()
+        values_only: false,
+        ..Default::default()
     }
 }
 
-fn kernel_config(spec: &ProblemSpec, plan: Option<&[Vec<AccessEncoding>]>, transforms: &[TransformKind]) -> KernelConfig {
+fn kernel_config(
+    spec: &ProblemSpec,
+    plan: Option<&[Vec<AccessEncoding>]>,
+    transforms: &[TransformKind],
+) -> KernelConfig {
     KernelConfig {
         spec: spec.clone(),
         compiler: CompilerConfig {
@@ -99,7 +104,15 @@ fn parity(
     let (mut a, mut b) = (dce(&program), emitted_program(target, plan));
     // Plain equality of the printed programs: `first_difference` tolerates the leaked label.
     let exact = canonical_ops(&a) == canonical_ops(&b);
-    eprintln!("{} {:?}: {} ops (emitted {}), sites {:?}, exact: {}", label, transforms, a.ops.len(), b.ops.len(), sites, exact);
+    eprintln!(
+        "{} {:?}: {} ops (emitted {}), sites {:?}, exact: {}",
+        label,
+        transforms,
+        a.ops.len(),
+        b.ops.len(),
+        sites,
+        exact
+    );
     if exact {
         return Parity::Identical;
     }
@@ -126,7 +139,8 @@ fn path_flow90_plan(spec: &ProblemSpec) -> Vec<Vec<AccessEncoding>> {
             // serde_json does not keep key order; the file's one mixed round is 12 groups
             // gathering, then 20 bits.
             serde_json::Value::Object(m) => {
-                let counts = (r, m.len(), m.get("gather").and_then(|v| v.as_u64()), m.get("bits").and_then(|v| v.as_u64()));
+                let counts =
+                    (r, m.len(), m.get("gather").and_then(|v| v.as_u64()), m.get("bits").and_then(|v| v.as_u64()));
                 assert_eq!(counts, (4, 2, Some(12), Some(20)));
                 (0..spec.n_groups()).map(|g| if g < 12 { Gather } else { Bits }).collect()
             }
@@ -144,7 +158,10 @@ fn flag_plan(spec: &ProblemSpec, e: AccessEncoding) -> Vec<Vec<AccessEncoding>> 
 
 /// The emitter's program for flags (no plan), after dead code elimination.
 fn flag_program(spec: &ProblemSpec) -> SsaProgram {
-    let config = KernelConfig { spec: spec.clone(), ..KernelConfig::new(spec.forest_height, spec.n_nodes, spec.batch_size, spec.rounds) };
+    let config = KernelConfig {
+        spec: spec.clone(),
+        ..KernelConfig::new(spec.forest_height, spec.n_nodes, spec.batch_size, spec.rounds)
+    };
     dce(&SsaTickTockKernelBuilder::new(config).build())
 }
 
@@ -233,8 +250,11 @@ fn test_tree_access_transform_composes_with_the_rules_after_it() {
     // emission leaks onto the next op it writes and the rewrite does not (`first_difference`
     // in tests.rs; the same single difference hash-merge has without tree-access).
     for (label, p) in &results {
-        let expected =
-            if label.contains("HashMerge") { Parity::UpToConstAlternatives { stale: 0, leaked: 1 } } else { Parity::Identical };
+        let expected = if label.contains("HashMerge") {
+            Parity::UpToConstAlternatives { stale: 0, leaked: 1 }
+        } else {
+            Parity::Identical
+        };
         assert_eq!(*p, expected, "{}", label);
     }
 }
@@ -321,7 +341,8 @@ fn test_tree_access_transform_configuration_errors() {
     assert!(err(&zero_based, Some(&plan), &[TreeAccess]).contains("--index-form mirrored"));
     assert!(err(&zero_based, Some(&plan), &[TreeAccess, MirrorIndex]).contains("--index-form mirrored"));
     // ... and with the mirrored index from the emitter, mirror-index would rewrite nothing.
-    assert!(err(&spec, Some(&plan), &[TreeAccess, MirrorIndex]).contains("cannot be combined with --transform mirror-index"));
+    assert!(err(&spec, Some(&plan), &[TreeAccess, MirrorIndex])
+        .contains("cannot be combined with --transform mirror-index"));
     assert!(err(&spec, Some(&plan), &[TreeAccess, HashMerge, MirrorIndex]).contains("cannot be combined"));
     // The critical-path rewrites are emitter options the alternatives are built without.
     for emitter in [

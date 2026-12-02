@@ -29,16 +29,19 @@ use serde_json::{json, Value};
 
 use crate::types::{ConstEncoding, Engine, Opcode, SsaOp};
 
-use super::super::config::{AccessEncoding, CachedSelect, IndexForm, KernelConfig, ProblemSpec, SelectBitSource, MAX_TREE_REDUCE_DEPTH};
-use super::super::tick_tock_ssa::SsaTickTockKernelBuilder;
+use super::super::config::{
+    AccessEncoding, CachedSelect, IndexForm, KernelConfig, ProblemSpec, SelectBitSource, MAX_TREE_REDUCE_DEPTH,
+};
 use super::super::emit_ssa::is_dce_root;
+use super::super::tick_tock_ssa::SsaTickTockKernelBuilder;
 use super::graph::SsaGraph;
-use super::tree_access::{encoding_name, TreeAccessInstantiation, BIT_DRIVEN, TREE_ACCESS_ALTERNATIVES, TREE_ACCESS_RULE};
+use super::tree_access::{
+    encoding_name, TreeAccessInstantiation, BIT_DRIVEN, TREE_ACCESS_ALTERNATIVES, TREE_ACCESS_RULE,
+};
 
 /// The ten op categories of `scripts/emission_structure.py` (`CATEGORIES`), in its order.
-pub const CATEGORIES: [&str; 10] = [
-    "vec_fixed", "vec_shiftable", "alu", "load", "store", "flow", "select1", "select2", "const", "const_alu",
-];
+pub const CATEGORIES: [&str; 10] =
+    ["vec_fixed", "vec_shiftable", "alu", "load", "store", "flow", "select1", "select2", "const", "const_alu"];
 
 /// Op counts per category (`CATEGORIES` order).
 pub type Counts = [i64; 10];
@@ -191,8 +194,14 @@ impl Shape {
             for e in BIT_DRIVEN {
                 names.push(format!("groups:{}:{}", d, encoding_name(e)));
             }
-            for t in [Term::Table(d), Term::Pairs(d), Term::PairsDelta(d), Term::PairsHigh(d), Term::Mobius(d),
-                      Term::GatherDepth(d)] {
+            for t in [
+                Term::Table(d),
+                Term::Pairs(d),
+                Term::PairsDelta(d),
+                Term::PairsHigh(d),
+                Term::Mobius(d),
+                Term::GatherDepth(d),
+            ] {
                 names.push(t.name());
             }
         }
@@ -234,15 +243,16 @@ fn terms_of(shape: &Shape, atoms: &BTreeSet<Atom>) -> Result<Vec<Term>, String> 
         if groups.len() != shape.n_groups {
             return Err(format!(
                 "used only by groups {:?} of round {} with {} (a per-group resource has no feature)",
-                groups, r, encoding_name(ENCODINGS[e])
+                groups,
+                r,
+                encoding_name(ENCODINGS[e])
             ));
         }
     }
     let mut terms = Vec::new();
     for (&d, rounds) in &shape.rounds_at {
-        let rounds_with = |e: usize| -> Vec<usize> {
-            rounds.iter().copied().filter(|&r| by_round.contains_key(&(r, e))).collect()
-        };
+        let rounds_with =
+            |e: usize| -> Vec<usize> { rounds.iter().copied().filter(|&r| by_round.contains_key(&(r, e))).collect() };
         // Gathers: the whole depth or single rounds.
         let gathering = rounds_with(0);
         if !gathering.is_empty() {
@@ -262,7 +272,9 @@ fn terms_of(shape: &Shape, atoms: &BTreeSet<Atom>) -> Result<Vec<Term>, String> 
             if with.len() != rounds.len() {
                 return Err(format!(
                     "used by {} in rounds {:?} only of depth {} (a per-round table has no feature)",
-                    encoding_name(ENCODINGS[e]), with, d
+                    encoding_name(ENCODINGS[e]),
+                    with,
+                    d
                 ));
             }
             used[e] = true;
@@ -450,10 +462,8 @@ impl DerivedCostTable {
             .iter()
             .map(|r| json!({"any_of": r.any_of, "ops": r.ops, "counts": counts_json(&r.counts)}))
             .collect();
-        let alternatives: Vec<Value> = TREE_ACCESS_ALTERNATIVES
-            .iter()
-            .map(|a| json!({"name": a.name, "proofs": a.proofs}))
-            .collect();
+        let alternatives: Vec<Value> =
+            TREE_ACCESS_ALTERNATIVES.iter().map(|a| json!({"name": a.name, "proofs": a.proofs})).collect();
         json!({
             "rule": TREE_ACCESS_RULE,
             "context": {
@@ -495,7 +505,8 @@ pub fn canonical_plan(spec: &ProblemSpec) -> Vec<Vec<AccessEncoding>> {
 pub fn instantiate_tree_access(
     spec: &ProblemSpec,
 ) -> Result<(crate::kernel_builder::SsaProgram, TreeAccessInstantiation), String> {
-    if spec.access_plan.is_some() || spec.cached_select != CachedSelect::Standard || spec.depth4_select_after_wrap_only {
+    if spec.access_plan.is_some() || spec.cached_select != CachedSelect::Standard || spec.depth4_select_after_wrap_only
+    {
         return Err("the cost table is derived from the canonical program: give the context only \
                     (no emission plan, cached_select or depth-4 option)"
             .into());
@@ -546,11 +557,8 @@ pub(super) fn plan_dependent_const_categories(
     };
     let lazy: Vec<(usize, i64)> = consts.iter().copied().filter(|&(i, _)| is_lazy(i)).collect();
     let available_before = |pos: usize, missing: &HashSet<i64>| -> HashSet<i64> {
-        let mut a: HashSet<i64> = consts
-            .iter()
-            .filter(|&&(j, v)| j < pos && !missing.contains(&v))
-            .map(|&(_, v)| v)
-            .collect();
+        let mut a: HashSet<i64> =
+            consts.iter().filter(|&&(j, v)| j < pos && !missing.contains(&v)).map(|&(_, v)| v).collect();
         if has_zero {
             a.insert(0);
         }
@@ -718,7 +726,11 @@ pub fn derive_tree_access_costs(spec: &ProblemSpec) -> Result<DerivedCostTable, 
             group: s.group as usize,
             depth: s.depth,
             alternatives: [None; 4],
-            facts: s.facts.iter().map(|f| (f.name.to_string(), f.value.clone(), f.source.as_str().to_string())).collect(),
+            facts: s
+                .facts
+                .iter()
+                .map(|f| (f.name.to_string(), f.value.clone(), f.source.as_str().to_string()))
+                .collect(),
         })
         .collect();
     for cand in &inst.candidates {
@@ -740,7 +752,12 @@ pub fn derive_tree_access_costs(spec: &ProblemSpec) -> Result<DerivedCostTable, 
         }
         for e in 1..4 {
             let Some(alt) = s.alternatives[e] else {
-                problems.push(format!("round {} group {}: {} was not built", s.round, s.group, encoding_name(ENCODINGS[e])));
+                problems.push(format!(
+                    "round {} group {}: {} was not built",
+                    s.round,
+                    s.group,
+                    encoding_name(ENCODINGS[e])
+                ));
                 continue;
             };
             let mut delta = [0; 10];
@@ -772,10 +789,7 @@ pub fn derive_tree_access_costs(spec: &ProblemSpec) -> Result<DerivedCostTable, 
         coefficients,
         feature_order,
         sites,
-        resources: resources
-            .into_iter()
-            .map(|(any_of, (ops, counts))| ResourceCost { any_of, ops, counts })
-            .collect(),
+        resources: resources.into_iter().map(|(any_of, (ops, counts))| ResourceCost { any_of, ops, counts }).collect(),
         problems,
     })
 }
