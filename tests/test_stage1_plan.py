@@ -61,3 +61,11 @@ def test_inexpressible_plans_are_rejected():
         sp.plan_from_literals(base, {"sites": [[15, 31, 2]]})
     with pytest.raises(ValueError, match="unknown offer"):
         sp.plan_from_literals(base, {"offers": ["CHAIN"]})
+
+
+def test_execution_contract_is_validated():
+    base = load(BASE)
+    with pytest.raises(ValueError, match="unknown execution_contract"):
+        sp.plan_from_literals(base, {"execution_contract": "frame-preserving"})
+    plan = sp.plan_from_literals(base, {"execution_contract": "per-yield"})
+    assert plan["build_options"]["execution_contract"] == "per-yield"

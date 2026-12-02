@@ -16,6 +16,11 @@ import subprocess
 import sys
 from typing import Any, Optional
 
+# Pause observability a kernel must provide (--execution-contract). The binding also accepts
+# BINDING_ONLY_EXECUTION_CONTRACTS (a legacy fallback), which the CLI does not offer.
+EXECUTION_CONTRACTS = ("per-yield-wrapped", "per-yield", "graded")
+BINDING_ONLY_EXECUTION_CONTRACTS = ("per-yield-postpass",)
+
 DEFAULT_SCHEDULER_JSON = "scheduler_output.json"
 RELAXED_SCHEDULER_JSON = "scheduler_output_relaxed_scratch.json"
 NORMAL_KERNEL_PATHS = {
@@ -328,7 +333,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "R12-index-update-from-root). No effect with --index-form mirrored, which has none "
                             "of this work")
     group.add_argument("--execution-contract", dest="execution_contract", default="per-yield-wrapped",
-                       choices=["per-yield-wrapped", "per-yield", "graded"],
+                       choices=list(EXECUTION_CONTRACTS),
                        help="Which pause observability the kernel must provide (an input). per-yield-wrapped "
                             "(default): the schedule between a leading and a trailing standalone `pause` bundle "
                             "(2 cycles). graded: no pause (the upstream tests run enable_pause=False and compare only "

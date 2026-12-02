@@ -57,8 +57,11 @@ def _get(plan: Mapping, key: str):
 
 
 def _set(plan: dict, key: str, value) -> None:
-    """Set a build option where the plan carries it. A top-level key is written at the top
-    level; build_options always gets it (when the plan has build_options)."""
+    """Set a build option where the plan carries it. build_options always gets it (when the plan
+    has build_options). At the top level: transform, packet_layout and packet_strided_selects
+    are always written there (plan files carry them top level, and the build reads the top-level
+    key first); cached_pair_high and execution_contract only when the base has them there (the
+    pinned plans carry them in build_options only, and the round trip must reproduce that)."""
     if key in plan or key in ("transform", "packet_layout", "packet_strided_selects"):
         plan[key] = copy.deepcopy(value)
     if "build_options" in plan:
@@ -97,6 +100,15 @@ def plan_from_literals(base: Mapping, literals: Mapping) -> dict:
 
 
 def normalise(literals: Mapping) -> dict:
+    from kernel_build_args import BINDING_ONLY_EXECUTION_CONTRACTS, EXECUTION_CONTRACTS
+
+    contract = literals.get("execution_contract")
+    # Pause observability (kernel_build_args --execution-contract), not a memory contract.
+    if contract is not None and contract not in EXECUTION_CONTRACTS + BINDING_ONLY_EXECUTION_CONTRACTS:
+        raise ValueError(
+            f"unknown execution_contract {contract!r}; expected one of "
+            f"{list(EXECUTION_CONTRACTS + BINDING_ONLY_EXECUTION_CONTRACTS)}"
+        )
     g = dict(literals.get("globals", {}))
     unknown = set(g) - set(GLOBALS)
     if unknown:
