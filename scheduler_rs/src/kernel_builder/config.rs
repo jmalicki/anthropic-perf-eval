@@ -1840,6 +1840,8 @@ pub struct CompilerConfig {
     /// After lowering, verify no two ops in the same cycle write overlapping scratch (return Err so
     /// export_partial_result_on_error can run). Default true. Disable via CLI --no-verify-scratch-conflict for debugging.
     pub verify_same_cycle_scratch: bool,
+    /// Export a diagnostic schedule on a scratch allocation failure.
+    pub export_scratch_allocation_error: bool,
     /// When true with greedy-only, use Full bounds (ASAP deferral, clamping, capacity deferral).
     /// Used for comparing PolicyOnly vs Full greedy (feasibility investigation).
     pub greedy_use_full_bounds: bool,
@@ -2190,6 +2192,7 @@ impl Default for CompilerConfig {
             enable_ssa_dce: true,
             scheduling_pressure_policy: PressurePolicyKind::default(),
             verify_same_cycle_scratch: true,
+            export_scratch_allocation_error: true,
             greedy_use_full_bounds: false,
             enable_const_choice_hint_pass: false,
             enable_select_choice_hint_pass: false,

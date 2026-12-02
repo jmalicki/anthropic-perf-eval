@@ -23,14 +23,14 @@ then arithmetic work, then favors the seed's sites on ties.
 The unrestricted solve can choose more children and more source-order routing
 overlap than the seed. It supplies its best projected choice and a profile
 optimized for each remaining child count. These profiles give the compiler
-different resource tradeoffs to evaluate. They are a shortlist of exact plans,
-and the projection alone cannot certify a schedule or a scratch allocation.
+different resource tradeoffs to evaluate. Native builds check the schedule
+and scratch allocation for each exact plan on the shortlist.
 
 The normal Python compiler entry point evaluates the seed and each distinct
 profile with the requested scheduler and allocator. A scratch-budget or
 contiguous-window allocation failure records a refusal for that exact reload
-cap and child set under those settings.
-The compiler considers the remaining profiles without changing their bounds.
+cap and child set under those settings. Speculative scratch refusals keep the
+caller's existing diagnostic schedule intact. The compiler considers the remaining profiles without changing their bounds.
 It returns the fastest allocated schedule among the trials and keeps the seed
 on ties. A different compiler error surfaces to the caller. A full CP-SAT
 build spends its configured solver budget separately on each trial.
@@ -42,20 +42,35 @@ allocation results, and winning settings. The enclosing run options contain
 the fixed winning cap and sites so a replay uses only that plan. The native
 binding's emit-only graph exposes the projected portfolio before trials.
 
-## Measured graded portfolio
+## Measured portfolios
 
-A 16-round, batch-256 graded build used the one-reload-bank 889 plan's access
-layout and build options, before its final address-form specialization. The
-selector produced profiles for zero through 32 children in 0.000011210
-deterministic CP-SAT time. The allocator accepted the two-child seed and the
-zero- and one-child profiles. It found no contiguous 14-word scratch window
-for each of the 30 other tried plans. Those failures apply to the exact site
-sets tested.
+The 16-round, batch-256 graded experiment first resolved all 30 saved address
+forms from the one-reload-bank 889 plan. The fixed control matched its saved
+instruction and kernel digests. The selector produced profiles from zero
+through 32 children in 0.000011210 deterministic CP-SAT time. It evaluated
+33 distinct exact plans, including the seed.
 
-All three allocated profiles took 894 cycles. The compiler retained the seed
-with 1,519 allocated scratch words. The recorded fixed choices reproduced
-the instruction tape, and the winning tape passed symbolic dataflow and
-reference simulation for seeds 123 and 9241.
+| Children | Scratch allocation | Cycles |
+| --- | --- | ---: |
+| 2 (seed) | Allocated | 889 |
+| 1 | Allocated | 889 |
+| 0 | Allocated | 890 |
+| 3–32 | No contiguous 14-word window for any of the 30 exact profiles tried | |
+
+The compiler retained the tied seed with 1,429 peak live scratch words.
+The winner matched the saved instruction digest and its fixed replay. Symbolic
+dataflow, both simulator layouts, and the strict upstream checks passed.
+
+Before the final address forms were resolved, all three allocated profiles on
+the same access layout took 894 cycles. The allocator accepted the seed
+and zero- and one-child profiles and reported the same 14-word refusal for
+each of the other 30 tested plans.
+
+An independent eight-round, batch-256 run capped at two reload banks allocated
+all six profiles it tried. It retained the two-bank, two-child seed at 993
+scheduled cycles. A one-bank, three-child profile took 1,029 cycles, and a
+one-bank, four-child profile took 1,038 cycles. The recorded fixed choices
+replayed the seed's instructions. [Eight-round fixture](../../tests/test_packet_grandchild_bank_sites.py)
 
 ## Optional seed envelope
 
