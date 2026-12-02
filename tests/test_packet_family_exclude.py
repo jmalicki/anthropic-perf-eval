@@ -62,10 +62,8 @@ def test_rejects_scratch_groups_outside_the_family():
     from scheduler_rs import build_tick_tock_kernel_ssa
     from tests.test_packet_records import _options
 
-    options = _options(3, 136) | {
-        "shallow_packet_groups": [8, 8],
-        "shallow_scratch_groups": [1],
-        "packet_family_exclude": [1],
-    }
+    options = _options(3, 136) | {"shallow_packet_groups": [8], "packet_family_exclude": [1]}
+    # Research-only binding parameter (no CLI option).
+    kwargs = args_to_build_kwargs(**options) | {"_shallow_scratch_groups": [1]}
     with pytest.raises(ValueError, match="packet_family_exclude"):
-        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+        build_tick_tock_kernel_ssa(**kwargs)
