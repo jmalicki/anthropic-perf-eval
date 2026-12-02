@@ -338,10 +338,17 @@ def check_node_head(ctx=None):
     window, asap, pred_issue = (Int(name, ctx) for name in ("window", "asap", "pred_issue"))
     s.add(o.invariants())
     # RBC5(b) holds at the predecessor attaining the issue max, and RBC5(c)-(d) at q.
-    s.add(Implies(has_preds, And(
-        o.c >= pred_issue, pred_issue >= q.ilb + 1, q.ready <= q.ilb + 1,
-        Implies(o.shiftable, o.lane >= q.ready),
-    )))
+    s.add(
+        Implies(
+            has_preds,
+            And(
+                o.c >= pred_issue,
+                pred_issue >= q.ilb + 1,
+                q.ready <= q.ilb + 1,
+                Implies(o.shiftable, o.lane >= q.ready),
+            ),
+        )
+    )
     # Window bound and input asap hold on S (composition step 1); lanes have domain >= 0.
     s.add(o.c >= window, o.c >= asap, o.c >= 0)
     # The rule (resource_bounds.rs:253-269): issue_lb is the max of these terms (>= each);
