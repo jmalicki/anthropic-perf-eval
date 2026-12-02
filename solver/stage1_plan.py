@@ -18,7 +18,7 @@ Literals, relative to a base plan:
   A template may declare replace_family_rounds when its calibration includes replacing all
   packet-family uses of each selected group. The emitted mask is packet_family_exclude.
 * execution_contract: passed through to the build options (None: the base plan's);
-* memory_contract: the native memory contract for structural choices, when supplied;
+* memory_contract: the native memory contract, when supplied;
 * offers: named option deltas from OFFERS (none registered yet).
 
 `plan_from_literals(base, literals)` writes the build keys (top level and build_options,
@@ -167,13 +167,20 @@ def _record_templates(raw, selected: set[int]) -> dict:
             or record.get("depth") != depth
             or type(record.get("offset")) is not int
             or record["offset"] < 0
-            or not isinstance(record.get("fields"), (list, tuple))
-            or len(record["fields"]) != 3
-            or any(type(f) is not int or f < 0 for f in record["fields"])
         ):
             raise ValueError(
                 f"{key} needs an independent packet record descriptor with its calibrated depth, offset and fields"
             )
+        fields = record.get("fields")
+        if (
+            not isinstance(fields, (list, tuple))
+            or any(type(f) is not int for f in fields)
+            or sorted(fields) != [0, 1, 2]
+        ):
+            raise ValueError(f"{key} packet record fields must cover the record exactly")
+        stride = record.get("stride")
+        if stride is not None and (type(stride) is not int or not 3 <= stride <= 8):
+            raise ValueError(f"{key} packet record stride must be between 3 and 8")
         templates[key] = copy.deepcopy(dict(record))
         if "replace_family_rounds" in record:
             visits = record["replace_family_rounds"]
@@ -263,8 +270,6 @@ def _apply_structural(base: Mapping, plan: dict, lits: dict) -> None:
             excluded = set(_get(base, FAMILY_EXCLUDE) or ()) | {group for _, group in replacements}
             _set(plan, FAMILY_EXCLUDE, sorted(excluded))
             lits["replaced_family_sites"] = [list(site) for site in sorted(replacements)]
-    if "memory_contract" in lits:
-        _set(plan, "memory_contract", lits["memory_contract"])
 
 
 def plan_from_literals(base: Mapping, literals: Mapping) -> dict:
@@ -289,6 +294,8 @@ def plan_from_literals(base: Mapping, literals: Mapping) -> dict:
         _set(plan, "packet_strided_selects", lits["sites"])
     if lits["execution_contract"] is not None:
         _set(plan, "execution_contract", lits["execution_contract"])
+    if "memory_contract" in lits:
+        _set(plan, "memory_contract", lits["memory_contract"])
     _apply_structural(base, plan, lits)
     for name in lits["offers"]:
         if name not in OFFERS:
@@ -346,11 +353,11 @@ def normalise(literals: Mapping) -> dict:
         out["records"] = [list(site) for site in sorted(record_sites)]
         out["record_templates"] = _record_templates(literals.get("record_templates", {}), {d for d, _ in record_sites})
     memory_contract = literals.get("memory_contract")
-    if (banks or records) and memory_contract is not None:
+    if memory_contract is not None:
         from solver.memory_contract import MemoryContract
 
         if not isinstance(memory_contract, str):
-            raise ValueError("structural choices need a named memory_contract preset")
+            raise ValueError("Stage 1 choices need a named memory_contract preset")
         MemoryContract.preset(memory_contract)
         out["memory_contract"] = memory_contract
     return out
@@ -384,13 +391,13 @@ def literals_from_plan(plan: Mapping, base: Mapping) -> dict:
         "execution_contract": contract if contract != _get(base, "execution_contract") else None,
         "offers": [],
     }
+    if _get(plan, "memory_contract") != _get(base, "memory_contract"):
+        lits["memory_contract"] = _get(plan, "memory_contract")
     mask = _get(plan, BANK_SITES)
     if mask is not None and mask != _get(base, BANK_SITES):
         rounds, height = _structural_shape(base)
         baseline = _bank_baseline(base, rounds, height)
         lits["banks_off"] = [g for rnd, g in sorted(baseline - _bank_sites(mask, rounds)) if rnd == BANK_ROUND]
-        if _get(plan, "memory_contract") != _get(base, "memory_contract"):
-            lits["memory_contract"] = _get(plan, "memory_contract")
     records = _get(plan, RECORDS)
     if records and records != _get(base, RECORDS):
         if any(not isinstance(record, Mapping) or not record.get("users") for record in records):

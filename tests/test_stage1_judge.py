@@ -2,6 +2,7 @@
 through solver.stage1_plan, with a stage1 block of predicted bounds and restrictions. The
 CP-SAT solve runs in a child process (scripts/stage1_judge.py), never in this one."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -26,6 +27,9 @@ def toy_table(tmp_path):
 
 
 def test_judge_valid_writes_a_round_tripping_plan(tmp_path, capsys):
+    base = json.loads(BASE.read_text()) | {"memory_contract": "graded"}
+    base_path = tmp_path / "base.json"
+    base_path.write_text(json.dumps(base))
     out = tmp_path / "plan.json"
     rc = emission_structure.main(
         [
@@ -35,7 +39,7 @@ def test_judge_valid_writes_a_round_tripping_plan(tmp_path, capsys):
             "--stage1-table",
             str(toy_table(tmp_path)),
             "--base-plan",
-            str(BASE),
+            str(base_path),
             "--out",
             str(out),
             "--memory-contract",
@@ -45,10 +49,12 @@ def test_judge_valid_writes_a_round_tripping_plan(tmp_path, capsys):
     assert rc == 0
     plan = json.loads(out.read_text())
     assert plan["transform"][-1] == "header-read"
-    lits = literals_from_plan(plan, json.loads(BASE.read_text()))
+    lits = literals_from_plan(plan, base)
     assert [g for g, on in lits["globals"].items() if on] == ["HR"]
     s1 = plan["stage1"]
     assert s1["judge"] == "valid" and s1["predicted_joint_bound"] == 9
+    assert plan["memory_contract"] == plan["build_options"]["memory_contract"] == "frame-preserving"
+    assert s1["memory_contract"] == "frame-preserving"
     assert s1["solver_cost"]["complete"] and s1["solver_cost"]["deterministic_budget"] == 10.0
     assert s1["report"]["greedy_judge"] == "not run"
     assert any(r.startswith("H:") for r in s1["restrictions"])
@@ -92,6 +98,53 @@ def test_measured_plan_keeps_top_level_native_options(tmp_path, monkeypatch):
 
     monkeypatch.setattr(greedy_neighbourhood, "build_one", build)
     assert stage1_judge.build_candidate(plan, tmp_path, "judge", None)["proved_and_passed"]
+
+
+@pytest.mark.parametrize("override", [None, "ab"])
+def test_judge_reports_address_override_and_solves_the_calibration_snapshot(tmp_path, monkeypatch, override):
+    from scripts import stage1_judge
+
+    table = toy_table(tmp_path)
+    calibration = table.read_bytes()
+    base = json.loads(BASE.read_text())
+    forms = {"r8.g3": "b"}
+    base["address_forms"] = base["build_options"]["address_forms"] = forms
+    base_path, out = tmp_path / "base.json", tmp_path / "chosen.json"
+    base_path.write_text(json.dumps(base))
+
+    solve = stage1_judge.stage1_results
+
+    def solve_snapshot(snapshot, *args):
+        assert Path(snapshot).read_bytes() == calibration
+        table.write_text("{}")
+        return solve(snapshot, *args)
+
+    def measure(plan, workdir, tag, encoding):
+        assert plan["address_forms"] == forms
+        assert encoding == override
+        return {"cycles": 123, "proved_and_passed": True, "error": None}
+
+    monkeypatch.setattr(stage1_judge, "stage1_results", solve_snapshot)
+    monkeypatch.setattr(stage1_judge, "build_candidate", measure)
+    argv = [
+        "solve",
+        "--judge",
+        "valid",
+        "--stage1-table",
+        str(table),
+        "--base-plan",
+        str(base_path),
+        "--out",
+        str(out),
+        "--measure",
+    ]
+    if override is not None:
+        argv.extend(("--address-encoding", override))
+    assert emission_structure.main(argv) == 0
+    plan = json.loads(out.read_text())
+    assert plan["address_forms"] == forms
+    assert plan["stage1"]["table_sha256"] == hashlib.sha256(calibration).hexdigest()
+    assert plan["stage1"]["report"].get("address_encoding_override") == override
 
 
 def test_lp_filter_needs_measure(tmp_path):

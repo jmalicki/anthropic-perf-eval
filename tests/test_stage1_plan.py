@@ -126,6 +126,11 @@ def test_record_masks_preserve_the_calibrated_placement():
         sp.plan_from_literals(base, lits | {"record_templates": coupled})
     with pytest.raises(ValueError, match="needs calibrated replace_family_rounds"):
         sp.plan_from_literals(base, lits | {"record_templates": {"record:d3": d3, "record:d5": d5}})
+    for invalid, message in (({"fields": [0, 0, 0]}, "fields must cover"), ({"stride": 2}, "stride must be")):
+        with pytest.raises(ValueError, match=message):
+            sp.plan_from_literals(
+                base, lits | {"record_templates": lits["record_templates"] | {"record:d3": d3 | invalid}}
+            )
     with pytest.raises(ValueError, match=r"family rounds \[5, 6, 7\]"):
         sp.plan_from_literals(
             base,

@@ -23,7 +23,8 @@ checks the full set of displaced visits and emits the native per-group family ex
 Both judges are reported. `--measure` builds the plan at its own greedy settings (needs a
 build slot), proves and validates it, and reports the greedy cycles and the MEASURED joint
 bound of the built graph next to the prediction. Without --measure the greedy judge is
-reported as "not run".
+reported as "not run". An explicit `--address-encoding` override applies to measurements
+and LP ranking and is recorded in the report.
 """
 
 from __future__ import annotations
@@ -150,9 +151,7 @@ def main(argv=None) -> int:
     ap.add_argument("--top", type=int, default=1, help="Stage 1 candidates to list (the first is written)")
     ap.add_argument("--deterministic-time", type=float, default=10.0, help="Stage 1 deterministic work per solve")
     ap.add_argument("--measure", action="store_true", help="build the plan (greedy judge; needs a build slot)")
-    ap.add_argument(
-        "--address-encoding", default="aa" + "b" * 30, help="address forms for --measure (empty to use the plan's)"
-    )
+    ap.add_argument("--address-encoding", help="diagnostic measurement override for the plan's saved address forms")
     ap.add_argument(
         "--lp-filter",
         type=int,
@@ -180,9 +179,12 @@ def main(argv=None) -> int:
         except ValueError as err:
             ap.error(f"cannot materialize the Stage 1 assignment: {err}")
 
-    results = stage1_results(
-        args.stage1_table, max(args.top, args.lp_filter), args.memory_contract, args.offer, args.deterministic_time
-    )
+    with tempfile.TemporaryDirectory(prefix="ape-stage1-calibration-") as snapshot_dir:
+        snapshot = Path(snapshot_dir) / "table.json"
+        snapshot.write_bytes(table_bytes)
+        results = stage1_results(
+            str(snapshot), max(args.top, args.lp_filter), args.memory_contract, args.offer, args.deterministic_time
+        )
     if not results:
         print("stage1: no feasible assignment", file=sys.stderr)
         return 1
@@ -224,6 +226,8 @@ def main(argv=None) -> int:
     if "enumeration_stop" in results[-1]:
         plan["stage1"]["enumeration_stop"] = results[-1]["enumeration_stop"]
     report = {"valid_judge": {"predicted_joint_bound": best["predicted_joint_bound"]}, "greedy_judge": "not run"}
+    if args.measure and args.address_encoding:
+        report["address_encoding_override"] = args.address_encoding
     if ranked:
         top = ranked[0]
         report["greedy_judge"] = {k: top[k] for k in ("cycles", "proved_and_passed", "error")}
