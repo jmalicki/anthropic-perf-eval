@@ -386,6 +386,37 @@ for valu_cycle, feasible in [(0, True), (1, False)]:
     )
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_terminal_select_latency_does_not_extend_its_fma_slot(tmp_path, legacy):
+    # The native schedule_output regression places both of these FMA forms at
+    # cycle zero. They carry a result latency even though they have no readers.
+    select = {
+        "engine": "flow",
+        "opcode": "select_choice",
+        "dep_ids": [],
+        "select_fma_vector_ops": 1,
+        "select_result_latency": 2,
+    }
+    if not legacy:
+        select["select_fma_slot_offset"] = 0
+    artifact = tmp_path / "schedule.json"
+    output = tmp_path / "bound.json"
+    artifact.write_text(json.dumps({"ssa_ops": [{**select, "id": i} for i in range(2)]}))
+    _run(
+        [
+            "-m",
+            "scripts.research.time_indexed_bound",
+            str(artifact),
+            "--fma-latency",
+            "--stop",
+            "1",
+            "--json",
+            str(output),
+        ]
+    )
+    assert json.loads(output.read_text())["lp_bound"] == 1
+
+
 @pytest.mark.deep
 def test_bound_stage_at_three_rounds(tmp_path):
     """r3b64: the LP bound is 53, certified at 52; the CP-SAT model starts from it (its own

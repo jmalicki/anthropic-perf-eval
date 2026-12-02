@@ -28,8 +28,9 @@ outside and injected.
   of the relaxation at its makespan (encodings as alternatives, lanes of a shifted op split over cycles
   with lane-wise precedence, minimum latencies except the multiply-add path of a select without a
   precomputed delta (2 cycles, `--fma-latency`, which the bound stage passes), scratch ignored).
-  The two-cycle form charges VALU at issue + 1, when its multiply-add executes. This accounts for
-  shared subtracts that can issue earlier. The schedule-point diagnostic checks precedence and
+  The scheduler exports each select's multiply-add slot offset independently of the result latency.
+  The bound charges VALU when the multiply-add executes, which allows for shared subtracts that
+  can issue earlier. The schedule-point diagnostic checks precedence and
   the horizon for each recorded issue time and chosen encoding. It reports zero violations
   on the benchmark schedules. The projection has no machine proof for the model as a whole.
 - **Checked at run time:** the certificate is for the op graph this build scheduled (digest of ops,
