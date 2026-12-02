@@ -165,10 +165,11 @@ def cmd_schedule(args) -> int:
         json.dump({"instrs": instrs}, open(args.save_kernel, "w"))
     lb = stats.get("lb_cycles")
     proved = lb is not None and lb == stats["cycles"]
-    incomplete = stats.get("cpsat_stop") == "wall-clock backstop"
+    stop = stats.get("cpsat_stop")
+    incomplete = stop in ("wall-clock backstop", "early stop")
     status = "OPTIMAL (bound = length, this model)" if proved else "FEASIBLE"
     if incomplete:
-        status = "INCOMPLETE (wall-clock backstop)"
+        status = f"INCOMPLETE ({stop})"
     summary = {
         "cycles": stats["cycles"],
         "lb_cycles": lb,

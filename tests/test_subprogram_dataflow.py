@@ -7,6 +7,8 @@ Hand-built scheduler JSONs: no scheduler_rs build or solve is needed.
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from verification.kernel_dataflow import check  # noqa: E402
@@ -148,7 +150,8 @@ def test_context_reconstructs_a_live_in_from_scalar_lane_definitions():
     assert report.ok, [f.message for f in report.findings]
 
 
-def test_cli_reports_incumbent_at_wall_limit_as_incomplete(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("stop", ["wall-clock backstop", "early stop"])
+def test_cli_reports_incumbent_after_incomplete_stop(tmp_path, monkeypatch, capsys, stop):
     import json
     from argparse import Namespace
 
@@ -164,7 +167,7 @@ def test_cli_reports_incumbent_at_wall_limit_as_incomplete(tmp_path, monkeypatch
                 "cycles": 8,
                 "lb_cycles": 7,
                 "cpsat_status": "Feasible",
-                "cpsat_stop": "wall-clock backstop",
+                "cpsat_stop": stop,
                 "cpsat_deterministic_time": 0.125,
             },
         ),
@@ -184,5 +187,5 @@ def test_cli_reports_incumbent_at_wall_limit_as_incomplete(tmp_path, monkeypatch
     )
     assert cmd_schedule(args) == 2
     summary = json.loads(capsys.readouterr().out)
-    assert summary["status"] == "INCOMPLETE (wall-clock backstop)"
+    assert summary["status"] == f"INCOMPLETE ({stop})"
     assert summary["cycles"] == 8 and summary["dtime"] == 0.125
