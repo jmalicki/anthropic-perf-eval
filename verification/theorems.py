@@ -756,6 +756,65 @@ def check_t15_optional_capacity_redundant(ctx=None) -> tuple[str, str, float, di
     return ("T15", "unsat" if str(result) == "unsat" else str(result), 0.0, stats)
 
 
+def _t15_load_class(ctx=None):
+    """Op class of the Load rows: plain loads, binary ConstChoices (Load | AddImm, literal y_i =
+    add_imm; y = how many take AddImm) and N-way ConstChoices (Load | AddImm | ALU derivations;
+    l = how many take Load). Every ConstChoice sits on the Load engine in `load_count`.
+    Cumulative on Load (capacity C): the loads actually issued fit in C * M."""
+    C, M, n_plain, n_bin, n_nway, y, l = Ints("C M n_plain n_bin n_nway y l")
+    solver = Solver(ctx=ctx)
+    solver.add(C >= 1, M >= 0, n_plain >= 0, n_bin >= 0, n_nway >= 0)
+    solver.add(y >= 0, y <= n_bin, l >= 0, l <= n_nway)
+    solver.add(n_plain + (n_bin - y) + l <= C * M)  # cumulative
+    load_count = n_plain + n_bin + n_nway
+    return solver, (C, M, n_plain, n_bin, n_nway, y, l, load_count)
+
+
+def check_t15_load_row_binary_only_counterexample(ctx=None) -> tuple[str, str, float, dict]:
+    """The `capacity_load` row as model.rs wrote it, `C*M + y >= load_count` with y the binary
+    AddImm literals only, is not implied by the cumulative when an N-way ConstChoice does not
+    load (it takes AddImm or an ALU derivation but still counts in load_count). SAT = a schedule
+    the cumulative allows and the row cuts (e.g. 2 loads and 5 ALU derivations in M = 2)."""
+    solver, (C, M, _np, _nb, _nn, y, _l, load_count) = _t15_load_class(ctx)
+    solver.add(C * M + y < load_count)
+    result = solver.check()
+    return ("T15-load-row-binary-only", "sat" if str(result) == "sat" else str(result), 0.0, _get_stats(solver))
+
+
+def check_t15_load_row_nway(ctx=None) -> tuple[str, str, float, dict]:
+    """T15 for the corrected `capacity_load` row, `C*M + y + sum_nway(1 - use_load) >= load_count`:
+    the cumulative implies it for any op set with binary and N-way ConstChoices, so it excludes
+    no schedule. Refutation: cumulative and the row's negation. UNSAT."""
+    solver, (C, M, _np, _nb, n_nway, y, l, load_count) = _t15_load_class(ctx)
+    solver.add(C * M + y + (n_nway - l) < load_count)
+    result = solver.check()
+    return ("T15-load-row-nway", "unsat" if str(result) == "unsat" else str(result), 0.0, _get_stats(solver))
+
+
+def check_t14_capacity_floor_nway(ctx=None) -> tuple[str, str, float, dict]:
+    """T14 for the global capacity floor with N-way ConstChoices: the floor takes, per y (how
+    many ConstChoices on Flow), load = max(0, load_count - y - n_nway) and flow = flow_base + y.
+    For any choice (y_b binary and a_n N-way on AddImm, w_n N-way on the ALU, the rest on Load)
+    some y in [0, const_count] gives terms no larger than the loads and flow ops actually
+    issued, so the min over y is a lower bound. Refutation: for y = y_b + a_n, a term exceeds
+    the actual count. UNSAT."""
+    n_plain, n_bin, n_nway, flow_base, y_b, a_n, w_n = Ints("n_plain n_bin n_nway flow_base y_b a_n w_n")
+    solver = Solver(ctx=ctx)
+    solver.add(n_plain >= 0, n_bin >= 0, n_nway >= 0, flow_base >= 0)
+    solver.add(y_b >= 0, y_b <= n_bin, a_n >= 0, w_n >= 0, a_n + w_n <= n_nway)
+    actual_load = n_plain + (n_bin - y_b) + (n_nway - a_n - w_n)
+    actual_flow = flow_base + y_b + a_n
+    y = y_b + a_n
+    load_count = n_plain + n_bin + n_nway
+    relaxed = load_count - y - n_nway
+    floor_load = If(relaxed > 0, relaxed, 0)
+    floor_flow = flow_base + y
+    solver.add(y <= n_bin + n_nway)
+    solver.add(Or(floor_load > actual_load, floor_flow > actual_flow))
+    result = solver.check()
+    return ("T14-capacity-floor-nway", "unsat" if str(result) == "unsat" else str(result), 0.0, _get_stats(solver))
+
+
 # ---------------------------------------------------------------------------
 # T16: the greedy scheduler's live-word counter against interval liveness
 # ---------------------------------------------------------------------------

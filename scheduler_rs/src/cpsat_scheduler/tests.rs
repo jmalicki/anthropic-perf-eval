@@ -196,6 +196,103 @@ mod ssa_tests {
             .any(|e| matches!(e, crate::types::ConstChoiceEncoding::AluDerive(_))));
     }
 
+    /// The `capacity_load` row and the capacity floor must not count a ConstChoice that takes an
+    /// ALU derivation as a load. Constants 1, 2, 3 (Load | AddImm) and seven constants that are one
+    /// ALU op of them: 1 and 2 load and 3 is an add_imm at cycle 0, the seven derivations run on
+    /// the ALU at cycle 1, makespan 2 (Load and Flow alone hold 6 constants in 2 cycles). The old
+    /// row (`2 * makespan + binary add_imm >= 10`) and the old floor (every ConstChoice on Load or
+    /// Flow) both required 4 (BUGS.md, T15-load-row-nway / T14-capacity-floor-nway).
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_capacity_load_row_counts_alu_derived_constants() {
+        use crate::types::{ConstEncoding, Operand, VReg};
+        let constant = |id: usize, value: i64, derived: Option<ConstEncoding>| {
+            let mut op = SsaOp::new(id, Engine::Load, Opcode::ConstChoice, Some(VReg::scalar(id as u32)), vec![
+                Operand::Imm(value),
+            ]);
+            op.produces_constant = Some(value);
+            let mut alternatives = vec![ConstEncoding::Load, ConstEncoding::AddImm { value }];
+            alternatives.extend(derived);
+            op.const_alternatives = Some(alternatives);
+            op
+        };
+        let add = |a_value, b_value| Some(ConstEncoding::Add { a_value, b_value });
+        let ops = vec![
+            constant(1, 1, None),
+            constant(2, 2, None),
+            constant(3, 3, None),
+            constant(4, 4, add(1, 3)),
+            constant(5, 5, add(2, 3)),
+            constant(6, 6, add(3, 3)),
+            constant(7, 9, Some(ConstEncoding::Mul { a_value: 3, b_value: 3 })),
+            constant(8, -1, Some(ConstEncoding::Sub { a_value: 1, b_value: 2 })),
+            constant(9, 8, Some(ConstEncoding::Shift { base_value: 2, shift_amount: 2 })),
+            constant(10, 12, Some(ConstEncoding::Shift { base_value: 3, shift_amount: 2 })),
+        ];
+        let solve = |disable: bool| {
+            let mut config = SsaCpsatConfig {
+                time_limit_secs: 10.0,
+                verbose: false,
+                enable_valu_shift: false,
+                scratch_budget: 1536,
+                ..Default::default()
+            };
+            if disable {
+                config.disable_optional_constraint_groups.insert(OptionalConstraintGroup::CapacityLoad);
+            }
+            let r = schedule_ssa_cpsat(&ops, config, SsaCpsatHints::default(), None)
+                .expect("validated")
+                .expect("feasible");
+            assert_eq!(r.status, CpsatStatus::Optimal);
+            r
+        };
+        let without_row = solve(true);
+        let with_row = solve(false);
+        assert_eq!(without_row.makespan, 2, "the case: 2 loads and an add_imm, then 7 ALU derivations");
+        assert_eq!(with_row.makespan, 2, "the capacity_load row or the floor cut the 2-cycle schedule");
+        assert!(with_row.lb_cycles.unwrap_or(0) <= 2);
+    }
+
+    /// `--const-choice add_imm`: forced add_imm ConstChoices issue no load, so the `capacity_load`
+    /// row must not count them. Four plain loads and two forced add_imm constants fit in 2 cycles
+    /// (2 loads + 1 add_imm per cycle); counting the add_imms as loads would require 3.
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_capacity_load_row_skips_forced_add_imm() {
+        use crate::types::{ConstEncoding, Operand, VReg};
+        let mut ops: Vec<SsaOp> = (1..=4)
+            .map(|id| {
+                let mut op =
+                    SsaOp::new(id, Engine::Load, Opcode::Const, Some(VReg::scalar(id as u32)), vec![Operand::Imm(
+                        100 + id as i64,
+                    )]);
+                op.produces_constant = Some(100 + id as i64);
+                op
+            })
+            .collect();
+        for (id, value) in [(5usize, 5i64), (6, 6)] {
+            let mut op = SsaOp::new(id, Engine::Load, Opcode::ConstChoice, Some(VReg::scalar(id as u32)), vec![
+                Operand::Imm(value),
+            ]);
+            op.produces_constant = Some(value);
+            op.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value }]);
+            ops.push(op);
+        }
+        let config = SsaCpsatConfig {
+            time_limit_secs: 10.0,
+            verbose: false,
+            enable_valu_shift: false,
+            scratch_budget: 1536,
+            const_choice_mode: ConstChoiceMode::ForceAddImm,
+            ..Default::default()
+        };
+        let r = schedule_ssa_cpsat(&ops, config, SsaCpsatHints::default(), None)
+            .expect("validated")
+            .expect("feasible");
+        assert_eq!(r.status, CpsatStatus::Optimal);
+        assert_eq!(r.makespan, 2, "forced add_imm ConstChoices counted as loads");
+    }
+
     /// Sanity check: ForceAddImm must be feasible. If this fails, AddImm constraints are wrong.
     #[cfg(feature = "cpsat")]
     #[test]
