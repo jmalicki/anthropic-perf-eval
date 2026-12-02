@@ -334,11 +334,6 @@ impl Opcode {
                 | Opcode::Ge
         )
     }
-
-    /// Check if this is an arithmetic/bitwise/comparison op (binary operation)
-    pub fn is_binary_op(&self) -> bool {
-        (*self as u8) <= (Opcode::Ge as u8)
-    }
 }
 
 // ============================================================================
@@ -390,13 +385,6 @@ pub const SLOT_LIMITS: [(&str, usize); 6] = [
     ("debug", Engine::Debug.slot_limit()),
 ];
 
-/// Get the slot limit for an engine (legacy string-based version)
-pub fn get_slot_limit(engine: &str) -> usize {
-    Engine::from_str(engine)
-        .map(|e| e.slot_limit())
-        .unwrap_or(1)
-}
-
 /// VALU ops that can be converted to scalar ALU ops (binary operations)
 /// NOTE: 'multiply_add' is intentionally EXCLUDED because it's a fused op
 pub const VALU_TO_ALU_OPS: &[&str] = &[
@@ -425,10 +413,9 @@ pub struct Op {
     pub dep_ids: HashSet<usize>,
     pub reads: HashSet<i64>,
     pub writes: HashSet<i64>,
-    /// Which addresses in `reads` are their LAST use across the entire program.
-    /// This is computed by `compute_last_uses()` in the scheduler before scheduling.
-    /// Used for scratch pressure tracking - when this op executes, these addresses
-    /// can be freed from scratch since no later op will read them.
+    /// Which addresses in `reads` are their last use across the program. Only the removed
+    /// non-SSA scheduler filled and read this (`compute_last_uses`); every op built today
+    /// leaves it empty and nothing reads it.
     pub last_use_reads: HashSet<i64>,
     /// If this op produces a known constant value, record it here.
     /// This enables late-binding optimization - any pass can replace
@@ -633,11 +620,6 @@ impl PseudoConst {
         pc
     }
 
-    /// Check if this pseudo-const has been resolved
-    pub fn is_resolved(&self) -> bool {
-        self.resolved_encoding.is_some()
-    }
-
     /// Get the best encoding that can be scheduled now
     pub fn best_available_encoding(
         &self,
@@ -682,26 +664,6 @@ impl ConstEncodingFlags {
             enable_load: true,
             enable_alu: true,
             max_alu_depth: None,
-        }
-    }
-
-    /// Only load encoding enabled (baseline)
-    pub fn load_only() -> Self {
-        Self {
-            enable_add_imm: false,
-            enable_load: true,
-            enable_alu: false,
-            max_alu_depth: None,
-        }
-    }
-
-    /// All encodings enabled with a depth limit for ALU derivation
-    pub fn with_depth_limit(max_depth: usize) -> Self {
-        Self {
-            enable_add_imm: true,
-            enable_load: true,
-            enable_alu: true,
-            max_alu_depth: Some(max_depth),
         }
     }
 
@@ -878,21 +840,6 @@ pub fn can_convert_valu_to_alu(op: &Op) -> bool {
     }
 }
 
-/// Expand a VALU op into 8 scalar ALU ops
-pub fn expand_valu_to_alu(op: &Op, next_op_id: usize) -> Vec<Op> {
-    use std::collections::HashMap;
-    expand_valu_to_alu_smart(op, next_op_id, &HashMap::new(), &HashMap::new()).0
-}
-
-/// Broadcast source info for smart expansion
-#[derive(Clone, Debug, Default)]
-pub struct BroadcastInfo {
-    /// Maps broadcast dest base address -> original scalar source address
-    pub sources: std::collections::HashMap<i64, i64>,
-    /// Maps broadcast dest base address -> op ID of the broadcast
-    pub op_ids: std::collections::HashMap<i64, usize>,
-}
-
 /// Expand a VALU op into 8 scalar ALU ops with broadcast forwarding.
 ///
 /// When a VALU op reads from a vbroadcast destination, instead of reading
@@ -973,7 +920,7 @@ pub fn expand_valu_to_alu_smart(
             dep_ids: op.dep_ids.clone(),
             reads: [actual_src1, actual_src2].into_iter().collect(),
             writes: [dest + i_offset].into_iter().collect(),
-            last_use_reads: HashSet::new(), // Computed later by compute_last_uses
+            last_use_reads: HashSet::new(),
             produces_constant: None,
             trace_id: None,
             from_const_choice: None,
@@ -1383,13 +1330,6 @@ impl VarSource {
             phase,
         }
     }
-
-    /// Set iteration and group indices
-    pub fn with_iter_group(mut self, iter: usize, group: usize) -> Self {
-        self.iter = Some(iter);
-        self.group = Some(group);
-        self
-    }
 }
 
 /// SSA Operation - uses virtual registers instead of concrete addresses.
@@ -1778,6 +1718,23 @@ impl MemEdgeKind {
 }
 
 impl SsaOp {
+    /// VALU ops a SelectChoice issues on the multiply-add path itself, as `ssa_lower.rs` emits
+    /// them: 1 (the multiply_add) when the delta is precomputed (`delta_vreg`) or the subtract
+    /// is a CSE-shared SUB (`shares_cse_sub`; that SUB is counted once per group elsewhere),
+    /// otherwise 2 (the subtract and the multiply_add). The single source for every row that
+    /// counts select VALU work (the VALU cumulative's optional intervals, `capacity_valu`, the
+    /// capacity floor); see BUGS.md "capacity_valu charged 2 VALU ops per delta select".
+    /// A select with no delta and no `sub_temp_vreg` (false value constant 0) is counted 1 too:
+    /// its multiply-add form is the multiply_add alone (`multiply_add(cond, true, 0)`); counting
+    /// fewer ops than lowering would emit only weakens a row.
+    pub fn select_fma_valu_ops(&self, shares_cse_sub: bool) -> i64 {
+        if self.delta_vreg.is_some() || shares_cse_sub || self.sub_temp_vreg.is_none() {
+            1
+        } else {
+            2
+        }
+    }
+
     /// Create a new unscheduled SsaOp
     pub fn new(
         id: usize,
@@ -1838,11 +1795,6 @@ impl SsaOp {
         self.dest
     }
 
-    /// Check if this op is part of a SelectChoice expansion (sub or fma)
-    pub fn is_select_choice_expansion(&self) -> bool {
-        self.select_choice_parent.is_some()
-    }
-
     /// Get the parent SelectChoice op ID if this is part of an expansion
     pub fn select_choice_parent_id(&self) -> Option<usize> {
         self.select_choice_parent
@@ -1856,11 +1808,6 @@ impl SsaOp {
     /// Check if this is an fma op from SelectChoice expansion
     pub fn is_select_choice_fma(&self) -> bool {
         self.select_choice_parent.is_some() && self.opcode == Opcode::MultiplyAdd
-    }
-
-    /// Check if this op is scheduled
-    pub fn is_scheduled(&self) -> bool {
-        self.cycle >= 0
     }
 
     /// Check if this is a vector operation (dest is a vector VReg)

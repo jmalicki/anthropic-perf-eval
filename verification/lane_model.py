@@ -73,12 +73,25 @@ def _lanes(name: str) -> list:
 
 # Batcher's odd-even merge sort for 8 inputs: 19 compare-exchange pairs (i, j), i < j.
 NETWORK = [
-    (0, 1), (2, 3), (4, 5), (6, 7),
-    (0, 2), (1, 3), (4, 6), (5, 7),
-    (1, 2), (5, 6),
-    (0, 4), (1, 5), (2, 6), (3, 7),
-    (2, 4), (3, 5),
-    (1, 2), (3, 4), (5, 6),
+    (0, 1),
+    (2, 3),
+    (4, 5),
+    (6, 7),
+    (0, 2),
+    (1, 3),
+    (4, 6),
+    (5, 7),
+    (1, 2),
+    (5, 6),
+    (0, 4),
+    (1, 5),
+    (2, 6),
+    (3, 7),
+    (2, 4),
+    (3, 5),
+    (1, 2),
+    (3, 4),
+    (5, 6),
 ]
 
 
@@ -196,8 +209,9 @@ def check_pin_unconditional_precedence(ctx=None):
     for i in range(K):
         solver.add(comp_d >= a_d[i])
         solver.add(Implies(Not(shift_o), a_o[i] == c_o), Implies(Not(shift_d), a_d[i] == c_d))
-    pair = And([And(Implies(shift_d, a_o[i] >= a_d[i] + 1), Implies(Not(shift_d), a_o[i] >= c_d + 1))
-                for i in range(K)])
+    pair = And(
+        [And(Implies(shift_d, a_o[i] >= a_d[i] + 1), Implies(Not(shift_d), a_o[i] >= c_d + 1)) for i in range(K)]
+    )
     single = And([a_o[i] >= a_d[i] + 1 for i in range(K)])
     solver.add(pair != single)
     return _result("LANE-pin-unconditional-precedence", solver)
@@ -255,8 +269,7 @@ def _dag_rows(ctx=None):
                         out.append(Implies(shift[dep], a[n][i] >= a[dep][i] + 1))  # _on
                         out.append(Implies(Not(shift[dep]), a[n][i] >= c[dep] + 1))  # _off
         # o's other producers: p (plain), sel (select, +x), vb (eliminable broadcast of q).
-        out += [c["o"] >= c["p"] + 1, c["o"] >= c["sel"] + 1 + x, c["o"] >= c["vb"] + 1,
-                c["vb"] >= c["q"] + 1]
+        out += [c["o"] >= c["p"] + 1, c["o"] >= c["sel"] + 1 + x, c["o"] >= c["vb"] + 1, c["vb"] >= c["q"] + 1]
         for i in range(K):
             out.append(a["o"][i] >= c["p"] + 1)  # shift_alu_prec_*_valu
             out.append(a["o"][i] >= c["sel"] + 1 + x)  # select_prec_*_opt

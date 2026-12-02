@@ -10,7 +10,7 @@ use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::bounds::{
     compute_capacity_lower_bound_global, compute_max_latency_critical_path, compute_ssa_alap,
-    compute_ssa_asap, diagnose_precedence_bounds, fix_precedence_bounds_fixpoint,
+    compute_ssa_asap, diagnose_precedence_bounds, fix_precedence_bounds_fixpoint, PrecedenceDiagnosis,
     tighten_asap_alap_by_scratch, tighten_asap_by_symmetry_ordering,
     SsaCpsatConfig, SsaCpsatHints, SsaCpsatResult,
 };
@@ -631,6 +631,16 @@ pub fn schedule_ssa_cpsat(
         let shiftable_count = shiftable_set.len() as i64;
         let const_choice_count = ops.iter().filter(|op| op.opcode == Opcode::ConstChoice).count() as i64;
         let select_choice_count = ops.iter().filter(|op| op.opcode == Opcode::SelectChoice).count() as i64;
+        // Selects outside CSE groups whose multiply-add path is one VALU op (precomputed
+        // delta), and vbroadcasts the model may eliminate (no VALU op then): the floor must not
+        // count VALU ops a schedule can avoid (BUGS.md, T14-capacity-floor-delta-selects).
+        let cse_members: HashSet<usize> =
+            cse_groups.map(|g| g.iter().flat_map(|grp| grp.consumer_indices.iter().copied()).collect()).unwrap_or_default();
+        let select_single_op_count = ops
+            .iter()
+            .enumerate()
+            .filter(|(i, op)| op.opcode == Opcode::SelectChoice && !cse_members.contains(i) && op.select_fma_valu_ops(false) == 1)
+            .count() as i64;
         let cap_result = compute_capacity_lower_bound_global(
             valu_count,
             alu_count,
@@ -641,13 +651,10 @@ pub fn schedule_ssa_cpsat(
             const_choice_count,
             select_choice_count,
             enable_valu_shift,
-            valu_cap,
-            alu_cap,
-            load_cap,
-            store_cap,
-            flow_cap,
+            RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap },
             0i64,
             cse_groups,
+            select_single_op_count,
         );
         horizon = horizon.max(cap_result.capacity_lower_bound);
     }
@@ -716,11 +723,7 @@ pub fn schedule_ssa_cpsat(
             &current_asap,
             &current_alap,
             ordering,
-            valu_cap,
-            alu_cap,
-            load_cap,
-            store_cap,
-            flow_cap,
+            RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap },
             Some(&shiftable_set),
             verbose,
         );
@@ -825,8 +828,11 @@ pub fn schedule_ssa_cpsat(
         }
 
         // Run precedence diagnostics
-        let (viol_count, viol_samples, empty_count) =
-            diagnose_precedence_bounds(ops, &final_asap, &final_alap, &shiftable_set);
+        let PrecedenceDiagnosis {
+            edge_violations: viol_count,
+            samples: viol_samples,
+            empty_domains: empty_count,
+        } = diagnose_precedence_bounds(ops, &final_asap, &final_alap, &shiftable_set);
         if viol_count > 0 || empty_count > 0 {
             eprintln!(
                 "  Precedence diagnostics: {} edge violations, {} empty domains",
@@ -3548,6 +3554,11 @@ pub fn schedule_ssa_cpsat(
     let store_count = ops.iter().filter(|op| op.engine == Engine::Store).count() as i64;
     let shiftable_count = shiftable_set.len() as i64;
     let const_choice_count = const_choice_ops.len() as i64;
+    // ConstChoices with ALU-derived alternatives (one literal per encoding): each may take an
+    // ALU slot instead of Load or Flow. The floor below assigns every ConstChoice to Load or
+    // Flow, so it counts these as neither (load = load_count - y - n_nway): a lower bound for
+    // every choice (verification/theorems.py, T14-capacity-floor-nway).
+    let n_nway_const = const_choice_encoding_vars.len() as i64;
     let select_choice_count = select_choice_ops.len() as i64;
     let flow_base = ops.iter().filter(|op| op.engine == Engine::Flow).count() as i64;
 
@@ -3557,23 +3568,27 @@ pub fn schedule_ssa_cpsat(
     // exclude feasible solutions (make them infeasible). The capacity-derived minimum over (x,y,z) is
     // a valid lower bound; precedence constraints enforce the true dependency lower bound, so the
     // solver cannot find makespan below the actual minimum.
+    // VALU work a schedule cannot avoid (BUGS.md, T14-capacity-floor-delta-selects): an eliminated
+    // vbroadcast issues no VALU op, and a select with a precomputed delta (outside CSE groups)
+    // issues one on the multiply-add path, not two.
+    let select_single_op_count = select_choice_ops
+        .iter()
+        .filter(|&&idx| !cse_consumer_set.contains(&idx) && ops[idx].select_fma_valu_ops(false) == 1)
+        .count() as i64;
     let cap_result = compute_capacity_lower_bound_global(
-        valu_count,
+        (valu_count - eliminable_vbs.len() as i64).max(0),
         alu_count,
-        load_count,
+        (load_count - n_nway_const).max(0),
         store_count,
         flow_base,
         shiftable_count,
         const_choice_count,
         select_choice_count,
         enable_valu_shift,
-        valu_cap,
-        alu_cap,
-        load_cap,
-        store_cap,
-        flow_cap,
+        RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap },
         0i64, // dependency floor: don't inflate capacity_lower_bound with ASAP-based critical path
         cse_groups,
+        select_single_op_count,
     );
     let capacity_lower_bound = cap_result.capacity_lower_bound;
     let mut valu_alu_global_min = cap_result.valu_alu_global_min;
@@ -3613,11 +3628,29 @@ pub fn schedule_ssa_cpsat(
     // so it never overestimates the true minimum and does not exclude feasible makespans. We pass 0
     // for the dependency floor so the domain is not inflated by ASAP-based critical path (that
     // would overestimate and incorrectly exclude feasible solutions).
-    let max_cycle_lb = (capacity_lower_bound - 1).max(0);
+    // Certified lower bound from outside the model (tuning.makespan_lower_bound): the makespan
+    // domain starts there. Every schedule of the model is a point of the relaxation the bound
+    // was proved on, so no schedule is removed; a value above the horizon (above the greedy
+    // makespan) can only come from a certificate for a different op graph.
+    let certified_lb = tuning.makespan_lower_bound.as_ref().map_or(0, |b| b.value);
+    if certified_lb > horizon {
+        return Err(format!(
+            "certified makespan lower bound {} exceeds the horizon {} (a certificate for another op graph?)",
+            certified_lb, horizon
+        ));
+    }
+    let makespan_lb = capacity_lower_bound.max(certified_lb);
+    if verbose && certified_lb > 0 {
+        eprintln!(
+            "  Certified makespan lower bound: {} (capacity floor {})",
+            certified_lb, capacity_lower_bound
+        );
+    }
+    let max_cycle_lb = (makespan_lb - 1).max(0);
     let max_cycle =
         model.new_int_var_with_name([(max_cycle_lb, (horizon - 1) as i64)], "max_cycle".to_string());
     let makespan =
-        model.new_int_var_with_name([(capacity_lower_bound, horizon)], "makespan".to_string());
+        model.new_int_var_with_name([(makespan_lb, horizon)], "makespan".to_string());
     let c = model.add_eq(LinearExpr::from(makespan), LinearExpr::from(max_cycle) + 1);
     model.set_constraint_name(c, "makespan_eq_max_cycle");
     for (cv_idx, t) in times.iter().enumerate() {
@@ -3765,31 +3798,26 @@ pub fn schedule_ssa_cpsat(
             && enable_valu_shift
             && (valu_count > 0 || shiftable_count > 0 || select_choice_count > 0)
         {
-            let select_valu_contrib: LinearExpr = if let Some(groups) = cse_groups {
-                if groups.is_empty() {
-                    z.clone() * 2
-                } else {
-                    let mut c = LinearExpr::from(zero_var);
-                    for (g, group) in groups.iter().enumerate() {
-                        c = c + LinearExpr::from(cse_subs[g].active());
-                        for &idx in &group.consumer_indices {
-                            if let Some(&cv) = select_choice_vars.get(&idx) {
-                                c = c + LinearExpr::from(cv);
-                            }
-                        }
-                    }
-                    for &idx in &select_choice_ops {
-                        if !cse_consumer_set.contains(&idx) {
-                            if let Some(&cv) = select_choice_vars.get(&idx) {
-                                c = c + LinearExpr::from(cv) * 2;
-                            }
-                        }
-                    }
-                    c
+            // VALU ops of the selects on the multiply-add path, per select as lowering emits them
+            // (SsaOp::select_fma_valu_ops): 1 with a precomputed delta or a CSE-shared SUB, else
+            // 2; plus one SUB per active CSE group. Charging 2 for a delta select cut valid
+            // schedules (BUGS.md; T15-valu-row-delta-selects).
+            let mut select_valu_contrib = LinearExpr::from(zero_var);
+            if let Some(groups) = cse_groups {
+                for g in 0..groups.len() {
+                    select_valu_contrib = select_valu_contrib + LinearExpr::from(cse_subs[g].active());
                 }
-            } else {
-                z.clone() * 2
-            };
+            }
+            for &idx in &select_choice_ops {
+                if let Some(&cv) = select_choice_vars.get(&idx) {
+                    let k = ops[idx].select_fma_valu_ops(cse_consumer_set.contains(&idx));
+                    select_valu_contrib = select_valu_contrib + LinearExpr::from(cv) * k;
+                }
+            }
+            // An eliminated vbroadcast issues no VALU op but is in valu_count.
+            for v in eliminate_vb_vars.values() {
+                select_valu_contrib = select_valu_contrib - LinearExpr::from(*v);
+            }
             // 6*makespan >= valu_count - s + select_valu_contrib (s = number shifted to ALU; redundant with cumul_valu per T15)
             let lhs = LinearExpr::from(makespan) * 6 + s.clone() - select_valu_contrib;
             let rhs = model.new_int_var([(valu_count, valu_count)]);
@@ -3815,12 +3843,22 @@ pub fn schedule_ssa_cpsat(
             let c = model.add_ge(lhs, LinearExpr::from(rhs));
             model.set_constraint_name(c, "capacity_flow");
         }
-        // Load: 2*makespan >= load_count - sum(const_add_imm)
+        // Load: load_cap*makespan >= loads issued = load_count - sum(binary add_imm) - (N-way
+        // ConstChoices that do not load) - (forced add_imm ConstChoices). Every ConstChoice is in load_count; an N-way one that
+        // takes AddImm or an ALU derivation issues no load (T15-load-row-nway; counting only the
+        // binary literals cut valid schedules, T15-load-row-binary-only).
         if !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityLoad)
             && load_count > 0
             && const_choice_count > 0
         {
-            let lhs = LinearExpr::from(makespan) * 2 + y;
+            let not_loading_nway = const_choice_ops
+                .iter()
+                .filter_map(|idx| const_choice_encoding_vars.get(idx))
+                .fold(LinearExpr::default(), |acc, vars| acc + 1 - LinearExpr::from(vars[0]));
+            // `--const-choice add_imm`: every ConstChoice is forced onto Flow (no literal) and
+            // issues no load, though it sits on the Load engine in load_count.
+            let forced_add_imm = if const_choice_mode == ConstChoiceMode::ForceAddImm { const_choice_count } else { 0 };
+            let lhs = LinearExpr::from(makespan) * load_cap + y + not_loading_nway + forced_add_imm;
             let rhs = model.new_int_var([(load_count, load_count)]);
             let c = model.add_ge(lhs, LinearExpr::from(rhs));
             model.set_constraint_name(c, "capacity_load");
@@ -4957,13 +4995,14 @@ pub fn schedule_ssa_cpsat(
                 }
                 if enable_valu_shift && (valu_count > 0 || shiftable_count > 0 || select_choice_count > 0) {
                     let s = shifted_ops.len() as i64; // number shifted to ALU (model s = sum(shift_vars))
-                    let z = select_fma_op_ids.len() as i64;
-                    let select_valu_contrib_solution: i64 = if !cse_group_results.is_empty() {
-                        let num_active = cse_group_results.iter().filter(|r| r.sub_active).count() as i64;
-                        num_active + z
-                    } else {
-                        2 * z
-                    };
+                    // Same per-select count as the capacity_valu row (SsaOp::select_fma_valu_ops).
+                    let num_active = cse_group_results.iter().filter(|r| r.sub_active).count() as i64;
+                    let select_valu_contrib_solution: i64 = num_active
+                        + select_choice_ops
+                            .iter()
+                            .filter(|&&idx| select_fma_op_ids.contains(&ops[idx].id))
+                            .map(|&idx| ops[idx].select_fma_valu_ops(cse_consumer_set.contains(&idx)))
+                            .sum::<i64>();
                     let lhs_valu = 6 * (actual_makespan as i64) + s - select_valu_contrib_solution;
                     let binding_valu = lhs_valu == valu_count;
                     if binding_valu {
@@ -5000,15 +5039,16 @@ pub fn schedule_ssa_cpsat(
                     }
                 }
                 if load_count > 0 && const_choice_count > 0 {
+                    // ConstChoices that issue no load (AddImm or an ALU derivation)
                     let y = const_choice_encoding
                         .values()
-                        .filter(|e| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
+                        .filter(|e| !matches!(e, crate::types::ConstChoiceEncoding::Load))
                         .count() as i64;
-                    let lhs_load = 2 * (actual_makespan as i64) + y;
+                    let lhs_load = load_cap * (actual_makespan as i64) + y;
                     let binding_load = lhs_load == load_count;
                     if binding_load {
                         eprintln!(
-                            "    Direct Load (2*makespan + const_add_imm >= load_count): binding (LHS={})",
+                            "    Direct Load (load_cap*makespan + non-load ConstChoices >= load_count): binding (LHS={})",
                             lhs_load
                         );
                     }

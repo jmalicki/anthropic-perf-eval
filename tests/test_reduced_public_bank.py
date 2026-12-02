@@ -15,5 +15,9 @@ def test_reduced_routes_preserve_full_reference_frame(height, batch):
     left, right = count_work(scratch), count_work(bank)
     groups = batch // 8
     assert {engine: right[engine] - left[engine] for engine in left} == {
-        "alu": -16 * groups, "valu": 0, "load": groups, "store": 12 * groups, "flow": -groups,
+        "alu": -16 * groups,
+        "valu": 0,
+        "load": groups,
+        "store": 12 * groups,
+        "flow": -groups,
     }

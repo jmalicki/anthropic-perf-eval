@@ -1,11 +1,17 @@
 """scripts/greedy_gap_diagnosis.py on hand-made schedules."""
+
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from scripts.greedy_gap_diagnosis import (  # noqa: E402
-    engine_use, is_data_load, operand_ready_waiting, report, summary)
+    engine_use,
+    is_data_load,
+    operand_ready_waiting,
+    report,
+    summary,
+)
 
 
 def _ssa(op_id, engine, opcode, deps, cycle):
@@ -23,8 +29,14 @@ def _schedule():
         _ssa(3, "load", "load", [0], 2),
         _ssa(4, "valu", "^", [0], 1),
     ]
-    ops = [{"engine": op["engine"], "cycle": op["cycle"],
-            "opcode": "const" if op["opcode"] == "const_choice" else op["opcode"]} for op in ssa_ops]
+    ops = [
+        {
+            "engine": op["engine"],
+            "cycle": op["cycle"],
+            "opcode": "const" if op["opcode"] == "const_choice" else op["opcode"],
+        }
+        for op in ssa_ops
+    ]
     return {"total_cycles": 3, "ops": ops, "ssa_ops": ssa_ops}
 
 
@@ -53,9 +65,11 @@ def test_constants_are_not_load_queue_entries():
         _ssa(1, "valu", "^", [0], 1),
         _ssa(2, "load", "const_choice", [], 3),  # issued late, on flow
     ]
-    ops = [{"engine": "load", "cycle": 0, "opcode": "load"},
-           {"engine": "valu", "cycle": 1, "opcode": "^"},
-           {"engine": "flow", "cycle": 3, "opcode": "add_imm"}]
+    ops = [
+        {"engine": "load", "cycle": 0, "opcode": "load"},
+        {"engine": "valu", "cycle": 1, "opcode": "^"},
+        {"engine": "flow", "cycle": 3, "opcode": "add_imm"},
+    ]
     sched = {"total_cycles": 4, "ops": ops, "ssa_ops": ssa_ops}
     assert operand_ready_waiting(sched, is_data_load) == [0, 0, 0, 0]
     s = summary(sched, start=0)
@@ -75,9 +89,11 @@ def test_operand_ready_is_an_upper_bound():
         _ssa(1, "load", "load", [0], 4),
         _ssa(2, "load", "load", [], 4),
     ]
-    ops = [{"engine": "alu", "cycle": 0, "opcode": "+"},
-           {"engine": "load", "cycle": 4, "opcode": "load"},
-           {"engine": "load", "cycle": 4, "opcode": "load"}]
+    ops = [
+        {"engine": "alu", "cycle": 0, "opcode": "+"},
+        {"engine": "load", "cycle": 4, "opcode": "load"},
+        {"engine": "load", "cycle": 4, "opcode": "load"},
+    ]
     sched = {"total_cycles": 5, "ops": ops, "ssa_ops": ssa_ops}
     assert operand_ready_waiting(sched, is_data_load) == [1, 2, 2, 2, 0]
     s = summary(sched, start=0)

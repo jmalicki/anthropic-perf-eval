@@ -36,8 +36,9 @@ POLL_SECONDS = 5
 
 
 def lock_dir() -> str:
-    return os.environ.get("PERF_EVAL_TEST_LOCK_DIR",
-                          os.path.join(os.path.expanduser("~"), ".cache", "anthropic-perf-eval", "test-slots"))
+    return os.environ.get(
+        "PERF_EVAL_TEST_LOCK_DIR", os.path.join(os.path.expanduser("~"), ".cache", "anthropic-perf-eval", "test-slots")
+    )
 
 
 def slots() -> int:
@@ -84,8 +85,11 @@ def acquire(n: int, label: str):
             return f
         if not announced:
             holders = "; ".join(describe(p) for p in paths)
-            print(f"test_slot.py: all {n} test slot(s) busy, waiting for {label} (holders: {holders})",
-                  file=sys.stderr, flush=True)
+            print(
+                f"test_slot.py: all {n} test slot(s) busy, waiting for {label} (holders: {holders})",
+                file=sys.stderr,
+                flush=True,
+            )
             announced = True
         time.sleep(POLL_SECONDS)
 
@@ -96,7 +100,7 @@ def main(argv: list[str]) -> int:
         return 2
     sep = argv.index("--")
     label = " ".join(argv[:sep]) or "test"
-    command = argv[sep + 1:]
+    command = argv[sep + 1 :]
     n = slots()
     if n > 0:
         held = acquire(n, label)

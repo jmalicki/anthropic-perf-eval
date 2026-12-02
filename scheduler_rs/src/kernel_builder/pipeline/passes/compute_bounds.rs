@@ -7,8 +7,7 @@
 //! under pressure). For CP-SAT: bounds define cycle variable domains.
 
 use crate::cpsat_scheduler::bounds::{
-    compute_max_latency_critical_path, compute_ssa_alap, compute_ssa_asap,
-    tighten_asap_by_symmetry_ordering,
+    compute_max_latency_critical_path, compute_ssa_alap, compute_ssa_asap, tighten_asap_by_symmetry_ordering,
 };
 use crate::cpsat_scheduler::makespan_rows::RowCaps;
 use crate::cpsat_scheduler::resource_bounds::tighten_asap_alap_by_resources;
@@ -51,11 +50,8 @@ impl Pass for ComputeBoundsPass {
         let asap = compute_ssa_asap(&ctx.ops, &shiftable_set);
         let n = ctx.ops.len();
         let critical_path_len = asap.values().max().copied().unwrap_or(0) + 1;
-        let max_latency_critical_path =
-            compute_max_latency_critical_path(&ctx.ops, &shiftable_set);
-        let horizon = (critical_path_len * 2)
-            .max(max_latency_critical_path * 2)
-            .max(n as i32);
+        let max_latency_critical_path = compute_max_latency_critical_path(&ctx.ops, &shiftable_set);
+        let horizon = (critical_path_len * 2).max(max_latency_critical_path * 2).max(n as i32);
         let alap = compute_ssa_alap(&ctx.ops, horizon, &shiftable_set);
 
         let mut current_asap = asap;
@@ -84,11 +80,13 @@ impl Pass for ComputeBoundsPass {
                     &current_asap,
                     &current_alap,
                     ordering,
-                    machine.valu_slots as i64,
-                    machine.alu_slots as i64,
-                    machine.load_slots as i64,
-                    machine.store_slots as i64,
-                    machine.flow_slots as i64,
+                    RowCaps {
+                        valu: machine.valu_slots as i64,
+                        alu: machine.alu_slots as i64,
+                        load: machine.load_slots as i64,
+                        store: machine.store_slots as i64,
+                        flow: machine.flow_slots as i64,
+                    },
                     Some(&shiftable_set),
                     false, // verbose
                 );
@@ -105,30 +103,22 @@ impl Pass for ComputeBoundsPass {
                 store: machine.store_slots as i64,
                 flow: machine.flow_slots as i64,
             };
-            let (slot_asap, slot_alap, _) = tighten_asap_alap_by_resources(
-                &ctx.ops,
-                &current_asap,
-                &current_alap,
-                horizon,
-                &caps,
-                &shiftable_set,
-            );
+            let (slot_asap, slot_alap, _) =
+                tighten_asap_alap_by_resources(&ctx.ops, &current_asap, &current_alap, horizon, &caps, &shiftable_set);
             current_asap = slot_asap;
             current_alap = slot_alap;
         }
 
         if bounds_cfg.enable_scratch_tightening {
             let scratch_budget = ctx.effective_scratch_budget() as i32;
-            if let Some((scratch_asap, scratch_alap)) =
-                crate::cpsat_scheduler::bounds::tighten_asap_alap_by_scratch(
-                    &ctx.ops,
-                    &current_asap,
-                    &current_alap,
-                    horizon,
-                    scratch_budget,
-                    false, // verbose
-                )
-            {
+            if let Some((scratch_asap, scratch_alap)) = crate::cpsat_scheduler::bounds::tighten_asap_alap_by_scratch(
+                &ctx.ops,
+                &current_asap,
+                &current_alap,
+                horizon,
+                scratch_budget,
+                false, // verbose
+            ) {
                 current_asap = scratch_asap;
                 current_alap = scratch_alap;
             }
@@ -136,13 +126,12 @@ impl Pass for ComputeBoundsPass {
 
         // After tightening, re-propagate precedence constraints
         if bounds_cfg.asap_alap_tightening.enable_tightening() || bounds_cfg.enable_scratch_tightening {
-            let (fixed_asap, fixed_alap) =
-                crate::cpsat_scheduler::bounds::fix_precedence_bounds_fixpoint(
-                    &ctx.ops,
-                    &current_asap,
-                    &current_alap,
-                    &shiftable_set,
-                );
+            let (fixed_asap, fixed_alap) = crate::cpsat_scheduler::bounds::fix_precedence_bounds_fixpoint(
+                &ctx.ops,
+                &current_asap,
+                &current_alap,
+                &shiftable_set,
+            );
             current_asap = fixed_asap;
             current_alap = fixed_alap;
             // Enforce non-empty domains: for each op, alap >= asap (avoids clamp(lb, ub) panic in greedy)
@@ -157,10 +146,7 @@ impl Pass for ComputeBoundsPass {
 
         let final_horizon = current_alap.values().copied().max().unwrap_or(0);
 
-        ctx.bounds = Some(SchedulingBounds {
-            asap: current_asap,
-            alap: current_alap,
-        });
+        ctx.bounds = Some(SchedulingBounds { asap: current_asap, alap: current_alap });
 
         Ok(format!("horizon = {}", final_horizon))
     }

@@ -393,6 +393,27 @@ pub struct CpsatTuning {
     /// constraints on the model's own choice literals, produced by `solver/count_bounds` and proved
     /// to keep every schedule of cost <= its validated incumbent. See [`ChoiceRestrictions`].
     pub choice_restrictions: ChoiceRestrictions,
+    /// Certified makespan lower bound (default: none). Raises the makespan domain to
+    /// `>= value`. The value comes from the time-indexed relaxation of the same op graph
+    /// (`scripts/research/time_indexed_bound.py`), whose infeasibility at `value - 1` is checked
+    /// in exact integer arithmetic; the digests are recorded with the run, never read by the model.
+    /// See [`CertifiedLowerBound`] and docs/research/cpsat-bound-stage.md.
+    pub makespan_lower_bound: Option<CertifiedLowerBound>,
+}
+
+/// A makespan lower bound proved outside the model (see [`CpsatTuning::makespan_lower_bound`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CertifiedLowerBound {
+    /// No schedule of the op graph is shorter than this.
+    pub value: i64,
+    /// sha256 of the certificate file.
+    #[serde(default)]
+    pub certificate_sha256: Option<String>,
+    /// sha256 of the op graph the certificate is for (ops, dependencies, alternatives), as
+    /// time_indexed_bound.py computes it; the generator checks it against the built program.
+    #[serde(default)]
+    pub ssa_sha256: Option<String>,
 }
 
 /// Encoding restrictions on SelectChoice sites, keyed by SSA op id (decimal string, as in the
@@ -509,6 +530,7 @@ impl Default for CpsatTuning {
             symmetry_rows: SymmetryRows::Declared,
             random_seed: None,
             choice_restrictions: ChoiceRestrictions::default(),
+            makespan_lower_bound: None,
         }
     }
 }
@@ -610,21 +632,6 @@ impl CpsatTuning {
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("CpsatTuning serialises to JSON")
     }
-}
-
-/// Result from CP-SAT scheduling
-#[derive(Debug, Clone)]
-pub struct CpsatResult {
-    /// Cycle assignment for each op (indexed by op position in input slice)
-    pub cycle_assignments: Vec<i32>,
-    /// Total makespan (number of cycles)
-    pub makespan: usize,
-    /// Solver status
-    pub status: CpsatStatus,
-    /// Time spent solving (seconds)
-    pub solve_time_secs: f64,
-    /// Optimality gap (0.0 = optimal)
-    pub gap: f64,
 }
 
 /// CP-SAT solver status

@@ -51,14 +51,8 @@ mod tests {
     fn target_issue_capacities() {
         use IssueSlot::*;
         let slots = [Load, Store, Scalar, Vector, Flow];
-        assert_eq!(
-            slots.map(|s| Architecture::GaudiTpc.issue_capacity(s)),
-            [1, 1, 1, 1, 0]
-        );
-        assert_eq!(
-            slots.map(|s| Architecture::AnthropicPerfEval.issue_capacity(s)),
-            [2, 2, 12, 6, 1]
-        );
+        assert_eq!(slots.map(|s| Architecture::GaudiTpc.issue_capacity(s)), [1, 1, 1, 1, 0]);
+        assert_eq!(slots.map(|s| Architecture::AnthropicPerfEval.issue_capacity(s)), [2, 2, 12, 6, 1]);
         let machine = MachineConfig::default();
         for (name, limit) in SLOT_LIMITS {
             let engine = Engine::from_str(name).unwrap();

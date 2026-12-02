@@ -21,7 +21,6 @@ from problem import (
     build_mem_image,
     N_CORES,
     DebugInfo,
-    VLEN,
 )
 
 
@@ -146,7 +145,7 @@ def main():
             for base in watch_bases:
                 vals = [core.scratch[base + j] for j in range(8)]
                 # Format as compact list
-                print(f"  s[{base:3d}..{base+7}]: {vals}")
+                print(f"  s[{base:3d}..{base + 7}]: {vals}")
 
         # Execute this cycle with tracing
         traced_step(instr, core, cycle_idx)
@@ -156,7 +155,7 @@ def main():
             print(f"=== Snapshot AFTER cycle {cycle_idx} ===")
             for base in watch_bases:
                 vals = [core.scratch[base + j] for j in range(8)]
-                print(f"  s[{base:3d}..{base+7}]: {vals}")
+                print(f"  s[{base:3d}..{base + 7}]: {vals}")
 
         core.pc += 1
 
@@ -164,7 +163,7 @@ def main():
     print(f"\n=== Final state (after all {total_cycles} cycles) ===")
     for base in watch_bases:
         vals = [core.scratch[base + j] for j in range(8)]
-        print(f"  s[{base:3d}..{base+7}]: {vals}")
+        print(f"  s[{base:3d}..{base + 7}]: {vals}")
 
 
 if __name__ == "__main__":

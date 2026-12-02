@@ -125,7 +125,7 @@ def trace_dependencies(tape: dict, seed: int, outputs: range):
         for target, node in written:  # slot order: a later slot's write wins
             last[target] = node
     values = memory[6]
-    if machine.mem[values:values + tape["batch_size"]] != expected[values:values + tape["batch_size"]]:
+    if machine.mem[values : values + tape["batch_size"]] != expected[values : values + tape["batch_size"]]:
         raise ValueError(f"seed {seed}: the full tape differs from the frozen reference")
     roots = {last[("memory", values + i)] for i in outputs}
     return producers, roots
@@ -178,7 +178,7 @@ def check(tape: dict, bundles: list[dict], groups: int, seeds) -> int:
         machine.run()
         values = memory[6]
         n = groups * VLEN
-        if machine.mem[values:values + n] != expected[values:values + n]:
+        if machine.mem[values : values + n] != expected[values : values + n]:
             raise ValueError(f"seed {seed}: sliced program values differ from the reference")
         if cycles is not None and machine.cycle != cycles:
             raise ValueError("straight-line program changed length between inputs")
@@ -198,11 +198,21 @@ def conservative_graph(bundles: list[dict]):
         for engine in ENGINES:
             for slot in bundle.get(engine, ()):
                 writes, reads = slot_effects(engine, slot)
-                ops.append(KOp(len(ops), b, engine, list(slot),
-                               [a + i for a, w in reads for i in range(w)],
-                               [a + i for a, w in writes for i in range(w)],
-                               mem="load" if engine == "load" and slot[0] != "const" else
-                               "store" if engine == "store" else None))
+                ops.append(
+                    KOp(
+                        len(ops),
+                        b,
+                        engine,
+                        list(slot),
+                        [a + i for a, w in reads for i in range(w)],
+                        [a + i for a, w in writes for i in range(w)],
+                        mem="load"
+                        if engine == "load" and slot[0] != "const"
+                        else "store"
+                        if engine == "store"
+                        else None,
+                    )
+                )
     edges, raw = scratch_edges(ops)
     memory = {}
     mem_ops = [op for op in ops if op.mem]
@@ -259,7 +269,10 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
     rescheduled = emit(graph, start)
     rescheduled_cycles = check(tape, rescheduled, groups, check_seeds)
     return {
-        "groups": groups, "kept_slots": len(kept), "traced_inputs": traced, "memory_order": memory,
+        "groups": groups,
+        "kept_slots": len(kept),
+        "traced_inputs": traced,
+        "memory_order": memory,
         "check_seeds": [check_seeds[0], check_seeds[-1], len(check_seeds)],
         "thinned": {"cycles": thinned_cycles, "issues": counts(thinned)},
         "rescheduled": {"cycles": rescheduled_cycles, "issues": counts(rescheduled)},
@@ -271,6 +284,7 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
         # bounds every re-allocation of the same ops (the scratch limit is not enforced).
         "value_critical_path": max(asap(value_dependency_graph(graph))) + 1,
         "rescheduled_bundles": rescheduled,
+        "thinned_bundles": thinned,
     }
 
 
@@ -288,13 +302,21 @@ def main(argv=None) -> int:
             parser.error("--groups must be between 1 and batch_size/8")
         row = measure(tape, g, memory=args.memory)
         bundles = row.pop("rescheduled_bundles")
+        row.pop("thinned_bundles")
         rows.append(row)
         print(json.dumps(row), flush=True)
         if args.out:
             args.out.mkdir(parents=True, exist_ok=True)
-            (args.out / f"{args.tape.stem}.g{g}.kernel.json").write_text(json.dumps(
-                {"forest_height": tape["forest_height"], "batch_size": tape["batch_size"],
-                 "rounds": tape["rounds"], "instrs": bundles}))
+            (args.out / f"{args.tape.stem}.g{g}.kernel.json").write_text(
+                json.dumps(
+                    {
+                        "forest_height": tape["forest_height"],
+                        "batch_size": tape["batch_size"],
+                        "rounds": tape["rounds"],
+                        "instrs": bundles,
+                    }
+                )
+            )
     return 0
 
 

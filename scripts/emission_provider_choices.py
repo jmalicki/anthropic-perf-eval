@@ -24,11 +24,14 @@ def discover(schedule, *, rows, options):
             local = {op["id"] for op in body}
             operands = {
                 Port(str(pred), "v8:u32" if (ops[pred].get("dest") or "").endswith("_v") else "u32")
-                for op in body for pred in op["preds"] if pred not in local
+                for op in body
+                for pred in op["preds"]
+                if pred not in local
             }
             inputs.update(operands)
-            providers.append(Provider(name, tuple(sorted(operands)), (output,),
-                                      Work(**Counter(op["engine"] for op in body))))
+            providers.append(
+                Provider(name, tuple(sorted(operands)), (output,), Work(**Counter(op["engine"] for op in body)))
+            )
             recipes[name] = address, form
             if form == "a":
                 baseline.append(name)
@@ -52,7 +55,12 @@ def verify(schedule, source, choices, instrs, ctx, options):
     from solver.count_bounds.replay import simulate_samples
 
     implements(schedule, choices, source)
-    return simulate_samples({
-        "instrs": instrs, "forest_height": ctx.forest_height, "batch_size": 8 * ctx.n_groups,
-        "rounds": ctx.rounds, "values_only": options.get("values_only", True),
-    })
+    return simulate_samples(
+        {
+            "instrs": instrs,
+            "forest_height": ctx.forest_height,
+            "batch_size": 8 * ctx.n_groups,
+            "rounds": ctx.rounds,
+            "values_only": options.get("values_only", True),
+        }
+    )

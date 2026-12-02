@@ -15,7 +15,8 @@ BOOLEAN_INPUTS = frozenset({"truth"})
 
 def arbitrary_fragment():
     fragment = Fragment(
-        ("seek", "truth", "mask", "payload"), ("out/0", "out/1"),
+        ("seek", "truth", "mask", "payload"),
+        ("out/0", "out/1"),
         (
             Statement("offset", ("same",), ("seek",), 5),
             Statement("load", ("got",), ("same",)),
@@ -34,7 +35,8 @@ def arbitrary_fragment():
         },
         readable=(
             WordRegion(Case("truth", (Base("seek", 1), Base("seek"))), 1),
-            WordRegion(Base("seek", 2), 3), WordRegion(Base("seek", 6), 2),
+            WordRegion(Base("seek", 2), 3),
+            WordRegion(Base("seek", 6), 2),
         ),
     )
     return fragment, ports, contract
@@ -44,7 +46,7 @@ def arbitrary_fragment():
 @pytest.mark.deep
 def test_inference_does_not_depend_on_names_or_lane_count(caps):
     fragment, ports, contract = arbitrary_fragment()
-    packet, = infer_packets(fragment, ports, contract, boolean_inputs=BOOLEAN_INPUTS)
+    (packet,) = infer_packets(fragment, ports, contract, boolean_inputs=BOOLEAN_INPUTS)
     assert (packet.base, packet.bit, packet.offset) == ("seek", "truth", 5)
     result, program = compile_choices(fragment, ports, contract, 16, caps, boolean_inputs=BOOLEAN_INPUTS)
     assert result["cycles"] == result["lower"] == 3
@@ -58,8 +60,7 @@ def test_inference_does_not_depend_on_names_or_lane_count(caps):
         scratch = machine.cores[0].scratch
         for word, value in entry.items():
             scratch[ports[word]] = value
-        frame = contract.resolve(Layout("arbitrary", 16, {}, ()), memory, scratch,
-                                 assignment={"truth": truth})
+        frame = contract.resolve(Layout("arbitrary", 16, {}, ()), memory, scratch, assignment={"truth": truth})
         machine.run()
         frame.check_accesses(machine.accesses)
         frame.check(memory, machine.mem, {})
@@ -85,9 +86,17 @@ def test_requires_proof_of_every_arm_and_the_actual_entry_pointer_and_bit():
 def test_intervening_store_keeps_old_and_new_memory_dependencies():
     fragment, ports, contract = arbitrary_fragment()
     first, load_first, address, load_second, finish = fragment.statements
-    fragment = replace(fragment, statements=(
-        first, load_first, address, Statement("store", (), ("where", "payload")), load_second, finish,
-    ))
+    fragment = replace(
+        fragment,
+        statements=(
+            first,
+            load_first,
+            address,
+            Statement("store", (), ("where", "payload")),
+            load_second,
+            finish,
+        ),
+    )
     assert infer_packets(fragment, ports, contract, boolean_inputs=BOOLEAN_INPUTS) == ()
     result, program = compile_choices(fragment, ports, contract, 16, FULL, boolean_inputs=BOOLEAN_INPUTS)
     assert result["status"] == "LITERAL_STORE_FALLBACK"
@@ -126,7 +135,7 @@ def test_memory_axis_does_not_imply_a_boolean_scratch_operand():
 def test_coverage_does_not_need_a_memory_axis_for_the_boolean_scratch_operand():
     fragment, ports, contract = arbitrary_fragment()
     contract = replace(contract, reads={}, readable=(WordRegion(Base("seek"), 8),), axes={})
-    packet, = infer_packets(fragment, ports, contract, boolean_inputs=BOOLEAN_INPUTS)
+    (packet,) = infer_packets(fragment, ports, contract, boolean_inputs=BOOLEAN_INPUTS)
     assert (packet.base, packet.bit, packet.offset) == ("seek", "truth", 5)
 
 

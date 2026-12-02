@@ -74,8 +74,7 @@ class FragmentMemory:
 
         def span(region):
             start = resolve_address(region.address, fixed, self.axes, assignment or {})
-            if (type(region.width) is not int or region.width <= 0
-                    or start + region.width > min(layout.size, 2**32)):
+            if type(region.width) is not int or region.width <= 0 or start + region.width > min(layout.size, 2**32):
                 raise ValueError(f"word region {region!r} is empty or outside the image")
             return range(start, start + region.width)
 
@@ -93,8 +92,9 @@ class FragmentMemory:
         for address in writable:
             if not any(lo <= address < hi for lo, hi in layout.owned):
                 raise ValueError(f"fragment write permission exceeds ownership at word {address}")
-        return ResolvedMemory(layout.size, reads, writes, frozenset(pointer_reads),
-                              frozenset(writable), frozenset(disposable), readable)
+        return ResolvedMemory(
+            layout.size, reads, writes, frozenset(pointer_reads), frozenset(writable), frozenset(disposable), readable
+        )
 
 
 @dataclass(frozen=True)
@@ -115,8 +115,7 @@ class ResolvedMemory:
 
     def read(self, entry: Sequence[int]) -> dict[str, tuple[int, ...]]:
         self._check_size(entry)
-        return {name: tuple(entry[address] for address in span)
-                for name, span in self.reads.items()}
+        return {name: tuple(entry[address] for address in span) for name, span in self.reads.items()}
 
     def expected(self, entry: Sequence[int], writes: Mapping[str, Sequence[int]]) -> list[int]:
         """Apply simultaneous output claims to a copy of the entry image."""

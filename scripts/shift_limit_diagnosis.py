@@ -29,6 +29,7 @@ Usage (from the project root):
 
 docs/GREEDY_SHAPE_ABLATION.md section 12 uses it.
 """
+
 import argparse
 import collections
 import json
@@ -43,9 +44,8 @@ from scripts.schedule_report import lowered_with_ssa  # noqa: E402
 
 FIXED_VECTOR = {"multiply_add", "vbroadcast"}
 CAP = {"load": 2, "valu": 6, "alu": 12, "flow": 1, "store": 2}
-BANDS = (("setup", None, None), ("r0-4", 0, 4), ("r5-10", 5, 10), ("r11-14", 11, 14), ("r15", 15, 10 ** 9))
-IDLE_CLASSES = ("valu not full", "declined (shiftable waiting)", "inversion (fixed waiting)",
-                "full, nothing waiting")
+BANDS = (("setup", None, None), ("r0-4", 0, 4), ("r5-10", 5, 10), ("r11-14", 11, 14), ("r15", 15, 10**9))
+IDLE_CLASSES = ("valu not full", "declined (shiftable waiting)", "inversion (fixed waiting)", "full, nothing waiting")
 
 
 def band_of(rnd):
@@ -74,7 +74,7 @@ def analyze(d: dict) -> dict:
         if low["engine"] in use:
             use[low["engine"]][low["cycle"]] += 1
         if s is not None:
-            start[s["id"]] = min(start.get(s["id"], 10 ** 9), low["cycle"])
+            start[s["id"]] = min(start.get(s["id"], 10**9), low["cycle"])
             finish[s["id"]] = max(finish.get(s["id"], -1), low["cycle"])
             if lane:
                 shifted.add(s["id"])
@@ -159,14 +159,17 @@ def analyze(d: dict) -> dict:
         selects[ssa[sid]["source_info"]["round"]][form] += 1
 
     # Selects run in their multiply_add form take vector slots too (subtract + multiply_add).
-    select_vector = sum(1 for low in d["ops"] if low.get("from_select_choice") is not None
-                        and low["engine"] == "valu")
+    select_vector = sum(1 for low in d["ops"] if low.get("from_select_choice") is not None and low["engine"] == "valu")
     vector_ops = len(valu_ssa) + select_vector
     valu_idle = sum(CAP["valu"] - x for x in use["valu"])
     return {
-        "cycles": total, "vector_ops": vector_ops, "shifted": len(shifted), "valu_idle": valu_idle,
+        "cycles": total,
+        "vector_ops": vector_ops,
+        "shifted": len(shifted),
+        "valu_idle": valu_idle,
         "identity_holds": vector_ops - len(shifted) == CAP["valu"] * total - valu_idle,
-        "alu_idle": dict(idle), "bands": {k: dict(v) for k, v in band.items()},
+        "alu_idle": dict(idle),
+        "bands": {k: dict(v) for k, v in band.items()},
         "selects": {r: dict(v) for r, v in selects.items()},
         "flow_wait": {r: sum(v) / len(v) for r, v in flow_wait.items() if v},
         "peak_live": d.get("peak_live_words"),
@@ -179,24 +182,31 @@ def static_bound(d: dict):
     try:
         from scripts.static_bounds import static_makespan_bound
     except ImportError as e:
-        print(f"warning: static head/tail bound not computed ({type(e).__name__}: {e}); the cycles above "
-              "the floor are not split into forced and scheduling loss", file=sys.stderr)
+        print(
+            f"warning: static head/tail bound not computed ({type(e).__name__}: {e}); the cycles above "
+            "the floor are not split into forced and scheduling loss",
+            file=sys.stderr,
+        )
         return None
     return static_makespan_bound(d, "any")["bound"]
 
 
 def report(name: str, a: dict, floor: int | None, bound: int | None) -> str:
-    out = [f"== {name}: {a['cycles']} cycles, {a['shifted']} of {a['vector_ops']} vector ops shifted, "
-           f"{a['valu_idle']} vector slots idle, peak live {a['peak_live']}"]
+    out = [
+        f"== {name}: {a['cycles']} cycles, {a['shifted']} of {a['vector_ops']} vector ops shifted, "
+        f"{a['valu_idle']} vector slots idle, peak live {a['peak_live']}"
+    ]
     out.append(f"  identity V - s = 6T - I: {'holds' if a['identity_holds'] else 'FAILS'}")
     if floor is not None:
         missing = 6 * (a["cycles"] - floor) - a["valu_idle"]
         line = f"  vs floor {floor}: {a['cycles'] - floor} cycles above it = {missing} shifts 'missing' (against a schedule at the floor with no idle vector slot)"
         if bound is not None:
             forced = max(0, min(bound, a["cycles"]) - floor)
-            line += (f"; static head/tail bound {bound}: {forced} of those cycles are needed by any schedule, "
-                     f"{a['cycles'] - max(bound, floor)} are the gap above the static bound (an upper bound on "
-                     f"the scheduling loss; the optimum is not known)")
+            line += (
+                f"; static head/tail bound {bound}: {forced} of those cycles are needed by any schedule, "
+                f"{a['cycles'] - max(bound, floor)} are the gap above the static bound (an upper bound on "
+                f"the scheduling loss; the optimum is not known)"
+            )
         else:
             line += "; static head/tail bound not computed"
         out.append(line)
@@ -207,8 +217,10 @@ def report(name: str, a: dict, floor: int | None, bound: int | None) -> str:
     out.append("  band     cycles  shiftable  shifted  ready-wait op-cycles  alu idle in band cycles")
     for name, _, _ in BANDS:
         b = a["bands"][name]
-        out.append(f"    {name:7s} {b['cycles']:6d} {b.get('shiftable', 0):10d} {b.get('shifted', 0):8d} "
-                   f"{b['ready_wait']:21d} {b['alu_idle']:24d}")
+        out.append(
+            f"    {name:7s} {b['cycles']:6d} {b.get('shiftable', 0):10d} {b.get('shifted', 0):8d} "
+            f"{b['ready_wait']:21d} {b['alu_idle']:24d}"
+        )
     rounds = sorted(set(a["selects"]) | set(a["flow_wait"]), key=lambda r: -1 if r is None else r)
     if rounds:
         out.append("  round  selects (form: count)              mean flow wait")
@@ -221,9 +233,12 @@ def report(name: str, a: dict, floor: int | None, bound: int | None) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("schedules", nargs="+", help="scheduler output JSONs (--output-json)")
-    ap.add_argument("--floor", type=int, default=None,
-                    help="the emission's capacity floor (e.g. emission_structure choice_floor) for the "
-                         "missing-shift accounting")
+    ap.add_argument(
+        "--floor",
+        type=int,
+        default=None,
+        help="the emission's capacity floor (e.g. emission_structure choice_floor) for the missing-shift accounting",
+    )
     ap.add_argument("--no-static-bound", action="store_true", help="skip the static head/tail bound")
     args = ap.parse_args(argv)
     for path in args.schedules:

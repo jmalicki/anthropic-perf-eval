@@ -71,11 +71,12 @@ def main():
 
     # Make a copy of mem BEFORE running anything on it
     from copy import copy
+
     mem_for_machine = copy(mem)
     mem_for_ref = copy(mem)
 
     # Run optimized kernel FIRST (on original mem copy)
-    print(f"\nRunning optimized kernel...")
+    print("\nRunning optimized kernel...")
     machine = Machine(
         mem_for_machine,
         list(instrs),
@@ -95,7 +96,6 @@ def main():
     ref_mem = ref_results[-1]
 
     BATCH_IDX = args.batch_idx
-    n_nodes = len(forest.values)  # 2**(height+1) - 1, as problem.Tree.generate
 
     print(f"\nReference kernel trace for batch index {BATCH_IDX}:")
     for h in range(args.rounds):
@@ -115,7 +115,7 @@ def main():
     # Extract results
     # Memory layout: header[0:8], forest_values at mem[4], inp_indices at mem[5], inp_values at mem[6]
     out_indices_p = ref_mem[5]  # inp_indices_p
-    out_values_p = ref_mem[6]   # inp_values_p
+    out_values_p = ref_mem[6]  # inp_values_p
 
     print(f"\nOutput memory locations: values at {out_values_p}, indices at {out_indices_p}")
 
@@ -135,13 +135,13 @@ def main():
     # We need to look at the scratch addresses used for the BATCH_IDX element
     scratch = machine.cores[0].scratch
 
-    print(f"\nScratch memory dump (first 64 words):")
+    print("\nScratch memory dump (first 64 words):")
     for i in range(0, min(64, SCRATCH_SIZE), 8):
-        vals = [f"{scratch[i+j]:10d}" for j in range(8)]
+        vals = [f"{scratch[i + j]:10d}" for j in range(8)]
         print(f"  [{i:4d}]: {' '.join(vals)}")
 
     # Check all batch elements for mismatches
-    print(f"\nAll mismatching batch indices:")
+    print("\nAll mismatching batch indices:")
     mismatches = []
     for i in range(args.batch_size):
         got_v = machine.mem[out_values_p + i]
@@ -163,7 +163,7 @@ def main():
 
     # For each affected group, show all 8 elements
     for g in groups[:5]:
-        print(f"\n  Group {g} (batch [{g*8}:{g*8+8}]):")
+        print(f"\n  Group {g} (batch [{g * 8}:{g * 8 + 8}]):")
         for lane in range(8):
             bi = g * 8 + lane
             got_v = machine.mem[out_values_p + bi]
@@ -171,7 +171,9 @@ def main():
             got_i = machine.mem[out_indices_p + bi]
             ref_i = ref_mem[out_indices_p + bi]
             match = "OK" if (got_v == ref_v and got_i == ref_i) else "MISMATCH"
-            print(f"    lane {lane} (batch {bi}): got_idx={got_i:4d} ref_idx={ref_i:4d} got_val={got_v:10d} ref_val={ref_v:10d} {match}")
+            print(
+                f"    lane {lane} (batch {bi}): got_idx={got_i:4d} ref_idx={ref_i:4d} got_val={got_v:10d} ref_val={ref_v:10d} {match}"
+            )
 
 
 if __name__ == "__main__":

@@ -30,13 +30,13 @@ features that differ (see ``docs/research/acceptance_harness.md``), not as a pas
 Failures raise ``AcceptanceFailure`` naming the check and the offending assignment. Statuses other
 than OPTIMAL/INFEASIBLE raise from the underlying solvers: nothing is concluded from a timeout.
 """
+
 from __future__ import annotations
 
 import dataclasses
 from typing import Callable, Optional
 
 from . import bounds, fold, oracle, stage2
-from .instance import site_id
 
 
 class AcceptanceFailure(AssertionError):
@@ -74,9 +74,11 @@ def accept(producer: Producer, time_limit=60.0, det_time=60.0) -> dict:
     if s2_opt != opt:
         raise AcceptanceFailure(f"O: Stage 2 optimum {s2_opt} != oracle optimum {opt}")
     if {_key(v) for v in s2_vecs} != opt_set:
-        raise AcceptanceFailure(f"O: Stage 2 optimal set differs from the oracle's: "
-                                f"only Stage 2 {sorted({_key(v) for v in s2_vecs} - opt_set)[:3]}, "
-                                f"only oracle {sorted(opt_set - {_key(v) for v in s2_vecs})[:3]}")
+        raise AcceptanceFailure(
+            f"O: Stage 2 optimal set differs from the oracle's: "
+            f"only Stage 2 {sorted({_key(v) for v in s2_vecs} - opt_set)[:3]}, "
+            f"only oracle {sorted(opt_set - {_key(v) for v in s2_vecs})[:3]}"
+        )
     report["checks"].append("O")
 
     selections = {}  # distinct Stage 2 selections over the U methods (C materialises each)
@@ -91,13 +93,16 @@ def accept(producer: Producer, time_limit=60.0, det_time=60.0) -> dict:
         if cert["U"] < opt:
             raise AcceptanceFailure(f"A {tag}: U={cert['U']} below the optimum {opt}: the 'feasible' schedule is not")
         # the theorem covers EVERY assignment that has a schedule of cost <= U, not only the optimal ones
-        within = [dict(k) for k, v in orc["values"].items() if v is not None and not isinstance(v, str)
-                  and v <= cert["U"]]
+        within = [
+            dict(k) for k, v in orc["values"].items() if v is not None and not isinstance(v, str) and v <= cert["U"]
+        ]
         for enc in within:
             bad = bounds.violations(cert, enc)
             if bad:
-                raise AcceptanceFailure(f"A {tag}: assignment {enc} (value {orc['values'][_key(enc)]} <= U) "
-                                        f"violates the certificate: {bad[:3]}")
+                raise AcceptanceFailure(
+                    f"A {tag}: assignment {enc} (value {orc['values'][_key(enc)]} <= U) "
+                    f"violates the certificate: {bad[:3]}"
+                )
         report.setdefault("A_assignments_within_U", {})[upper] = len(within)
         report["checks"].append(f"A[{upper}]")
         # B
@@ -111,11 +116,13 @@ def accept(producer: Producer, time_limit=60.0, det_time=60.0) -> dict:
             raise AcceptanceFailure(f"B {tag}: schedule invalid on the original instance: {r['validation']['errors']}")
         if _key(r["schedule"]["encoding"]) not in opt_set:
             raise AcceptanceFailure(f"B {tag}: selected assignment {r['schedule']['encoding']} is not optimal")
-        red_opt, red_vecs, _ = stage2.optimal_choice_set(fi, fb, fold_singletons=True, check_inst=inst,
-                                                         time_limit=time_limit)
+        red_opt, red_vecs, _ = stage2.optimal_choice_set(
+            fi, fb, fold_singletons=True, check_inst=inst, time_limit=time_limit
+        )
         if red_opt != opt or {_key(v) for v in red_vecs} != opt_set:
-            raise AcceptanceFailure(f"B {tag}: reduced model's optimal set differs from the oracle's "
-                                    f"({len(red_vecs)} vs {len(opt_set)})")
+            raise AcceptanceFailure(
+                f"B {tag}: reduced model's optimal set differs from the oracle's ({len(red_vecs)} vs {len(opt_set)})"
+            )
         report["checks"].append(f"B[{upper}]")
         report[tag] = dict(U=cert["U"], restrictions=cert["restrictions"], selected=r["schedule"]["encoding"])
         selections[_key(r["schedule"]["encoding"])] = r["schedule"]
@@ -123,16 +130,25 @@ def accept(producer: Producer, time_limit=60.0, det_time=60.0) -> dict:
     # C
     if producer.materialise is not None:
         from . import replay
+
         if not selections:
             raise AcceptanceFailure("C: no Stage 2 selection to materialise")
         if producer.source is None:
-            raise AcceptanceFailure("C: a materialising producer must give `source` (the scheduler JSON the "
-                                    "instance was cut from) so the emission can be checked, or state why "
-                                    "not with source='none: <reason>'")
+            raise AcceptanceFailure(
+                "C: a materialising producer must give `source` (the scheduler JSON the "
+                "instance was cut from) so the emission can be checked, or state why "
+                "not with source='none: <reason>'"
+            )
         report["replay"] = []
         for sched in selections.values():
             kernel, ssa = producer.materialise(inst, sched["encoding"], sched)
-            impl = replay.implements(ssa, sched["encoding"], source=None if isinstance(producer.source, str) and producer.source.startswith('none:') else producer.source)  # the kernel IS the selection (H1, H7)
+            impl = replay.implements(
+                ssa,
+                sched["encoding"],
+                source=None
+                if isinstance(producer.source, str) and producer.source.startswith("none:")
+                else producer.source,
+            )  # the kernel IS the selection (H1, H7)
             report["replay"].append(dict(encoding=sched["encoding"], implements=impl, **replay.replay(kernel, ssa)))
         report["checks"].append("C")
     return report

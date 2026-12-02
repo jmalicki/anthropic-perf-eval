@@ -1,0 +1,401 @@
+//! Read the header with one vector load from the zero word, and drop `p + 0` address copies.
+//!
+//! Two site classes (docs/research/endpoint-fill.md, sections 2 and 3):
+//!
+//! * `header-vload`: the scalar header loads (`load mem[k]`, `k` a constant header word) become
+//!   one `vload` of words 0..7 whose address is the zero register, so the pointers are ready one
+//!   cycle after entry instead of after a constant and a dependent load. Words 0..7 are in bounds
+//!   on both supported layouts (seven-word frozen: word 7 is tree word 0; eight-word local: the
+//!   extra-room pointer), and words 4, 5, 6 are the same fields on both. Lanes no one reads are
+//!   discarded. Only loads before the first memory write qualify (no store can have changed
+//!   the header).
+//!
+//!   Scratch: a decomposed vector stays live, all eight words, until its last lane read. A
+//!   pointer that is still read near the scratch peak (the value pointer is read by the final
+//!   store addresses, until cycle 736 of the 895, past its 1,533-word peak near cycle 640)
+//!   would hold eight words there instead of one. So readers that only feed store addresses
+//!   keep a scalar load of the same header word (a re-load, not a copy of the lane): it has
+//!   no dependency on the vector, so the vector dies with the start-up readers whatever the
+//!   scheduler does with the late ones. It costs one LOAD slot per such pointer and no word
+//!   at the peak. A one-lane copy would instead keep the vector live until the copy issues,
+//!   which nothing forces to be early.
+//! * `zero-offset-address`: `d = p + z` with `z` the zero register (or a known 0), read only
+//!   as the address operand of loads and stores and not a lane of a vector group, is removed
+//!   and its readers read `p` (`x + 0 = x` mod 2^32). Lanes of an assembled address vector
+//!   must stay where they are and are not touched.
+
+use std::collections::BTreeSet;
+
+use crate::kernel_builder::SsaProgram;
+use crate::types::{Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+
+use super::graph::SsaGraph;
+use super::report::{counts_of, dce_counts, sub, RuleReport};
+use super::surgery::{Finished, Stamp, Surgery};
+use super::values::{MemoryLayout, ValueFacts};
+
+/// Header words a vector read from address 0 covers.
+const HEADER_SPAN: i64 = VLEN as i64;
+
+/// Whether op `i` reads `v` only as a memory address (operand 0 of a load or a store).
+fn address_only(op: &SsaOp, v: VReg) -> bool {
+    let reads: Vec<usize> =
+        op.srcs.iter().enumerate().filter(|(_, s)| s.as_vreg() == Some(v)).map(|(k, _)| k).collect();
+    !reads.is_empty()
+        && reads == [0]
+        && matches!(
+            (op.engine, op.opcode),
+            (Engine::Load, Opcode::Load | Opcode::Vload) | (Engine::Store, Opcode::Store | Opcode::Vstore)
+        )
+        && op.keep_live.as_ref().map_or(true, |k| !k.contains(&v))
+}
+
+/// Per op: its result is read only to form store addresses (directly, or through scalar adds
+/// that are themselves store-address-only).
+fn store_address_only(program: &SsaProgram, graph: &SsaGraph) -> Vec<bool> {
+    let n = program.ops.len();
+    let mut only = vec![false; n];
+    for i in (0..n).rev() {
+        let op = &program.ops[i];
+        let Some(dest) = op.dest.filter(|d| d.is_scalar()) else { continue };
+        if graph.is_kept_live(dest) {
+            continue;
+        }
+        let readers = graph.readers(i);
+        only[i] = !readers.is_empty()
+            && readers.iter().all(|&r| {
+                let user = &program.ops[r];
+                (user.engine == Engine::Store && address_only(user, dest))
+                    || (user.engine == Engine::Alu && user.opcode == Opcode::Add && only[r] && user.keep_live.is_none())
+            });
+    }
+    only
+}
+
+struct HeaderLoad {
+    index: usize,
+    word: i64,
+    dest: VReg,
+    late_readers: Vec<usize>,
+    early: bool,
+}
+
+fn header_loads(program: &SsaProgram, graph: &SsaGraph, facts: &ValueFacts) -> Vec<HeaderLoad> {
+    let grouped: BTreeSet<VReg> = program.vector_group_lanes.values().flatten().copied().collect();
+    let late = store_address_only(program, graph);
+    let live = graph.live();
+    let mut out = Vec::new();
+    for (index, op) in program.ops.iter().enumerate() {
+        if op.writes_memory() || matches!(op.opcode, Opcode::Barrier | Opcode::Halt | Opcode::Jump | Opcode::CondJump) {
+            break; // a store may have rewritten the header
+        }
+        if !live[index]
+            || op.engine != Engine::Load
+            || op.opcode != Opcode::Load
+            || op.keep_live.is_some()
+            || op.trace_id.is_some()
+        {
+            continue;
+        }
+        let Some(dest) = op.dest.filter(|d| d.is_scalar() && !grouped.contains(d)) else { continue };
+        let Some(Operand::VReg(address)) = op.srcs.first() else { continue };
+        let Some(word) = facts.value(graph, *address) else { continue };
+        if !(0..HEADER_SPAN).contains(&word) || op.mem_loc != Some(MemLocation::word(MemRegion::Header, word)) {
+            continue;
+        }
+        let readers = graph.readers(index);
+        let late_readers: Vec<usize> = readers
+            .iter()
+            .copied()
+            .filter(|&r| {
+                late[r] || {
+                    let u = &program.ops[r];
+                    u.engine == Engine::Store && address_only(u, dest)
+                }
+            })
+            .collect();
+        let early = readers.len() > late_readers.len();
+        out.push(HeaderLoad { index, word, dest, late_readers, early });
+    }
+    out
+}
+
+/// Clone op `at` with every read of `old` replaced by `new`, in place of the original.
+fn reroute(surgery: &mut Surgery, at: usize, old: VReg, new: VReg) {
+    let mut op = surgery.ops()[at].clone();
+    for s in op.srcs.iter_mut() {
+        if s.as_vreg() == Some(old) {
+            *s = Operand::VReg(new);
+        }
+    }
+    let stamp = Stamp::of(&op);
+    surgery.insert_before(at, op, &stamp);
+    surgery.remove(at);
+}
+
+fn zero_offset_sites(program: &SsaProgram, graph: &SsaGraph, facts: &ValueFacts) -> Vec<(usize, VReg)> {
+    let grouped: BTreeSet<VReg> = program.vector_group_lanes.values().flatten().copied().collect();
+    let mut sites = Vec::new();
+    for (index, op) in program.ops.iter().enumerate() {
+        if op.engine != Engine::Alu
+            || op.opcode != Opcode::Add
+            || op.srcs.len() != 2
+            || op.keep_live.is_some()
+            || op.trace_id.is_some()
+        {
+            continue;
+        }
+        let Some(dest) = op.dest.filter(|d| d.is_scalar() && !grouped.contains(d) && !graph.is_kept_live(*d)) else {
+            continue;
+        };
+        let (Some(a), Some(b)) = (op.srcs[0].as_vreg(), op.srcs[1].as_vreg()) else { continue };
+        let base = match (facts.value(graph, a), facts.value(graph, b)) {
+            (_, Some(0)) => a,
+            (Some(0), _) => b,
+            _ => continue,
+        };
+        let readers = graph.readers(index);
+        if !readers.is_empty() && readers.iter().all(|&r| address_only(&program.ops[r], dest)) {
+            sites.push((index, base));
+        }
+    }
+    sites
+}
+
+pub(crate) fn apply_header_read(program: SsaProgram, layout: MemoryLayout) -> Result<(SsaProgram, RuleReport), String> {
+    let mut report = RuleReport { rule: "header-read", ..Default::default() };
+    if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump)) {
+        report.refused = Some("control flow requires a dominance proof".into());
+        return Ok((program, report));
+    }
+    if let Err(reason) = Surgery::check(&program) {
+        report.refused = Some(reason);
+        return Ok((program, report));
+    }
+    let Some(zero) = program.zero_vreg else {
+        report.refused = Some("no reserved zero register to address word 0 with".into());
+        return Ok((program, report));
+    };
+    let (loads, copies) = {
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+        let loads: Vec<HeaderLoad> = header_loads(&program, &graph, &facts).into_iter().filter(|h| h.early).collect();
+        (loads, zero_offset_sites(&program, &graph, &facts))
+    };
+    if loads.is_empty() && copies.is_empty() {
+        return Ok((program, report));
+    }
+    let before = dce_counts(&program);
+    let mut surgery = Surgery::new(program)?;
+
+    let copy_base: std::collections::BTreeMap<usize, VReg> = copies.iter().copied().collect();
+    // Ops already replaced this pass (a rerouted clone or a removed copy).
+    let mut handled: BTreeSet<usize> = BTreeSet::new();
+    let mut lane_of: std::collections::BTreeMap<VReg, VReg> = std::collections::BTreeMap::new();
+
+    if let Some(first) = loads.first() {
+        let anchor = &surgery.ops()[first.index];
+        let stamp = Stamp::of(anchor);
+        let (vector, lanes) = surgery.fresh_decomposed_vector();
+        let mut vload = SsaOp::new(0, Engine::Load, Opcode::Vload, Some(vector), vec![Operand::VReg(zero)]);
+        vload.mem_loc = Some(MemLocation::block(MemRegion::Header, 0, VLEN as u32));
+        let removed = counts_of(loads.iter().map(|h| &surgery.ops()[h.index]))?;
+        let delta = sub(&counts_of([&vload])?, &removed);
+        *report.site_classes.entry(("header-vload", delta)).or_default() += 1;
+        surgery.insert_before(first.index, vload, &stamp);
+        for h in &loads {
+            if !h.late_readers.is_empty() {
+                // Re-load the word for the store-address readers (see the module doc).
+                let mut reload = surgery.ops()[h.index].clone();
+                let late = surgery.fresh(false);
+                reload.dest = Some(late);
+                let stamp = Stamp::of(&reload);
+                surgery.insert_before(h.index, reload, &stamp);
+                for &r in &h.late_readers {
+                    if copy_base.contains_key(&r) {
+                        // `late + 0`: its readers (store addresses) read `late` directly.
+                        let dest = surgery.ops()[r].dest.expect("matched add has a result");
+                        let readers: Vec<usize> = surgery
+                            .ops()
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, op)| op.srcs.iter().any(|s| s.as_vreg() == Some(dest)))
+                            .map(|(i, _)| i)
+                            .collect();
+                        for u in readers {
+                            reroute(&mut surgery, u, dest, late);
+                            handled.insert(u);
+                        }
+                        surgery.remove(r);
+                    } else {
+                        reroute(&mut surgery, r, h.dest, late);
+                    }
+                    handled.insert(r);
+                }
+            }
+            surgery.remove(h.index);
+            surgery.replace_uses(h.dest, lanes[h.word as usize]);
+            lane_of.insert(h.dest, lanes[h.word as usize]);
+        }
+        report.sites.insert("header-vload", 1);
+    }
+    let mut n_copies = 0;
+    for &(index, base) in &copies {
+        if handled.contains(&index) {
+            continue;
+        }
+        let dest = surgery.ops()[index].dest.expect("matched add has a result");
+        let removed = counts_of([&surgery.ops()[index]])?;
+        *report.site_classes.entry(("zero-offset-address", sub(&Default::default(), &removed))).or_default() += 1;
+        surgery.remove(index);
+        // A base that was a header load is now its lane: rename to the final name directly.
+        surgery.replace_uses(dest, *lane_of.get(&base).unwrap_or(&base));
+        n_copies += 1;
+    }
+    if n_copies > 0 {
+        report.sites.insert("zero-offset-address", n_copies);
+    }
+
+    match surgery.finish_or_refuse()? {
+        Finished::Refused(p, why) => {
+            report.refused = Some(why);
+            report.site_classes.clear();
+            report.sites.clear();
+            Ok((p, report))
+        }
+        Finished::Done(p, edits) => {
+            report.surgery = edits;
+            report.add_facts(&[layout.fact()]);
+            match before.and_then(|before| Ok((before, dce_counts(&p)?))) {
+                Ok((before, after)) => report.close(&before, &after),
+                Err(e) => report.cost_error = Some(e),
+            }
+            Ok((p, report))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kernel_builder::config::TransformKind;
+    use crate::kernel_builder::pipeline::passes::transform::apply_transform;
+    use crate::kernel_builder::transform::{interp, tests::clone_program};
+    use crate::kernel_builder::SsaEmitContext;
+
+    /// Start-up as the emitter writes it: three header pointers by scalar loads, a value load
+    /// at `values + 0`, a tree load at `forest + 0`, an index load, and final stores at
+    /// `values + 8 g` that are the value pointer's only late readers.
+    fn fixture() -> SsaProgram {
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let pointer = |emit: &mut SsaEmitContext, word: i64| {
+            let address = emit.emit_const_choice(word);
+            emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, word));
+            emit.emit_load(address)
+        };
+        let forest = pointer(&mut emit, 4);
+        let indices = pointer(&mut emit, 5);
+        let values = pointer(&mut emit, 6);
+        let v_addr = emit.emit_alu(Opcode::Add, values, zero);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        let v = emit.emit_vload(v_addr);
+        let t_addr = emit.emit_alu(Opcode::Add, forest, zero);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Tree, 0, VLEN as u32));
+        let t = emit.emit_vload(t_addr);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, VLEN as u32));
+        let i = emit.emit_vload(indices);
+        let x = emit.emit_valu(Opcode::Xor, v, t);
+        let y = emit.emit_valu(Opcode::Add, x, i);
+        for g in 0..2i64 {
+            let off = emit.emit_const_choice(8 * g);
+            let s_addr = emit.emit_alu(Opcode::Add, values, off);
+            emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 8 * g, VLEN as u32));
+            emit.emit_vstore(s_addr, if g == 0 { y } else { x });
+        }
+        SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        }
+    }
+
+    fn rewrite(program: SsaProgram) -> (SsaProgram, usize) {
+        let kind = TransformKind::from_str("header-read").unwrap();
+        let (program, outcome) = apply_transform(program, kind, Some(16)).unwrap();
+        (program, outcome.sites)
+    }
+
+    fn count(p: &SsaProgram, opcode: Opcode) -> usize {
+        p.ops.iter().filter(|op| op.opcode == opcode).count()
+    }
+
+    #[test]
+    fn one_header_vload_keeps_a_reload_for_store_addresses_and_drops_zero_offsets() {
+        let before = fixture();
+        let (after, sites) = rewrite(clone_program(&before));
+        assert!(sites >= 2, "header vload and at least one zero-offset address");
+        // Three scalar header loads -> one vload plus one re-load of the value pointer for the
+        // store addresses.
+        assert_eq!(count(&before, Opcode::Load), 3);
+        assert_eq!(count(&after, Opcode::Load), 1);
+        assert_eq!(count(&after, Opcode::Vload), count(&before, Opcode::Vload) + 1);
+        let header = after
+            .ops
+            .iter()
+            .find(|op| op.mem_loc == Some(MemLocation::block(MemRegion::Header, 0, VLEN as u32)))
+            .unwrap();
+        assert_eq!(header.srcs, vec![Operand::VReg(after.zero_vreg.unwrap())]);
+        // The vload addresses of values and tree read the pointers directly.
+        let adds_of_zero = after
+            .ops
+            .iter()
+            .filter(|op| op.opcode == Opcode::Add && op.srcs.iter().any(|s| s.as_vreg() == after.zero_vreg))
+            .count();
+        assert_eq!(adds_of_zero, 0);
+        Surgery::check(&after).unwrap();
+        // Same memory on both header layouts.
+        for header in [7usize, 8] {
+            let mut actual: Vec<u32> = (0..header + 64).map(|i| 1000 + i as u32).collect();
+            actual[4] = header as u32;
+            actual[5] = actual[4] + 16;
+            actual[6] = actual[5] + 16;
+            let mut expected = actual.clone();
+            interp::run(&before, &mut expected).unwrap();
+            interp::run(&after, &mut actual).unwrap();
+            assert_eq!(actual, expected);
+        }
+        // Idempotent.
+        assert_eq!(rewrite(clone_program(&after)).1, 0);
+    }
+
+    #[test]
+    fn a_store_before_the_header_loads_stops_the_header_site() {
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let one = emit.emit_const_choice(1);
+        let address = emit.emit_const_choice(6);
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
+        emit.emit_store(address, one);
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
+        let values = emit.emit_load(address);
+        let v_addr = emit.emit_alu(Opcode::Add, values, zero);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        let v = emit.emit_vload(v_addr);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        emit.emit_vstore(values, v);
+        let program = SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        };
+        let (after, _) = rewrite(clone_program(&program));
+        assert_eq!(count(&after, Opcode::Load), 1, "the header load after a store stays");
+    }
+}

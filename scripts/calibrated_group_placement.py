@@ -6,6 +6,7 @@ then assigns groups jointly, preserving each seed round's counts. Only measured
 fixed-count proposals can replace the seed. Neither the calibration objective
 nor its optima are bounds on scheduled cycles.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -42,8 +43,7 @@ def propose(rows, costs, distances, per_distance):
                         changed.append(variable)
                 model.AddExactlyOne(chosen[r, g, enc] for enc in effects)
             for enc, count in counts.items():
-                model.Add(sum(var for (rnd, _, kind), var in chosen.items()
-                              if rnd == r and kind == enc) == count)
+                model.Add(sum(var for (rnd, _, kind), var in chosen.items() if rnd == r and kind == enc) == count)
         model.Add(sum(changed) == distance)
         model.Minimize(sum(objective))
         solver = cp_model.CpSolver()
@@ -80,9 +80,14 @@ def search(plan, distances, per_distance, passes, *, build_options=None, values_
         key = tuple(map(tuple, candidate))
         if key not in cache:
             try:
-                instrs, stats = build_kernel_with_args(emission_plan=candidate, output_json=os.devnull, use_git_sha=False,
-                    verbose=False, **build_options)
-                cache[key] = None if stats["budget_exceeded"] else scored_cycle_counts(instrs, stats, values_only=build_options.get("values_only", True))
+                instrs, stats = build_kernel_with_args(
+                    emission_plan=candidate, output_json=os.devnull, use_git_sha=False, verbose=False, **build_options
+                )
+                cache[key] = (
+                    None
+                    if stats["budget_exceeded"]
+                    else scored_cycle_counts(instrs, stats, values_only=build_options.get("values_only", True))
+                )
             except scheduler_rs.ScratchBudgetExceeded:
                 cache[key] = None
         return cache[key]
@@ -121,9 +126,10 @@ def search(plan, distances, per_distance, passes, *, build_options=None, values_
             for proposal, delta in proposals:
                 measured_score = score(proposal)
                 measured = measured_score["cycles"] if measured_score is not None else None
-                edits = [[r, g, enc] for r in costs for g, enc in enumerate(proposal[r])
-                         if enc != start[r][g]]
-                records.append({"edits": edits, "predicted_delta": delta, "simulator_cycles": measured, "score": measured_score})
+                edits = [[r, g, enc] for r in costs for g, enc in enumerate(proposal[r]) if enc != start[r][g]]
+                records.append(
+                    {"edits": edits, "predicted_delta": delta, "simulator_cycles": measured, "score": measured_score}
+                )
                 if measured is not None and measured < best:
                     best, rows, best_score = measured, proposal, measured_score
             trace["passes"].append({"proposals": records, "best_cycles": best})
@@ -147,11 +153,14 @@ def main():
     args = parser.parse_args()
     if min(args.distance) < 2 or min(args.passes, args.per_distance) < 1:
         parser.error("distances must be >= 2 and budgets >= 1")
-    plan, trace = search(load_plan(args.seed), sorted(set(args.distance)), args.per_distance, args.passes,
-                         values_only=args.values_only)
+    plan, trace = search(
+        load_plan(args.seed), sorted(set(args.distance)), args.per_distance, args.passes, values_only=args.values_only
+    )
     args.out.write_text(json.dumps(plan, indent=1) + "\n")
     args.trace.write_text(json.dumps(trace, indent=1) + "\n")
-    print(f"{trace['seed_cycles']} -> {trace['best_cycles']} simulator cycles ({trace['best_score']['score_kind']}), {trace['builds']} builds")
+    print(
+        f"{trace['seed_cycles']} -> {trace['best_cycles']} simulator cycles ({trace['best_score']['score_kind']}), {trace['builds']} builds"
+    )
 
 
 if __name__ == "__main__":

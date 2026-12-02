@@ -8,10 +8,13 @@ from scripts.research.public_880_dual import dispatch, emit, input_image, trace_
 from upstream.tests import frozen_problem
 
 
-@pytest.mark.parametrize(("model", "header", "expected"), [
-    (frozen_problem, 7, 17),
-    (problem, 8, 18),
-])
+@pytest.mark.parametrize(
+    ("model", "header", "expected"),
+    [
+        (frozen_problem, 7, 17),
+        (problem, 8, 18),
+    ],
+)
 def test_guard_routes_to_exactly_one_arm(model, header, expected):
     seven = [{"load": [["const", 64, 17]]}]
     eight = [{"load": [["const", 64, 18]]}]

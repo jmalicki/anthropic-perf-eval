@@ -138,7 +138,7 @@ for any fixed-point ALAP assignment. *Derives from A3.*
 
 **Theorem**: For each op, `ASAP(op) ≤ cycle(op) ≤ ALAP(op)` defines a sound domain (contains all feasible cycles). *Derives from T3, T4, and the definition of ASAP/ALAP as fixpoints.*
 
-**Domain consistency**: For every op, the bounds must satisfy `ASAP(op) ≤ ALAP(op)`. If `ASAP(op) > ALAP(op)` for any op, the domain is empty and the bounds are invalid (e.g. after inconsistent tightening). The implementation diagnoses this in `diagnose_precedence_bounds` (empty_domain_count).
+**Domain consistency**: For every op, the bounds must satisfy `ASAP(op) ≤ ALAP(op)`. If `ASAP(op) > ALAP(op)` for any op, the domain is empty and the bounds are invalid (e.g. after inconsistent tightening). The implementation diagnoses this in `diagnose_precedence_bounds` (`PrecedenceDiagnosis::empty_domains`).
 
 <a id="t6"></a>
 ### T6. Half-Open Conversion
@@ -222,6 +222,8 @@ for any fixed-point ALAP assignment. *Derives from A3.*
 *Proof*: Fix an engine with capacity C and op-count N (for the chosen assignment to shift/ConstChoice/SelectChoice). The cumulative constraint for that engine states that at every cycle t the sum of demands is ≤ C. Over M = makespan cycles, the total demand placed is at most C·M. The total demand equals N (each op contributes one unit of demand over its interval). So **N ≤ C·M**. By T14, **M ≥ ⌈N/C⌉**. The optional direct capacity constraints are exactly these inequalities (M ≥ ⌈N/C⌉) written in linear form with the choice variables (s, y, z) so that N is the op-count for the chosen assignment. Hence the optional constraints are **implied** by the cumulative constraints. RedundantLinearBounds (makespan ≥ load_bound, makespan ≥ store_bound) are implied by the makespan domain [capacity_lower_bound, horizon] and the fact that capacity_lower_bound is the minimum over choices of the maximum over engines of ⌈N/C⌉. ∎
 
 *Verification*: The key implication (N ≤ C·M ⇒ M ≥ ⌈N/C⌉) is proven by Z3 in T14 (refutation: N ≤ M·C and M·C < N ⇒ UNSAT). The optional constraints in the CP-SAT model use the same formulas as in `compute_capacity_lower_bound_global` so that for any fixed (s,y,z), the optional inequality is exactly makespan ≥ ⌈N/C⌉ for that engine; T14 guarantees it holds whenever the cumulative holds.
+
+*Correction (N-way ConstChoices)*: the proof needs N to be the op count of the chosen assignment. A ConstChoice with ALU-derived alternatives (one literal per encoding) that takes AddImm or an ALU derivation issues no load, yet the Load row used to count it in N (only binary AddImm literals entered `y`), and the floor assigned every ConstChoice to Load or Flow; both then excluded valid schedules (`T15-load-row-binary-only`, SAT). The Load row now adds `Σ(1 − use_load)` over those ConstChoices (`T15-load-row-nway`, UNSAT) and the floor leaves them out of the load term (`T14-capacity-floor-nway`, UNSAT). See BUGS.md.
 
 <a id="t16"></a>
 ### T16. Greedy Counter Agreement

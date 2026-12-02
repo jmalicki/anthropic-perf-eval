@@ -91,8 +91,7 @@ impl Pass for AssignAddressesPass {
             }
         }
         if !ctx.final_decisions.shifted_alu_cycles.is_empty() {
-            assign_config.shifted_alu_cycles =
-                ctx.final_decisions.shifted_alu_cycles.clone();
+            assign_config.shifted_alu_cycles = ctx.final_decisions.shifted_alu_cycles.clone();
         }
         {
             let alu_derive: HashMap<usize, _> = ctx
@@ -129,8 +128,7 @@ impl Pass for AssignAddressesPass {
             // The window allocator checked interference with all outside live
             // values. Its internal versions have explicit scratch WAR/WAW edges.
             for packet in select.packets {
-                ordinary_intervals.get_or_insert_with(|| address_result.live_intervals.clone())
-                    .remove(&packet);
+                ordinary_intervals.get_or_insert_with(|| address_result.live_intervals.clone()).remove(&packet);
             }
         }
         let conflicts = verify_no_address_conflicts_fast(
@@ -138,10 +136,7 @@ impl Pass for AssignAddressesPass {
             &address_result.vreg_to_addr,
         );
         if !conflicts.is_empty() {
-            eprintln!(
-                "ADDRESS CONFLICT DETECTED: {} conflicts found!",
-                conflicts.len()
-            );
+            eprintln!("ADDRESS CONFLICT DETECTED: {} conflicts found!", conflicts.len());
             for (i, c) in conflicts.iter().enumerate().take(20) {
                 eprintln!(
                     "  conflict {}: {:?} (addr={}, size={}, interval=[{},{}]) vs {:?} (addr={}, size={}, interval=[{},{}])",
@@ -162,18 +157,9 @@ impl Pass for AssignAddressesPass {
         let budget_exceeded = address_result.budget_exceeded;
 
         ctx.final_metrics.peak_live = peak_live;
-        ctx.final_metrics.budget_exceeded =
-            ctx.final_metrics.budget_exceeded || budget_exceeded;
+        ctx.final_metrics.budget_exceeded = ctx.final_metrics.budget_exceeded || budget_exceeded;
         ctx.address_result = Some(address_result);
 
-        Ok(format!(
-            "peak_live = {} words{}",
-            peak_live,
-            if budget_exceeded {
-                " [BUDGET EXCEEDED]"
-            } else {
-                ""
-            }
-        ))
+        Ok(format!("peak_live = {} words{}", peak_live, if budget_exceeded { " [BUDGET EXCEEDED]" } else { "" }))
     }
 }

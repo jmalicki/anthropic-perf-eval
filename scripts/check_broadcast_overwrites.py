@@ -21,7 +21,7 @@ TRACKED_ADDRS = {590, 102, 94, 672, 655, 663, 760, 768}
 TRACKED_LABELS = {
     590: "tc_r3[0]",
     102: "tc_r3[2]",
-    94:  "tc_r3[4]",
+    94: "tc_r3[4]",
     672: "tc_r3[6]",
     655: "td_r3_01 delta",
     663: "td_r3_23 delta",
@@ -68,8 +68,7 @@ def main():
         kernel = json.load(f)
 
     instrs = kernel["instrs"]
-    print(f"Kernel: {len(instrs)} cycles, rounds={kernel.get('rounds')}, "
-          f"batch_size={kernel.get('batch_size')}")
+    print(f"Kernel: {len(instrs)} cycles, rounds={kernel.get('rounds')}, batch_size={kernel.get('batch_size')}")
     print()
 
     # =========================================================================
@@ -109,7 +108,7 @@ def main():
         if relevant:
             level0_broadcast_cycle[addr] = max(relevant)
 
-    print(f"\n  Level 0 broadcast cycles identified:")
+    print("\n  Level 0 broadcast cycles identified:")
     for addr in sorted(level0_broadcast_cycle.keys()):
         print(f"    addr {addr}: cycle {level0_broadcast_cycle[addr]}")
 
@@ -152,8 +151,10 @@ def main():
         refs = fma_reads_by_addr.get(addr, [])
         if refs:
             cycles_list = [c for c, _, _ in refs]
-            print(f"\n  addr {addr} ({label}), broadcast@{bc}: "
-                  f"{len(refs)} FMA reads, cycles {min(cycles_list)}-{max(cycles_list)}")
+            print(
+                f"\n  addr {addr} ({label}), broadcast@{bc}: "
+                f"{len(refs)} FMA reads, cycles {min(cycles_list)}-{max(cycles_list)}"
+            )
             for cycle_idx, op, src_label in refs:
                 print(f"    Cycle {cycle_idx}: {op}  (addr {addr} is src '{src_label}')")
         else:
@@ -221,18 +222,19 @@ def main():
             problems_found += 1
             print(f"\n  *** PROBLEM: addr {addr} ({label}) ***")
             print(f"      Broadcast at cycle {bc}")
-            print(f"      FMA reads at cycles: {', '.join(str(c) for c,_,_ in refs)}")
-            print(f"      {len(danger_writes)} writes in danger window "
-                  f"(cycles {bc+1} to {last_fma_cycle}):")
+            print(f"      FMA reads at cycles: {', '.join(str(c) for c, _, _ in refs)}")
+            print(f"      {len(danger_writes)} writes in danger window (cycles {bc + 1} to {last_fma_cycle}):")
             for c, e, o, ws, we in danger_writes:
                 fma_after = sorted(set(fc for fc, _, _ in refs if fc > c))
-                print(f"        Cycle {c} [{e}]: {o[0]} dest={o[1]} "
-                      f"(words {ws}-{we-1}) -- FMAs reading AFTER: {fma_after}")
+                print(
+                    f"        Cycle {c} [{e}]: {o[0]} dest={o[1]} "
+                    f"(words {ws}-{we - 1}) -- FMAs reading AFTER: {fma_after}"
+                )
         else:
             print(f"\n  addr {addr} ({label}): SAFE")
             print(f"      Broadcast at cycle {bc}")
-            print(f"      FMA reads at cycles: {', '.join(str(c) for c,_,_ in refs)}")
-            print(f"      No intervening writes before last FMA read")
+            print(f"      FMA reads at cycles: {', '.join(str(c) for c, _, _ in refs)}")
+            print("      No intervening writes before last FMA read")
 
     # =========================================================================
     # 4. Also show what's at the cycles with the broadcasts for context

@@ -93,9 +93,9 @@ def _bank_select(width, *, sink_alias=False, collide=False, premature_read=False
     # Reads in the bundle of the routing stores still observe the pre-bundle image.
     visible = filled if premature_read else committed
     wrong_lane = [visible[base + i] != z3.If(bits[i], yes[i], no[i]) for i in range(width)]
-    frame_violation = z3.And(z3.Not(_inside(probe, base, width)),
-                             z3.Not(_inside(probe, sink, sink_size)),
-                             committed[probe] != initial[probe])
+    frame_violation = z3.And(
+        z3.Not(_inside(probe, base, width)), z3.Not(_inside(probe, sink, sink_size)), committed[probe] != initial[probe]
+    )
     return _refute("temporary bank select", z3.And(*guards, z3.Or(*wrong_lane, frame_violation)))
 
 
@@ -113,33 +113,54 @@ def _affine_address(*, require_bit):
 def _vector_bounds(*, only_first_word=False):
     base, size, lane = z3.Ints("bank size lane")
     required = 1 if only_first_word else VLEN
-    return _refute("full vector bounds", z3.And(
-        _fits(base, required, size), 0 <= lane, lane < VLEN,
-        z3.Not(_inside(base + lane, 0, size)),
-    ))
+    return _refute(
+        "full vector bounds",
+        z3.And(
+            _fits(base, required, size),
+            0 <= lane,
+            lane < VLEN,
+            z3.Not(_inside(base + lane, 0, size)),
+        ),
+    )
 
 
 TEMPORARY_MEMORY_CHECKS = [
     ("TM-scalar", "Scalar store/reload and frame", partial(_round_trip, 1)),
     ("TM-vector", "Contiguous vector store/reload and frame", partial(_round_trip, VLEN)),
     ("TM-restore", "A saved vector restores arbitrary original words and frame", partial(_evacuate_and_restore, VLEN)),
-    ("TM-clobber", "An intervening scalar store can invalidate a vector reload",
-     partial(_round_trip, VLEN, clobber=True)),
-    ("TM-bank", "Conditional stores implement lane-wise select and preserve the frame",
-     partial(_bank_select, VLEN)),
-    ("TM-sink-alias", "An overlapping sink can corrupt a live bank lane",
-     partial(_bank_select, VLEN, sink_alias=True)),
-    ("TM-collision", "Two active lanes cannot generally route to one bank word",
-     partial(_bank_select, VLEN, collide=True)),
-    ("TM-same-bundle", "A reload in the routing bundle can read a stale bank",
-     partial(_bank_select, VLEN, premature_read=True)),
-    ("TM-affine", "Boolean multiply-add selects the correct 32-bit address",
-     partial(_affine_address, require_bit=True)),
-    ("TM-nonboolean", "An unrestricted multiplier can route outside both choices",
-     partial(_affine_address, require_bit=False)),
+    (
+        "TM-clobber",
+        "An intervening scalar store can invalidate a vector reload",
+        partial(_round_trip, VLEN, clobber=True),
+    ),
+    ("TM-bank", "Conditional stores implement lane-wise select and preserve the frame", partial(_bank_select, VLEN)),
+    ("TM-sink-alias", "An overlapping sink can corrupt a live bank lane", partial(_bank_select, VLEN, sink_alias=True)),
+    (
+        "TM-collision",
+        "Two active lanes cannot generally route to one bank word",
+        partial(_bank_select, VLEN, collide=True),
+    ),
+    (
+        "TM-same-bundle",
+        "A reload in the routing bundle can read a stale bank",
+        partial(_bank_select, VLEN, premature_read=True),
+    ),
+    (
+        "TM-affine",
+        "Boolean multiply-add selects the correct 32-bit address",
+        partial(_affine_address, require_bit=True),
+    ),
+    (
+        "TM-nonboolean",
+        "An unrestricted multiplier can route outside both choices",
+        partial(_affine_address, require_bit=False),
+    ),
     ("TM-bounds", "Every lane of an in-bounds vector access is addressable", _vector_bounds),
-    ("TM-short-lease", "Checking only the first word can leave a vector lane outside memory",
-     partial(_vector_bounds, only_first_word=True)),
+    (
+        "TM-short-lease",
+        "Checking only the first word can leave a vector lane outside memory",
+        partial(_vector_bounds, only_first_word=True),
+    ),
 ]
 
 EXPECT_SAT = {"TM-clobber", "TM-sink-alias", "TM-collision", "TM-same-bundle", "TM-nonboolean", "TM-short-lease"}

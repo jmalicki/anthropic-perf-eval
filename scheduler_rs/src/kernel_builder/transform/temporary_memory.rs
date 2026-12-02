@@ -10,8 +10,8 @@
 use std::ops::Range;
 
 use super::super::SsaProgram;
-use super::graph::SsaGraph;
 use super::address_bounds::{valid_operand_kinds, AddressBounds};
+use super::graph::SsaGraph;
 use super::rule::Rejection;
 use super::values::{Address, MemoryLayout, ValueFacts};
 use crate::types::{MemLocation, MemOffset, MemRegion, Opcode, VLEN};
@@ -47,19 +47,11 @@ pub struct TemporaryMemory {
 impl TemporaryMemory {
     /// Discover addresses from definitions. The header pointer words and array lengths
     /// describe both the upstream and development layouts. Caller supplies their shape.
-    pub fn analyze(
-        program: &SsaProgram,
-        n_nodes: usize,
-        batch_size: usize,
-    ) -> Result<Self, Rejection> {
+    pub fn analyze(program: &SsaProgram, n_nodes: usize, batch_size: usize) -> Result<Self, Rejection> {
         Self::analyze_with_bounds(program, n_nodes, batch_size, false)
     }
 
-    pub(super) fn analyze_bounded(
-        program: &SsaProgram,
-        n_nodes: usize,
-        batch_size: usize,
-    ) -> Result<Self, Rejection> {
+    pub(super) fn analyze_bounded(program: &SsaProgram, n_nodes: usize, batch_size: usize) -> Result<Self, Rejection> {
         Self::analyze_with_bounds(program, n_nodes, batch_size, true)
     }
 
@@ -72,24 +64,17 @@ impl TemporaryMemory {
         // The larger of the two headers is eight words. Keep every in-array pointer
         // representable under the ISA's 32-bit address arithmetic on either layout.
         if 8 + n_nodes as u128 + 2 * batch_size as u128 > 1u128 << 32 {
-            return Err(Rejection(
-                "problem arrays exceed the word address space".into(),
-            ));
+            return Err(Rejection("problem arrays exceed the word address space".into()));
         }
-        if program
-            .ops
-            .iter()
-            .any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt))
-        {
-            return Err(Rejection(
-                "temporary memory requires straight-line SSA".into(),
-            ));
+        if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
+            return Err(Rejection("temporary memory requires straight-line SSA".into()));
         }
         if infer_bounds {
             if let Some(op) = program.ops.iter().find(|op| !valid_operand_kinds(op)) {
                 return Err(Rejection(format!(
                     "op {} ({}) does not have supported scratch and literal operands",
-                    op.id, op.opcode.as_str(),
+                    op.id,
+                    op.opcode.as_str(),
                 )));
             }
         }
@@ -98,40 +83,30 @@ impl TemporaryMemory {
         let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
         let bounds = infer_bounds.then(|| AddressBounds::compute(&graph, &facts, &layout));
         let mut accesses = Vec::new();
-        for (index, op) in program
-            .ops
-            .iter()
-            .enumerate()
-            .filter(|(_, op)| op.is_memory_op())
-        {
-            let width = if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) {
-                VLEN as i64
-            } else {
-                1
-            };
+        for (index, op) in program.ops.iter().enumerate().filter(|(_, op)| op.is_memory_op()) {
+            let width = if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) { VLEN as i64 } else { 1 };
             // LoadOffset dereferences the pointer held in the selected scratch lane.
             let address = match op.opcode {
                 Opcode::LoadOffset => None,
-                _ => op
-                    .srcs
-                    .first()
-                    .and_then(|s| s.as_vreg())
-                    .and_then(|v| facts.address(&graph, v)),
+                _ => op.srcs.first().and_then(|s| s.as_vreg()).and_then(|v| facts.address(&graph, v)),
             };
-            let physical = bounds.as_ref().and_then(|bounds| {
-                let reg = op.srcs.first()?.as_vreg()?;
-                // LoadOffset selects one source lane. The full union is safe.
-                let bound = bounds.reg(reg)?;
-                if let Some((address, span)) = bound.array_access(&layout, width) {
+            let physical = bounds
+                .as_ref()
+                .and_then(|bounds| {
+                    let reg = op.srcs.first()?.as_vreg()?;
+                    // LoadOffset selects one source lane. The full union is safe.
+                    let bound = bounds.reg(reg)?;
+                    if let Some((address, span)) = bound.array_access(&layout, width) {
+                        let start = relative_to_indices(&layout, address)?;
+                        return Some(start..start.checked_add(span)?);
+                    }
+                    bound.physical_access(&layout, width, &[7, 8])
+                })
+                .or_else(|| {
+                    let address = address.filter(|address| layout.located(*address, width))?;
                     let start = relative_to_indices(&layout, address)?;
-                    return Some(start..start.checked_add(span)?);
-                }
-                bound.physical_access(&layout, width, &[7, 8])
-            }).or_else(|| {
-                let address = address.filter(|address| layout.located(*address, width))?;
-                let start = relative_to_indices(&layout, address)?;
-                Some(start..start.checked_add(width)?)
-            });
+                    Some(start..start.checked_add(width)?)
+                });
             accesses.push(Access {
                 index,
                 address,
@@ -143,22 +118,23 @@ impl TemporaryMemory {
                 writes: op.writes_memory(),
             });
         }
-        Ok(Self {
-            layout,
-            accesses,
-            op_count: program.ops.len(),
-            infer_bounds,
-        })
+        Ok(Self { layout, accesses, op_count: program.ops.len(), infer_bounds })
     }
 
     /// In-range starts of writes which could cover a full vector lease, in physical order.
     pub(super) fn vector_lease_offsets(&self, word: i64, at: usize) -> Vec<i64> {
         let first = self.accesses.partition_point(|a| a.index < at);
-        let mut offsets: Vec<_> = self.accesses[first..].iter().filter_map(|access| {
-            let address = access.address?;
-            (access.writes && access.width == VLEN as i64 && address.word == word
-                && self.layout.located(address, access.width)).then_some(address.offset)
-        }).collect();
+        let mut offsets: Vec<_> = self.accesses[first..]
+            .iter()
+            .filter_map(|access| {
+                let address = access.address?;
+                (access.writes
+                    && access.width == VLEN as i64
+                    && address.word == word
+                    && self.layout.located(address, access.width))
+                .then_some(address.offset)
+            })
+            .collect();
         offsets.sort_unstable();
         offsets.dedup();
         offsets
@@ -168,13 +144,17 @@ impl TemporaryMemory {
     /// borrowed words. The proven physical footprint, not the annotation,
     /// decides whether an access is disjoint.
     fn checked_footprint(&self, access: &Access, backing: MemLocation, bank: &Range<i64>) -> bool {
-        let Some(actual) = &access.physical else { return false; };
+        let Some(actual) = &access.physical else {
+            return false;
+        };
         let first = actual.start.max(bank.start);
         let end = actual.end.min(bank.end);
         if first >= end {
             return true;
         }
-        let Some(footprint) = access.footprint else { return false; };
+        let Some(footprint) = access.footprint else {
+            return false;
+        };
         annotated_span(&self.layout, footprint)
             .is_some_and(|range| range.start <= first && range.end >= end && footprint.may_alias(&backing))
     }
@@ -186,34 +166,22 @@ impl TemporaryMemory {
     ///
     /// Initially require one subsequent store to cover the entire window. Reject unknown
     /// addresses even when the emitter labels them with a disjoint region.
-    pub fn lease(
-        &self,
-        backing: MemLocation,
-        active: Range<usize>,
-    ) -> Result<TemporaryLease, Rejection> {
+    pub fn lease(&self, backing: MemLocation, active: Range<usize>) -> Result<TemporaryLease, Rejection> {
         if active.start > active.end || active.end > self.op_count {
             return Err(Rejection("invalid temporary lifetime".into()));
         }
         let word = match backing.region {
             MemRegion::Indices => self.layout.indices_word,
             MemRegion::Values => self.layout.values_word,
-            _ => {
-                return Err(Rejection(
-                    "temporary backing must be in indices or values".into(),
-                ))
-            }
+            _ => return Err(Rejection("temporary backing must be in indices or values".into())),
         };
         let MemOffset::Const(offset) = backing.offset else {
-            return Err(Rejection(
-                "temporary backing requires a fixed offset".into(),
-            ));
+            return Err(Rejection("temporary backing requires a fixed offset".into()));
         };
         let width = i64::from(backing.width);
         let address = Address { word, offset };
         if width == 0 || offset < 0 || offset > self.layout.batch_size - width {
-            return Err(Rejection(
-                "temporary backing exceeds the array or is empty".into(),
-            ));
+            return Err(Rejection("temporary backing exceeds the array or is empty".into()));
         }
 
         let start = relative_to_indices(&self.layout, address).unwrap();
@@ -231,7 +199,8 @@ impl TemporaryMemory {
         // into the first temporary write, even when the source-order borrow is legal.
         for access in &self.accesses[..first] {
             if let Some(a) = access.address.filter(|a| self.layout.located(*a, access.width)) {
-                if a.word == word && self.layout.may_overlap(Some(address), width, Some(a), access.width)
+                if a.word == word
+                    && self.layout.may_overlap(Some(address), width, Some(a), access.width)
                     && access.footprint != Some(MemLocation::block(backing.region, a.offset, access.width as u32))
                 {
                     return Err(Rejection(format!(
@@ -258,17 +227,11 @@ impl TemporaryMemory {
                         && a.offset <= offset
                         && offset + width <= a.offset + access.width
                     {
-                        return Ok(TemporaryLease {
-                            backing,
-                            overwrite_index: access.index,
-                        });
+                        return Ok(TemporaryLease { backing, overwrite_index: access.index });
                     }
                 }
             }
-            return Err(Rejection(format!(
-                "op {} may access the temporary before a covering overwrite",
-                access.index
-            )));
+            return Err(Rejection(format!("op {} may access the temporary before a covering overwrite", access.index)));
         }
         Err(Rejection("temporary may survive to final memory".into()))
     }
@@ -325,11 +288,7 @@ mod tests {
     }
 
     fn last_store(program: &SsaProgram, region: MemRegion) -> usize {
-        program
-            .ops
-            .iter()
-            .rposition(|op| op.writes_memory() && op.mem_loc.unwrap().region == region)
-            .unwrap()
+        program.ops.iter().rposition(|op| op.writes_memory() && op.mem_loc.unwrap().region == region).unwrap()
     }
 
     #[test]
@@ -342,35 +301,32 @@ mod tests {
         let index_bank = MemLocation::block(MemRegion::Indices, 0, VLEN as u32);
         let values_bank = MemLocation::block(MemRegion::Values, 0, VLEN as u32);
         let constant = |id, reg, value| {
-            let mut op = SsaOp::new(
-                id, Engine::Load, Opcode::Const, Some(reg), vec![Operand::Imm(value)],
-            );
+            let mut op = SsaOp::new(id, Engine::Load, Opcode::Const, Some(reg), vec![Operand::Imm(value)]);
             op.produces_constant = Some(value);
             op
         };
-        let pointer = |id, reg, header| SsaOp::new(
-            id, Engine::Load, Opcode::Load, Some(reg), vec![Operand::VReg(header)],
-        );
+        let pointer =
+            |id, reg, header| SsaOp::new(id, Engine::Load, Opcode::Load, Some(reg), vec![Operand::VReg(header)]);
         let covering = |id, reg, footprint| {
-            let mut op = SsaOp::new(
-                id, Engine::Store, Opcode::Vstore, None,
-                vec![Operand::VReg(reg), Operand::VReg(payload)],
-            );
+            let mut op =
+                SsaOp::new(id, Engine::Store, Opcode::Vstore, None, vec![Operand::VReg(reg), Operand::VReg(payload)]);
             op.mem_loc = Some(footprint);
             op
         };
-        let mut read = SsaOp::new(
-            5, Engine::Load, Opcode::Vload, Some(payload), vec![Operand::VReg(tail)],
-        );
+        let mut read = SsaOp::new(5, Engine::Load, Opcode::Vload, Some(payload), vec![Operand::VReg(tail)]);
         read.mem_loc = Some(MemLocation::block(MemRegion::TreeAndIndexTail, -7, VLEN as u32));
         let index_header = VReg::scalar(1);
         let values_header = VReg::scalar(3);
         let mut program = SsaProgram {
             ops: vec![
-                constant(0, index_header, layout.indices_word), pointer(1, index, index_header),
-                constant(2, values_header, layout.values_word), pointer(3, values, values_header),
-                constant(4, tail, layout.n_nodes.unwrap()), read,
-                covering(6, index, index_bank), covering(7, values, values_bank),
+                constant(0, index_header, layout.indices_word),
+                pointer(1, index, index_header),
+                constant(2, values_header, layout.values_word),
+                pointer(3, values, values_header),
+                constant(4, tail, layout.n_nodes.unwrap()),
+                read,
+                covering(6, index, index_bank),
+                covering(7, values, values_bank),
             ],
             vreg_def: Default::default(),
             vreg_count: 7,
@@ -397,29 +353,13 @@ mod tests {
         for region in [MemRegion::Indices, MemRegion::Values] {
             let store = last_store(&program, region);
             let backing = program.ops[store].mem_loc.unwrap();
-            let read = program.ops[..store]
-                .iter()
-                .rposition(|op| op.reads_memory() && op.mem_loc == Some(backing))
-                .unwrap();
+            let read =
+                program.ops[..store].iter().rposition(|op| op.reads_memory() && op.mem_loc == Some(backing)).unwrap();
             let lease = analysis.lease(backing, read + 1..store).unwrap();
-            assert_eq!(
-                lease,
-                TemporaryLease {
-                    backing,
-                    overwrite_index: store
-                }
-            );
-            let MemOffset::Const(offset) = backing.offset else {
-                unreachable!()
-            };
+            assert_eq!(lease, TemporaryLease { backing, overwrite_index: store });
+            let MemOffset::Const(offset) = backing.offset else { unreachable!() };
             let subwindow = MemLocation::word(region, offset + 1);
-            assert_eq!(
-                analysis
-                    .lease(subwindow, store..store)
-                    .unwrap()
-                    .overwrite_index,
-                store
-            );
+            assert_eq!(analysis.lease(subwindow, store..store).unwrap().overwrite_index, store);
             assert!(analysis.lease(backing, read..store).is_err());
             assert!(analysis.lease(backing, store..store + 1).is_err());
             assert!(analysis.lease(backing, store + 1..store + 1).is_err());
@@ -467,10 +407,7 @@ mod tests {
         program.ops[store].mem_loc.as_mut().unwrap().width = 1;
         let analysis = TemporaryMemory::analyze(&program, spec.n_nodes, spec.batch_size).unwrap();
         assert!(analysis.lease(backing, store..store).is_err());
-        let first_word = MemLocation {
-            width: 1,
-            ..backing
-        };
+        let first_word = MemLocation { width: 1, ..backing };
         assert!(analysis.lease(first_word, store..store).is_ok());
         for invalid in [
             MemLocation::block(MemRegion::Indices, i64::MAX, 8),
@@ -482,9 +419,7 @@ mod tests {
         ] {
             assert!(analysis.lease(invalid, store..store).is_err());
         }
-        assert!(analysis
-            .lease(backing, store..program.ops.len() + 1)
-            .is_err());
+        assert!(analysis.lease(backing, store..program.ops.len() + 1).is_err());
         assert!(TemporaryMemory::analyze(&program, spec.n_nodes, usize::MAX).is_err());
     }
 }

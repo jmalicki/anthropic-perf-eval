@@ -1,5 +1,11 @@
 from scripts.research.frame_placement import (
-    Capture, Edge, Encoding, FrameCalendar, Resident, cover, place,
+    Capture,
+    Edge,
+    Encoding,
+    FrameCalendar,
+    Resident,
+    cover,
+    place,
 )
 
 
@@ -34,9 +40,17 @@ def test_placement_guards_donor_memory_and_scratch_and_honors_read_before_commit
         "restore": [Encoding("store", ("store", 41, 65), 1, 3, memory_writes=frozenset({19}))],
         "last_read": [Encoding("load", ("load", 81, 41), 3, 3)],
     }
-    state, assignment = place(calendar, task, [
-        Edge("capture", "decode"), Edge("decode", "restore"), Edge("last_read", "restore", 0),
-    ], 0, 3)
+    state, assignment = place(
+        calendar,
+        task,
+        [
+            Edge("capture", "decode"),
+            Edge("decode", "restore"),
+            Edge("last_read", "restore", 0),
+        ],
+        0,
+        3,
+    )
     assert state == "OPTIMAL"
     assert assignment["capture"][0] == 1
     assert assignment["decode"][0] == 2
@@ -50,9 +64,16 @@ def test_residence_rejects_a_donor_clobber_between_save_and_restore():
         "save": [Encoding("alu", ("+", 64, 16, 0), 0, 0, frozenset({64}))],
         "use": [Encoding("store", ("store", 20, 64), 2, 2)],
     }
-    state, _ = place(calendar, task, [], 0, 2, residents=[
-        Resident("save", "use", scratch=frozenset({64}), donor_clobbers=(1,)),
-    ])
+    state, _ = place(
+        calendar,
+        task,
+        [],
+        0,
+        2,
+        residents=[
+            Resident("save", "use", scratch=frozenset({64}), donor_clobbers=(1,)),
+        ],
+    )
     assert state == "INFEASIBLE"
 
 

@@ -5,13 +5,24 @@ use crate::types::{Engine, MachineConfig, Op, Opcode, PrecedenceOffset, SsaOp, V
 use super::cse_groups::CseGroup;
 
 use super::config::{
-    ConstChoiceMode, CpsatResult, CpsatStatus, CpsatTuning, OptionalConstraintGroup,
+    ConstChoiceMode, CpsatStatus, CpsatTuning, OptionalConstraintGroup,
     SelectChoiceMode, ValuShiftMode,
 };
 
 // ============================================================================
 // Precedence Offset Diagnostics
 // ============================================================================
+
+/// Result of [`diagnose_precedence_bounds`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PrecedenceDiagnosis {
+    /// Number of edges (data or memory) whose ASAP or ALAP bounds violate the edge's delay.
+    pub edge_violations: usize,
+    /// Up to 3 human-readable descriptions of violations and empty domains, in the order found.
+    pub samples: Vec<String>,
+    /// Number of ops with `asap > alap`.
+    pub empty_domains: usize,
+}
 
 /// Diagnose precedence bound violations in ASAP/ALAP values.
 ///
@@ -22,16 +33,13 @@ use super::config::{
 /// Also checks domain consistency: `asap[op] <= alap[op]` for all ops.
 ///
 /// # Returns
-/// `(violation_count, sample_violations, empty_domain_count)` where:
-/// - `violation_count` = number of edges with ASAP or ALAP violations
-/// - `sample_violations` = up to 3 human-readable violation descriptions
-/// - `empty_domain_count` = number of ops where asap > alap
+/// A [`PrecedenceDiagnosis`].
 pub(crate) fn diagnose_precedence_bounds(
     ops: &[SsaOp],
     asap: &HashMap<usize, i32>,
     alap: &HashMap<usize, i32>,
     shiftable_set: &HashSet<usize>,
-) -> (usize, Vec<String>, usize) {
+) -> PrecedenceDiagnosis {
     let id_to_idx: HashMap<usize, usize> = ops
         .iter()
         .enumerate()
@@ -123,7 +131,11 @@ pub(crate) fn diagnose_precedence_bounds(
         }
     }
 
-    (violation_count, samples, empty_domain_count)
+    PrecedenceDiagnosis {
+        edge_violations: violation_count,
+        samples,
+        empty_domains: empty_domain_count,
+    }
 }
 
 // ============================================================================
@@ -177,92 +189,6 @@ pub fn compute_live_intervals(ops: &[Op]) -> Vec<LiveInterval> {
         })
         .collect()
 }
-
-// ============================================================================
-// CP-SAT Scheduling (feature-gated)
-// ============================================================================
-
-/// Result including VALU-shift decisions
-#[derive(Debug, Clone)]
-pub struct CpsatResultWithShift {
-    /// Base result
-    pub result: CpsatResult,
-    /// For each op index, true if the VALU op was shifted to ALU
-    /// (empty if op is not VALU or VALU-shift not enabled)
-    pub valu_shifted: Vec<bool>,
-}
-
-/// Configuration for CP-SAT scheduling
-#[derive(Debug, Clone)]
-pub struct CpsatConfig<'a> {
-    /// Maximum scratch memory budget (0 = no constraint)
-    pub scratch_budget: usize,
-    /// Maximum solving time in seconds (default: 60.0)
-    pub time_limit_secs: f64,
-    /// Hints from greedy scheduler (op_idx -> cycle)
-    pub greedy_hints: Option<&'a [i32]>,
-    /// Hints for VALU-shift decisions (op_idx -> should_shift)
-    pub shift_hints: Option<&'a [bool]>,
-    /// If true, model VALU->ALU shifting in CP-SAT
-    pub enable_valu_shift: bool,
-    /// Print solver progress
-    pub verbose: bool,
-    /// If true, stop after finding the first feasible solution (useful for testing hints)
-    pub stop_after_first_solution: bool,
-}
-
-impl<'a> Default for CpsatConfig<'a> {
-    fn default() -> Self {
-        Self {
-            scratch_budget: 0,
-            time_limit_secs: 600.0, // Default: 10 minutes
-            greedy_hints: None,
-            shift_hints: None,
-            enable_valu_shift: false,
-            verbose: true, // Default: show optimizer output
-            stop_after_first_solution: false,
-        }
-    }
-}
-
-impl<'a> CpsatConfig<'a> {
-    /// Create a new config with default values
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Set scratch budget
-    pub fn with_scratch_budget(mut self, budget: usize) -> Self {
-        self.scratch_budget = budget;
-        self
-    }
-
-    /// Set time limit
-    pub fn with_time_limit(mut self, secs: f64) -> Self {
-        self.time_limit_secs = secs;
-        self
-    }
-
-    /// Set greedy hints
-    pub fn with_hints(mut self, hints: &'a [i32]) -> Self {
-        self.greedy_hints = Some(hints);
-        self
-    }
-
-    /// Set verbose output
-    pub fn with_verbose(mut self, verbose: bool) -> Self {
-        self.verbose = verbose;
-        self
-    }
-
-    /// Stop after finding the first feasible solution (useful for testing hints)
-    pub fn with_stop_after_first_solution(mut self, stop: bool) -> Self {
-        self.stop_after_first_solution = stop;
-        self
-    }
-}
-
-/// Schedule operations using CP-SAT solver.
 
 // ============================================================================
 // SSA CP-SAT Scheduling
@@ -460,13 +386,30 @@ fn min_valu_from_select_cse(z: i64, group_sizes: &[usize]) -> i64 {
     (sizes.len() + z) as i64
 }
 
+/// Fewest VALU ops `z` FMA-path selects can issue: one-op selects (precomputed delta, outside CSE
+/// groups) first at 1 each, then CSE consumers (largest groups first: one SUB per group used, 1 per
+/// FMA), then the rest at 2 (sub + fma). Each next select costs at least as much as the previous
+/// one under this order, so the total is the minimum over every set of z selects.
+pub(crate) fn min_valu_from_selects(z: i64, single_op: i64, group_sizes: &[usize]) -> i64 {
+    let z = z.max(0);
+    let ones = z.min(single_op.max(0));
+    let rest = z - ones;
+    let in_groups: i64 = group_sizes.iter().sum::<usize>() as i64;
+    let g = rest.min(in_groups);
+    let cse = if g > 0 { min_valu_from_select_cse(g, group_sizes) } else { 0 };
+    ones + cse + 2 * (rest - g)
+}
+
 /// Compute capacity-based lower bound on makespan by minimizing over choice variables (x, y, z).
 /// No CP-SAT needed: pure triple loop over small integer ranges.
 ///
 /// - x = number of shiftable VALU that stay on VALU (0..=shiftable_count)
 /// - y = number of ConstChoice that choose add_imm/Flow (0..=const_choice_count)
 /// - z = number of SelectChoice that choose FMA/VALU (0..=select_choice_count).
-///   Without CSE: each FMA adds 2 VALU ops (sub + fma). With CSE: (1 SUB per active group) + z FMAs.
+///   VALU ops of z FMA selects, at least (`min_valu_from_selects`): the `select_single_op_count`
+///   selects outside CSE groups whose multiply-add path is one VALU op (precomputed delta,
+///   SsaOp::select_fma_valu_ops) cost 1 each and are taken first; then CSE consumers (1 SUB per
+///   active group + 1 per FMA, largest groups first); then the remaining selects, 2 each (sub + fma).
 ///
 /// For each (x,y,z), computes max(ceil(VALU/6), ceil(ALU/12), ceil(Load/2), Flow, ceil(Store/2))
 /// then returns the minimum over all (x,y,z), capped below by critical_path_len.
@@ -483,14 +426,18 @@ pub fn compute_capacity_lower_bound_global(
     const_choice_count: i64,
     select_choice_count: i64,
     enable_valu_shift: bool,
-    valu_cap: i64,
-    alu_cap: i64,
-    load_cap: i64,
-    store_cap: i64,
-    _flow_cap: i64,
+    caps: super::makespan_rows::RowCaps,
     critical_path_len: i64,
     cse_groups: Option<&[CseGroup]>,
+    select_single_op_count: i64,
 ) -> CapacityLowerBoundResult {
+    let super::makespan_rows::RowCaps {
+        valu: valu_cap,
+        alu: alu_cap,
+        load: load_cap,
+        store: store_cap,
+        flow: _flow_cap,
+    } = caps;
     let mut capacity_lower_bound = critical_path_len;
     if !enable_valu_shift && valu_count > 0 && valu_cap > 0 {
         let valu_only = (valu_count + valu_cap - 1) / valu_cap;
@@ -504,11 +451,9 @@ pub fn compute_capacity_lower_bound_global(
     let cse_group_sizes: Option<Vec<usize>> = cse_groups.map(|g| g.iter().map(|grp| grp.consumer_indices.len()).collect());
     // VALU ops from SelectChoice for each z, computed once: the CSE count sorts the group
     // sizes, and doing that inside the triple loop took minutes at 16 rounds.
+    let group_sizes: &[usize] = cse_group_sizes.as_deref().unwrap_or(&[]);
     let valu_select_by_z: Vec<i64> = (0..=select_choice_count.max(0))
-        .map(|z| match &cse_group_sizes {
-            Some(sizes) if !sizes.is_empty() => min_valu_from_select_cse(z, sizes),
-            _ => 2 * z,
-        })
+        .map(|z| min_valu_from_selects(z, select_single_op_count, group_sizes))
         .collect();
     let mut global_min = i64::MAX;
     for x in 0..=shiftable_count {
@@ -1072,14 +1017,17 @@ pub(crate) fn tighten_asap_by_symmetry_ordering(
     asap: &HashMap<usize, i32>,
     alap: &HashMap<usize, i32>,
     ordering: &super::symmetry_ordering::SymmetryOrdering,
-    valu_cap: i64,
-    alu_cap: i64,
-    load_cap: i64,
-    store_cap: i64,
-    flow_cap: i64,
+    caps: super::makespan_rows::RowCaps,
     shiftable_valu: Option<&HashSet<usize>>,
     verbose: bool,
 ) -> (HashMap<usize, i32>, HashMap<usize, i32>) {
+    let super::makespan_rows::RowCaps {
+        valu: valu_cap,
+        alu: alu_cap,
+        load: load_cap,
+        store: store_cap,
+        flow: flow_cap,
+    } = caps;
     use std::collections::HashMap as StdHashMap;
 
     let engine_caps: StdHashMap<Engine, i64> = [

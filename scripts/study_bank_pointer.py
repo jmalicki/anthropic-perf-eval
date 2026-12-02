@@ -29,8 +29,9 @@ def trial_options(options, trial):
     old_shape = options.get("packet_third_level_groups") if options.get("packet_levels") == 3 else 0
     if old_shape is None:
         old_shape = options["packet_groups"]
-    opts.update(packet_levels=3 if trial.third_level_groups else 2,
-                packet_third_level_groups=trial.third_level_groups or None)
+    opts.update(
+        packet_levels=3 if trial.third_level_groups else 2, packet_third_level_groups=trial.third_level_groups or None
+    )
     transforms = [rule for rule in (options.get("transform") or []) if rule != BANK]
     if trial.bank_limit:
         transforms.append(BANK)
@@ -38,14 +39,15 @@ def trial_options(options, trial):
     opts.pop("packet_grandchild_bank_sites", None)
     prefix = None
     if trial.pointer_limit:
-        prefix = [trial.pointer_limit if trial.pointer_start in (None, r) else 0
-                  for r in range(16)]
+        prefix = [trial.pointer_limit if trial.pointer_start in (None, r) else 0 for r in range(16)]
     opts.update(deep_pointer_mode=trial.pointer_mode, deep_pointer_prefix=prefix)
     old_pointer = (options.get("deep_pointer_mode") or "off"), options.get("deep_pointer_prefix")
-    changed_graph = (old_shape != trial.third_level_groups
-                     or options.get("packet_levels", 2) != opts["packet_levels"]
-                     or old_pointer != (trial.pointer_mode, prefix)
-                     or transforms != list(options.get("transform") or ()))
+    changed_graph = (
+        old_shape != trial.third_level_groups
+        or options.get("packet_levels", 2) != opts["packet_levels"]
+        or old_pointer != (trial.pointer_mode, prefix)
+        or transforms != list(options.get("transform") or ())
+    )
     if changed_graph or trial.unsigned_cse:
         opts.update(pure_cse_classes=None, pure_cse_signature=None)
         if opts.get("address_forms"):
@@ -70,8 +72,10 @@ def plan_for(trial):
 def simulator_check(instrs):
     """Validate both layouts and return the observed frozen benchmark maximum."""
     from solver.count_bounds.replay import simulate_samples
-    return simulate_samples({'instrs': instrs, 'forest_height': 10, 'batch_size': 256,
-                             'rounds': 16, 'values_only': True})
+
+    return simulate_samples(
+        {"instrs": instrs, "forest_height": 10, "batch_size": 256, "rounds": 16, "values_only": True}
+    )
 
 
 def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
@@ -84,8 +88,9 @@ def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
     options = plan["build_options"]
     ssa_path = out / "latest.ssa.json"
     try:
-        instrs, stats = build_kernel_with_args(emission_plan=access, verbose=False,
-                                               output_json=str(ssa_path), **options)
+        instrs, stats = build_kernel_with_args(
+            emission_plan=access, verbose=False, output_json=str(ssa_path), **options
+        )
     except scheduler_rs.ScratchBudgetExceeded as err:
         return {"refused": str(err)}
     if stats["budget_exceeded"]:
@@ -100,16 +105,28 @@ def measure(out, plan, save=None, *, report_pointer_start_prefix=False):
     floor = choice_floor(counts)
     slots = {engine: sum(len(bundle.get(engine, ())) for bundle in instrs) for engine in ENGINES}
     digest = hashlib.sha256(json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    accounted = cycle_counts(instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops"))
+    accounted = cycle_counts(
+        instrs, stats["cycles"], pause_bundles=stats.get("pause_bundles", 2), pause_ops=stats.get("pause_ops")
+    )
     check_executed_cycles(cycles, instrs, "the local and upstream simulators")
     if not accounted["verified_shape"]:
         accounted["score_kind"] = "sampled_frozen_max_not_proven_worst"
     # Cycle format 2 (scripts/cycle_metric.py): "cycles" is the executed simulator count; rows
     # saved before the format held the schedule length under "schedule".
-    row = dict(cycles=cycles, score_kind=accounted.get("score_kind"), samples=measured["samples"], scheduled_cycles=accounted["scheduled_cycles"], cycle_format=accounted["cycle_format"], peak=stats["peak_live"], slots=slots,
-               arithmetic_equivalents=slots["valu"] + slots["alu"] / 8,
-               capacity_floor=floor["cycles"], floor_binding=floor["binding"],
-               applied=dict(stats["transform_sites"]), digest=digest)
+    row = dict(
+        cycles=cycles,
+        score_kind=accounted.get("score_kind"),
+        samples=measured["samples"],
+        scheduled_cycles=accounted["scheduled_cycles"],
+        cycle_format=accounted["cycle_format"],
+        peak=stats["peak_live"],
+        slots=slots,
+        arithmetic_equivalents=slots["valu"] + slots["alu"] / 8,
+        capacity_floor=floor["cycles"],
+        floor_binding=floor["binding"],
+        applied=dict(stats["transform_sites"]),
+        digest=digest,
+    )
     if (options.get("deep_pointer_mode") or "off") != "off":
         for key in ("available", "selected"):
             counts = stats[f"deep_pointer_{key}"]
@@ -156,8 +173,9 @@ def run(out, phase, modes):
                 record(Trial(0, pointer_mode="window-flow", pointer_limit=16, pointer_start=9, unsigned_cse=True))
             pointer = []
             for limit in (8, 16, 24, 32):
-                trial = Trial(groups, pointer_mode="window-flow", pointer_limit=limit,
-                              pointer_start=8, unsigned_cse=groups == 0)
+                trial = Trial(
+                    groups, pointer_mode="window-flow", pointer_limit=limit, pointer_start=8, unsigned_cse=groups == 0
+                )
                 row = record(trial)
                 if "cycles" in row and row.get("pointer_selected"):
                     pointer.append((limit, row))
@@ -183,22 +201,28 @@ def run(out, phase, modes):
             available = pointer[-1][1].get("pointer_available", {})
             if len(available) > 1:
                 for start, count in available.items():
-                    trial = Trial(groups, pointer_mode=mode, pointer_limit=count, pointer_start=int(start),
-                                  unsigned_cse=groups == 0)
+                    trial = Trial(
+                        groups,
+                        pointer_mode=mode,
+                        pointer_limit=count,
+                        pointer_start=int(start),
+                        unsigned_cse=groups == 0,
+                    )
                     pointer.append((trial, record(trial)))
         if phase == "joint" and groups:
             # Keep the best measured partial point, the most extensive valid point,
             # and any first available point needed to expose setup in the pair.
-            bank_active = [(n, row) for n, row in bank
-                           if row.get("applied", {}).get(BANK) and "cycles" in row]
+            bank_active = [(n, row) for n, row in bank if row.get("applied", {}).get(BANK) and "cycles" in row]
             if bank_active:
                 full = max(bank_active, key=lambda item: item[1]["applied"][BANK])[0]
                 fastest = min(bank_active, key=lambda item: trial_rank(item[1]))[0]
                 bank_samples = {bank_active[0][0], full, fastest}
                 for mode in modes:
-                    active = [(trial, row) for trial, row in pointer
-                              if trial.pointer_mode == mode and "cycles" in row
-                              and row.get("pointer_selected")]
+                    active = [
+                        (trial, row)
+                        for trial, row in pointer
+                        if trial.pointer_mode == mode and "cycles" in row and row.get("pointer_selected")
+                    ]
                     if active:
                         full = max(active, key=lambda item: sum(item[1]["pointer_selected"].values()))[0]
                         fastest = min(active, key=lambda item: trial_rank(item[1]))[0]

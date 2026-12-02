@@ -74,11 +74,7 @@ class Epoch:
 
     @property
     def bundles(self):
-        return (
-            self.acquire
-            + tuple(b for member in self.members for b in member)
-            + self.release
-        )
+        return self.acquire + tuple(b for member in self.members for b in member) + self.release
 
 
 @dataclass(frozen=True)
@@ -155,14 +151,8 @@ def _word(expr, layout, route, assignment, loaded, *, observed=False):
         return ("original", _address(expr.address, layout, route, assignment))
     if isinstance(expr, Loaded):
         if observed:
-            raise ValueError(
-                "an observation must specify an independent expected value"
-            )
-        if (
-            expr.event not in loaded
-            or type(expr.lane) is not int
-            or not 0 <= expr.lane < len(loaded[expr.event])
-        ):
+            raise ValueError("an observation must specify an independent expected value")
+        if expr.event not in loaded or type(expr.lane) is not int or not 0 <= expr.lane < len(loaded[expr.event]):
             raise ValueError(f"unavailable read lane {expr}")
         return loaded[expr.event][expr.lane]
     if type(expr) is str and expr in route.inputs:
@@ -231,17 +221,12 @@ def _run(route, layout, assignment, summary, *, clobber_after_acquire=()):
                 new_loads[event.id] = values
                 if event.id in route.observations:
                     expected = tuple(
-                        _word(v, layout, route, assignment, loaded, observed=True)
-                        for v in route.observations[event.id]
+                        _word(v, layout, route, assignment, loaded, observed=True) for v in route.observations[event.id]
                     )
                     if values != expected:
-                        raise ValueError(
-                            f"load {event.id} saw {values}, expected {expected}"
-                        )
+                        raise ValueError(f"load {event.id} saw {values}, expected {expected}")
                     for lane, word in enumerate(span):
-                        summary.origins.setdefault((event.id, lane), set()).add(
-                            writers.get(word)
-                        )
+                        summary.origins.setdefault((event.id, lane), set()).add(writers.get(word))
             else:
                 all_writes.update(span)
                 for lane, (address, source) in enumerate(zip(span, event.words)):
@@ -273,13 +258,9 @@ def _run(route, layout, assignment, summary, *, clobber_after_acquire=()):
 def _validate(route, layouts, case_limit):
     if type(case_limit) is not int or case_limit < 1:
         raise ValueError("case_limit must be a positive integer")
-    if route.unit not in ("byte", "word") or any(
-        not k or type(n) is not int or n < 1 for k, n in route.axes.items()
-    ):
+    if route.unit not in ("byte", "word") or any(not k or type(n) is not int or n < 1 for k, n in route.axes.items()):
         raise ValueError("unsupported unit or invalid finite axis")
-    if len(set(route.inputs)) != len(route.inputs) or any(
-        type(v) is not str or not v for v in route.inputs
-    ):
+    if len(set(route.inputs)) != len(route.inputs) or any(type(v) is not str or not v for v in route.inputs):
         raise ValueError("input words must have unique names")
     layouts = tuple(layouts)
     if not layouts or len({l.name for l in layouts}) != len(layouts):

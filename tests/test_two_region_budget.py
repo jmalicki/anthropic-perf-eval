@@ -8,8 +8,10 @@ def test_two_region_cover_counts_shared_setup_once_and_respects_all_paths():
     r15 = Port("r15", "prehash")
     covers = {"deep": (deep,), "keep14": (r14,), "keep15": (r15,), "packed": (r14, r15)}
     common = {
-        "exterior": combine({}), "deep": combine({"load": 2}),
-        "keep14": combine({"load": 3}), "keep15": combine({"load": 3}),
+        "exterior": combine({}),
+        "deep": combine({"load": 2}),
+        "keep14": combine({"load": 3}),
+        "keep15": combine({"load": 3}),
         "packed": combine({"load": 1}),
     }
     paths = {

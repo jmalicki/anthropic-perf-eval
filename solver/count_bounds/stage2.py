@@ -13,6 +13,7 @@ ops, and a scratch address for every value. Scratch is exact: values are rectang
 Branch (all optional): ``fix`` ``{site: enc}``, ``fix_not`` ``{site: [enc]}``, ``count_rows``
 ``[{"sites": [...], "enc": e, "lo": int, "hi": int}]``.
 """
+
 from __future__ import annotations
 
 import collections
@@ -87,7 +88,7 @@ def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
                 demand[physical].append((interval, slots))
             sizes["optional_intervals"] += 2
         elif modes and engine in caps:
-            (physical, slots), = modes
+            ((physical, slots),) = modes
             if present is True:
                 interval = m.NewFixedSizeIntervalVar(s, 1, f"iv_{name}")
             else:
@@ -125,8 +126,12 @@ def build(inst, branch=None, upper=None, fold_singletons=False) -> Built:
         site = by_id[sid]
         allowed = list(site["alts"])
         lits = {}
-        if fold_singletons and len(allowed) == 1 and fix.get(sid) in (None, allowed[0]) \
-                and allowed[0] not in fix_not.get(sid, ()):
+        if (
+            fold_singletons
+            and len(allowed) == 1
+            and fix.get(sid) in (None, allowed[0])
+            and allowed[0] not in fix_not.get(sid, ())
+        ):
             lits[allowed[0]] = True
         else:
             for a in allowed:
@@ -292,10 +297,16 @@ def add_choice_hints(built: Built, hints) -> dict:
 def extract(b: Built, sol) -> dict:
     """The solver's schedule in the neutral form of ``validate.py``."""
     encoding = {sid: next(a for a, lit in ls.items() if _on(sol, lit)) for sid, ls in b.enc.items()}
-    ops = {r["name"]: dict(cycle=sol.Value(r["s"]), shifted=bool(r["sh"] is not None and sol.Value(r["sh"])))
-           for r in b.oprecs if _on(sol, r["present"])}
-    addrs = {r["name"]: (r["addr"] if isinstance(r["addr"], int) else sol.Value(r["addr"]))
-             for r in b.valrecs if _on(sol, r["present"])}
+    ops = {
+        r["name"]: dict(cycle=sol.Value(r["s"]), shifted=bool(r["sh"] is not None and sol.Value(r["sh"])))
+        for r in b.oprecs
+        if _on(sol, r["present"])
+    }
+    addrs = {
+        r["name"]: (r["addr"] if isinstance(r["addr"], int) else sol.Value(r["addr"]))
+        for r in b.valrecs
+        if _on(sol, r["present"])
+    }
     return dict(encoding=encoding, ops=ops, addrs=addrs)
 
 

@@ -22,11 +22,6 @@ impl Pass for ElideBarriersPass {
         let before = ctx.ops.len();
         ctx.ops = elide_barriers(std::mem::take(&mut ctx.ops));
         let after = ctx.ops.len();
-        Ok(format!(
-            "{} → {} ops (removed {} barriers)",
-            before,
-            after,
-            before - after
-        ))
+        Ok(format!("{} → {} ops (removed {} barriers)", before, after, before - after))
     }
 }

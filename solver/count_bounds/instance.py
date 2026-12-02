@@ -24,6 +24,7 @@ Instance format (ported from the PPD study, ``study/joint-count-bounds`` 3e0c6b5
 Every edge has latency 1: a consumer issues at least one cycle after its producer. The objective is
 the makespan, 1 + the last issue cycle of any op (background excluded).
 """
+
 from __future__ import annotations
 
 import collections
@@ -48,13 +49,38 @@ def load(path) -> dict:
 # models silently dropped would leave validate and Stage 2 looser than the producer's real problem.
 # "Informational" keys are never read by any model (provenance, producer-private `ext`, etc.).
 KEYS = {
-    "instance": {"name", "resources", "scratch_words", "horizon", "inputs", "setup", "sites", "background",
-                 "pinned_windows", "_sha256", "_source_schedule",  # in-memory annotations (digest; the harness's source placement)
-                 # informational
-                 "provenance", "schema", "producer", "objective", "scope", "ext"},
-    "site": {"id", "cohort_key", "alts", "readers", "baseline",
-             # informational ("eligible" must equal the alternatives)
-             "eligible", "group", "kind", "ext"},
+    "instance": {
+        "name",
+        "resources",
+        "scratch_words",
+        "horizon",
+        "inputs",
+        "setup",
+        "sites",
+        "background",
+        "pinned_windows",
+        "_sha256",
+        "_source_schedule",  # in-memory annotations (digest; the harness's source placement)
+        # informational
+        "provenance",
+        "schema",
+        "producer",
+        "objective",
+        "scope",
+        "ext",
+    },
+    "site": {
+        "id",
+        "cohort_key",
+        "alts",
+        "readers",
+        "baseline",
+        # informational ("eligible" must equal the alternatives)
+        "eligible",
+        "group",
+        "kind",
+        "ext",
+    },
     "alt": {"ops", "out", "lease", "ext"},
     "lease": {"window", "from", "to"},
     "pinned_window": {"read_before", "cover_after", "layout_proof"},
@@ -71,8 +97,10 @@ ENGINES = {"alu", "valu", "load", "store", "flow"}
 def _keys(level, d, where):
     bad = sorted(set(d) - KEYS[level])
     if bad:
-        raise ValueError(f"{where}: unknown {level} key(s) {bad} (interface v1 whitelist; see "
-                         "docs/research/count_bounds_interface.md, refused-in-v1 list)")
+        raise ValueError(
+            f"{where}: unknown {level} key(s) {bad} (interface v1 whitelist; see "
+            "docs/research/count_bounds_interface.md, refused-in-v1 list)"
+        )
 
 
 def check_format(inst):
@@ -96,8 +124,12 @@ def check_format(inst):
     for window, spec in windows.items():
         _keys("pinned_window", spec, f"window {window}")
         read, cover = spec.get("read_before"), spec.get("cover_after")
-        if spec.get("layout_proof") != "L" or type(read) is not int or type(cover) is not int \
-                or not -1 <= read < cover <= inst["horizon"]:
+        if (
+            spec.get("layout_proof") != "L"
+            or type(read) is not int
+            or type(cover) is not int
+            or not -1 <= read < cover <= inst["horizon"]
+        ):
             raise ValueError(f"window {window}: expected layout proof L and ordered owner cycles")
     for site in inst["sites"]:
         _keys("site", site, f"site {site.get('id')}")
@@ -110,10 +142,14 @@ def check_format(inst):
             for o in alt["ops"]:
                 _keys("op", o, f"site {site['id']}.{a}.{o.get('id')}")
                 if o["engine"] not in ENGINES:
-                    raise ValueError(f"site {site['id']}.{a}.{o['id']}: engine {o['engine']} (alternative ops need a slot engine)")
+                    raise ValueError(
+                        f"site {site['id']}.{a}.{o['id']}: engine {o['engine']} (alternative ops need a slot engine)"
+                    )
                 if o.get("shiftable") and o["engine"] != "valu":
-                    raise ValueError(f"site {site['id']}.{a}.{o['id']}: shiftable is only defined for valu ops "
-                                     f"(engine {o['engine']})")
+                    raise ValueError(
+                        f"site {site['id']}.{a}.{o['id']}: shiftable is only defined for valu ops "
+                        f"(engine {o['engine']})"
+                    )
             ops = {o["id"]: o for o in alt["ops"]}
             if "lease" in alt:
                 lease = alt["lease"]
@@ -124,9 +160,15 @@ def check_format(inst):
                     raise ValueError(f"{where}: expected an object")
                 _keys("lease", lease, where)
                 first, last = lease.get("from"), lease.get("to")
-                if lease.get("window") not in windows or not isinstance(first, list) or not first \
-                        or len(set(first)) != len(first) or any(x not in ops or ops[x]["engine"] != "store" for x in first) \
-                        or last not in ops or ops[last]["engine"] != "load":
+                if (
+                    lease.get("window") not in windows
+                    or not isinstance(first, list)
+                    or not first
+                    or len(set(first)) != len(first)
+                    or any(x not in ops or ops[x]["engine"] != "store" for x in first)
+                    or last not in ops
+                    or ops[last]["engine"] != "load"
+                ):
                     raise ValueError(f"{where}: expected a declared window, first stores and final reload")
                 stores = {name for name, op in ops.items() if op["engine"] == "store"}
                 loads = {name for name, op in ops.items() if op["engine"] == "load"}
@@ -140,8 +182,11 @@ def check_format(inst):
                 # write and the final reload.
                 covered = set(first)
                 while True:
-                    more = {name for name, op in ops.items() if op["engine"] == "store"
-                            and covered.intersection(op.get("preds", []))} - covered
+                    more = {
+                        name
+                        for name, op in ops.items()
+                        if op["engine"] == "store" and covered.intersection(op.get("preds", []))
+                    } - covered
                     if not more:
                         break
                     covered.update(more)
@@ -186,14 +231,18 @@ SITE_PRED = "site:"
 
 def site_pred(p):
     """``"site:<id>"`` names the output of another site's chosen alternative; else None."""
-    return p[len(SITE_PRED):] if isinstance(p, str) and p.startswith(SITE_PRED) else None
+    return p[len(SITE_PRED) :] if isinstance(p, str) and p.startswith(SITE_PRED) else None
 
 
 def site_order(inst):
     """Site ids in dependency order (a site after every site it reads). Raises on a cycle."""
     sites = {site_id(s): s for s in inst["sites"]}
-    deps = {sid: {site_pred(p) for alt in s["alts"].values() for o in alt["ops"] for p in o.get("preds", [])
-                  if site_pred(p)} for sid, s in sites.items()}
+    deps = {
+        sid: {
+            site_pred(p) for alt in s["alts"].values() for o in alt["ops"] for p in o.get("preds", []) if site_pred(p)
+        }
+        for sid, s in sites.items()
+    }
     order, done = [], set()
     while len(order) < len(sites):
         ready = [sid for sid in sites if sid not in done and deps[sid] <= done]
@@ -213,8 +262,9 @@ def check_projection_domain(instance):
     bounds = [*instance["resources"].values()]
     bounds.extend(value.get("ready", 0) for value in instance.get("inputs", {}).values())
     bounds.extend(setup.get("release", 0) for setup in instance.get("setup", {}).values())
-    bounds.extend(units for usage in instance.get("background", {}).get("usage", {}).values()
-                  for units in usage.values())
+    bounds.extend(
+        units for usage in instance.get("background", {}).get("usage", {}).values() for units in usage.values()
+    )
     inputs = instance.get("inputs", {})
     setups = instance.get("setup", {})
     scratch_words = instance.get("scratch_words", 1536)
@@ -336,11 +386,20 @@ def timing(inst):
                 t(oid)
             res[sid, a] = (heads[sid, a], tail)
         # this site's alternatives constrain the outputs it reads
-        for src in {site_pred(p) for alt in site["alts"].values() for o in alt["ops"]
-                    for p in o.get("preds", []) if site_pred(p)}:
-            imposed = min(max((1 + res[sid, a][1][o["id"]] for o in alt["ops"]
-                               if SITE_PRED + src in o.get("preds", [])), default=0)
-                          for a, alt in site["alts"].items())
+        for src in {
+            site_pred(p)
+            for alt in site["alts"].values()
+            for o in alt["ops"]
+            for p in o.get("preds", [])
+            if site_pred(p)
+        }:
+            imposed = min(
+                max(
+                    (1 + res[sid, a][1][o["id"]] for o in alt["ops"] if SITE_PRED + src in o.get("preds", [])),
+                    default=0,
+                )
+                for a, alt in site["alts"].items()
+            )
             out_tail[src] = max(out_tail.get(src, 0), imposed)
     return res
 

@@ -25,6 +25,7 @@ Example usage:
 """
 
 import argparse
+import dataclasses
 import json
 import os
 import random
@@ -44,6 +45,8 @@ from kernel_build_args import (
     n_nodes_for_height,
     non_default_emission_options,
 )
+from solver.memory_contract import MemoryContract, format_effects, precondition_refusals, run_and_check
+from solver.memory_contract.benchmark import observe_indices, shape as problem_shape
 
 BASELINE = 147734
 
@@ -98,6 +101,13 @@ def main():
                              "the full-kernel CP-SAT (--choice-restrictions). Needs CP-SAT (not --use-greedy). "
                              "Certificate: <output-json>.count_bounds.json. docs/research/count_bounds.md")
 
+    parser.add_argument("--cpsat-bound-stage", action="store_true",
+                        help="Bound stage (off by default): build the greedy schedule of these options, compute the "
+                             "time-indexed LP bound of its op graph and check it exactly "
+                             "(scripts/research/time_indexed_bound.py --certify, in a subprocess), and pass it to the "
+                             "full-kernel CP-SAT as --cpsat-makespan-lower-bound. Certificate: "
+                             "<output-json>.bound.json. docs/research/cpsat-bound-stage.md")
+
     args = parser.parse_args()
     # Validate-only: load kernel and run validation, then exit
     if args.validate_only:
@@ -109,6 +119,8 @@ def main():
             args.seed,
             # Omission preserves the output contract recorded by the producer.
             values_only=getattr(args, "values_only", None),
+            # Omission preserves the memory contract recorded by the producer (legacy: frame-preserving).
+            memory_contract=getattr(args, "memory_contract", None),
         )
 
     if getattr(args, "values_only", None) is False and "values-only" in (args.transform or []):
@@ -124,7 +136,12 @@ def main():
         status = count_bounds_stage1(args)
         if status:
             return status
-    use_cpsat = not args.use_greedy
+    if args.cpsat_bound_stage:
+        if args.use_greedy:
+            parser.error("--cpsat-bound-stage bounds the CP-SAT model; drop --use-greedy")
+        if getattr(args, "cpsat_makespan_lower_bound", None) is not None:
+            parser.error("--cpsat-bound-stage computes the bound; drop --cpsat-makespan-lower-bound")
+        bound_stage(args)
     verbose = not args.quiet  # Show Rust scheduler progress by default
 
     scratch_size, scratch_constraint = scratch_settings(lambda name, default=None: getattr(args, name, default))
@@ -187,10 +204,10 @@ def main():
         names = [g.name for g in build_kwargs["optional_constraint_groups_to_disable"]]
         print(f"  disable_optional_constraint_groups={names}")
     if args.force_zero_gap:
-        print(f"  force_zero_gap=True")
+        print("  force_zero_gap=True")
     print(f"  asap_alap_tightening={getattr(args, 'asap_alap_tightening', 'symmetry-aware')}")
     if args.enable_scratch_tightening:
-        print(f"  enable_scratch_tightening=True")
+        print("  enable_scratch_tightening=True")
     if args.scheduling_pressure_policy != "adaptive":
         print(f"  scheduling_pressure_policy={args.scheduling_pressure_policy}")
     if getattr(args, "greedy_barriers", "round") != "round":
@@ -226,6 +243,8 @@ def main():
         print(f"  scratch_size={scratch_size}, cpsat_scratch_constraint={scratch_constraint}")
     if getattr(args, "scratch_model", "words") != "words":
         print(f"  scratch_model={args.scratch_model}")
+    memory_contract = MemoryContract.parse(json.loads(build_kwargs["run_options_json"]).get("memory_contract"))
+    print(f"  execution_contract={build_kwargs.get('execution_contract')}, memory_contract={memory_contract.name}")
     print()  # Blank line before Rust output
     sys.stdout.flush()  # Ensure header appears before Rust output
 
@@ -249,6 +268,9 @@ def main():
             instrs, stats = build_kernel_with_args(args, verbose=verbose, output_json=output_json_path)
             build_time = time.time() - start_time
 
+    if getattr(args, "cpsat_makespan_lower_bound", None) is not None:
+        check_bound_applies(args.cpsat_makespan_lower_bound, output_json_path)
+
     try:
         counts = scored_cycle_counts(instrs, stats, forest_height=args.forest_height, batch_size=args.batch_size,
                                      rounds=args.rounds, values_only=indices_unobserved_after_build(
@@ -264,9 +286,10 @@ def main():
         print("\n  NOTE: --transform values-only rewrote no index store; the kernel stores the indices, "
               "so validation compares them too.")
 
-    print(f"\nResults:")
+    print("\nResults:")
     print(f"  Build time: {build_time:.1f}s")
     print(f"  Cycles: {cycles if cycles is not None else 'unavailable'}")
+    print(f"  Contract: execution {build_kwargs.get('execution_contract')}, memory {memory_contract.name}")
     if speedup is not None:
         print(f"  Speedup: {speedup:.1f}x over baseline ({BASELINE})")
     if counts and args.show_scheduled_cycles:
@@ -309,6 +332,7 @@ def main():
             args.seed,
             values_only=indices_unobserved,
             relaxed_scratch_size=simulator_scratch_size(scratch_size, stats.get("max_addr")) if relaxed else None,
+            memory_contract=memory_contract,
         )
         marked = " [RELAXED SCRATCH: not valid on the machine]" if relaxed else ""
         print(f"\n  Kernel saved to {kernel_path}{marked} (rerun with --validate-only {kernel_path})")
@@ -324,6 +348,8 @@ def main():
             if not check_kernel_dataflow(instrs, output_json_path):
                 return 1
         sim_scratch = simulator_scratch_size(scratch_size, stats.get("max_addr")) if relaxed else None
+        if refuse_on_preconditions(memory_contract, args.forest_height, args.batch_size, args.rounds, args.seed):
+            return 1
         if sim_scratch is not None:
             print(f"\nValidating against reference kernel on a simulator with {sim_scratch} scratch words "
                   f"(RELAXED; the machine has {MACHINE_SCRATCH_SIZE})...")
@@ -341,7 +367,10 @@ def main():
         if correct:
             print(f"  {passed_message(indices_unobserved)}")
         else:
-            print(f"  FAILED - kernel produces incorrect output")
+            print("  FAILED - kernel produces incorrect output")
+            return 1
+        if not check_memory_contract(instrs, memory_contract, args.forest_height, args.batch_size, args.rounds,
+                                     args.seed, values_only=indices_unobserved, scratch_size=sim_scratch):
             return 1
 
     if accounting_error:
@@ -403,6 +432,75 @@ def count_bounds_stage1(args):
     restr["_model_options"] = cert.get("model_options") or {}
     args.choice_restrictions = restr
     return 0
+
+
+# Above this many SSA ops the bound stage uses exact cycles only for the first and last 24 cycles
+# (one bucket for the middle): still a valid bound, minutes instead of hours at 16 rounds.
+BOUND_STAGE_EXACT_OPS = 3000
+
+
+def bound_stage(args):
+    """--cpsat-bound-stage: greedy schedule -> time-indexed LP bound with an exact certificate ->
+    args.cpsat_makespan_lower_bound. The LP runs in a subprocess (pip OR-Tools and scheduler_rs
+    cannot share a process). Anything but a checked certificate leaves the model unchanged."""
+    import copy
+    import subprocess
+
+    from kernel_build_args import certified_lower_bound
+
+    out_json = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
+    base = os.path.splitext(out_json)[0]
+    greedy_json, cert_path = base + ".bound_greedy.json", base + ".bound.json"
+    g = copy.copy(args)
+    g.use_greedy = True
+    print(f"bound stage: building the greedy schedule ({greedy_json})...")
+    build_kernel_with_args(g, verbose=False, output_json=greedy_json)
+    with open(greedy_json) as f:
+        n_ops = len(json.load(f).get("ssa_ops") or [])
+    cmd = [sys.executable, "-m", "scripts.research.time_indexed_bound", greedy_json, "--certify", "--no-check",
+           "--json", cert_path]
+    if n_ops > BOUND_STAGE_EXACT_OPS:
+        cmd += ["--fine", "24", "--mid", "1000000"]
+    print(f"bound stage: time-indexed LP and certificate ({n_ops} ops)...")
+    r = subprocess.run(cmd, cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stderr.rstrip()[-2000:])
+        print("bound stage: no bound; the CP-SAT model is unchanged")
+        return
+    try:
+        args.cpsat_makespan_lower_bound = certified_lower_bound(cert_path)
+    except Exception as e:  # noqa: BLE001 - any unusable certificate leaves the model unchanged
+        print(f"bound stage: certificate not applied ({e}); the CP-SAT model is unchanged")
+        return
+    print(f"bound stage: certified makespan lower bound {args.cpsat_makespan_lower_bound['value']} ({cert_path})")
+
+
+def check_bound_applies(bound, scheduler_json):
+    """The certificate must be for the op graph this build scheduled: same digest of ops,
+    dependencies and alternatives (time_indexed_bound.graph_sha256). Otherwise the bound may not
+    hold for this model, and the result is not trusted.
+
+    Runs after the build: the op graph CP-SAT schedules is known only once it has been emitted and
+    transformed, and the build does not stop between greedy and CP-SAT. A mismatch stops the run
+    before the kernel is reported, so a wrong floor costs the solve time, never a wrong result."""
+    from scripts.research.time_indexed_bound import graph_sha256, ops_with_alternatives
+
+    with open(scheduler_json) as f:
+        sched = json.load(f)
+    digest = graph_sha256(ops_with_alternatives(sched))
+    if digest != bound.get("ssa_sha256"):
+        raise SystemExit(f"--cpsat-makespan-lower-bound: the certificate is for op graph {bound.get('ssa_sha256')}, "
+                         f"this build scheduled {digest}; the bound does not apply to this model")
+    # The injected floor is certified exactly for the LP, but that every schedule of the model is a
+    # point of the LP is an argument (time_indexed_bound.py docstring), not a machine proof: say so
+    # wherever lb_cycles / OPTIMAL are read, not only in run_options.
+    basis = (f"lb_cycles and OPTIMAL rely on the injected time-indexed bound {bound.get('value')} "
+             "(LP infeasibility at value - 1 certified exactly; validity of the relaxation for the model "
+             "argued, not machine-proved)")
+    sched["lb_cycles_basis"] = basis
+    with open(scheduler_json, "w") as f:
+        json.dump(sched, f)
+    print(f"bound stage: {basis}")
 
 
 def indices_unobserved_after_build(values_only_flag, transforms, stats):
@@ -486,6 +584,8 @@ def load_kernel_from_json(path):
             "seed": data.get("seed"),
             "values_only": bool(data.get("values_only", False)),
             "relaxed_scratch": data.get("relaxed_scratch"),
+            # Absent in legacy files: read as frame-preserving (MemoryContract.from_record).
+            "memory_contract": data.get("memory_contract"),
         }
     else:
         raw = data
@@ -688,11 +788,13 @@ def simulator_scratch_size(scratch_size, max_addr):
 
 
 def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, values_only=True,
-                        relaxed_scratch_size=None):
+                        relaxed_scratch_size=None, memory_contract=None):
     """Save instruction list and problem params to JSON so --validate-only uses same params.
 
     relaxed_scratch_size: for a relaxed-scratch build, the scratch words the simulator needs;
-    the file is then marked as not valid on the machine and --validate-only uses that size."""
+    the file is then marked as not valid on the machine and --validate-only uses that size.
+    memory_contract: the build's MemoryContract or spec (None: frame-preserving, as for legacy files);
+    written only when it is not frame-preserving."""
     serializable = []
     for bundle in instrs:
         sb = {}
@@ -707,6 +809,13 @@ def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, v
         "values_only": bool(values_only),
         "instrs": serializable,
     }
+    # Only a non-default contract is written: a file without the field reads as frame-preserving,
+    # so every default kernel stays byte-identical to the files saved before the field existed.
+    # The observation field duplicates execution_contract here and is not what decides it.
+    contract = MemoryContract.parse(memory_contract)
+    if dataclasses.replace(contract, observation="final") != MemoryContract.parse(None):
+        payload = {**{k: v for k, v in payload.items() if k != "instrs"}, "memory_contract": contract.to_json(),
+                   "instrs": serializable}
     if relaxed_scratch_size is not None:
         payload["relaxed_scratch"] = {
             "valid_on_machine": False,
@@ -718,7 +827,7 @@ def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, v
         json.dump(payload, f, indent=2)
 
 
-def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, values_only=None):
+def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, values_only=None, memory_contract=None):
     """Load kernel from JSON and run validation only (no build). Uses params from file if saved."""
     print(f"Loading kernel from {kernel_path}...")
     instrs, saved_params = load_kernel_from_json(kernel_path)
@@ -738,14 +847,75 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
     if relaxed:
         scratch_size = int(relaxed["scratch_size"])
         print(f"  RELAXED-SCRATCH kernel (not valid on the machine): simulating with {scratch_size} scratch words")
+    # The kernel's saved preconditions always apply (they carry the values it was built for); an
+    # explicit contract replaces the region rules, adds preconditions of its own, and must agree
+    # with the saved ones. Preconditions still without a value take the validated shape's. A saved
+    # precondition always carries the value it was built for: builds never write a null, so a null
+    # in a file is refused rather than filled from the shape being validated.
+    saved_contract = MemoryContract.from_record(saved_params)
+    unvalued = [name for name, value in saved_contract.preconditions if value is None]
+    if unvalued:
+        print(f"\nREFUSED - the saved kernel declares preconditions without values: {', '.join(unvalued)}")
+        return 1
+    try:
+        contract = saved_contract if memory_contract is None else \
+            MemoryContract.parse(memory_contract).with_declared(saved_contract)
+        contract = contract.resolve_missing(problem_shape(forest_height, batch_size, rounds))
+    except ValueError as exc:
+        print(f"\nREFUSED - {exc}")
+        return 1
+    if refuse_on_preconditions(contract, forest_height, batch_size, rounds, seed):
+        return 1
     print("\nValidating against reference kernel...")
     correct = validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only=values_only,
                               scratch_size=scratch_size)
-    if correct:
-        print(f"  {passed_message(values_only)}")
-        return 0
-    print("  FAILED - kernel produces incorrect output")
-    return 1
+    if not correct:
+        print("  FAILED - kernel produces incorrect output")
+        return 1
+    print(f"  {passed_message(values_only)}")
+    if not check_memory_contract(instrs, contract, forest_height, batch_size, rounds, seed,
+                                 values_only=values_only, scratch_size=scratch_size):
+        return 1
+    return 0
+
+
+def refuse_on_preconditions(contract, forest_height, batch_size, rounds, seed):
+    """True (after printing why) when a sampled validation entry violates a precondition the kernel
+    declares: the kernel is specialised to its declared input and is not run on another."""
+    refusals = precondition_refusals(contract, shape=problem_shape(forest_height, batch_size, rounds),
+                                     seeds=tuple(dict.fromkeys((seed, 9241))))
+    if not refusals:
+        return False
+    print(f"\nREFUSED - the kernel declares preconditions ({', '.join(n for n, _ in contract.preconditions)}) "
+          f"that these inputs violate; it is not run:")
+    for message in refusals:
+        print(f"  !! {message}")
+    return True
+
+
+def check_memory_contract(instrs, contract, forest_height, batch_size, rounds, seed, *, values_only=True,
+                          scratch_size=None):
+    """Enforce the memory contract (solver/memory_contract): run the kernel on every layout the
+    contract names, on the validation seed and 9241, and check every region's rule (preserved
+    regions against the entry, outputs against reference_kernel2). Prints the regions the kernel
+    changed and the presets it satisfies, so "graded only" is measured. Sampled: the executed
+    paths of these inputs, not a proof for every input."""
+    contract = observe_indices(contract, values_only)
+    seeds = tuple(dict.fromkeys((seed, 9241)))
+    report = run_and_check(instrs, contract, shape=problem_shape(forest_height, batch_size, rounds),
+                           seeds=seeds, scratch_size=scratch_size)
+    print(f"\nMemory contract {contract.name} (preserved: {', '.join(contract.preserved_regions()) or 'none'}; "
+          f"compared: {', '.join(contract.output_regions())}):")
+    print(f"  regions: {format_effects(report)}")
+    print(f"  satisfies: {', '.join(report['satisfies']) or 'no preset'}")
+    if report["ok"]:
+        print(f"  PASSED - memory contract {contract.name} holds on {len(report['samples'])} samples "
+              f"({len(contract.layouts)} layouts x {len(seeds)} seeds; sampled, not all inputs)")
+        return True
+    for problem in report["violations"]:
+        print(f"  !! {problem}")
+    print(f"  FAILED - memory contract {contract.name}")
+    return False
 
 
 def validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only=True, scratch_size=None):
@@ -781,21 +951,10 @@ def validate_kernel(instrs, forest_height, batch_size, rounds, seed, values_only
 
     try:
         run_bounded(machine)
-    except Exception as e:
+    except Exception:
         # Print last few cycles for debug
         print(f"\nCrash at cycle {machine.cycle}, core 0 pc={machine.cores[0].pc}")
         print(f"Last instruction: {instrs[machine.cores[0].pc - 1] if machine.cores[0].pc > 0 else 'N/A'}")
-        raise
-    except IndexError as e:
-        print(f"\nIndexError details: {e}")
-        print(f"  mem_write entries: {len(machine.mem_write) if hasattr(machine, 'mem_write') else 'N/A'}")
-        print(f"  mem length: {len(machine.mem)}")
-        if hasattr(machine, 'mem_write'):
-            for addr, val in machine.mem_write.items():
-                if addr >= len(machine.mem):
-                    print(f"  OUT OF RANGE: addr={addr}, val={val}")
-                else:
-                    print(f"  addr={addr}, val={val}")
         raise
 
     # The headline count is computed from the bundles (simulator_cycles); it must equal what the

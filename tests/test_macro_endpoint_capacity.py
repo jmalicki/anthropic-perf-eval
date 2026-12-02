@@ -12,8 +12,7 @@ def test_strict_reader_excludes_last_bundle_and_store_ports_limit_penultimate():
 
 
 def test_free_reader_proves_order_and_gives_no_store_credit():
-    report = inspect({"a": "alu", "future scratch reader": "free"},
-                     {("a", "future scratch reader")}, windows=2)
+    report = inspect({"a": "alu", "future scratch reader": "free"}, {("a", "future scratch reader")}, windows=2)
     assert report["start_eligible_arithmetic"] == 1
     assert report["end_eligible_arithmetic"] == 0
     assert report["suffix"][1]["modeled_max_upper_bound"] == 1

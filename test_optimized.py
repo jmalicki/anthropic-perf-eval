@@ -6,9 +6,7 @@ Test the optimized kernel against baseline.
 import argparse
 import random
 import time
-from problem import (
-    Machine, Tree, Input, build_mem_image, reference_kernel2, N_CORES, DebugInfo
-)
+from problem import Machine, Tree, Input, build_mem_image, reference_kernel2, N_CORES, DebugInfo
 
 BASELINE = 147734
 
@@ -45,9 +43,13 @@ def test_optimized_kernel(
     if use_rust_builder:
         # Use Rust SSA kernel builder directly (same as KernelBuilder, explicit path)
         import scheduler_rs
+
         print("Using Rust SSA kernel builder (build_tick_tock_kernel_ssa)...")
         instrs, _stats = scheduler_rs.build_tick_tock_kernel_ssa(
-            forest.height, len(forest.values), len(inp.indices), rounds,
+            forest.height,
+            len(forest.values),
+            len(inp.indices),
+            rounds,
             values_only=True,
             enable_valu_shift=False,
             verbose=True,
@@ -58,6 +60,7 @@ def test_optimized_kernel(
     else:
         # Default: KernelBuilder (SSA Rust path via Python wrapper)
         from solver.kernel_builder import KernelBuilder
+
         kb = KernelBuilder()
         kb.build_kernel(forest.height, len(forest.values), len(inp.indices), rounds)
 
@@ -85,8 +88,7 @@ def test_optimized_kernel(
     inp_values_p = ref_mem[6]
 
     values_correct = (
-        machine.mem[inp_values_p : inp_values_p + batch_size]
-        == ref_mem[inp_values_p : inp_values_p + batch_size]
+        machine.mem[inp_values_p : inp_values_p + batch_size] == ref_mem[inp_values_p : inp_values_p + batch_size]
     )
 
     print(f"CYCLES: {machine.cycle}")
@@ -105,8 +107,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Test optimized kernel")
 
     # Kernel builder selection
-    parser.add_argument("--rust-builder", action="store_true",
-                       help="Use Rust SSA kernel builder directly (default: KernelBuilder = same SSA path)")
+    parser.add_argument(
+        "--rust-builder",
+        action="store_true",
+        help="Use Rust SSA kernel builder directly (default: KernelBuilder = same SSA path)",
+    )
 
     # Problem parameters
     parser.add_argument("--forest-height", type=int, default=10)
@@ -126,6 +131,6 @@ if __name__ == "__main__":
         use_rust_builder=args.rust_builder,
     )
     if correct:
-        print(f"\n✓ Test passed with {cycles} cycles ({BASELINE/cycles:.1f}x speedup)")
+        print(f"\n✓ Test passed with {cycles} cycles ({BASELINE / cycles:.1f}x speedup)")
     else:
-        print(f"\n✗ Test failed - results incorrect")
+        print("\n✗ Test failed - results incorrect")

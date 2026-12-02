@@ -7,7 +7,16 @@ import pytest
 from scripts.public_kernel_archive import canonical, sha256
 from scripts.research.public_880_frame import load_donor
 from scripts.research.frozen_hash_band import (
-    MASK, _geometry, bind, discover, install, main, scalar_eval, spec, study, verify_recorded_plan,
+    MASK,
+    _geometry,
+    bind,
+    discover,
+    install,
+    main,
+    scalar_eval,
+    spec,
+    study,
+    verify_recorded_plan,
 )
 from upstream.tests import frozen_problem as machine
 
@@ -22,7 +31,8 @@ def test_every_spec_association_against_frozen_hash():
                 state = {"input": x}
                 for name, (op, *args) in nodes.items():
                     state[name] = scalar_eval(
-                        op, [state[arg] if isinstance(arg, str) else arg for arg in args],
+                        op,
+                        [state[arg] if isinstance(arg, str) else arg for arg in args],
                     )
                 true = machine.myhash(x)
                 if mode == "fused-child":
@@ -55,8 +65,9 @@ def test_frozen_hash_compile_and_negative_mutations(public_tape):
     _, proof = install(public_tape, index, owners, inputs, specs, plan, donor_associations=associations)
     assert proof["proved_generated_words"] == 88
 
-    scalar_fma = [(pc, "alu" if slot[0] == "multiply_add" else engine, slot, node, lane)
-                  for pc, engine, slot, node, lane in plan]
+    scalar_fma = [
+        (pc, "alu" if slot[0] == "multiply_add" else engine, slot, node, lane) for pc, engine, slot, node, lane in plan
+    ]
     with pytest.raises(ValueError, match="multiply_add requires the vector engine"):
         install(public_tape, index, owners, inputs, specs, scalar_fma, donor_associations=associations)
 
@@ -85,8 +96,7 @@ def test_true_output_and_predicate_taps(public_tape):
 @pytest.mark.deep
 def test_coupled_packet_output_is_an_internal_hash_version(public_tape):
     group = (3, 0)
-    report, witness = study(public_tape, {group}, 8, 2, split_scalar=True,
-                            unaligned=True, coupled={group})
+    report, witness = study(public_tape, {group}, 8, 2, split_scalar=True, unaligned=True, coupled={group})
     assert witness is not None
     assert report["emitted"] == {"alu": 8, "valu": 11}
     ports = report["solver_owned_prehash"]
@@ -105,11 +115,10 @@ def test_coupled_packet_output_is_an_internal_hash_version(public_tape):
 @pytest.mark.deep
 def test_generated_lazy_state_links_adjacent_packet_hashes(public_tape):
     selected = {(3, 0), (4, 0)}
-    report, witness = study(public_tape, selected, 8, 2, split_scalar=True,
-                            unaligned=True, coupled=selected)
+    report, witness = study(public_tape, selected, 8, 2, split_scalar=True, unaligned=True, coupled=selected)
     assert witness is not None
     assert len(report["solver_owned_prehash"]) == 16
-    link, = report["generated_cross_band_inputs"]
+    (link,) = report["generated_cross_band_inputs"]
     assert link["producer"] == (3, 0)
     assert link["consumer"] == (4, 0)
     assert link["role"] == "state"
@@ -129,6 +138,7 @@ def test_all_depth_census_distinguishes_live_tail_modes(public_tape):
     assert by_group[3, 2]["unpin_eligible_prehash_lanes"] == 7
     assert by_group[4, 20]["unpin_eligible_prehash_lanes"] == 6
 
+
 def test_recorded_plan_rejects_changing_an_exported_head(public_tape):
     report = {
         "parent_sha256": sha256(canonical(public_tape)),
@@ -147,11 +157,21 @@ def test_rebinds_an_alternate_donor_head_association(public_tape):
     groups, modes, associations = discover(public_tape, selected)
     index, owners, inputs, constants = bind(public_tape, groups, modes, associations)
     specs = {band: spec(mode, 0) for band, mode in modes.items()}
-    result, plan = _geometry(index, owners, inputs, constants, groups, specs, 0, 8,
-                             donor_associations=associations, split_scalar=True, unaligned=True)
+    result, plan = _geometry(
+        index,
+        owners,
+        inputs,
+        constants,
+        groups,
+        specs,
+        0,
+        8,
+        donor_associations=associations,
+        split_scalar=True,
+        unaligned=True,
+    )
     assert result["status"] == "OPTIMAL"
-    alternate, _ = install(public_tape, index, owners, inputs, specs, plan,
-                           donor_associations=associations)
+    alternate, _ = install(public_tape, index, owners, inputs, specs, plan, donor_associations=associations)
     groups, modes, associations = discover(alternate, selected)
     assert associations == {band: 0 for band in selected}
     bind(alternate, groups, modes, associations)
@@ -159,8 +179,9 @@ def test_rebinds_an_alternate_donor_head_association(public_tape):
 
 @pytest.mark.parametrize("cases", ["0", "-1"])
 def test_cli_rejects_nonpositive_replay_count(monkeypatch, capsys, cases):
-    monkeypatch.setattr("sys.argv", ["frozen_hash_band", "--kernel", "unused.json",
-                                   "--band", "3", "0", "--cases", cases])
+    monkeypatch.setattr(
+        "sys.argv", ["frozen_hash_band", "--kernel", "unused.json", "--band", "3", "0", "--cases", cases]
+    )
     with pytest.raises(SystemExit) as error:
         main()
     assert error.value.code == 2

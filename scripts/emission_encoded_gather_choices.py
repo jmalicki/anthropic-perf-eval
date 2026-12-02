@@ -1,4 +1,5 @@
 """Compare materialized raw and C5-adjusted gather representations for one heap level."""
+
 import argparse
 import json
 import multiprocessing
@@ -23,6 +24,7 @@ def unplaced_graph(args, path):
 def search(rows, options, depth, work, forest_height, budget=2):
     """Hold every other choice fixed, rediscover packet identities, and score the feasible forks."""
     import scheduler_rs
+
     if not 0 < depth <= forest_height or 1 << depth < 8:
         raise ValueError("comparison needs a complete nonroot heap level with at least one vector")
     batch = 8 * len(rows[0])
@@ -39,8 +41,11 @@ def search(rows, options, depth, work, forest_height, budget=2):
     common = dict(options)
     source_depth = common.pop("encoded_gather_depth", None)
     source_tree = common.pop("encoded_gather_in_place", False)
-    choices = {"raw": {}, "values": {"encoded_gather_depth": depth},
-               "tree": {"encoded_gather_depth": depth, "encoded_gather_in_place": True}}
+    choices = {
+        "raw": {},
+        "values": {"encoded_gather_depth": depth},
+        "tree": {"encoded_gather_depth": depth, "encoded_gather_in_place": True},
+    }
     if source_depth is None:
         seed_label = "raw"
     elif source_depth == depth:
@@ -64,8 +69,9 @@ def search(rows, options, depth, work, forest_height, budget=2):
             results.append({"encoding": name, "refused": "adjusted table exceeds the values allocation"})
             continue
         trial = dict(common, **choices[name])
-        args = dict(trial, batch_size=batch, forest_height=forest_height, rounds=rounds,
-                    emission_plan=rows, verbose=False)
+        args = dict(
+            trial, batch_size=batch, forest_height=forest_height, rounds=rounds, emission_plan=rows, verbose=False
+        )
         if forms:
             discovery = work / f"{name}.discovery.ssa.json"
             discovery_args = dict(args, address_forms={})
@@ -109,6 +115,7 @@ def search(rows, options, depth, work, forest_height, budget=2):
             if is_seed:
                 seed_ssa = graph
                 from scripts.encoded_gather_providers import discover, rank
+
                 unplaced = unplaced_graph(args, work / "seed.unplaced.json")
                 problem, selection = discover(unplaced, unplaced["raw_gather_consumers"], depth, batch, seed_label)
                 if problem is None:
@@ -119,8 +126,9 @@ def search(rows, options, depth, work, forest_height, budget=2):
                         selection.update(pool.apply(rank, (problem, seed_label, budget)))
                     queue.extend(selection["selected"])
             else:
-                comparisons = check_temporal_equivalence(seed_ssa, graph, values_only=values_only,
-                                                         shape=(rounds, batch, forest_height))
+                comparisons = check_temporal_equivalence(
+                    seed_ssa, graph, values_only=values_only, shape=(rounds, batch, forest_height)
+                )
                 frame = [comparison.verdict for comparison in comparisons]
                 if any(not comparison.ok for comparison in comparisons):
                     results.append({"encoding": name, "temporal_frame": frame})
@@ -131,15 +139,25 @@ def search(rows, options, depth, work, forest_height, budget=2):
                 raise
             results.append({"encoding": name, "unresolved": str(exc)})
             continue
-        record = {"encoding": name, **score, "peak": stats["peak_live"],
-                  "slots": {e: sum(len(bundle.get(e, ())) for bundle in ins)
-                            for e in ("alu", "valu", "load", "store", "flow")},
-                  "packet_banks": dict(stats["transform_sites"]).get("packet-grandchild-bank", 0)}
+        record = {
+            "encoding": name,
+            **score,
+            "peak": stats["peak_live"],
+            "slots": {
+                e: sum(len(bundle.get(e, ())) for bundle in ins) for e in ("alu", "valu", "load", "store", "flow")
+            },
+            "packet_banks": dict(stats["transform_sites"]).get("packet-grandchild-bank", 0),
+        }
         results.append(record)
         if best_score is None or record["cycles"] < best_score:
             best_score, winner = record["cycles"], trial
-    return winner, {"depth": depth, "seed_cycles": results[0]["cycles"], "best_cycles": best_score,
-                    "encodings": results, "provider_model": selection}
+    return winner, {
+        "depth": depth,
+        "seed_cycles": results[0]["cycles"],
+        "best_cycles": best_score,
+        "encodings": results,
+        "provider_model": selection,
+    }
 
 
 def main():
@@ -148,8 +166,9 @@ def main():
     ap.add_argument("--depth", required=True, type=int)
     ap.add_argument("--budget", type=int, default=2, help="maximum nonseed covers to materialize")
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--address-seed", type=Path,
-                    help="use an independently graded seed's address map and execution contract")
+    ap.add_argument(
+        "--address-seed", type=Path, help="use an independently graded seed's address map and execution contract"
+    )
     args = ap.parse_args()
     plan = json.loads(args.plan.read_text())
     options = dict(plan["build_options"])

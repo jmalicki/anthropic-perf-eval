@@ -9,6 +9,7 @@ scratch budget (docs/STALL_DEADLOCK.md). 16-round greedy builds take about a sec
   approximate.)
 - With 20 groups in flight each plan builds within the budget (proved and validated).
 """
+
 import json
 import os
 import sys
@@ -26,10 +27,21 @@ from solver.emission_plan import expand_plan, load_plan  # noqa: E402
 from verification.kernel_dataflow import check  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-JUDGE = dict(use_greedy=True, values_only=False, greedy_barriers="none", greedy_priority="wavefront", greedy_split_shift=True,
-             greedy_load_priority="final-last", greedy_groups_in_flight=32, greedy_stagger_cycles=9,
-             merge_hash_stages=True, index_form="mirrored", select_bit_source="path",
-             greedy_budget_force="stall", pressure_inflation_threshold=0.98)
+JUDGE = dict(
+    use_greedy=True,
+    values_only=False,
+    greedy_barriers="none",
+    greedy_priority="wavefront",
+    greedy_split_shift=True,
+    greedy_load_priority="final-last",
+    greedy_groups_in_flight=32,
+    greedy_stagger_cycles=9,
+    merge_hash_stages=True,
+    index_form="mirrored",
+    select_bit_source="path",
+    greedy_budget_force="stall",
+    pressure_inflation_threshold=0.98,
+)
 PLANS = {"floor10": 1394, "gm6": 1159, "gm14": 1281}  # cycles with 20 groups in flight
 
 
@@ -62,8 +74,9 @@ def test_fewer_groups_in_flight_builds_within_budget(name, cycles, monkeypatch):
         # A regression to a failed build must not write scheduler_output_error.json to the cwd.
         monkeypatch.setenv("SCHEDULER_EXPORT_ON_ERROR_PATH", os.path.join(tmp, "error.json"))
         path = os.path.join(tmp, "sched.json")
-        instrs, stats = build_kernel_with_args(emission_plan=rows(name), verbose=False, output_json=path,
-                                               **dict(JUDGE, greedy_groups_in_flight=20))
+        instrs, stats = build_kernel_with_args(
+            emission_plan=rows(name), verbose=False, output_json=path, **dict(JUDGE, greedy_groups_in_flight=20)
+        )
         with open(path) as f:
             sched = json.load(f)
     instrs = json.loads(json.dumps(list(instrs)))
@@ -76,18 +89,38 @@ def test_nested_inflation_blockers_are_not_counted_as_budget_blockers():
     """A reader blocked behind an inflation-deferred op ("inflation (deferred this cycle)"
     nested in "blocked on op ...") is bucketed as inflation, not as a budget-deferred op.
     Before the fix the generic "deferred" substring matched first."""
+
     def op(i, dest=None, srcs=(), deps=(), cycle=-1):
-        return {"id": i, "opcode": "+", "engine": "valu", "dest": dest, "cycle": cycle, "dep_ids": list(deps),
-                "srcs": [{"VReg": {"id": s, "width": "vector"}} for s in srcs], "source_info": {}}
-    sched = {"ssa_ops": [
-        op(1, "v1_v", cycle=0), op(2, "v2_v", cycle=0),
-        op(3, "v3_v"),                       # inflation-deferred
-        op(4, "v4_v", srcs=[1], deps=[3]),   # reads v1, waits on op 3
-        op(5, "v5_v"),                       # budget-deferred
-        op(6, "v6_v", srcs=[2], deps=[5]),   # reads v2, waits on op 5
-    ]}
-    state = {"cycle": 5, "live_words": 16, "budget": 16, "slots": {},
-             "live": [{"vreg": 1, "words": 8, "remaining_users": 1}, {"vreg": 2, "words": 8, "remaining_users": 1}],
-             "budget_deferred": [{"id": 5, "reason": "budget"}], "inflation_deferred": [3], "heap": []}
+        return {
+            "id": i,
+            "opcode": "+",
+            "engine": "valu",
+            "dest": dest,
+            "cycle": cycle,
+            "dep_ids": list(deps),
+            "srcs": [{"VReg": {"id": s, "width": "vector"}} for s in srcs],
+            "source_info": {},
+        }
+
+    sched = {
+        "ssa_ops": [
+            op(1, "v1_v", cycle=0),
+            op(2, "v2_v", cycle=0),
+            op(3, "v3_v"),  # inflation-deferred
+            op(4, "v4_v", srcs=[1], deps=[3]),  # reads v1, waits on op 3
+            op(5, "v5_v"),  # budget-deferred
+            op(6, "v6_v", srcs=[2], deps=[5]),  # reads v2, waits on op 5
+        ]
+    }
+    state = {
+        "cycle": 5,
+        "live_words": 16,
+        "budget": 16,
+        "slots": {},
+        "live": [{"vreg": 1, "words": 8, "remaining_users": 1}, {"vreg": 2, "words": 8, "remaining_users": 1}],
+        "budget_deferred": [{"id": 5, "reason": "budget"}],
+        "inflation_deferred": [3],
+        "heap": [],
+    }
     kinds = sd.analyse(state, sched)["words_by_first_reader_state"]
     assert kinds == {"blocked behind an inflation-deferred op": 8, "blocked behind a deferred op": 8}, kinds

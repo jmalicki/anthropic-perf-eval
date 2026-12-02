@@ -228,7 +228,7 @@ pub struct OpLiveness<'a> {
 impl LivenessDef for OpLiveness<'_> {
     fn dest_write_interval(&self, op: &SsaOp, ctx: &LivenessContext<'_>) -> Option<(i32, i32)> {
         op.dest?; // only called when dest is some; return type allows None for consistency
-        // SelectChoice FMA (no delta): FMA writes at cycle+1
+                  // SelectChoice FMA (no delta): FMA writes at cycle+1
         let (first, last) = if op.opcode == Opcode::SelectChoice
             && ctx.select_fma_ops.contains(&op.id)
             && op.sub_temp_vreg.is_some()
@@ -268,10 +268,7 @@ impl LivenessUse for OpLiveness<'_> {
         // and its live interval must extend to cycle+1. Previously we skipped index 1 (true_val),
         // which caused use-def violations when the schedule placed SelectChoice at a cycle not
         // covered by true_val's interval (e.g. interval [8,8] vs read at cycle 20).
-        if op.opcode == Opcode::SelectChoice
-            && ctx.select_fma_ops.contains(&op.id)
-            && op.srcs.len() >= 3
-        {
+        if op.opcode == Opcode::SelectChoice && ctx.select_fma_ops.contains(&op.id) && op.srcs.len() >= 3 {
             let read_at = op.cycle + 1;
             for src in &op.srcs {
                 if let Operand::VReg(v) = src {
@@ -355,7 +352,9 @@ pub fn compute_live_intervals(
         if cycles.len() != VLEN {
             return Err(format!(
                 "BUG: shifted VALU op {} has shifted_alu_cycles len {} (expected {})",
-                op_id, cycles.len(), VLEN
+                op_id,
+                cycles.len(),
+                VLEN
             ));
         }
     }
@@ -386,10 +385,7 @@ pub fn compute_live_intervals(
     // Second pass: extend end to last READ cycle (LivenessUse).
     for op in ops {
         if debug && op.opcode == Opcode::Vstore {
-            eprintln!(
-                "[DEBUG compute_live_intervals] vstore op id={} cycle={} srcs={:?}",
-                op.id, op.cycle, op.srcs
-            );
+            eprintln!("[DEBUG compute_live_intervals] vstore op id={} cycle={} srcs={:?}", op.id, op.cycle, op.srcs);
         }
 
         let op_liv = OpLiveness { op, ctx: &ctx };
@@ -420,10 +416,7 @@ pub fn compute_live_intervals(
                     );
                 }
             } else if debug && op.opcode == Opcode::Vstore {
-                eprintln!(
-                    "  WARNING: VReg {:?} read by vstore but not in intervals!",
-                    vreg
-                );
+                eprintln!("  WARNING: VReg {:?} read by vstore but not in intervals!", vreg);
             }
         }
     }
@@ -432,19 +425,13 @@ pub fn compute_live_intervals(
     // When a ConstChoice op uses AluDerive (e.g., C = A + B), the lowered instruction
     // reads from A's and B's addresses at C's cycle. These reads aren't in the SSA graph
     // (ConstChoice has no VReg srcs), so we must extend A's and B's intervals explicitly.
-    let id_to_info: HashMap<usize, (usize, Option<VReg>)> = ops
-        .iter()
-        .enumerate()
-        .map(|(i, op)| (op.id, (i, op.dest)))
-        .collect();
+    let id_to_info: HashMap<usize, (usize, Option<VReg>)> =
+        ops.iter().enumerate().map(|(i, op)| (op.id, (i, op.dest))).collect();
 
     for (&derive_op_id, info) in &config.const_alu_derive_ops {
         let left_op_id = info.left_op_id;
         let right_op_id = info.right_op_id;
-        let derive_cycle = id_to_info
-            .get(&derive_op_id)
-            .map(|&(i, _)| ops[i].cycle)
-            .unwrap_or(-1);
+        let derive_cycle = id_to_info.get(&derive_op_id).map(|&(i, _)| ops[i].cycle).unwrap_or(-1);
         if derive_cycle < 0 {
             continue;
         }
@@ -482,10 +469,7 @@ pub fn compute_live_intervals(
     // Only extend when the VReg is never read: if it is read at the same cycle as def ([C, C]),
     // we must not extend, so that two such VRegs (e.g. two vstore value sources at cycle C)
     // remain distinct for allocation and get different addresses.
-    let used_vregs: HashSet<VReg> = ops
-        .iter()
-        .flat_map(|op| op.srcs.iter().filter_map(|s| s.as_vreg()))
-        .collect();
+    let used_vregs: HashSet<VReg> = ops.iter().flat_map(|op| op.srcs.iter().filter_map(|s| s.as_vreg())).collect();
     for (vreg, interval) in intervals.iter_mut() {
         if interval.start == interval.end && !used_vregs.contains(vreg) {
             // Dead VReg: written but never read. Extend by 1 to prevent
@@ -525,10 +509,7 @@ pub fn compute_live_intervals(
     for op in ops {
         let op_liv = OpLiveness { op, ctx: &ctx };
         for (vreg, read_cycle) in op_liv.use_cycles(op, &ctx) {
-            max_read_cycle
-                .entry(vreg)
-                .and_modify(|c| *c = (*c).max(read_cycle))
-                .or_insert(read_cycle);
+            max_read_cycle.entry(vreg).and_modify(|c| *c = (*c).max(read_cycle)).or_insert(read_cycle);
         }
     }
     let reserved = |vreg: &VReg| config.zero_vreg == Some(*vreg) || config.fixed_vregs.contains_key(vreg);
@@ -538,14 +519,8 @@ pub fn compute_live_intervals(
         let existing_end = intervals.get(group_vreg).map(|i| i.end);
 
         // Lane intervals (present for write groups, absent for read groups)
-        let lane_start = lane_vregs
-                .iter()
-                .filter_map(|lv| intervals.get(lv).map(|i| i.start))
-            .min();
-        let lane_end = lane_vregs
-                .iter()
-                .filter_map(|lv| intervals.get(lv).map(|i| i.end))
-            .max();
+        let lane_start = lane_vregs.iter().filter_map(|lv| intervals.get(lv).map(|i| i.start)).min();
+        let lane_end = lane_vregs.iter().filter_map(|lv| intervals.get(lv).map(|i| i.end)).max();
 
         // Consumer reads of the group alias VReg (ops that use the vector group or hold
         // it through `keep_live`)
@@ -553,34 +528,29 @@ pub fn compute_live_intervals(
 
         // Lane VReg uses: ops that read any lane VReg directly or hold one through `keep_live`.
         // Critical for read groups where lane VRegs have no intervals.
-        let lane_use_end = lane_vregs
-            .iter()
-            .filter_map(|lv| max_read_cycle.get(lv).copied())
-            .max();
+        let lane_use_end = lane_vregs.iter().filter_map(|lv| max_read_cycle.get(lv).copied()).max();
 
         // A rewrite can leave aliases in the group map after DCE removes all
         // their producers and consumers. They occupy no scratch.
-        if existing_start.is_none() && lane_start.is_none()
-            && consumer_end.is_none() && lane_use_end.is_none()
-            && !reserved(group_vreg) && !lane_vregs.iter().any(reserved)
+        if existing_start.is_none()
+            && lane_start.is_none()
+            && consumer_end.is_none()
+            && lane_use_end.is_none()
+            && !reserved(group_vreg)
+            && !lane_vregs.iter().any(reserved)
         {
             continue;
         }
 
         // Combine all sources for start and end
-        let start = [lane_start, existing_start]
-                .iter()
-                .flatten()
-                .copied()
-                .min()
-            .unwrap_or(0);
+        let start = [lane_start, existing_start].iter().flatten().copied().min().unwrap_or(0);
 
         let end = [lane_end, consumer_end, lane_use_end, existing_end]
-                .iter()
-                .flatten()
-                .copied()
-                .max()
-                .unwrap_or(start)
+            .iter()
+            .flatten()
+            .copied()
+            .max()
+            .unwrap_or(start)
             .max(start + 1);
 
         intervals.insert(*group_vreg, LiveInterval::new(start, end));
@@ -600,12 +570,7 @@ pub fn compute_live_intervals(
 
     // Include zero_vreg so peak_live counts the reserved slot (total capacity = budget including zero)
     if let Some(zero) = config.zero_vreg {
-        let max_cycle = ops
-            .iter()
-            .filter(|op| op.cycle >= 0)
-            .map(|op| op.cycle)
-            .max()
-            .unwrap_or(0);
+        let max_cycle = ops.iter().filter(|op| op.cycle >= 0).map(|op| op.cycle).max().unwrap_or(0);
         intervals.insert(zero, LiveInterval::new(0, max_cycle));
     }
 
@@ -632,10 +597,7 @@ pub fn compute_live_intervals(
     for op in ops {
         let op_liv = OpLiveness { op, ctx: &ctx };
         for (vreg, read_cycle) in op_liv.use_cycles(op, &ctx) {
-            max_consumer_cycle
-                .entry(vreg)
-                .and_modify(|m| *m = (*m).max(read_cycle))
-                .or_insert(read_cycle);
+            max_consumer_cycle.entry(vreg).and_modify(|m| *m = (*m).max(read_cycle)).or_insert(read_cycle);
         }
     }
     for (vreg, interval) in &intervals {
@@ -663,8 +625,7 @@ pub fn compute_live_intervals(
 /// the ops, multi-cycle writes (`last_write_cycles`) are not seen here; `PoolPeaks::words`
 /// from `assign_addresses` includes them.
 pub fn compute_peak_liveness(intervals: &HashMap<VReg, LiveInterval>) -> usize {
-    let spans: HashMap<VReg, (i64, i64)> =
-        intervals.iter().map(|(v, iv)| (*v, interval_span(iv))).collect();
+    let spans: HashMap<VReg, (i64, i64)> = intervals.iter().map(|(v, iv)| (*v, interval_span(iv))).collect();
     compute_pool_peaks(&spans, &HashMap::new()).words
 }
 
@@ -682,11 +643,12 @@ pub fn compute_peak_liveness(intervals: &HashMap<VReg, LiveInterval>) -> usize {
 /// - A point interval `[c, c]` holds its words for the whole of cycle `c`: `[2c, 2c + 1]`.
 ///
 /// Two values may share an address iff their spans are disjoint. This reproduces every rule of
-/// the expiry loop in `assign_addresses`: a value read at `c` may hand its address to one written
-/// at `c` (`2c < 2c + 1`); a point interval at `c` conflicts with anything read or written at
-/// `c`; two values written at the same cycle always conflict (the `addrs_written_this_cycle`
-/// rule). An interval with `end < start` (a precedence bug reported elsewhere) is treated as the
-/// point interval at `start`, which only makes it conflict with more values.
+/// the one-pass allocator's expiry loop (replaced by the two-pass allocator, commit 3a47ccbb): a
+/// value read at `c` may hand its address to one written at `c` (`2c < 2c + 1`); a point interval
+/// at `c` conflicts with anything read or written at `c`; two values written at the same cycle
+/// always conflict (that loop's per-cycle `addrs_written_this_cycle` set). An interval with
+/// `end < start` (a precedence bug reported elsewhere) is treated as the point interval at
+/// `start`, which only makes it conflict with more values.
 ///
 /// # Arguments
 /// * `interval` - Live interval `[start, end]` from `compute_live_intervals`
@@ -861,11 +823,7 @@ pub fn last_write_cycles(ops: &[SsaOp], config: &AddressAssignConfig) -> HashMap
             })
             .or_insert((first, last));
     }
-    first_last
-        .into_iter()
-        .filter(|(_, (f, l))| l > f)
-        .map(|(v, (_, l))| (v, l))
-        .collect()
+    first_last.into_iter().filter(|(_, (f, l))| l > f).map(|(v, (_, l))| (v, l)).collect()
 }
 
 /// Peak liveness by pool of the values the allocator places (fixed VRegs excluded), under the
@@ -879,10 +837,7 @@ pub fn last_write_cycles(ops: &[SsaOp], config: &AddressAssignConfig) -> HashMap
 ///
 /// # Returns
 /// `PoolPeaks` for the remaining values.
-pub fn compute_pool_peaks(
-    spans: &HashMap<VReg, (i64, i64)>,
-    fixed_vregs: &HashMap<VReg, i64>,
-) -> PoolPeaks {
+pub fn compute_pool_peaks(spans: &HashMap<VReg, (i64, i64)>, fixed_vregs: &HashMap<VReg, i64>) -> PoolPeaks {
     pool_peaks_with_windows(spans, fixed_vregs, &[])
 }
 
@@ -976,8 +931,7 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
     }
 
     let mut spans = compute_value_spans(&intervals, &last_write_cycles(ops, config));
-    let selects = packet_select::selections(ops)
-        .map(PacketSelect::parse).collect::<Result<Vec<_>, _>>()?;
+    let selects = packet_select::selections(ops).map(PacketSelect::parse).collect::<Result<Vec<_>, _>>()?;
     let mut windows = Vec::new();
     if !selects.is_empty() {
         for (source, target, kind) in packet_select::scratch_edges(ops, &config.vector_group_lanes)? {
@@ -992,8 +946,8 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
             let mut lo = i64::MAX;
             let mut hi = i64::MIN;
             for packet in select.packets {
-                let (start, end) = spans.remove(&packet)
-                    .ok_or_else(|| format!("missing scratch span for packet {:?}", packet))?;
+                let (start, end) =
+                    spans.remove(&packet).ok_or_else(|| format!("missing scratch span for packet {:?}", packet))?;
                 lo = lo.min(start);
                 hi = hi.max(end);
             }
@@ -1047,18 +1001,18 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
                     "[DEBUG assign_addresses] Vector group {:?} base={}, lanes: {:?}",
                     group_vreg,
                     base_addr,
-                    lane_vregs.iter().enumerate().map(|(i, lv)| format!("{:?}={}", lv, base_addr + i as i64)).collect::<Vec<_>>()
+                    lane_vregs
+                        .iter()
+                        .enumerate()
+                        .map(|(i, lv)| format!("{:?}={}", lv, base_addr + i as i64))
+                        .collect::<Vec<_>>()
                 );
             }
         }
     }
 
     // Calculate statistics
-    let max_addr = vreg_to_addr
-        .iter()
-        .map(|(vreg, &addr)| addr + vreg.size() as i64 - 1)
-        .max()
-        .unwrap_or(0);
+    let max_addr = vreg_to_addr.iter().map(|(vreg, &addr)| addr + vreg.size() as i64 - 1).max().unwrap_or(0);
 
     // Mark budget exceeded if we use any address at or above `budget`, the size of the scratch
     // memory (caller may still use result). Liveness alone cannot catch this: the peak can be
@@ -1115,8 +1069,7 @@ fn assign_packet_windows(
             window.iter().all(|word| word.iter().all(|&(lo, hi)| hi < span.0 || span.1 < lo))
         };
         let offset = words.windows(width).position(has_hole).ok_or_else(|| {
-            format!("no {width}-word scratch window for {:?} over issue {}–{}",
-                select.dest, span.0 / 2, span.1 / 2)
+            format!("no {width}-word scratch window for {:?} over issue {}–{}", select.dest, span.0 / 2, span.1 / 2)
         })?;
         let base = config.start_addr as usize + offset;
         for word in &mut occupied[base..base + width] {
@@ -1196,11 +1149,7 @@ fn assign_two_pass(
         sorted.iter().copied().filter(|(v, _)| placed(v) && v.size() == VLEN).collect();
     let mut scalars: Vec<(VReg, (i64, i64))> =
         sorted.iter().copied().filter(|(v, _)| placed(v) && v.size() != VLEN).collect();
-    assert!(
-        scalars.iter().all(|(v, _)| v.size() == 1),
-        "two-pass allocator handles 1- and {}-word values only",
-        VLEN
-    );
+    assert!(scalars.iter().all(|(v, _)| v.size() == 1), "two-pass allocator handles 1- and {}-word values only", VLEN);
 
     // Pass 1: vectors.
     let (vector_slots, n_slots) = colour_pool(&vectors, choice);
@@ -1233,10 +1182,8 @@ fn assign_two_pass(
             word_slot.insert(base + i, slot);
         }
     }
-    let hole_words: Vec<(i64, Option<usize>)> = (config.start_addr..region_end)
-        .filter(|&a| !is_fixed(a))
-        .map(|a| (a, word_slot.get(&a).copied()))
-        .collect();
+    let hole_words: Vec<(i64, Option<usize>)> =
+        (config.start_addr..region_end).filter(|&a| !is_fixed(a)).map(|a| (a, word_slot.get(&a).copied())).collect();
     // Latest span end of the scalars placed in each region word.
     let mut hole_scalar_hi: Vec<i64> = vec![i64::MIN; hole_words.len()];
     // Per slot: index of the first vector span that can still conflict. Spans ending before
@@ -1364,12 +1311,8 @@ pub fn verify_no_address_conflicts(
     let mut conflicts = Vec::new();
 
     // Build entries: (VReg, LiveInterval, address, end_exclusive) for all VRegs in both maps
-    let mut entries: Vec<(VReg, &LiveInterval, i64, i64)> = intervals
-        .iter()
-        .filter_map(|(v, iv)| {
-            vreg_to_addr.get(v).map(|&a| (*v, iv, a, a + v.size() as i64))
-        })
-        .collect();
+    let mut entries: Vec<(VReg, &LiveInterval, i64, i64)> =
+        intervals.iter().filter_map(|(v, iv)| vreg_to_addr.get(v).map(|&a| (*v, iv, a, a + v.size() as i64))).collect();
 
     // Sort by start address so we only check j where a_j < end_i (address overlap possible).
     entries.sort_by_key(|(_, _, a, _)| *a);
@@ -1418,12 +1361,8 @@ pub fn verify_no_address_conflicts_fast(
     let mut conflicts = Vec::new();
 
     // Build entries: (VReg, LiveInterval, addr, size) for all VRegs in both maps
-    let mut entries: Vec<(VReg, LiveInterval, i64, usize)> = intervals
-        .iter()
-        .filter_map(|(v, iv)| {
-            vreg_to_addr.get(v).map(|&a| (*v, iv.clone(), a, v.size()))
-        })
-        .collect();
+    let mut entries: Vec<(VReg, LiveInterval, i64, usize)> =
+        intervals.iter().filter_map(|(v, iv)| vreg_to_addr.get(v).map(|&a| (*v, iv.clone(), a, v.size()))).collect();
 
     if entries.is_empty() {
         return conflicts;
@@ -1455,10 +1394,7 @@ pub fn verify_no_address_conflicts_fast(
     // interval[i].end <= interval[i+1].start (no time overlap for same-address reuse).
     let mut by_addr_size: HashMap<(i64, usize), Vec<(VReg, LiveInterval)>> = HashMap::new();
     for (vreg, interval, addr, size) in entries {
-        by_addr_size
-            .entry((addr, size))
-            .or_default()
-            .push((vreg, interval));
+        by_addr_size.entry((addr, size)).or_default().push((vreg, interval));
     }
     for (&(addr, _), group) in by_addr_size.iter_mut() {
         if group.len() < 2 {
@@ -1501,12 +1437,18 @@ pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result
         return Ok(Op {
             id: ssa_op.id,
             engine: ssa_op.engine,
-            slot: [SlotVal::Str("vselect".to_owned()), SlotVal::Int(dest), SlotVal::Int(cond),
-                SlotVal::Int(left), SlotVal::Int(right)].into_iter().collect(),
+            slot: [
+                SlotVal::Str("vselect".to_owned()),
+                SlotVal::Int(dest),
+                SlotVal::Int(cond),
+                SlotVal::Int(left),
+                SlotVal::Int(right),
+            ]
+            .into_iter()
+            .collect(),
             cycle: ssa_op.cycle,
             dep_ids: ssa_op.dep_ids.iter().copied().collect(),
-            reads: [cond, left, right].into_iter()
-                .flat_map(|base| base..base + VLEN as i64).collect(),
+            reads: [cond, left, right].into_iter().flat_map(|base| base..base + VLEN as i64).collect(),
             writes: (dest..dest + VLEN as i64).collect(),
             last_use_reads: HashSet::new(),
             trace_id: ssa_op.trace_id.clone(),
@@ -1520,10 +1462,7 @@ pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result
 
     // Debug logging for vstore operations
     if debug && ssa_op.opcode == Opcode::Vstore {
-        eprintln!(
-            "[DEBUG lower_ssa_op] vstore op id={} cycle={}",
-            ssa_op.id, ssa_op.cycle
-        );
+        eprintln!("[DEBUG lower_ssa_op] vstore op id={} cycle={}", ssa_op.id, ssa_op.cycle);
         for (i, src) in ssa_op.srcs.iter().enumerate() {
             match src {
                 Operand::VReg(vreg) => {
@@ -1543,9 +1482,8 @@ pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result
 
     // Add destination address (if any)
     if let Some(dest) = ssa_op.dest {
-        let addr = vreg_to_addr.get(&dest).copied().ok_or_else(|| {
-            format!("VReg {:?} not found in address mapping", dest)
-        })?;
+        let addr =
+            vreg_to_addr.get(&dest).copied().ok_or_else(|| format!("VReg {:?} not found in address mapping", dest))?;
         slot.push(SlotVal::Int(addr));
     }
 
@@ -1627,10 +1565,7 @@ pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result
 
 /// Lower all SsaOps to concrete Ops.
 pub fn lower_ssa_ops(ssa_ops: &[SsaOp], vreg_to_addr: &HashMap<VReg, i64>) -> Result<Vec<Op>, String> {
-    ssa_ops
-        .iter()
-        .map(|op| lower_ssa_op(op, vreg_to_addr))
-        .collect()
+    ssa_ops.iter().map(|op| lower_ssa_op(op, vreg_to_addr)).collect()
 }
 
 // ============================================================================
@@ -1698,12 +1633,21 @@ pub struct VRegDebugInfo {
     pub is_dead: bool,
 }
 
+/// Emission metadata of one VReg, taken from the op that defines it.
+#[derive(Debug, Clone, Default)]
+pub struct VRegMeta {
+    /// Variable kind of the defining op, if known.
+    pub var_type: Option<VarType>,
+    /// Emission phase label (`branch_r3` for a Branch-phase op of round 3).
+    pub phase: Option<String>,
+    /// Round of the defining op, if known.
+    pub round: Option<usize>,
+}
+
 /// Build VReg metadata from SSA ops.
 ///
-/// Returns a map from VReg to (VarType, phase, round).
-pub fn build_vreg_metadata(
-    ops: &[SsaOp],
-) -> HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)> {
+/// Returns a map from VReg to its [`VRegMeta`].
+pub fn build_vreg_metadata(ops: &[SsaOp]) -> HashMap<VReg, VRegMeta> {
     let mut metadata = HashMap::new();
     for op in ops {
         if let Some(dest) = op.dest {
@@ -1719,7 +1663,7 @@ pub fn build_vreg_metadata(
                 }
             });
             let round = op.source_info.as_ref().and_then(|s| s.round);
-            metadata.insert(dest, (op.var_type, phase, round));
+            metadata.insert(dest, VRegMeta { var_type: op.var_type, phase, round });
         }
     }
     metadata
@@ -1729,7 +1673,7 @@ pub fn build_vreg_metadata(
 pub fn build_vreg_debug_info(
     intervals: &HashMap<VReg, LiveInterval>,
     vreg_to_addr: &HashMap<VReg, i64>,
-    vreg_metadata: &HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)>,
+    vreg_metadata: &HashMap<VReg, VRegMeta>,
 ) -> Vec<VRegDebugInfo> {
     let mut infos: Vec<VRegDebugInfo> = intervals
         .iter()
@@ -1749,18 +1693,11 @@ pub fn build_vreg_debug_info(
             // For now, approximate: if end == start + 1, it might be dead.
             let is_dead = interval.end == interval.start + 1;
 
-            let (var_type, phase, round) = vreg_metadata
-                .get(vreg)
-                .cloned()
-                .unwrap_or((None, None, None));
+            let VRegMeta { var_type, phase, round } = vreg_metadata.get(vreg).cloned().unwrap_or_default();
 
             VRegDebugInfo {
                 id,
-                width: if is_vector {
-                    "vector".to_string()
-                } else {
-                    "scalar".to_string()
-                },
+                width: if is_vector { "vector".to_string() } else { "scalar".to_string() },
                 size_words,
                 interval_start: interval.start,
                 interval_end: interval.end,
@@ -1784,7 +1721,7 @@ pub fn build_vreg_debug_info(
 pub fn compute_liveness_curve(
     intervals: &HashMap<VReg, LiveInterval>,
     max_cycle: i32,
-    vreg_metadata: &HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)>,
+    vreg_metadata: &HashMap<VReg, VRegMeta>,
 ) -> Vec<CycleLiveness> {
     if intervals.is_empty() || max_cycle < 0 {
         return vec![];
@@ -1832,23 +1769,15 @@ pub fn compute_liveness_curve(
             let size = vreg.size();
             total_live_words += size;
 
-            if let Some((var_type, _, _)) = vreg_metadata.get(vreg) {
-                let key = var_type
-                    .map(|vt| format!("{:?}", vt))
-                    .unwrap_or_else(|| "Unknown".to_string());
+            if let Some(VRegMeta { var_type, .. }) = vreg_metadata.get(vreg) {
+                let key = var_type.map(|vt| format!("{:?}", vt)).unwrap_or_else(|| "Unknown".to_string());
                 *by_var_type.entry(key).or_insert(0) += size;
             } else {
                 *by_var_type.entry("Unknown".to_string()).or_insert(0) += size;
             }
         }
 
-        curve.push(CycleLiveness {
-            cycle,
-            total_live_words,
-            by_var_type,
-            becoming_live,
-            dying,
-        });
+        curve.push(CycleLiveness { cycle, total_live_words, by_var_type, becoming_live, dying });
     }
 
     curve
@@ -1857,7 +1786,7 @@ pub fn compute_liveness_curve(
 /// Compute liveness summary statistics.
 pub fn compute_liveness_summary(
     intervals: &HashMap<VReg, LiveInterval>,
-    vreg_metadata: &HashMap<VReg, (Option<VarType>, Option<String>, Option<usize>)>,
+    vreg_metadata: &HashMap<VReg, VRegMeta>,
 ) -> LivenessSummary {
     if intervals.is_empty() {
         return LivenessSummary {
@@ -1878,18 +1807,12 @@ pub fn compute_liveness_summary(
     let curve = compute_liveness_curve(intervals, max_cycle, vreg_metadata);
 
     // Find peak
-    let (peak_cycle, peak_live_words) = curve
-        .iter()
-        .map(|c| (c.cycle, c.total_live_words))
-        .max_by_key(|(_, words)| *words)
-        .unwrap_or((0, 0));
+    let (peak_cycle, peak_live_words) =
+        curve.iter().map(|c| (c.cycle, c.total_live_words)).max_by_key(|(_, words)| *words).unwrap_or((0, 0));
 
     // Get breakdown at peak
-    let peak_by_var_type = curve
-        .iter()
-        .find(|c| c.cycle == peak_cycle)
-        .map(|c| c.by_var_type.clone())
-        .unwrap_or_default();
+    let peak_by_var_type =
+        curve.iter().find(|c| c.cycle == peak_cycle).map(|c| c.by_var_type.clone()).unwrap_or_default();
 
     // Count dead VRegs
     let dead_vregs = intervals.values().filter(|i| i.end == i.start + 1).count();
@@ -1920,7 +1843,7 @@ pub fn compute_liveness_summary(
 mod tests {
     use super::*;
     use crate::kernel_builder::emit_ssa::SsaEmitContext;
-    use crate::types::{Engine, Operand, Opcode};
+    use crate::types::{Engine, Opcode, Operand};
 
     #[test]
     fn test_compute_live_intervals_simple() {
@@ -1977,16 +1900,10 @@ mod tests {
         let sel = emit.emit_select_choice(cond, true_val, false_val);
         let _use = emit.emit_valu(Opcode::Add, sel, sel);
 
-        let select_choice_idx = emit
-            .ops
-            .iter()
-            .position(|o| o.opcode == Opcode::SelectChoice)
-            .expect("one SelectChoice");
+        let select_choice_idx =
+            emit.ops.iter().position(|o| o.opcode == Opcode::SelectChoice).expect("one SelectChoice");
         let select_choice_id = emit.ops[select_choice_idx].id;
-        assert!(
-            emit.ops[select_choice_idx].sub_temp_vreg.is_some(),
-            "no-delta path"
-        );
+        assert!(emit.ops[select_choice_idx].sub_temp_vreg.is_some(), "no-delta path");
 
         // Simulate schedule: SelectChoice at cycle 5, consumer (Add) at cycle 8.
         // Note: dep_ids may be empty if compute_ssa_dependencies wasn't run, so set consumer cycle by finding the op that uses sel.
@@ -2003,26 +1920,15 @@ mod tests {
 
         let mut select_fma_ops = HashSet::new();
         select_fma_ops.insert(select_choice_id);
-        let config = AddressAssignConfig {
-            select_fma_ops,
-            ..Default::default()
-        };
+        let config = AddressAssignConfig { select_fma_ops, ..Default::default() };
         let intervals = config.compute_live_intervals(&emit.ops).unwrap();
 
-        let dest = emit.ops[select_choice_idx]
-            .dest
-            .expect("SelectChoice has dest");
+        let dest = emit.ops[select_choice_idx].dest.expect("SelectChoice has dest");
         let sub_temp = emit.ops[select_choice_idx].sub_temp_vreg.expect("sub_temp");
 
         // Dest is written by FMA at cycle 6 → reserve address from cycle 6 (op.cycle+1)
-        assert_eq!(
-            intervals[&dest].start, 6,
-            "SelectChoice FMA dest def_cycle must be op.cycle+1 for allocation"
-        );
-        assert_eq!(
-            intervals[&dest].end, 8,
-            "dest last read by consumer at cycle 8"
-        );
+        assert_eq!(intervals[&dest].start, 6, "SelectChoice FMA dest def_cycle must be op.cycle+1 for allocation");
+        assert_eq!(intervals[&dest].end, 8, "dest last read by consumer at cycle 8");
 
         // Sub_temp defined at 5, read by FMA at 6 → [5, 6]
         assert_eq!(intervals[&sub_temp], LiveInterval::new(5, 6));
@@ -2073,11 +1979,7 @@ mod tests {
         let sel2 = emit.emit_select_choice(cond, true2, false2);
         let _u2 = emit.emit_valu(Opcode::Add, sel2, sel2);
 
-        let idx1 = emit
-            .ops
-            .iter()
-            .position(|o| o.opcode == Opcode::SelectChoice)
-            .expect("first");
+        let idx1 = emit.ops.iter().position(|o| o.opcode == Opcode::SelectChoice).expect("first");
         let idx2 = emit
             .ops
             .iter()
@@ -2124,8 +2026,17 @@ mod tests {
                 }
                 let i1 = intervals.get(v1).expect("interval for v1");
                 let i2 = intervals.get(v2).expect("interval for v2");
-                assert!(!i1.overlaps(i2), "BUG: VRegs {:?} and {:?} share address {} but intervals [{},{}] and [{},{}] overlap",
-                    v1, v2, addr1, i1.start, i1.end, i2.start, i2.end);
+                assert!(
+                    !i1.overlaps(i2),
+                    "BUG: VRegs {:?} and {:?} share address {} but intervals [{},{}] and [{},{}] overlap",
+                    v1,
+                    v2,
+                    addr1,
+                    i1.start,
+                    i1.end,
+                    i2.start,
+                    i2.end
+                );
             }
         }
     }
@@ -2243,8 +2154,7 @@ mod tests {
 
         assert!(!result.budget_exceeded);
         assert_ne!(
-            result.vreg_to_addr[&value_vreg],
-            result.vreg_to_addr[&offset_vreg],
+            result.vreg_to_addr[&value_vreg], result.vreg_to_addr[&offset_vreg],
             "value (vstore at T+1) and offset (multiply_add at T+2) must get different addresses"
         );
     }
@@ -2341,18 +2251,9 @@ mod tests {
 
         // 16 words of scratch, address 0 reserved: 15 usable. Two vectors are live together
         // (16 words), so they cannot both fit below address 16.
-        let config = AddressAssignConfig {
-            budget: 16,
-            start_addr: 1,
-            ..Default::default()
-        };
+        let config = AddressAssignConfig { budget: 16, start_addr: 1, ..Default::default() };
         let result = assign_addresses(&emit.ops, &config).unwrap();
-        let top = result
-            .vreg_to_addr
-            .iter()
-            .map(|(vreg, &addr)| addr + vreg.size() as i64 - 1)
-            .max()
-            .unwrap();
+        let top = result.vreg_to_addr.iter().map(|(vreg, &addr)| addr + vreg.size() as i64 - 1).max().unwrap();
         assert!(
             result.budget_exceeded || top < 16,
             "address {} is outside a 16-word scratch but budget_exceeded is false",
@@ -2523,7 +2424,9 @@ mod tests {
         assert!(
             s_addr + 1 <= v_addr || s_addr >= v_end,
             "Scalar (addr {}) must not overlap vector [{}, {}); same-cycle writers",
-            s_addr, v_addr, v_end
+            s_addr,
+            v_addr,
+            v_end
         );
     }
 
@@ -2618,10 +2521,7 @@ mod tests {
 
         // Adjacent closed intervals at the same-cycle reuse boundary don't conflict.
         // Peak should be 1 (v1 expires before v2 is allocated)
-        assert_eq!(
-            peak, 1,
-            "Adjacent closed intervals [0,5] and [5,10] allow same-cycle reuse; peak = 1"
-        );
+        assert_eq!(peak, 1, "Adjacent closed intervals [0,5] and [5,10] allow same-cycle reuse; peak = 1");
     }
 
     // ========================================================================
@@ -2699,10 +2599,7 @@ mod tests {
         );
 
         // Fast verifier should also report no conflicts for this correct allocation
-        let fast_conflicts = verify_no_address_conflicts_fast(
-            &result.live_intervals,
-            &result.vreg_to_addr,
-        );
+        let fast_conflicts = verify_no_address_conflicts_fast(&result.live_intervals, &result.vreg_to_addr);
         assert!(fast_conflicts.is_empty(), "Correct allocation should have no conflicts");
     }
 
@@ -2716,13 +2613,7 @@ mod tests {
         let v2 = VReg::scalar(2);
         let mut ops: Vec<SsaOp> = vec![
             SsaOp::new(0, Engine::Load, Opcode::Const, Some(c1), vec![]),
-            SsaOp::new(
-                1,
-                Engine::Alu,
-                Opcode::Add,
-                Some(v2),
-                vec![Operand::VReg(c1), Operand::VReg(phantom)],
-            ),
+            SsaOp::new(1, Engine::Alu, Opcode::Add, Some(v2), vec![Operand::VReg(c1), Operand::VReg(phantom)]),
         ];
         ops[0].cycle = 0;
         ops[1].cycle = 1;
@@ -2794,38 +2685,14 @@ mod tests {
             op.cycle = 0;
         }
         // Producers at cycle 11 (so A and B get def at 11)
-        ops.push(SsaOp::new(
-            4,
-            Engine::Valu,
-            Opcode::Xor,
-            Some(a_vreg),
-            vec![Operand::VReg(c1), Operand::VReg(c2)],
-        ));
+        ops.push(SsaOp::new(4, Engine::Valu, Opcode::Xor, Some(a_vreg), vec![Operand::VReg(c1), Operand::VReg(c2)]));
         ops.last_mut().unwrap().cycle = 11;
-        ops.push(SsaOp::new(
-            5,
-            Engine::Valu,
-            Opcode::Xor,
-            Some(b_vreg),
-            vec![Operand::VReg(c1), Operand::VReg(c2)],
-        ));
+        ops.push(SsaOp::new(5, Engine::Valu, Opcode::Xor, Some(b_vreg), vec![Operand::VReg(c1), Operand::VReg(c2)]));
         ops.last_mut().unwrap().cycle = 11;
         // Vstores at cycle 11 (so A and B get last use at 11) → intervals [11, 11]
-        ops.push(SsaOp::new(
-            6,
-            Engine::Store,
-            Opcode::Vstore,
-            None,
-            vec![Operand::VReg(addr1), Operand::VReg(a_vreg)],
-        ));
+        ops.push(SsaOp::new(6, Engine::Store, Opcode::Vstore, None, vec![Operand::VReg(addr1), Operand::VReg(a_vreg)]));
         ops.last_mut().unwrap().cycle = 11;
-        ops.push(SsaOp::new(
-            7,
-            Engine::Store,
-            Opcode::Vstore,
-            None,
-            vec![Operand::VReg(addr2), Operand::VReg(b_vreg)],
-        ));
+        ops.push(SsaOp::new(7, Engine::Store, Opcode::Vstore, None, vec![Operand::VReg(addr2), Operand::VReg(b_vreg)]));
         ops.last_mut().unwrap().cycle = 11;
 
         let config = AddressAssignConfig::default();
@@ -2835,8 +2702,7 @@ mod tests {
 
         let result = assign_addresses(&ops, &config).unwrap();
         assert_ne!(
-            result.vreg_to_addr[&a_vreg],
-            result.vreg_to_addr[&b_vreg],
+            result.vreg_to_addr[&a_vreg], result.vreg_to_addr[&b_vreg],
             "Two VRegs with interval [C,C] (both read at same cycle) must get different addresses \
              so two vstores at the same cycle do not read the same scratch"
         );
@@ -2868,13 +2734,7 @@ mod tests {
         let addr_vregs: Vec<VReg> = (0..N).map(|i| VReg::scalar(300 + i as u32)).collect();
 
         for i in 0..N {
-            ops.push(SsaOp::new(
-                10 + i * 2,
-                Engine::Load,
-                Opcode::Const,
-                Some(addr_vregs[i]),
-                vec![],
-            ));
+            ops.push(SsaOp::new(10 + i * 2, Engine::Load, Opcode::Const, Some(addr_vregs[i]), vec![]));
             ops.last_mut().unwrap().cycle = 0;
             ops.push(SsaOp::new(
                 10 + i * 2 + 1,
@@ -2891,10 +2751,7 @@ mod tests {
                 Engine::Store,
                 Opcode::Vstore,
                 None,
-                vec![
-                    Operand::VReg(addr_vregs[i]),
-                    Operand::VReg(value_vregs[i]),
-                ],
+                vec![Operand::VReg(addr_vregs[i]), Operand::VReg(value_vregs[i])],
             ));
             ops.last_mut().unwrap().cycle = cycle_vstore;
         }
@@ -2902,8 +2759,7 @@ mod tests {
         let config = AddressAssignConfig::default();
         let result = assign_addresses(&ops, &config).unwrap();
 
-        let addrs: std::collections::HashSet<i64> =
-            value_vregs.iter().map(|v| result.vreg_to_addr[v]).collect();
+        let addrs: std::collections::HashSet<i64> = value_vregs.iter().map(|v| result.vreg_to_addr[v]).collect();
         assert_eq!(
             addrs.len(),
             N,
@@ -2927,7 +2783,14 @@ mod tests {
                 assert!(
                     !overlap || ahi < blo || bhi < alo,
                     "{:?} span [{},{}] at {} and {:?} span [{},{}] at {} share words while both live",
-                    va, alo, ahi, a, vb, blo, bhi, b
+                    va,
+                    alo,
+                    ahi,
+                    a,
+                    vb,
+                    blo,
+                    bhi,
+                    b
                 );
             }
         }
@@ -2966,35 +2829,20 @@ mod tests {
         let b = VReg::scalar(2);
         let v = VReg::vector(3);
         let def = |id: usize, cycle: i32, dest: VReg| {
-            let (engine, opcode) = if dest.is_vector() {
-                (Engine::Valu, Opcode::Vbroadcast)
-            } else {
-                (Engine::Load, Opcode::Const)
-            };
+            let (engine, opcode) =
+                if dest.is_vector() { (Engine::Valu, Opcode::Vbroadcast) } else { (Engine::Load, Opcode::Const) };
             let mut op = SsaOp::new(id, engine, opcode, Some(dest), vec![Operand::Imm(id as i64)]);
             op.cycle = cycle;
             op
         };
         let read = |id: usize, cycle: i32, src: VReg| {
             let opcode = if src.is_vector() { Opcode::Vstore } else { Opcode::Store };
-            let mut op = SsaOp::new(
-                id,
-                Engine::Store,
-                opcode,
-                None,
-                vec![Operand::Imm(100 + id as i64), Operand::VReg(src)],
-            );
+            let mut op =
+                SsaOp::new(id, Engine::Store, opcode, None, vec![Operand::Imm(100 + id as i64), Operand::VReg(src)]);
             op.cycle = cycle;
             op
         };
-        let ops = vec![
-            def(0, 0, a),
-            def(1, 0, b),
-            read(2, 5, a),
-            def(3, 6, v),
-            read(4, 20, b),
-            read(5, 20, v),
-        ];
+        let ops = vec![def(0, 0, a), def(1, 0, b), read(2, 5, a), def(3, 6, v), read(4, 20, b), read(5, 20, v)];
         let config = AddressAssignConfig { budget: 10, ..Default::default() };
         let result = assign_addresses(&ops, &config).unwrap();
         assert_eq!(result.pool_peaks.as_ref().unwrap().words, 9, "b and v are live together: 9 words");
@@ -3060,8 +2908,7 @@ mod tests {
         let peaks = peaks_of(&iv, &config);
         assert_eq!(peaks.words, 17, "live words fit the 17-word scratch");
         // The layout found by CP-SAT, checked under the allocator's own conflict rule.
-        let exact: HashMap<VReg, i64> =
-            [(s1, 0), (va, 1), (vb, 9), (s2, 8), (vc, 0)].into_iter().collect();
+        let exact: HashMap<VReg, i64> = [(s1, 0), (va, 1), (vb, 9), (s2, 8), (vc, 0)].into_iter().collect();
         assert_no_span_conflicts(&iv, &exact);
         assert!(top_addr(&exact) <= 17);
         for choice in [SlotChoice::Lowest, SlotChoice::MostRecentlyFreed] {
@@ -3074,8 +2921,8 @@ mod tests {
 
     /// Two values written in the same cycle never share a word, whatever their sizes: a scalar
     /// written in cycle C must not land in a word a vector is written to in cycle C, even when
-    /// the vector's slot is otherwise free there (the `addrs_written_this_cycle` rule of the
-    /// one-pass allocator, carried by `interval_span`).
+    /// the vector's slot is otherwise free there (the rule the one-pass allocator kept with its
+    /// per-cycle `addrs_written_this_cycle` set, carried by `interval_span`).
     #[test]
     fn test_two_pass_same_cycle_writers_across_passes() {
         // Vector V [5,9]; scalar S also written at 5 (dead: [5,6]).
@@ -3094,8 +2941,7 @@ mod tests {
     /// value read at C or written at C may not share it; one written at C+1 may.
     #[test]
     fn test_two_pass_point_intervals() {
-        let (pt, before, after, next) =
-            (VReg::scalar(1), VReg::scalar(2), VReg::scalar(3), VReg::scalar(4));
+        let (pt, before, after, next) = (VReg::scalar(1), VReg::scalar(2), VReg::scalar(3), VReg::scalar(4));
         let iv = sorted_intervals(&[(before, 0, 3), (pt, 3, 3), (after, 3, 8), (next, 4, 8)]);
         let config = AddressAssignConfig { budget: 64, start_addr: 1, ..Default::default() };
         let addrs = assign_two_pass(&iv, &config, SlotChoice::MostRecentlyFreed);
@@ -3182,13 +3028,7 @@ mod tests {
     fn test_shifted_dest_last_lane_write_blocks_same_cycle_writer() {
         let (a, b) = (VReg::vector(1), VReg::vector(2));
         let shifted_op = |id: usize, cycle: i32, dest: VReg| {
-            let mut op = SsaOp::new(
-                id,
-                Engine::Valu,
-                Opcode::Add,
-                Some(dest),
-                vec![Operand::Imm(1), Operand::Imm(2)],
-            );
+            let mut op = SsaOp::new(id, Engine::Valu, Opcode::Add, Some(dest), vec![Operand::Imm(1), Operand::Imm(2)]);
             op.cycle = cycle;
             op
         };
@@ -3283,19 +3123,13 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, &lane)| {
-                let mut op =
-                    SsaOp::new(i, Engine::Load, Opcode::Const, Some(lane), vec![Operand::Imm(i as i64)]);
+                let mut op = SsaOp::new(i, Engine::Load, Opcode::Const, Some(lane), vec![Operand::Imm(i as i64)]);
                 op.cycle = 0;
                 op
             })
             .collect();
-        let mut store = SsaOp::new(
-            VLEN,
-            Engine::Store,
-            Opcode::Vstore,
-            None,
-            vec![Operand::Imm(64), Operand::VReg(group)],
-        );
+        let mut store =
+            SsaOp::new(VLEN, Engine::Store, Opcode::Vstore, None, vec![Operand::Imm(64), Operand::VReg(group)]);
         store.cycle = 2;
         ops.push(store);
         let mut config = AddressAssignConfig::default();
@@ -3319,8 +3153,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, &lane)| {
-                let mut op =
-                    SsaOp::new(i, Engine::Load, Opcode::Const, Some(lane), vec![Operand::Imm(i as i64)]);
+                let mut op = SsaOp::new(i, Engine::Load, Opcode::Const, Some(lane), vec![Operand::Imm(i as i64)]);
                 op.cycle = 0;
                 op
             })
@@ -3434,7 +3267,13 @@ mod tests {
             let addrs = assign_two_pass(&iv, &config, SlotChoice::MostRecentlyFreed);
             assert_no_span_conflicts(&iv, &addrs);
             let used = top_addr(&addrs) as usize;
-            assert!(used <= peaks.split_words(), "{:?}: {} > split {}", entry["demonstrates"], used, peaks.split_words());
+            assert!(
+                used <= peaks.split_words(),
+                "{:?}: {} > split {}",
+                entry["demonstrates"],
+                used,
+                peaks.split_words()
+            );
             if peaks.split_words() <= budget {
                 assert!(used <= budget, "{:?}: pools fit but allocation does not", entry["demonstrates"]);
             }

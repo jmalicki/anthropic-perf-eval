@@ -1,4 +1,5 @@
 """Exercise the typed hash/node join and both physical backings on repeated visits."""
+
 import json
 from pathlib import Path
 
@@ -12,28 +13,39 @@ from verification.ssa_equivalence import check_temporal_equivalence
 @pytest.mark.parametrize("in_place", [False, True])
 def test_encoded_gather_repeated_visit_and_memory_frame(tmp_path, in_place):
     # A four-level tree visits depth three twice in eight rounds.
-    options = dict(rounds=8, batch_size=16, forest_height=3, values_only=True,
-                   merge_hash_stages=True, use_greedy=True,
-                   emission_plan=[["bits", "bits"]] + [["gather", "gather"]] * 3
-                                 + [["bits", "bits"]] + [["gather", "gather"]] * 3)
+    options = dict(
+        rounds=8,
+        batch_size=16,
+        forest_height=3,
+        values_only=True,
+        merge_hash_stages=True,
+        use_greedy=True,
+        emission_plan=[["bits", "bits"]] + [["gather", "gather"]] * 3 + [["bits", "bits"]] + [["gather", "gather"]] * 3,
+    )
     raw_path = tmp_path / "raw.json"
     build_kernel_with_args(verbose=False, output_json=str(raw_path), **options)
     adjusted_path = tmp_path / "adjusted.json"
-    instrs, _ = build_kernel_with_args(verbose=False, output_json=str(adjusted_path),
-                                       encoded_gather_depth=3, encoded_gather_in_place=in_place, **options)
+    instrs, _ = build_kernel_with_args(
+        verbose=False,
+        output_json=str(adjusted_path),
+        encoded_gather_depth=3,
+        encoded_gather_in_place=in_place,
+        **options,
+    )
     assert simulate(dict(instrs=instrs, rounds=8, batch_size=16, forest_height=3, values_only=True)) > 0
-    results = check_temporal_equivalence(json.loads(raw_path.read_text()), json.loads(adjusted_path.read_text()),
-                                         values_only=True, shape=(8,16,3))
+    results = check_temporal_equivalence(
+        json.loads(raw_path.read_text()), json.loads(adjusted_path.read_text()), values_only=True, shape=(8, 16, 3)
+    )
     assert all(result.ok for result in results)
 
 
 def test_empty_or_undersized_backing_and_plan_precedence():
-    plan = {"access":["bits"], "encoded_gather_depth":4, "encoded_gather_in_place":True}
-    assert emission_options({"emission_plan":plan, "rounds":1, "batch_size":8}.get)["encoded_gather_in_place"]
+    plan = {"access": ["bits"], "encoded_gather_depth": 4, "encoded_gather_in_place": True}
+    assert emission_options({"emission_plan": plan, "rounds": 1, "batch_size": 8}.get)["encoded_gather_in_place"]
     with pytest.raises(ValueError, match="encoded_gather_depth"):
-        build_kernel_with_args(rounds=8,batch_size=8,forest_height=4, encoded_gather_depth=4)
+        build_kernel_with_args(rounds=8, batch_size=8, forest_height=4, encoded_gather_depth=4)
     with pytest.raises(ValueError, match="encoded_gather_in_place"):
-        build_kernel_with_args(rounds=4,batch_size=8,forest_height=4, encoded_gather_in_place=True)
+        build_kernel_with_args(rounds=4, batch_size=8, forest_height=4, encoded_gather_in_place=True)
 
 
 def test_reopen_encoded_seed_and_drop_graph_bound_choice_on_other_rows(tmp_path):
@@ -56,8 +68,10 @@ def test_shared_preparation_and_pending_covers_use_native_sites_without_cycles(t
     rows = ([["bits"]] + [["gather"]] * 3) * 2
     capture = tmp_path / "source.json"
     from scripts.emission_encoded_gather_choices import unplaced_graph
-    graph = unplaced_graph(dict(forest_height=3, batch_size=8, rounds=8, use_greedy=True, values_only=True,
-                                emission_plan=rows), capture)
+
+    graph = unplaced_graph(
+        dict(forest_height=3, batch_size=8, rounds=8, use_greedy=True, values_only=True, emission_plan=rows), capture
+    )
     problem, info = discover(graph, graph["raw_gather_consumers"], 3, 8, "raw")
     assert info["sites"] == [[3, 0], [7, 0]]
     assert info["constructor_vectors"] == 1
@@ -79,8 +93,14 @@ def test_packet_address_form_follows_semantic_site_on_another_gather_graph(tmp_p
     # insertion moves the VRegs of matched packet addresses after it.
     reuse = list(plan["build_options"]["packet_address_reuse_prefix"])
     reuse[5] = 16
-    options = dict(plan["build_options"], emission_plan=rows, shallow_packet_groups=[16, 32],
-                   packet_address_reuse_prefix=reuse, scratch_budget_override=8192, verbose=False)
+    options = dict(
+        plan["build_options"],
+        emission_plan=rows,
+        shallow_packet_groups=[16, 32],
+        packet_address_reuse_prefix=reuse,
+        scratch_budget_override=8192,
+        verbose=False,
+    )
 
     from scripts.emission_encoded_gather_choices import unplaced_graph
 
@@ -102,10 +122,17 @@ def test_packet_address_form_follows_semantic_site_on_another_gather_graph(tmp_p
 
 def test_encoded_value_backing_requires_disjoint_record_footprint():
     batch = 136
-    options = dict(rounds=7, batch_size=batch, forest_height=6, values_only=True, use_greedy=True,
-                   index_form="mirrored", execution_contract="graded",
-                   emission_plan=[["bits"] * 17] + [["gather"] * 17] * 6,
-                   encoded_gather_depth=3)
+    options = dict(
+        rounds=7,
+        batch_size=batch,
+        forest_height=6,
+        values_only=True,
+        use_greedy=True,
+        index_form="mirrored",
+        execution_contract="graded",
+        emission_plan=[["bits"] * 17] + [["gather"] * 17] * 6,
+        encoded_gather_depth=3,
+    )
     record = {"depth": 4, "offset": batch, "fields": [0, 1, 2], "lease_values": True}
     with pytest.raises(ValueError, match="encoded gather values overlap"):
         build_kernel_with_args(**options, packet_records=[record], verbose=False)

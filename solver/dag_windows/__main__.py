@@ -1,4 +1,5 @@
 """Certify resource bounds for a finite mandatory scheduling DAG."""
+
 import argparse
 import json
 from pathlib import Path

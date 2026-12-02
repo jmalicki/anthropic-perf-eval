@@ -42,12 +42,12 @@ def _run_kernel_and_assert_matches_reference(instrs, mem, batch_size, scratch_si
     ref_mem = list(reference_kernel2(mem))[-1]
     inp_values_p = ref_mem[6]
     inp_indices_p = ref_mem[5]
-    assert machine.mem[inp_values_p : inp_values_p + batch_size] == ref_mem[
-        inp_values_p : inp_values_p + batch_size
-    ], "Output values must match reference"
-    assert machine.mem[inp_indices_p : inp_indices_p + batch_size] == ref_mem[
-        inp_indices_p : inp_indices_p + batch_size
-    ], "Output indices must match reference"
+    assert machine.mem[inp_values_p : inp_values_p + batch_size] == ref_mem[inp_values_p : inp_values_p + batch_size], (
+        "Output values must match reference"
+    )
+    assert (
+        machine.mem[inp_indices_p : inp_indices_p + batch_size] == ref_mem[inp_indices_p : inp_indices_p + batch_size]
+    ), "Output indices must match reference"
 
 
 def test_build_tick_tock_kernel_ssa_greedy():
@@ -58,7 +58,10 @@ def test_build_tick_tock_kernel_ssa_greedy():
     inp = Input.generate(forest, BATCH_SIZE, ROUNDS)
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        FOREST_HEIGHT,
+        N_NODES,
+        BATCH_SIZE,
+        ROUNDS,
         values_only=False,
         enable_valu_shift=False,
         verbose=False,
@@ -73,8 +76,12 @@ def test_direct_scratch_route_requires_the_transform(sites):
 
     with pytest.raises(ValueError, match="route_lane_sites requires terminal route-lanes-scratch-one"):
         scheduler_rs.build_tick_tock_kernel_ssa(
-            FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
-            verbose=False, route_lane_sites=sites,
+            FOREST_HEIGHT,
+            N_NODES,
+            BATCH_SIZE,
+            ROUNDS,
+            verbose=False,
+            route_lane_sites=sites,
         )
 
 
@@ -83,7 +90,12 @@ def test_values_only_transform_applies_when_output_contract_is_omitted(tmp_path)
     import scheduler_rs
 
     _, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        3, 15, 16, 4, verbose=False, transform=["values-only"],
+        3,
+        15,
+        16,
+        4,
+        verbose=False,
+        transform=["values-only"],
         output_json=str(tmp_path / "schedule.json"),
     )
     assert dict(stats["transform_sites"])["values-only"] == 2
@@ -188,7 +200,10 @@ def test_scheduling_pressure_policy_throttled():
     inp = Input.generate(forest, BATCH_SIZE, ROUNDS)
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        FOREST_HEIGHT,
+        N_NODES,
+        BATCH_SIZE,
+        ROUNDS,
         values_only=False,
         enable_valu_shift=False,
         verbose=False,
@@ -206,7 +221,10 @@ def test_scheduling_pressure_policy_gated():
     inp = Input.generate(forest, BATCH_SIZE, ROUNDS)
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        FOREST_HEIGHT,
+        N_NODES,
+        BATCH_SIZE,
+        ROUNDS,
         values_only=False,
         enable_valu_shift=False,
         verbose=False,
@@ -224,7 +242,10 @@ def test_scheduling_pressure_policy_greedy():
     inp = Input.generate(forest, BATCH_SIZE, ROUNDS)
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        FOREST_HEIGHT,
+        N_NODES,
+        BATCH_SIZE,
+        ROUNDS,
         values_only=False,
         enable_valu_shift=False,
         verbose=False,
@@ -242,7 +263,10 @@ def test_greedy_barriers_none():
     inp = Input.generate(forest, BATCH_SIZE, ROUNDS)
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        FOREST_HEIGHT,
+        N_NODES,
+        BATCH_SIZE,
+        ROUNDS,
         values_only=False,
         verbose=False,
         use_cpsat=False,
@@ -252,7 +276,10 @@ def test_greedy_barriers_none():
     _run_kernel_and_assert_matches_reference(instrs, mem, BATCH_SIZE)
     with pytest.raises(ValueError, match="greedy_barriers"):
         scheduler_rs.build_tick_tock_kernel_ssa(
-            FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+            FOREST_HEIGHT,
+            N_NODES,
+            BATCH_SIZE,
+            ROUNDS,
             verbose=False,
             use_cpsat=False,
             greedy_barriers="sometimes",
@@ -263,14 +290,20 @@ def test_greedy_priority_wavefront():
     """PyO3: greedy_priority='wavefront' with its parameters is accepted and produces correct output."""
     import scheduler_rs
 
-    for extra in ({}, {"greedy_stagger_cycles": 0, "greedy_groups_in_flight": 0},
-                  {"greedy_stagger_cycles": 30, "greedy_groups_in_flight": 2}):
+    for extra in (
+        {},
+        {"greedy_stagger_cycles": 0, "greedy_groups_in_flight": 0},
+        {"greedy_stagger_cycles": 30, "greedy_groups_in_flight": 2},
+    ):
         # A fresh image per build: the reference kernel updates the image it is given.
         forest = Tree.generate(FOREST_HEIGHT)
         inp = Input.generate(forest, BATCH_SIZE, ROUNDS)
         mem = build_mem_image(forest, inp)
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-            FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+            FOREST_HEIGHT,
+            N_NODES,
+            BATCH_SIZE,
+            ROUNDS,
             values_only=False,
             verbose=False,
             use_cpsat=False,
@@ -282,7 +315,10 @@ def test_greedy_priority_wavefront():
         _run_kernel_and_assert_matches_reference(instrs, mem, BATCH_SIZE)
     with pytest.raises(ValueError, match="greedy_priority"):
         scheduler_rs.build_tick_tock_kernel_ssa(
-            FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+            FOREST_HEIGHT,
+            N_NODES,
+            BATCH_SIZE,
+            ROUNDS,
             verbose=False,
             use_cpsat=False,
             greedy_priority="lifo",
@@ -303,7 +339,10 @@ def test_greedy_split_shift():
         inp = Input.generate(forest, BATCH_SIZE, ROUNDS)
         mem = build_mem_image(forest, inp)
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-            FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+            FOREST_HEIGHT,
+            N_NODES,
+            BATCH_SIZE,
+            ROUNDS,
             values_only=False,
             verbose=False,
             use_cpsat=False,
@@ -315,8 +354,9 @@ def test_greedy_split_shift():
         _run_kernel_and_assert_matches_reference(instrs, mem, BATCH_SIZE)
         builds[split] = (list(instrs), stats)
     assert max(_alu_slots_per_cycle(builds[True][0])) <= 12
-    assert sum(_alu_slots_per_cycle(builds[True][0])) > sum(_alu_slots_per_cycle(builds[False][0])), \
+    assert sum(_alu_slots_per_cycle(builds[True][0])) > sum(_alu_slots_per_cycle(builds[False][0])), (
         "split shifts move more vector work onto the scalar slots"
+    )
     assert builds[True][1]["cycles"] <= builds[False][1]["cycles"]
 
 
@@ -332,7 +372,10 @@ def test_greedy_justify(capfd):
         mem = build_mem_image(forest, inp)
         capfd.readouterr()
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-            FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+            FOREST_HEIGHT,
+            N_NODES,
+            BATCH_SIZE,
+            ROUNDS,
             values_only=False,
             verbose=True,
             use_cpsat=False,
@@ -378,7 +421,10 @@ def test_greedy_justify_with_cpsat(tmp_path, capfd):
         sched_path = tmp_path / f"sched_{justify}.json"
         capfd.readouterr()
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-            forest_height, n_nodes, batch_size, rounds,
+            forest_height,
+            n_nodes,
+            batch_size,
+            rounds,
             values_only=False,
             verbose=True,
             use_cpsat=True,
@@ -428,7 +474,10 @@ def test_greedy_justify_is_skipped_with_forced_shifts(capfd):
     mem = build_mem_image(forest, inp)
     capfd.readouterr()
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        forest_height, n_nodes, batch_size, rounds,
+        forest_height,
+        n_nodes,
+        batch_size,
+        rounds,
         values_only=False,
         verbose=True,
         use_cpsat=True,
@@ -461,14 +510,24 @@ def test_greedy_justify_is_skipped_with_forced_shifts_greedy_only(capfd, tmp_pat
     inp = Input.generate(forest, batch_size, rounds)
     mem = build_mem_image(forest, inp)
     common = dict(
-        verbose=True, use_cpsat=False, greedy_barriers="none", greedy_priority="wavefront", greedy_justify=10,
+        verbose=True,
+        use_cpsat=False,
+        greedy_barriers="none",
+        greedy_priority="wavefront",
+        greedy_justify=10,
     )
 
     # Without a forced set the pass runs; pick a shiftable vector op it leaves on a vector slot.
     free_path = tmp_path / "free.json"
     capfd.readouterr()
     scheduler_rs.build_tick_tock_kernel_ssa(
-        forest_height, n_nodes, batch_size, rounds, values_only=False, output_json=str(free_path), **common,
+        forest_height,
+        n_nodes,
+        batch_size,
+        rounds,
+        values_only=False,
+        output_json=str(free_path),
+        **common,
     )
     justify_lines = [line for line in "".join(capfd.readouterr()).splitlines() if "Greedy justify:" in line]
     assert justify_lines and not any("skipped" in line for line in justify_lines), justify_lines
@@ -476,15 +535,23 @@ def test_greedy_justify_is_skipped_with_forced_shifts_greedy_only(capfd, tmp_pat
         free = json.load(f)
     lowered = {op["id"] for op in free["ops"]}
     forced = next(
-        op["id"] for op in free["ssa_ops"]
-        if op["engine"] == "valu" and op["opcode"] not in ("vbroadcast", "multiply_add")
+        op["id"]
+        for op in free["ssa_ops"]
+        if op["engine"] == "valu"
+        and op["opcode"] not in ("vbroadcast", "multiply_add")
         and op["id"] * 1000 not in lowered
     )
 
     forced_path = tmp_path / "forced.json"
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        forest_height, n_nodes, batch_size, rounds, values_only=False, output_json=str(forced_path),
-        forced_shifts=[forced], **common,
+        forest_height,
+        n_nodes,
+        batch_size,
+        rounds,
+        values_only=False,
+        output_json=str(forced_path),
+        forced_shifts=[forced],
+        **common,
     )
     justify_lines = [line for line in "".join(capfd.readouterr()).splitlines() if "Greedy justify:" in line]
     assert justify_lines == ["Greedy justify: skipped: individually forced shifts are set"], justify_lines
@@ -505,7 +572,10 @@ def test_cpsat_split_shift_hint():
     inp = Input.generate(forest, BATCH_SIZE, ROUNDS)
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        FOREST_HEIGHT,
+        N_NODES,
+        BATCH_SIZE,
+        ROUNDS,
         values_only=False,
         verbose=False,
         use_cpsat=True,
@@ -529,7 +599,10 @@ def test_pressure_thresholds_and_headroom():
     inp = Input.generate(forest, BATCH_SIZE, ROUNDS)
     mem = build_mem_image(forest, inp)
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-        FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+        FOREST_HEIGHT,
+        N_NODES,
+        BATCH_SIZE,
+        ROUNDS,
         values_only=False,
         verbose=False,
         use_cpsat=False,
@@ -540,11 +613,17 @@ def test_pressure_thresholds_and_headroom():
     )
     assert not stats.get("budget_exceeded", False)
     _run_kernel_and_assert_matches_reference(instrs, mem, BATCH_SIZE)
-    for bad in ({"pressure_inflation_threshold": 0.0}, {"pressure_soft_threshold": float("nan")},
-                {"pressure_critical_threshold": -1.0}):
+    for bad in (
+        {"pressure_inflation_threshold": 0.0},
+        {"pressure_soft_threshold": float("nan")},
+        {"pressure_critical_threshold": -1.0},
+    ):
         with pytest.raises(ValueError, match="must be a positive finite number"):
             scheduler_rs.build_tick_tock_kernel_ssa(
-                FOREST_HEIGHT, N_NODES, BATCH_SIZE, ROUNDS,
+                FOREST_HEIGHT,
+                N_NODES,
+                BATCH_SIZE,
+                ROUNDS,
                 verbose=False,
                 use_cpsat=False,
                 **bad,
@@ -622,11 +701,11 @@ def test_scratch_size_and_scratch_constraint(tmp_path):
         inp = Input.generate(forest, 16, 2)
         mem = build_mem_image(forest, inp)
         instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-            FOREST_HEIGHT, N_NODES, 16, 2, values_only=False, verbose=False, **extra)
+            FOREST_HEIGHT, N_NODES, 16, 2, values_only=False, verbose=False, **extra
+        )
         assert not stats["budget_exceeded"], extra
         assert stats["max_addr"] < stats["scratch_size"], extra
-        _run_kernel_and_assert_matches_reference(
-            instrs, mem, 16, scratch_size=max(1536, stats["max_addr"] + 1))
+        _run_kernel_and_assert_matches_reference(instrs, mem, 16, scratch_size=max(1536, stats["max_addr"] + 1))
         return stats
 
     default = build(use_cpsat=False)
@@ -636,8 +715,7 @@ def test_scratch_size_and_scratch_constraint(tmp_path):
     assert (smaller["scratch_size"], smaller["relaxed_scratch"]) == (1024, False)
 
     relaxed_path = tmp_path / "relaxed.json"
-    relaxed_greedy = build(use_cpsat=False, scratch_size=1024, scratch_constraint=False,
-                           output_json=str(relaxed_path))
+    relaxed_greedy = build(use_cpsat=False, scratch_size=1024, scratch_constraint=False, output_json=str(relaxed_path))
     assert relaxed_greedy["relaxed_scratch"] is True
     assert json.loads(relaxed_path.read_text())["scratch_relaxed"] is True
 
@@ -645,15 +723,15 @@ def test_scratch_size_and_scratch_constraint(tmp_path):
     assert (larger["scratch_size"], larger["relaxed_scratch"]) == (3072, True)
 
     # CP-SAT side (the Rust test covers the constrained budgets): no scratch section at all.
-    unbounded = build(use_cpsat=True, cpsat_time_limit=120.0, cpsat_deterministic_time=0.2,
-                      scratch_constraint=False)
+    unbounded = build(use_cpsat=True, cpsat_time_limit=120.0, cpsat_deterministic_time=0.2, scratch_constraint=False)
     assert unbounded["scratch_size"] == 1 << 20
     assert unbounded["relaxed_scratch"]
     assert unbounded["cpsat_scratch_budget"] == 0, "no scratch section in the CP-SAT model"
 
     with pytest.raises(ValueError, match="scratch_size"):
         scheduler_rs.build_tick_tock_kernel_ssa(
-            FOREST_HEIGHT, N_NODES, BATCH_SIZE, 2, verbose=False, use_cpsat=False, scratch_size=4)
+            FOREST_HEIGHT, N_NODES, BATCH_SIZE, 2, verbose=False, use_cpsat=False, scratch_size=4
+        )
 
 
 def test_direct_binding_protects_normal_outputs_from_relaxed_scratch(tmp_path):
@@ -665,11 +743,10 @@ def test_direct_binding_protects_normal_outputs_from_relaxed_scratch(tmp_path):
         normal_path.write_text("existing artifact")
         with pytest.raises(ValueError, match="separate from normal kernel artifacts"):
             scheduler_rs.build_tick_tock_kernel_ssa(
-                FOREST_HEIGHT, N_NODES, 16, 2, verbose=False,
-                output_json=str(normal_path), scratch_size=3072)
+                FOREST_HEIGHT, N_NODES, 16, 2, verbose=False, output_json=str(normal_path), scratch_size=3072
+            )
         assert normal_path.read_text() == "existing artifact"
 
     normal_path = tmp_path / "scheduler_output.json"
-    scheduler_rs.build_tick_tock_kernel_ssa(
-        FOREST_HEIGHT, N_NODES, 16, 2, verbose=False, output_json=str(normal_path))
+    scheduler_rs.build_tick_tock_kernel_ssa(FOREST_HEIGHT, N_NODES, 16, 2, verbose=False, output_json=str(normal_path))
     assert json.loads(normal_path.read_text())["scratch_relaxed"] is False

@@ -35,8 +35,12 @@ def main():
     ap.add_argument("--addr", type=int, nargs="+", default=[21], help="Vector base address(s) to dump")
     ap.add_argument("--cycles", type=int, nargs="+", default=[70, 71, 72, 73, 74])
     ap.add_argument("--group", type=int, default=0, help="Group for ref trace (batch group*8..group*8+7)")
-    ap.add_argument("--ref-key", default="hashed_val", choices=["val", "node_val", "val_after_xor", "hashed_val"],
-                    help="Trace key to compare (default: hashed_val)")
+    ap.add_argument(
+        "--ref-key",
+        default="hashed_val",
+        choices=["val", "node_val", "val_after_xor", "hashed_val"],
+        help="Trace key to compare (default: hashed_val)",
+    )
     ap.add_argument("--ref-round", type=int, default=None, help="Round for ref (default: rounds-1)")
     ap.add_argument("--seed", type=int, default=123)
     args = ap.parse_args()
@@ -92,10 +96,7 @@ def main():
     captures = {}  # cycle -> {addr: [vals]}
     for cycle_idx in range(len(instrs)):
         if cycle_idx in target_cycles:
-            captures[cycle_idx] = {
-                base: [core.scratch[base + j] for j in range(8)]
-                for base in addrs
-            }
+            captures[cycle_idx] = {base: [core.scratch[base + j] for j in range(8)] for base in addrs}
         instr = instrs[cycle_idx]
         core.pc += 1
         machine2.step(instr, core)
@@ -104,13 +105,13 @@ def main():
     round_idx = args.ref_round if args.ref_round is not None else n_rounds - 1
     ref_key = args.ref_key
 
-    print(f"Scratch at cycles {args.cycles} (group {group}, batch {batch_start}..{batch_start+7})")
+    print(f"Scratch at cycles {args.cycles} (group {group}, batch {batch_start}..{batch_start + 7})")
     print()
 
     for c in sorted(captures.keys()):
         for base in addrs:
             got = captures[c][base]
-            print(f"Cycle {c} s[{base}..{base+7}] GOT: {[hex(x) for x in got]}")
+            print(f"Cycle {c} s[{base}..{base + 7}] GOT: {[hex(x) for x in got]}")
         ref_vals = []
         for lane in range(8):
             bi = batch_start + lane

@@ -1,55 +1,33 @@
-//! Rust-based instruction scheduler for the performance evaluation kernel.
+//! Kernel builder and scheduler for the performance evaluation kernel.
 //!
-//! This crate provides a high-performance greedy list scheduler with:
-//! - Multiple priority modes (critical path, slack-based, engine balance, etc.)
-//! - VALU→ALU shifting when VALU slots are saturated
-//! - Constant derivation optimization
-//! - Comprehensive diagnostics
-//! - Native kernel building (eliminating Python→Rust parsing overhead)
-//! - SSA-based virtual registers for false dependency elimination
+//! This crate emits the kernel as SSA ops and schedules them:
+//! - A shaped greedy list scheduler with VALU→ALU shifting (`kernel_builder/ssa_greedy`)
+//! - A CP-SAT model for per-section repair and whole-program solves (`cpsat_scheduler`)
+//! - SSA-based virtual registers, assigned to scratch addresses after scheduling
 //!
 //! ## Module Organization
 //!
-//! - `types` - Core types: Op, SsaOp, VReg, SlotVal, ScheduleResult, slot limits
-//! - `diagnostics` - Scheduling diagnostics and shared temp analysis
-//! - `constants` - Constant analysis and derivation planning
-//! - `scheduler` - Core scheduling algorithms
-//! - `address_assign` - SSA address assignment via linear scan allocation
+//! - `types` - Core types: Op, SsaOp, VReg, SlotVal, slot limits
+//! - `address_assign` - SSA address assignment (two-pass allocation over live intervals)
 //! - `cpsat_scheduler/` - CP-SAT model (config, bounds, validation, model, legacy)
 //! - `kernel_builder/` - Native Rust kernel generation (tick_tock_ssa, ssa_greedy, emit)
+//! - `schedule_output` - Scheduler output JSON for SSA builds
 //! - `python` - PyO3 bindings and Python interface
 
 use pyo3::prelude::*;
 
 pub mod address_assign;
 pub mod architecture;
-pub mod constants;
 pub mod cpsat_scheduler;
-pub mod diagnostics;
 pub mod kernel_builder;
-pub mod peephole;
 pub mod python;
 pub mod schedule_constraints;
 pub mod schedule_output;
-pub mod scheduler;
 pub mod types;
 
 /// Python module registration
 #[pymodule]
 fn scheduler_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(python::schedule, m)?)?;
-    m.add_function(wrap_pyfunction!(python::schedule_cycles, m)?)?;
-    m.add_function(wrap_pyfunction!(python::schedule_multipass, m)?)?;
-    m.add_function(wrap_pyfunction!(python::schedule_multipass_cycles, m)?)?;
-    m.add_function(wrap_pyfunction!(python::count_cycles, m)?)?;
-    // Diagnostic functions
-    m.add_function(wrap_pyfunction!(python::run_diagnostics, m)?)?;
-    m.add_function(wrap_pyfunction!(python::analyze_shared_temps, m)?)?;
-    m.add_function(wrap_pyfunction!(python::print_diagnostics, m)?)?;
-    m.add_function(wrap_pyfunction!(python::schedule_to_json, m)?)?;
-    // Constant optimization functions
-    m.add_function(wrap_pyfunction!(python::analyze_constants, m)?)?;
-    m.add_function(wrap_pyfunction!(python::optimize_constants, m)?)?;
     m.add_function(wrap_pyfunction!(python::cpsat_available, m)?)?;
     // SSA kernel building functions
     m.add_function(wrap_pyfunction!(python::build_tick_tock_kernel_ssa, m)?)?;

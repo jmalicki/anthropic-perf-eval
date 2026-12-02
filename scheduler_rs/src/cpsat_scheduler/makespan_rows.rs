@@ -84,14 +84,15 @@ impl RowEngine {
     }
 }
 
-/// Slots per cycle of each row engine.
+/// Slots per cycle of each row engine. Public because `compute_capacity_lower_bound_global`
+/// (a public function) takes it.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct RowCaps {
-    pub(crate) valu: i64,
-    pub(crate) alu: i64,
-    pub(crate) load: i64,
-    pub(crate) store: i64,
-    pub(crate) flow: i64,
+pub struct RowCaps {
+    pub valu: i64,
+    pub alu: i64,
+    pub load: i64,
+    pub store: i64,
+    pub flow: i64,
 }
 
 impl RowCaps {

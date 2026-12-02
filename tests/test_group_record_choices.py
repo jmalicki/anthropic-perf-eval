@@ -12,8 +12,17 @@ from solver.count_bounds.record_layouts import choose, plans
 
 
 def options():
-    return dict(rounds=7, forest_height=6, batch_size=136, values_only=True, index_form="mirrored",
-                execution_contract="graded", use_greedy=True, greedy_priority="wavefront", greedy_barriers="none")
+    return dict(
+        rounds=7,
+        forest_height=6,
+        batch_size=136,
+        values_only=True,
+        index_form="mirrored",
+        execution_contract="graded",
+        use_greedy=True,
+        greedy_priority="wavefront",
+        greedy_barriers="none",
+    )
 
 
 @pytest.mark.deep
@@ -28,8 +37,13 @@ def test_mirrored_and_anchor_groups_share_one_native_table(tmp_path):
     assert scope["record_depth"] == 3
     assert len(problem.setups) == 1 and "record-tables" not in problem.baseline
 
-    cover = ("record-tables", "lookup:0:mirrored", "lookup:2:anchor", "lookup:4:mirrored",
-             *(name for name in problem.baseline if name not in {"lookup:0:native", "lookup:2:native", "lookup:4:native"}))
+    cover = (
+        "record-tables",
+        "lookup:0:mirrored",
+        "lookup:2:anchor",
+        "lookup:4:mirrored",
+        *(name for name in problem.baseline if name not in {"lookup:0:native", "lookup:2:native", "lookup:4:native"}),
+    )
     validate_cover(problem, cover)
     trial, records = candidate(cover, recipes, None, control)
     ctx = Context(rounds=7, batch_size=136, forest_height=6)
@@ -41,8 +55,13 @@ def test_mirrored_and_anchor_groups_share_one_native_table(tmp_path):
     assert measurement["cycles"] > 0
     assert measurement["samples"]
     original, rebuilt = (json.loads(path.read_text()) for path in (original_path, mixed_path))
-    assert sum(op["opcode"] == "vstore" and (op.get("source_info") or {}).get("phase") == "load_data"
-               for op in rebuilt["ssa_ops"]) == 16
+    assert (
+        sum(
+            op["opcode"] == "vstore" and (op.get("source_info") or {}).get("phase") == "load_data"
+            for op in rebuilt["ssa_ops"]
+        )
+        == 16
+    )
     assert all(result.ok for result in check_temporal_equivalence(original, rebuilt, values_only=True))
 
 
@@ -63,8 +82,11 @@ def test_native_fallback_group_can_use_encoded_gather(tmp_path):
     control = options()
     row = ["gather"] * 17
     record = {"depth": 3, "offset": 0, "fields": [0, 1, 2], "users": [0]}
-    mixed = control | {"packet_records": [record], "encoded_gather_depth": 3,
-                       "emission_plan": [["bits"] * 17] + [row] * 6}
+    mixed = control | {
+        "packet_records": [record],
+        "encoded_gather_depth": 3,
+        "emission_plan": [["bits"] * 17] + [row] * 6,
+    }
     graph = unplaced_graph(mixed, tmp_path / "fallback.json")
     raw_sites = graph["raw_gather_consumers"]
     assert [3, 3, 0] not in raw_sites

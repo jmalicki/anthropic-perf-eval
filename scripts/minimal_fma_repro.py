@@ -39,13 +39,18 @@ def main():
     cmd = [
         sys.executable,
         script,
-        "--rounds", str(args.rounds),
-        "--batch-size", str(args.batch_size),
-        "--seed", str(args.seed),
-        "--valu-shift", "valu",  # avoid shift variability
+        "--rounds",
+        str(args.rounds),
+        "--batch-size",
+        str(args.batch_size),
+        "--seed",
+        str(args.seed),
+        "--valu-shift",
+        "valu",  # avoid shift variability
         "--validate",
         "-q",
-        "--save-kernel", args.save,
+        "--save-kernel",
+        args.save,
     ]
     if args.greedy:
         cmd.append("--use-greedy")

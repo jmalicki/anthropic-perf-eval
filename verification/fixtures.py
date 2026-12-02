@@ -1,6 +1,11 @@
 """Shared symbolic variables and helpers for Z3 liveness verification."""
 
+from typing import TYPE_CHECKING
+
 from z3 import And, Int, Ints
+
+if TYPE_CHECKING:  # only for the "z3.ArithRef" annotations below
+    import z3
 
 # Timeout in milliseconds (1 minute)
 DEFAULT_TIMEOUT_MS = 60_000

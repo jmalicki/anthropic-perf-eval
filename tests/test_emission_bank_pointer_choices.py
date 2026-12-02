@@ -2,7 +2,12 @@ import json
 import multiprocessing
 
 from scripts.emission_bank_pointer_choices import (
-    CALIBRATION, calibration_matches, calibration_tables, coverage_tables, measured_rank, propose,
+    CALIBRATION,
+    calibration_matches,
+    calibration_tables,
+    coverage_tables,
+    measured_rank,
+    propose,
 )
 from scripts.study_bank_pointer import BANK, Trial, trial_options
 from solver.emission_plan import expand_plan
@@ -27,8 +32,11 @@ def test_cp_sat_selects_both_representations_from_separate_calibration_arms():
 
 def test_apply_choice_keeps_fixed_rewrites_and_clears_graph_scoped_mask():
     seed = {
-        "packet_groups": 32, "packet_levels": 2, "transform": ["pure-cse", "pack-xor"],
-        "pure_cse_classes": [0], "pure_cse_signature": "signed",
+        "packet_groups": 32,
+        "packet_levels": 2,
+        "transform": ["pure-cse", "pack-xor"],
+        "pure_cse_classes": [0],
+        "pure_cse_signature": "signed",
     }
     assert trial_options(seed, Trial(0))["pure_cse_signature"] == "signed"
     chosen = trial_options(seed, Trial(8, 7, "window-flow", 16, 9, True))
@@ -52,8 +60,9 @@ def test_calibration_reports_changed_fixed_settings_as_extrapolation():
     rows = expand_plan(anchor, 16, 32, 10)
     assert calibration_matches(rows, anchor["build_options"])
     assert not calibration_matches(rows, anchor["build_options"] | {"greedy_stagger_cycles": 10})
-    assert not calibration_matches(rows, anchor["build_options"] | {
-        "packet_address_reuse_prefix": [0] * 5 + [1] + [0] * 10})
+    assert not calibration_matches(
+        rows, anchor["build_options"] | {"packet_address_reuse_prefix": [0] * 5 + [1] + [0] * 10}
+    )
 
 
 def test_calibrated_coverage_can_propose_full_reference_geometry():
@@ -80,18 +89,28 @@ def test_measured_ties_keep_seed_and_then_prefer_less_scratch():
 
 def test_bank_pointer_search_preserves_seed_and_clears_address_forms_for_trial(monkeypatch):
     from scripts import emission_bank_pointer_choices as choices
+
     seen = []
+
     def measure(work, plan):
         options = plan["build_options"]
         seen.append(options.copy())
         return {"cycles": 100 if len(seen) == 1 else 101, "peak": 100, "applied": {}}
+
     class Pool:
-        def __enter__(self): return self
-        def __exit__(self, *args): pass
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
         def apply(self, fn, args):
             return {"point": (0, 0, 0, -1, 0), "solver_status": "OPTIMAL"}
+
     class Context:
-        def Pool(self, *args): return Pool()
+        def Pool(self, *args):
+            return Pool()
+
     monkeypatch.setattr(choices, "coverage_tables", lambda rows, options: None)
     monkeypatch.setattr(choices, "measure", measure)
     monkeypatch.setattr(choices.multiprocessing, "get_context", lambda _: Context())
