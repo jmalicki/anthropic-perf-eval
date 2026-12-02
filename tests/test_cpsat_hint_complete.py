@@ -91,7 +91,8 @@ def _export_model(tmp_path, extra):
         # rows count.
         pytest.param(
             ["--rounds", "3", "--greedy-barriers", "none", "--greedy-priority", "wavefront",
-             "--greedy-select-overflow", "valu", "--greedy-split-shift", "--greedy-const-policy", "alu-first"],
+             "--greedy-select-overflow", "valu", "--greedy-split-shift", "--greedy-const-policy", "alu-first",
+             "--cpsat-split-shift-hint", "--cpsat-greedy-bounds", "policy-only"],
             marks=pytest.mark.deep,
         ),
         pytest.param(["--rounds", "4", "--greedy-barriers", "none", "--greedy-priority", "wavefront",
