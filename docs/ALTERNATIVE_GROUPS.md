@@ -1,7 +1,7 @@
-# Alternative groups in the CP-SAT model (draft for NW-B, W3 and cpsat-search)
+# Alternative groups in the CP-SAT model
 
 Status: approved design (team-lead, 2026-12-01); step 1 implemented in `scheduler_rs/src/cpsat_scheduler/alt_groups.rs`.
-Nothing is coded yet. It generalises #293 (vector-constant choice), which is the first instance.
+It generalises #293 (vector-constant choice), which is the first instance.
 
 ## Construct
 
