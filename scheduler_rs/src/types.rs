@@ -842,6 +842,8 @@ pub fn const_alu_operand_set(enc: &ConstEncoding) -> std::collections::BTreeSet<
 /// schedule using X stays feasible, with the same makespan and no more scratch, using Y. X is
 /// removed when some Y has a strictly smaller operand set, or an equal one earlier in the
 /// order (Add, Sub, Shift, Mul; operands ascending), so exactly one of each equal set stays.
+/// Class proof: Z3 `CA1-subset-swap` and `CA2-filter-order` in verification/const_alt_dominance.py
+/// (PR #329).
 pub fn compute_const_alu_alternatives(value: i64, available: &HashSet<i64>) -> Vec<ConstEncoding> {
     let mut avail: Vec<i64> = available.iter().copied().collect();
     avail.sort_unstable();
