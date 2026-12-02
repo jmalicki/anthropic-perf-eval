@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::types::{
-    compute_const_encodings_alu_ready, ConstEncoding, EmissionPhase, Engine, LiveInterval,
+    compute_const_alu_alternatives, ConstEncoding, EmissionPhase, Engine, LiveInterval,
     MemEdgeKind, MemLocation, Opcode, Operand, RegionKind, RegionTag, SsaOp, SymmetryHint, VReg,
     VarSource, VarType, VLEN,
 };
@@ -784,7 +784,7 @@ impl SsaEmitContext {
             .copied()
             .chain(self.zero_vreg.map(|_| 0i64))
             .collect();
-        let alu_ready = compute_const_encodings_alu_ready(value, &available, 2);
+        let alu_ready = compute_const_alu_alternatives(value, &available);
         alternatives.extend(alu_ready);
 
         let mut op = SsaOp::new(

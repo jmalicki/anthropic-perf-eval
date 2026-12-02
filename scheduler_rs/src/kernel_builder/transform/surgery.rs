@@ -38,7 +38,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::types::{compute_const_encodings_alu_ready, ConstEncoding, Engine, Opcode, Operand, RegionTag, SsaOp, SymmetryHint, VReg, VarSource, VarType};
+use crate::types::{compute_const_alu_alternatives, ConstEncoding, Engine, Opcode, Operand, RegionTag, SsaOp, SymmetryHint, VReg, VarSource, VarType};
 
 use super::super::emit_ssa::eliminate_ssa_dead_code;
 use super::super::SsaProgram;
@@ -192,7 +192,7 @@ pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn
                 return own.iter().filter(|e| e.is_ready(&available)).cloned().collect();
             }
             let mut alts = vec![ConstEncoding::Load, ConstEncoding::AddImm { value }];
-            alts.extend(compute_const_encodings_alu_ready(value, &available, 2));
+            alts.extend(compute_const_alu_alternatives(value, &available));
             alts
         }));
         if let Some(v) = op.produces_constant {

@@ -540,7 +540,7 @@ pub(super) fn plan_dependent_const_categories(
     has_zero: bool,
     shape: &Shape,
 ) -> Vec<String> {
-    use crate::types::{compute_const_encodings_alu_ready, RegionKind};
+    use crate::types::{compute_const_alu_alternatives, RegionKind};
     use std::collections::HashSet;
     let consts: Vec<(usize, i64)> = ops
         .iter()
@@ -564,7 +564,7 @@ pub(super) fn plan_dependent_const_categories(
         }
         a
     };
-    let derivable = |v: i64, a: &HashSet<i64>| !compute_const_encodings_alu_ready(v, a, 2).is_empty();
+    let derivable = |v: i64, a: &HashSet<i64>| !compute_const_alu_alternatives(v, a).is_empty();
     let mut problems = Vec::new();
     for &(x, value) in &consts {
         if live[x] == Liveness::Dead {

@@ -25,7 +25,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::types::{compute_const_encodings_alu_ready, ConstEncoding, Opcode, Operand, RegionKind, SsaOp, VReg};
+use crate::types::{compute_const_alu_alternatives, ConstEncoding, Opcode, Operand, RegionKind, SsaOp, VReg};
 
 use super::super::config::{AccessEncoding, ProblemSpec, MAX_TREE_REDUCE_DEPTH};
 use super::super::emit_ssa::eliminate_ssa_dead_code;
@@ -276,7 +276,7 @@ pub fn apply_tree_access_selection(
         if op.opcode == Opcode::ConstChoice && !phantom {
             let value = op.produces_constant.expect("ConstChoice carries its value");
             let mut alts = vec![ConstEncoding::Load, ConstEncoding::AddImm { value }];
-            alts.extend(compute_const_encodings_alu_ready(value, &available, 2));
+            alts.extend(compute_const_alu_alternatives(value, &available));
             op.const_alternatives = Some(alts);
             available.insert(value);
         }

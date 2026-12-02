@@ -818,6 +818,87 @@ pub fn compute_const_encodings_alu_ready(
         .collect()
 }
 
+/// The nonzero constant values an ALU encoding reads (0 is the reserved zero word: no producer,
+/// never freed). Empty for Load and AddImm.
+pub fn const_alu_operand_set(enc: &ConstEncoding) -> std::collections::BTreeSet<i64> {
+    match enc {
+        ConstEncoding::Load | ConstEncoding::AddImm { .. } => Default::default(),
+        _ => enc.dependencies().into_iter().filter(|&v| v != 0).collect(),
+    }
+}
+
+/// Every one-op ALU derivation of `value` from constants in `available` (Add, Sub, Shift, Mul;
+/// exact integer identities, so they also hold modulo 2^32), with dominated ones removed.
+///
+/// No cap on the count or on the value: replaces the `take(2)` and depth-4 (values up to 15)
+/// restrictions of [`compute_const_encodings_alu_ready`], which were heuristic.
+///
+/// Dominance (holds for every schedule of the CP-SAT model): every alternative here is one ALU
+/// op with latency 1 whose only inputs are constant registers. If Y's operand set (nonzero
+/// values read) is a subset of X's, Y waits on a subset of X's producers and extends the
+/// lifetime of a subset of the values X reads, at the same cycle, on the same engine; so any
+/// schedule using X stays feasible, with the same makespan and no more scratch, using Y. X is
+/// removed when some Y has a strictly smaller operand set, or an equal one earlier in the
+/// order (Add, Sub, Shift, Mul; operands ascending), so exactly one of each equal set stays.
+pub fn compute_const_alu_alternatives(value: i64, available: &HashSet<i64>) -> Vec<ConstEncoding> {
+    let mut avail: Vec<i64> = available.iter().copied().collect();
+    avail.sort_unstable();
+    let has = |v: i64| available.contains(&v);
+    let mut cands: Vec<ConstEncoding> = Vec::new();
+    // value = a + b, a <= b
+    for &a in &avail {
+        if let Some(b) = value.checked_sub(a) {
+            if a <= b && has(b) {
+                cands.push(ConstEncoding::Add { a_value: a, b_value: b });
+            }
+        }
+    }
+    // value = a - b, b != 0
+    for &b in &avail {
+        if b == 0 {
+            continue;
+        }
+        if let Some(a) = value.checked_add(b) {
+            if has(a) {
+                cands.push(ConstEncoding::Sub { a_value: a, b_value: b });
+            }
+        }
+    }
+    if value > 0 {
+        // value = base << s, s a constant in 1..=31
+        for s in 1..=31i64 {
+            if !has(s) || value % (1i64 << s) != 0 {
+                continue;
+            }
+            let base = value >> s;
+            if base > 0 && has(base) {
+                cands.push(ConstEncoding::Shift { base_value: base, shift_amount: s as u8 });
+            }
+        }
+        // value = a * b, 2 <= a <= b
+        for &a in &avail {
+            if a < 2 || value % a != 0 {
+                continue;
+            }
+            let b = value / a;
+            if b >= a && has(b) {
+                cands.push(ConstEncoding::Mul { a_value: a, b_value: b });
+            }
+        }
+    }
+    let sets: Vec<std::collections::BTreeSet<i64>> = cands.iter().map(const_alu_operand_set).collect();
+    cands
+        .into_iter()
+        .enumerate()
+        .filter(|(x, _)| {
+            !sets.iter().enumerate().any(|(y, sy)| {
+                y != *x && sy.is_subset(&sets[*x]) && (sy.len() < sets[*x].len() || y < *x)
+            })
+        })
+        .map(|(_, e)| e)
+        .collect()
+}
+
 // ============================================================================
 // VALU to ALU Conversion
 // ============================================================================
@@ -2338,6 +2419,86 @@ impl From<SsaId> for usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn avail(vs: &[i64]) -> HashSet<i64> {
+        vs.iter().copied().collect()
+    }
+
+    #[test]
+    fn alu_alternatives_are_exact_and_undominated() {
+        // 8 from {0, 1, 2, 3, 4, 5, 6}: Add{4,4} reads {4}, which dominates Shift{4,1} ({1,4}),
+        // Shift{2,2} ({2}) is not a subset of {4}: both stay. Add{2,6}, Add{3,5} read two values.
+        let alts = compute_const_alu_alternatives(8, &avail(&[0, 1, 2, 3, 4, 5, 6]));
+        for e in &alts {
+            let d = e.dependencies();
+            let got = match e {
+                ConstEncoding::Add { .. } => d[0] + d[1],
+                ConstEncoding::Sub { .. } => d[0] - d[1],
+                ConstEncoding::Mul { .. } => d[0] * d[1],
+                ConstEncoding::Shift { .. } => d[0] << d[1],
+                _ => unreachable!(),
+            };
+            assert_eq!(got, 8, "{:?}", e);
+        }
+        assert!(alts.contains(&ConstEncoding::Add { a_value: 4, b_value: 4 }));
+        assert!(alts.contains(&ConstEncoding::Shift { base_value: 2, shift_amount: 2 }));
+        assert!(!alts.contains(&ConstEncoding::Shift { base_value: 4, shift_amount: 1 }), "dominated by Add{{4,4}}");
+        assert!(!alts.contains(&ConstEncoding::Mul { a_value: 2, b_value: 4 }), "dominated by Add{{4,4}}");
+        // No two kept alternatives with one operand set a subset of the other's
+        let sets: Vec<_> = alts.iter().map(const_alu_operand_set).collect();
+        for (i, a) in sets.iter().enumerate() {
+            for (j, b) in sets.iter().enumerate() {
+                assert!(i == j || !a.is_subset(b), "{:?} dominates {:?}", alts[i], alts[j]);
+            }
+        }
+    }
+
+    #[test]
+    fn alu_alternatives_have_no_value_cap() {
+        // 4097 = 4096 + 1: the old generator offered nothing (depth cap: values up to 15).
+        let a = avail(&[0, 1, 4096]);
+        assert!(compute_const_encodings_alu_ready(4097, &a, 2).is_empty());
+        assert_eq!(compute_const_alu_alternatives(4097, &a), vec![ConstEncoding::Add { a_value: 1, b_value: 4096 }]);
+        // Negative: 0 - 7 via the zero word reads only 7
+        assert_eq!(compute_const_alu_alternatives(-7, &avail(&[0, 7])), vec![ConstEncoding::Sub { a_value: 0, b_value: 7 }]);
+    }
+
+    #[test]
+    fn alu_alternatives_cover_the_capped_generator_up_to_dominance() {
+        // Every alternative the capped generator offered is kept or dominated by a kept one.
+        let pool: Vec<i64> = (0..=20).chain([24, 32, 64, 100, 128, 255, 256]).collect();
+        for mask in [0x0fffu32, 0x1555, 0x0aaa, 0x7fff_ffff, 0x0f0f, 0x3333] {
+            let a: HashSet<i64> =
+                pool.iter().enumerate().filter(|(i, _)| mask >> (i % 31) & 1 == 1).map(|(_, &v)| v).collect();
+            for value in 1..=40i64 {
+                if a.contains(&value) {
+                    continue;
+                }
+                let kept = compute_const_alu_alternatives(value, &a);
+                let kept_sets: Vec<_> = kept.iter().map(const_alu_operand_set).collect();
+                for old in compute_const_encodings_alu_ready(value, &a, usize::MAX) {
+                    let s = const_alu_operand_set(&old);
+                    assert!(
+                        kept_sets.iter().any(|k| k.is_subset(&s)),
+                        "value {}: {:?} neither kept nor dominated ({:?})",
+                        value,
+                        old,
+                        kept
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn alu_alternatives_are_deterministic() {
+        let a = avail(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 16, 32]);
+        let first = compute_const_alu_alternatives(24, &a);
+        for _ in 0..20 {
+            let b: HashSet<i64> = a.iter().copied().collect();
+            assert_eq!(compute_const_alu_alternatives(24, &b), first);
+        }
+    }
 
     #[test]
     fn test_compute_encodings_zero() {
