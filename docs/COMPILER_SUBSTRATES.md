@@ -429,16 +429,18 @@ bound provider at every size; the list scheduler wins as a full-size producer.
 
 ### 5.3 Unison as the dated reference point
 
+Source status in this section and 5.4: "verified" means confirmed from a search result (abstract, publisher record, results page or snippet), not from reading the full text; nothing was fetched in full. Anything else is labelled from memory.
+
 The user's framing: *"solvers have come a long way since unison"*. Unison is therefore the
 baseline to measure against, not the state of the art.
 
 | | Unison | Since then |
 |---|---|---|
 | Publications | CP 2012, LCTES 2014, TOPLAS 41(3) 2019 (arXiv 1804.02452, first posted 2018) | |
-| Problem | Integrated instruction scheduling + register allocation (spilling, live-range splitting, coalescing, register packing), with instruction choice among alternative instructions, per function, on general-purpose targets (Hexagon V4, ARM, MIPS) | |
-| Solver | A decomposition-based solver written on Gecode, plus Chuffed (lazy clause generation) as an off-the-shelf solver (arXiv 1804.02452) | CP-SAT: CP on a SAT core with lazy clause generation (Chuffed-inspired), a simplex LP relaxation of the linear part, presolve, cuts, reduced-cost fixing, and a parallel portfolio of complete, LNS and local-search workers (Perron, Didier, Gay, CP 2023, doi:10.4230/LIPIcs.CP.2023.3, abstract-level) |
-| Reported scale | Optimal for functions up to 946 instructions under a fixed time limit (TOPLAS abstract); an earlier version: optimal up to 647, improved solutions up to 874 | |
-| Solve times | Not confirmed by this search (the time limit per function is in the paper; not read here) | |
+| Problem | Integrated instruction scheduling + register allocation per function; evaluated on Hexagon V4 with MediaBench (verified, search snippet of arXiv 1804.02452). The allocation subproblems it covers (spilling, live-range splitting, coalescing, register packing), instruction choice among alternatives, and the other targets (ARM, MIPS) are **from memory, unverified** | |
+| Solver | A decomposition-based solver written on Gecode, plus Chuffed (lazy clause generation) as an off-the-shelf solver (verified, search snippet of arXiv 1804.02452; solver versions not found) | CP-SAT: CP on a SAT core with lazy clause generation (Chuffed-inspired), a simplex LP relaxation of the linear part, presolve, cuts, reduced-cost fixing, and a parallel portfolio of complete, LNS and local-search workers (Perron, Didier, Gay, CP 2023, doi:10.4230/LIPIcs.CP.2023.3, abstract-level) |
+| Reported scale | Optimal for functions up to 946 instructions under a fixed time limit; an earlier arXiv version: optimal up to 647, improved solutions up to 874 (verified, arXiv abstract via search; full text not read) | |
+| Solve times | **Not verified**: the per-function time limit is in the paper, which was not read | |
 | General-solver progress | | MiniZinc Challenge: OR-Tools gold in Fixed, Free, Parallel and Open in 2018; Free / Parallel / Open in 2020; Fixed / Free in 2021; Fixed / Free / Parallel in 2022 and 2023; "OR-Tools CP-SAT" gold in all four in 2024 and Fixed / Free / Parallel (plus Local Search) in 2025 (minizinc.org results pages; 2019 not retrieved; entries before 2024 are labelled "OR-Tools", not "CP-SAT"). MIP: Koch, Berthold, Pedersen, Vanaret (EURO J. Comput. Optim. 10, 2022) estimate 2001-2020 speedups of about 50x algorithmic and 20x hardware for MILP, about 1,000x combined, with very high variance |
 
 **The question, made testable.** At what instance size does a current solver prove optimality for
