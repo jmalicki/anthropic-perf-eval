@@ -71,7 +71,10 @@ def test_refine_preserves_native_address_options_on_direct_rebuild():
     transforms = ["header-read", "pointer-increments"]
     options = {"pointer_immediate_limit": 4, "retain_index_header_lane": True}
     plan = plan_document(
-        rows, 10, transform=transforms, pointer_immediate_limit=4,
+        rows,
+        10,
+        transform=transforms,
+        pointer_immediate_limit=4,
         build_options=options | {"pointer_immediate_limit": 2},
     )
     expected = options | {"transform": transforms}
@@ -81,9 +84,13 @@ def test_refine_preserves_native_address_options_on_direct_rebuild():
         assert memory.without_graph_choices(seed) == expected
         rebuilt = emission_options({"emission_plan": doc}.get)
         assert {key: rebuilt[key] for key in expected} == expected
-        override = emission_options({
-            "emission_plan": doc, "pointer_immediate_limit": 0, "retain_index_header_lane": False,
-        }.get)
+        override = emission_options(
+            {
+                "emission_plan": doc,
+                "pointer_immediate_limit": 0,
+                "retain_index_header_lane": False,
+            }.get
+        )
         assert override["pointer_immediate_limit"] == 0
         assert override["retain_index_header_lane"] is False
 

@@ -82,12 +82,13 @@ pub(crate) fn apply_pointer_increments(
         let direct: BTreeMap<_, _> = found
             .iter()
             .filter(|&&(i, base, _)| {
-                base.is_scalar() && graph.readers(i).iter().any(|&reader| {
-                    let op = &program.ops[reader];
-                    op.srcs.first().and_then(Operand::as_vreg) == program.ops[i].dest
-                        && op.mem_loc.is_some_and(|loc| loc.region == MemRegion::Values)
-                        && matches!(op.opcode, Opcode::Vload | Opcode::Vstore)
-                })
+                base.is_scalar()
+                    && graph.readers(i).iter().any(|&reader| {
+                        let op = &program.ops[reader];
+                        op.srcs.first().and_then(Operand::as_vreg) == program.ops[i].dest
+                            && op.mem_loc.is_some_and(|loc| loc.region == MemRegion::Values)
+                            && matches!(op.opcode, Opcode::Vload | Opcode::Vstore)
+                    })
             })
             .take(immediate_limit)
             .map(|&(i, base, offset)| (i, (base, offset)))
@@ -207,11 +208,11 @@ mod tests {
     #[test]
     fn lowers_only_the_first_two_values_addresses_to_flow_immediates() {
         let before = fixture(8);
-        let (after, report) = apply_pointer_increments(
-            clone_program(&before), MemoryLayout::problem(64), 2,
-        ).unwrap();
+        let (after, report) = apply_pointer_increments(clone_program(&before), MemoryLayout::problem(64), 2).unwrap();
         assert_eq!(report.sites["values-pointer-immediate"], 2);
-        let immediates: Vec<_> = after.ops.iter()
+        let immediates: Vec<_> = after
+            .ops
+            .iter()
             .filter(|op| op.engine == Engine::Flow && op.opcode == Opcode::AddImm)
             .map(|op| op.srcs[1].clone())
             .collect();

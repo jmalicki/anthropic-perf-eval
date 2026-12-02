@@ -389,15 +389,10 @@ mod tests {
     fn retains_the_index_lane_without_retaining_the_values_lane() {
         let before = fixture(true);
         let (control, _) = rewrite(clone_program(&before));
-        let (after, report) = apply_header_read(
-            clone_program(&before), MemoryLayout::problem(16), true,
-        ).unwrap();
+        let (after, report) = apply_header_read(clone_program(&before), MemoryLayout::problem(16), true).unwrap();
         assert_eq!(report.sites["retained-index-header-lane"], 1);
         assert_eq!(count(&control, Opcode::Load), 2);
-        let reloads: Vec<_> = after.ops.iter()
-            .filter(|op| op.opcode == Opcode::Load)
-            .map(|op| op.mem_loc)
-            .collect();
+        let reloads: Vec<_> = after.ops.iter().filter(|op| op.opcode == Opcode::Load).map(|op| op.mem_loc).collect();
         assert_eq!(reloads, [Some(MemLocation::word(MemRegion::Header, 6))]);
         for header in [7usize, 8] {
             let mut actual: Vec<u32> = (0..header + 64).map(|i| 1000 + i as u32).collect();
