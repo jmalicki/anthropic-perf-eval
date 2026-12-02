@@ -17,7 +17,7 @@ What the document covers:
 
 The machine-checked part is `verification/const_alt_dominance.py`, run by
 `./scripts/test.sh proofs` (checks `CA1` to `CA4`). Code references are to `origin/main` at
-476e8cbe unless a branch or commit is named.
+d394a606 unless a branch or commit is named.
 
 ## Contents
 
@@ -178,7 +178,7 @@ the claim is conditional on it.
 | 1 | Slots per engine (ALU 12, VALU 6, Load 2, Store 2, Flow 1); optional intervals per encoding | model.rs section 8 | Alternatives that move work between engines; a split shift's two cycles |
 | 2 | Precedence with **encoding-dependent latency** (`visible`, `last_read_end`; the multiply-add select path takes 2 cycles, vselect 1) | op_times.rs, model.rs section 5 | Sorting or exchanging ops whose latency depends on their encoding |
 | 3 | Conditional precedences of alternatives (`const_choice_prec_*`, select paths, readers of eliminated vbroadcasts) | model.rs section 6 | An alternative that waits on producers the other does not |
-| 4 | **Enabledness** of an alternative: switched off when an operand has no producer (reserved zero word, earlier section) | model.rs:1514-1531 | Removing X for a Y that is off when X is on (section 5) |
+| 4 | **Enabledness** of an alternative: switched off when an operand has no producer (reserved zero word, earlier section) | model.rs:1519-1561 | Removing X for a Y that is off when X is on (section 5) |
 | 5 | Memory edges (`SsaOp::mem_deps`: RAW 1, WAR 0, WAW 1) | memory_deps.rs | Reordering loads and stores. Empty in today's kernels; a proof must say so |
 | 6 | **Scratch liveness**: the CP-SAT cumulative (`[def, last_read)`, phase timeline) and address assignment's rule (AluDerive operand extension, the multiply-add hold) | model.rs section 8, address_assign.rs | Any change of reader set or read cycle. Shobaki et al.: 50.2 % of makespan-safe dominance edges were pressure-safe |
 | 7 | **Lanes of shifted ops** (per-lane cycles, completion, lane-wise precedence) | model.rs section 6, `verification/lane_model.py` | Sorting when lanes wait lane by lane (LANE-sort-lane-specific-producers) |
@@ -198,25 +198,25 @@ UNSOUND-REMOVED (section 2). The other columns:
 
 | # | Restriction | Level | Where | Removes | Scope (reuse condition) | Default | Status | Evidence |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Sorted lanes (`--cpsat-lane-model sorted`) | 5 | model.rs section 6, `CpsatLaneModel` | 8! lane permutations per shiftable op | Pattern: any vector op run as scalar lanes, with no row tying lane i to a lane-specific producer | off | PROVED-CLASS | `LANE-sort-dag`, `LANE-network-sorts`; tests/test_cpsat_lane_model.py; docs/CPSAT_LANE_MODEL.md |
-| 2 | Pinned lanes of unshifted ops | 5 | same | Free lanes of unshifted ops | Pattern: same | off | PROVED-CLASS | `LANE-pin-dag`, `LANE-pin-unconditional-precedence` |
-| 3 | Sorted and pinned | 5 | same | Both | Pattern: same | off | PROVED-CLASS | `LANE-sorted-pinned-dag` |
+| 1 | Sorted lanes (`--cpsat-lane-model sorted`) | 5 | model.rs section 6, `CpsatLaneModel` | 8! lane permutations per shiftable op | Pattern: any vector op run as scalar lanes, with no row tying lane i to a lane-specific producer | off | PROVED-CLASS | Per row shape: `LANE-sort-dag`, `LANE-network-sorts`. Composition over the whole model is argued (one row shape at a time) and backed by a structural test, tests/test_cpsat_lane_model.py, which checks that every lane row of real exported models has a proved shape; docs/CPSAT_LANE_MODEL.md |
+| 2 | Pinned lanes of unshifted ops | 5 | same | Free lanes of unshifted ops | Pattern: same | off | PROVED-CLASS | `LANE-pin-dag`, `LANE-pin-unconditional-precedence`; composition as row 1 |
+| 3 | Sorted and pinned | 5 | same | Both | Pattern: same | off | PROVED-CLASS | `LANE-sorted-pinned-dag`; composition as row 1 |
 | 4 | Checked group symmetry: one anchor per identical group, in a chain | 3 (detect), 5 (rows) | cpsat_scheduler/group_symmetry.rs | Group permutations | Pattern: groups isomorphic including encodings and latencies (checked mechanically per instance) | off | CHECKED-INSTANCE | `GS1-anchor-chain` (80 random small instances); sorting argument in the docstring |
-| 5 | Declared symmetry rows `sym_ord_*`, `sym_lex_*` | 5 | model.rs:1098, 1167 | Orders inside ordering groups; one anchor per round | Kernel-specific (emission-declared groups) | **on** | HEURISTIC | BUGS.md "Emission-declared symmetry rows are not justified"; `GS2`, `GS3` (SAT) |
-| 6 | Symmetry-aware ASAP tightening from the declared ordering | 3 | bounds.rs:999 | Early cycles | Kernel-specific; inherits row 5 | **on** | HEURISTIC | CLAUDE.md `--asap-alap-tightening` |
+| 5 | Declared symmetry rows `sym_ord_*`, `sym_lex_*` | 5 | model.rs:1109, 1178 | Orders inside ordering groups; one anchor per round | Kernel-specific (emission-declared groups) | **on** | HEURISTIC | BUGS.md "Emission-declared symmetry rows are not justified"; `GS2`, `GS3` (SAT) |
+| 6 | Symmetry-aware ASAP tightening from the declared ordering | 3 | bounds.rs:1015 | Early cycles | Kernel-specific; inherits row 5 | **on** | HEURISTIC | CLAUDE.md `--asap-alap-tightening` |
 | 7 | Resource-aware issue-cycle bounds (`energetic`) | 3 | resource_bounds.rs | Early and late cycles | Pattern: unit-task DAGs with these op kinds. Constants count no slot, which covers ALU alternatives as a relaxation | **on** | CHECKED-INSTANCE | `RB1-bounds-sound` (random graphs) |
 | 8 | Makespan rows (`static`, `bucketed`) | 3 | makespan_rows.rs | Makespans below head/tail bounds | Pattern: same | off | CHECKED-INSTANCE | `MR1-rows-sound`, `MR2-rows-sound-bucket-1` |
 | 9 | Old per-group counting rule | 3 | removed | Earliest cycles raised by counting | (counterexample) | removed | UNSOUND-REMOVED | `RB-old-counting-rule` (SAT); docs/ENERGETIC_REASONING_FOR_UNIT_TASKS.md |
 | 10 | R_precedence_demand | 3 | never shipped | Demand-window exclusions | (counterexample: 3-op chain) | removed | UNSOUND-REMOVED | docs/ASAP_ALAP_SLOT_TIGHTENING.md |
 | 11 | T7 slot tightening | 3 | replaced | Slot exclusions | (counterexample, 2r/16b: 368 against 36) | removed | UNSOUND-REMOVED | docs/SLOT_TIGHTENING_T7_COUNTEREXAMPLE.md; `T7-*` |
-| 12 | Greedy ALAP cap: greedy cycle + 15 | 3 | model.rs:657 | Later cycles | Instance (depends on the greedy) | **on** | HEURISTIC | config.rs:347 |
-| 13 | Horizon: greedy + 20, raised to the max-latency path and to the op count | 3 | config.rs:349-360 | Longer schedules | Pattern, argued: with the raises an optimum fits | **on** | ARGUED | CLAUDE.md `--cpsat-horizon-*`. Without the raises: HEURISTIC |
-| 14 | Capacity floor as the lower end of the `makespan` domain; N-way ConstChoices count as neither Load nor Flow (#297) | 3 | bounds.rs:389; model.rs (called with `load_count - n_nway`) | Makespans below the floor | Pattern: any op mix with binary and N-way ConstChoices | **on** | PROVED-CLASS | `T14-capacity-floor-nway`, `T15-load-row-nway` (verification/theorems.py); regression instance `CA4-capacity-floor-instance` (UNSAT). Before #297 the floor counted every ConstChoice on Load or Flow and cut a 2-cycle optimum (floor 3) |
+| 12 | Greedy ALAP cap: greedy cycle + 15 | 3 | model.rs:668 | Later cycles | Instance (depends on the greedy) | **on** | HEURISTIC | config.rs:348 |
+| 13 | Horizon: greedy + 20, raised to the max-latency path and to the op count | 3 | config.rs:349-361 | Longer schedules | Pattern, argued: with the raises an optimum fits | **on** | ARGUED | CLAUDE.md `--cpsat-horizon-*`. Without the raises: HEURISTIC |
+| 14 | Capacity floor as the lower end of the `makespan` domain; N-way ConstChoices count as neither Load nor Flow (#297) | 3 | bounds.rs:419; model.rs (called with `load_count - n_nway`) | Makespans below the floor | Pattern: any op mix with binary and N-way ConstChoices | **on** | PROVED-CLASS | `T14-capacity-floor-nway`, `T15-load-row-nway` (verification/theorems.py); regression instance `CA4-capacity-floor-instance` (UNSAT). Before #297 the floor counted every ConstChoice on Load or Flow and cut a 2-cycle optimum (floor 3) |
 | 15 | ConstChoice ALU alternatives capped at 2 per constant (`take(2)`) and depth 4 (values up to 15) | 2 | types.rs:812, emit_ssa.rs:787 | Every other one-op derivation | Pattern (constant derivations) | **on** | HEURISTIC | WORKER_RULES "Only dominated options may be removed"; replaced by row 16 on its branch |
-| 16 | ConstChoice subset filter: remove X if another alternative reads a subset of X's operand values, **zero included** | 2 | feat/const-alt-dominance (7e5bf560 after the fix) | Dominated derivations | Pattern: any choice whose alternatives are single ops with the same engine, slot count and latency, reading registers whose producers are named per value, with enabledness antitone in the operand set | branch | PROVED-CLASS | `CA1-subset-swap`, `CA2-filter-order` |
-| 17 | The same filter as first written (c3a4edaf: 0 dropped from operand sets) | 2 | c3a4edaf | Also alternatives "dominated" by a switched-off or later-waiting zero reader | (counterexample) | fixed on the branch | UNSOUND-REMOVED | `CA1-zero-excluded` (SAT); `CA3-instance-optimum` (optimum 2 to 3) |
-| 18 | ALU alternatives reading the reserved zero word switched off | 5 | model.rs:1520-1531 | Sub{0, b} and the like | Pattern (a model limitation) | **on** | HEURISTIC | model.rs comment |
-| 19 | Section solves switch off alternatives with an operand from an earlier section | 5 | model.rs:1514-1531 | Cross-section derivations | Pattern | in repair | HEURISTIC | model.rs comment |
+| 16 | ConstChoice subset filter: remove X if another alternative reads a subset of X's operand values, **zero included** | 2 | feat/const-alt-dominance (tip f90798a7; the fix is fb825495). Unmerged, never compiled, no PR | Dominated derivations | Pattern: any choice whose alternatives are single ops with the same engine, slot count and latency, reading registers whose producers are named per value, with enabledness antitone in the operand set | branch (unmerged) | PROVED-CLASS | `CA1-subset-swap`, `CA2-filter-order`. The class proof covers the filter **as specified here**. It does not check the Rust code, which is uncompiled; its tests, including `alu_alternatives_are_exact_and_undominated`, have never run |
+| 17 | The same filter as first written (214ffb55: 0 dropped from operand sets) | 2 | 214ffb55 on feat/const-alt-dominance | Also alternatives "dominated" by a switched-off or later-waiting zero reader | (counterexample) | fixed on the branch | UNSOUND-REMOVED | `CA1-zero-excluded` (SAT); `CA3-instance-optimum` (optimum 2 to 3) |
+| 18 | ALU alternatives reading the reserved zero word switched off | 5 | model.rs:1519-1545 | Sub{0, b} and the like | Pattern (a model limitation) | **on** | HEURISTIC | model.rs comment |
+| 19 | Section solves switch off alternatives with an operand from an earlier section | 5 | model.rs:1519-1561 | Cross-section derivations | Pattern | in repair | HEURISTIC | model.rs comment |
 | 20 | DCE drops ConstChoice alternatives naming a removed constant | 3 | emit_ssa.rs:1382 | Derivations from dead constants | Pattern. Argument: produce v with c's encoding in c's slot; v is visible earlier and no more words are live, since c's word is gone | **on** | ARGUED | BUGS.md (fixed DCE entry) |
 | 21 | Fixed emission (flags, `--emission-plan`) chosen before CP-SAT | 4 | generate_ssa_kernel.py, Stage 1 | Every other encoding, rewrite and plan | Kernel-specific | **on** | HEURISTIC | WORKER_RULES "Options are for ablation" |
 | 22 | Per-section feasibility solves | 5 | tick_tock_ssa/mod.rs | Cross-section moves | Instance | when over budget | HEURISTIC | CLAUDE.md "Three-phase" |
@@ -279,7 +279,7 @@ A ConstChoice op `C` materialises one constant value. Its alternatives are:
 Each derivation is one scalar ALU op reading two constant registers. The shift amount is also a
 register (`ConstEncoding::dependencies`, types.rs:492).
 
-Commit c3a4edaf (branch `feat/const-alt-dominance`) replaces the two caps of row 15. It offers
+Commit 214ffb55 (branch `feat/const-alt-dominance`; unmerged, uncompiled, no PR) replaces the two caps of row 15. It offers
 every one-op derivation, then removes X when another alternative Y reads either a strict subset
 of X's operand values, or an equal set and comes earlier in the list. Its argument is a doc
 comment, uncompiled and unchecked:
@@ -300,7 +300,7 @@ no producer, never freed").
 | 1 Slots | yes | Both are one ALU interval of size 1 at `t` (model.rs section 6b) |
 | 2 Latency | yes | Every encoding is issued at `t` and visible at `t + 1`, so consumers and the makespan cannot tell them apart |
 | 3 Conditional precedence | **only with every operand in the set** | `const_choice_prec_*`: chosen ⇒ `t >= visible(producer(v))`. When 0 has a producer (`emit_const_choice(0)`, emit_ssa.rs:2165), Sub{0,b} waits on it and X may not |
-| 4 Enabledness | **only with every operand in the set** | model.rs:1514-1531 switches an alternative off unless both operands have a producer. With the zero word reserved and unproduced, Sub{0,b} is always off. It still "dominates" X, so X is removed and no ALU alternative remains. Section solves switch off cross-section operands the same way |
+| 4 Enabledness | **only with every operand in the set** | model.rs:1519-1561 switches an alternative off unless both operands have a producer. With the zero word reserved and unproduced, Sub{0,b} is always off. It still "dominates" X, so X is removed and no ALU alternative remains. Section solves switch off cross-section operands the same way |
 | 5 Memory | n/a | ConstChoice has no memory location |
 | 6 Scratch | yes, value by value | Address assignment extends each operand's word to at least `t + δ` (address_assign.rs:424; δ = 0 on the phase timeline, 1 on the cycle timeline). Fewer readers give an end no later for every value. The CP-SAT cumulative has no term for these reads (`scratch_readers_by_vreg` sees only `Operand::Imm`); that is a separate gap between model and allocator |
 | 7 Lanes | n/a | ConstChoice is not shiftable |
@@ -329,9 +329,9 @@ Adversarial cases:
 | Check | Expected | Result | Meaning |
 |---|---|---|---|
 | `CA1-subset-swap` | UNSAT | UNSAT | **Class proof, with 0 in the set.** No feasible schedule that uses X becomes infeasible when it uses Y. The class covers unbounded integer operands (any sign, equal operands, zero); uninterpreted producer existence, visibility, definition and other-reader end (so whole-kernel and section solves both); any cycle, other ALU load, consumer and makespan; and both scratch timelines |
-| `CA1-zero-excluded` | SAT | SAT | **Counterexample** to the filter as first written. Witness: X reads {3, 4}, Y reads {3, 0}, and Y is switched off or waits on 0's producer |
+| `CA1-zero-excluded` | SAT | SAT | **Counterexample** to the filter as first written. The check requires X = Add and Y = Sub of the same value, so the witness is a real pair: X = Add{-1, 2}, Y = Sub{0, -1}. Y passes the subset test only because 0 is left out, and it is switched off (0 has no producer) while X is on. When 0 is produced, Y can instead wait on 0's producer |
 | `CA2-filter-order` | UNSAT | UNSAT | **Class proof.** The removal relation is irreflexive and transitive for sets of any size (Z3 arrays) |
-| `CA3-instance-optimum` | SAT | SAT | **Instance** (OBSERVATION). Value -3, available {0, 3, -6}, zero word reserved. The ported filter as first written keeps only Sub{0, 3}, which is switched off; corrected, it also keeps Add{-6, 3}. Next to three loads and one flow op, the optimum is 2 with Add{-6, 3} and 3 without it |
+| `CA3-instance-optimum` | SAT | SAT | **Instance** (OBSERVATION). Value -3, available {0, 3, -6}, zero word reserved. The ported filter as first written keeps only Sub{0, 3}, which is switched off; corrected, it also keeps Add{-6, 3}. Next to three loads and one flow op, the optimum is 2 with Add{-6, 3} and 3 without it. All three facts are solver-checked: a 2-cycle schedule with it, none without it, and a 3-cycle schedule without it |
 | `CA4-capacity-floor-instance` | UNSAT | UNSAT | **Regression instance** for row 14. The floor as called since #297 is 2, and no schedule is shorter. Before #297 the floor on the same instance was 3 |
 
 Taken as given, not derived (also stated in the module docstring):
@@ -351,8 +351,10 @@ The proof needs exactly three properties of this set:
 - precedence is monotone in it;
 - scratch is monotone in it.
 
-nwb-broadcasts applied the fix at 7e5bf560, with a test that `alts(-3, {0, 3, -6})` keeps both
-Add{-6, 3} and Sub{0, 3}. The branch cites CA1 and CA2 as its class proof.
+nwb-broadcasts applied the fix in fb825495 (branch tip f90798a7 cites CA1 and CA2), with a Rust
+test that `alts(-3, {0, 3, -6})` keeps both Add{-6, 3} and Sub{0, 3}. The Rust code and tests
+are unmerged and have never been compiled or run, so the class proof covers the filter as
+specified, not yet any built implementation.
 
 ## 6. From dominance to Pareto fronts
 
@@ -513,5 +515,5 @@ instruction-selection alternatives in integrated scheduling (Unison, Hjort Blind
 
 Each of the three items has precedents on its own, and the combination may be an application
 rather than a new technique. We claim no more. One point in its favour: the first prose dominance
-argument written for this model (c3a4edaf) was wrong in a way review could miss (the zero word),
+argument written for this model (214ffb55) was wrong in a way review could miss (the zero word),
 and the class proof found that in under a second.

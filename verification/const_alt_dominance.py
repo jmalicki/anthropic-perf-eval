@@ -1,10 +1,11 @@
-"""Dominance among ALU-derived ConstChoice alternatives (docs/DOMINANCE_PRUNING.md, section 4).
+"""Dominance among ALU-derived ConstChoice alternatives (docs/DOMINANCE_PRUNING.md, section 5).
 
 A ConstChoice op ``C`` materialises one constant value. Its alternatives are Load, AddImm and
 ALU derivations ``Add{a, b}``, ``Sub{a, b}``, ``Mul{a, b}``, ``Shift{base, s}``: one scalar ALU op
 that reads the registers holding two constant values (``ConstEncoding::dependencies`` in
 ``scheduler_rs/src/types.rs``; the shift amount is a register too). Branch
-``feat/const-alt-dominance`` (commit c3a4edaf, ``compute_const_alu_alternatives``) offers every
+``feat/const-alt-dominance`` (214ffb55, fixed in fb825495, ``compute_const_alu_alternatives``;
+unmerged, never compiled, no PR) offers every
 such derivation and removes an alternative X when another alternative Y reads a subset of X's
 operand values. The question proved here is whether that removal is a dominance: every
 schedule of the CP-SAT model that chooses X maps to one that chooses Y and is at least as good.
@@ -35,24 +36,29 @@ makespan, both scratch timelines. Nothing is sampled. What the checks take as gi
 derived): every ALU alternative is one op with one ALU slot and latency 1 (types.rs
 ``engine()``; the ISA); the only rows that name an alternative are the ones above (read from
 model.rs at the commit this file was written against; ``tests`` do not pin it); each
-alternative computes the value (exact integer identities, tested in Rust by
-``alu_alternatives_are_exact_and_undominated`` on the branch). One swap preserves feasibility
+alternative computes the value (exact integer identities; the branch has a Rust test,
+``alu_alternatives_are_exact_and_undominated``, that has never been compiled or run). The proof
+covers the filter as specified here, not the uncompiled implementation. One swap preserves feasibility
 from ANY feasible schedule, so swapping every dominated choice in turn (induction over the
 ConstChoice ops) keeps the whole schedule feasible with the same cycles: the makespan and the
 tie-breaker (a sum of cycles) are unchanged.
 
 * CA1-subset-swap (expected UNSAT): operand sets include every value read, zero included.
   No feasible schedule using X becomes infeasible by using Y. Proof for the class.
-* CA1-zero-excluded (expected SAT): the set as c3a4edaf defines it (``const_alu_operand_set``
-  drops 0). Z3 finds Y = Sub{0, b} switched off because 0 has no producer (reserved zero) while
-  X is on; equally, when 0 IS produced (``emit_const_choice(0)``), Y waits for that producer.
+* CA1-zero-excluded (expected SAT): the set as 214ffb55 defined it (``const_alu_operand_set``
+  dropped 0). To keep the witness realisable, this check also requires X to be an ``Add`` and Y a
+  ``Sub`` of the SAME value (``xa + xb = ya - yb``). Z3 then finds Y = Sub{0, b} with b one of
+  X's operands, switched off because 0 has no producer (reserved zero) while X is on; when 0 IS
+  produced (``emit_const_choice(0)``), Y can instead wait for that producer. CA3 is a concrete
+  instance of the first case.
 * CA2-filter-order (expected UNSAT): the removal relation "S_y strictly inside S_x, or equal
   with y earlier" is irreflexive and transitive for sets of any size (Z3 arrays), so in every
   finite candidate list each removed alternative has a KEPT one that dominates it.
 * CA3-instance-optimum (expected SAT, an instance, not a class proof): available {0, 3, -6}
   with the zero word reserved, value -3. As written the filter keeps only Sub{0, 3}, which the
   model switches off; the corrected filter keeps Add{-6, 3} too. On three loads and one flow
-  op beside the three constants, the optimum is 2 cycles with Add{-6, 3} and 3 without it.
+  op beside the three constants, Z3 finds a 2-cycle schedule with Add{-6, 3}; without it, no
+  2-cycle schedule exists and a 3-cycle one does (all three solver-checked).
 * CA4-capacity-floor-instance (expected UNSAT, an instance; regression check): not about the
   filter. The makespan domain's lower bound ``compute_capacity_lower_bound_global`` is called
   with ``load_count - n_nway`` since #297 (9e767965; class proof T14-capacity-floor-nway in
@@ -95,7 +101,7 @@ def _result(name: str, solver: Solver) -> tuple[str, str, float, dict]:
 # ----------------------------------------------------------------------------
 
 
-def _swap_violation(zero_in_set: bool, ctx=None) -> Solver:
+def _swap_violation(zero_in_set: bool, same_value: bool = False, ctx=None) -> Solver:
     """Solver whose models are schedules that use X feasibly, where Y passes the filter's
     subset test, and where using Y instead breaks some row."""
     s = Solver(ctx=ctx)
@@ -134,6 +140,8 @@ def _swap_violation(zero_in_set: bool, ctx=None) -> Solver:
         )
 
     s.add(Or(delta == 0, delta == 1))
+    if same_value:  # X = Add{xa, xb} and Y = Sub{ya, yb} derive the same constant
+        s.add(xa + xb == ya - yb, yb != 0)
     s.add(rows(xa, xb))
     # Filter's test: Y's operand set is a subset of X's (as Y's set is defined by the variant).
     # As written (zero_in_set=False), Y's set omits 0: a 0 operand of Y is not tested at all.
@@ -147,7 +155,7 @@ def check_subset_swap(ctx=None):
 
 
 def check_zero_excluded(ctx=None):
-    return _result("CA1-zero-excluded", _swap_violation(zero_in_set=False, ctx=ctx))
+    return _result("CA1-zero-excluded", _swap_violation(zero_in_set=False, same_value=True, ctx=ctx))
 
 
 # ----------------------------------------------------------------------------
@@ -175,7 +183,7 @@ def check_filter_order(ctx=None):
 
 
 def port_alternatives(value: int, available: set[int], zero_in_set: bool) -> list[tuple]:
-    """Port of ``compute_const_alu_alternatives`` (c3a4edaf, types.rs): candidates in the same
+    """Port of ``compute_const_alu_alternatives`` (214ffb55, types.rs): candidates in the same
     order, then the subset filter. ``zero_in_set=False`` is the branch as written."""
     avail = sorted(available)
     cands: list[tuple] = []
@@ -235,19 +243,20 @@ def _instance_schedule(s: Solver, makespan: int, alu_offered: bool, ctx=None) ->
 
 def check_instance_optimum(ctx=None):
     """SAT when the instance shows the as-written filter raising the optimum: a 2-cycle
-    schedule exists with Add{-6, 3}, none without it, and the port of the filter keeps only
+    schedule exists with Add{-6, 3}; without it none of 2 cycles and one of 3 exist; and the port of the filter keeps only
     Sub{0, 3} as written (switched off: 0 has no producer) but Add{-6, 3} when corrected."""
     as_written = port_alternatives(-3, {0, 3, -6}, zero_in_set=False)
     corrected = port_alternatives(-3, {0, 3, -6}, zero_in_set=True)
     if as_written != [("Sub", 0, 3)] or ("Add", -6, 3) not in corrected:
         return ("CA3-instance-optimum", f"unexpected filter output {as_written} / {corrected}", 0.0, {})
-    with_alu, without = Solver(ctx=ctx), Solver(ctx=ctx)
+    with_alu, without, without3 = Solver(ctx=ctx), Solver(ctx=ctx), Solver(ctx=ctx)
     _instance_schedule(with_alu, 2, alu_offered=True, ctx=ctx)
     _instance_schedule(without, 2, alu_offered=False, ctx=ctx)
-    r_with, r_without = str(with_alu.check()), str(without.check())
+    _instance_schedule(without3, 3, alu_offered=False, ctx=ctx)  # optimum without it is exactly 3
+    got = (str(with_alu.check()), str(without.check()), str(without3.check()))
     return (
         "CA3-instance-optimum",
-        "sat" if (r_with, r_without) == ("sat", "unsat") else f"{r_with}/{r_without}",
+        "sat" if got == ("sat", "unsat", "sat") else "/".join(got),
         0.0,
         {},
     )
@@ -283,7 +292,7 @@ CONST_ALT_CHECKS = [
     ),
     (
         "CA1-zero-excluded",
-        "ConstChoice: operand set without 0 (c3a4edaf as written) breaks the swap (SAT = counterexample)",
+        "ConstChoice: operand set without 0 (214ffb55 as written) breaks the swap (SAT = counterexample)",
         check_zero_excluded,
     ),
     (
