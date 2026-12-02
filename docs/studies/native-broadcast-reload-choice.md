@@ -41,20 +41,31 @@ With the offer disabled, the #357 recipe reproduced 884 cycles and the
 archived instruction digest `03078db45b7f5412c0a939a90b565c7569274ed76017c6640ab56b09c34c875c`.
 Simulator replay and the kernel-to-SSA proof passed.
 
-The full graph had 32 live broadcasts eligible for matching. The memory
-proof offered none. The first rejected footprint is the round-9, group-0
-tree `vload` (SSA op 7186). It reads lane 0 of FMA op 7181. The standalone
-address analysis could not bound that carried address. The emitter's
-annotation gives a tree range of `[504, 1016)` and width eight. Treating that
-annotation as its own proof would let an incorrect footprint hide an alias.
+The full graph had 32 live broadcasts eligible for matching. The initial
+physical analysis declined all offers because it could not prove the address
+of the round-9, group-0 tree `vload` (SSA op 7186). Its address comes from
+lane 0 of FMA op 7181. The address analysis in #377 proves the finite
+round-7 record stride and reduces the product of that stride and the round-9
+multiplier in 32-bit arithmetic. This establishes the round-9 pointer range
+and checks all eight accessed words on both supported headers.
 
-The disabled and enabled CP-SAT controls each returned a proved 904-cycle
-incumbent in 2.00237 deterministic time on a budget of two. Both schedules
-came from the complete greedy hint. Their native model exports were
-byte-identical at SHA-256
-`868d00902c79a15d42800a14e6c3d7976d6f6a0aaa6bbc74ceceba33433b2850`.
-This is a comparison of the same model after the optional proof declined
-the new forms. A forced full-kernel run refused before solving.
+The proof enables two offers sharing `Indices + 0`. Original store operation
+151 covers this window. The zero-offer control took its 904-cycle incumbent
+from the complete greedy hint. The optional model also chose the original
+broadcasts and emitted the same tape. Both tapes passed simulation and the
+kernel-to-SSA proof.
+
+| Whole-kernel choice | Cycles | Staged sites | Deterministic time used |
+|---|---:|---:|---:|
+| Disabled | 904 | 0 | 2.00237 |
+| Solver chooses | 904 | 0 of 2 | 2.00026 |
+| Both staged | No incumbent | 2 required | 2.27661 |
+
+All three use one worker and a budget of two deterministic time. The forced
+model removes the complete baseline hint because it uses the original
+broadcasts. Its `UNKNOWN` result leaves the cost of forcing the full
+rewrite unresolved. The 884-cycle greedy replay uses the pinned greedy
+pipeline and remains a separate control.
 
 ## Reproduce
 
