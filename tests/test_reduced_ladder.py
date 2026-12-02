@@ -104,7 +104,7 @@ def test_verdict_compares_executed_cycles(native, reference, expected):
 @pytest.mark.parametrize(
     "native_kind, reference_kind, first_word",
     [
-        ("research-synth", "public-tape", "HAND-WRITTEN"),
+        ("research-synth", "public-tape", "RESEARCH-SYNTH"),
         ("hand-emitter", "public-tape", "HAND-WRITTEN"),
         ("compiler", "serial-control", "CONTROL-ONLY"),
         ("research-synth", "serial-control", "CONTROL-ONLY"),
@@ -146,6 +146,16 @@ def test_unproved_solve_gives_no_verdict():
     assert verdict(outcome, _rung()) == "NOT PROVED (native CP-SAT FEASIBLE)"
     outcome = Outcome(native=_program(4, status="OPTIMAL"), reference=_program(5, status="OPTIMAL"))
     assert verdict(outcome, _rung()) == "BEAT by 1"
+
+
+def test_saved_result_without_solver_status_is_not_proved():
+    # results.json entries from before solver_status existed must not count as proved
+    native = ladder.asdict(_program(4))
+    reference = ladder.asdict(_program(5))
+    del native["solver_status"]
+    assert verdict({"native": native, "reference": reference}, _rung()) == (
+        "NOT PROVED (native solver status not recorded)"
+    )
 
 
 def test_uncompacted_reference_span_is_never_compared():
@@ -255,7 +265,7 @@ def test_markdown_and_doc_from_saved_results(tmp_path):
         "≥5 (native lowering family; CP-SAT OPTIMAL)"
     ) in table
     # the saved "BEAT by 1" is re-rendered from the registry: a research synthesizer never reads as a pass
-    assert "| HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) |" in table
+    assert "| RESEARCH-SYNTH BEAT by 1 (native is research-synth, not the compiler) |" in table
     assert "`abc` (4 cases)" in table and "`def` (4 cases)" in table
     assert "PLACEHOLDER" in table and "not run at this revision (needs a scheduler_rs build)" in table
     doc = tmp_path / "ladder.md"
@@ -290,7 +300,7 @@ def test_gate_fails_on_anything_but_match_or_beat(capsys):
     }
     assert ladder.gate([a], results, revision="r1") == 1  # SLICE-ONLY: a slice reference never passes by default
     assert ladder.gate([b], results, revision="r1") == 1
-    assert ladder.gate(["warm-packet/full"], results, revision="r1") == 1  # HAND-WRITTEN BEAT
+    assert ladder.gate(["warm-packet/full"], results, revision="r1") == 1  # RESEARCH-SYNTH BEAT
     assert ladder.gate([c], results, revision="r1") == 1  # CONTROL-ONLY BEAT
     assert ladder.gate(["spec-packet/full"], results, revision="r1") == 1  # not run
     assert ladder.gate(["startup/first-bundles"], results, revision="r1") == 1  # placeholder
